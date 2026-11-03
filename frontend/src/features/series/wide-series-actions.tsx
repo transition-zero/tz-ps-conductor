@@ -2,25 +2,21 @@ import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { typeLabel } from "#/features/components/type-label";
+import type { TypeNames } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
 import { formatCount, plural } from "#/lib/format-number";
 import { progressToast } from "#/lib/progress-toast";
 import { saveFile } from "#/lib/save-file";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { Network } from "#/sdk/generated/model/network";
+import { getNetworkSeriesCsv } from "#/sdk/generated/networks/networks";
 import { Button } from "#/ui/components/button";
 import { seriesHeader, writeWideCsv } from "./csv";
 import { ImportSheetDialog } from "./import-sheet-dialog";
-import { withEditedValues } from "./series-cells";
-import type { SeriesCells } from "./series-draft";
-import {
-	attributeSeriesQueryOptions,
-	readAttributeSeries,
-} from "./series-read";
-import { PAGE_SIZE } from "./series-set";
+import type { SeriesCells, SeriesDraft } from "./series-draft";
+import { SaveSeriesDraftDialog } from "./series-draft-bar";
+import { attributeSeriesQueryOptions } from "./series-read";
 
 export function saveCsv(fileName: string, text: string) {
 	saveFile(fileName, new Blob([text], { type: "text/csv" }));
@@ -28,10 +24,10 @@ export function saveCsv(fileName: string, text: string) {
 
 export const DOWNLOAD_CAP = 10_000_000;
 
-// Only the matched components that hold a series are columns, so the file reads
-// back through Upload for all as unchanged. Every page is read at the first's version.
-// The draft's cells go over the saved values, and a matched component the draft gives
-// a series is a column too, blank where the draft sets nothing.
+// The server writes an input's file from the version the board shows, so it holds only
+// saved values: with unsaved edits in the draft, the draft is saved first and the file is
+// written from the version that save leaves current. An output is read whole from the
+// results and written here, its holders only.
 export function DownloadMatchedButton({
 	network,
 	type,
@@ -39,6 +35,8 @@ export function DownloadMatchedButton({
 	matched,
 	held,
 	edits,
+	draft,
+	typeNames,
 	version,
 }: {
 	network: Network;
@@ -47,15 +45,18 @@ export function DownloadMatchedButton({
 	matched: readonly string[];
 	held: Readonly<Record<string, number>>;
 	edits: Readonly<Record<string, SeriesCells>>;
-	version?: string;
+	draft: SeriesDraft | undefined;
+	typeNames: TypeNames;
+	version: string;
 }) {
+	const queryClient = useQueryClient();
 	const [busy, setBusy] = useState(false);
-	const holders = matched.filter((name) => held[name] !== undefined);
-	const written = matched.filter(
-		(name) =>
-			held[name] !== undefined || Object.keys(edits[name] ?? {}).length > 0,
+	const [saving, setSaving] = useState(false);
+	const unsaved = Object.values(edits).some(
+		(cells) => Object.keys(cells).length > 0,
 	);
-	const download = async () => {
+	const holders = matched.filter((name) => held[name] !== undefined);
+	const downloadOutput = async () => {
 		const values = holders.reduce((sum, name) => sum + (held[name] ?? 0), 0);
 		if (values > DOWNLOAD_CAP) {
 			toast.error(
@@ -64,84 +65,6 @@ export function DownloadMatchedButton({
 			return;
 		}
 		setBusy(true);
-		const progress = progressToast();
-		try {
-			const columns = new Map<string, ExtendedFloat[]>();
-			let timesteps = network.timesteps ?? [];
-			let pinned = version;
-			for (let first = 0; first < holders.length; first += PAGE_SIZE) {
-				progress.pending(
-					`Reading ${formatCount(first)} of ${plural(holders.length, "series", "series")}…`,
-					{ dismissible: false },
-				);
-				const names = holders.slice(first, first + PAGE_SIZE);
-				const read = await readAttributeSeries(
-					{
-						project: network.project,
-						network: network.name,
-						type,
-						attribute: field.name,
-						version: pinned,
-						components: names,
-					},
-					names.length,
-				);
-				pinned = read.version_id;
-				timesteps = read.timesteps;
-				for (const [name, values] of Object.entries(read.series)) {
-					columns.set(name, values);
-				}
-			}
-			saveCsv(
-				`${type}-${field.name}.csv`,
-				writeWideCsv(
-					written.map((name) => seriesHeader(name, field.unit)),
-					timesteps,
-					written.map((name) =>
-						withEditedValues(
-							columns.get(name) ?? new Array<ExtendedFloat>(timesteps.length),
-							edits[name] ?? {},
-						),
-					),
-				),
-			);
-			progress.succeed(
-				`Downloaded ${plural(written.length, "series", "series")}.`,
-			);
-		} catch (error) {
-			progress.fail(readProblem(error)?.detail ?? "Could not read the series.");
-		} finally {
-			setBusy(false);
-		}
-	};
-	return (
-		<Button
-			variant="outline"
-			size="sm"
-			disabled={busy || written.length === 0}
-			onClick={() => void download()}
-		>
-			<DownloadSimpleIcon data-icon="inline-start" />
-			Download CSV of the {formatCount(matched.length)} matched
-		</Button>
-	);
-}
-
-export function DownloadAllButton({
-	network,
-	type,
-	field,
-	components,
-	version,
-}: {
-	network: Network;
-	type: string;
-	field: FieldDescription;
-	components: readonly string[] | undefined;
-	version?: string;
-}) {
-	const queryClient = useQueryClient();
-	const downloadAll = async (names: readonly string[]) => {
 		try {
 			const read = await queryClient.fetchQuery(
 				attributeSeriesQueryOptions(
@@ -152,34 +75,77 @@ export function DownloadAllButton({
 						attribute: field.name,
 						version,
 					},
-					names.length,
-					field.is_output,
+					{ steps: (network.timesteps ?? []).length },
+					true,
 				),
 			);
 			saveCsv(
 				`${type}-${field.name}.csv`,
 				writeWideCsv(
-					names.map((name) => seriesHeader(name, field.unit)),
+					holders.map((name) => seriesHeader(name, field.unit)),
 					read.timesteps,
-					names.map((name) => read.series[name]),
+					holders.map((name) => read.series[name]),
 				),
 			);
 		} catch (error) {
 			toast.error(readProblem(error)?.detail ?? "Could not read the series.");
+		} finally {
+			setBusy(false);
+		}
+	};
+	const download = async (at: string) => {
+		setBusy(true);
+		const progress = progressToast();
+		progress.pending(
+			`Writing the CSV of ${plural(matched.length, "component")}…`,
+			{ dismissible: false },
+		);
+		try {
+			const file = await getNetworkSeriesCsv(network.project, network.name, {
+				type,
+				attribute: field.name,
+				components: [...matched],
+				version: at,
+			});
+			saveFile(`${type}-${field.name}.csv`, file);
+			progress.succeed(`Downloaded the CSV of ${field.name}.`);
+		} catch (error) {
+			progress.fail(
+				readProblem(error)?.detail ?? "Could not download the series.",
+			);
+		} finally {
+			setBusy(false);
 		}
 	};
 	return (
-		<Button
-			variant="outline"
-			size="sm"
-			disabled={
-				(network.timesteps ?? []).length === 0 || components === undefined
-			}
-			onClick={() => components && void downloadAll(components)}
-		>
-			<DownloadSimpleIcon data-icon="inline-start" />
-			Download all {typeLabel(type)}
-		</Button>
+		<>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={busy || (holders.length === 0 && !unsaved)}
+				onClick={() =>
+					field.is_output
+						? void downloadOutput()
+						: unsaved && draft !== undefined
+							? setSaving(true)
+							: void download(version)
+				}
+			>
+				<DownloadSimpleIcon data-icon="inline-start" />
+				Download CSV of the {formatCount(matched.length)} matched
+			</Button>
+			{draft !== undefined && (
+				<SaveSeriesDraftDialog
+					network={network}
+					draft={draft}
+					typeNames={typeNames}
+					open={saving}
+					onOpenChange={setSaving}
+					title="Save the series draft before downloading"
+					onSaved={(saved) => void download(saved)}
+				/>
+			)}
+		</>
 	);
 }
 

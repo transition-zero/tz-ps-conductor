@@ -1,0 +1,257 @@
+"""A network read without its series' values, whose save writes only what an edit changed."""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Iterable
+from typing import Any, NamedTuple
+
+import numpy as np
+from tz_ps_datawarehouse import ComponentsChange, CorruptRecordError, PutComponent
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    CustomConstraint,
+    FloatArray,
+    HeldSeries,
+    NetworkDocument,
+    NetworkModel,
+    NetworkStatus,
+    Parameter,
+    SeriesIdentity,
+    VersionId,
+    VersionInfo,
+    parse_network_without_series,
+)
+from tz_ps_models.parameter import ValueKind
+
+from tz_ps_composer.errors import SeriesValuesNotReadError
+from tz_ps_composer.network import Network
+
+
+class SeriesStandIns:
+    """For each series a network did not read, a read-only array of the series' length that
+    takes no memory. An edit moves a stand-in as it moves any series, so the stand-ins a
+    component holds at a save name the stored series it keeps."""
+
+    def __init__(self) -> None:
+        self._held: dict[int, tuple[FloatArray, SeriesIdentity]] = {}
+        self._numbers = itertools.count(1)
+
+    def build_stand_in(self, held: HeldSeries) -> FloatArray:
+        """Each stand-in repeats a number of its own, which is no value of its series: two
+        stand-ins of one length must not compare equal, or an edit that moves one would
+        read as no change."""
+        stand_in = np.broadcast_to(np.float64(next(self._numbers)), (held.length,))
+        self._held[id(stand_in)] = (stand_in, held.identity)
+        return stand_in
+
+    def find_source(self, values: object) -> SeriesIdentity | None:
+        held = self._held.get(id(values))
+        if held is None or held[0] is not values:
+            return None
+        return held[1]
+
+    def set_sources(self, model: NetworkModel) -> None:
+        """After a save, each stand-in a component holds names that component's series, and
+        a stand-in no component holds is forgotten."""
+        held: dict[int, tuple[FloatArray, SeriesIdentity]] = {}
+        for component in model.components:
+            for parameter in component.parameters:
+                if self.find_source(parameter.values) is not None:
+                    identity = SeriesIdentity(
+                        component.component_type, component.name, parameter.attribute
+                    )
+                    held[id(parameter.values)] = (parameter.values, identity)
+        self._held = held
+
+
+class _DocumentFields(NamedTuple):
+    """What a save of components cannot change."""
+
+    name: str
+    framework_name: str
+    timesteps: tuple[str, ...]
+    constraints: tuple[CustomConstraint, ...]
+
+    @classmethod
+    def read(cls, network: Network) -> _DocumentFields:
+        return cls(network.name, network.framework_name, network.timesteps, network.constraints)
+
+
+class _Results(NamedTuple):
+    status: NetworkStatus
+    metadata: dict[str, Any]
+
+    @classmethod
+    def read(cls, model: NetworkModel) -> _Results:
+        return cls(model.status, dict(model.metadata))
+
+
+class NetworkWithoutSeriesValues(Network):
+    """A network read without its series' values. Each input series is a stand-in of its
+    length, so an edit, a check and a solve treat the network as one that holds its series.
+    A save writes what the edits changed as a ``ComponentsChange``, so no series value is read
+    or written. A call that needs a series value raises SeriesValuesNotReadError, and so does
+    a save that changes the time axis, the framework, the constraints or the name."""
+
+    _stand_ins: SeriesStandIns
+    _saved_components: dict[ComponentKey, ComponentModel]
+    """A copy of each component as the version read or last saved holds it."""
+    _saved_fields: _DocumentFields
+    _saved_description: str
+    _saved_results: _Results
+
+    @classmethod
+    def build_from_document(cls, stored: NetworkDocument) -> NetworkWithoutSeriesValues:
+        """The record's key wins over the names the document holds, as a full load's
+        does. Raises CorruptRecordError for a series of a component the document lacks."""
+        model = parse_network_without_series(stored.document)
+        model.project_name, model.name = stored.record.key
+        network = cls._build_around(model)
+        network._stand_ins = SeriesStandIns()
+        network._add_stand_ins(stored.series)
+        network._set_saved_version(stored.record.version)
+        return network
+
+    def _add_stand_ins(self, series: Iterable[HeldSeries]) -> None:
+        for held in series:
+            identity = held.identity
+            component = self._model.find_component(
+                ComponentKey(name=identity.component_name, component_type=identity.component_type)
+            )
+            if component is None:
+                raise CorruptRecordError(f"{self.project_name}/{self.name}")
+            stand_in = self._stand_ins.build_stand_in(held)
+            component.set_parameter(
+                Parameter.model_construct(attribute=identity.attribute, values=stand_in),
+                check_capability=False,
+            )
+
+    def _set_saved_version(self, info: VersionInfo) -> None:
+        """No digest: one would read every stand-in as numbers."""
+        self._version_info = info
+        self._saved_digest = ""
+        self._saved_components = {
+            component.component_key: _copy_component(component)
+            for component in self._model.components
+        }
+        self._saved_fields = _DocumentFields.read(self)
+        self._saved_description = self.description
+        self._saved_results = _Results.read(self._model)
+        self._stand_ins.set_sources(self._model)
+
+    def save(
+        self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
+    ) -> VersionInfo:
+        """Writes what the edits changed onto the version this network read or last saved.
+        A save that changes nothing writes nothing, and answers that version: a change of
+        components drops the outputs, which the version holds."""
+        self.validate()
+        change = self._build_components_change()
+        read = self._version_info
+        assert read is not None
+        if not self._holds_changes(change):
+            return read
+        info = self.project.update_components(
+            self.name,
+            change,
+            title=title,
+            description=description,
+            parent_version_id=read.version_id,
+            expected_version_id=expected_version_id,
+        )
+        self._set_saved_version(info)
+        return info
+
+    def model_dump(self) -> dict[str, Any]:
+        raise SeriesValuesNotReadError(f"network {self.name!r} holds no series value to dump")
+
+    def build_frame(self, component_type: str | type[ComponentModel]) -> Any:
+        raise SeriesValuesNotReadError(f"network {self.name!r} holds no series value to frame")
+
+    def _has_unsaved_edits(self) -> bool:
+        return self._holds_changes(self._build_components_change())
+
+    def _holds_changes(self, change: ComponentsChange) -> bool:
+        return (
+            bool(change.removed_components or change.put_components)
+            or change.network_description is not None
+            or _Results.read(self._model) != self._saved_results
+        )
+
+    def _save_before_solving(self) -> None:
+        self.save(title="save before solving")
+
+    def _build_components_change(self) -> ComponentsChange:
+        self._validate_document_unchanged()
+        held = {component.component_key: component for component in self._model.components}
+        return ComponentsChange(
+            removed_components=frozenset(self._saved_components.keys() - held.keys()),
+            put_components=tuple(
+                self._build_put_component(component)
+                for key, component in held.items()
+                if not self._is_unchanged(key, component)
+            ),
+            network_description=None
+            if self.description == self._saved_description
+            else self.description,
+        )
+
+    def _validate_document_unchanged(self) -> None:
+        changed = [
+            field
+            for field, saved, held in zip(
+                _DocumentFields._fields, self._saved_fields, _DocumentFields.read(self), strict=True
+            )
+            if saved != held
+        ]
+        if changed:
+            raise SeriesValuesNotReadError(
+                f"network {self.name!r} was read without its series' values, so a save cannot "
+                f"change its {', '.join(changed)}"
+            )
+
+    def _is_unchanged(self, key: ComponentKey, component: ComponentModel) -> bool:
+        """An edit drops every output in place, and the warehouse drops them from the version
+        too, so a component that lost only its outputs is unchanged."""
+        saved = self._saved_components.get(key)
+        if saved is None:
+            return False
+        if component == saved:
+            return True
+        return self._has_cleared_results() and component == self._build_without_outputs(saved)
+
+    def _has_cleared_results(self) -> bool:
+        return self._model.status is NetworkStatus.NOT_RUN and not self._model.metadata
+
+    def _build_without_outputs(self, component: ComponentModel) -> ComponentModel:
+        without = _copy_component(component)
+        declared = self._model.find_component_type(component.component_type)
+        if declared is not None:
+            without.drop_outputs(declared)
+        return without
+
+    def _build_put_component(self, component: ComponentModel) -> PutComponent:
+        """The component less its stand-ins, with the series they name."""
+        stripped = component.model_copy()
+        kept: set[SeriesIdentity] = set()
+        for parameter in component.parameters:
+            if parameter.value_kind is not ValueKind.SERIES:
+                continue
+            source = self._stand_ins.find_source(parameter.values)
+            if source is None or source.attribute != parameter.attribute:
+                raise SeriesValuesNotReadError(
+                    f"{component.component_type} {component.name!r} holds a series "
+                    f"{parameter.attribute!r} that network {self.name!r} did not read"
+                )
+            kept.add(source)
+            stripped.remove_parameter(parameter.attribute)
+        return PutComponent(stripped, frozenset(kept))
+
+
+def _copy_component(component: ComponentModel) -> ComponentModel:
+    """A copy that shares no mapping with ``component``, and shares its series' arrays, which
+    nothing writes to."""
+    copied: ComponentModel = component.model_copy(update={"unmapped": dict(component.unmapped)})
+    return copied

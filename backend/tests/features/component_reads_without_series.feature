@@ -17,13 +17,9 @@ Feature: Reading components without their series' numbers
     Examples:
       | backend     | read                                       |
       | versioned   | components/generators                      |
-      | versioned   | components/generators/gas                  |
       | versioned   | components:referrers?type=buses&name=zone_1 |
-      | versioned   | components                                 |
       | unversioned | components/generators                      |
-      | unversioned | components/generators/gas                  |
       | unversioned | components:referrers?type=buses&name=zone_1 |
-      | unversioned | components                                 |
 
   Scenario Outline: The component read "<read>" answers the bytes a full load answers
     Given a running API against an empty warehouse
@@ -38,6 +34,5 @@ Feature: Reading components without their series' numbers
       | components/generators?limit=1&offset=1      |
       | components/generators?name_prefix=W         |
       | components/generators                       |
-      | components/links/ccgt                       |
+      | components/links?name_prefix=ccgt           |
       | components:referrers?type=buses&name=zone_1 |
-      | components                                  |

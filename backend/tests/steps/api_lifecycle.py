@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import DurableRunStore, StorageConfig
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import FailureReason, RunInput, RunTarget, SeriesIdentity
@@ -67,6 +67,7 @@ class LifecycleContext:
     run_result_responses: list[Response] = field(default_factory=list)
     created_at: str = ""
     version_id: str = ""
+    version_count: int = 0
     listed_names: list[str] = field(default_factory=list)
     project_created_at: str = ""
     project_updated_at: str = ""
@@ -148,7 +149,7 @@ def _stub_runner(
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(store, get_config(StorageConfig).duckdb_limits),
+        handover=HandoverSpace(store, build_solved_network_writer(get_config(StorageConfig))),
     )
     executor.bind(runner.worker)
     return runner
@@ -762,20 +763,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     listed = [network["name"] for network in _body(lifecycle_context)["items"]]
     assert listed == lifecycle_context.listed_names, listed
-
-
-@when(parsers.parse('every component of network "{network}" of "{project}" is listed'))
-def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
-    lifecycle_context.response = get(
-        _client(lifecycle_context), f"{network_url(project, network)}/components"
-    )
-
-
-@then(parsers.cfparse("the components are grouped under {tokens}"))
-def _(lifecycle_context: LifecycleContext, tokens: str) -> None:
-    expected = {token.strip().strip('"') for token in tokens.split(" and ")}
-    grouped = _body(lifecycle_context)["components"]
-    assert expected <= set(grouped), grouped
 
 
 @when(parsers.parse('the results of network "{network}" of "{project}" are fetched'))

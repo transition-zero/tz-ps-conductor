@@ -17,6 +17,7 @@ from tz_ps_datawarehouse import (
     RunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     NetworkModel,
     NetworkRef,
@@ -94,8 +95,8 @@ def handover_store() -> ObjectStore:
 
 
 @pytest.fixture
-def handover_limits(tmp_path: Path) -> DuckdbLimits:
-    return DuckdbLimits.build_default(tmp_path)
+def handover_writer(tmp_path: Path) -> SolvedNetworkWriter:
+    return SolvedNetworkWriter(DuckdbLimits.build_default(tmp_path))
 
 
 @pytest.fixture
@@ -105,12 +106,12 @@ def runner(
     networks: NetworkWarehouse,
     projects: ProjectWarehouse,
     handover_store: ObjectStore,
-    handover_limits: DuckdbLimits,
+    handover_writer: SolvedNetworkWriter,
 ) -> Runner:
     return Runner(
         run_store=run_store,
         networks=networks,
         projects=projects,
         executor=runner_executor,
-        handover=HandoverSpace(handover_store, handover_limits),
+        handover=HandoverSpace(handover_store, handover_writer),
     )
