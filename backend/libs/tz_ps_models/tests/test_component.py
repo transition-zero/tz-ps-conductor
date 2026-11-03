@@ -7,6 +7,7 @@ from typing import Any, ClassVar, Literal
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import (
+    OUTPUT_ANSWER_LIMIT,
     ComponentKey,
     ComponentModel,
     ComponentType,
@@ -569,20 +570,34 @@ class TestTheLookupFollowsTheFields:
         assert link.is_output_attribute("p2")
 
     def test_an_attribute_is_looked_up_once(self) -> None:
-        lookups = 0
-
-        class _Counting(ComponentType):
-            def find_parameter_type(self, attribute: str) -> ParameterType | None:
-                nonlocal lookups
-                lookups += 1
-                return super().find_parameter_type(attribute)
-
-        link = _Counting.model_validate(_link_type().model_dump())
+        link, looked_up = _build_counting_link()
 
         answers = [link.is_output_attribute("p2"), link.is_output_attribute("p2")]
 
         assert answers == [True, True]
-        assert lookups == 1
+        assert looked_up == ["p2"]
+
+    def test_a_full_memo_still_answers_without_keeping_the_answer(self) -> None:
+        link, looked_up = _build_counting_link()
+        for index in range(OUTPUT_ANSWER_LIMIT):
+            link.is_output_attribute(f"undeclared_{index}")
+        looked_up.clear()
+
+        answers = [link.is_output_attribute("p2"), link.is_output_attribute("p2")]
+
+        assert answers == [True, True]
+        assert looked_up == ["p2", "p2"]
+
+
+def _build_counting_link() -> tuple[ComponentType, list[str]]:
+    looked_up: list[str] = []
+
+    class _Counting(ComponentType):
+        def find_parameter_type(self, attribute: str) -> ParameterType | None:
+            looked_up.append(attribute)
+            return super().find_parameter_type(attribute)
+
+    return _Counting.model_validate(_link_type().model_dump()), looked_up
 
 
 def test_two_equal_types_stay_equal_after_one_is_looked_up() -> None:

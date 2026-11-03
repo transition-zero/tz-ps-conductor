@@ -63,6 +63,10 @@ if TYPE_CHECKING:
 # and `unmapped` holds a mapping rather than one attribute's value.
 NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 
+# A document's attribute names are caller data, and a framework's types live for the
+# process, so each type's memo of output answers stops growing at this size.
+OUTPUT_ANSWER_LIMIT = 1024
+
 
 def _as_float(value: object) -> float | None:
     """Only a number is a value in force: text, a bool or ``component_type`` is not."""
@@ -978,7 +982,9 @@ class ComponentType(NamedModel):
         is_output = answers.get(attribute)
         if is_output is None:
             found = self.find_parameter_type(attribute)
-            is_output = answers[attribute] = found is not None and found.is_output_field
+            is_output = found is not None and found.is_output_field
+            if len(answers) < OUTPUT_ANSWER_LIMIT:
+                answers[attribute] = is_output
         return is_output
 
     def _find_family(self, attribute: str) -> PortFamily | None:
