@@ -11,6 +11,7 @@ import type { RunResults } from "#/sdk/generated/model/runResults";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
+	getGetNetworkOutputSeriesIndexMockHandler,
 	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
@@ -127,19 +128,21 @@ const RESULTS: RunResults = {
 	outputs: { generators: { p: { "ES1-solar": [1, 2] } } },
 };
 
-// A version's outputs come from its results, never its component bodies: one value
-// per snapshot, and a constant such as p_nom_opt as one number.
+// A version's constants come from its results without series, never its component
+// bodies: a constant such as p_nom_opt is one number.
 const VERSION_RESULTS: NetworkResults = {
 	version_id: "v-10",
 	authoring_run_id: ID,
 	objective: 1_234_567_890.12,
 	snapshots: ["t1", "t2", "t3"],
 	outputs: {
-		generators: {
-			p_nom_opt: { "ES1-solar": 6912, "ES1-ccgt": 3600 },
-			p: { "ES1-solar": [1, 2, 3], "ES1-ccgt": [4, 5, 6] },
-		},
+		generators: { p_nom_opt: { "ES1-solar": 6912, "ES1-ccgt": 3600 } },
 	},
+};
+
+const OUTPUT_INDEX = {
+	version_id: "v-10",
+	series: { generators: { p: { "ES1-solar": 3, "ES1-ccgt": 3 } } },
 };
 
 afterEach(() => {
@@ -209,6 +212,7 @@ function arrangeNetwork({
 		}),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-10", series: {} }),
 		getGetNetworkResultsMockHandler(VERSION_RESULTS),
+		getGetNetworkOutputSeriesIndexMockHandler(OUTPUT_INDEX),
 		getGetNetworkVersionMockHandler(
 			version(10, "Results of run 3f2a91c4", {
 				version_id: "v-10",
@@ -612,6 +616,67 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("checkbox")).toBeNull();
 });
 
+test("the solved grid and the constraints read the results without series, and no output series", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const resultReads: URL[] = [];
+	const seriesReads: URL[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name/results", ({ request }) => {
+			resultReads.push(new URL(request.url));
+			return HttpResponse.json(VERSION_RESULTS);
+		}),
+		http.get(
+			"*/projects/:project/networks/:name/results/series",
+			({ request }) => {
+				seriesReads.push(new URL(request.url));
+				return HttpResponse.json({});
+			},
+		),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+	await within(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p")),
+	).findByText("Series · 3");
+
+	// Assert
+	expect(resultReads.length).toBeGreaterThan(0);
+	for (const read of resultReads) {
+		expect(read.searchParams.get("series")).toBe("false");
+		expect(read.searchParams.get("version")).toBe("v-10");
+	}
+	expect(seriesReads).toEqual([]);
+});
+
+test("an output series of one value shows its value in the cell, and a longer one a series chip", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	server.use(
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: { generators: { p: { "ES1-solar": 5 } } },
+		}),
+		getGetNetworkOutputSeriesIndexMockHandler({
+			version_id: "v-10",
+			series: { generators: { p: { "ES1-solar": 1, "ES1-ccgt": 3 } } },
+		}),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+	const longer = await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p"));
+
+	// Assert
+	expect(longer).toHaveTextContent("Series · 3");
+	const single = screen.getByTestId(gridTestId.cell("ES1-solar", "p"));
+	expect(single).toHaveTextContent("5");
+	expect(single).not.toHaveTextContent("Series");
+});
+
 test("an output a solved component holds no value for shows a dash, not its default, while an unset input shows its default", async () => {
 	// Arrange
 	arrangeNetwork();
@@ -636,7 +701,7 @@ test("an output a solved component holds no value for shows a dash, not its defa
 		),
 		getGetNetworkResultsMockHandler({
 			...VERSION_RESULTS,
-			outputs: { generators: { p_nom_opt: { "ES1-solar": [6912] } } },
+			outputs: { generators: { p_nom_opt: { "ES1-solar": 6912 } } },
 		}),
 	);
 
@@ -675,7 +740,7 @@ test("an output a solved component holds no value for sorts with the empty cells
 		),
 		getGetNetworkResultsMockHandler({
 			...VERSION_RESULTS,
-			outputs: { generators: { p_nom_opt: { "ES1-solar": [-5] } } },
+			outputs: { generators: { p_nom_opt: { "ES1-solar": -5 } } },
 		}),
 	);
 	await renderRun(`${PAGE}?type=generators`);
@@ -727,10 +792,13 @@ test("the solved grid shows each output family member a row or a series holds, a
 			...VERSION_RESULTS,
 			outputs: {
 				techs: {
-					"flow_cap[carriers=power]": { ccgt: [10] },
-					"flow_out[carriers=power]": { ccgt: [1, 2, 3] },
+					"flow_cap[carriers=power]": { ccgt: 10 },
 				},
 			},
+		}),
+		getGetNetworkOutputSeriesIndexMockHandler({
+			version_id: "v-10",
+			series: { techs: { "flow_out[carriers=power]": { ccgt: 3 } } },
 		}),
 	);
 
@@ -920,10 +988,24 @@ describe("Solved series", () => {
 		return within(await screen.findByRole("dialog"));
 	}
 
-	test("a generator's p chip opens a read-only panel with its statistics, naming the run's version, and Download CSV writes the series", async () => {
+	test("a generator's p chip opens a read-only panel with its statistics read from the output series at the run's version, and Download CSV writes the series", async () => {
 		// Arrange
 		arrangeNetwork();
 		arrangeRun(SUCCEEDED);
+		const reads: (string | null)[] = [];
+		server.use(
+			http.get(
+				"*/projects/:project/networks/:name/results/series/generators/p/ES1-solar",
+				({ request }) => {
+					reads.push(new URL(request.url).searchParams.get("version"));
+					return HttpResponse.json({
+						version_id: "v-10",
+						timesteps: ["t1", "t2", "t3"],
+						values: [5, 7, 9],
+					});
+				},
+			),
+		);
 		await renderRun(`${PAGE}?type=generators`);
 
 		// Act
@@ -946,9 +1028,10 @@ describe("Solved series", () => {
 			"href",
 			`/runs/${ID}`,
 		);
-		expect(stat(sheet, "Min")).toHaveTextContent("1");
-		expect(stat(sheet, "Max")).toHaveTextContent("3");
-		expect(stat(sheet, "Mean")).toHaveTextContent("2");
+		expect(stat(sheet, "Min")).toHaveTextContent("5");
+		expect(stat(sheet, "Max")).toHaveTextContent("9");
+		expect(stat(sheet, "Mean")).toHaveTextContent("7");
+		expect(new Set(reads)).toEqual(new Set(["v-10"]));
 		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
 			"href",
 			"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p&version=v-10",
@@ -967,7 +1050,7 @@ describe("Solved series", () => {
 			"ES1-solar-p.csv",
 		]);
 		expect(await downloads[0]?.text).toBe(
-			["timestep,p [MW]", "t1,1", "t2,2", "t3,3"].join("\r\n"),
+			["timestep,p [MW]", "t1,5", "t2,7", "t3,9"].join("\r\n"),
 		);
 	});
 
