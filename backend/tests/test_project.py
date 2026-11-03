@@ -611,7 +611,4 @@ class TestWriteSeries:
         )
 
         # Assert
-        assert store.written == [
-            ObjectKey("upload/a-request/series.json"),
-            ObjectKey("upload/a-request/series.parquet"),
-        ]
+        assert store.written == [ObjectKey("upload/a-request/series.parquet")]

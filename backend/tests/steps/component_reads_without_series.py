@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import unicodedata
 from dataclasses import dataclass, field
+from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, then, when
@@ -124,6 +125,10 @@ class _FullLoad:
             return self.network.components
         end = None if self.selection.limit is None else self.selection.offset + self.selection.limit
         return tuple(self._list_matches()[self.selection.offset : end])
+
+    @property
+    def bodies(self) -> tuple[dict[str, Any], ...]:
+        return tuple(component.serialize_write_body() for component in self.components)
 
     @property
     def component_total(self) -> int | None:

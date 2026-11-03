@@ -64,7 +64,7 @@ def test_a_member_dependency_added_without_regenerating_fails_the_check(
     workspace = _copy_workspace(tmp_path)
     member = workspace / "libs" / "tz_ps_models" / "pyproject.toml"
     member.write_text(
-        member.read_text("utf-8").replace('"pydantic>=2.10"', '"pydantic>=2.10", "rich>=13"'),
+        member.read_text("utf-8").replace('"pydantic>=2.12"', '"pydantic>=2.12", "rich>=13"'),
         encoding="utf-8",
     )
     monkeypatch.setattr(gen, "BACKEND_DIR", workspace)

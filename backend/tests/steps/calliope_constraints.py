@@ -1,21 +1,17 @@
 from __future__ import annotations
 
-import json
 import math
 
 from pytest_bdd import parsers, then, when
 
-from tests.steps.api_client import components_url
-from tests.steps.api_lifecycle import LifecycleContext, _client
-from tests.steps.calliope_solve import CalliopeSolveContext, _read_results
+from tests.steps.api_lifecycle import LifecycleContext
+from tests.steps.calliope_solve import CalliopeSolveContext, _read_results, update_in_a_batch
 
 
 @when(parsers.parse('the Global\'s math is set to "{content}"'))
 def _(lifecycle_context: LifecycleContext, content: str) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(
-        f"{components_url('globals')}/global",
-        content=json.dumps({"math": content}).encode("utf-8"),
-        headers={"Content-Type": "application/merge-patch+json"},
+    lifecycle_context.response = update_in_a_batch(
+        lifecycle_context, "globals", "global", {"math": content}
     )
 
 

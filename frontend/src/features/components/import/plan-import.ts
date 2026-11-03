@@ -78,7 +78,7 @@ const TRUE = new Set(["true", "1", "yes"]);
 
 const FALSE = new Set(["false", "0", "no"]);
 
-const EXPORT_LABEL = /^(series · \S+|curve · \d+ points?)$/;
+const EXPORT_LABEL = /^(series · \S+|curve · \d+ points?)$/i;
 
 const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
 

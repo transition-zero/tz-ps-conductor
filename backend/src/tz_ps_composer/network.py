@@ -13,7 +13,7 @@ import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path, PureWindowsPath
-from typing import TYPE_CHECKING, Any, NamedTuple, overload
+from typing import TYPE_CHECKING, Any, NamedTuple, Self, overload
 
 import numpy as np
 from pydantic import JsonValue, ValidationError
@@ -193,7 +193,7 @@ class Network:
         return cls._build_around(NetworkModel(name=name, framework_name=framework_name))
 
     @classmethod
-    def _build_around(cls, model: NetworkModel) -> Network:
+    def _build_around(cls, model: NetworkModel) -> Self:
         new_self = super().__new__(cls)
         new_self._model = model
         new_self._version_info = None
@@ -418,7 +418,7 @@ class Network:
 
     @property
     def has_unsaved_changes(self) -> bool:
-        return self.version is None or self._model.hash_content() != self._saved_digest
+        return self._has_unsaved_edits()
 
     @property
     def model(self) -> NetworkModel:
@@ -1148,6 +1148,9 @@ class Network:
         )
         run_id = resolved.solve(request, idempotency_key=idempotency_key)
         return SolveRun(run_id, resolved)
+
+    def _has_unsaved_edits(self) -> bool:
+        return self.version is None or self._model.hash_content() != self._saved_digest
 
     def _save_before_solving(self) -> None:
         """A run's ``NetworkRef`` is the parent of the version its results become, so it

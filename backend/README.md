@@ -393,7 +393,8 @@ Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Imports have a queue of their own with the same limit. It also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
+| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. It also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
+| `import_concurrency` | `2` | How many network file imports run at once in this process, on a queue of their own; the rest queue. |
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
 | `backoff_rate` | `2.0` | Multiplier applied to the wait after each further attempt. |
@@ -406,7 +407,7 @@ The three retry fields are read when a job is submitted and travel with it. Chan
 them affects jobs submitted afterwards; a job already in flight keeps the policy it
 started with, including across a restart.
 
-`worker_concurrency`, `cancel_poll_seconds` and the three log fields are fixed when the
+`worker_concurrency`, `import_concurrency`, `cancel_poll_seconds` and the three log fields are fixed when the
 process launches and cannot be changed without restarting it.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
@@ -464,6 +465,17 @@ often reports its own error. A solve limit must be above
 A limit that you set wins over the fraction. Choose it so that it fits the machine or the
 container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory
 the API uses, must be less than the container's limit.
+
+`compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
+and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap,
+where the machine has it, and can take a long time; without swap, or inside a container
+whose own limit it reaches, the solve is killed and fails as `solver_error` (below).
+The queries still spill: left out, `compute.memory_limit_bytes` is a quarter of the memory
+the process can see, and never more than 1 GiB. The service does not start when
+`solve_memory_unlimited` and `solve_memory_limit_bytes` are both set, or when
+`solve_memory_unlimited` is set with `durable.worker_concurrency` above 1. A PyPSA solve
+estimated to need more than the memory the process can see writes a warning to its log,
+and runs.
 
 The limit counts what the solve adds after it starts, on every platform. On Linux and
 macOS it counts the memory the solve uses, not the memory it reserves: the service reads
