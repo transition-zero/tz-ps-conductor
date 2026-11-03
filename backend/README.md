@@ -410,6 +410,25 @@ started with, including across a restart.
 `worker_concurrency`, `import_concurrency`, `cancel_poll_seconds` and the three log fields are fixed when the
 process launches and cannot be changed without restarting it.
 
+### The measures backfill
+
+When the server starts, it queues one more durable job: the measures backfill. It gives
+each succeeded run the measures its framework now declares and its version does not hold,
+such as a measure an update added. It works out only what a run lacks, from the run's
+stored version, in a process of its own as a solve does, and adds it to that version. The
+backfill has a queue of its own and works on one run at a time. A restart resumes it
+without working out a finished run again. A PostgreSQL warehouse keeps no measures, so
+there the server queues no backfill.
+
+To run it by hand, with no server running on the same storage root:
+
+```bash
+tz-ps-composer backfill-measures [--root <path>]
+```
+
+It prints how many runs gained measures, names each run that failed on standard error,
+and exits 1 when any failed.
+
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
 checkpoints) and `jobs.sqlite` (the run, job and import records), an `imports` directory

@@ -24,6 +24,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import (
     ImportSteps,
+    MeasuresSteps,
+    MeasuresWritten,
     Published,
     SolveAttempt,
     SolveSteps,
@@ -36,6 +38,7 @@ from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
     ImportStepsNotBoundError,
+    MeasuresStepsNotBoundError,
     PublishFailedError,
     SystemDatabaseMismatchError,
 )
@@ -46,6 +49,8 @@ APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 # Its own queue, so imports never wait behind a long solve for a worker slot.
 IMPORT_QUEUE_NAME = "tz-ps-import"
+# One worker: the backfill works out one run's measures at a time, beside the solves.
+MEASURES_QUEUE_NAME = "tz-ps-measures"
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded
@@ -58,7 +63,8 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # 10: Outcome, held in SolveAttempt and Published, replaces is_success with status.
 # 11: solve_durably takes the run's input and target in place of its network.
 # 12: HandoverKeys, held in the solve request, gains run_values.
-APPLICATION_VERSION = "12"
+# 13: backfill_measures_durably joins, which a process on 12 has not registered.
+APPLICATION_VERSION = "13"
 
 _SUFFIX_LENGTH = 8
 
@@ -86,6 +92,9 @@ class DurableRuntime:
     config: DurableConfig
     imports: ImportSteps | None = None
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
+    measures: MeasuresSteps | None = None
+    """``None`` for a runtime that backfills no measures; a backfill recovered into it
+    fails."""
 
 
 _lock = threading.Lock()
@@ -169,6 +178,7 @@ def stop_durable_runtime() -> None:
 def _register_queues(config: DurableConfig) -> None:
     DBOS.register_queue(QUEUE_NAME, worker_concurrency=config.worker_concurrency)
     DBOS.register_queue(IMPORT_QUEUE_NAME, worker_concurrency=config.import_concurrency)
+    DBOS.register_queue(MEASURES_QUEUE_NAME, worker_concurrency=1)
 
 
 def find_solve_queue() -> Queue | None:
@@ -200,6 +210,13 @@ def _get_runtime() -> DurableRuntime:
     if runtime is None:
         raise DurableRuntimeNotLaunchedError
     return runtime
+
+
+def _get_measures_steps() -> MeasuresSteps:
+    measures = _get_runtime().measures
+    if measures is None:
+        raise MeasuresStepsNotBoundError
+    return measures
 
 
 def _get_import_steps() -> ImportSteps:
@@ -333,3 +350,20 @@ def _import_staged_file(import_id: str) -> ImportOutcome:
 @DBOS.step()
 def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
     _get_import_steps().record_outcome(import_id, outcome)
+
+
+@DBOS.workflow()
+def backfill_measures_durably() -> list[MeasuresWritten]:
+    """Lists the runs once, then a step per run, so a replay after a restart reads each
+    finished run's result and works out only the runs still to do."""
+    return [_write_missing_measures(run_id) for run_id in _list_runs_missing_measures()]
+
+
+@DBOS.step()
+def _list_runs_missing_measures() -> list[str]:
+    return _get_measures_steps().list_runs_missing_measures()
+
+
+@DBOS.step()
+def _write_missing_measures(run_id: str) -> MeasuresWritten:
+    return _get_measures_steps().write_missing_measures(run_id)

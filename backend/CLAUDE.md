@@ -492,8 +492,9 @@ The run and job contracts are the `RunStore` docstrings
 - **`RunStore.create_job` does not check that the run exists.** No route reaches it;
   give it that guard before one does.
 - **Bump `APPLICATION_VERSION` (`tz_ps_durable_runner/runtime.py`) when a step, a
-  parameter, or a type a step returns changes in `solve_durably` or `import_durably`,**
-  a type another package owns included (`ImportOutcome`, `NetworkFileWarning`). DBOS
+  parameter, or a type a step returns changes in `solve_durably`, `import_durably` or
+  `backfill_measures_durably`,** a type another package owns included (`ImportOutcome`,
+  `NetworkFileWarning`, `MeasuresWritten`). DBOS
   recovers only a workflow whose version matches, replays by step position and
   deserializes the recorded arguments and results, so a change without a bump replays
   into the wrong step or raises `TypeError`. A change inside a step, such as the solve

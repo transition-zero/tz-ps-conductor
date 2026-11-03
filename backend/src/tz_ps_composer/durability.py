@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import (
@@ -18,6 +19,7 @@ from tz_ps_durable_runner import (
     mark_stranded_jobs_failed,
     start_durable_runtime,
     stop_durable_runtime,
+    submit_measures_backfill,
     submit_stranded_imports,
 )
 from tz_ps_ports import ImportSteps, ObjectStore
@@ -27,6 +29,10 @@ from tz_ps_runner import (
     SolverRegistry,
     discard_orphan_handovers,
 )
+
+from tz_ps_composer.measures_backfill import MeasuresBackfill
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -46,7 +52,8 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
     """Starting also fails whatever jobs the previous process left with no workflow to
     run them, which is what a bump of the pinned application version leaves behind,
     submits again the imports it stopped before enqueueing, and fails those whose workflow
-    ended without an outcome."""
+    ended without an outcome. It then queues the measures backfill, which gives each run
+    the measures its framework declares and its version lacks."""
     handover = HandoverSpace(
         dependencies.object_store, build_solved_network_writer(dependencies.storage)
     )
@@ -68,12 +75,24 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
             work=runner.worker,
             config=dependencies.config,
             imports=dependencies.imports,
+            measures=MeasuresBackfill(runner, dependencies.solvers, handover),
         )
     )
     mark_stranded_jobs_failed(dependencies.runs, runner)
     submit_stranded_imports(dependencies.import_store, dependencies.imports)
     discard_orphan_handovers(handover, dependencies.runs)
+    _submit_the_measures_backfill(dependencies.networks)
     return runner
+
+
+def _submit_the_measures_backfill(networks: NetworkWarehouse) -> None:
+    if not networks.keeps_run_values:
+        return
+    try:
+        submit_measures_backfill()
+    except Exception:
+        # The backfill must not stop the server from starting; the next start-up queues it.
+        logger.exception("could not queue the measures backfill")
 
 
 def stop_durable_runner() -> None:

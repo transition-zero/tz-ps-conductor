@@ -8,8 +8,10 @@ from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
+from dbos import DBOS
 from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
-from tz_ps_durable_runner import APPLICATION_VERSION
+from tz_ps_durable_runner import APPLICATION_VERSION, get_measures_backfill_result
+from tz_ps_durable_runner.runtime import backfill_measures_durably
 from tz_ps_expressions import measures
 from tz_ps_models import (
     JobStatus,
@@ -32,6 +34,8 @@ from tz_ps_composer.dependencies import (
     get_runner,
     get_series_staging_space,
     get_warehouse,
+    run_measures_backfill,
+    stop_runner,
 )
 from tz_ps_composer.measures_backfill import (
     MeasuresBackfill,
@@ -257,3 +261,27 @@ def test_a_new_application_version_retries_a_recorded_failure(
     assert listed == [failed_run]
     assert (set(written.measures), written.failure) == (set(EVERY_MEASURE), None)
     assert list_failed_measures(runner.networks, key, version) == []
+
+
+def test_starting_the_runner_queues_a_backfill_that_gives_an_old_run_its_measures(
+    runner: Runner, old_run: str
+) -> None:
+    # Arrange
+    stop_runner()
+
+    # Act
+    restarted = get_runner()
+
+    # Assert
+    queued = DBOS.list_workflows(name=backfill_measures_durably.__qualname__, sort_desc=True)
+    written = get_measures_backfill_result(queued[0].workflow_id)
+    assert [result.run_id for result in written if result.measures] == [old_run]
+    assert set(_list_measures(restarted, old_run)) == set(EVERY_MEASURE)
+
+
+def test_a_backfill_run_by_hand_answers_what_each_run_gained(old_run: str) -> None:
+    written = run_measures_backfill()
+
+    assert [(result.run_id, set(result.measures)) for result in written] == [
+        (old_run, set(EVERY_MEASURE))
+    ]
