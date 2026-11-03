@@ -31,7 +31,8 @@ class Entry:
 @dataclass(frozen=True)
 class Assignment:
     """``target = value``. As ruff does, it wraps the value in parentheses, one level
-    deeper, when the line up to the value's first bracket does not fit."""
+    deeper, when the line up to the value's first bracket does not fit and every line of the
+    wrapped layout fits."""
 
     target: str
     value: ValueCode
@@ -110,9 +111,13 @@ def _build_assignment_lines(assignment: Assignment, depth: int, suffix: str) -> 
 def _is_wrap_needed(assignment: Assignment, depth: int) -> bool:
     if isinstance(assignment.value, Bracketed):
         head = f"{INDENT * depth}{assignment.target} = {assignment.value.opening}"
-        return len(head) > LINE_LENGTH
-    # Ruff leaves a name that does not fit even when wrapped on the one line.
-    return len(f"{INDENT * (depth + 1)}{assignment.value}") <= LINE_LENGTH
+        if len(head) <= LINE_LENGTH:
+            return False
+    wrapped = [
+        f"{INDENT * depth}{assignment.target} = (",
+        *build_lines(assignment.value, depth + 1),
+    ]
+    return all(len(line) <= LINE_LENGTH for line in wrapped)
 
 
 def _is_value_split_enough(entry: Entry, depth: int) -> bool:
