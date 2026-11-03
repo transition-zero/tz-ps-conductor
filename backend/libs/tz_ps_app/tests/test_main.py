@@ -570,7 +570,7 @@ def test_an_unwritable_root_is_reported_as_a_startup_failed_event(
     assert returncode == STARTUP_FAILURE
     failure = _read_startup_failed(refused)
     assert failure["reason"] in {"NotADirectoryError", "FileExistsError"}
-    assert str(blocker) in failure["detail"]
+    assert repr(str(blocker))[:-1] in failure["detail"]
 
 
 def test_a_root_another_process_holds_is_reported_as_a_startup_failed_event(
