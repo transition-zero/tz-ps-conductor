@@ -663,10 +663,10 @@ def _(
     kept: str,
     value: float,
 ) -> None:
-    url = f"{network_url(project, network)}/components/generators/{generator}"
+    url = f"{network_url(project, network)}/components/generators?name_prefix={generator}"
     response = get(_client(lifecycle_context), url)
     assert response.status_code == 200, response.text
-    component = response.json()["component"]
+    (component,) = [item for item in response.json()["items"] if item["name"] == generator]
     assert component.get(unset) is None, component
     assert component[kept] == value, component
 

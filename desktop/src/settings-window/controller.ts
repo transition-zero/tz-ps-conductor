@@ -52,6 +52,7 @@ const SHOWN_KEYS: readonly OwnedKey[] = [
 	"durable.worker_concurrency",
 	"compute.solve_memory_fraction",
 	"compute.solve_memory_limit_bytes",
+	"compute.solve_memory_unlimited",
 	"logging.file",
 	"logging.file.level",
 	"telemetry.enabled",
@@ -69,6 +70,7 @@ const SETTING_NAMES: Record<OwnedKey, string> = {
 	"durable.worker_concurrency": "Solves at once",
 	"compute.solve_memory_fraction": "Memory for all solves",
 	"compute.solve_memory_limit_bytes": "Memory for all solves",
+	"compute.solve_memory_unlimited": "Memory for all solves",
 	"logging.file": "Write a log file",
 	"logging.file.level": "Log file detail",
 	"telemetry.enabled": "Send telemetry",
@@ -155,16 +157,18 @@ export class SettingsController {
 		const limit = settings["compute.solve_memory_limit_bytes"];
 		const solves = settings["durable.worker_concurrency"];
 		const memory =
-			limit === undefined
-				? calculateSolveMemory(
-						memoryBytes,
-						settings["compute.solve_memory_fraction"],
-						solves,
-					)
-				: {
-						solveBytes: limit,
-						overcommitted: isOvercommitted(memoryBytes, solves, limit),
-					};
+			settings["compute.solve_memory_unlimited"] === true
+				? { solveBytes: undefined, overcommitted: false }
+				: limit === undefined
+					? calculateSolveMemory(
+							memoryBytes,
+							settings["compute.solve_memory_fraction"],
+							solves,
+						)
+					: {
+							solveBytes: limit,
+							overcommitted: isOvercommitted(memoryBytes, solves, limit),
+						};
 		return {
 			errors: this.#errors(document, changes),
 			solveBytes: memory.solveBytes,

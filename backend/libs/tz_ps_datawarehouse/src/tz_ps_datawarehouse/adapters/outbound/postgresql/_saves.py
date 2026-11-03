@@ -3,7 +3,7 @@ guard on the current version."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, NamedTuple, Protocol
@@ -12,13 +12,18 @@ from sqlalchemy import Row, Table, insert, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import ComponentKey, CopiedFrom, NetworkStatus, VersionId
 
+from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
+    IncomingSeries,
+    SeriesInVersion,
+    build_series_in_version,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
-    VALUES,
     Lineage,
     VersionAt,
     build_rows_in_version_query,
     build_value_keys_in_version_query,
+    build_values_in_version_without_series_query,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     COMPONENT,
@@ -98,23 +103,33 @@ class Change:
 
 
 class VersionComponentsAndValues(NamedTuple):
+    """Each series is named without its numbers, which ``list_unchanged_series`` compares."""
+
     components: dict[ComponentKey, int]
     values: dict[ValueKey, tuple[int, StoredValue]]
-    outputs: tuple[int, ...]
+    series: dict[ValueKey, SeriesInVersion]
 
 
 async def read_version_components_and_values(
     connection: AsyncConnection, lineage: Lineage
 ) -> VersionComponentsAndValues:
     components = (await connection.execute(build_rows_in_version_query(COMPONENTS, lineage))).all()
-    values = (await connection.execute(build_rows_in_version_query(VALUES, lineage))).all()
+    values = (await connection.execute(build_values_in_version_without_series_query(lineage))).all()
     return VersionComponentsAndValues(
         {
             ComponentKey(name=row.name, component_type=row.component_type): row.row_id
             for row in components
         },
-        {_build_value_key(row): (row.row_id, parse_stored_value(row)) for row in values},
-        tuple(row.row_id for row in values if row.is_output),
+        {
+            _build_value_key(row): (row.row_id, parse_stored_value(row))
+            for row in values
+            if row.value_kind != SERIES
+        },
+        {
+            _build_value_key(row): build_series_in_version(row)
+            for row in values
+            if row.value_kind == SERIES
+        },
     )
 
 
@@ -168,9 +183,13 @@ def _build_value_key(row: Row[Any]) -> ValueKey:
 
 
 def build_change(
-    parent: VersionComponentsAndValues, content: IncomingComponentsAndValues
+    parent: VersionComponentsAndValues,
+    content: IncomingComponentsAndValues,
+    unchanged_series: Set[ValueKey],
+    framework_name: str,
 ) -> Change:
-    """A changed value is one removal row and one new row; an unchanged one is nothing."""
+    """A changed value is one removal row and one new row; an unchanged one is nothing.
+    ``unchanged_series`` names each series of ``parent`` that ``content`` holds unchanged."""
     held = {key: value for key, (_, value) in parent.values.items()}
     return Change(
         added_components=content.components - parent.components.keys(),
@@ -180,10 +199,21 @@ def build_change(
         added_values={
             key: value for key, value in content.values.items() if held.get(key) != value
         },
-        removed_values=tuple(
-            row_id
-            for key, (row_id, value) in parent.values.items()
-            if content.values.get(key) != value
+        removed_values=(
+            *(
+                row_id
+                for key, (row_id, value) in parent.values.items()
+                if content.values.get(key) != value
+            ),
+            *(
+                series.row_id
+                for key, series in parent.series.items()
+                if key not in unchanged_series
+            ),
+        ),
+        copied_values=IncomingSeries.build(
+            framework_name,
+            {key: values for key, values in content.series.items() if key not in unchanged_series},
         ),
     )
 

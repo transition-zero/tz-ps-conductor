@@ -5,10 +5,12 @@ from typing import Any, ClassVar, Literal
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     FloatArray,
+    NetworkAwaitingSeries,
     NetworkModel,
     Parameter,
     SeriesIdentity,
@@ -168,3 +170,118 @@ class TestTheModelOfADumpWithSeriesLengths:
 
         with pytest.raises(SeriesLengthMismatchError, match="'p_set' of Load 'city' holds 2 value"):
             NetworkModel.parse_with_series_values(network.serialize_with_series_lengths(), values)
+
+
+def _parse_awaiting_series(network: NetworkModel) -> NetworkAwaitingSeries:
+    return NetworkAwaitingSeries.parse(network.serialize_with_series_lengths())
+
+
+class TestTheModelOfADumpWithSeriesInParts:
+    def test_each_series_takes_its_values_from_the_part_that_holds_it(self) -> None:
+        # Arrange
+        network = _build_network()
+        awaiting = _parse_awaiting_series(network)
+
+        # Act
+        for identity, values in network.iterate_series_values():
+            awaiting.add_series_values({identity: values})
+
+        # Assert
+        parsed = awaiting.build_network()
+        assert _spell_series_values(parsed) == _spell_series_values(network)
+        assert parsed.serialize_with_series_lengths() == network.serialize_with_series_lengths()
+
+    def test_a_series_holds_a_read_only_copy_of_its_part(self) -> None:
+        # Arrange
+        awaiting = _parse_awaiting_series(_build_network())
+        part = {_GAS: np.array([0.1, 0.2, 0.3]), _CITY: np.array([1.0, 2.0, 3.0])}
+
+        # Act
+        awaiting.add_series_values(part)
+
+        # Assert
+        held = dict(awaiting.build_network().iterate_series_values())[_GAS]
+        assert not np.shares_memory(held, part[_GAS])
+        assert not held.flags.writeable
+
+    def test_a_big_endian_part_is_held_as_native_numbers(self) -> None:
+        # Arrange
+        awaiting = _parse_awaiting_series(_build_network())
+        part = {
+            _GAS: np.array([0.1, math.nan, -0.0], dtype=">f8"),
+            _CITY: np.array([1.0, 2.0, 3.0], dtype=">f8"),
+        }
+
+        # Act
+        awaiting.add_series_values(part)
+
+        # Assert
+        held = dict(awaiting.build_network().iterate_series_values())[_GAS]
+        assert held.dtype == np.dtype(np.float64)
+        assert np.array_equal(held, [0.1, math.nan, -0.0], equal_nan=True)
+
+    def test_a_series_no_part_holds_is_refused(self) -> None:
+        # Arrange
+        awaiting = _parse_awaiting_series(_build_network())
+        awaiting.add_series_values({_GAS: np.array([0.1, 0.2, 0.3])})
+
+        # Act / Assert
+        with pytest.raises(SeriesLengthMismatchError, match="'p_set' of Load 'city' holds 0 value"):
+            awaiting.build_network()
+
+    def test_a_part_holding_another_count_is_refused(self) -> None:
+        awaiting = _parse_awaiting_series(_build_network())
+
+        with pytest.raises(SeriesLengthMismatchError, match="'p_set' of Load 'city' holds 2 value"):
+            awaiting.add_series_values({_CITY: np.array([1.0, 2.0])})
+
+    def test_a_series_the_document_does_not_hold_apart_is_left_out(self) -> None:
+        # Arrange
+        network = _build_network()
+        awaiting = _parse_awaiting_series(network)
+        stranger = SeriesIdentity("Load", "city", "q_set")
+
+        # Act
+        awaiting.add_series_values(
+            {**dict(network.iterate_series_values()), stranger: np.array([1.0, 2.0, 3.0])}
+        )
+
+        # Assert
+        assert stranger not in dict(awaiting.build_network().iterate_series_values())
+
+    def test_a_series_held_apart_twice_is_refused(self) -> None:
+        # Arrange
+        document = _build_network().serialize_with_series_lengths()
+        document["parameters"].append(dict(_find_parameter(document, _GAS)))
+
+        # Act / Assert
+        with pytest.raises(ValidationError, match="duplicate parameter for attribute 'p_max_pu'"):
+            NetworkAwaitingSeries.parse(document)
+
+    def test_a_series_a_part_gives_twice_is_refused(self) -> None:
+        # Arrange
+        awaiting = _parse_awaiting_series(_build_network())
+        awaiting.add_series_values({_GAS: np.array([0.1, 0.2, 0.3])})
+
+        # Act / Assert
+        with pytest.raises(ValidationError, match="duplicate parameter for attribute 'p_max_pu'"):
+            awaiting.add_series_values({_GAS: np.array([0.1, 0.2, 0.3])})
+
+    def test_a_series_of_a_component_the_network_lacks_is_refused_as_the_model_refuses_it(
+        self,
+    ) -> None:
+        """A reader of a stored network reports a ValidationError as a corrupt record."""
+        # Arrange
+        document = _build_network().serialize_with_series_lengths()
+        ghost = {**_find_parameter(document, _GAS), "component_name": "ghost"}
+        document["parameters"].append(ghost)
+
+        # Act / Assert
+        with pytest.raises(ValidationError, match="no component 'ghost' of type 'Generator'"):
+            NetworkModel.parse_with_series_values(
+                document,
+                {
+                    **dict(_build_network().iterate_series_values()),
+                    SeriesIdentity("Generator", "ghost", "p_max_pu"): np.array([1.0, 2.0, 3.0]),
+                },
+            )

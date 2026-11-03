@@ -11,41 +11,62 @@ if TYPE_CHECKING:
 _BYTES_PER_MIB = 1024**2
 _BYTES_PER_GIB = 1024**3
 
-# Fitted to the peak footprint of two solves of one 24-bus network at 744 and 2,190
-# snapshots, 5.0 and 13.5 GiB. A network with another shape may fall off the line.
-_BYTES_PER_VARIABLE_PER_SNAPSHOT = 2200
-_FIXED_BYTES = 644_245_094
-
-_VARIABLES_PER_SNAPSHOT = {
-    "Bus": 1,
-    "Generator": 1,
-    "Link": 1,
-    "Line": 1,
-    "Transformer": 1,
-    "Store": 2,
-    "StorageUnit": 3,
+# Fitted to the peak footprint of the 12 solves that peaked above 1 GiB on a Mac, chiefly a
+# 24-bus zonal network with 2,643 generators at 168 to 6,570 snapshots and a meshed 585-bus
+# network with 948 lines and transformers at 168 to 744. Within -5.5% to +35% of those and
+# of the zonal network's full year, which the fit held out; -30% to +102% over 27 solves of
+# 9 networks, the worst on small ones. Buses and loads weigh nothing. Storage units and
+# stores keep 3 and 2 times a generator: no large network held enough of them to fit their
+# own weight.
+_FIXED_BYTES = 400 * _BYTES_PER_MIB
+_BYTES_PER_SNAPSHOT = {
+    "Generator": 2400,
+    "Link": 2400,
+    "Line": 20700,
+    "Transformer": 20700,
+    "StorageUnit": 7200,
+    "Store": 4800,
 }
 
 
 def calculate_estimated_solve_bytes(network: pypsa.Network) -> int:
     per_snapshot = sum(
         weight * len(network.components[name].static)
-        for name, weight in _VARIABLES_PER_SNAPSHOT.items()
+        for name, weight in _BYTES_PER_SNAPSHOT.items()
     )
-    return _FIXED_BYTES + _BYTES_PER_VARIABLE_PER_SNAPSHOT * per_snapshot * len(network.snapshots)
+    return _FIXED_BYTES + per_snapshot * len(network.snapshots)
 
 
-def build_memory_warning(network: pypsa.Network, limit_bytes: int | None) -> LogLine | None:
-    if limit_bytes is None:
-        return None
+def build_memory_warning(
+    network: pypsa.Network, limit_bytes: int | None, visible_memory_bytes: int | None
+) -> LogLine | None:
+    """``limit_bytes`` ``None`` is no limit, and the estimate is then compared with the
+    visible memory."""
+    if limit_bytes is not None:
+        return _build_warning_over(
+            network, limit_bytes, "This solve may need about {needs}, more than its {has} limit."
+        )
+    if visible_memory_bytes is not None:
+        return _build_warning_over(
+            network,
+            visible_memory_bytes,
+            "This solve may need about {needs}, more than this machine's {has}; "
+            "it may use swap and take a long time.",
+        )
+    return None
+
+
+def _build_warning_over(
+    network: pypsa.Network, ceiling_bytes: int, template: str
+) -> LogLine | None:
     estimate = calculate_estimated_solve_bytes(network)
-    if estimate <= limit_bytes:
+    if estimate <= ceiling_bytes:
         return None
-    needs, limit = _build_size_descriptions(estimate, limit_bytes)
+    needs, has = _build_size_descriptions(estimate, ceiling_bytes)
     return LogLine(
         at=datetime.now(UTC),
         source=LogSource.COMPOSER,
-        text=f"This solve may need about {needs}, more than its {limit} limit.",
+        text=template.format(needs=needs, has=has),
     )
 
 
