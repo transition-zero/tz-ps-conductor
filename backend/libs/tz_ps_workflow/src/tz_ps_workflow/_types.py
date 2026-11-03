@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import functools
+import operator
 import types
 from collections.abc import Callable
 from typing import Annotated, Any, Final, Union, get_args, get_origin, get_type_hints
@@ -51,7 +53,20 @@ def get_annotations(function: Callable[..., object]) -> dict[str, Any]:
 
 
 def _remove_metadata(annotation: object) -> object:
-    return get_args(annotation)[0] if get_origin(annotation) is Annotated else annotation
+    if get_origin(annotation) is Annotated:
+        return _remove_metadata(get_args(annotation)[0])
+    arguments = get_args(annotation)
+    plain_arguments = tuple(_remove_metadata(argument) for argument in arguments)
+    if plain_arguments == arguments:
+        return annotation
+    return _build_generic(annotation, plain_arguments)
+
+
+def _build_generic(annotation: object, arguments: tuple[object, ...]) -> object:
+    origin = get_origin(annotation)
+    if origin in _UNION_ORIGINS:
+        return functools.reduce(operator.or_, arguments)
+    return origin[arguments]  # type: ignore[index]
 
 
 def build_type_text(annotation: object) -> str:
