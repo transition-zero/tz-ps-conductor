@@ -724,7 +724,7 @@ function SeriesSetBoard({
 								<Button
 									variant="outline"
 									size="xs"
-									aria-label={`Add a ${attribute} series for ${component}`}
+									aria-label={`Add series for ${attribute} of ${component}`}
 									onClick={() => setAdding(body)}
 								>
 									<PlusIcon data-icon="inline-start" />

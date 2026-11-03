@@ -495,7 +495,7 @@ test("Add series on a generator without one opens the load dialog for it", async
 	// Act
 	await userEvent.click(
 		await within(await header("ES2-wind")).findByRole("button", {
-			name: "Add a p_max_pu series for ES2-wind",
+			name: "Add series for p_max_pu of ES2-wind",
 		}),
 	);
 
