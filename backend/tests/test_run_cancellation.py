@@ -10,7 +10,10 @@ from pathlib import Path
 
 import tz_ps_datawarehouse as datawarehouse
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_models import NetworkRef
+from tz_ps_models import (
+    RunInput,
+    RunTarget,
+)
 from tz_ps_runner import HandoverSpace, JobStatus, Runner
 
 from tests.support.cancel_child import RUN_ID, STATUS
@@ -23,7 +26,7 @@ _CHILD = "tests.support.cancel_child"
 
 
 class _NoExecutor:
-    def submit_solve(self, job_id: str, network: NetworkRef, params: object) -> None:
+    def submit_solve(self, job_id: str, input: RunInput, target: RunTarget, params: object) -> None:
         raise AssertionError("this process submits nothing")
 
     def cancel_solve(self, job_id: str) -> None:

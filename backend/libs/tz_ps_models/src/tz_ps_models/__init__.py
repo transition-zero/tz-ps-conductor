@@ -114,7 +114,20 @@ from tz_ps_models.references import (
     list_referrers,
     list_unresolved_references,
 )
-from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunMeasurements, RunView
+from tz_ps_models.run import (
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    NetworkRef,
+    NewVersionTarget,
+    Run,
+    RunAttempt,
+    RunInput,
+    RunMeasurements,
+    RunTarget,
+    RunView,
+    StoredVersionInput,
+)
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
 from tz_ps_models.run_result import (
     OBJECTIVE,
@@ -286,8 +299,15 @@ __all__ = [
     "NetworkImport",
     "Run",
     "RunAttempt",
+    "RunInput",
     "RunMeasurements",
+    "RunTarget",
     "RunView",
+    "HandoverInput",
+    "HandoverKeys",
+    "HandoverTarget",
+    "NewVersionTarget",
+    "StoredVersionInput",
     "JobAttempt",
     "LogLine",
     "LogSource",

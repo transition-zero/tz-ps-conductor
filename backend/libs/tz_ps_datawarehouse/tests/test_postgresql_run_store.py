@@ -28,12 +28,21 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRef,
     NetworkStatus,
+    NewVersionTarget,
     ProjectModel,
     RunAttempt,
+    StoredVersionInput,
     VersionId,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
+
+REQUEST = RunRequest(
+    input=StoredVersionInput(
+        network=NetworkRef(project=KEY.project, name=KEY.name, version_id=VersionId("1"))
+    ),
+    target=NewVersionTarget(),
+)
 
 
 @pytest.fixture()
@@ -74,8 +83,7 @@ def test_a_run_s_save_names_a_run_the_run_store_holds(
     warehouse: Warehouse, runs: DurableRunStore
 ) -> None:
     # Arrange
-    network = NetworkRef(project=KEY.project, name=KEY.name, version_id=VersionId("1"))
-    submission = runs.submit(RunRequest(network=network))
+    submission = runs.submit(REQUEST)
 
     # Act
     version_id = _save_a_run(
@@ -105,7 +113,7 @@ def test_a_restart_between_reading_the_lines_and_the_count_is_not_mixed_into_one
 ) -> None:
     # Arrange
     runs, other = build_run_store(storage), build_run_store(storage)
-    submission = runs.submit(RunRequest())
+    submission = runs.submit(REQUEST)
     line = LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="first try")
     runs.append_log(submission.job_id, 1, [line])
     count_the_restarts = postgresql_run_store._read_restart_count

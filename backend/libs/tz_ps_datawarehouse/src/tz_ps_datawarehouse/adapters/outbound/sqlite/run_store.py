@@ -96,7 +96,7 @@ class SqliteRunStore(DurableRunStore):
         migrate(self._engine)
 
     def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
-        validate_a_pinned_version(request.network)
+        validate_a_pinned_version(request.input)
         if idempotency_key == "":
             raise_logged(logger, EmptyIdempotencyKeyError())
         if idempotency_key is not None:
@@ -144,7 +144,7 @@ class SqliteRunStore(DurableRunStore):
             _create_job_row(connection, run_id, job_id)
         submission = RunSubmission(run_id=run_id, job_id=job_id, is_new=True)
         with set_log_context(run=run_id, job=job_id):
-            log_the_submission(logger, submission, request.network)
+            log_the_submission(logger, submission, request.input)
         return submission
 
     def get(self, run_id: str) -> Run:

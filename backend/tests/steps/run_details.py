@@ -12,14 +12,24 @@ import pytest
 from alembic import command
 from pytest_bdd import given, parsers, then, when
 from sqlalchemy import create_engine, text
-from tz_ps_datawarehouse import DurableRunStore
+from tz_ps_datawarehouse import DurableRunStore, RunRequest
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, Outcome, SeriesIdentity
+from tz_ps_models import (
+    OBJECTIVE,
+    SOLVE_TIME,
+    FailureReason,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    ObjectKey,
+    Outcome,
+    SeriesIdentity,
+)
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tests.steps.api_client import SNAPSHOT, get
+from tests.steps.api_client import FRAMEWORK, SNAPSHOT, get
 from tests.steps.api_lifecycle import (
     LifecycleContext,
     SolvedResult,
@@ -141,6 +151,23 @@ def _insert_old_run(
     )
 
 
+def _build_keys(prefix: str) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
+
+
+@when("a run that reads a handover and writes a handover is submitted")
+def _(lifecycle_context: LifecycleContext) -> None:
+    runner = lifecycle_context.runner
+    assert runner is not None, "no runner has been started"
+    request = RunRequest(
+        input=HandoverInput(framework=FRAMEWORK, keys=_build_keys("workflow-run/run-7/load")),
+        target=HandoverTarget(keys=_build_keys("workflow-run/run-7/solve")),
+    )
+    lifecycle_context.run_id = runner.solve(request)
+
+
 @when(parsers.parse('the run recorded as "{label}" is fetched'))
 def _(
     lifecycle_context: LifecycleContext, run_details_context: RunDetailsContext, label: str
@@ -220,6 +247,12 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, reason: str, error: str) -> None:
     run = _body(lifecycle_context)
     assert (run["failure_reason"], run["error"]) == (reason, error), run
+
+
+@then("the run names no network")
+def _(lifecycle_context: LifecycleContext) -> None:
+    run = _body(lifecycle_context)
+    assert run["network"] is None, run
 
 
 @then("the run is listed as it reads")

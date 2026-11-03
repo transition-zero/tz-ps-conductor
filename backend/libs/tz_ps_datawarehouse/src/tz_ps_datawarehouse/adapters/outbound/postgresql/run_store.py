@@ -121,7 +121,7 @@ class PostgresqlRunStore(AsyncDurableRunStore):
     async def submit(
         self, request: RunRequest, *, idempotency_key: str | None = None
     ) -> RunSubmission:
-        validate_a_pinned_version(request.network)
+        validate_a_pinned_version(request.input)
         if idempotency_key == "":
             raise_logged(logger, EmptyIdempotencyKeyError())
         if idempotency_key is not None:
@@ -167,7 +167,7 @@ class PostgresqlRunStore(AsyncDurableRunStore):
             await connection.execute(_STATEMENTS.build_job_insert(run.run_id, job_id))
         submission = RunSubmission(run_id=run.run_id, job_id=job_id, is_new=True)
         with set_log_context(run=run.run_id, job=job_id):
-            log_the_submission(logger, submission, run.request.network)
+            log_the_submission(logger, submission, run.request.input)
         return submission
 
     async def get(self, run_id: str) -> Run:

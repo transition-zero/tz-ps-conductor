@@ -54,9 +54,11 @@ from tz_ps_models import (
     ProjectRecord,
     ReferenceStrength,
     Run,
+    RunInput,
     SeriesIndex,
     SolveOption,
     StorableText,
+    StoredVersionInput,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueKind,
@@ -2982,7 +2984,7 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
         failure_reason=_find_failure_reason(attempt),
-        network=_build_run_network(run.network),
+        network=_build_run_network(run.input),
         output_version_id=run.output_version_id,
         submitted_at=run.created_at,
         started_at=attempt.started_at,
@@ -2993,9 +2995,10 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
     )
 
 
-def _build_run_network(network: NetworkRef | None) -> NetworkRef | None:
-    if network is None:
+def _build_run_network(input: RunInput) -> NetworkRef | None:
+    if not isinstance(input, StoredVersionInput):
         return None
+    network = input.network
     return network.model_copy(update={"project": serialize_project_name(network.project)})
 
 

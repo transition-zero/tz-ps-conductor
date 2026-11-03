@@ -1977,21 +1977,21 @@ components:
             - type: 'null'
           description: >-
             The objective the solve reached. Null until the run succeeds; for a run
-            that succeeded before runs kept it; for a solver that reported none; for a
-            solve of a model that was never saved; and when the solved version's record
-            could not be read. A null objective therefore does not mean an old run.
+            that succeeded before runs kept it; for a solver that reported none; and
+            when the solved version's record could not be read. A null objective
+            therefore does not mean an old run.
         solve_seconds:
           type: [number, 'null']
           description: >-
             How long the solver took, in seconds. Null until the run succeeds; for a
             run that succeeded before runs kept it; for a solver that reported none or
-            a time no number can hold; for a solve of a model that was never saved; and
-            when the solved version's record could not be read.
+            a time no number can hold; and when the solved version's record could not
+            be read.
         network:
           oneOf:
             - $ref: '#/components/schemas/RunNetwork'
             - type: 'null'
-          description: Null for a run submitted from a network that was never saved.
+          description: Null for a run that reads a handover in place of a stored network.
         solve_params:
           type: object
           additionalProperties: true
@@ -2002,8 +2002,8 @@ components:
           type: [string, 'null']
           description: >-
             The network version this run wrote its results onto. Follow it to read
-            the solved model. Null until the run reaches an outcome, and for a solve
-            of a model that was never saved.
+            the solved model. Null until the run reaches an outcome, and for a run that
+            writes no new version, such as one that writes a handover.
 
     FailureReason:
       type: string

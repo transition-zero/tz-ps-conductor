@@ -24,7 +24,10 @@ from tz_ps_models import (
     LogSource,
     NetworkModel,
     NetworkRef,
+    NewVersionTarget,
     RunResult,
+    StoredVersionInput,
+    VersionId,
 )
 from tz_ps_runner import Runner
 
@@ -118,7 +121,9 @@ def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
 def test_a_durable_solve_succeeds(
     durable_runner: Runner, dispatch_model: NetworkModel, stored_dispatch: NetworkRef
 ) -> None:
-    run_id = durable_runner.solve(stored_dispatch, {})
+    run_id = durable_runner.solve(
+        RunRequest(input=StoredVersionInput(network=stored_dispatch), target=NewVersionTarget())
+    )
 
     _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
@@ -134,7 +139,9 @@ def test_a_durable_solve_succeeds(
 def test_the_run_record_outlives_the_runner(
     durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
 ) -> None:
-    run_id = durable_runner.solve(stored_dispatch, {})
+    run_id = durable_runner.solve(
+        RunRequest(input=StoredVersionInput(network=stored_dispatch), target=NewVersionTarget())
+    )
     _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
     # A store opened fresh against the same file is what a restarted process sees.
@@ -160,7 +167,11 @@ def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
 def test_a_time_resolved_solve_reads_back_one_value_per_snapshot(
     durable_runner: Runner, stored_time_resolved: NetworkRef
 ) -> None:
-    run_id = durable_runner.solve(stored_time_resolved, {})
+    run_id = durable_runner.solve(
+        RunRequest(
+            input=StoredVersionInput(network=stored_time_resolved), target=NewVersionTarget()
+        )
+    )
 
     _wait_until(lambda: durable_runner.find_outcome(run_id) is not None)
 
@@ -210,7 +221,14 @@ def test_the_run_store_keeps_the_log_cap_the_durable_section_names(
     clear_dependencies()
     runner = build_runner()
     try:
-        submission = runner.runs.submit(RunRequest())
+        submission = runner.runs.submit(
+            RunRequest(
+                input=StoredVersionInput(
+                    network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+                ),
+                target=NewVersionTarget(),
+            )
+        )
         lines = [
             LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text=text)
             for text in ("first", "second", "third", "last")
@@ -243,7 +261,9 @@ class TestAFailedPublish:
 
     def _failed_run(self, runner: Runner, network: NetworkRef) -> str:
         stop_failing = self._refusing_warehouse(runner)
-        run_id = runner.solve(network, {})
+        run_id = runner.solve(
+            RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+        )
         _wait_until(lambda: runner.find_outcome(run_id) is not None)
         stop_failing()
         return run_id

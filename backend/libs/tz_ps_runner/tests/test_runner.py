@@ -14,11 +14,33 @@ from tz_ps_datawarehouse import (
     RunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_models import Job, NetworkRef, RecordResult, VersionId
+from tz_ps_models import (
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    Job,
+    NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
+    RecordResult,
+    RunInput,
+    RunTarget,
+    StoredVersionInput,
+    VersionId,
+)
 from tz_ps_runner import Executor, HandoverSpace, Outcome, Runner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+
+BASELINE_REQUEST = RunRequest(input=StoredVersionInput(network=BASELINE), target=NewVersionTarget())
+
+
+def _build_keys(prefix: str) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
+
 
 _CONCURRENT_REPLAYS = 8
 _BLOCKED_COMPLETION_SECONDS = 0.2
@@ -31,17 +53,21 @@ class _RecordingExecutor:
 
     def __init__(self, store: DurableRunStore) -> None:
         self.calls: list[str] = []
+        self.dispatched: list[tuple[RunInput, RunTarget, Mapping[str, object]]] = []
         self._store = store
         self._lock = threading.Lock()
 
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         if self._store.record_dispatch(job_id, f"workflow-{job_id}") is not RecordResult.APPLIED:
             return
         with self._lock:
             self.calls.append(job_id)
+            self.dispatched.append((input, target, params))
 
 
 class _CompletingDuringTheRead(SqliteRunStore):
@@ -78,14 +104,30 @@ def _runner_dispatching_to(
     )
 
 
+def test_solve_hands_the_executor_what_the_run_reads_and_where_it_writes(
+    run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
+) -> None:
+    executor = _RecordingExecutor(run_store)
+    runner = _runner_dispatching_to(run_store, executor, networks, projects)
+    asked = RunRequest(
+        input=HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/run-7/load")),
+        target=HandoverTarget(keys=_build_keys("workflow-run/run-7/solve")),
+        solve_params={"solver": "highs"},
+    )
+
+    runner.solve(asked)
+
+    assert executor.dispatched == [(asked.input, asked.target, {"solver": "highs"})]
+
+
 def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
     run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
 ) -> None:
     executor = _RecordingExecutor(run_store)
     runner = _runner_dispatching_to(run_store, executor, networks, projects)
 
-    run_id = runner.solve(BASELINE, {}, idempotency_key="retry-me")
-    runner.solve(BASELINE, {}, idempotency_key="retry-me")
+    run_id = runner.solve(BASELINE_REQUEST, idempotency_key="retry-me")
+    runner.solve(BASELINE_REQUEST, idempotency_key="retry-me")
 
     assert executor.calls == [runner.get_latest_job(run_id).job_id]
 
@@ -97,9 +139,9 @@ def test_a_replayed_submission_dispatches_a_job_nothing_ran(
     executor ever saw; the client's retry is what repairs it."""
     executor = _RecordingExecutor(run_store)
     runner = _runner_dispatching_to(run_store, executor, networks, projects)
-    stranded = run_store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
+    stranded = run_store.submit(BASELINE_REQUEST, idempotency_key="retry-me")
 
-    runner.solve(BASELINE, {}, idempotency_key="retry-me")
+    runner.solve(BASELINE_REQUEST, idempotency_key="retry-me")
 
     assert executor.calls == [stranded.job_id]
 
@@ -115,7 +157,7 @@ def test_concurrent_replays_of_one_submission_start_one_workflow(
 
     def replay() -> str:
         barrier.wait()
-        return runner.solve(BASELINE, {}, idempotency_key="retry-me")
+        return runner.solve(BASELINE_REQUEST, idempotency_key="retry-me")
 
     with ThreadPoolExecutor(max_workers=_CONCURRENT_REPLAYS) as pool:
         replayed = [pool.submit(replay) for _ in range(_CONCURRENT_REPLAYS)]
@@ -157,7 +199,7 @@ def test_a_completion_during_the_read_still_resolves_the_waiter(
     nothing, and the caller would block until its own timeout."""
     store = _CompletingDuringTheRead(database_url)
     runner = _runner_dispatching_to(store, _RecordingExecutor(store), networks, projects)
-    submission = store.submit(RunRequest())
+    submission = store.submit(BASELINE_REQUEST)
 
     def complete() -> None:
         runner.record_outcome(submission.job_id, Outcome.build_success())

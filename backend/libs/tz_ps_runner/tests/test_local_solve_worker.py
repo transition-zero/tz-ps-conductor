@@ -4,7 +4,7 @@ import logging
 import pickle
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import override
+from typing import NamedTuple, override
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -20,15 +20,22 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_models import (
     OBJECTIVE,
     ComponentModel,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
     NetworkRef,
+    NewVersionTarget,
     ObjectKey,
     Parameter,
     ProjectModel,
     RecordResult,
     Run,
+    RunInput,
+    RunTarget,
+    StoredVersionInput,
     VersionId,
     VersionInfo,
 )
@@ -80,7 +87,9 @@ def _handover_keys_of(store: ObjectStore, job_id: str) -> list[ObjectKey]:
 
 
 def _drive(runner: Runner, job_id: str, network: NetworkRef) -> None:
-    attempt = runner.worker.solve(SolveTask(job_id, network, {}, 1))
+    attempt = runner.worker.solve(
+        SolveTask(job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1)
+    )
     published = runner.worker.publish(job_id, attempt)
     runner.worker.record_outcome(job_id, published)
 
@@ -227,7 +236,13 @@ def run_against_an_unwritable_warehouse(
         handover=HandoverSpace(handover_store),
     )
     reference = NetworkRef(project="acme", name="baseline", version_id=version.version_id)
-    return runner, run_store.submit(RunRequest(network=reference)).run_id, reference
+    return (
+        runner,
+        run_store.submit(
+            RunRequest(input=StoredVersionInput(network=reference), target=NewVersionTarget())
+        ).run_id,
+        reference,
+    )
 
 
 def test_a_handover_the_warehouse_refused_is_deleted_with_the_rest(
@@ -258,7 +273,9 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
         executor=runner_executor,
         handover=HandoverSpace(handover_store),
     )
-    run_id = unreachable_run_store.submit(RunRequest(network=stored_network)).run_id
+    run_id = unreachable_run_store.submit(
+        RunRequest(input=StoredVersionInput(network=stored_network), target=NewVersionTarget())
+    ).run_id
     runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
 
@@ -324,7 +341,9 @@ def test_a_storage_failure_logs_one_error_with_its_traceback(
 
     # Act
     with caplog.at_level(logging.DEBUG, logger="tz_ps_runner.worker"):
-        attempt = runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
+        attempt = runner.worker.solve(
+            SolveTask(job_id, StoredVersionInput(network=stored_network), NewVersionTarget(), {}, 1)
+        )
 
     # Assert
     assert attempt.outcome.failure_reason is FailureReason.STORAGE_ERROR
@@ -344,7 +363,9 @@ def test_a_solve_error_logs_one_info_with_its_reason_and_detail(
 
     # Act
     with caplog.at_level(logging.DEBUG, logger="tz_ps_runner.worker"):
-        runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
+        runner.worker.solve(
+            SolveTask(job_id, StoredVersionInput(network=stored_network), NewVersionTarget(), {}, 1)
+        )
 
     # Assert
     records = [
@@ -391,7 +412,9 @@ def test_a_record_from_a_solve_names_the_run_and_job_of_its_attempt(
     job_id = runner.runs.create_job(run_id)
 
     # Act
-    runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
+    runner.worker.solve(
+        SolveTask(job_id, StoredVersionInput(network=stored_network), NewVersionTarget(), {}, 1)
+    )
 
     # Assert
     assert worker_log_contexts.contexts
@@ -408,7 +431,9 @@ def test_a_record_from_a_publish_names_the_run_and_job_of_its_attempt(
     runner, run_id, reference = run_against_an_unwritable_warehouse
     runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
-    attempt = runner.worker.solve(SolveTask(job_id, reference, {}, 1))
+    attempt = runner.worker.solve(
+        SolveTask(job_id, StoredVersionInput(network=reference), NewVersionTarget(), {}, 1)
+    )
     worker_log_contexts.contexts.clear()
 
     # Act
@@ -418,11 +443,11 @@ def test_a_record_from_a_publish_names_the_run_and_job_of_its_attempt(
     assert worker_log_contexts.contexts == [{"run": run_id, "job": job_id}]
 
 
-def test_a_publish_for_a_run_of_an_unsaved_network_logs_why_it_writes_no_version(
+def test_a_publish_for_a_run_of_a_handover_logs_why_it_writes_no_version(
     runner: Runner, run_store: RunStore, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Arrange
-    job_id = run_store.submit(RunRequest()).job_id
+    job_id = run_store.submit(RunRequest(input=_HANDOVER_INPUT, target=_HANDOVER_TARGET)).job_id
 
     # Act
     with caplog.at_level(logging.INFO, logger="tz_ps_runner.worker"):
@@ -431,7 +456,11 @@ def test_a_publish_for_a_run_of_an_unsaved_network_logs_why_it_writes_no_version
     # Assert
     records = [record for record in caplog.records if record.name == "tz_ps_runner.worker"]
     assert [(record.levelno, record.getMessage()) for record in records] == [
-        (logging.INFO, f"job {job_id!r} wrote no version: its run names no stored network")
+        (
+            logging.INFO,
+            f"job {job_id!r} wrote no version: its run does not solve a stored version "
+            "into a new version",
+        )
     ]
 
 
@@ -446,7 +475,10 @@ def test_a_record_from_recording_an_outcome_names_the_run_and_job_of_its_attempt
     runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
     published = runner.worker.publish(
-        job_id, runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
+        job_id,
+        runner.worker.solve(
+            SolveTask(job_id, StoredVersionInput(network=stored_network), NewVersionTarget(), {}, 1)
+        ),
     )
 
     def _refuse(*_args: object, **_kwargs: object) -> RecordResult:
@@ -477,7 +509,9 @@ def test_a_solver_is_asked_with_the_run_and_job_of_its_attempt(
     job_id = runner.runs.create_job(run_id)
 
     # Act
-    runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
+    runner.worker.solve(
+        SolveTask(job_id, StoredVersionInput(network=stored_network), NewVersionTarget(), {}, 1)
+    )
 
     # Assert
     assert asked == [{"run": run_id, "job": job_id}]
@@ -506,7 +540,9 @@ def test_a_measurement_read_that_fails_costs_the_measurements_not_the_outcome(
     # Arrange
     runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
-    attempt = runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
+    attempt = runner.worker.solve(
+        SolveTask(job_id, StoredVersionInput(network=stored_network), NewVersionTarget(), {}, 1)
+    )
     published = runner.worker.publish(job_id, attempt)
 
     def _refuse(*_args: object, **_kwargs: object) -> NetworkRecord:
@@ -531,10 +567,14 @@ class _EmptySolver:
 
     framework = "pypsa"
 
+    def __init__(self) -> None:
+        self.solved = 0
+
     def is_provisioned(self) -> bool:
         return True
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
+        self.solved += 1
         return write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1234.5})
 
 
@@ -569,9 +609,11 @@ class _InlineExecutor:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         assert self._worker is not None
-        attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
+        attempt = self._worker.solve(SolveTask(job_id, input, target, params, 1))
         published = self._worker.publish(job_id, attempt)
         self._worker.record_outcome(job_id, published)
 
@@ -596,9 +638,84 @@ class TestTheRunAuthorsAVersion:
         runner = _solving_runner(run_store, networks, projects, handover_store)
         reference = NetworkRef(project="acme", name="ghost", version_id=VersionId("v1"))
 
-        run_id = runner.solve(reference, {})
+        run_id = runner.solve(
+            RunRequest(input=StoredVersionInput(network=reference), target=NewVersionTarget())
+        )
 
         assert runner.get_run(run_id).output_version_id is None
+
+
+def _build_keys(prefix: str) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
+
+
+_HANDOVER_INPUT = HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/run-7/load"))
+
+_HANDOVER_TARGET = HandoverTarget(keys=_build_keys("workflow-run/run-7/solve"))
+
+
+def _build_handover_request(kinds: str, stored: NetworkRef) -> RunRequest:
+    stored_input = StoredVersionInput(network=stored)
+    return {
+        "handover into a new version": RunRequest(input=_HANDOVER_INPUT, target=NewVersionTarget()),
+        "stored version into a handover": RunRequest(input=stored_input, target=_HANDOVER_TARGET),
+        "handover into a handover": RunRequest(input=_HANDOVER_INPUT, target=_HANDOVER_TARGET),
+    }[kinds]
+
+
+class _RefusedRun(NamedTuple):
+    runner: Runner
+    run_id: str
+    version_before: VersionId
+
+
+@pytest.mark.parametrize(
+    "kinds",
+    ["handover into a new version", "stored version into a handover", "handover into a handover"],
+)
+class TestARunThatReadsOrWritesAHandoverIsRefused:
+    @pytest.fixture
+    def refused(
+        self,
+        kinds: str,
+        run_store: DurableRunStore,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        handover_store: ObjectStore,
+    ) -> _RefusedRun:
+        projects.create(ProjectModel(name="acme"))
+        first = networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="pypsa"),
+            "create network",
+        )
+        stored = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
+        runner = _solving_runner(run_store, networks, projects, handover_store)
+        run_id = runner.solve(_build_handover_request(kinds, stored))
+        return _RefusedRun(runner, run_id, first.version_id)
+
+    def test_the_run_fails_as_invalid(self, refused: _RefusedRun) -> None:
+        outcome = refused.runner.find_outcome(refused.run_id)
+
+        assert outcome is not None
+        assert outcome.failure_reason is FailureReason.INVALID
+
+    def test_no_solver_takes_the_run_and_it_never_starts(self, refused: _RefusedRun) -> None:
+        solver = refused.runner.solvers.get_solver("pypsa")
+
+        assert isinstance(solver, _EmptySolver)
+        assert solver.solved == 0
+        assert refused.runner.get_latest_job(refused.run_id).started_at is None
+
+    def test_the_run_writes_no_version(
+        self, refused: _RefusedRun, networks: NetworkWarehouse
+    ) -> None:
+        # A NON_VERSIONED write keeps one version but gives it a new id.
+        current = networks.get_record(_KEY).version.version_id
+
+        assert current == refused.version_before
+        assert refused.runner.get_run(refused.run_id).output_version_id is None
 
 
 class TestARecordedAttemptDoesNotGrowWithTheNetwork:
@@ -633,9 +750,13 @@ class TestARecordedAttemptDoesNotGrowWithTheNetwork:
         return network
 
     def _attempt_at(self, runner: Runner, network: NetworkRef) -> SolveAttempt:
-        run_id = runner.runs.submit(RunRequest(network=network)).run_id
+        run_id = runner.runs.submit(
+            RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+        ).run_id
         job_id = runner.runs.create_job(run_id)
-        return runner.worker.solve(SolveTask(job_id, network, {}, 1))
+        return runner.worker.solve(
+            SolveTask(job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1)
+        )
 
     def test_a_thousandfold_larger_input_records_the_same_size(
         self, runner: Runner, networks: NetworkWarehouse, projects: ProjectWarehouse
