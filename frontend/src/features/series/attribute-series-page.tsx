@@ -84,6 +84,7 @@ import { CellProblems, RangeTools } from "./series-grid-tools";
 import {
 	type AttributeAddress,
 	attributeSeriesQueryOptions,
+	type SetReadSize,
 	versionParams,
 } from "./series-read";
 import {
@@ -125,45 +126,47 @@ export async function loadSeriesSetPage(
 	{ attribute, version }: Pick<SeriesSetSearch, "attribute" | "version">,
 ): Promise<void> {
 	try {
-		const [{ framework }] = await Promise.all([
-			queryClient.ensureQueryData(
-				getGetNetworkSuspenseQueryOptions(
-					project,
-					network,
-					versionParams(version),
-				),
+		const networkRead = queryClient.ensureQueryData(
+			getGetNetworkSuspenseQueryOptions(
+				project,
+				network,
+				versionParams(version),
 			),
+		);
+		const independent = Promise.all([
 			queryClient.ensureQueryData(
 				getGetNetworkSuspenseQueryOptions(project, network),
 			),
+			queryClient.ensureQueryData(indexQueryOptions(project, network, version)),
 		]);
-		const types = await queryClient.ensureQueryData(
-			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
-		);
-		if (!types.items.some((item) => item.url_token === type)) {
-			throw notFound();
-		}
 		void queryClient.prefetchQuery(
 			componentRowsQueryOptions(project, network, type, version),
 		);
-		const [description] = await Promise.all([
-			queryClient.ensureQueryData(
-				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
-			),
-			queryClient.ensureQueryData(indexQueryOptions(project, network, version)),
-		]);
+		// Keeps a failure here from going unhandled while the network read is awaited.
+		independent.catch(() => undefined);
+		const shown = await networkRead;
+		const { framework } = shown;
+		const typesRead = queryClient.ensureQueryData(
+			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
+		);
+		const descriptionRead = queryClient.ensureQueryData(
+			getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
+		);
+		descriptionRead.catch(() => undefined);
+		const types = await typesRead;
+		if (!types.items.some((item) => item.url_token === type)) {
+			throw notFound();
+		}
+		const [description] = await Promise.all([descriptionRead, independent]);
 		if (attribute === undefined) {
 			return;
 		}
 		const field = description.fields.find((item) => item.name === attribute);
 		if (field !== undefined && isOutputSeries(field)) {
-			const rows = await queryClient.ensureQueryData(
-				componentRowsQueryOptions(project, network, type, version),
-			);
 			void queryClient.prefetchQuery(
 				outputQueryOptions(
 					{ project, network, type, attribute, version },
-					rows.items.length,
+					{ steps: (shown.timesteps ?? []).length },
 				),
 			);
 			return;
@@ -181,8 +184,8 @@ const isOutputSeries = (field: FieldDescription) =>
 
 const outputQueryOptions = (
 	address: Omit<AttributeAddress, "components">,
-	components: number,
-) => attributeSeriesQueryOptions(address, components, true);
+	size: SetReadSize,
+) => attributeSeriesQueryOptions(address, size, true);
 
 const NO_HELD: Record<string, number> = {};
 
@@ -222,7 +225,7 @@ export function AttributeSeriesPage({
 	const outputRead = useQuery({
 		...outputQueryOptions(
 			{ project, network, type, attribute: output?.name ?? "", version },
-			rowsRead?.items.length ?? 0,
+			{ steps: (networkRead.timesteps ?? []).length },
 		),
 		enabled: output !== undefined && rowsRead !== undefined,
 	});
@@ -620,7 +623,7 @@ function SeriesSetBoard({
 		...(isOutput
 			? outputQueryOptions(
 					{ project, network: name, type, attribute, version },
-					everyRow.length,
+					{ steps: (network.timesteps ?? []).length },
 				)
 			: attributeSeriesQueryOptions(
 					{
@@ -631,7 +634,7 @@ function SeriesSetBoard({
 						version,
 						components: holders,
 					},
-					holders.length,
+					{ steps: (network.timesteps ?? []).length },
 				)),
 		enabled: isOutput || holders.length > 0,
 	});
@@ -721,7 +724,7 @@ function SeriesSetBoard({
 								<Button
 									variant="outline"
 									size="xs"
-									aria-label={`Add a ${attribute} series for ${component}`}
+									aria-label={`Add series for ${attribute} of ${component}`}
 									onClick={() => setAdding(body)}
 								>
 									<PlusIcon data-icon="inline-start" />

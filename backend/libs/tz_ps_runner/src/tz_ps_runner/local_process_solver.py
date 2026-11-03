@@ -90,8 +90,8 @@ class SolveProcessSettings:
     work_directory: Path
     """Holds one directory for each solve that runs now, and nothing else."""
 
-    memory_limit_bytes: int
-    """Applies to the solve process once the solve is prepared."""
+    memory_limit_bytes: int | None
+    """Applies to the solve process once the solve is prepared. ``None`` applies none."""
 
     poll_seconds: float
     """How often a running solve asks ``SolveRequest.cancellation``."""
@@ -361,11 +361,12 @@ def _answer_one_solve(
 
 
 def _solve_under_the_limit(
-    prepared: PreparedSolve, limit_bytes: int, channel: _SolveProcessChannel
+    prepared: PreparedSolve, limit_bytes: int | None, channel: _SolveProcessChannel
 ) -> SolveResponse:
-    footprint_ceiling = limit_memory(limit_bytes)
-    if footprint_ceiling is not None:
-        channel.write_footprint_ceiling(footprint_ceiling)
+    if limit_bytes is not None:
+        footprint_ceiling = limit_memory(limit_bytes)
+        if footprint_ceiling is not None:
+            channel.write_footprint_ceiling(footprint_ceiling)
     try:
         prepared.solver.solve(prepared.request)
     except Exception as failure:
@@ -386,7 +387,12 @@ def _is_a_failure_to_get_memory(failure: Exception) -> bool:
     return is_near_the_memory_limit()
 
 
-def _build_out_of_memory(limit_bytes: int) -> SolveErrorResponse:
+def _build_out_of_memory(limit_bytes: int | None) -> SolveErrorResponse:
+    if limit_bytes is None:
+        return SolveErrorResponse(
+            reason=FailureReason.OUT_OF_MEMORY,
+            detail="the solve ran out of memory, with no memory limit set",
+        )
     return SolveErrorResponse(
         reason=FailureReason.OUT_OF_MEMORY,
         detail=f"the solve went over its memory limit of {_describe_bytes(limit_bytes)}",

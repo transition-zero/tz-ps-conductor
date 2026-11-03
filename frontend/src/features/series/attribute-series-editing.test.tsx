@@ -451,7 +451,7 @@ test("a draft cell past the end of the time axis is left out of the save", async
 	});
 });
 
-test("a time axis longer than one window is read in windows at the first's version and saved whole", async () => {
+test("a long time axis is read whole in one request and saved whole", async () => {
 	// Arrange
 	const labels = Array.from({ length: 25_001 }, (_, hour) =>
 		new Date(Date.UTC(2030, 0, 1, hour)).toISOString().slice(0, 16),
@@ -481,15 +481,15 @@ test("a time axis longer than one window is read in windows at the first's versi
 	await waitFor(() => expect(patches).toHaveLength(1), { timeout: 30_000 });
 	expect(reads.slice(0, 2)).toEqual([
 		{
-			offset: "0",
-			limit: "25000",
+			offset: null,
+			limit: null,
 			version: null,
 			components: ["ES1-solar", "ES1-ccgt"],
 		},
 		{
-			offset: "25000",
-			limit: "25000",
-			version: "v-7",
+			offset: null,
+			limit: null,
+			version: null,
 			components: ["ES1-solar", "ES1-ccgt"],
 		},
 	]);

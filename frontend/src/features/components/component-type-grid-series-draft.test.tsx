@@ -136,7 +136,7 @@ test("a series only the draft holds shows its chip and counts in the header befo
 	);
 	expect(
 		within(cell).queryByRole("button", {
-			name: "Add a p_max_pu series for ES1-ccgt",
+			name: "Add series for p_max_pu of ES1-ccgt",
 		}),
 	).not.toBeInTheDocument();
 	expect(
@@ -270,7 +270,7 @@ test("Remove series on a series only the draft holds drops it from the draft wit
 	);
 	expect(
 		await within(await ccgtCell()).findByRole("button", {
-			name: "Add a p_max_pu series for ES1-ccgt",
+			name: "Add series for p_max_pu of ES1-ccgt",
 		}),
 	).toBeInTheDocument();
 	expect(deletes).toEqual([]);

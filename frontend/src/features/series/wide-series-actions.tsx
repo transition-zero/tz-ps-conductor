@@ -75,7 +75,7 @@ export function DownloadMatchedButton({
 						attribute: field.name,
 						version,
 					},
-					holders.length,
+					{ steps: (network.timesteps ?? []).length },
 					true,
 				),
 			);

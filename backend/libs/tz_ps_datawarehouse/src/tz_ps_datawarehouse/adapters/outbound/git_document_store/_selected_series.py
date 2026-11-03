@@ -1,4 +1,5 @@
-"""The input series of one stored version, copied into one parquet object."""
+"""The input series, or the output series, of one stored version, copied into one
+parquet object."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from tz_ps_models import (
     HeldSeries,
     SeriesIdentity,
     SeriesSelection,
+    build_results_only_document,
     document_without_results,
 )
 from tz_ps_ports import StoredObject
@@ -30,21 +32,21 @@ from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 
-def write_input_series(
+def write_selected_series(
     target: StoredObject,
-    inputs: dict[str, Any],
+    selected: dict[str, Any],
     stored: StoredSeries,
     limits: DuckdbLimits,
 ) -> None:
-    """``inputs`` is what ``build_selected_inputs`` answers for the stored network
-    document, and ``stored`` the parquet that same version owns, holding at least the
-    partitions ``inputs`` names. A series held inline passes through Python, as a
-    handover's does.
+    """``selected`` is what ``build_selected_inputs`` or ``build_selected_outputs`` answers
+    for the stored network document, and ``stored`` the parquet that same version owns,
+    holding at least the partitions ``selected`` names. A series held inline passes through
+    Python, as a handover's does.
 
     A write through the bridge commits when its stream closes, so a failure part way
     discards ``target`` before it raises.
     """
-    version_to_write = build_version_to_write(inputs, HANDOVER_INLINE_LIMIT)
+    version_to_write = build_version_to_write(selected, HANDOVER_INLINE_LIMIT)
     try:
         with open_series_connection(limits, version_to_write.series_values, target) as connection:
             kept = version_to_write.series_to_copy_from_previous_version
@@ -63,12 +65,20 @@ def write_input_series(
         raise
 
 
-def list_held_series(document: dict[str, Any]) -> list[HeldSeries]:
-    """A series with no value is left out, because ``write_input_series`` copies no row
-    for it."""
+def list_held_inputs(document: dict[str, Any]) -> list[HeldSeries]:
+    return _list_held_series(document_without_results(document))
+
+
+def list_held_outputs(document: dict[str, Any]) -> list[HeldSeries]:
+    return _list_held_series(build_results_only_document(document))
+
+
+def _list_held_series(document: dict[str, Any]) -> list[HeldSeries]:
+    """A series with no value is left out, because ``write_selected_series`` copies no
+    row for it."""
     held = (
         HeldSeries(_build_identity(parameter), read_series_length(parameter))
-        for parameter in document_without_results(document).get("parameters", [])
+        for parameter in document.get("parameters", [])
         if is_a_series(parameter)
     )
     return [series for series in held if series.length]
@@ -79,15 +89,26 @@ def build_selected_inputs(
 ) -> dict[str, Any]:
     """The document without its results, keeping only the parameters ``selection``
     keeps."""
-    inputs = document_without_results(document)
+    return _build_selected(document_without_results(document), selection)
+
+
+def build_selected_outputs(
+    document: dict[str, Any], selection: SeriesSelection | None
+) -> dict[str, Any]:
+    """The document holding only its results, keeping only the parameters ``selection``
+    keeps."""
+    return _build_selected(build_results_only_document(document), selection)
+
+
+def _build_selected(document: dict[str, Any], selection: SeriesSelection | None) -> dict[str, Any]:
     if selection is None:
-        return inputs
-    inputs["parameters"] = [
+        return document
+    document["parameters"] = [
         parameter
-        for parameter in inputs.get("parameters", [])
+        for parameter in document.get("parameters", [])
         if selection.is_selected(_build_identity(parameter))
     ]
-    return inputs
+    return document
 
 
 def _build_identity(parameter: dict[str, Any]) -> SeriesIdentity:

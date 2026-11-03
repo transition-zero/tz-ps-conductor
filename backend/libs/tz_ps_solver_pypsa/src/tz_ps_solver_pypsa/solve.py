@@ -64,8 +64,12 @@ def solve_handover(
     # The estimate is fitted to PyPSA's own build. It overstates limits_as_bounds' peak, so
     # that run is not warned; with sparse_kirchhoff it overstates only a meshed AC network's.
     if not limits_as_bounds:
-        warning = build_memory_warning(
-            read.network, limits.solve_memory_limit_bytes if limits is not None else None
+        warning = (
+            build_memory_warning(
+                read.network, limits.solve_memory_limit_bytes, limits.visible_memory_bytes
+            )
+            if limits is not None
+            else None
         )
         if warning is not None:
             request.log.write([warning])

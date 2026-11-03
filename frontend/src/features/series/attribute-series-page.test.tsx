@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
@@ -23,6 +23,7 @@ import {
 	network,
 	networkPage,
 } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import {
 	act,
 	renderWithRouter,
@@ -494,7 +495,7 @@ test("Add series on a generator without one opens the load dialog for it", async
 	// Act
 	await userEvent.click(
 		await within(await header("ES2-wind")).findByRole("button", {
-			name: "Add a p_max_pu series for ES2-wind",
+			name: "Add series for p_max_pu of ES2-wind",
 		}),
 	);
 
@@ -619,4 +620,90 @@ test("the old series grid URL of an input lands here with the attribute and vers
 		version: "v-7",
 	});
 	expect(await screen.findByLabelText("Filter generators")).toBeInTheDocument();
+});
+
+test("a cold open starts the reads that need no earlier answer while the network and the type list are held", async () => {
+	// Arrange
+	arrangeSet();
+	const iberia = network("Iberia 2035", "iberia-base", {
+		version_id: "v-7",
+		timesteps: LABELS,
+		component_counts: { generators: GENERATORS.length },
+	});
+	const started: string[] = [];
+	let releaseNetwork = () => {};
+	let releaseTypes = () => {};
+	const networkHeld = new Promise<void>((resolve) => {
+		releaseNetwork = resolve;
+	});
+	const typesHeld = new Promise<void>((resolve) => {
+		releaseTypes = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			started.push("network");
+			await networkHeld;
+			return iberia;
+		}),
+		getListFrameworkComponentTypesMockHandler(async () => {
+			started.push("types");
+			await typesHeld;
+			return componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]);
+		}),
+		getGetFrameworkComponentTypeMockHandler(() => {
+			started.push("fields");
+			return GENERATOR;
+		}),
+		getListComponentsMockHandler(() => {
+			started.push("rows");
+			return componentPage(GENERATORS);
+		}),
+		getGetNetworkSeriesIndexMockHandler(() => {
+			started.push("index");
+			return { version_id: "v-7", series: {} };
+		}),
+	);
+
+	// Act
+	const rendered = renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(started).toEqual(expect.arrayContaining(["rows", "index"])),
+	);
+	releaseNetwork();
+	await waitFor(() =>
+		expect(started).toEqual(expect.arrayContaining(["types", "fields"])),
+	);
+	releaseTypes();
+	await rendered;
+	await screen.findByRole("heading", { level: 1, name: /p_max_pu/ });
+});
+
+test("an unknown type whose own reads fail before the type list arrives still renders not-found", async () => {
+	// Arrange
+	arrangeSet();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await delay(100);
+			return componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]);
+		}),
+		http.get("*/frameworks/:framework/component-types/:type", () =>
+			problemResponse(500, "internal-error", "The type could not be read."),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: PAGE.replace("/generators/", "/widgets/"),
+	});
+
+	// Assert
+	expect(await screen.findByText("Page not found")).toBeInTheDocument();
 });

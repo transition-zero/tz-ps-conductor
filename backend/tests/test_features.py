@@ -23,7 +23,6 @@ from tests.steps.component_listings import *  # noqa: F401, F403
 from tests.steps.component_reads_without_series import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
 from tests.steps.component_referrers import *  # noqa: F401, F403
-from tests.steps.component_updates import *  # noqa: F401, F403
 from tests.steps.component_write_requirements import *  # noqa: F401, F403
 from tests.steps.component_writes_without_series import *  # noqa: F401, F403
 from tests.steps.constraint_vocabulary import *  # noqa: F401, F403

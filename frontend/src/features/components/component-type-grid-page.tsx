@@ -39,14 +39,12 @@ import {
 	getGetFrameworkComponentTypeSuspenseQueryOptions,
 	getListFrameworkComponentTypesSuspenseQueryOptions,
 } from "#/sdk/generated/registry/registry";
-import { Badge } from "#/ui/components/badge";
 import { Button, buttonVariants } from "#/ui/components/button";
 import {
 	PageBody,
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
-	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import type { FileDrop } from "#/ui/hooks/use-file-drop";
@@ -403,20 +401,6 @@ export function ComponentTypeGridPage({
 				<PageHeader>
 					<PageHeaderHeading>
 						<PageHeaderTitle>{description.component_type}</PageHeaderTitle>
-						<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
-							<Badge
-								variant="outline"
-								className="font-mono"
-								render={
-									<Link
-										to="/frameworks/$framework/component-types/$type"
-										params={{ framework, type }}
-									/>
-								}
-							>
-								{type}
-							</Badge>
-						</PageHeaderSubtitle>
 					</PageHeaderHeading>
 					<PageHeaderActions>
 						{seriesPageField !== undefined && (

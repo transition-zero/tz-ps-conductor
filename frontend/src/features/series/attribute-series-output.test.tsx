@@ -118,7 +118,7 @@ test("an output opens in the set view with every generator's output from the res
 		"Set selected cells",
 		"Undo",
 		"Import a sheet",
-		/^Add a p series/,
+		/^Add series for p of/,
 	]) {
 		expect(screen.queryByRole("button", { name })).toBeNull();
 	}

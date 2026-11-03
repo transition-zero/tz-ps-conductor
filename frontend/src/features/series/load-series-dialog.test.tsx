@@ -118,7 +118,7 @@ test("a 3-hourly 2019 file loads into an hourly 2030 axis as one titled version 
 	// Arrange
 	arrangeSeries({ version: "v-9", timesteps: HOURS });
 	const writes = captureWrites();
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 	expect(
 		dialog.getByText("No series yet · 1 at every timestep"),
 	).toBeInTheDocument();
@@ -164,7 +164,7 @@ test("match by position from the start, holding the last value, writes the file'
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
 	const writes = captureWrites();
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 	await choose(
 		dialog,
 		["utc_time,pv", "2019-06-01T00:00,0", "2019-06-01T03:00,3"].join("\n"),
@@ -191,7 +191,7 @@ test("a network without regular dates matches by label and offers no year choice
 	// Arrange
 	arrangeSeries({ timesteps: ["d1h1", "d1h2", "d1h3"] });
 	const writes = captureWrites();
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, ["label,pv", "d1h1,1", "d1h3,3"].join("\n"));
@@ -216,7 +216,7 @@ test("a network without regular dates matches by label and offers no year choice
 test("the preview draws the file's points over the fitted series", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, THREE_HOURLY_2019);
@@ -259,7 +259,7 @@ test.each([
 	async (_name, timesteps, rows) => {
 		// Arrange
 		arrangeSeries({ timesteps });
-		const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+		const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 		// Act
 		await choose(dialog, rows.join("\n"));
@@ -275,7 +275,7 @@ test.each([
 test("the drop zone states the 50 MB cap, and a larger file is refused before it is read", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 	expect(
 		dialog.getByText("Drop a .csv file of up to 50 MB here, or"),
 	).toBeInTheDocument();
@@ -294,7 +294,7 @@ test("the drop zone states the 50 MB cap, and a larger file is refused before it
 test("a file the browser cannot read is refused with a message", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, THREE_HOURLY_2019, { unreadable: true });
@@ -309,7 +309,7 @@ test("a file the browser cannot read is refused with a message", async () => {
 test("a time that is not ISO 8601 is refused on the time column", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, ["time,pv", "01/01/2030 00:00,1"].join("\n"));
@@ -465,7 +465,7 @@ function dropOnDialog(file: File) {
 test("a file dropped anywhere on the dialog goes through the file field's extension check", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	dropOnDialog(new File(["x"], "solar.txt"));
@@ -487,7 +487,7 @@ test("a lone numeric column with one value per timestep is read in timestep orde
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
 	const writes = captureWrites();
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, ["pv", "5", "4", "3", "2", "1", "0"].join("\n"));
@@ -510,7 +510,7 @@ test("a lone numeric column with one value per timestep is read in timestep orde
 test("a lone column with the wrong number of rows is refused", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(dialog, ["pv", "5", "4", "3"].join("\n"));
@@ -527,7 +527,7 @@ test("the Load button sits in a footer that stays in view while the dialog scrol
 	arrangeSeries({ timesteps: HOURS });
 
 	// Act
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Assert
 	expect(
@@ -543,7 +543,7 @@ test("the preview's y range fits the file's points in the visible window, not th
 		new Date(Date.UTC(2030, 0, 1, index)).toISOString().slice(0, 16),
 	);
 	arrangeSeries({ timesteps: hours });
-	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
 	await choose(

@@ -183,8 +183,6 @@ Route loaders prefetch; components read from the cache.
   not on a highlighted rail row.
 - A newly added CLI component that trips a Biome rule joins the `overrides` entry in
   `biome.json`, for that rule only.
-- The shell's sections are `SECTIONS` in `src/features/shell/section.ts`; a new one
-  joins it there.
 
 ### Shared pieces
 
@@ -228,7 +226,7 @@ them is a review finding. Paths are under `src/`.
 | The project names to list, `<No Project>` only once its listing holds a network or while it is current | `shownProjectNames` | `features/projects/reserved-project` |
 | A write's `If-Match`, and the refresh after it | `ifMatch`, `settle` | `features/series/series-write` |
 | A whole series and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
-| One attribute's series across a type | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |
+| One attribute's series across a type, read whole in parts of at most `PART_VALUES` values and a short URL each, a longer single series in windows of `PART_VALUES` steps, sized by `{ steps }`; the parts of a set of names | `attributeSeriesQueryOptions`, `readAttributeSeries`, `PART_VALUES`, `seriesParts` | `features/series/series-read` |
 | A series CSV, its template, and reading a CSV | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
 | A column of values from a CSV | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
 | A CSV text cell guarded against formulas; every CSV writer and reader uses it | `guardFormula`, `unguardFormula` | `lib/formula-guard` |

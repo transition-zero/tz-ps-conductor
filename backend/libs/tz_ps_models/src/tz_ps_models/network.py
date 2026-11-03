@@ -351,7 +351,7 @@ class NetworkModel(NamedModel):
             if isinstance(c, ComponentModel):
                 components.append(c)
             elif isinstance(c, dict):
-                built = _load_component(fw, c)
+                built = load_component(fw, c)
                 if not isinstance(built, ComponentModel):
                     raise TypeError(
                         f"component factory must return ComponentModel, got {type(built)}"
@@ -1171,6 +1171,16 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     return cleared
 
 
+def build_results_only_document(document: Mapping[str, Any]) -> dict[str, Any]:
+    """A stored network document whose parameters are only the last solve's outputs.
+
+    Its components are kept whole, so every output still names a component it holds. On a
+    framework this deployment does not register it holds no parameter, as
+    ``document_without_results`` then keeps every one.
+    """
+    return {**document, "parameters": list_output_parameters(document)}
+
+
 def build_document_with_constraints(
     document: Mapping[str, Any], constraints: Sequence[CustomConstraint]
 ) -> dict[str, Any]:
@@ -1187,7 +1197,7 @@ def _serialize_constraint_list(constraints: Sequence[CustomConstraint]) -> list[
 
 _LENGTH = "length"
 
-_STORAGE_TAGS = ("form", _LENGTH)
+STORAGE_TAGS = ("form", _LENGTH)
 """What a warehouse adds to a parameter it stores (``NetworkDocument.document``), which a
 ``Parameter`` refuses as an extra field."""
 
@@ -1199,7 +1209,7 @@ def parse_network_without_series(document: Mapping[str, Any]) -> NetworkModel:
         {
             **document,
             "parameters": [
-                {key: value for key, value in parameter.items() if key not in _STORAGE_TAGS}
+                {key: value for key, value in parameter.items() if key not in STORAGE_TAGS}
                 for parameter in _parameters_of(document)
                 if parameter.get("value_kind") in (ValueKind.CONSTANT, ValueKind.CURVE)
             ],
@@ -1218,7 +1228,7 @@ def _parameters_without_outputs(
     ]
 
 
-def _load_component(framework: Framework, raw: dict[str, Any]) -> ComponentModel:
+def load_component(framework: Framework, raw: dict[str, Any]) -> ComponentModel:
     """Loading is lenient where building is strict: a part the framework does not declare
     loads as a generic component, so the rest of the network stays typed and the part is
     kept on the next save."""

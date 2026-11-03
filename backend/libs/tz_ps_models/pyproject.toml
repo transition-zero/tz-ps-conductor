@@ -2,7 +2,7 @@
 name = "tz-ps-models"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
-dependencies = ["numpy>=2", "pydantic>=2.10", "tz-ps-expressions"]
+dependencies = ["numpy>=2", "pydantic>=2.12", "tz-ps-expressions"]
 
 [build-system]
 requires = ["hatchling"]

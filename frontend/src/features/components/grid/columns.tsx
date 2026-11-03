@@ -318,7 +318,7 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 				<Button
 					variant="outline"
 					size="xs"
-					aria-label={`Add a ${field.name} series for ${row.key}`}
+					aria-label={`Add series for ${field.name} of ${row.key}`}
 					title={isUnsaved ? "Save the component first" : undefined}
 					disabled={isUnsaved}
 					onClick={(event) => {
