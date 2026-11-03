@@ -1,0 +1,446 @@
+{
+  "constraints": [
+    {
+      "text": "0.3 * sum(Load.p_set) <= sum(Generator.p)",
+      "valid": true
+    },
+    {
+      "text": "5000 == sum(Store.e_nom)",
+      "valid": true
+    },
+    {
+      "text": "sum(A.x) - 2 * sum(B.x) + 3 - 4 + sum(C.x) - sum(D.x) >= 0",
+      "valid": true
+    },
+    {
+      "text": "-sum(A.x) >= 1 - -sum(B.x)",
+      "valid": true
+    },
+    {
+      "text": "sum(A.x) == 1",
+      "valid": true
+    },
+    {
+      "text": "sum(A.x) <= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(A.x) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[carrier=wind].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator[carrier in (wind, \"battery charger\", solar)].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[carrier=\"battery charger\", bus=\"VIC\"].p_nom) == 0.95 * sum(Link[carrier=\"battery discharger\", bus=\"VIC battery\"].p_nom)",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus=\"battery charger\"].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus='VIC battery'].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus=\"  padded  \"].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus=\"in\"].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus=VIC].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus=\"node.1\"].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus=2030].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus=\"say \\\"hi\\\"\"].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus='it\\'s'].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus=\"back\\\\slash\"].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(Link[bus=\"C:\\path\"].p_nom) >= 1",
+      "valid": true
+    },
+    {
+      "text": "  2 *sum ( Link [ bus = \"VIC\" ,\n\tcarrier in( a ,b ) ] . p_nom )>=-1 ",
+      "valid": true
+    },
+    {
+      "text": "42 * sum(A.x) >= 42",
+      "valid": true
+    },
+    {
+      "text": "0.95 * sum(A.x) >= 0.95",
+      "valid": true
+    },
+    {
+      "text": ".5 * sum(A.x) >= .5",
+      "valid": true
+    },
+    {
+      "text": "7. * sum(A.x) >= 7.",
+      "valid": true
+    },
+    {
+      "text": "1e3 * sum(A.x) >= 1e3",
+      "valid": true
+    },
+    {
+      "text": "2.5E-2 * sum(A.x) >= 2.5E-2",
+      "valid": true
+    },
+    {
+      "text": "1e+2 * sum(A.x) >= 1e+2",
+      "valid": true
+    },
+    {
+      "text": "-3 * sum(A.x) >= -3",
+      "valid": true
+    },
+    {
+      "text": "-1.5e2 * sum(A.x) >= -1.5e2",
+      "valid": true
+    },
+    {
+      "text": "sum(TechNode[techs=ccgt, nodes in (A, B)].flow_cap) <= sum(Any.at_all)",
+      "valid": true
+    },
+    {
+      "text": "sum(A.x) + 5 == 0.95 * sum(B.x) - 2",
+      "valid": true
+    },
+    {
+      "text": "10 <= sum(A.x)",
+      "valid": true
+    },
+    {
+      "text": "sum(sum.in) >= sum(in[sum=in, in in (sum, in)].sum)",
+      "valid": true
+    },
+    {
+      "text": "sum(A[k=1e400].x) >= 1",
+      "valid": true
+    },
+    {
+      "text": "sum(A.x) >= 1.e5",
+      "valid": true
+    },
+    {
+      "text": "sum(A.x) > 5",
+      "refusal": {
+        "position": 9,
+        "message": "Use `>=`. An optimiser can't hold a strict inequality, so the value at the boundary is allowed."
+      }
+    },
+    {
+      "text": "sum(A.x) < 5",
+      "refusal": {
+        "position": 9,
+        "message": "Use `<=`. An optimiser can't hold a strict inequality, so the value at the boundary is allowed."
+      }
+    },
+    {
+      "text": "sum(A.x) * sum(B.x) >= 0",
+      "refusal": {
+        "position": 9,
+        "message": "Two quantities can't be multiplied: a constraint must be linear, so a quantity can only be multiplied by a number."
+      }
+    },
+    {
+      "text": "1 <= 2 * sum(A.x) * sum(B[k=v].x)",
+      "refusal": {
+        "position": 18,
+        "message": "Two quantities can't be multiplied: a constraint must be linear, so a quantity can only be multiplied by a number."
+      }
+    },
+    {
+      "text": "",
+      "refusal": {
+        "position": 0,
+        "message": "Expected a number or `sum(`, but found the end."
+      }
+    },
+    {
+      "text": "   ",
+      "refusal": {
+        "position": 3,
+        "message": "Expected a number or `sum(`, but found the end."
+      }
+    },
+    {
+      "text": "sum(A.x) >= ",
+      "refusal": {
+        "position": 12,
+        "message": "Expected a number or `sum(`, but found the end."
+      }
+    },
+    {
+      "text": "sum(A.x)",
+      "refusal": {
+        "position": 8,
+        "message": "Expected `==`, `<=` or `>=`, but found the end."
+      }
+    },
+    {
+      "text": "sum(A.x) = 1",
+      "refusal": {
+        "position": 9,
+        "message": "Use `==` to make the two sides equal."
+      }
+    },
+    {
+      "text": "sum(A.x) >= 1 <= 2",
+      "refusal": {
+        "position": 14,
+        "message": "Expected `+`, `-` or the end of the constraint, but found `<=`."
+      }
+    },
+    {
+      "text": "sum(A.x) >= 1 @",
+      "refusal": {
+        "position": 14,
+        "message": "`@` can't appear in a constraint."
+      }
+    },
+    {
+      "text": "sum A.x) >= 1",
+      "refusal": {
+        "position": 4,
+        "message": "Expected `(` after `sum`, but found `A`."
+      }
+    },
+    {
+      "text": "sum() >= 1",
+      "refusal": {
+        "position": 4,
+        "message": "Expected a component type, but found `)`."
+      }
+    },
+    {
+      "text": "sum(A >= 1",
+      "refusal": {
+        "position": 6,
+        "message": "Expected `[` or `.`, but found `>=`."
+      }
+    },
+    {
+      "text": "sum(A.x >= 1",
+      "refusal": {
+        "position": 8,
+        "message": "Expected `)`, but found `>=`."
+      }
+    },
+    {
+      "text": "sum(A.) >= 1",
+      "refusal": {
+        "position": 6,
+        "message": "Expected an attribute, but found `)`."
+      }
+    },
+    {
+      "text": "sum(A[].x) >= 1",
+      "refusal": {
+        "position": 6,
+        "message": "Expected a filter key, but found `]`."
+      }
+    },
+    {
+      "text": "sum(A[k].x) >= 1",
+      "refusal": {
+        "position": 7,
+        "message": "Expected `=` or `in` after the filter key, but found `]`."
+      }
+    },
+    {
+      "text": "sum(A[k=].x) >= 1",
+      "refusal": {
+        "position": 8,
+        "message": "Expected a value, but found `]`."
+      }
+    },
+    {
+      "text": "sum(A[k=v k2=w].x) >= 1",
+      "refusal": {
+        "position": 10,
+        "message": "Expected `,` or `]`, but found `k2`."
+      }
+    },
+    {
+      "text": "sum(A[k in ()].x) >= 1",
+      "refusal": {
+        "position": 12,
+        "message": "Expected a value, but found `)`."
+      }
+    },
+    {
+      "text": "sum(A[k in (v w)].x) >= 1",
+      "refusal": {
+        "position": 14,
+        "message": "Expected `,` or `)`, but found `w`."
+      }
+    },
+    {
+      "text": "sum(A[k in v].x) >= 1",
+      "refusal": {
+        "position": 11,
+        "message": "Expected `(` after `in`, but found `v`."
+      }
+    },
+    {
+      "text": "sum(A[k=\"v].x) >= 1",
+      "refusal": {
+        "position": 8,
+        "message": "This value has no closing \"."
+      }
+    },
+    {
+      "text": "sum(A[k='v].x) >= 1",
+      "refusal": {
+        "position": 8,
+        "message": "This value has no closing '."
+      }
+    },
+    {
+      "text": "sum(A[k=v) >= 1",
+      "refusal": {
+        "position": 9,
+        "message": "Expected `,` or `]`, but found `)`."
+      }
+    },
+    {
+      "text": "sum(A[k=v]) >= 1",
+      "refusal": {
+        "position": 10,
+        "message": "Expected `.` and an attribute after `]`, but found `)`."
+      }
+    },
+    {
+      "text": "sum(A.x) * 2 >= 1",
+      "refusal": {
+        "position": 9,
+        "message": "Write the number before the quantity, as in `2 * sum(…)`."
+      }
+    },
+    {
+      "text": "2 * 3 >= 1",
+      "refusal": {
+        "position": 4,
+        "message": "Expected `sum(` after `*`, but found `3`."
+      }
+    },
+    {
+      "text": "2 sum(A.x) >= 1",
+      "refusal": {
+        "position": 2,
+        "message": "Expected `==`, `<=` or `>=`, but found `sum`."
+      }
+    },
+    {
+      "text": "Link.p_nom >= 1",
+      "refusal": {
+        "position": 0,
+        "message": "Expected a number or `sum(`, but found `Link`."
+      }
+    },
+    {
+      "text": "1e400 * sum(A.x) >= 0",
+      "refusal": {
+        "position": 0,
+        "message": "This number is too large."
+      }
+    },
+    {
+      "text": "sum(A.x) >= 1e400",
+      "refusal": {
+        "position": 12,
+        "message": "This number is too large."
+      }
+    },
+    {
+      "text": "sum(A.x) >= - x",
+      "refusal": {
+        "position": 14,
+        "message": "Expected a number or `sum(` after `-`, but found `x`."
+      }
+    },
+    {
+      "text": "sum(A.x) >= 1e",
+      "refusal": {
+        "position": 13,
+        "message": "Expected `+`, `-` or the end of the constraint, but found `e`."
+      }
+    },
+    {
+      "text": "sum(A.x) >= 1.5.5",
+      "refusal": {
+        "position": 15,
+        "message": "Expected `+`, `-` or the end of the constraint, but found `.5`."
+      }
+    },
+    {
+      "text": "sum(A.x) > 5 > 3",
+      "refusal": {
+        "position": 9,
+        "message": "Use `>=`. An optimiser can't hold a strict inequality, so the value at the boundary is allowed."
+      }
+    },
+    {
+      "text": "sum(A.x >",
+      "refusal": {
+        "position": 8,
+        "message": "Expected `)`, but found `>`."
+      }
+    },
+    {
+      "text": "sum(A.x) >= 1 @ sum(",
+      "refusal": {
+        "position": 14,
+        "message": "`@` can't appear in a constraint."
+      }
+    },
+    {
+      "text": "sum(Link[bus=node.1].p_nom) >= 1",
+      "refusal": {
+        "position": 17,
+        "message": "Expected `,` or `]`, but found `.1`."
+      }
+    },
+    {
+      "text": "sum(Generator.p_nom[carrier=wind]) >= 1",
+      "refusal": {
+        "position": 19,
+        "message": "Expected `)`, but found `[`."
+      }
+    },
+    {
+      "text": "sum(flow_cap[techs=ccgt]) <= 5",
+      "refusal": {
+        "position": 24,
+        "message": "Expected `.` and an attribute after `]`, but found `)`."
+      }
+    }
+  ]
+}

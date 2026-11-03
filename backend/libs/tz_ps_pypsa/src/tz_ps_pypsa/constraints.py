@@ -316,28 +316,28 @@ _Finding = tuple[str, int, ProblemSeverity]
 def _check_quantity(network: NetworkModel, quantity: Quantity) -> list[_Finding]:
     definition = find_quantity_definition(quantity.name)
     if definition is None:
-        return [
-            (_describe_unknown_name(quantity.name), quantity.name_position, ProblemSeverity.ERROR)
-        ]
+        return [_build_unknown_quantity_finding(quantity)]
     errors = _list_key_errors(definition, quantity)
     if errors:
         return errors
     return _list_unmatched(definition, quantity, _list_component_values(network, definition))
 
 
-def _describe_unknown_name(name: str) -> str:
-    type_name, dot, attribute = name.partition(".")
-    if not dot or not attribute:
-        return f"Write a PyPSA quantity as `Type.attribute`, such as `Link.p_nom`, not `{name}`."
+def _build_unknown_quantity_finding(quantity: Quantity) -> _Finding:
+    type_name = quantity.component_type
     if not any(declared.name == type_name for declared in component_types):
-        return f"PyPSA has no component type `{type_name}`."
+        message = f"PyPSA has no component type `{type_name}`."
+        return (message, quantity.component_type_position, ProblemSeverity.ERROR)
     offered = [
-        each.name for each in build_vocabulary().values() if each.component_type == type_name
+        f"`{definition.name}`"
+        for definition in build_vocabulary().values()
+        if definition.component_type == type_name
     ]
-    if not offered:
-        return f"`{name}` is not a quantity a constraint can use. {type_name} offers none."
-    listed = _join([f"`{each}`" for each in offered], "and")
-    return f"`{name}` is not a quantity a constraint can use. {type_name} offers {listed}."
+    listed = _join(offered, "and") if offered else "none"
+    message = (
+        f"`{quantity.name}` is not a quantity a constraint can use. {type_name} offers {listed}."
+    )
+    return (message, quantity.attribute_position, ProblemSeverity.ERROR)
 
 
 def _list_key_errors(definition: QuantityDefinition, quantity: Quantity) -> list[_Finding]:

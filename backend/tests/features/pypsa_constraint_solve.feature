@@ -12,7 +12,7 @@ Feature: Solving a PyPSA network with custom constraints
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
     And the expansion components are added to "acme"/"baseline"
-    And the constraints of the network are replaced with [{"name": "gas_floor", "expression": "sum(Generator.p_nom[name=\"gas\"]) >= 40"}, {"name": "gas_cap", "expression": "sum(Generator.p_nom) <= 1000"}]
+    And the constraints of the network are replaced with [{"name": "gas_floor", "expression": "sum(Generator[name=\"gas\"].p_nom) >= 40"}, {"name": "gas_cap", "expression": "sum(Generator.p_nom) <= 1000"}]
     Then the API answers 200
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
@@ -27,7 +27,7 @@ Feature: Solving a PyPSA network with custom constraints
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
     And the expansion components are added to "acme"/"baseline"
-    And the constraints of the network are replaced with [{"name": "gas_floor", "expression": "sum(Generator.p_nom[name=\"gas\"]) >= 40"}]
+    And the constraints of the network are replaced with [{"name": "gas_floor", "expression": "sum(Generator[name=\"gas\"].p_nom) >= 40"}]
     And a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     And the results of network "baseline" of "acme" are fetched

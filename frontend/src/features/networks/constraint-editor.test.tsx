@@ -36,7 +36,7 @@ const CONSTRAINTS = "*/projects/:project/networks/:name/constraints";
 
 const CAP: Constraint = {
 	name: "Gas cap",
-	expression: 'sum(Generator.p[carrier="gas"]) <= 4000',
+	expression: 'sum(Generator[carrier="gas"].p) <= 4000',
 };
 const RATIO: Constraint = {
 	name: "Battery ratio",
@@ -103,7 +103,7 @@ function optionTexts() {
 		.map((option) => option.firstChild?.textContent);
 }
 
-test("typing sum(Li offers the Link quantities, and the arrow keys and Enter write one in", async () => {
+test("typing sum(Li offers the component types, and the arrow keys and Enter write one in", async () => {
 	// Arrange
 	serveNetwork();
 	const { box } = await openAddDialog();
@@ -112,20 +112,58 @@ test("typing sum(Li offers the Link quantities, and the arrow keys and Enter wri
 	await userEvent.type(box, "sum(Li");
 
 	// Assert
-	expect(optionTexts()).toEqual([
-		"Line.s_nom",
-		"Link.p_nom",
-		"Link.p0",
-		"Link.p1",
-	]);
+	expect(optionTexts()).toEqual(["Line", "Link"]);
 	await userEvent.keyboard("{ArrowDown}{Enter}");
-	expect(box).toHaveValue("sum(Link.p_nom");
+	expect(box).toHaveValue("sum(Link");
 	expect(
 		screen.queryByRole("listbox", { name: "Completions" }),
 	).not.toBeInTheDocument();
 });
 
-test("inside [carrier= the carriers the quantity's components hold are offered", async () => {
+test("after a type's dot its attributes are offered, each with its kind", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(Link.");
+
+	// Assert
+	expect(optionTexts()).toEqual(["p_nom", "p0", "p1"]);
+	expect(
+		within(screen.getByRole("listbox", { name: "Completions" }))
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["p_nomcapacity", "p0dispatch", "p1dispatch"]);
+	await userEvent.keyboard("{Enter}");
+	expect(box).toHaveValue("sum(Link.p_nom");
+});
+
+test("after a type's filters, a dot offers the type's attributes", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(box, 'sum(Generator[carrier="gas"].');
+
+	// Assert
+	expect(optionTexts()).toEqual(["p_nom", "p"]);
+});
+
+test("after [ the type's filter keys are offered", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(Transformer[[");
+
+	// Assert
+	expect(optionTexts()).toEqual(["name", "bus", "bus0", "bus1"]);
+});
+
+test("inside [carrier= the carriers the type's components hold are offered", async () => {
 	// Arrange
 	serveNetwork();
 	server.use(
@@ -148,12 +186,12 @@ test("inside [carrier= the carriers the quantity's components hold are offered",
 	const { box } = await openAddDialog();
 
 	// Act
-	await userEvent.type(box, "sum(Generator.p[[carrier=");
+	await userEvent.type(box, "sum(Generator[[carrier=");
 
 	// Assert
 	await waitFor(() => expect(optionTexts()).toEqual(["solar", "wind"]));
 	await userEvent.keyboard("{ArrowDown}{Tab}");
-	expect(box).toHaveValue('sum(Generator.p[carrier="wind"');
+	expect(box).toHaveValue('sum(Generator[carrier="wind"');
 });
 
 test("Ctrl+Space opens the completions for the word at the cursor", async () => {
@@ -169,20 +207,14 @@ test("Ctrl+Space opens the completions for the word at the cursor", async () => 
 	await userEvent.keyboard("{Control>}[Space]{/Control}");
 
 	// Assert
-	expect(optionTexts()).toEqual([
-		"Line.s_nom",
-		"Link.p_nom",
-		"Link.p0",
-		"Link.p1",
-		"Load.p_set",
-	]);
+	expect(optionTexts()).toEqual(["Line", "Link", "Load"]);
 });
 
-test("accepting a quantity from inside a word replaces the whole word", async () => {
+test("accepting a type from inside a word replaces the whole word, and not the attribute after it", async () => {
 	// Arrange
 	serveNetwork();
 	const { box } = await openAddDialog();
-	await enter(box, "sum(Link.p_nom) <= 10");
+	await enter(box, "sum(Line.p0) <= 10");
 	await userEvent.keyboard("{Home}{ArrowRight>6/}");
 
 	// Act
@@ -190,7 +222,7 @@ test("accepting a quantity from inside a word replaces the whole word", async ()
 	await userEvent.keyboard("{ArrowDown}{Enter}");
 
 	// Assert
-	expect(box).toHaveValue("sum(Link.p_nom) <= 10");
+	expect(box).toHaveValue("sum(Link.p0) <= 10");
 });
 
 test("accepting a value from inside a quoted value replaces the whole value", async () => {
@@ -207,8 +239,8 @@ test("accepting a value from inside a quoted value replaces the whole value", as
 		),
 	);
 	const { box } = await openAddDialog();
-	await enter(box, 'sum(Generator.p[carrier="so\\"lar"]) <= 1');
-	await userEvent.keyboard("{Home}{ArrowRight>27/}");
+	await enter(box, 'sum(Generator[carrier="so\\"lar"].p) <= 1');
+	await userEvent.keyboard("{Home}{ArrowRight>25/}");
 
 	// Act
 	await userEvent.keyboard("{Control>}[Space]{/Control}");
@@ -216,7 +248,7 @@ test("accepting a value from inside a quoted value replaces the whole value", as
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	expect(box).toHaveValue('sum(Generator.p[carrier="solar"]) <= 1');
+	expect(box).toHaveValue('sum(Generator[carrier="solar"].p) <= 1');
 });
 
 test("typing a name sends one check once typing settles, not one per keystroke", async () => {
@@ -268,7 +300,7 @@ test("a completed value escapes its backslashes and quotes", async () => {
 	const { box } = await openAddDialog();
 
 	// Act
-	await userEvent.type(box, "sum(Generator.p[[carrier=");
+	await userEvent.type(box, "sum(Generator[[carrier=");
 	await waitFor(() =>
 		expect(optionTexts()).toEqual([String.raw`say "hi" \ bye`]),
 	);
@@ -276,7 +308,7 @@ test("a completed value escapes its backslashes and quotes", async () => {
 
 	// Assert
 	expect(box).toHaveValue(
-		String.raw`sum(Generator.p[carrier="say \"hi\" \\ bye"`,
+		String.raw`sum(Generator[carrier="say \"hi\" \\ bye"`,
 	);
 });
 
@@ -286,7 +318,7 @@ test("after a value holding an escaped quote, the next filter key is offered", a
 	const { box } = await openAddDialog();
 
 	// Act
-	await enter(box, String.raw`sum(Link.p_nom[carrier="a\"b", bu`);
+	await enter(box, String.raw`sum(Link[carrier="a\"b", bu`);
 
 	// Assert
 	expect(optionTexts()).toEqual(["bus", "bus0", "bus1"]);
@@ -309,49 +341,97 @@ test("inside [bus1= and [bus= a link's bus1 and bus0 values are offered", async 
 	const { box } = await openAddDialog();
 
 	// Act
-	await userEvent.type(box, "sum(Link.p_nom[[bus1=");
+	await userEvent.type(box, "sum(Link[[bus1=");
 
 	// Assert
 	await waitFor(() => expect(optionTexts()).toEqual(["battery", "zone_2"]));
 	await userEvent.clear(box);
-	await userEvent.type(box, "sum(Link.p_nom[[bus=");
+	await userEvent.type(box, "sum(Link[[bus=");
 	await waitFor(() => expect(optionTexts()).toEqual(["battery", "zone_1"]));
 });
 
-test("a syntax error is underlined at its position, with its message", async () => {
+function countChecks() {
+	const sent: string[] = [];
+	server.use(
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const { constraints } = (await request.json()) as NetworkConstraints;
+			sent.push(...constraints.map(({ expression }) => expression));
+			return {
+				constraints: constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			};
+		}),
+	);
+	return sent;
+}
+
+test("a syntax error is underlined at its position, with its message, and no check is sent", async () => {
 	// Arrange
 	serveNetwork();
-	const expression = "sum(Link.p_nom) <= 5 5";
-	serveCheck(expression, {
-		problems: [
-			{
-				severity: "error",
-				message: "Expected the end, found `5`.",
-				position: 21,
-			},
-		],
-	});
+	const sent = countChecks();
 	const { dialog, box } = await openAddDialog();
 
 	// Act
-	await enter(box, expression);
+	await enter(box, "sum(Link.p_nom) <= 5 5");
 
 	// Assert
 	expect(
-		await within(dialog).findByText("Expected the end, found `5`."),
+		await within(dialog).findByText(
+			"Expected `+`, `-` or the end of the constraint, but found `5`.",
+		),
 	).toBeInTheDocument();
 	const underline = within(dialog).getByTestId("expression-underline");
 	expect(underline).toHaveTextContent("5");
 	expect(underline.previousSibling?.textContent).toBe("sum(Link.p_nom) <= 5 ");
 	expect(box).toHaveAttribute("aria-invalid", "true");
+	await new Promise((resolve) => setTimeout(resolve, CHECK_DELAY_MS + 300));
+	expect(sent).toEqual([]);
+});
+
+test("an unclosed quote is refused at the quote, before the syntax error after it", async () => {
+	// Arrange
+	serveNetwork();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, 'sum(Link[bus="a].p_nom) <= ');
+
+	// Assert
+	expect(
+		await within(dialog).findByText('This value has no closing ".'),
+	).toBeInTheDocument();
+	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
+		'"a].p_nom) <=',
+	);
+});
+
+test("once the syntax error is fixed, the expression is checked", async () => {
+	// Arrange
+	serveNetwork();
+	const sent = countChecks();
+	const { dialog, box } = await openAddDialog();
+	await enter(box, "sum(Link.p_nom) <= 5 5");
+	await within(dialog).findByTestId("expression-underline");
+
+	// Act
+	await userEvent.keyboard("{Backspace}{Backspace}");
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual(["sum(Link.p_nom) <= 5"]));
+	expect(
+		within(dialog).queryByTestId("expression-underline"),
+	).not.toBeInTheDocument();
 });
 
 test("an error at a quoted value underlines the whole value, escaped quotes and all", async () => {
 	// Arrange
 	serveNetwork();
-	const expression = String.raw`sum(Generator.p[carrier="a\"b"]) <= 5`;
+	const expression = String.raw`sum(Generator[carrier="a\"b"].p) <= 5`;
 	serveCheck(expression, {
-		problems: [{ severity: "error", message: "Not a carrier.", position: 24 }],
+		problems: [{ severity: "error", message: "Not a carrier.", position: 22 }],
 	});
 	const { dialog, box } = await openAddDialog();
 
@@ -363,17 +443,28 @@ test("an error at a quoted value underlines the whole value, escaped quotes and 
 	expect(underline).toHaveTextContent(String.raw`"a\"b"`);
 });
 
-test("a position past a character outside the Basic Multilingual Plane is counted in code points", async () => {
+test("a refusal past a character outside the Basic Multilingual Plane is underlined where it is", async () => {
 	// Arrange
 	serveNetwork();
-	const expression = 'sum(Generator.p[carrier="🌞"]) <= 5 5';
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, 'sum(Generator[carrier="🌞"].p) <= 5 5');
+
+	// Assert
+	const underline = await within(dialog).findByTestId("expression-underline");
+	expect(underline.previousSibling?.textContent).toBe(
+		'sum(Generator[carrier="🌞"].p) <= 5 ',
+	);
+});
+
+test("a position the API names past a character outside the Basic Multilingual Plane is counted in code points", async () => {
+	// Arrange
+	serveNetwork();
+	const expression = 'sum(Generator[carrier="🌞"].pp) <= 5';
 	serveCheck(expression, {
 		problems: [
-			{
-				severity: "error",
-				message: "Expected the end, found `5`.",
-				position: 35,
-			},
+			{ severity: "error", message: "Not an attribute.", position: 27 },
 		],
 	});
 	const { dialog, box } = await openAddDialog();
@@ -383,8 +474,9 @@ test("a position past a character outside the Basic Multilingual Plane is counte
 
 	// Assert
 	const underline = await within(dialog).findByTestId("expression-underline");
+	expect(underline).toHaveTextContent("pp");
 	expect(underline.previousSibling?.textContent).toBe(
-		'sum(Generator.p[carrier="🌞"]) <= 5 ',
+		'sum(Generator[carrier="🌞"].',
 	);
 });
 
@@ -456,7 +548,7 @@ test("a refused save underlines the position the API names", async () => {
 					{
 						location: "body.constraints.0.expression",
 						message: "There is no quantity `Link.p_max`.",
-						position: 4,
+						position: 9,
 					},
 				],
 			}),
@@ -474,7 +566,7 @@ test("a refused save underlines the position the API names", async () => {
 		await within(dialog).findByText("There is no quantity `Link.p_max`."),
 	).toBeInTheDocument();
 	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
-		"Link.p_max",
+		"p_max",
 	);
 });
 
