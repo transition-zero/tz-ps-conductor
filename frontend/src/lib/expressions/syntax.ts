@@ -1,0 +1,231 @@
+import {
+	type ATNSimulator,
+	BaseErrorListener,
+	CharStream,
+	CommonTokenStream,
+	type ParserRuleContext,
+	type ParseTree,
+	type Recognizer,
+	TerminalNode,
+	Token,
+} from "antlr4ng";
+import { ExpressionLexer } from "./generated/ExpressionLexer";
+import {
+	ExpressionParser,
+	SenseContext,
+	TermContext,
+} from "./generated/ExpressionParser";
+import messages from "./generated/messages.json";
+
+/** `position` counts code points, as the API does. */
+export interface SyntaxRefusal {
+	message: string;
+	position: number;
+}
+
+interface ExpectedEntry {
+	includes?: string[];
+	tokens?: string[];
+	after?: string;
+	text: string;
+}
+
+const END_TOKEN = "EOF";
+
+const SENSE_REFUSALS = new Map([
+	[ExpressionParser.GT, "strict_greater"],
+	[ExpressionParser.LT, "strict_less"],
+	[ExpressionParser.ASSIGN, "single_equals"],
+]);
+
+/** Every token of `text`, the last one EOF. */
+export function tokenStream(text: string): CommonTokenStream {
+	const lexer = new ExpressionLexer(CharStream.fromString(text));
+	lexer.removeErrorListeners();
+	const stream = new CommonTokenStream(lexer);
+	stream.fill();
+	return stream;
+}
+
+class StopParse extends Error {}
+
+interface FirstError {
+	token: Token;
+	expected: Set<string>;
+	tree: ParserRuleContext;
+}
+
+// Stops at the first error, as the Python parser does. Recovery would go on to build a
+// sense from the token at fault, so `sum(A.x >` would be refused as a strict sense.
+class FirstErrorListener extends BaseErrorListener {
+	error: FirstError | undefined;
+
+	override syntaxError<S extends Token, T extends ATNSimulator>(
+		recognizer: Recognizer<T>,
+		offendingSymbol: S | null,
+	): void {
+		const parser = recognizer as unknown as ExpressionParser;
+		const expected = new Set(
+			parser.getExpectedTokens().toArray().map(tokenName),
+		);
+		let root = parser.context as ParserRuleContext;
+		while (root.parent !== null) {
+			root = root.parent;
+		}
+		this.error = { token: offendingSymbol as Token, expected, tree: root };
+		throw new StopParse();
+	}
+}
+
+export function syntaxRefusal(text: string): SyntaxRefusal | undefined {
+	const stream = tokenStream(text);
+	const unreadable = lexicalRefusal(stream.getTokens());
+	if (unreadable !== undefined) {
+		return unreadable;
+	}
+	const parser = new ExpressionParser(stream);
+	parser.removeErrorListeners();
+	const listener = new FirstErrorListener();
+	parser.addErrorListener(listener);
+	try {
+		const tree = parser.constraint();
+		return first([...refusalsIn(tree)]);
+	} catch (error) {
+		if (!(error instanceof StopParse) || listener.error === undefined) {
+			throw error;
+		}
+		return first([
+			...refusalsIn(listener.error.tree),
+			syntaxError(stream, listener.error),
+		]);
+	}
+}
+
+function lexicalRefusal(tokens: Token[]): SyntaxRefusal | undefined {
+	for (const token of tokens) {
+		if (token.type === ExpressionLexer.UNREADABLE) {
+			return {
+				message: refusal("unreadable", { text: token.text ?? "" }),
+				position: token.start,
+			};
+		}
+		if (token.type === ExpressionLexer.OPEN_STRING) {
+			return {
+				message: refusal("open_string", { quote: token.text?.[0] ?? "" }),
+				position: token.start,
+			};
+		}
+	}
+	return undefined;
+}
+
+// The earliest in the text; on a tie, the one listed first.
+function first(refusals: SyntaxRefusal[]): SyntaxRefusal | undefined {
+	return refusals.reduce<SyntaxRefusal | undefined>(
+		(earliest, one) =>
+			earliest === undefined || one.position < earliest.position
+				? one
+				: earliest,
+		undefined,
+	);
+}
+
+// What the grammar takes but a constraint refuses: a strict or single-`=` sense, and a
+// number too large to hold.
+function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
+	if (node instanceof SenseContext) {
+		const key =
+			node.start === null ? undefined : SENSE_REFUSALS.get(node.start.type);
+		if (key !== undefined && node.start !== null) {
+			yield { message: refusal(key), position: node.start.start };
+		}
+	} else if (node instanceof TermContext) {
+		const number = node.NUMBER();
+		if (number !== null && !Number.isFinite(Number(number.getText()))) {
+			yield {
+				message: refusal("number_too_large"),
+				position: number.symbol.start,
+			};
+		}
+	} else if (!(node instanceof TerminalNode)) {
+		for (let index = 0; index < node.getChildCount(); index += 1) {
+			const child = node.getChild(index);
+			if (child !== null) {
+				yield* refusalsIn(child);
+			}
+		}
+	}
+}
+
+function syntaxError(
+	stream: CommonTokenStream,
+	error: FirstError,
+): SyntaxRefusal {
+	const found = error.token;
+	const previous =
+		found.tokenIndex > 0 ? stream.get(found.tokenIndex - 1).type : undefined;
+	// A `)` closes a quantity or a filter's `in (…)` list; only after the list is `]` expected.
+	if (
+		found.type === ExpressionParser.STAR &&
+		previous === ExpressionParser.RPAR &&
+		!error.expected.has("RSQB")
+	) {
+		let after = stream.get(found.tokenIndex + 1).type;
+		if (after === ExpressionParser.MINUS) {
+			after = stream.get(found.tokenIndex + 2).type;
+		}
+		const key =
+			after === ExpressionParser.SUM ? "product" : "number_after_quantity";
+		return { message: refusal(key), position: found.start };
+	}
+	return {
+		message: syntaxMessage(
+			error.expected,
+			previous === undefined ? undefined : tokenName(previous),
+			found.type === Token.EOF ? undefined : (found.text ?? ""),
+		),
+		position: found.start,
+	};
+}
+
+function tokenName(type: number): string {
+	return type === Token.EOF
+		? END_TOKEN
+		: (ExpressionParser.symbolicNames[type] ?? String(type));
+}
+
+// The first entry whose every condition holds names what was expected.
+function syntaxMessage(
+	expected: Set<string>,
+	previous: string | undefined,
+	found: string | undefined,
+): string {
+	const { syntax } = messages;
+	const entry = (syntax.expected as ExpectedEntry[]).find(
+		(one) =>
+			(one.includes === undefined ||
+				one.includes.every((name) => expected.has(name))) &&
+			(one.tokens === undefined ||
+				(one.tokens.length === expected.size &&
+					one.tokens.every((name) => expected.has(name)))) &&
+			(one.after === undefined || one.after === previous),
+	);
+	const foundText =
+		found === undefined ? syntax.end : fill(syntax.found, { text: found });
+	return fill(syntax.message, {
+		expected: entry?.text ?? "",
+		found: foundText,
+	});
+}
+
+function refusal(key: string, values: Record<string, string> = {}): string {
+	const refusals: Record<string, string> = messages.refusals;
+	return fill(refusals[key] ?? key, values);
+}
+
+function fill(template: string, values: Record<string, string>): string {
+	return Object.entries(values).reduce(
+		(text, [key, value]) => text.replaceAll(`{${key}}`, value),
+		template,
+	);
+}
