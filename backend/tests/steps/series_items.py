@@ -245,3 +245,23 @@ def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, la
     ids = [version["version_id"] for version in listed]
     after = ids[ids.index(versions_context.by_label[label]) + 1 :]
     assert after == [written], ids
+
+
+@then("the write is reported created")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["created"] is True, _body(lifecycle_context)
+
+
+@then("the write is reported not created")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["created"] is False, _body(lifecycle_context)
+
+
+@then(parsers.parse('the network holds no version after "{label}", which the body reports'))
+def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
+    listed = get(
+        _client(lifecycle_context), "/api/projects/acme/networks/baseline/versions"
+    ).json()["items"]
+    remembered = versions_context.by_label[label]
+    assert listed[-1]["version_id"] == remembered, listed
+    assert _body(lifecycle_context)["version_id"] == remembered

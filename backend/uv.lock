@@ -3455,7 +3455,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "pandas", specifier = ">=3.0.5" },
-    { name = "pydantic", specifier = ">=2.7" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "tz-ps-constraints", editable = "libs/tz_ps_constraints" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
@@ -3551,7 +3551,7 @@ requires-dist = [
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.44,<1.45" },
     { name = "opentelemetry-sdk", specifier = ">=1.44,<1.45" },
     { name = "pandas", specifier = ">=3.0.5" },
-    { name = "pydantic", specifier = ">=2.7" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "tz-ps-calliope", marker = "extra == 'calliope'", editable = "libs/tz_ps_calliope" },
     { name = "tz-ps-calliope", marker = "extra == 'calliope-import'", editable = "libs/tz_ps_calliope" },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
@@ -3654,7 +3654,7 @@ requires-dist = [
     { name = "duckdb", specifier = ">=1.1,<2" },
     { name = "filelock", specifier = ">=3.13" },
     { name = "numpy", specifier = ">=2" },
-    { name = "pydantic", specifier = ">=2.7" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "sqlalchemy", marker = "extra == 'sqlite'", specifier = ">=2" },
     { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'postgresql'", specifier = ">=2" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
@@ -3813,7 +3813,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2" },
-    { name = "pydantic", specifier = ">=2.10" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "tz-ps-constraints", editable = "libs/tz_ps_constraints" },
 ]
 
@@ -3844,7 +3844,7 @@ dependencies = [
 requires-dist = [
     { name = "numpy", specifier = ">=2" },
     { name = "pandas", specifier = ">=3.0.5" },
-    { name = "pydantic", specifier = ">=2.7" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "tz-ps-constraints", editable = "libs/tz_ps_constraints" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]
@@ -3942,7 +3942,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "pydantic", specifier = ">=2.7" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },

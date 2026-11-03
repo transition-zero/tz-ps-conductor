@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import logging
@@ -10,6 +11,7 @@ import multiprocessing
 import multiprocessing.connection
 import os
 import pickle
+import signal
 import subprocess
 import sys
 import threading
@@ -205,6 +207,66 @@ def test_a_solve_that_uses_more_than_its_limit_is_out_of_memory_against_the_limi
         FailureReason.OUT_OF_MEMORY,
         "the solve went over its memory limit of 256.0 MiB",
     )
+
+
+class _BusyOnTheFirstLine(_KeptLog):
+    """Holds the parent on the first line until the solve has sent its last, so that line is
+    still in the pipe when the memory watch next looks."""
+
+    def __init__(self, last_line_sent: Path) -> None:
+        super().__init__()
+        self._last_line_sent = last_line_sent
+
+    def write(self, lines: Sequence[LogLine]) -> None:
+        if not self.lines:
+            _wait_until(self._last_line_sent.exists)
+        super().write(lines)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_a_solve_stopped_for_its_memory_keeps_the_log_lines_still_in_the_pipe(
+    tmp_path: Path,
+) -> None:
+    last_line_sent = tmp_path / "last-line-sent"
+    log = _BusyOnTheFirstLine(last_line_sent)
+    build_prepared_solve = functools.partial(
+        stand_ins.build_a_solve_that_logs_its_last_line_over_its_limit,
+        3 * _SMALL_LIMIT_BYTES // 2,
+        last_line_sent,
+        _TIMEOUT_SECONDS / 4,
+    )
+
+    with pytest.raises(SolveError) as raised:
+        _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(_request(log))
+
+    assert raised.value.reason is FailureReason.OUT_OF_MEMORY
+    assert [line.text for line in log.lines] == ["first", "last"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork")
+def test_a_solve_stopped_for_its_memory_answers_while_a_descendant_holds_the_pipe(
+    tmp_path: Path,
+) -> None:
+    descendant_pid = tmp_path / "descendant-pid"
+    build_prepared_solve = functools.partial(
+        stand_ins.build_a_solve_that_forks_then_goes_over_its_limit,
+        3 * _SMALL_LIMIT_BYTES // 2,
+        descendant_pid,
+        _TIMEOUT_SECONDS,
+    )
+    started = time.monotonic()
+
+    try:
+        with pytest.raises(SolveError) as raised:
+            _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(_request())
+        elapsed = time.monotonic() - started
+    finally:
+        if descendant_pid.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(descendant_pid.read_text()), signal.SIGKILL)
+
+    assert raised.value.reason is FailureReason.OUT_OF_MEMORY
+    assert elapsed < _TIMEOUT_SECONDS / 2
 
 
 def test_a_process_that_sends_no_response_is_a_solver_error_naming_its_exit_code(
@@ -495,12 +557,12 @@ class _Steps:
         )
 
     def answer(
-        self, solve: stand_ins.StandInSolve, limit_bytes: int = _LIMIT_BYTES
+        self, solve: stand_ins.StandInSolve, limit_bytes: int | None = _LIMIT_BYTES
     ) -> SolveResponse:
         return self.answer_built_by(self._build_factory_for(solve), limit_bytes)
 
     def answer_built_by(
-        self, build_prepared_solve: PreparedSolveFactory, limit_bytes: int = _LIMIT_BYTES
+        self, build_prepared_solve: PreparedSolveFactory, limit_bytes: int | None = _LIMIT_BYTES
     ) -> SolveResponse:
         settings = SolveProcessSettings(
             build_prepared_solve, Path("unused"), limit_bytes, _POLL_SECONDS
@@ -555,6 +617,25 @@ class TestOneSolveInTheProcess:
         assert response == SolveErrorResponse(
             reason=FailureReason.OUT_OF_MEMORY,
             detail="the solve went over its memory limit of 4.0 GiB",
+        )
+
+    def test_with_no_limit_none_applies_before_the_solve(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        steps = _Steps(monkeypatch)
+
+        steps.answer(_answer_the_output, limit_bytes=None)
+
+        assert steps.events == ["build", "solve"]
+
+    def test_running_out_of_memory_with_no_limit_names_no_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        response = _Steps(monkeypatch).answer(_raise(MemoryError()), limit_bytes=None)
+
+        assert response == SolveErrorResponse(
+            reason=FailureReason.OUT_OF_MEMORY,
+            detail="the solve ran out of memory, with no memory limit set",
         )
 
     def test_a_limit_below_a_gibibyte_is_described_in_mebibytes(
