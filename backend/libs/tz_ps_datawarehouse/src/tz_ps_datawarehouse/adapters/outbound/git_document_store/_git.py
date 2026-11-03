@@ -85,6 +85,9 @@ logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
 ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
+RUN_VALUES_REFS_PREFIX = f"{REF_ROOT}/run-values/"
+"""Where a version's run values live once added after its commit, keyed by the commit, so
+the version keeps its id. A ref there wins over the commit's own run values file."""
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -552,11 +555,9 @@ def write_network_tree_over_partitions(
         if parse_partition_pair(path[len(SERIES_DIRECTORY) + 1 :]) in wanted:
             entries[path] = blob_sha
     if keeps_run_values:
-        entries.update(
-            (entry.name, entry.sha)
-            for entry in list_tree_entries(root, partitions_from)
-            if entry.kind == "blob" and entry.name == RUN_VALUES_FILE
-        )
+        held = find_run_values_sha(root, partitions_from)
+        if held is not None:
+            entries[RUN_VALUES_FILE] = held
     return write_tree(root, entries)
 
 
@@ -948,17 +949,57 @@ def extract_series(
 
 
 def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
-    """The commit's run values file, extracted into ``scratch``, or None when the version
+    """The version's run values file, extracted into ``scratch``, or None when the version
     holds none."""
-    held = any(
-        entry.kind == "blob" and entry.name == RUN_VALUES_FILE
-        for entry in list_tree_entries(root, commit_sha)
-    )
-    if not held:
+    blob_sha = find_run_values_sha(root, commit_sha)
+    if blob_sha is None:
         return None
     destination = scratch / RUN_VALUES_FILE
-    extract_blob(root, commit_sha, RUN_VALUES_FILE, destination)
+    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
     return destination
+
+
+def build_run_values_ref(commit_sha: str) -> str:
+    return f"{RUN_VALUES_REFS_PREFIX}{commit_sha}"
+
+
+def find_run_values_sha(root: Path, commit_sha: str) -> str | None:
+    """The blob of the version's run values: the ref's when any were added after its
+    commit, otherwise the commit's own file, or None when it holds neither."""
+    added = find_ref_sha(root, build_run_values_ref(commit_sha))
+    if added is not None:
+        return added
+    return next(
+        (
+            entry.sha
+            for entry in list_tree_entries(root, commit_sha)
+            if entry.kind == "blob" and entry.name == RUN_VALUES_FILE
+        ),
+        None,
+    )
+
+
+def list_tree_entries_with_run_values(root: Path, commit_sha: str) -> list[TreeEntry]:
+    """``list_tree_entries``, with the run values file the version holds now, so a commit
+    carrying the tree forward also carries the run values added after it."""
+    entries = [
+        entry
+        for entry in list_tree_entries(root, commit_sha)
+        if not (entry.kind == "blob" and entry.name == RUN_VALUES_FILE)
+    ]
+    blob_sha = find_run_values_sha(root, commit_sha)
+    if blob_sha is not None:
+        entries.append(TreeEntry("100644", "blob", blob_sha, RUN_VALUES_FILE))
+    return entries
+
+
+def write_run_values_ref(root: Path, commit_sha: str, run_values: Path) -> None:
+    """Points the version's run values ref at ``run_values``' bytes. Raises GitCommandError
+    when another write moved the ref since ``find_run_values_sha`` read it."""
+    ref = build_run_values_ref(commit_sha)
+    expected = find_ref_sha(root, ref) or UNBORN
+    (blob_sha,) = write_objects_from_files(root, [run_values])
+    update_refs(root, [RefUpdate(ref, blob_sha, expected)])
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:

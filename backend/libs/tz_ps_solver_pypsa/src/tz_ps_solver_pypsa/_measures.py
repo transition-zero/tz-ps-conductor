@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from functools import partial
 from typing import cast
 
@@ -28,7 +29,9 @@ _LEFT_OUT = {"optimal_capacity": frozenset({"Store"}), "installed_capacity": fro
 """A Store's capacity is its ``e_nom``, in MWh, where these measures are in MW."""
 
 
-def build_measure_values(network: pypsa.Network) -> pd.DataFrame:
+def build_measure_values(
+    network: pypsa.Network, names: Collection[str] | None = None
+) -> pd.DataFrame:
     """One row per measure, component, bus and timestep, and one more per measure,
     component and bus holding its total over the horizon, in ``RUN_VALUES_COLUMNS``.
 
@@ -36,11 +39,19 @@ def build_measure_values(network: pypsa.Network) -> pd.DataFrame:
     rather than nothing. PyPSA gives a zero, not NaN, for a measure that cannot apply,
     such as a load's supply, so those rows are zeros too. A timestep PyPSA leaves empty is
     a zero.
+
+    ``names`` keeps the measures named, and every one PyPSA provides by default.
     """
-    measures = list_framework_measures(FRAMEWORK_NAME)
-    names = pd.CategoricalDtype([measure.name for measure in measures])
+    measures = [
+        measure
+        for measure in list_framework_measures(FRAMEWORK_NAME)
+        if names is None or measure.name in names
+    ]
+    name_dtype = pd.CategoricalDtype([measure.name for measure in measures])
     frames = [
-        frame for measure in measures for frame in _build_measure_frames(network, measure, names)
+        frame
+        for measure in measures
+        for frame in _build_measure_frames(network, measure, name_dtype)
     ]
     if not frames:
         return pd.DataFrame(columns=list(RUN_VALUES_COLUMNS))
@@ -53,6 +64,14 @@ def build_measure_values(network: pypsa.Network) -> pd.DataFrame:
         for frame in frames:
             frame[column] = frame[column].astype(shared)
     return pd.concat(frames, ignore_index=True)[list(RUN_VALUES_COLUMNS)]
+
+
+def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
+    return tuple(
+        measure.name
+        for measure in list_framework_measures(FRAMEWORK_NAME)
+        if names is None or measure.name in names
+    )
 
 
 def _build_measure_frames(

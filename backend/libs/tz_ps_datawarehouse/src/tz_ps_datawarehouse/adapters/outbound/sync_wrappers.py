@@ -280,6 +280,13 @@ class SyncNetworkWarehouse:
             self._networks.read_run_values(key, query, version_id=version_id)
         )
 
+    def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.update_run_values(key, run_values, version_id=version_id)
+        )
+
     def list_versions(
         self,
         key: NetworkKey,

@@ -87,6 +87,7 @@ from tz_ps_datawarehouse.adapters.outbound._run_values import (
     copy_run_values,
     read_run_value_names,
     read_run_value_table,
+    write_merged_run_values,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -1543,6 +1544,26 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
         logger.debug("read the run values of network %r (project %r)", key.name, key.project)
         return table
+
+    def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        commit_sha = self._get_commit_sha(key, version_id)
+        with TemporaryDirectory() as scratch:
+            merged = Path(scratch) / "merged.parquet"
+            write_merged_run_values(
+                _git.find_run_values(self._root, commit_sha, Path(scratch)),
+                run_values,
+                merged,
+                self._limits,
+            )
+            _git.write_run_values_ref(self._root, commit_sha, merged)
+        logger.info(
+            "added run values to version %s of network %r (project %r)",
+            version_id,
+            key.name,
+            key.project,
+        )
 
     def list_versions(
         self,

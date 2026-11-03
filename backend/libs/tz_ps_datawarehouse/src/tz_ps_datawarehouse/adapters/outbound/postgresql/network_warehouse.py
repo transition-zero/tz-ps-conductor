@@ -683,6 +683,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> RunValueTable:
         raise_logged(logger, RunValuesNotKeptError(key))
 
+    async def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
     async def list_versions(
         self,
         key: NetworkKey,

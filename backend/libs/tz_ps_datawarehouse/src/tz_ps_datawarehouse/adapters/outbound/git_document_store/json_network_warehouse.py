@@ -25,6 +25,7 @@ the network it saved.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -81,6 +82,7 @@ from tz_ps_datawarehouse.adapters.outbound._run_values import (
     copy_run_values,
     read_run_value_names,
     read_run_value_table,
+    write_merged_run_values,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -134,6 +136,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     AUTHORING_STEP_KEY,
+    RUN_VALUES_KEY,
     SERIES_KEY,
     VERSION_KEY,
     SplitRecord,
@@ -971,6 +974,33 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             )
         logger.debug("read the run values of network %r (project %r)", key.name, key.project)
         return table
+
+    def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        with self._hold_existing_record(key) as path:
+            self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            held = find_run_values_name(payload)
+            fresh = build_fresh_run_values_name()
+            write_merged_run_values(
+                None if held is None else build_run_values_path(path, held),
+                run_values,
+                build_run_values_path(path, fresh),
+                self._limits,
+            )
+            # Written out: a record from before version tokens reads its id off the mtime
+            # this write moves.
+            version = _read_version_id_in(payload, path)
+            updated = {**payload, VERSION_KEY: str(version), RUN_VALUES_KEY: fresh}
+            write_atomically(path, json.dumps(updated, indent=2) + "\n")
+            discard_run_values_except(path, keep=fresh)
+        logger.info(
+            "added run values to version %s of network %r (project %r)",
+            version_id,
+            key.name,
+            key.project,
+        )
 
     def list_versions(
         self,

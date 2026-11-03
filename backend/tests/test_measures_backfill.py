@@ -1,0 +1,191 @@
+"""A run solved before its framework declared a measure gains it from its stored version,
+worked out in a solve process, and keeps the measures it held."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+
+import pytest
+import tz_ps_pypsa
+from tz_ps_datawarehouse import RunRequest
+from tz_ps_expressions import measures
+from tz_ps_models import (
+    JobStatus,
+    NetworkModel,
+    NetworkRef,
+    NewVersionTarget,
+    RunValueKind,
+    RunValuesQuery,
+    RunValueTable,
+    StoredVersionInput,
+)
+from tz_ps_ports import NetworkHandover
+from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner
+
+from tz_ps_composer.dependencies import (
+    get_object_store,
+    get_runner,
+    get_series_staging_space,
+    get_warehouse,
+)
+from tz_ps_composer.measures_backfill import MeasuresBackfill
+from tz_ps_composer.network import Network
+from tz_ps_composer.project import Project
+
+_SOLVE_TIMEOUT_SECONDS = 120.0
+
+HELD = "supply"
+
+EVERY_MEASURE = (
+    "optimal_capacity",
+    "installed_capacity",
+    "supply",
+    "withdrawal",
+    "capex",
+    "opex",
+    "revenue",
+)
+
+
+def _wait_until(predicate: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + _SOLVE_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.01)
+    raise AssertionError("condition not met within timeout")
+
+
+def _store(name: str) -> NetworkRef:
+    network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name=name)
+    network.add_component("Bus", "zone_1")
+    network.add_component("Load", "load_1", bus="zone_1", p_set=500)
+    network.add_component("Generator", "gen_1", bus="zone_1", p_nom=2000, marginal_cost=10)
+    model: NetworkModel = network.model.model_copy(deep=True)
+    model.project_name = "acme"
+    version = get_warehouse().networks.add(model, "create network")
+    return NetworkRef(project="acme", name=name, version_id=version.version_id)
+
+
+def _solve(runner: Runner, network: NetworkRef) -> str:
+    run_id = runner.solve(
+        RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+    )
+    _wait_until(lambda: runner.find_outcome(run_id) is not None)
+    assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
+    return run_id
+
+
+def _list_measures(runner: Runner, run_id: str) -> list[str]:
+    key, version = runner.get_authored_version(run_id)
+    return [
+        held.name
+        for held in runner.networks.list_run_value_names(key, version_id=version)
+        if held.kind is RunValueKind.MEASURE
+    ]
+
+
+def _read(runner: Runner, run_id: str, name: str) -> RunValueTable:
+    return runner.read_run_values(
+        run_id, RunValuesQuery(names=frozenset({name}), is_over_time=True)
+    )
+
+
+@pytest.fixture
+def runner() -> Runner:
+    Project.build_factory(get_warehouse(), get_series_staging_space()).create("acme")
+    return get_runner()
+
+
+@pytest.fixture
+def backfill(runner: Runner) -> MeasuresBackfill:
+    return MeasuresBackfill(runner, runner.solvers, HandoverSpace(get_object_store()))
+
+
+@pytest.fixture
+def old_run(runner: Runner, monkeypatch: pytest.MonkeyPatch) -> str:
+    """A run whose solve wrote no run values, as every solve did before measures."""
+    build_output_handover = HandoverSpace.build_output_handover
+
+    def build_without_run_values(
+        space: HandoverSpace, job_id: str, attempt: int
+    ) -> NetworkHandover:
+        record = build_output_handover(space, job_id, attempt).as_record()
+        return space.build_handover_from_record(record.model_copy(update={"run_values": None}))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(HandoverSpace, "build_output_handover", build_without_run_values)
+        return _solve(runner, _store("old"))
+
+
+@pytest.fixture
+def run_holding_one_measure(
+    backfill: MeasuresBackfill, old_run: str, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    """The old run once a backfill gave it the one measure PyPSA then declared. Only this
+    process reads the patched declarations; the solve process works out what it is asked."""
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            measures,
+            "MEASURES",
+            tuple(measure for measure in measures.MEASURES if measure.name == HELD),
+        )
+        backfill.write_missing_measures(old_run)
+    return old_run
+
+
+def test_the_backfill_works_out_measures_in_a_solve_process(runner: Runner) -> None:
+    assert isinstance(runner.solvers.get_solver(tz_ps_pypsa.FRAMEWORK_NAME), LocalProcessSolver)
+
+
+def test_a_run_holding_no_measures_gains_every_one(
+    runner: Runner, backfill: MeasuresBackfill, old_run: str
+) -> None:
+    written = backfill.write_missing_measures(old_run)
+
+    assert (set(written.measures), written.failure) == (set(EVERY_MEASURE), None)
+    assert set(_list_measures(runner, old_run)) == set(EVERY_MEASURE)
+
+
+def test_an_old_run_gains_the_missing_measures_and_keeps_the_one_it_had(
+    runner: Runner, backfill: MeasuresBackfill, run_holding_one_measure: str
+) -> None:
+    # Arrange
+    assert _list_measures(runner, run_holding_one_measure) == [HELD]
+    held = _read(runner, run_holding_one_measure, HELD)
+
+    # Act
+    written = backfill.write_missing_measures(run_holding_one_measure)
+
+    # Assert
+    assert written.failure is None
+    assert set(written.measures) == set(EVERY_MEASURE) - {HELD}
+    assert set(_list_measures(runner, run_holding_one_measure)) == set(EVERY_MEASURE)
+    assert _read(runner, run_holding_one_measure, HELD) == held
+    assert _read(runner, run_holding_one_measure, "revenue").groups
+
+
+def test_a_run_lacking_no_measure_gains_none(runner: Runner, backfill: MeasuresBackfill) -> None:
+    run_id = _solve(runner, _store("new"))
+
+    written = backfill.write_missing_measures(run_id)
+
+    assert (written.measures, written.failure) == ((), None)
+
+
+def test_only_the_runs_missing_a_measure_are_listed(
+    runner: Runner, backfill: MeasuresBackfill, old_run: str
+) -> None:
+    _solve(runner, _store("new"))
+
+    assert backfill.list_runs_missing_measures() == [old_run]
+
+
+def test_a_run_that_cannot_be_reached_reports_why_rather_than_raising(
+    backfill: MeasuresBackfill,
+) -> None:
+    written = backfill.write_missing_measures("no-such-run")
+
+    assert written.measures == ()
+    assert written.failure is not None

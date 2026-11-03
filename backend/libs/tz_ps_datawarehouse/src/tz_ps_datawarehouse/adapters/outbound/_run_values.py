@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    COMPUTED_MEASURES_KEY,
+    RUN_VALUES_COLUMNS,
     RunValueGroup,
     RunValueKind,
     RunValueName,
@@ -57,14 +59,76 @@ def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bo
 
 
 def read_run_value_names(path: Path | None, limits: DuckdbLimits) -> list[RunValueName]:
+    """A measure the file names as computed is listed even when it holds no rows."""
     if path is None or not path.is_file():
         return []
     with _open_connection(limits) as connection:
         rows = connection.execute(
-            "SELECT DISTINCT kind, name "
-            f"FROM read_parquet({encode_sql_literal(path.as_posix())}) ORDER BY kind, name"
+            f"SELECT DISTINCT kind, name FROM read_parquet({encode_sql_literal(path.as_posix())})"
         ).fetchall()
-    return [RunValueName(RunValueKind(kind), str(name)) for kind, name in rows]
+        computed = _read_computed_measures(connection, path)
+    names = {RunValueName(RunValueKind(kind), str(name)) for kind, name in rows}
+    names.update(RunValueName(RunValueKind.MEASURE, name) for name in computed)
+    return sorted(names)
+
+
+def write_merged_run_values(
+    held: Path | None, incoming: StoredObject, destination: Path, limits: DuckdbLimits
+) -> None:
+    """Writes ``held``'s rows and ``incoming``'s to ``destination``, leaving out each of
+    ``incoming``'s measures that ``held`` already computed, so a held measure keeps its
+    values. ``destination`` names every measure either computed."""
+    scratch = destination.with_name(f"{destination.name}.incoming")
+    try:
+        with incoming.open_for_read() as stream, scratch.open("wb") as written:
+            shutil.copyfileobj(stream, written)
+        with _open_connection(limits) as connection:
+            _write_merged_file(connection, held, scratch, destination)
+    finally:
+        scratch.unlink(missing_ok=True)
+
+
+def _write_merged_file(
+    connection: duckdb.DuckDBPyConnection, held: Path | None, incoming: Path, destination: Path
+) -> None:
+    incoming_source = f"read_parquet({encode_sql_literal(incoming.as_posix())})"
+    if held is None or not held.is_file():
+        kept_measures: set[str] = set()
+        query = f"SELECT * FROM {incoming_source}"
+    else:
+        held_source = f"read_parquet({encode_sql_literal(held.as_posix())})"
+        kept_measures = _read_computed_measures(connection, held) | {
+            str(row[0])
+            for row in connection.execute(
+                f"SELECT DISTINCT name FROM {held_source} WHERE kind = ?",
+                [RunValueKind.MEASURE.value],
+            ).fetchall()
+        }
+        query = (
+            f"SELECT * FROM {held_source} UNION ALL BY NAME SELECT * FROM {incoming_source} "
+            "WHERE NOT (kind = ? AND list_contains(?, name))"
+        )
+    computed = kept_measures | _read_computed_measures(connection, incoming)
+    parameters: list[Any] = (
+        []
+        if held is None or not held.is_file()
+        else [RunValueKind.MEASURE.value, sorted(kept_measures)]
+    )
+    columns = ", ".join(RUN_VALUES_COLUMNS)
+    metadata = encode_sql_literal(",".join(sorted(computed)))
+    connection.execute(
+        f"COPY (SELECT {columns} FROM ({query})) TO {encode_sql_literal(destination.as_posix())} "
+        f"(FORMAT PARQUET, KV_METADATA {{{COMPUTED_MEASURES_KEY}: {metadata}}})",
+        parameters,
+    )
+
+
+def _read_computed_measures(connection: duckdb.DuckDBPyConnection, path: Path) -> set[str]:
+    rows = connection.execute(
+        "SELECT decode(value) FROM parquet_kv_metadata(?) WHERE decode(key) = ?",
+        [path.as_posix(), COMPUTED_MEASURES_KEY],
+    ).fetchall()
+    return {name for row in rows for name in str(row[0]).split(",") if name}
 
 
 def read_run_value_table(

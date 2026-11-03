@@ -530,9 +530,11 @@ def _build_solved_handover(
     framework_name: str = "pypsa",
     run_values: list[tuple[Any, ...]] | None = None,
     run_values_columns: tuple[str, ...] = RUN_VALUES_COLUMNS,
+    computed_measures: tuple[str, ...] | None = None,
 ) -> SolvedFixture:
     """The output handover a solve writes, without running one. ``run_values`` are rows
-    in ``run_values_columns``; given, the handover holds a run values object."""
+    in ``run_values_columns``; given, the handover holds a run values object, which names
+    ``computed_measures`` as computed when they are given."""
     import duckdb
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
@@ -561,7 +563,7 @@ def _build_solved_handover(
             connection.executemany("INSERT INTO solved VALUES (?, ?, ?, ?, ?)", rows)
         connection.execute(f"COPY (SELECT * FROM solved) TO '{SERIES_URL}' (FORMAT PARQUET)")
         if run_values is not None:
-            _write_run_values(connection, run_values, run_values_columns)
+            _write_run_values(connection, run_values, run_values_columns, computed_measures)
     return SolvedFixture(handover, held)
 
 
@@ -569,9 +571,13 @@ _RUN_VALUE_TYPES = {"timestep_index": "INTEGER", "value": "DOUBLE"}
 
 
 def _write_run_values(
-    connection: Any, rows: list[tuple[Any, ...]], columns: tuple[str, ...]
+    connection: Any,
+    rows: list[tuple[Any, ...]],
+    columns: tuple[str, ...],
+    computed_measures: tuple[str, ...] | None,
 ) -> None:
     from tz_ps_duckdb_filesystem import RUN_VALUES_URL
+    from tz_ps_models import COMPUTED_MEASURES_KEY
 
     declared = ", ".join(f"{name} {_RUN_VALUE_TYPES.get(name, 'VARCHAR')}" for name in columns)
     connection.execute(f"CREATE TABLE run_values ({declared})")
@@ -579,7 +585,14 @@ def _write_run_values(
         connection.executemany(
             f"INSERT INTO run_values VALUES ({', '.join('?' * len(columns))})", rows
         )
-    connection.execute(f"COPY (SELECT * FROM run_values) TO '{RUN_VALUES_URL}' (FORMAT PARQUET)")
+    metadata = (
+        ""
+        if computed_measures is None
+        else f", KV_METADATA {{{COMPUTED_MEASURES_KEY}: '{','.join(computed_measures)}'}}"
+    )
+    connection.execute(
+        f"COPY (SELECT * FROM run_values) TO '{RUN_VALUES_URL}' (FORMAT PARQUET{metadata})"
+    )
 
 
 @pytest.fixture()

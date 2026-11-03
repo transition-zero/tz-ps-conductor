@@ -31,6 +31,12 @@ the column existed lacks it.
 """
 
 
+COMPUTED_MEASURES_KEY = "computed_measures"
+"""The parquet key-value metadata entry naming, comma-separated, every measure the file's
+writer computed, including one that yielded no rows. Without it a measure with no rows
+reads as never computed, and a backfill would compute it at every start-up."""
+
+
 class RunValueKind(StrEnum):
     """A ``BINDING`` value is 1 where the cell binds and 0 where it does not, so a total
     counts the cells that bind."""

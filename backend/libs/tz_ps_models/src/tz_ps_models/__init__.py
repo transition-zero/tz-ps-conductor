@@ -155,6 +155,7 @@ from tz_ps_models.run_result import (
 from tz_ps_models.run_values import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    COMPUTED_MEASURES_KEY,
     RUN_VALUES_COLUMNS,
     RunValueGroup,
     RunValueKind,
@@ -312,6 +313,7 @@ __all__ = [
     "OBJECTIVE_CONSTANT",
     "SOLVE_TIME",
     "RUN_VALUES_COLUMNS",
+    "COMPUTED_MEASURES_KEY",
     "RunValueKind",
     "RunValueName",
     "RunValueGroup",

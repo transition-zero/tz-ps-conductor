@@ -357,10 +357,11 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
 
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
     # Imported here because solve_process imports this module.
-    from tz_ps_composer.solve_process import build_prepared_solve
+    from tz_ps_composer.solve_process import build_prepared_measures, build_prepared_solve
 
     return SolveProcessSettings(
         build_prepared_solve=functools.partial(build_prepared_solve, storage),
+        build_prepared_measures=functools.partial(build_prepared_measures, storage),
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
         memory_limit_bytes=build_memory_limits().solve_memory_limit_bytes,
         poll_seconds=get_config(DurableConfig).cancel_poll_seconds,

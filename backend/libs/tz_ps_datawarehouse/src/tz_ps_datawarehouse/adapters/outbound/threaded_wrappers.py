@@ -252,6 +252,11 @@ class ThreadedNetworkWarehouse:
     ) -> RunValueTable:
         return await to_thread(self._networks.read_run_values, key, query, version_id=version_id)
 
+    async def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        await to_thread(self._networks.update_run_values, key, run_values, version_id=version_id)
+
     async def list_versions(
         self,
         key: NetworkKey,
