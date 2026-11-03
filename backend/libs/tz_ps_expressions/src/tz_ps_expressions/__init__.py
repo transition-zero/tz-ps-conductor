@@ -9,6 +9,7 @@ from tz_ps_expressions._checks import (
     build_constraint_shape,
     build_derived_shape,
     is_one_name,
+    validate_derived_measures,
 )
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
 from tz_ps_expressions._parser import parse_constraint, parse_derived_value
@@ -84,4 +85,5 @@ __all__ = [
     "iterate_references",
     "parse_constraint",
     "parse_derived_value",
+    "validate_derived_measures",
 ]

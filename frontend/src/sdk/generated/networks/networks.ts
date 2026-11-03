@@ -93,6 +93,7 @@ import type {
   NetworkConstraints,
   NetworkCopy,
   NetworkCreate,
+  NetworkDerivedValues,
   NetworkPage,
   NetworkResults,
   NetworkSeries,
@@ -1042,6 +1043,106 @@ export const useWriteNetworkConstraints = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getWriteNetworkConstraintsMutationOptions(options), queryClient);
+    }
+    export const getWriteNetworkDerivedValuesUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/derived-values`
+}
+
+/**
+ * Saves a new version holding the derived values sent, in place of every one
+ * the network held. The inputs are unchanged, so the new version keeps the
+ * results of the version it follows: its status, outputs, metadata and run
+ * values, and `GET …/results` with no `version` answers it. The list the
+ * network already holds writes nothing, and the body reports the current
+ * version, whatever `If-Match` says.
+ *
+ * Each expression is checked against the shared grammar and the network's
+ * framework before anything is written, and the whole list is refused when one
+ * holds an error.
+ * @summary Replace a network's derived values.
+ */
+export const writeNetworkDerivedValues = async (project: string,
+    name: string,
+    networkDerivedValues: NetworkDerivedValues, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NetworkVersion>(getWriteNetworkDerivedValuesUrl(project,name),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(networkDerivedValues)
+  }
+);}
+
+
+
+
+
+export const getWriteNetworkDerivedValuesMutationKey = () => ['writeNetworkDerivedValues'] as const;
+
+export const getWriteNetworkDerivedValuesMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkDerivedValues>>, TError,WriteNetworkDerivedValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof writeNetworkDerivedValues>>, TError,WriteNetworkDerivedValuesMutationVariables, TContext> => {
+
+const mutationKey = getWriteNetworkDerivedValuesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof writeNetworkDerivedValues>>, WriteNetworkDerivedValuesMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  writeNetworkDerivedValues(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WriteNetworkDerivedValuesMutationResult = NonNullable<Awaited<ReturnType<typeof writeNetworkDerivedValues>>>
+    export type WriteNetworkDerivedValuesMutationBody = NetworkDerivedValues
+    export type WriteNetworkDerivedValuesMutationError = ErrorType<Error>
+    export type WriteNetworkDerivedValuesMutationVariables = {project: string;name: string;data: NetworkDerivedValues}
+
+    /**
+ * @summary Replace a network's derived values.
+ */
+export const useWriteNetworkDerivedValues = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkDerivedValues>>, TError,WriteNetworkDerivedValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof writeNetworkDerivedValues>>,
+        TError,
+        WriteNetworkDerivedValuesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWriteNetworkDerivedValuesMutationOptions(options), queryClient);
     }
     export const getCheckNetworkConstraintsUrl = (project: string,
     name: string,) => {

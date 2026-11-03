@@ -20,7 +20,7 @@ from tz_ps_expressions._tree import (
 )
 from tz_ps_expressions.errors import ConstraintCheckError
 from tz_ps_expressions.kinds import AttributeKind
-from tz_ps_expressions.measures import find_measure
+from tz_ps_expressions.measures import Measure, find_measure
 
 _NAME_KEY = "name"
 _RESULT_SUFFIX = "_opt"
@@ -166,11 +166,7 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checke
     """A measure is stored per component, so it takes a selection of components, or none
     for every component that holds it."""
     function = node.function
-    measure = find_measure(function)
-    if measure is None:
-        raise _build_error("not_yet", node.position, function=function)
-    if framework.strip().lower() not in measure.frameworks:
-        raise _build_error("unavailable", node.position, function=function, framework=framework)
+    measure = _get_measure(node, framework)
     if node.over is not None and node.over_position is not None:
         raise _build_error("over_function", node.over_position, function=function)
     if len(node.arguments) > 1:
@@ -188,6 +184,33 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checke
         else None
     )
     return _Checked(Shape(has_components, measure.is_over_time), None, names)
+
+
+def _get_measure(node: Call, framework: str) -> Measure:
+    measure = find_measure(node.function)
+    if measure is None:
+        raise _build_error("not_yet", node.position, function=node.function)
+    if framework.strip().lower() not in measure.frameworks:
+        raise _build_error(
+            "unavailable", node.position, function=node.function, framework=framework
+        )
+    return measure
+
+
+def validate_derived_measures(expression: Expression, framework: str) -> None:
+    """Raises ``ConstraintCheckError`` at the first call of a result that ``framework``
+    does not provide, for a framework that cannot check a derived value's names."""
+    match expression:
+        case Negation(operand=operand):
+            validate_derived_measures(operand, framework)
+        case Operation(left=left, right=right):
+            validate_derived_measures(left, framework)
+            validate_derived_measures(right, framework)
+        case Call(function=function, arguments=arguments):
+            if function in list_functions("results"):
+                _get_measure(expression, framework)
+            for argument in arguments:
+                validate_derived_measures(argument, framework)
 
 
 def _build_checked_quantity(node: Quantity, rules: _Rules) -> _Checked:

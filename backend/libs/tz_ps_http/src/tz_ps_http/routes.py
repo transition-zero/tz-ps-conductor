@@ -35,6 +35,7 @@ from tz_ps_models import (
     CopiedFrom,
     CurveSupport,
     CustomConstraint,
+    DerivedValue,
     FailureReason,
     FieldReference,
     Framework,
@@ -108,6 +109,7 @@ from tz_ps_composer.version_comparison import (
     ComparedComponent,
     ComparedSeries,
     ConstraintComparison,
+    DerivedValueComparison,
     FieldChange,
     SeriesComparison,
     VersionComparison,
@@ -568,6 +570,40 @@ def write_network_constraints(
             name,
             [_build_custom_constraint(sent) for sent in body.constraints],
             title="replace constraints",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/derived-values",
+    operation_id="write_network_derived_values",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's derived values with the list sent, saving a new version. "
+        "The inputs are unchanged, so the new version keeps the results of the previous "
+        "one, and `GET …/results` with no `version` answers it. The list it already holds "
+        "writes nothing."
+    ),
+)
+def write_network_derived_values(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDerivedValues,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_derived_values(
+            name,
+            [DerivedValue.model_validate(sent.model_dump()) for sent in body.derived_values],
+            title="replace derived values",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -1314,6 +1350,7 @@ def _build_comparison_resource(comparison: VersionComparison) -> schemas.Network
         components=components,
         series=_build_series_comparison(comparison.series),
         constraints=_build_constraint_comparison(comparison.constraints),
+        derived_values=_build_derived_value_comparison(comparison.derived_values),
         summary=schemas.ComparisonSummary(
             added=sum(len(compared.added) for compared in components.values()),
             removed=sum(len(compared.removed) for compared in components.values()),
@@ -1334,6 +1371,22 @@ def _build_constraint_comparison(compared: ConstraintComparison) -> schemas.Cons
         removed=[_build_constraint_resource(constraint) for constraint in compared.removed],
         changed=[
             schemas.ChangedConstraint(
+                name=changed.name,
+                fields=[_build_field_change(change) for change in changed.fields],
+            )
+            for changed in compared.changed
+        ],
+    )
+
+
+def _build_derived_value_comparison(
+    compared: DerivedValueComparison,
+) -> schemas.DerivedValueComparison:
+    return schemas.DerivedValueComparison(
+        added=[_build_derived_value_resource(held) for held in compared.added],
+        removed=[_build_derived_value_resource(held) for held in compared.removed],
+        changed=[
+            schemas.ChangedDerivedValue(
                 name=changed.name,
                 fields=[_build_field_change(change) for change in changed.fields],
             )
@@ -1415,6 +1468,7 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         timesteps=list(record.timesteps),
         description=record.description,
         constraints=[_build_constraint_resource(held) for held in record.constraints],
+        derived_values=[_build_derived_value_resource(held) for held in record.derived_values],
         component_counts=_count_components_by_url_token(record),
     )
 
@@ -1425,6 +1479,10 @@ def _build_custom_constraint(sent: schemas.Constraint) -> CustomConstraint:
 
 def _build_constraint_resource(constraint: CustomConstraint) -> schemas.Constraint:
     return schemas.Constraint.model_validate(constraint.model_dump())
+
+
+def _build_derived_value_resource(held: DerivedValue) -> schemas.DerivedValue:
+    return schemas.DerivedValue.model_validate(held.model_dump())
 
 
 def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:

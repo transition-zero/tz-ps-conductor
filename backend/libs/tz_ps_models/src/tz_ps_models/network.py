@@ -51,6 +51,7 @@ from tz_ps_models.constraints import (
 )
 from tz_ps_models.derived_values import (
     DerivedValue,
+    list_derived_syntax_problems,
     normalise_derived_values,
     serialize_derived_values,
 )
@@ -58,6 +59,7 @@ from tz_ps_models.errors import (
     ConstraintsNotSupportedError,
     Inconsistency,
     InvalidConstraintsError,
+    InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     MalformedParameterError,
     SeriesLengthMismatchError,
@@ -736,6 +738,20 @@ class NetworkModel(NamedModel):
         ]
         if errors:
             raise InvalidConstraintsError(errors)
+
+    def validate_derived_values(self) -> None:
+        """Raise InvalidDerivedValuesError listing every error the framework's
+        ``list_derived_value_problems`` finds, warnings left out. A network whose framework is not
+        registered is checked against the shared grammar alone."""
+        if not self.derived_values:
+            return
+        if Framework.is_registered(self.framework_name):
+            found = self.framework.list_derived_value_problems(self, self.derived_values)
+        else:
+            found = list_derived_syntax_problems(self.derived_values, self.framework_name)
+        errors = [problem for problem in found if problem.severity is ProblemSeverity.ERROR]
+        if errors:
+            raise InvalidDerivedValuesError(errors)
 
     def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
         """Every problem of ``constraints`` on this network, warnings included, and how

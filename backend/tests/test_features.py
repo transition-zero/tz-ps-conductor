@@ -37,6 +37,7 @@ from tests.steps.network_building import *  # noqa: F401, F403
 from tests.steps.network_component_counts import *  # noqa: F401, F403
 from tests.steps.network_constraints import *  # noqa: F401, F403
 from tests.steps.network_copies import *  # noqa: F401, F403
+from tests.steps.network_derived_values import *  # noqa: F401, F403
 from tests.steps.network_descriptions import *  # noqa: F401, F403
 from tests.steps.network_file_uploads import *  # noqa: F401, F403
 from tests.steps.network_renames import *  # noqa: F401, F403

@@ -5,7 +5,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Annotated, Any
 
 from pydantic import ConfigDict, Field
+from tz_ps_expressions import (
+    ConstraintCheckError,
+    ConstraintSyntaxError,
+    parse_derived_value,
+    validate_derived_measures,
+)
 
+from tz_ps_models.constraints import ConstraintProblem
 from tz_ps_models.types import NamedModel, StorableText
 
 
@@ -49,3 +56,17 @@ def build_document_with_derived_values(
 
 def serialize_derived_values(derived_values: Sequence[DerivedValue]) -> list[dict[str, Any]]:
     return [held.model_dump() for held in derived_values]
+
+
+def list_derived_syntax_problems(
+    derived_values: Sequence[DerivedValue], framework_name: str
+) -> list[ConstraintProblem]:
+    """What the shared grammar refuses, and each measure ``framework_name`` does not
+    provide. A ``ConstraintProblem``'s index and name are the derived value's."""
+    problems = []
+    for index, held in enumerate(derived_values):
+        try:
+            validate_derived_measures(parse_derived_value(held.expression), framework_name)
+        except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
+            problems.append(ConstraintProblem(index, held.name, refusal.message, refusal.position))
+    return problems

@@ -12,17 +12,20 @@ from tz_ps_expressions import (
     AttributeFacts,
     AttributeKind,
     ConstraintCheckError,
+    Expression,
     Filter,
     FilterOperator,
     ParsedConstraint,
     Quantity,
     Selection,
     build_constraint_shape,
+    build_derived_shape,
     iterate_references,
 )
 from tz_ps_models import ComponentModel, ComponentType, NetworkModel, ProblemSeverity
 from tz_ps_models.parameter import ParameterType, ReferenceKind, SeriesSupport, ValueType
 
+from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.constraints import (
     ACTIVE_ATTRIBUTE,
     NAME_KEY,
@@ -206,6 +209,21 @@ def list_form_problems(
     ]
 
 
+def list_derived_form_problems(network: NetworkModel, expression: Expression) -> list[Finding]:
+    """As ``list_form_problems``, by the rules of a derived value: a selection a measure
+    takes is checked and matched as a quantity's is."""
+    references = list(iterate_references(expression))
+    errors = [error for found in references for error in _list_name_errors(found)]
+    if errors:
+        return errors
+    lookup = NetworkLookup(network)
+    try:
+        build_derived_shape(expression, lookup, FRAMEWORK_NAME)
+    except ConstraintCheckError as refusal:
+        return [(refusal.message, refusal.position, ProblemSeverity.ERROR)]
+    return [finding for found in references for finding in _list_data_findings(lookup, found)]
+
+
 def _list_name_errors(found: Quantity | Selection) -> list[Finding]:
     declared = _find_type(found.component_type)
     if declared is None:
@@ -251,10 +269,14 @@ def _list_filter_errors(declared: ComponentType, wanted: Filter) -> list[Finding
 
 
 def _list_data_findings(
-    lookup: NetworkLookup, quantity: Quantity, with_unset_inputs: bool
+    lookup: NetworkLookup, quantity: Quantity | Selection, with_unset_inputs: bool = True
 ) -> list[Finding]:
     steps = [(wanted.key, wanted.position) for wanted in quantity.filters if wanted.step]
-    if quantity.step is not None and quantity.step_position is not None:
+    if (
+        isinstance(quantity, Quantity)
+        and quantity.step is not None
+        and quantity.step_position is not None
+    ):
         steps.append((quantity.step, quantity.step_position))
     errors = [
         error
@@ -265,7 +287,7 @@ def _list_data_findings(
         return errors
     matches = lookup.build_selection(quantity.component_type, quantity.filters)
     if matches.names:
-        if not with_unset_inputs:
+        if not with_unset_inputs or not isinstance(quantity, Quantity):
             return []
         return _list_unset_inputs(lookup, quantity, matches.names)
     if not matches.held:

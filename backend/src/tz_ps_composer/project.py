@@ -13,6 +13,7 @@ from uuid import uuid4
 from tz_ps_datawarehouse import (
     ComponentsChange,
     ConstraintsChange,
+    DerivedValuesChange,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     SeriesChangeRefusedError,
@@ -27,6 +28,7 @@ from tz_ps_models import (
     ConstraintCheck,
     CopiedFrom,
     CustomConstraint,
+    DerivedValue,
     NetworkDocument,
     NetworkKey,
     NetworkModel,
@@ -967,6 +969,42 @@ class Project:
         return self._warehouse.networks.update(
             key,
             ConstraintsChange(model.constraints),
+            title,
+            description=description,
+            expected_version_id=current,
+        )
+
+    def update_derived_values(
+        self,
+        name: str,
+        derived_values: Sequence[DerivedValue],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the derived values of one of this project's networks, keeping its
+        results: the new version reports the same outputs, run values and status, so
+        ``get_results`` answers it. The list already held writes nothing and answers the
+        current version.
+
+        A stale ``expected_version_id`` raises VersionConflictError before the derived
+        values are checked. Raises ValueError for a name held twice, and
+        InvalidDerivedValuesError, before anything is written. The write is guarded on the
+        version checked, as ``update_constraints``'s is.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key)
+        current = stored.record.version.version_id
+        if tuple(derived_values) == stored.record.derived_values:
+            return stored.record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(stored.record.key, expected_version_id, current)
+        model = _build_model_for_check(stored).model_copy(update={"derived_values": derived_values})
+        model.validate_derived_values()
+        return self._warehouse.networks.update(
+            key,
+            DerivedValuesChange(model.derived_values),
             title,
             description=description,
             expected_version_id=current,

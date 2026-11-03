@@ -27,6 +27,7 @@ from tz_ps_models import (
     ComponentModelType,
     ComponentType,
     CustomConstraint,
+    DerivedValue,
     Framework,
     HandoverInput,
     HandoverKeys,
@@ -51,6 +52,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.constraints import normalise_constraints
+from tz_ps_models.derived_values import normalise_derived_values
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import (
     Refusal,
@@ -282,10 +284,12 @@ class Network:
         start above 0.
 
         Then the custom constraints, raising InvalidConstraintsError, or
-        ConstraintsNotSupportedError for a framework that takes none.
+        ConstraintsNotSupportedError for a framework that takes none, and then the derived
+        values, raising InvalidDerivedValuesError.
         """
         self._model.validate_values()
         self._model.validate_constraints()
+        self._model.validate_derived_values()
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
@@ -496,6 +500,16 @@ class Network:
         self._model.constraints = normalise_constraints(constraints)
         if self._model.constraints != previous:
             self._model.clear_results()
+
+    @property
+    def derived_values(self) -> tuple[DerivedValue, ...]:
+        return self._model.derived_values
+
+    @derived_values.setter
+    def derived_values(self, derived_values: Sequence[DerivedValue | Mapping[str, Any]]) -> None:
+        """Not an edit of the inputs, so the results stay. A name held twice raises
+        ValueError; the expressions are checked by ``validate``."""
+        self._model.derived_values = normalise_derived_values(derived_values)
 
     @property
     def framework_name(self) -> str:

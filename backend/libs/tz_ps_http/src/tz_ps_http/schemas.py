@@ -42,6 +42,7 @@ from tz_ps_models import (
 )
 from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
+from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 
@@ -209,6 +210,20 @@ def _validate_distinct_constraints(constraints: list[Constraint]) -> list[Constr
     return constraints
 
 
+class DerivedValue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: TrimmedName
+    expression: Annotated[StorableText, Field(min_length=1)]
+    unit: StorableText = ""
+    description: StorableText = ""
+
+
+def _validate_distinct_derived_values(derived_values: list[DerivedValue]) -> list[DerivedValue]:
+    validate_distinct_derived_value_names(held.name for held in derived_values)
+    return derived_values
+
+
 class NetworkCreate(BaseModel):
     name: AddressableName
     # Trimmed for the same reason a name is: Framework.get strips before it looks the
@@ -251,6 +266,12 @@ class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+
+
+class NetworkDerivedValues(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    derived_values: Annotated[list[DerivedValue], AfterValidator(_validate_distinct_derived_values)]
 
 
 class ConstraintCheckProblem(BaseModel):
@@ -302,6 +323,7 @@ class Network(BaseModel):
     timesteps: list[str] = []
     description: str = ""
     constraints: list[Constraint] = []
+    derived_values: list[DerivedValue] = []
     component_counts: dict[str, int] = {}
 
 
@@ -861,6 +883,17 @@ class ConstraintComparison(BaseModel):
     changed: list[ChangedConstraint]
 
 
+class ChangedDerivedValue(BaseModel):
+    name: str
+    fields: list[FieldChange]
+
+
+class DerivedValueComparison(BaseModel):
+    added: list[DerivedValue]
+    removed: list[DerivedValue]
+    changed: list[ChangedDerivedValue]
+
+
 class ComparisonSummary(BaseModel):
     added: int
     removed: int
@@ -875,6 +908,7 @@ class NetworkVersionComparison(BaseModel):
     components: dict[str, ComponentTypeComparison]
     series: SeriesComparison
     constraints: ConstraintComparison
+    derived_values: DerivedValueComparison
     summary: ComparisonSummary
     """Components only, across every type."""
 
