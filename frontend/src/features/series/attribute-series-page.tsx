@@ -5,6 +5,7 @@ import {
 } from "@phosphor-icons/react";
 import {
 	type QueryClient,
+	type UseQueryResult,
 	useQuery,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
@@ -12,7 +13,10 @@ import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, Suspense, useMemo, useState } from "react";
 import { displayValue } from "#/features/components/format-value";
-import { isSeriesCapable } from "#/features/components/grid/grid-fields";
+import {
+	familyMember,
+	isSeriesCapable,
+} from "#/features/components/grid/grid-fields";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import { typeLabel, typeMaps } from "#/features/components/type-label";
@@ -34,6 +38,7 @@ import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTy
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { Network } from "#/sdk/generated/model/network";
 import {
+	getGetNetworkOutputSeriesIndexQueryOptions,
 	getGetNetworkSeriesIndexSuspenseQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
 } from "#/sdk/generated/networks/networks";
@@ -81,12 +86,7 @@ import {
 import { SeriesDraftBar } from "./series-draft-bar";
 import { useSeriesDraft } from "./series-draft-store";
 import { CellProblems, RangeTools } from "./series-grid-tools";
-import {
-	type AttributeAddress,
-	attributeSeriesQueryOptions,
-	type SetReadSize,
-	versionParams,
-} from "./series-read";
+import { attributeSeriesQueryOptions, versionParams } from "./series-read";
 import {
 	defaultAttribute,
 	filterFields,
@@ -157,20 +157,27 @@ export async function loadSeriesSetPage(
 		if (!types.items.some((item) => item.url_token === type)) {
 			throw notFound();
 		}
-		const [description] = await Promise.all([descriptionRead, independent]);
+		const [description, [, index]] = await Promise.all([
+			descriptionRead,
+			independent,
+		]);
 		if (attribute === undefined) {
 			return;
 		}
-		const field = description.fields.find((item) => item.name === attribute);
-		if (field !== undefined && isOutputSeries(field)) {
+		const output = findOutput(description, attribute);
+		if (output !== undefined) {
 			void queryClient.prefetchQuery(
-				outputQueryOptions(
-					{ project, network, type, attribute, version },
-					{ steps: (shown.timesteps ?? []).length },
+				outputIndexQueryOptions(
+					project,
+					network,
+					type,
+					output.name,
+					index.version_id,
 				),
 			);
 			return;
 		}
+		const field = findInputMember(description, attribute);
 		if (field === undefined || !isSeriesCapable(field)) {
 			throw notFound();
 		}
@@ -182,10 +189,46 @@ export async function loadSeriesSetPage(
 const isOutputSeries = (field: FieldDescription) =>
 	field.is_output && field.series_support !== "none";
 
-const outputQueryOptions = (
-	address: Omit<AttributeAddress, "components">,
-	size: SetReadSize,
-) => attributeSeriesQueryOptions(address, size, true);
+function findMember(
+	description: ComponentTypeDescription,
+	attribute: string | undefined,
+): FieldDescription | undefined {
+	return (
+		description.fields.find((item) => item.name === attribute) ??
+		(attribute === undefined
+			? undefined
+			: familyMember(description, attribute)?.field)
+	);
+}
+
+function findOutput(
+	description: ComponentTypeDescription,
+	attribute: string | undefined,
+): FieldDescription | undefined {
+	const field = findMember(description, attribute);
+	return field !== undefined && isOutputSeries(field) ? field : undefined;
+}
+
+function findInputMember(
+	description: ComponentTypeDescription,
+	attribute: string | undefined,
+): FieldDescription | undefined {
+	const field = findMember(description, attribute);
+	return field !== undefined && isSeriesCapable(field) ? field : undefined;
+}
+
+const outputIndexQueryOptions = (
+	project: string,
+	network: string,
+	type: string,
+	attribute: string,
+	version: string,
+) =>
+	getGetNetworkOutputSeriesIndexQueryOptions(project, network, {
+		version,
+		type: [type],
+		attribute: [attribute],
+	});
 
 const NO_HELD: Record<string, number> = {};
 
@@ -216,32 +259,27 @@ export function AttributeSeriesPage({
 		indexQueryOptions(project, network, version),
 	);
 	const inputs = useMemo(() => seriesFields(description), [description]);
-	const output = description.fields.find(
-		(item) => item.name === search.attribute && isOutputSeries(item),
-	);
-	const { data: rowsRead } = useQuery(
-		componentRowsQueryOptions(project, network, type, version),
-	);
-	const outputRead = useQuery({
-		...outputQueryOptions(
-			{ project, network, type, attribute: output?.name ?? "", version },
-			{ steps: (networkRead.timesteps ?? []).length },
+	const output = findOutput(description, search.attribute);
+	const outputIndex = useQuery({
+		...outputIndexQueryOptions(
+			project,
+			network,
+			type,
+			output?.name ?? "",
+			index.version_id,
 		),
-		enabled: output !== undefined && rowsRead !== undefined,
+		enabled: output !== undefined,
 	});
-	const outputHeld = useMemo(
-		() =>
-			Object.fromEntries(
-				Object.entries(outputRead.data?.series ?? {}).map(([name, values]) => [
-					name,
-					values.length,
-				]),
-			),
-		[outputRead.data],
-	);
+	const outputHeld =
+		(output && outputIndex.data?.series[type]?.[output.name]) || NO_HELD;
+	const member = findInputMember(description, search.attribute);
+	const extra = output ?? member;
 	const fields = useMemo(
-		() => (output === undefined ? inputs : [...inputs, output]),
-		[inputs, output],
+		() =>
+			extra === undefined || inputs.some((item) => item.name === extra.name)
+				? inputs
+				: [...inputs, extra],
+		[inputs, extra],
 	);
 	const typeHeld = useMemo(
 		() =>
@@ -370,6 +408,7 @@ export function AttributeSeriesPage({
 				current={current}
 				field={field}
 				held={held}
+				heldRead={output === undefined ? undefined : outputIndex}
 				indexVersion={index.version_id}
 				header={header}
 				refine={refine}
@@ -389,6 +428,7 @@ function SeriesSetRows({
 	current,
 	field,
 	held,
+	heldRead,
 	indexVersion,
 	header,
 	refine,
@@ -403,6 +443,7 @@ function SeriesSetRows({
 	current: Network;
 	field: FieldDescription;
 	held: Readonly<Record<string, number>>;
+	heldRead: HeldRead | undefined;
 	indexVersion: string;
 	header: ReactNode;
 	refine: (change: Partial<SeriesSetSearch>) => void;
@@ -434,6 +475,7 @@ function SeriesSetRows({
 			readOnly={isReadOnly(field, networkRead.version_id, current.version_id)}
 			rows={page.rows}
 			held={held}
+			heldRead={heldRead}
 			everyRow={saved.items}
 			indexVersion={indexVersion}
 			matchedNames={matchedNames}
@@ -575,6 +617,8 @@ function Pager({
 
 const NO_EDITS: Record<string, SeriesCells> = {};
 
+type HeldRead = Pick<UseQueryResult, "isPending" | "isError" | "error">;
+
 function SeriesSetBoard({
 	project,
 	name,
@@ -585,6 +629,7 @@ function SeriesSetBoard({
 	readOnly,
 	rows: components,
 	held,
+	heldRead,
 	everyRow,
 	indexVersion,
 	matchedNames,
@@ -609,6 +654,7 @@ function SeriesSetBoard({
 	readOnly: boolean;
 	rows: readonly ComponentBody[];
 	held: Readonly<Record<string, number>>;
+	heldRead: HeldRead | undefined;
 }) {
 	const attribute = field.name;
 	const holders = useMemo(
@@ -619,11 +665,20 @@ function SeriesSetBoard({
 		[components, held],
 	);
 	const isOutput = field.is_output;
+	const size = { steps: (network.timesteps ?? []).length };
 	const series = useQuery({
 		...(isOutput
-			? outputQueryOptions(
-					{ project, network: name, type, attribute, version },
-					{ steps: (network.timesteps ?? []).length },
+			? attributeSeriesQueryOptions(
+					{
+						project,
+						network: name,
+						type,
+						attribute,
+						version: indexVersion,
+						components: holders,
+					},
+					size,
+					true,
 				)
 			: attributeSeriesQueryOptions(
 					{
@@ -634,16 +689,18 @@ function SeriesSetBoard({
 						version,
 						components: holders,
 					},
-					{ steps: (network.timesteps ?? []).length },
+					size,
 				)),
-		enabled: isOutput || holders.length > 0,
+		enabled: holders.length > 0,
 	});
 	const loaded = useSeriesDraft(project, name);
 	const draft = loaded?.draft;
 	const edits =
 		(readOnly ? undefined : draft?.changes[type]?.[attribute]) ?? NO_EDITS;
 	const read = series.data;
-	const waiting = (isOutput || holders.length > 0) && read === undefined;
+	const waiting =
+		heldRead?.isPending === true || (holders.length > 0 && read === undefined);
+	const failed = heldRead?.isError ? heldRead : series;
 	const labels = read?.timesteps ?? network.timesteps ?? [];
 	const sources = useMemo<Column[]>(
 		() =>
@@ -782,11 +839,11 @@ function SeriesSetBoard({
 			<PageBody>
 				{header}
 				{filters}
-				{series.isError ? (
+				{failed.isError ? (
 					<Alert variant="destructive">
 						<AlertTitle>Could not read the series.</AlertTitle>
 						<AlertDescription>
-							{readProblem(series.error)?.detail ?? "Try again later."}
+							{readProblem(failed.error)?.detail ?? "Try again later."}
 						</AlertDescription>
 					</Alert>
 				) : waiting || (!readOnly && loaded === undefined) ? (
@@ -857,9 +914,7 @@ function SeriesSetBoard({
 											edits={edits}
 											draft={readOnly ? undefined : draft}
 											typeNames={typeNames}
-											version={
-												isOutput ? (version ?? indexVersion) : indexVersion
-											}
+											version={indexVersion}
 										/>
 										{!readOnly && (
 											<ImportSheetButton
