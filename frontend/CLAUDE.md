@@ -218,6 +218,8 @@ them is a review finding. Paths are under `src/`.
 | Saving a `Blob` as a file | `saveFile` | `lib/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
+| A table of values by component or by timestep, a value or gap as text, a column's unit scaled with k, M, G or T (only `W`, `Wh` and `currency`), and a CSV of text and values in base units | `CellsTable`, `formatCell`, `scaleFor`, `writeCsv` | `features/runs/cells` |
+| The measures a run's results still wait on | `StillComputing` | `features/runs/still-computing` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |
 | A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |

@@ -1,0 +1,608 @@
+import { HttpResponse, http } from "msw";
+import { describe, expect, test } from "vitest";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
+import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
+import type { MeasureQuery } from "#/sdk/generated/model/measureQuery";
+import type { MeasureValues } from "#/sdk/generated/model/measureValues";
+import type { RunMeasures } from "#/sdk/generated/model/runMeasures";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkVersionMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import {
+	getGetRunDerivedValuesMockHandler,
+	getGetRunMockHandler,
+} from "#/sdk/generated/runs/runs.msw";
+import { captureDownloads } from "#/test/download";
+import { capabilities, network, run, version } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+
+const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
+const TIMESTEPS = ["t1", "t2", "t3"];
+
+const SUCCEEDED = run(ID, {
+	network: { project: "Iberia 2035", name: "iberia-base", version_id: "v-9" },
+	status: "succeeded",
+	started_at: "2026-10-07T14:02:12Z",
+	finished_at: "2026-10-07T14:06:40Z",
+	objective: 1_234_567_890.12,
+	solve_seconds: 268,
+	output_version_id: "v-10",
+});
+
+const CCGT = { component_type: "Generator", component: "ES1-ccgt" };
+const SOLAR = { component_type: "Generator", component: "ES1-solar" };
+
+const OPTIMAL_CAPACITY: MeasureValues = {
+	name: "optimal_capacity",
+	unit: "MW",
+	dimensions: ["components"],
+	rows: [
+		{ group: CCGT, total: 3600, values: null },
+		{ group: SOLAR, total: 6912, values: null },
+	],
+};
+const SUPPLY: MeasureValues = {
+	name: "supply",
+	unit: "MWh",
+	dimensions: ["components", "time"],
+	rows: [
+		{ group: CCGT, total: 1_500_000, values: null },
+		{ group: SOLAR, total: 2_250_000, values: null },
+	],
+};
+
+function measures(
+	overrides: Partial<RunMeasures> = {},
+	answer: MeasureValues[] = [OPTIMAL_CAPACITY, SUPPLY],
+): RunMeasures {
+	return {
+		run_id: ID,
+		timesteps: TIMESTEPS,
+		group_by: ["component_type", "component"],
+		measures: answer,
+		measures_computing: [],
+		...overrides,
+	};
+}
+
+function arrangeRun() {
+	server.use(
+		getGetRunMockHandler(SUCCEEDED),
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-10",
+				timesteps: TIMESTEPS,
+				component_counts: { generators: 2 },
+			}),
+		),
+		getListNetworkVersionsMockHandler({
+			items: [version(10, "Results of run 3f2a91c4", { version_id: "v-10" })],
+		}),
+		getGetNetworkVersionMockHandler(
+			version(10, "Results of run 3f2a91c4", { version_id: "v-10" }),
+		),
+	);
+}
+
+function arrangeMeasures(
+	answer: (query: MeasureQuery) => RunMeasures | Response = () => measures(),
+) {
+	const queries: MeasureQuery[] = [];
+	server.use(
+		http.post("*/runs/:id/measures\\:query", async ({ request }) => {
+			const query = (await request.json()) as MeasureQuery;
+			queries.push(query);
+			const answered = answer(query);
+			return answered instanceof Response
+				? answered
+				: HttpResponse.json(answered);
+		}),
+	);
+	return queries;
+}
+
+async function renderTab(tab: "measures" | "derived-values") {
+	const rendered = await renderWithRouter({
+		initialLocation: `/runs/${ID}?tab=${tab}`,
+	});
+	await screen.findByRole("heading", { level: 1 });
+	return rendered;
+}
+
+function rowsOf(table: HTMLElement) {
+	return within(table)
+		.getAllByRole("row")
+		.slice(1)
+		.map((row) =>
+			[
+				...within(row).queryAllByRole("rowheader"),
+				...within(row).getAllByRole("cell"),
+			].map((cell) => cell.textContent),
+		);
+}
+
+function headersOf(table: HTMLElement) {
+	return within(table)
+		.getAllByRole("columnheader")
+		.map((header) => header.textContent);
+}
+
+describe("Measures", () => {
+	const downloads = captureDownloads();
+
+	test("the Measures tab shows each measure's total by component, its unit scaled per column, and whether it is a total over time", async () => {
+		// Arrange
+		arrangeRun();
+		const queries = arrangeMeasures();
+
+		// Act
+		await renderTab("measures");
+		const table = await screen.findByRole("table", { name: "Measures" });
+
+		// Assert
+		expect(queries[0]).toEqual({
+			group_by: ["component_type", "component"],
+			filters: {},
+		});
+		expect(headersOf(table)).toEqual([
+			"Component type",
+			"Component",
+			"optimal_capacityGW",
+			"supplyTWh · total over time",
+		]);
+		expect(rowsOf(table)).toEqual([
+			["Generator", "ES1-ccgt", "3.6", "1.5"],
+			["Generator", "ES1-solar", "6.912", "2.25"],
+		]);
+	});
+
+	test("a measure in a word unit shows it as it is, unscaled", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures(() =>
+			measures({}, [
+				{
+					name: "flow_cap",
+					unit: "power",
+					dimensions: ["components"],
+					rows: [{ group: CCGT, total: 5_000_000, values: null }],
+				},
+			]),
+		);
+
+		// Act
+		await renderTab("measures");
+		const table = await screen.findByRole("table", { name: "Measures" });
+
+		// Assert
+		expect(headersOf(table)).toContain("flow_cappower");
+		expect(rowsOf(table)).toEqual([["Generator", "ES1-ccgt", "5,000,000"]]);
+	});
+
+	test("grouping by carrier asks for it and shows a row per carrier", async () => {
+		// Arrange
+		arrangeRun();
+		const queries = arrangeMeasures((query) =>
+			query.group_by?.[0] === "carrier"
+				? measures({ group_by: ["carrier"] }, [
+						{
+							...OPTIMAL_CAPACITY,
+							rows: [
+								{ group: { carrier: null }, total: 10, values: null },
+								{ group: { carrier: "gas" }, total: 3600, values: null },
+							],
+						},
+					])
+				: measures(),
+		);
+		await renderTab("measures");
+		await screen.findByRole("table", { name: "Measures" });
+
+		// Act
+		await userEvent.click(screen.getByRole("combobox", { name: "Group by" }));
+		await userEvent.click(
+			await screen.findByRole("option", { name: "Carrier" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				headersOf(screen.getByRole("table", { name: "Measures" })),
+			).toEqual(["Carrier", "optimal_capacityGW"]),
+		);
+		expect(queries.at(-1)).toEqual({ group_by: ["carrier"], filters: {} });
+		expect(rowsOf(screen.getByRole("table", { name: "Measures" }))).toEqual([
+			["—", "0.01"],
+			["gas", "3.6"],
+		]);
+	});
+
+	test("a filter offers the values a key takes and keeps the ones chosen", async () => {
+		// Arrange
+		arrangeRun();
+		const queries = arrangeMeasures((query) =>
+			query.group_by?.length === 1 && query.group_by[0] === "carrier"
+				? measures({ group_by: ["carrier"] }, [
+						{
+							...OPTIMAL_CAPACITY,
+							rows: [
+								{ group: { carrier: "gas" }, total: 3600, values: null },
+								{ group: { carrier: "solar" }, total: 6912, values: null },
+							],
+						},
+					])
+				: measures(),
+		);
+		await renderTab("measures");
+		await screen.findByRole("table", { name: "Measures" });
+
+		// Act
+		await userEvent.click(screen.getByRole("combobox", { name: "Carrier" }));
+		await userEvent.click(await screen.findByRole("option", { name: "gas" }));
+
+		// Assert
+		await waitFor(() =>
+			expect(queries.at(-1)).toEqual({
+				group_by: ["component_type", "component"],
+				filters: { carrier: ["gas"] },
+			}),
+		);
+	});
+
+	test("Download CSV holds every value in its base unit", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures();
+		await renderTab("measures");
+		await screen.findByRole("table", { name: "Measures" });
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Download CSV" }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(downloads[0]?.fileName).toBe(`run-${ID}-measures.csv`);
+		expect(await downloads[0]?.text).toBe(
+			[
+				"component_type,component,optimal_capacity [MW],supply [MWh]",
+				"Generator,ES1-ccgt,3600,1500000",
+				"Generator,ES1-solar,6912,2250000",
+			].join("\r\n"),
+		);
+	});
+
+	test("a measure still being computed says so", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures(() =>
+			measures({ measures_computing: ["supply"] }, [
+				OPTIMAL_CAPACITY,
+				{ ...SUPPLY, rows: [] },
+			]),
+		);
+
+		// Act
+		await renderTab("measures");
+		const table = await screen.findByRole("table", { name: "Measures" });
+
+		// Assert
+		expect(screen.getByText("supply is still being computed.")).toBeVisible();
+		expect(rowsOf(table)).toEqual([
+			["Generator", "ES1-ccgt", "3.6", "—"],
+			["Generator", "ES1-solar", "6.912", "—"],
+		]);
+	});
+
+	test("on storage that keeps no measures the tab says why and asks for none", async () => {
+		// Arrange
+		arrangeRun();
+		const queries = arrangeMeasures();
+		server.use(
+			getGetCapabilitiesMockHandler({
+				...capabilities(),
+				run_measures: {
+					is_available: false,
+					reason: "storage-keeps-no-measures",
+					detail: "This storage keeps no measures.",
+				},
+			}),
+		);
+
+		// Act
+		await renderTab("measures");
+
+		// Assert
+		expect(
+			await screen.findByText("This storage keeps no measures."),
+		).toBeVisible();
+		expect(screen.queryByRole("table", { name: "Measures" })).toBeNull();
+		expect(queries).toEqual([]);
+	});
+
+	test("a query the server refuses shows its problem", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures(() =>
+			problemResponse(409, "results-expired", "These results have expired."),
+		);
+
+		// Act
+		await renderTab("measures");
+
+		// Assert
+		expect(
+			await screen.findByText("These results have expired."),
+		).toBeVisible();
+	});
+});
+
+describe("Derived values", () => {
+	const downloads = captureDownloads();
+
+	function derived(
+		overrides: Partial<DerivedValueResult> & Pick<DerivedValueResult, "name">,
+	): DerivedValueResult {
+		return {
+			expression: "1",
+			unit: "",
+			description: "",
+			value: null,
+			problem: null,
+			...overrides,
+		};
+	}
+
+	function arrangeDerived(
+		values: DerivedValueResult[],
+		computing: string[] = [],
+	) {
+		server.use(
+			getGetRunDerivedValuesMockHandler({
+				version_id: "v-10",
+				authoring_run_id: ID,
+				timesteps: TIMESTEPS,
+				derived_values: values,
+				measures_computing: computing,
+			}),
+		);
+	}
+
+	function section(name: string) {
+		return within(screen.getByRole("region", { name }));
+	}
+
+	test("a number shows with its unit, scaled", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Wind energy",
+				expression: 'sum(supply(Generator[carrier="wind"]))',
+				unit: "MWh",
+				value: {
+					dimensions: [],
+					rows: [
+						{
+							component_type: null,
+							component: null,
+							total: 1234.5,
+							values: null,
+						},
+					],
+				},
+			}),
+		]);
+
+		// Act
+		await renderTab("derived-values");
+		await screen.findByRole("region", { name: "Wind energy" });
+
+		// Assert
+		const wind = section("Wind energy");
+		expect(
+			wind.getByText('sum(supply(Generator[carrier="wind"]))'),
+		).toBeVisible();
+		expect(wind.getByText("1.2345")).toBeVisible();
+		expect(wind.getByText("GWh")).toBeVisible();
+		expect(wind.queryByRole("table")).toBeNull();
+	});
+
+	test("a value per component shows a table by component", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Capacity factor",
+				unit: "p.u.",
+				value: {
+					dimensions: ["components"],
+					rows: [
+						{ ...CCGT, total: 0.5, values: null },
+						{ ...SOLAR, total: "NaN", values: null },
+					],
+				},
+			}),
+		]);
+
+		// Act
+		await renderTab("derived-values");
+		const table = await screen.findByRole("table", { name: "Capacity factor" });
+
+		// Assert
+		expect(headersOf(table)).toEqual(["Component", "p.u."]);
+		expect(rowsOf(table)).toEqual([
+			["ES1-ccgt", "0.5"],
+			["ES1-solar", "NaN"],
+		]);
+	});
+
+	test("a value per timestep shows a row per timestep, a gap as a dash and an infinity as ∞", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Price",
+				unit: "currency/MWh",
+				value: {
+					dimensions: ["time"],
+					rows: [
+						{
+							component_type: null,
+							component: null,
+							total: 12,
+							values: [12, null, "Infinity"],
+						},
+					],
+				},
+			}),
+		]);
+
+		// Act
+		await renderTab("derived-values");
+		const table = await screen.findByRole("table", { name: "Price" });
+
+		// Assert
+		expect(headersOf(table)).toEqual(["Timestep", "currency/MWh"]);
+		expect(rowsOf(table)).toEqual([
+			["t1", "12"],
+			["t2", "—"],
+			["t3", "∞"],
+		]);
+	});
+
+	test("a value per component and timestep shows the chosen component's series", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Output",
+				unit: "MW",
+				value: {
+					dimensions: ["components", "time"],
+					rows: [
+						{ ...CCGT, total: 6, values: [1, 2, 3] },
+						{ ...SOLAR, total: 6000, values: [1000, 2000, 3000] },
+					],
+				},
+			}),
+		]);
+		await renderTab("derived-values");
+		await screen.findByRole("table", { name: "Output" });
+
+		// Act
+		await userEvent.click(screen.getByRole("combobox", { name: "Component" }));
+		await userEvent.click(
+			await screen.findByRole("option", { name: "ES1-solar" }),
+		);
+
+		// Assert
+		const table = screen.getByRole("table", { name: "Output" });
+		expect(headersOf(table)).toEqual(["Timestep", "GW"]);
+		expect(rowsOf(table)).toEqual([
+			["t1", "1"],
+			["t2", "2"],
+			["t3", "3"],
+		]);
+	});
+
+	test("a derived value that cannot be worked out shows its problem", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Broken",
+				problem: {
+					severity: "error",
+					message: "`Generator.q` is not an attribute of Generator.",
+					position: 10,
+				},
+			}),
+		]);
+
+		// Act
+		await renderTab("derived-values");
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"`Generator.q` is not an attribute of Generator.",
+			),
+		).toBeVisible();
+	});
+
+	test("Download CSV of a value per component and timestep holds every component in its base unit", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Output",
+				unit: "MW",
+				value: {
+					dimensions: ["components", "time"],
+					rows: [
+						{ ...CCGT, total: 6, values: [1, 2, 3] },
+						{ ...SOLAR, total: 6000, values: [1000, null, 3000] },
+					],
+				},
+			}),
+		]);
+		await renderTab("derived-values");
+		await screen.findByRole("table", { name: "Output" });
+
+		// Act
+		await userEvent.click(
+			section("Output").getByRole("button", { name: "Download CSV" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(downloads[0]?.fileName).toBe(`run-${ID}-Output.csv`);
+		expect(await downloads[0]?.text).toBe(
+			[
+				"timestep,ES1-ccgt [MW],ES1-solar [MW]",
+				"t1,1,1000",
+				"t2,2,",
+				"t3,3,3000",
+			].join("\r\n"),
+		);
+	});
+
+	test("measures still being computed say so", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([], ["supply", "opex"]);
+
+		// Act
+		await renderTab("derived-values");
+
+		// Assert
+		expect(
+			await screen.findByText("supply and opex are still being computed."),
+		).toBeVisible();
+	});
+
+	test("a network with no derived values says so, linking to the network", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([]);
+
+		// Act
+		await renderTab("derived-values");
+
+		// Assert
+		expect(await screen.findByText("No derived values.")).toBeVisible();
+		expect(
+			screen.getByRole("link", { name: "Add one on the network page" }),
+		).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
+	});
+});

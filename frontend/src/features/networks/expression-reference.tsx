@@ -4,12 +4,12 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { CellsTable, formatCell } from "#/features/runs/cells";
 import { readReference, referenceAt } from "#/lib/expressions/reference";
 import type { ExpressionMode } from "#/lib/expressions/syntax";
-import { formatCount, formatNumber, plural } from "#/lib/format-number";
+import { formatCount, plural } from "#/lib/format-number";
 import type { DerivedValueCells } from "#/sdk/generated/model/derivedValueCells";
 import type { ExpressionPreview } from "#/sdk/generated/model/expressionPreview";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { Network } from "#/sdk/generated/model/network";
 import {
 	getPreviewNetworkExpressionMutationKey,
@@ -147,50 +147,18 @@ function PreviewTable({
 	const overTime = value.dimensions.includes("time");
 	const columns = overTime ? timesteps : ["Value"];
 	return (
-		<div className="overflow-x-auto">
-			<table aria-label="Preview" className="whitespace-nowrap text-xs">
-				<thead>
-					<tr>
-						<th className="pe-3 text-start font-medium">Component</th>
-						{columns.map((column) => (
-							<th key={column} className="pe-3 text-end font-medium">
-								{column}
-							</th>
-						))}
-					</tr>
-				</thead>
-				<tbody className="font-mono tabular-nums">
-					{value.rows.map((row) => (
-						<tr key={row.component ?? ""}>
-							<th scope="row" className="pe-3 text-start font-normal">
-								{row.component ?? "All"}
-							</th>
-							{(overTime ? (row.values ?? []) : [row.total]).map(
-								(cell, index) => (
-									<td key={columns[index]} className="pe-3 text-end">
-										{formatCell(cell)}
-									</td>
-								),
-							)}
-						</tr>
-					))}
-				</tbody>
-			</table>
-		</div>
+		<CellsTable
+			compact
+			label="Preview"
+			corner="Component"
+			columns={columns.map((column) => ({ key: column, header: column }))}
+			rows={value.rows.map((row) => ({
+				key: row.component ?? "",
+				head: row.component ?? "All",
+				cells: (overTime ? (row.values ?? []) : [row.total]).map((cell) =>
+					formatCell(cell),
+				),
+			}))}
+		/>
 	);
-}
-
-const SPECIAL: Record<string, string> = {
-	Infinity: "∞",
-	"-Infinity": "−∞",
-	NaN: "NaN",
-};
-
-function formatCell(cell: ExtendedFloat | null): string {
-	if (cell === null) {
-		return "—";
-	}
-	return typeof cell === "number"
-		? formatNumber(cell)
-		: (SPECIAL[cell] ?? cell);
 }
