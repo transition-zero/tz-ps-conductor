@@ -18,6 +18,7 @@ from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
 
 if TYPE_CHECKING:
     from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import LoopBoundEngine
+    from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 
 
 def build_persistence(storage: StorageConfig, log_cap: LogCap | None = None) -> Persistence:
@@ -78,6 +79,12 @@ def _start_postgresql_engine(storage: StorageConfig) -> LoopBoundEngine:
 
 def build_warehouse(storage: StorageConfig) -> Warehouse:
     return _WAREHOUSE_BUILDERS[storage.warehouse_kind](storage)
+
+
+def build_solved_network_writer(storage: StorageConfig) -> SolvedNetworkWriter:
+    from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
+
+    return SolvedNetworkWriter(storage.duckdb_limits)
 
 
 def build_async_warehouse(storage: StorageConfig) -> AsyncWarehouse:

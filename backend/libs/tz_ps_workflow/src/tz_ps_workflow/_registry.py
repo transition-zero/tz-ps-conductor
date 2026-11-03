@@ -157,8 +157,7 @@ def _read_announcements() -> tuple[_Announcement, ...]:
     """The caller holds ``_lock``."""
     global _announced
     if _announced is None:
-        entry_points = importlib.metadata.entry_points(group=STEP_ENTRY_POINT_GROUP)
-        _announced = tuple(map(_build_announcement, entry_points))
+        _announced = tuple(map(_build_announcement, _list_entry_points_once_per_module()))
     return _announced
 
 
@@ -180,6 +179,18 @@ def _build_registry(announcements: tuple[_Announcement, ...]) -> StepRegistry:
             continue
         steps.extend(_iterate_steps_of(module, package))
     return StepRegistry(tuple(steps), tuple(broken))
+
+
+def _list_entry_points_once_per_module() -> list[importlib.metadata.EntryPoint]:
+    """A module that two entry points announce is read once, or each of its step names would
+    count as announced twice, and no step of it could be used."""
+    seen: set[str] = set()
+    unique: list[importlib.metadata.EntryPoint] = []
+    for entry_point in importlib.metadata.entry_points(group=STEP_ENTRY_POINT_GROUP):
+        if entry_point.value not in seen:
+            seen.add(entry_point.value)
+            unique.append(entry_point)
+    return unique
 
 
 def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDescription]:

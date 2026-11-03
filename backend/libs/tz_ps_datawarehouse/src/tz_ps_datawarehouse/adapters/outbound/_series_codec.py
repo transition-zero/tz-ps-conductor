@@ -11,11 +11,13 @@ from pathlib import Path, PurePosixPath
 from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
+from urllib.parse import unquote
 
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     SERIES_COLUMNS,
     FloatArray,
+    NetworkAwaitingSeries,
     NetworkModel,
     SeriesIdentity,
     ValueKind,
@@ -65,6 +67,8 @@ _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 
 _KEPT_TIMESTEPS = "kept_timesteps"
 
+_SOURCE_NAME = "source_component_name"
+
 _Parquet = TypeVar("_Parquet", "StoredObject", "StoredSeries")
 
 
@@ -79,16 +83,21 @@ class SeriesToCopy(Generic[_Parquet]):
     """The source's timestep indexes to copy, in the order the copy numbers them from 0.
     None copies every row as it is."""
 
+    sources: Mapping[SeriesIdentity, SeriesIdentity] = field(default_factory=dict)
+    """The series whose rows a series of ``series`` takes, when it is not the series
+    itself: a renamed component's. Only the component name may differ."""
+
     @classmethod
     def build_if_any(
         cls,
         parquet: _Parquet | None,
         series: Sequence[SeriesIdentity],
         kept_timesteps: tuple[int, ...] | None = None,
+        sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
     ) -> SeriesToCopy[_Parquet] | None:
         if parquet is None or not series:
             return None
-        return cls(parquet, list(series), kept_timesteps)
+        return cls(parquet, list(series), kept_timesteps, dict(sources or {}))
 
 
 @dataclass(frozen=True)
@@ -186,6 +195,14 @@ def build_held_apart_parameter(identity: dict[str, Any], length: int) -> dict[st
     return {**identity, _FORM: _PARQUET, _LENGTH: length}
 
 
+def is_held_apart(parameter: dict[str, Any]) -> bool:
+    return parameter.get(_FORM) == _PARQUET
+
+
+def build_parameter_identity(parameter: dict[str, Any]) -> SeriesIdentity:
+    return _build_identity(parameter)
+
+
 def read_series_length(parameter: dict[str, Any]) -> int:
     if parameter.get(_FORM) == _PARQUET:
         return int(parameter[_LENGTH])
@@ -236,10 +253,15 @@ def _validate_kept_timesteps(kept: Sequence[int], count: int) -> None:
 
 def parse_partition_pair(relative: str) -> tuple[str, str]:
     """``component_type=Generator/attribute=p/part-0.parquet`` names one pair. A layout
-    that stops being hive-partitioned answers empty strings and so matches nothing."""
-    held = dict(
-        segment.split("=", 1) for segment in PurePosixPath(relative).parts if "=" in segment
-    )
+    that stops being hive-partitioned answers empty strings and so matches nothing.
+    DuckDB's ``PARTITION_BY`` percent-encodes each value, so ``p max/pu`` is held as
+    ``p%20max%2Fpu``."""
+    held = {
+        key: unquote(value)
+        for key, value in (
+            segment.split("=", 1) for segment in PurePosixPath(relative).parts if "=" in segment
+        )
+    }
     return held.get("component_type", ""), held.get("attribute", "")
 
 
@@ -297,6 +319,16 @@ def parse_stored_network(
     )
 
 
+def parse_stored_network_awaiting_series(document: dict[str, Any]) -> NetworkAwaitingSeries:
+    """A stored document as a network whose parquet series take their values in parts. Each
+    must carry its ``length``."""
+    parameters = [
+        {key: value for key, value in parameter.items() if key != _FORM}
+        for parameter in document.get(_PARAMETERS) or []
+    ]
+    return NetworkAwaitingSeries.parse({**document, _PARAMETERS: parameters})
+
+
 def _build_parameter_without_form(
     parameter: dict[str, Any], series_values: Mapping[SeriesIdentity, FloatArray]
 ) -> dict[str, Any]:
@@ -318,10 +350,11 @@ class StoredSeries:
     """One version's long series as parquet: a directory partitioned by component type
     and attribute.
 
-    A constraints change keeps its parent's partitions as they are; every other write
-    makes its own. Two writes of the same rows do not give the same bytes, because DuckDB's
-    parquet writer is not deterministic once it writes in parallel, so nothing may assume
-    a written partition matches the version before it.
+    A constraints change, and a change of components that keeps every series in place,
+    keeps its parent's partitions as they are; every other write makes its own. Two writes
+    of the same rows do not give the same bytes, because DuckDB's parquet writer is not
+    deterministic once it writes in parallel, so nothing may assume a written partition
+    matches the version before it.
     """
 
     location: Path
@@ -444,8 +477,8 @@ def _create_wanted_tables(
     if copy_from_update is not None and copy_from_update.series:
         _create_wanted_table(connection, copy_from_update.series, _WANTED_FROM_THE_UPDATE)
     if copy_from_previous_version is not None and copy_from_previous_version.series:
-        _create_wanted_table(
-            connection, copy_from_previous_version.series, _WANTED_FROM_THE_PREVIOUS_VERSION
+        _create_wanted_sources_table(
+            connection, copy_from_previous_version, _WANTED_FROM_THE_PREVIOUS_VERSION
         )
         if copy_from_previous_version.kept_timesteps is not None:
             _create_kept_timesteps_table(connection, copy_from_previous_version.kept_timesteps)
@@ -495,6 +528,22 @@ def _create_wanted_table(
     )
 
 
+def _create_wanted_sources_table(
+    connection: duckdb.DuckDBPyConnection, copy: SeriesToCopy[StoredSeries], table: str
+) -> None:
+    """As ``_create_wanted_table``, with the component name each series takes its rows
+    from."""
+    columns = ", ".join(f"{name} VARCHAR" for name in (*_IDENTITY_COLUMNS, _SOURCE_NAME))
+    connection.execute(f"CREATE TABLE {table} ({columns})")
+    connection.executemany(
+        f"INSERT INTO {table} VALUES (?, ?, ?, ?)",
+        [
+            [*identity, copy.sources.get(identity, identity).component_name]
+            for identity in copy.series
+        ],
+    )
+
+
 def _build_update_rows_query(table: str, url: str = SERIES_URL) -> str:
     return (
         f"SELECT {', '.join(SERIES_COLUMNS)} "
@@ -507,13 +556,17 @@ def _build_previous_version_rows_query(
     parquet: StoredSeries, table: str, renumbers: bool = False
 ) -> str:
     """``hive_partitioning`` because the component type and the attribute are in the
-    directory names, not in the files. ``renumbers`` joins the table
+    directory names, not in the files. The join names each row by the series that takes
+    it, which ``_create_wanted_sources_table`` lists. ``renumbers`` joins the table
     ``_create_kept_timesteps_table`` made, which drops every other timestep."""
     partitions = encode_sql_literal(f"{parquet.location.as_posix()}/**/*.parquet")
     held = (
-        f"SELECT {', '.join(SERIES_COLUMNS)} "
-        f"FROM read_parquet({partitions}, hive_partitioning=true) "
-        f"SEMI JOIN {table} USING ({', '.join(_IDENTITY_COLUMNS)})"
+        "SELECT stored.component_type, wanted.component_name, stored.attribute, "
+        "stored.timestep_index, stored.value "
+        f"FROM read_parquet({partitions}, hive_partitioning=true) AS stored "
+        f"JOIN {table} AS wanted ON stored.component_type = wanted.component_type "
+        f"AND stored.component_name = wanted.{_SOURCE_NAME} "
+        "AND stored.attribute = wanted.attribute"
     )
     if not renumbers:
         return held
@@ -570,6 +623,36 @@ class ParquetSeriesReader:
         with _open_connection(self.limits, self.parquet) as connection:
             _create_wanted_table(connection, identities, _WANTED_FROM_THE_UPDATE)
             return read_series_arrays(connection, SERIES_URL, _WANTED_FROM_THE_UPDATE)
+
+
+def read_unchanged_series(
+    held_apart: StoredSeries,
+    incoming: StoredObject,
+    identities: Sequence[SeriesIdentity],
+    limits: DuckdbLimits,
+) -> set[SeriesIdentity]:
+    """Those of ``identities`` whose every value in ``incoming`` equals the held one as a
+    float64. DuckDB's ``=`` takes a NaN as equal to a NaN. Only the named series are read,
+    and no number leaves DuckDB."""
+    if not identities or not held_apart.list_files():
+        return set()
+    with _open_connection(limits, incoming) as connection:
+        _create_wanted_table(connection, identities, _WANTED_FROM_THE_UPDATE)
+        _create_wanted_sources_table(
+            connection,
+            SeriesToCopy(held_apart, list(identities)),
+            _WANTED_FROM_THE_PREVIOUS_VERSION,
+        )
+        held = _build_previous_version_rows_query(held_apart, _WANTED_FROM_THE_PREVIOUS_VERSION)
+        identity = ", ".join(_IDENTITY_COLUMNS)
+        found = connection.execute(
+            f"SELECT {identity} "
+            f"FROM ({_build_update_rows_query(_WANTED_FROM_THE_UPDATE)}) AS incoming "
+            f"LEFT JOIN ({held}) AS held USING ({identity}, timestep_index) "
+            "GROUP BY ALL "
+            "HAVING bool_and(coalesce(incoming.value = held.value, false))"
+        ).fetchall()
+    return {SeriesIdentity(*(str(column) for column in row)) for row in found}
 
 
 @dataclass(frozen=True)

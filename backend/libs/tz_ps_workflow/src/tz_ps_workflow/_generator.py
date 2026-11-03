@@ -17,7 +17,14 @@ from tz_ps_workflow._graph import (
     iterate_steps,
 )
 from tz_ps_workflow._imports import list_imports
-from tz_ps_workflow._layout import Bracketed, ValueCode, build_import_lines, build_lines
+from tz_ps_workflow._layout import (
+    Assignment,
+    Bracketed,
+    Code,
+    ValueCode,
+    build_import_lines,
+    build_lines,
+)
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._names import (
     LOOP_INPUT_NAME,
@@ -123,16 +130,22 @@ def _build_step_lines(step: Step, depth: int, module: _Module) -> list[str]:
     return build_lines(_build_call_code(step, target, module), depth)
 
 
-def _build_call_code(step: StepCall | LoopStep, target: str | None, module: _Module) -> Bracketed:
-    assignment = "" if target is None else f"{target} = "
+def _build_call_code(step: StepCall | LoopStep, target: str | None, module: _Module) -> Code:
+    code = _build_bare_call_code(step, module)
+    if target is None:
+        return code
+    return Assignment(target, code)
+
+
+def _build_bare_call_code(step: StepCall | LoopStep, module: _Module) -> Bracketed:
     if isinstance(step, LoopStep):
-        return Bracketed(f"{assignment}loop_until(", _build_loop_items(step, module), ")")
+        return Bracketed("loop_until(", _build_loop_items(step, module), ")")
     items = (
         *(build_value_code(value) for value in step.arguments),
         *(build_value_code(value, f"{name}=") for name, value in step.keywords),
         f"id={build_string_literal(step.step_id)}",
     )
-    return Bracketed(f"{assignment}{step.function.__name__}(", items, ")")
+    return Bracketed(f"{step.function.__name__}(", items, ")")
 
 
 def _build_loop_items(loop: LoopStep, module: _Module) -> tuple[ValueCode, ...]:
@@ -166,10 +179,10 @@ def _build_branch_lines(
     """Each branch ends by giving the condition's output, so a step after it reads one name."""
     output = build_output_name(step.step_id)
     if not steps:
-        return build_lines(build_value_code(step.branch_input, f"{output} = "), depth)
+        return build_lines(Assignment(output, build_value_code(step.branch_input)), depth)
     *leading, last = steps
     lines = _build_block_lines(leading, depth, module)
     if not isinstance(last, ConditionStep):
         return [*lines, *build_lines(_build_call_code(last, output, module), depth)]
-    given = f"{output} = {build_output_name(last.step_id)}"
+    given = Assignment(output, build_output_name(last.step_id))
     return [*lines, *_build_condition_lines(last, depth, module), *build_lines(given, depth)]

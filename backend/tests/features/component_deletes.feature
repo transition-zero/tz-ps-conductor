@@ -18,9 +18,8 @@ Feature: Deleting a component
     And the network body is not at version "before"
     And the ETag names the version the body reports
     And the version the body reports is the current version of network "baseline" of "acme"
-    When "generators/gas" of "acme"/"baseline" is read
-    Then the API answers 404
-    And the problem is a "component-not-found"
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
 
   Scenario: A bus that components require is not deleted, and every referrer is listed
     Given a running API against an empty warehouse
@@ -37,8 +36,8 @@ Feature: Deleting a component
     And the refusal lists the referrers "Generator.g.bus", "Link.l.bus2"
     When network "baseline" of "acme" is fetched
     Then the network body is at version "before"
-    When "buses/b" of "acme"/"baseline" is read
-    Then the API answers 200
+    When "buses/b" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds it
 
   Scenario: A carrier a generator names is deleted, with a warning
     Given a running API against an empty warehouse
@@ -49,8 +48,8 @@ Feature: Deleting a component
     And "carriers/wind" of "acme"/"baseline" is deleted
     Then the API answers 200
     And the delete warns "unresolved-advisory-reference" at "Generator.g.carrier"
-    When "carriers/wind" of "acme"/"baseline" is read
-    Then the API answers 404
+    When "carriers/wind" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
 
   Scenario: A Shape's idx names a component of the type its component field holds, and does not block a delete
     Given a running API against an empty warehouse
@@ -88,8 +87,8 @@ Feature: Deleting a component
     When {"component_type": "Bus", "name": "north/south"} is posted to "buses" of "acme"/"baseline"
     And "buses/north/south" of "acme"/"baseline" is deleted
     Then the API answers 200
-    When "buses/north%2Fsouth" of "acme"/"baseline" is read
-    Then the API answers 404
+    When "buses/north%2Fsouth" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
 
   Scenario: A delete is titled as a delete of the component
     Given a running API against an empty versioned warehouse
@@ -121,12 +120,12 @@ Feature: Deleting a component
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "read"
-    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And "loads/demand" of "acme"/"baseline" is deleted, if it is still at version "read"
     Then the API answers 412
     And the problem is a "precondition-failed"
-    When "loads/demand" of "acme"/"baseline" is read
-    Then the API answers 200
+    When "loads/demand" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds it
 
     Examples:
       | backend     |
@@ -137,7 +136,7 @@ Feature: Deleting a component
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "read"
-    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And "buses/zone_1" of "acme"/"baseline" is deleted, if it is still at version "read"
     Then the API answers 412
     And the problem is a "precondition-failed"
@@ -170,14 +169,14 @@ Feature: Deleting a component
     When the version the body reports is remembered as "cascaded"
     And version "cascaded" of network "baseline" of "acme" is read
     Then the version body is titled "delete buses b and 3 referrers"
-    When "generators/g" of "acme"/"baseline" is read
-    Then the API answers 404
-    When "lines/ln" of "acme"/"baseline" is read
-    Then the API answers 404
-    When "carriers/wind" of "acme"/"baseline" is read
-    Then the API answers 200
-    When "shapes/s" of "acme"/"baseline" is read
-    Then the API answers 200
+    When "generators/g" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
+    When "lines/ln" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
+    When "carriers/wind" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds it
+    When "shapes/s" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds it
 
   Scenario: A cascade that takes one referrer names it in the singular
     Given a running API against an empty versioned warehouse
@@ -205,14 +204,14 @@ Feature: Deleting a component
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "read"
-    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And "buses/zone_1" of "acme"/"baseline" is deleted with cascade, if it is still at version "read"
     Then the API answers 412
     And the problem is a "precondition-failed"
-    When "buses/zone_1" of "acme"/"baseline" is read
-    Then the API answers 200
-    When "loads/demand" of "acme"/"baseline" is read
-    Then the API answers 200
+    When "buses/zone_1" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds it
+    When "loads/demand" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds it
 
     Examples:
       | backend     |

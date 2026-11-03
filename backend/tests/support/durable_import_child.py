@@ -16,6 +16,7 @@ from tz_ps_datawarehouse import (
     build_heartbeat_store,
     build_import_store,
     build_run_store,
+    build_solved_network_writer,
     build_workflow_run_store,
 )
 from tz_ps_durable_runner import (
@@ -90,7 +91,7 @@ def build_runner(storage: StorageConfig) -> Runner:
         projects=get_warehouse().projects,
         solvers=SolverRegistry(SolverDependencies(object_store)),
         executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
-        handover=HandoverSpace(object_store, storage.duckdb_limits),
+        handover=HandoverSpace(object_store, build_solved_network_writer(storage)),
     )
 
 

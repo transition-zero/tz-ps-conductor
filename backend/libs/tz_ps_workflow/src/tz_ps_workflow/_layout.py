@@ -28,8 +28,18 @@ class Entry:
     value: ValueCode
 
 
+@dataclass(frozen=True)
+class Assignment:
+    """``target = value``. As ruff does, it wraps the value in parentheses, one level
+    deeper, when the line up to the value's first bracket does not fit and every line of the
+    wrapped layout fits."""
+
+    target: str
+    value: ValueCode
+
+
 ValueCode: TypeAlias = str | Bracketed
-Code: TypeAlias = str | Bracketed | Entry
+Code: TypeAlias = str | Bracketed | Entry | Assignment
 
 
 def build_lines(code: Code, depth: int, suffix: str = "") -> list[str]:
@@ -38,6 +48,8 @@ def build_lines(code: Code, depth: int, suffix: str = "") -> list[str]:
         return [flat]
     if isinstance(code, Entry):
         return _build_entry_lines(code, depth, suffix)
+    if isinstance(code, Assignment):
+        return _build_assignment_lines(code, depth, suffix)
     if not code.items:
         return [flat]
     return [*_build_opening_lines(code, depth), f"{INDENT * depth}{code.closing}{suffix}"]
@@ -48,6 +60,8 @@ def build_flat_text(code: Code) -> str:
         return code
     if isinstance(code, Entry):
         return f"{build_flat_text(code.key)}: {build_flat_text(code.value)}"
+    if isinstance(code, Assignment):
+        return f"{code.target} = {build_flat_text(code.value)}"
     inner = ", ".join(build_flat_text(item) for item in code.items)
     return f"{code.opening}{inner}{',' if code.is_one_tuple else ''}{code.closing}"
 
@@ -73,6 +87,29 @@ def _build_entry_lines(entry: Entry, depth: int, suffix: str) -> list[str]:
         return build_lines(build_prefixed_code(entry.value, f"{key}: "), depth, suffix)
     value = build_prefixed_code(entry.value, f"{entry.key.closing}: ")
     return [*_build_opening_lines(entry.key, depth), *build_lines(value, depth, suffix)]
+
+
+def _build_assignment_lines(assignment: Assignment, depth: int, suffix: str) -> list[str]:
+    value = build_prefixed_code(assignment.value, f"{assignment.target} = ")
+    if not _is_wrap_needed(assignment, depth):
+        return build_lines(value, depth, suffix)
+    return [
+        f"{INDENT * depth}{assignment.target} = (",
+        *build_lines(assignment.value, depth + 1),
+        f"{INDENT * depth}){suffix}",
+    ]
+
+
+def _is_wrap_needed(assignment: Assignment, depth: int) -> bool:
+    if isinstance(assignment.value, Bracketed):
+        head = f"{INDENT * depth}{assignment.target} = {assignment.value.opening}"
+        if len(head) <= LINE_LENGTH:
+            return False
+    wrapped = [
+        f"{INDENT * depth}{assignment.target} = (",
+        *build_lines(assignment.value, depth + 1),
+    ]
+    return all(len(line) <= LINE_LENGTH for line in wrapped)
 
 
 def _is_value_split_enough(entry: Entry, depth: int) -> bool:

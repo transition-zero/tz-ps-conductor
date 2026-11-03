@@ -35,7 +35,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = resolve(HERE, "../../backend/tests/fixtures/example_3.nc");
 const ROUTE_TREE = resolve(HERE, "../src/routeTree.gen.ts");
 
-const START_PATHS = ["/projects", "/frameworks"];
+const START_PATHS = ["/projects"];
 
 const { values: options } = parseArgs({
 	options: {
