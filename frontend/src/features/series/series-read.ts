@@ -2,10 +2,12 @@ import { queryOptions } from "@tanstack/react-query";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
 import {
-	getGetNetworkResultsQueryKey,
-	getGetNetworkResultsQueryOptions,
+	getGetNetworkOutputSeriesItemQueryKey,
+	getGetNetworkOutputSeriesQueryKey,
 	getGetNetworkSeriesItemQueryKey,
 	getGetNetworkSeriesQueryKey,
+	getNetworkOutputSeries,
+	getNetworkOutputSeriesItem,
 	getNetworkSeries,
 	getNetworkSeriesItem,
 } from "#/sdk/generated/networks/networks";
@@ -29,16 +31,20 @@ export const versionParams = (version: string | undefined) =>
 
 // Every window after the first is read at the first's version, so a write between
 // two windows cannot splice two versions together.
-export async function readSeries({
-	project,
-	network,
-	type,
-	attribute,
-	component,
-	version: pinned,
-}: SeriesAddress): Promise<NetworkSeriesItem> {
+export async function readSeries(
+	{
+		project,
+		network,
+		type,
+		attribute,
+		component,
+		version: pinned,
+	}: SeriesAddress,
+	output = false,
+): Promise<NetworkSeriesItem> {
+	const readItem = output ? getNetworkOutputSeriesItem : getNetworkSeriesItem;
 	const read = (offset: number, version?: string) =>
-		getNetworkSeriesItem(project, network, type, attribute, component, {
+		readItem(project, network, type, attribute, component, {
 			offset,
 			limit: SERIES_WINDOW,
 			...(version === undefined ? {} : { version }),
@@ -55,50 +61,14 @@ export async function readSeries({
 	return { version_id: first.version_id, timesteps, values };
 }
 
-// A solve's output series are not in the series reads; they come from the results
-// of the version it wrote, read whole and shared with the solved grid.
-function resultsQueryOptions(
-	project: string,
-	network: string,
-	version?: string,
-) {
-	return getGetNetworkResultsQueryOptions(
-		project,
-		network,
-		versionParams(version),
-	);
-}
-
 export function seriesQueryOptions(address: SeriesAddress, output = false) {
 	const { project, network, type, attribute, component, version } = address;
-	if (output) {
-		return queryOptions({
-			queryKey: [
-				...getGetNetworkResultsQueryKey(
-					project,
-					network,
-					versionParams(version),
-				),
-				type,
-				attribute,
-				component,
-			],
-			queryFn: async ({ client }): Promise<NetworkSeriesItem> => {
-				const results = await client.fetchQuery(
-					resultsQueryOptions(project, network, version),
-				);
-				const values = results.outputs[type]?.[attribute]?.[component];
-				return {
-					version_id: results.version_id ?? version ?? "",
-					timesteps: results.snapshots,
-					values: Array.isArray(values) ? values : [],
-				};
-			},
-		});
-	}
+	const key = output
+		? getGetNetworkOutputSeriesItemQueryKey
+		: getGetNetworkSeriesItemQueryKey;
 	return queryOptions({
 		queryKey: [
-			...getGetNetworkSeriesItemQueryKey(
+			...key(
 				project,
 				network,
 				type,
@@ -108,7 +78,7 @@ export function seriesQueryOptions(address: SeriesAddress, output = false) {
 			),
 			"windows",
 		],
-		queryFn: () => readSeries(address),
+		queryFn: () => readSeries(address, output),
 	});
 }
 
@@ -186,16 +156,18 @@ export async function readAttributeSeries(
 		components: named,
 	}: AttributeAddress,
 	{ steps }: SetReadSize,
+	output = false,
 ): Promise<AttributeSeries> {
 	if (named.length === 0) {
-		throw new Error("An input series read names no component.");
+		throw new Error("A series set read names no component.");
 	}
+	const readSet = output ? getNetworkOutputSeries : getNetworkSeries;
 	const read = async (
 		names: readonly string[],
 		version?: string,
 		window?: { offset: number; limit: number },
 	): Promise<SeriesWindow> => {
-		const answer = await getNetworkSeries(project, network, {
+		const answer = await readSet(project, network, {
 			type: [type],
 			attribute: [attribute],
 			component: [...names],
@@ -242,67 +214,37 @@ export async function readAttributeSeries(
 	return { version_id: first.version_id, timesteps: first.timesteps, series };
 }
 
-// An output's series come from the results body, whole, so its address names no
-// components.
+// An output is always read at a named version, so its key never needs invalidating.
 export function attributeSeriesQueryOptions(
-	address: Omit<AttributeAddress, "components">,
+	address: AttributeAddress & { version: string },
 	size: SetReadSize,
 	output: true,
-): ReturnType<typeof outputSeriesQueryOptions>;
+): ReturnType<typeof setQueryOptions>;
 export function attributeSeriesQueryOptions(
 	address: AttributeAddress,
 	size: SetReadSize,
 	output?: false,
-): ReturnType<typeof inputSeriesQueryOptions>;
+): ReturnType<typeof setQueryOptions>;
 export function attributeSeriesQueryOptions(
-	address: Omit<AttributeAddress, "components"> &
-		Partial<Pick<AttributeAddress, "components">>,
+	address: AttributeAddress,
 	size: SetReadSize,
 	output = false,
 ) {
-	return output
-		? outputSeriesQueryOptions(address)
-		: inputSeriesQueryOptions(
-				{ ...address, components: address.components ?? [] },
-				size,
-			);
+	return setQueryOptions(address, size, output);
 }
 
-function outputSeriesQueryOptions({
-	project,
-	network,
-	type,
-	attribute,
-	version,
-}: Omit<AttributeAddress, "components">) {
-	return queryOptions({
-		queryKey: [
-			...getGetNetworkResultsQueryKey(project, network, versionParams(version)),
-			type,
-			attribute,
-		],
-		queryFn: async ({ client }): Promise<AttributeSeries> => {
-			const results = await client.fetchQuery(
-				resultsQueryOptions(project, network, version),
-			);
-			return {
-				version_id: results.version_id ?? version ?? "",
-				timesteps: results.snapshots,
-				series: Object.fromEntries(
-					Object.entries(results.outputs[type]?.[attribute] ?? {}).filter(
-						(entry): entry is [string, number[]] => Array.isArray(entry[1]),
-					),
-				),
-			};
-		},
-	});
-}
-
-function inputSeriesQueryOptions(address: AttributeAddress, size: SetReadSize) {
+function setQueryOptions(
+	address: AttributeAddress,
+	size: SetReadSize,
+	output: boolean,
+) {
 	const { project, network, type, attribute, version, components } = address;
+	const key = output
+		? getGetNetworkOutputSeriesQueryKey
+		: getGetNetworkSeriesQueryKey;
 	return queryOptions({
 		queryKey: [
-			...getGetNetworkSeriesQueryKey(project, network, {
+			...key(project, network, {
 				type: [type],
 				attribute: [attribute],
 				component: [...components],
@@ -310,7 +252,7 @@ function inputSeriesQueryOptions(address: AttributeAddress, size: SetReadSize) {
 			}),
 			"parts",
 		],
-		queryFn: () => readAttributeSeries(address, size),
+		queryFn: () => readAttributeSeries(address, size, output),
 	});
 }
 
