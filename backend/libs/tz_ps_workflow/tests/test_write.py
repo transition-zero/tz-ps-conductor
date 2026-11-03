@@ -195,9 +195,13 @@ def _build_long_name_with_a_variable() -> Workflow:
 
 # At 65 characters, "    <id>_output = set_component_values(" is 100 columns.
 _STEP_ID_AT_THE_LINE_LENGTH: Final = 65
+# At 83 characters, the call's own "            id=\"<id>\"," line is 101 columns.
+_STEP_ID_TOO_LONG_TO_WRAP: Final = 83
+# With a 66-character step id, a name of this length does not fit one level deeper.
+_NAME_TOO_LONG_TO_WRAP: Final = 84
 
 
-def _build_long_step_id(length: int) -> Workflow:
+def _build_long_step_id(length: int, name: str = "gas-1") -> Workflow:
     return (
         Workflow("long-step-id")
         .add_variable("base", NetworkRef)
@@ -206,7 +210,7 @@ def _build_long_step_id(length: int) -> Workflow:
             "s" * length,
             set_component_values,
             component_type="Generator",
-            name="gas-1",
+            name=name,
             marginal_cost=50.0,
         )
         .add_step("save", save, title="Long step id")
@@ -222,6 +226,10 @@ _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "long_name_with_a_variable.py": _build_long_name_with_a_variable,
     "step_call_at_100_columns.py": partial(_build_long_step_id, _STEP_ID_AT_THE_LINE_LENGTH),
     "step_call_at_101_columns.py": partial(_build_long_step_id, _STEP_ID_AT_THE_LINE_LENGTH + 1),
+    "step_call_with_a_long_name.py": partial(
+        _build_long_step_id, _STEP_ID_AT_THE_LINE_LENGTH + 1, "n" * _NAME_TOO_LONG_TO_WRAP
+    ),
+    "step_call_with_a_long_id.py": partial(_build_long_step_id, _STEP_ID_TOO_LONG_TO_WRAP),
 }
 
 
