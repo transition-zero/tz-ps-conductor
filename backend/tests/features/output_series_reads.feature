@@ -102,6 +102,22 @@ Feature: Reading the output series a solve wrote
       | index                          |
       | series item "generators/p/gas" |
 
+  # PostgreSQL reads @latest as the current version and git refuses it, so this holds
+  # whatever the status: no answer to @latest is cacheable for good.
+  Scenario Outline: A read that names @latest is not cacheable for good: <read>
+    Given a running API against an empty versioned warehouse whose solver reports a p series with a gap for generator "gas"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the output <read> is requested at version "@latest"
+    Then the response sets no cache policy
+
+    Examples:
+      | read                           |
+      | series                         |
+      | index                          |
+      | series item "generators/p/gas" |
+
   Scenario: The output CSV names the version it was written at
     Given a running API whose solver reports a p series with a gap for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components
