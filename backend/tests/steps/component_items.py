@@ -66,14 +66,14 @@ def _(
     component_lookup_context.found = matching[0] if matching else None
 
 
-def _found(context: ComponentLookupContext) -> dict[str, Any]:
+def _get_found(context: ComponentLookupContext) -> dict[str, Any]:
     assert context.found is not None, "the type's list holds no such component"
     return context.found
 
 
 @then("the type's list holds it")
 def _(component_lookup_context: ComponentLookupContext) -> None:
-    _found(component_lookup_context)
+    _get_found(component_lookup_context)
 
 
 @then("the type's list holds no such component")
@@ -83,14 +83,14 @@ def _(component_lookup_context: ComponentLookupContext) -> None:
 
 @then(parsers.parse('the listed component carries "{attribute}" as {value}'))
 def _(component_lookup_context: ComponentLookupContext, attribute: str, value: str) -> None:
-    component = _found(component_lookup_context)
+    component = _get_found(component_lookup_context)
     assert attribute in component, component
     assert _as_comparable(component[attribute]) == _as_comparable(json.loads(value)), component
 
 
 @then(parsers.parse('the listed component carries no "{attribute}"'))
 def _(component_lookup_context: ComponentLookupContext, attribute: str) -> None:
-    component = _found(component_lookup_context)
+    component = _get_found(component_lookup_context)
     assert attribute not in component, component
 
 

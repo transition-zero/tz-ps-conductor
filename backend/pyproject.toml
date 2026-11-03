@@ -5,7 +5,7 @@ description = "Backend for the TZ Power System Composer."
 requires-python = ">=3.13,<3.15"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
-    "pydantic>=2.7",
+    "pydantic>=2.12",
     # The bare package: the database extra below decides which driver is installed.
     "tz-ps-datawarehouse",
     # The composition root is the one package that may name an object store adapter.

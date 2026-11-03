@@ -28,8 +28,10 @@ They are reached from:
 - the framework badge in a network's header (`features/networks/network-buttons.tsx:55-65`);
 - the url-token badge on a component grid page (`features/components/component-type-grid-page.tsx:407-418`).
 
-**Left out:** the backend and the HTTP API. Every operation the pages call is also called
-by pages that stay (see below), so no endpoint goes. The Python API's framework discovery
+**Left out:** every framework operation the pages call, which pages that stay also call
+(see below), so none of them goes. Decisions 4 and 8 (revised) change the backend for
+reasons outside the pages: four operations the app does not call are removed, and
+descriptions become opt-in. The Python API's framework discovery
 (`discover_frameworks`) is untouched. Showing the lost framework information somewhere else
 is a follow-up, not this epic; the badges and field descriptions can come back later
 (decisions 3 and 6).
