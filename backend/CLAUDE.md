@@ -71,6 +71,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype, or takes series capability away (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
+| `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
+| `make grammar-check` | Verify the committed parser matches the grammar (CI drift check). |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
