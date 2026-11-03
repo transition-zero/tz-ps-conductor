@@ -22,15 +22,23 @@ from tz_ps_models import (
     UnknownFrameworkError,
     WorkflowRunStatus,
 )
-from tz_ps_ports import NetworkHandover, ObjectStore, SolveError, SolverDependencies, SolveRequest
+from tz_ps_ports import (
+    InProcessStepRecorder,
+    NetworkHandover,
+    ObjectStore,
+    SolveError,
+    SolverDependencies,
+    SolveRequest,
+)
 from tz_ps_runner import SolverRegistry
 from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
 from tz_ps_testing.workflow_steps import append_solve_result
-from tz_ps_workflow import Var, Workflow, WorkflowRun
+from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
+from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.steps import OnInfeasible, load, solve
 
 from tz_ps_composer import dependencies, get_object_store, get_runner
-from tz_ps_composer.dependencies import get_workflow_run_store
+from tz_ps_composer.dependencies import get_workflow_run_executor, get_workflow_run_store
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -310,6 +318,38 @@ def test_the_store_keeps_a_run_s_solve_params(tmp_path: Path) -> None:
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl", solve_params=given)
 
     assert get_workflow_run_store().get(run.run_id).request.solve_params == given
+
+
+def test_a_handle_by_run_id_reads_the_stored_solve_params(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+    given = {tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}}
+    started = _run(_build_one_solve(), tmp_path / "kept.jsonl", solve_params=given)
+
+    run = get_workflow_run(started.run_id)
+
+    assert run.solve_params == given
+
+
+def test_a_run_that_the_engine_reads_from_the_store_solves_with_its_stored_solve_params(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+    given = {tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}}
+    started = _run(_build_one_solve(), kept, solve_params=given)
+    store = get_workflow_run_store()
+    recovered = f"{started.run_id}-recovered"
+    # This process's own executor, so that no take-over runs the copy beside the call below.
+    executor_id = get_workflow_run_executor().executor_id
+    store.create(recovered, store.get(started.run_id).request, executor_id=executor_id)
+
+    # Act
+    WorkflowEngine(store, get_object_store()).run(recovered, InProcessStepRecorder())
+
+    # Assert
+    _, line = kept.read_text(encoding="utf-8").splitlines()
+    assert get_runner().get_run(json.loads(line)["run_id"]).solve_params == {"threads": 1}
 
 
 def test_a_run_refuses_solve_params_its_framework_does_not_offer_before_it_starts(
