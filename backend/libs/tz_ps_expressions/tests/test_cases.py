@@ -5,7 +5,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tz_ps_expressions import ConstraintSyntaxError, parse_constraint
+from tz_ps_expressions import (
+    AttributeFacts,
+    AttributeKind,
+    ConstraintCheckError,
+    ConstraintSyntaxError,
+    Quantity,
+    build_constraint_shape,
+    parse_constraint,
+)
 
 CASES = Path(__file__).resolve().parents[4] / "contracts" / "grammar" / "cases.json"
 
@@ -13,6 +21,31 @@ CASES = Path(__file__).resolve().parents[4] / "contracts" / "grammar" / "cases.j
 def _load_constraint_cases() -> list[Any]:
     cases = json.loads(CASES.read_text(encoding="utf-8"))["constraints"]
     return [pytest.param(case, id=case["text"]) for case in cases]
+
+
+def _load_check_cases() -> list[Any]:
+    cases = json.loads(CASES.read_text(encoding="utf-8"))["checks"]["cases"]
+    return [pytest.param(case, id=case["text"]) for case in cases]
+
+
+class _CaseLookup:
+    def __init__(self) -> None:
+        held = json.loads(CASES.read_text(encoding="utf-8"))["checks"]["attributes"]
+        self._facts = {
+            name: AttributeFacts(
+                AttributeKind(facts["kind"]), facts["over_time"], facts.get("references")
+            )
+            for name, facts in held.items()
+        }
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return self._facts.get(f"{component_type}.{attribute}")
+
+    def has_network(self) -> bool:
+        return False
+
+    def list_matches(self, quantity: Quantity) -> list[str]:
+        return []
 
 
 @pytest.mark.parametrize("case", _load_constraint_cases())
@@ -40,3 +73,42 @@ def test_a_refusal_does_not_depend_on_what_was_parsed_before() -> None:
 
     # Assert
     assert raised.value.message == "Expected `,` or `]`, but found the end."
+
+
+@pytest.mark.parametrize("case", _load_check_cases())
+def test_each_shared_check_case_gets_its_shape_or_its_refusal(case: dict[str, Any]) -> None:
+    # Arrange
+    parsed = parse_constraint(case["text"])
+
+    # Act
+    outcome: dict[str, dict[str, Any]]
+    try:
+        shape = build_constraint_shape(parsed, _CaseLookup())
+        outcome = {"shape": {"components": shape.has_components, "time": shape.has_time}}
+    except ConstraintCheckError as raised:
+        outcome = {"refusal": {"position": raised.position, "message": raised.message}}
+
+    # Assert
+    assert outcome == {key: case[key] for key in ("shape", "refusal") if key in case}
+
+
+class _NetworkCaseLookup(_CaseLookup):
+    def has_network(self) -> bool:
+        return True
+
+    def list_matches(self, quantity: Quantity) -> list[str]:
+        return list(quantity.filters[0].values)
+
+
+def test_a_lookup_without_a_network_skips_the_alignment_check() -> None:
+    # Arrange
+    parsed = parse_constraint('Link[carrier="a"].p_nom == Link[carrier="b"].p_nom')
+
+    # Act
+    shape = build_constraint_shape(parsed, _CaseLookup())
+    with pytest.raises(ConstraintCheckError) as raised:
+        build_constraint_shape(parsed, _NetworkCaseLookup())
+
+    # Assert
+    assert shape.has_components
+    assert raised.value.message.startswith("The two sides share no component.")

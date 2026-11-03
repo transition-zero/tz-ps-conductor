@@ -14,24 +14,19 @@ from tz_ps_expressions import (
     Quantity,
     Sense,
     as_linear_constraint,
-    find_new_form_position,
     parse_constraint,
 )
 from tz_ps_models import (
     ComponentType,
-    ConstraintProblem,
     ConstraintQuantity,
     ConstraintVocabulary,
-    CustomConstraint,
     NetworkModel,
     ProblemSeverity,
-    QuantityMatchCount,
 )
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 
 from tz_ps_pypsa.models import component_types
 
-NEW_FORM_MESSAGE = "PyPSA does not take this form of constraint yet."
 NAME_KEY = "name"
 ACTIVE_ATTRIBUTE = "active"
 
@@ -106,7 +101,7 @@ def build_vocabulary() -> Mapping[str, QuantityDefinition]:
     types and their attributes are declared."""
     vocabulary: dict[str, QuantityDefinition] = {}
     for declared in component_types:
-        filter_attributes = _build_filter_attributes(declared)
+        filter_attributes = build_filter_attributes(declared)
         named = [
             *(found for found in declared.parameter_types if found.kind is AttributeKind.VARIABLE),
             *(found for found in declared.parameter_types if _is_varying_input(found)),
@@ -154,7 +149,7 @@ def _declares(declared: ComponentType, attribute: str) -> bool:
     return declared.find_parameter_type(attribute) is not None
 
 
-def _build_filter_attributes(declared: ComponentType) -> dict[str, str]:
+def build_filter_attributes(declared: ComponentType) -> dict[str, str]:
     attributes = {NAME_KEY: NAME_KEY}
     if _declares(declared, "carrier"):
         attributes["carrier"] = "carrier"
@@ -228,53 +223,30 @@ def _is_variable(definition: QuantityDefinition, values: ComponentValues) -> boo
     return switch is not None and bool(values.get(switch))
 
 
-def list_constraint_problems(
-    network: NetworkModel, constraints: Sequence[CustomConstraint]
-) -> list[ConstraintProblem]:
-    problems: list[ConstraintProblem] = []
-    for index, constraint in enumerate(constraints):
-        try:
-            parsed = parse_constraint(constraint.expression)
-        except ConstraintSyntaxError as refusal:
-            problems.append(
-                ConstraintProblem(index, constraint.name, refusal.message, refusal.position)
-            )
-            continue
-        new_form = find_new_form_position(parsed)
-        if new_form is not None:
-            problems.append(ConstraintProblem(index, constraint.name, NEW_FORM_MESSAGE, new_form))
-            continue
-        for quantity in _list_quantities(parsed):
-            problems += [
-                ConstraintProblem(index, constraint.name, message, position, severity)
-                for message, position, severity in _check_quantity(network, quantity)
-            ]
-    return problems
+def list_linear_problems(network: NetworkModel, parsed: ParsedConstraint) -> list[Finding]:
+    """The findings of a constraint in the linear form, one quantity at a time."""
+    return [
+        finding
+        for quantity in _list_quantities(parsed)
+        for finding in _check_quantity(network, quantity)
+    ]
 
 
-def count_quantity_matches(
-    network: NetworkModel, constraints: Sequence[CustomConstraint]
-) -> list[QuantityMatchCount]:
-    counts: list[QuantityMatchCount] = []
-    for index, constraint in enumerate(constraints):
-        resolved = _resolve_constraint(constraint.expression)
-        if resolved is None:
-            continue
-        for quantity, definition in resolved:
-            matches = select_matches(
-                definition, quantity, _list_component_values(network, definition)
-            )
-            counts.append(
-                QuantityMatchCount(
-                    index,
-                    constraint.name,
-                    quantity.name,
-                    quantity.position,
-                    len(matches.variables),
-                    len(matches.constants),
-                )
-            )
-    return counts
+def list_linear_match_counts(
+    network: NetworkModel, parsed: ParsedConstraint
+) -> list[tuple[str, int, int, int]] | None:
+    """Each quantity's name, position, variables and constants, or None when a name or a
+    key does not resolve."""
+    rows = []
+    for quantity in _list_quantities(parsed):
+        definition = find_quantity_definition(quantity.name)
+        if definition is None or _list_key_errors(definition, quantity):
+            return None
+        matches = select_matches(definition, quantity, _list_component_values(network, definition))
+        rows.append(
+            (quantity.name, quantity.position, len(matches.variables), len(matches.constants))
+        )
+    return rows
 
 
 def resolve_linear_constraint(expression: str) -> ResolvedConstraint | None:
@@ -295,33 +267,15 @@ def resolve_linear_constraint(expression: str) -> ResolvedConstraint | None:
     return ResolvedConstraint(tuple(terms), normalised.sense, normalised.constant)
 
 
-def _resolve_constraint(expression: str) -> list[tuple[Quantity, QuantityDefinition]] | None:
-    """Each quantity with its definition, or None when any part of the expression is an
-    error."""
-    try:
-        parsed = parse_constraint(expression)
-    except ConstraintSyntaxError:
-        return None
-    resolved = []
-    if find_new_form_position(parsed) is not None:
-        return None
-    for quantity in _list_quantities(parsed):
-        definition = find_quantity_definition(quantity.name)
-        if definition is None or _list_key_errors(definition, quantity):
-            return None
-        resolved.append((quantity, definition))
-    return resolved
-
-
 def _list_quantities(parsed: ParsedConstraint) -> list[Quantity]:
     linear = as_linear_constraint(parsed)
     return [] if linear is None else [term.quantity for term in linear.terms]
 
 
-_Finding = tuple[str, int, ProblemSeverity]
+Finding = tuple[str, int, ProblemSeverity]
 
 
-def _check_quantity(network: NetworkModel, quantity: Quantity) -> list[_Finding]:
+def _check_quantity(network: NetworkModel, quantity: Quantity) -> list[Finding]:
     definition = find_quantity_definition(quantity.name)
     if definition is None:
         return [_build_unknown_quantity_finding(quantity)]
@@ -331,27 +285,31 @@ def _check_quantity(network: NetworkModel, quantity: Quantity) -> list[_Finding]
     return _list_unmatched(definition, quantity, _list_component_values(network, definition))
 
 
-def _build_unknown_quantity_finding(quantity: Quantity) -> _Finding:
+def _build_unknown_quantity_finding(quantity: Quantity) -> Finding:
     type_name = quantity.component_type
     if not any(declared.name == type_name for declared in component_types):
         message = f"PyPSA has no component type `{type_name}`."
         return (message, quantity.component_type_position, ProblemSeverity.ERROR)
+    message = build_unknown_quantity_message(type_name, quantity.name)
+    return (message, quantity.attribute_position, ProblemSeverity.ERROR)
+
+
+def build_unknown_quantity_message(type_name: str, name: str) -> str:
     offered = [
         f"`{definition.name}`"
         for definition in build_vocabulary().values()
         if definition.component_type == type_name
     ]
     named = (
-        f"{type_name}'s quantities are {_join(offered, 'and')}."
+        f"{type_name}'s quantities are {build_name_list(offered, 'and')}."
         if offered
         else f"{type_name} has no quantity."
     )
-    message = f"`{quantity.name}` is not a quantity a constraint can use. {named}"
-    return (message, quantity.attribute_position, ProblemSeverity.ERROR)
+    return f"`{name}` is not a quantity a constraint can use. {named}"
 
 
-def _list_key_errors(definition: QuantityDefinition, quantity: Quantity) -> list[_Finding]:
-    taken = _join([f"`{key}`" for key in definition.filter_attributes], "or")
+def _list_key_errors(definition: QuantityDefinition, quantity: Quantity) -> list[Finding]:
+    taken = build_name_list([f"`{key}`" for key in definition.filter_attributes], "or")
     return [
         (
             f"{definition.component_type} cannot be filtered by `{each.key}`. Use {taken}.",
@@ -367,8 +325,8 @@ def _list_unmatched(
     definition: QuantityDefinition,
     quantity: Quantity,
     components: list[tuple[str, ComponentValues]],
-) -> list[_Finding]:
-    warnings: list[_Finding] = []
+) -> list[Finding]:
+    warnings: list[Finding] = []
     for each in quantity.filters:
         held = {_read_text(definition, name, values, each.key) for name, values in components}
         warnings += [
@@ -411,7 +369,7 @@ def _list_component_values(
     return list(iterate_active_components(held))
 
 
-def _join(items: Sequence[str], conjunction: str) -> str:
+def build_name_list(items: Sequence[str], conjunction: str) -> str:
     if len(items) < 2:
         return "".join(items)
     return f"{', '.join(items[:-1])} {conjunction} {items[-1]}"
