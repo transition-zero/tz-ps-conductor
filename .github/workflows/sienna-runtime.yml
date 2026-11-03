@@ -101,6 +101,9 @@ jobs:
   solves:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
     # A test that needs the runtime fails here when it is missing, and skips on every other job.
     env:
       TZ_PS_SIENNA_RUNTIME_REQUIRED: "1"
@@ -117,6 +120,14 @@ jobs:
 
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --extra pypsa --extra sienna
+
+      # The runtime image is private for now (design decision 39), so the provision cannot
+      # pull it anonymously.
+      - name: Log in to GHCR
+        working-directory: .
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Provision the runtime
         run: uv run tz-ps-composer provision sienna

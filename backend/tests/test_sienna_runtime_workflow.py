@@ -76,6 +76,19 @@ def test_the_solves_leg_provisions_the_runtime_and_solves_through_composer() -> 
     assert solves["env"][RUNTIME_REQUIRED_VARIABLE] == "1"
 
 
+def test_the_solves_leg_logs_in_to_ghcr_before_it_provisions_the_runtime() -> None:
+    # Arrange
+    solves = _load()["jobs"]["solves"]
+
+    # Act
+    login = _index_of(solves, "docker login ghcr.io")
+    provision = _index_of(solves, "tz-ps-composer provision sienna")
+
+    # Assert
+    assert solves["permissions"] == {"contents": "read", "packages": "read"}
+    assert login < provision
+
+
 def test_the_image_leg_builds_the_sienna_image_and_runs_the_image_tests() -> None:
     # Arrange
     image = _load()["jobs"]["image"]
