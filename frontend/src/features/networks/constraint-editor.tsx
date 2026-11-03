@@ -61,7 +61,10 @@ export function ConstraintEditor({
 	const [cursor, setCursor] = useState(value.length);
 	const [open, setOpen] = useState(false);
 	const [selected, setSelected] = useState(0);
-	const completion = open ? completionAt(value, cursor) : undefined;
+	const completion = useMemo(
+		() => (open ? completionAt(value, cursor) : undefined),
+		[open, value, cursor],
+	);
 	const values = useValues(network, completion);
 	const offers = useMemo(
 		() => offersOf(completion, vocabulary, values),
@@ -116,8 +119,10 @@ export function ConstraintEditor({
 		}
 	};
 
-	const mark =
-		problemAt === undefined ? undefined : underlined(value, problemAt);
+	const mark = useMemo(
+		() => (problemAt === undefined ? undefined : underlined(value, problemAt)),
+		[value, problemAt],
+	);
 
 	return (
 		<div className="relative">

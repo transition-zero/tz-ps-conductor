@@ -34,6 +34,11 @@ from tz_ps_calliope.rules import TRANSMISSION
 
 QUANTITY_NAMES: Final = ("flow_cap", "storage_cap", "flow_out", "flow_in")
 HOLDER_TYPES: Final = (TECH_NODE, TECH)
+_HOLDER_QUANTITIES: Final = {
+    TECH_NODE: QUANTITY_NAMES,
+    # A Tech holds results only for a transmission tech, and a transmission tech stores nothing.
+    TECH: tuple(name for name in QUANTITY_NAMES if name != "storage_cap"),
+}
 """The component types a solve places Calliope's results on: a transmission tech's on its
 Tech, every other tech's on the TechNode that places it."""
 TIMESTEPS: Final = "timesteps"
@@ -128,6 +133,7 @@ def build_constraint_vocabulary() -> ConstraintVocabulary:
         )
         for holder in HOLDER_TYPES
         for definition in build_vocabulary().values()
+        if definition.name in _HOLDER_QUANTITIES[holder]
     )
     filter_keys = dict.fromkeys(key for quantity in quantities for key in quantity.filter_keys)
     return ConstraintVocabulary(quantities=quantities, filter_keys=tuple(filter_keys))

@@ -164,12 +164,16 @@ function syntaxError(
 	const found = error.token;
 	const previous =
 		found.tokenIndex > 0 ? stream.get(found.tokenIndex - 1).type : undefined;
-	// Only a quantity ends in `)` before a `*`; a filter's `in (…)` is followed by `,` or `]`.
+	// A `)` closes a quantity or a filter's `in (…)` list; only after the list is `]` expected.
 	if (
 		found.type === ExpressionParser.STAR &&
-		previous === ExpressionParser.RPAR
+		previous === ExpressionParser.RPAR &&
+		!error.expected.has("RSQB")
 	) {
-		const after = stream.get(found.tokenIndex + 1).type;
+		let after = stream.get(found.tokenIndex + 1).type;
+		if (after === ExpressionParser.MINUS) {
+			after = stream.get(found.tokenIndex + 2).type;
+		}
 		const key =
 			after === ExpressionParser.SUM ? "product" : "number_after_quantity";
 		return { message: refusal(key), position: found.start };

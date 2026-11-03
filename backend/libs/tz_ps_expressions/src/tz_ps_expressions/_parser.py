@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, override
@@ -54,19 +55,26 @@ class _FirstErrorListener(ErrorListener):  # type: ignore[misc]
         raise _StopParseError
 
 
+_ANTLR_LOCK = threading.Lock()
+"""The generated lexer and parser share their DFA and prediction caches at class level, which
+the ANTLR runtime does not make thread-safe, and the constraint routes parse in FastAPI's
+thread pool."""
+
+
 def parse_constraint(text: str) -> ParsedConstraint:
-    tokens = CommonTokenStream(ExpressionLexer(InputStream(text)))
-    tokens.fill()
-    _validate_tokens(tokens.tokens)
-    parser = ExpressionParser(tokens)
-    parser.removeErrorListeners()
-    listener = _FirstErrorListener()
-    parser.addErrorListener(listener)
-    try:
-        tree = parser.constraint()
-    except _StopParseError:
-        assert listener.error is not None
-        raise _build_first_refusal(tokens, listener.error) from None
+    with _ANTLR_LOCK:
+        tokens = CommonTokenStream(ExpressionLexer(InputStream(text)))
+        tokens.fill()
+        _validate_tokens(tokens.tokens)
+        parser = ExpressionParser(tokens)
+        parser.removeErrorListeners()
+        listener = _FirstErrorListener()
+        parser.addErrorListener(listener)
+        try:
+            tree = parser.constraint()
+        except _StopParseError:
+            assert listener.error is not None
+            raise _build_first_refusal(tokens, listener.error) from None
     _raise_first_refusal(list(_iterate_refusals(tree)))
     return _build_constraint(tree)
 
@@ -116,9 +124,15 @@ def _build_syntax_refusal(tokens: CommonTokenStream, error: _SyntaxError) -> Con
     found = error.token
     position = found.start
     previous = tokens.get(found.tokenIndex - 1).type if found.tokenIndex > 0 else None
-    # Only a quantity ends in `)` before a `*`; a filter's `in (…)` is followed by `,` or `]`.
-    if found.type == ExpressionParser.STAR and previous == ExpressionParser.RPAR:
+    # A `)` closes a quantity or a filter's `in (…)` list; only after the list is `]` expected.
+    if (
+        found.type == ExpressionParser.STAR
+        and previous == ExpressionParser.RPAR
+        and "RSQB" not in error.expected
+    ):
         after = tokens.get(found.tokenIndex + 1)
+        if after.type == ExpressionParser.MINUS:
+            after = tokens.get(found.tokenIndex + 2)
         key = "product" if after.type == ExpressionParser.SUM else "number_after_quantity"
         return ConstraintSyntaxError(build_refusal_message(key), position)
     previous_name = None if previous is None else ExpressionParser.symbolicNames[previous]

@@ -48,7 +48,6 @@ Feature: Publishing what a custom constraint may name
       | TechNode.flow_out    | dispatch   | nodes, techs, carriers |
       | TechNode.flow_in     | dispatch   | nodes, techs, carriers |
       | Tech.flow_cap        | investment | nodes, techs, carriers |
-      | Tech.storage_cap     | investment | nodes, techs           |
       | Tech.flow_out        | dispatch   | nodes, techs, carriers |
       | Tech.flow_in         | dispatch   | nodes, techs, carriers |
     And the vocabulary's filter keys are "nodes, techs, carriers"

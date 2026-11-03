@@ -380,7 +380,7 @@ test("a syntax error is underlined at its position, with its message, and no che
 	// Assert
 	expect(
 		await within(dialog).findByText(
-			"Expected `+`, `-` or the end of the constraint, but found `5`.",
+			"Expected `*`, `+`, `-` or the end of the constraint, but found `5`.",
 		),
 	).toBeInTheDocument();
 	const underline = within(dialog).getByTestId("expression-underline");

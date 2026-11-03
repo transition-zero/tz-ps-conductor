@@ -215,7 +215,7 @@
       "text": "sum(A.x) >= 1 <= 2",
       "refusal": {
         "position": 14,
-        "message": "Expected `+`, `-` or the end of the constraint, but found `<=`."
+        "message": "Expected `*`, `+`, `-` or the end of the constraint, but found `<=`."
       }
     },
     {
@@ -390,14 +390,14 @@
       "text": "sum(A.x) >= 1e",
       "refusal": {
         "position": 13,
-        "message": "Expected `+`, `-` or the end of the constraint, but found `e`."
+        "message": "Expected `*`, `+`, `-` or the end of the constraint, but found `e`."
       }
     },
     {
       "text": "sum(A.x) >= 1.5.5",
       "refusal": {
         "position": 15,
-        "message": "Expected `+`, `-` or the end of the constraint, but found `.5`."
+        "message": "Expected `*`, `+`, `-` or the end of the constraint, but found `.5`."
       }
     },
     {
@@ -440,6 +440,27 @@
       "refusal": {
         "position": 24,
         "message": "Expected `.` and an attribute after `]`, but found `)`."
+      }
+    },
+    {
+      "text": "sum(A[k in (a) * b].x) <= 1",
+      "refusal": {
+        "position": 15,
+        "message": "Expected `,` or `]`, but found `*`."
+      }
+    },
+    {
+      "text": "sum(A.x) * -sum(B.y) <= 1",
+      "refusal": {
+        "position": 9,
+        "message": "Two quantities can't be multiplied: a constraint must be linear, so a quantity can only be multiplied by a number."
+      }
+    },
+    {
+      "text": "sum(A.x) <= 3 4",
+      "refusal": {
+        "position": 14,
+        "message": "Expected `*`, `+`, `-` or the end of the constraint, but found `4`."
       }
     }
   ]
