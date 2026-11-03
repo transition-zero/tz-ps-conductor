@@ -19,7 +19,7 @@ _TIMESTEP_COUNTS = (3, 600)
 in parquet, and 3 keeps them in the document."""
 
 _CONSTRAINTS = (
-    CustomConstraint(name="cap", expression='sum(Generator.p_nom[bus="zone_1"]) <= 100'),
+    CustomConstraint(name="cap", expression='sum(Generator[bus="zone_1"].p_nom) <= 100'),
 )
 
 

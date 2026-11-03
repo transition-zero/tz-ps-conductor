@@ -12,12 +12,13 @@ repos:
     rev: v5.0.0
     hooks:
       # Generated trees are excluded from the whitespace fixers: rewriting them
-      # makes the committed output differ from what the generator emits, and the
-      # frontend workflow's drift check compares the two byte for byte.
+      # makes the committed output differ from what the generator emits, and each
+      # drift check (the frontend workflow's, `make grammar-check`) compares the two
+      # byte for byte.
       - id: trailing-whitespace
-        exclude: ^frontend/src/sdk/generated/
+        exclude: ^(frontend/src/sdk/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: end-of-file-fixer
-        exclude: ^frontend/src/sdk/generated/
+        exclude: ^(frontend/src/sdk/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
