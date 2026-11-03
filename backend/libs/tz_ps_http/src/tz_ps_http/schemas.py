@@ -975,6 +975,8 @@ class DerivedValueResults(BaseModel):
     authoring_run_id: str | None
     timesteps: list[str]
     derived_values: list[DerivedValueResult]
+    measures_computing: list[str]
+    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
 
 
 class ExpressionPreviewRequest(BaseModel):
@@ -1038,3 +1040,6 @@ class RunMeasures(BaseModel):
     timesteps: list[str]
     group_by: list[str]
     measures: list[MeasureValues]
+    measures_computing: list[str]
+    """The measures the run's framework declares that its version does not hold yet. The
+    measures backfill adds them; until then each answers no rows."""

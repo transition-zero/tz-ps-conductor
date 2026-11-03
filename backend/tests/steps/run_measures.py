@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -7,6 +8,8 @@ from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, then, when
+from tz_ps_ports import NetworkHandover
+from tz_ps_runner import HandoverSpace
 
 from tests.steps.api_client import (
     add_components,
@@ -96,6 +99,32 @@ def _parse_names(listed: str) -> list[str]:
 
 def _build_group(context: LifecycleContext, listed: str) -> dict[str, str]:
     return dict(zip(_body(context)["group_by"], _parse_names(listed), strict=True))
+
+
+@given(
+    parsers.parse(
+        'a succeeded run of the two-bus network in "{project}"/"{network}" solved before measures'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    project: str,
+    network: str,
+) -> None:
+    """The solve's output handover names no run values object, as every one did before
+    measures. The backfill the server queued at start-up listed no run, so it stays so."""
+    build_output_handover = HandoverSpace.build_output_handover
+
+    def build_without_run_values(
+        space: HandoverSpace, job_id: str, attempt: int
+    ) -> NetworkHandover:
+        record = build_output_handover(space, job_id, attempt).as_record()
+        return space.build_handover_from_record(dataclasses.replace(record, run_values=None))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(HandoverSpace, "build_output_handover", build_without_run_values)
+        _run_two_bus_network(lifecycle_context, project, network)
 
 
 def _run_two_bus_network(
@@ -256,3 +285,18 @@ def _(lifecycle_context: LifecycleContext, measure: str, key: str, value: str) -
     rows = _find_measure(lifecycle_context, measure)["rows"]
     assert rows
     assert {row["group"][key] for row in rows} == {value}, rows
+
+
+@then(parsers.parse('the measures still being computed are "{measures}"'))
+def _(lifecycle_context: LifecycleContext, measures: str) -> None:
+    assert _body(lifecycle_context)["measures_computing"] == _parse_names(measures)
+
+
+@then("no measure is still being computed")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["measures_computing"] == []
+
+
+@then(parsers.parse('the "{measure}" has no rows'))
+def _(lifecycle_context: LifecycleContext, measure: str) -> None:
+    assert _find_measure(lifecycle_context, measure)["rows"] == []

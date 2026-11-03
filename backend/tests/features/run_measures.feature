@@ -78,3 +78,25 @@ Feature: Query the measures a run computed
     When the measures of run "no-such-run" are queried
     Then the API answers 404
     And the problem is a "run-not-found"
+
+  Scenario: A run solved before its measures says they are still being computed
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures
+    When every measure of the run is queried
+    Then the API answers 200
+    And the measures still being computed are "optimal_capacity, installed_capacity, supply, withdrawal, capex, opex, revenue"
+    And the "supply" has no rows
+
+  Scenario: A run that holds its measures says none is still being computed
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When every measure of the run is queried
+    Then the API answers 200
+    And no measure is still being computed
+
+  Scenario: The derived values of a run solved before its measures say which are still being computed
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures
+    When the derived values of the run are calculated
+    Then the API answers 200
+    And the measures still being computed are "optimal_capacity, installed_capacity, supply, withdrawal, capex, opex, revenue"

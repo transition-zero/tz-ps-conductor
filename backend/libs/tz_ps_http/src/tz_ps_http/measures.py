@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import cast
 
 from tz_ps_expressions import Measure, find_measure, list_framework_measures
@@ -19,7 +20,9 @@ def build_run_values_query(body: MeasureQuery) -> RunValuesQuery:
     )
 
 
-def build_run_measures(run_id: str, body: MeasureQuery, table: RunValueTable) -> RunMeasures:
+def build_run_measures(
+    run_id: str, body: MeasureQuery, table: RunValueTable, measures_computing: Sequence[str]
+) -> RunMeasures:
     """Every measure asked for, or every one the run's framework provides, each with its
     unit, whether or not the run holds any of it."""
     measures = [
@@ -30,6 +33,7 @@ def build_run_measures(run_id: str, body: MeasureQuery, table: RunValueTable) ->
         timesteps=list(table.timesteps),
         group_by=list(body.group_by),
         measures=[_build_measure_values(measure, body, table) for measure in measures],
+        measures_computing=list(measures_computing),
     )
 
 

@@ -101,6 +101,7 @@ from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import build_capabilities
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.measures_backfill import list_missing_measures
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
 from tz_ps_composer.series_csv import WideSeriesCsv
@@ -3108,14 +3109,15 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
         "Sums the measures the run's solve computed per component into the groups the "
         "body names, keeping the components its filters match, and answers each "
         "measure with its unit. A run whose solve computed no measures answers each "
-        "measure with no rows."
+        "measure with no rows, and a measure the measures backfill is still to compute "
+        "is named in `measures_computing`."
     ),
 )
 def query_run_measures(
     run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
 ) -> schemas.RunMeasures:
     table = runner.read_run_values(run_id, build_run_values_query(body))
-    return build_run_measures(run_id, body, table)
+    return build_run_measures(run_id, body, table, _list_measures_computing(runner, run_id))
 
 
 @router.get(
@@ -3142,7 +3144,14 @@ def get_run_derived_values(
         )
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
-    return build_derived_value_results(results)
+    return build_derived_value_results(
+        results, list_missing_measures(runner.networks, key, version)
+    )
+
+
+def _list_measures_computing(runner: Runner, run_id: str) -> list[str]:
+    key, version = runner.get_authored_version(run_id)
+    return list_missing_measures(runner.networks, key, version)
 
 
 _RUN_STATUS_BY_JOB_STATUS = {

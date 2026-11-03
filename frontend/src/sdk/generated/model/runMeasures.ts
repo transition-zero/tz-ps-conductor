@@ -60,4 +60,6 @@ export interface RunMeasures {
   timesteps: string[];
   group_by: string[];
   measures: MeasureValues[];
+  /** The measures the run's framework declares that its version does not hold yet. The measures backfill computes them; until then each answers no rows. */
+  measures_computing: string[];
 }

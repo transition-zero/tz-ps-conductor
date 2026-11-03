@@ -3,6 +3,8 @@ answer them, and a reference as ``POST …/expressions:preview`` does."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 from tz_ps_expressions import Cells
 from tz_ps_models import (
@@ -48,13 +50,16 @@ def _build_problem(problem: ConstraintProblem) -> ConstraintCheckProblem:
     )
 
 
-def build_derived_value_results(results: DerivedValueResults) -> DerivedValueResultsBody:
+def build_derived_value_results(
+    results: DerivedValueResults, measures_computing: Sequence[str] = ()
+) -> DerivedValueResultsBody:
     record = results.record
     return DerivedValueResultsBody(
         version_id=record.version.version_id,
         authoring_run_id=record.version.authoring_run_id,
         timesteps=list(record.timesteps),
         derived_values=[_build_result(result) for result in results.results],
+        measures_computing=list(measures_computing),
     )
 
 

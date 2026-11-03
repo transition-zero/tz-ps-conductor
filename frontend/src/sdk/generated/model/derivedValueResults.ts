@@ -63,4 +63,6 @@ export interface DerivedValueResults {
   timesteps: string[];
   /** In the order the network lists them. */
   derived_values: DerivedValueResult[];
+  /** Read for a run, the measures its framework declares that its version does not hold yet, which the measures backfill is still to compute; a derived value reading one finds no rows of it until then. Empty when read for a network's version. */
+  measures_computing: string[];
 }
