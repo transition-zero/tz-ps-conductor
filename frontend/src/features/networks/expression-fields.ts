@@ -34,6 +34,10 @@ export function targetOf(
 	return references.component_types[0];
 }
 
+export function isNumeric(field: FieldDescription): boolean {
+	return field.value_type === "float" || field.value_type === "int";
+}
+
 export function wordsOf(
 	field: FieldDescription | undefined,
 ): AttributeWords | undefined {
