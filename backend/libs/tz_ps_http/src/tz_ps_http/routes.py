@@ -755,8 +755,8 @@ def get_network_series(
 _IMMUTABLE = "private, max-age=31536000, immutable"
 
 
-def _is_concrete_version(version: VersionId | None) -> bool:
-    return version is not None and version != VersionId.LATEST
+def _is_cacheable_for_good(holder: Project, version: VersionId | None) -> bool:
+    return holder.has_unique_version_ids and version not in (None, VersionId.LATEST)
 
 
 def _build_series_json_response(
@@ -2017,7 +2017,8 @@ def get_network_output_series(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> Response:
-    read = projects.get(project).read_output_series(
+    holder = projects.get(project)
+    read = holder.read_output_series(
         name,
         version_id=version,
         url_tokens=component_type or (),
@@ -2028,7 +2029,7 @@ def get_network_output_series(
         staging_id=get_correlation_id(request),
     )
     return _build_series_json_response(
-        read, read.iterate_json(), immutable=_is_concrete_version(version)
+        read, read.iterate_json(), immutable=_is_cacheable_for_good(holder, version)
     )
 
 
@@ -2053,14 +2054,17 @@ def get_network_output_series_index(
     attribute: Annotated[list[str] | None, Query()] = None,
     component: Annotated[list[str] | None, Query()] = None,
 ) -> schemas.NetworkSeriesIndex:
-    index = projects.get(project).get_output_series_index(
+    holder = projects.get(project)
+    index = holder.get_output_series_index(
         name,
         version_id=version,
         url_tokens=component_type or (),
         attributes=attribute or (),
         component_names=component or (),
     )
-    return _build_series_index_resource(index, response, immutable=_is_concrete_version(version))
+    return _build_series_index_resource(
+        index, response, immutable=_is_cacheable_for_good(holder, version)
+    )
 
 
 @router.post(
@@ -2119,8 +2123,9 @@ def get_network_output_series_item(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> Response:
+    holder = projects.get(project)
     with _name_a_missing_path_type():
-        read = projects.get(project).read_output_series_item(
+        read = holder.read_output_series_item(
             name,
             SeriesItem(component_type, attribute, component_name),
             version_id=version,
@@ -2129,7 +2134,7 @@ def get_network_output_series_item(
             staging_id=get_correlation_id(request),
         )
         return _build_series_json_response(
-            read, read.iterate_item_json(), immutable=_is_concrete_version(version)
+            read, read.iterate_item_json(), immutable=_is_cacheable_for_good(holder, version)
         )
 
 

@@ -84,7 +84,7 @@ Feature: Reading the output series a solve wrote
       | series item "generators/p/gas" |
 
   Scenario Outline: A read that names a version is cacheable for good: <read>
-    Given a running API whose solver reports a p series with a gap for generator "gas"
+    Given a running API against an empty unversioned warehouse whose solver reports a p series with a gap for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
@@ -95,6 +95,30 @@ Feature: Reading the output series a solve wrote
     When the output <read> is requested
     Then the API answers 200
     And the response sets no cache policy
+
+    Examples:
+      | read                           |
+      | series                         |
+      | index                          |
+      | series item "generators/p/gas" |
+
+  # PostgreSQL numbers a network's versions from 1 again once it is deleted and created
+  # again, so there the URL of an earlier read answers the new network; git does not.
+  Scenario Outline: A version id a recreated network gives again was never cacheable for good: <read>
+    Given a running API against an empty versioned warehouse whose solver reports a p series with a gap for generator "gas"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the network's current version is remembered
+    And the output <read> is requested at the remembered version
+    And the response is kept as the earlier output read
+    And network "baseline" of "acme" is deleted
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the dispatch components are added to "acme"/"baseline"
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the output <read> is requested at the remembered version, naming the earlier ETag
+    Then the earlier output read was cacheable for good only if its version id was not given again
 
     Examples:
       | read                           |

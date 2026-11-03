@@ -111,6 +111,10 @@ class Project:
         return self._warehouse.networks.keeps_history
 
     @property
+    def has_unique_version_ids(self) -> bool:
+        return self._warehouse.networks.has_unique_version_ids
+
+    @property
     def name(self) -> str:
         return self._record.project.name
 

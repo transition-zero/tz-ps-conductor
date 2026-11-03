@@ -23,6 +23,7 @@ _OUTPUT_READS = {
 class OutputSeriesContext:
     results: dict[str, Any] = field(default_factory=dict)
     pages: list[Response] = field(default_factory=list)
+    earlier: Response | None = None
 
 
 @pytest.fixture
@@ -58,7 +59,12 @@ def _request_csv(
 
 
 def _request(
-    context: LifecycleContext, read: str, *, query: str = "", network: str = "baseline"
+    context: LifecycleContext,
+    read: str,
+    *,
+    query: str = "",
+    network: str = "baseline",
+    if_none_match: str | None = None,
 ) -> Response:
     """``read`` is how a scenario names the read: ``series``, ``index``, ``series item
     "<type>/<attribute>/<component>"`` or ``CSV of <type> "<component>" <attribute>``."""
@@ -80,7 +86,9 @@ def _request(
         url = f"{_results_url(network)}/series/{path}"
     else:
         url = f"{_results_url(network)}/{_OUTPUT_READS[read]}"
-    return get(_client(context), f"{url}?{query}" if query else url)
+    headers = {} if if_none_match is None else {"If-None-Match": if_none_match}
+    response: Response = _client(context).get(f"{url}?{query}" if query else url, headers=headers)
+    return response
 
 
 @when("the network's results are read and remembered")
@@ -134,6 +142,28 @@ def _(lifecycle_context: LifecycleContext, read: str) -> None:
     lifecycle_context.response = _request(
         lifecycle_context, read, query=f"version={lifecycle_context.version_id}"
     )
+
+
+@when(
+    parsers.re(_READ_PATTERN + r" is requested at the remembered version, naming the earlier ETag")
+)
+def _(
+    lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext, read: str
+) -> None:
+    assert output_series_context.earlier is not None, "no earlier read was kept"
+    lifecycle_context.response = _request(
+        lifecycle_context,
+        read,
+        query=f"version={lifecycle_context.version_id}",
+        if_none_match=output_series_context.earlier.headers["ETag"],
+    )
+
+
+@when("the response is kept as the earlier output read")
+def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext) -> None:
+    assert lifecycle_context.response is not None, "no request has been sent"
+    assert lifecycle_context.response.status_code == 200, lifecycle_context.response.text
+    output_series_context.earlier = lifecycle_context.response
 
 
 @when(parsers.re(_READ_PATTERN + r' is requested at version "(?P<version>[^"]+)"'))
@@ -248,6 +278,18 @@ def _(lifecycle_context: LifecycleContext) -> None:
         lifecycle_context.response.headers["Cache-Control"]
         == "private, max-age=31536000, immutable"
     )
+
+
+@then("the earlier output read was cacheable for good only if its version id was not given again")
+def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext) -> None:
+    earlier = output_series_context.earlier
+    assert earlier is not None, "no earlier read was kept"
+    if _current_version(lifecycle_context) != lifecycle_context.version_id:
+        assert earlier.headers.get("Cache-Control") == "private, max-age=31536000, immutable"
+        return
+    assert "Cache-Control" not in earlier.headers
+    assert lifecycle_context.response is not None, "no request has been sent"
+    assert lifecycle_context.response.status_code == 200, lifecycle_context.response.text
 
 
 @then("the response sets no cache policy")

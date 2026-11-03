@@ -4248,8 +4248,11 @@ paths:
             Cache-Control:
               schema: {type: string, const: 'private, max-age=31536000, immutable'}
               description: >-
-                Sent only when the request names a concrete `version`: that version's
-                bytes never change. A read with no `version`, or with `@latest`, sends none.
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
@@ -4346,8 +4349,11 @@ paths:
             Cache-Control:
               schema: {type: string, const: 'private, max-age=31536000, immutable'}
               description: >-
-                Sent only when the request names a concrete `version`: that version's
-                bytes never change. A read with no `version`, or with `@latest`, sends none.
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
@@ -4503,8 +4509,11 @@ paths:
             Cache-Control:
               schema: {type: string, const: 'private, max-age=31536000, immutable'}
               description: >-
-                Sent only when the request names a concrete `version`: that version's
-                bytes never change. A read with no `version`, or with `@latest`, sends none.
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
