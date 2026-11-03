@@ -74,10 +74,6 @@ name = "tz_ps_calliope"
 path = "libs/tz_ps_calliope"
 
 [[packages]]
-name = "tz_ps_constraints"
-path = "libs/tz_ps_constraints"
-
-[[packages]]
 name = "tz_ps_datawarehouse"
 path = "libs/tz_ps_datawarehouse"
 
@@ -88,6 +84,10 @@ path = "libs/tz_ps_duckdb_filesystem"
 [[packages]]
 name = "tz_ps_durable_runner"
 path = "libs/tz_ps_durable_runner"
+
+[[packages]]
+name = "tz_ps_expressions"
+path = "libs/tz_ps_expressions"
 
 [[packages]]
 name = "tz_ps_http"
