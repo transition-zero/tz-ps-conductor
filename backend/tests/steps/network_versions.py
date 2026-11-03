@@ -11,9 +11,10 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import NetworkKey, VersionId
 
-from tests.steps.api_client import delete, get, network_url
+from tests.steps.api_client import get, network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer import Project
+from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
 
 
 @dataclass
@@ -110,18 +111,13 @@ def _(lifecycle_context: LifecycleContext, version_id: str, network: str, projec
     )
 
 
-@when(parsers.parse('version "{label}" of network "{network}" of "{project}" is deleted'))
-def _(
-    lifecycle_context: LifecycleContext,
-    versions_context: VersionsContext,
-    label: str,
-    network: str,
-    project: str,
-) -> None:
-    version_id = versions_context.by_label[label]
-    lifecycle_context.response = delete(
-        _client(lifecycle_context), f"{_versions_url(project, network)}/{version_id}"
-    )
+@given(
+    parsers.parse('version "{label}" of network "{network}" of "{project}" is deleted below HTTP')
+)
+def _(versions_context: VersionsContext, label: str, network: str, project: str) -> None:
+    """No route deletes a version."""
+    holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(project)
+    holder.delete_network_version(network, VersionId(versions_context.by_label[label]))
 
 
 @when(parsers.parse('every version of network "{network}" of "{project}" is listed'))
@@ -192,11 +188,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then(parsers.parse("the version listing holds {count:d} versions"))
 def _(lifecycle_context: LifecycleContext, count: int) -> None:
     assert len(_listed_ids(lifecycle_context)) == count, _body(lifecycle_context)
-
-
-@then(parsers.parse('the version listing does not name version "{label}"'))
-def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
-    assert versions_context.by_label[label] not in _listed_ids(lifecycle_context)
 
 
 @then("the version listing names only the version the run authored")

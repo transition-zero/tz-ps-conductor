@@ -46,7 +46,8 @@ class HeldSeries(NamedTuple):
 
 @dataclass(frozen=True)
 class SeriesIndex:
-    """The input series one version holds, read from its document alone."""
+    """The input series, or the output series, one version holds, read from its document
+    alone."""
 
     record: NetworkRecord
     series: tuple[HeldSeries, ...]

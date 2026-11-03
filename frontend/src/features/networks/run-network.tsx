@@ -106,7 +106,9 @@ export function RunNetworkButton({
 	const capabilities = useQuery(capabilitiesQueryOptions());
 	const isHistoryKept = keepsHistory(capabilities.data);
 	const solveOptions = useQuery({
-		...getListFrameworkSolveOptionsQueryOptions(network.framework),
+		...getListFrameworkSolveOptionsQueryOptions(network.framework, {
+			descriptions: true,
+		}),
 		enabled: open !== undefined,
 	});
 	const options = solveOptions.data?.items;

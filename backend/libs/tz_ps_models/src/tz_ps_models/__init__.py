@@ -59,6 +59,7 @@ from tz_ps_models.job import (
     RecordResult,
 )
 from tz_ps_models.network import (
+    NetworkAwaitingSeries,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -68,6 +69,7 @@ from tz_ps_models.network import (
     NetworkVersion,
     build_component_page_document,
     build_document_with_constraints,
+    build_results_only_document,
     document_without_results,
     list_component_keys,
     list_output_parameters,
@@ -183,6 +185,7 @@ __all__ = [
     "NetworkKey",
     "NetworkStatus",
     "NetworkDiff",
+    "NetworkAwaitingSeries",
     "NetworkMetadata",
     "NetworkRecord",
     "NetworkDocument",
@@ -190,6 +193,7 @@ __all__ = [
     "normalise_timesteps",
     "build_document_with_constraints",
     "build_component_page_document",
+    "build_results_only_document",
     "document_without_results",
     "list_component_keys",
     "list_output_parameters",

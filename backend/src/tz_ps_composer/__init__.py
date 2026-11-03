@@ -61,7 +61,7 @@ from tz_ps_composer.network import Network
 from tz_ps_composer.network_imports import NetworkImports
 from tz_ps_composer.project import Project, ProjectFactory
 from tz_ps_composer.release import get_release
-from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace
+from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
 
 __version__ = get_release().version
 
@@ -74,6 +74,7 @@ __all__ = [
     "Project",
     "ProjectFactory",
     "SeriesItem",
+    "SeriesWriteSummary",
     "SeriesStagingSpace",
     "ImportStagingSpace",
     "NetworkImports",

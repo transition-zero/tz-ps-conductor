@@ -72,6 +72,7 @@
 						<input id="share" class="percent" type="number" min="10" max="95" step="1" />
 					</div>
 					<span id="share-of" class="muted"></span>
+					<button type="button" id="use-no-limit">No limit</button>
 				</div>
 				<div class="row" id="fixed-row" hidden>
 					<span class="label">Memory per solve</span>
@@ -79,6 +80,13 @@
 						<span id="fixed" class="fixed"></span>
 					</div>
 					<button type="button" id="use-share">Use a share of memory</button>
+				</div>
+				<div class="row" id="unlimited-row" hidden>
+					<span class="label">Memory per solve</span>
+					<div class="control" id="unlimited-control">
+						<span id="unlimited" class="fixed">No limit</span>
+					</div>
+					<button type="button" id="use-share-not-unlimited">Use a share of memory</button>
 				</div>
 				<p id="each" class="hint" aria-live="polite"></p>
 			</section>

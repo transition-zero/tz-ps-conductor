@@ -5,7 +5,7 @@ description = "Backend for the TZ Power System Composer."
 requires-python = ">=3.13,<3.15"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
-    "pydantic>=2.7",
+    "pydantic>=2.12",
     # The bare package: the database extra below decides which driver is installed.
     "tz-ps-datawarehouse",
     # The composition root is the one package that may name an object store adapter.
@@ -442,6 +442,10 @@ source = [
     "tz_ps_constraints",
 ]
 branch = true
+# On Python 3.14 coverage.py defaults to sys.monitoring, whose Python callbacks analyse
+# each new code object as it first runs. tracemalloc counts that, so a memory test's
+# bound (tests/test_solve_memory.py) measured coverage.py, not the code under test.
+core = "ctrace"
 
 [tool.coverage.report]
 show_missing = true
