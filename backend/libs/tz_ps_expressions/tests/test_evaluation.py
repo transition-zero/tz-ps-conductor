@@ -67,6 +67,10 @@ class _Source:
     def timestep_weights(self) -> npt.NDArray[np.float64]:
         return np.ones(2)
 
+    @property
+    def objective(self) -> float | None:
+        return 1234.5
+
     def read_values(
         self,
         component_type: str,
@@ -248,3 +252,81 @@ def test_a_capacity_factor_over_a_capacity_of_zero_is_a_gap() -> None:
 
     # Assert
     assert found == (("gas", "wind"), [[None], [0.35]])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("count(Generator.p > 5)", (None, [[3.0]])),
+        ("count(Generator.p > 5, over=time)", (("gas", "wind"), [[2.0], [1.0]])),
+        ("mean(Generator.p > 5, over=time)", (("gas", "wind"), [[1.0], [0.5]])),
+        ("count(Generator.p > 5 and not Generator.p >= 30)", (None, [[2.0]])),
+        ("count(Generator.p < 5 or Generator.p > 25)", (None, [[2.0]])),
+        ("count(Generator.p == 0)", (None, [[1.0]])),
+        ("count(Generator.p != 0)", (None, [[3.0]])),
+        ("count(Generator.p <= 10, over=components)", (None, [[2.0, 0.0]])),
+        ("count(Generator.p >= Generator.p_nom)", (None, [[1.0]])),
+    ],
+)
+def test_a_condition_counts_the_cells_it_holds_for(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text)
+
+    # Assert
+    assert found == expected
+
+
+def test_a_condition_on_a_gap_is_a_gap_that_a_count_leaves_out() -> None:
+    # Act
+    found = _calculate("count(Generator.marginal_cost > 0, over=time)")
+
+    # Assert
+    assert found == (("gas", "wind"), [[1.0], [0.0]])
+
+
+def test_one_branch_where_leaves_out_the_cells_its_condition_does_not_hold_for() -> None:
+    # Act
+    kept = _calculate("where(Generator.p > 15, Generator.p)")
+    summed = _calculate("sum(where(Generator.p > 15, Generator.p))")
+    averaged = _calculate("mean(where(Generator.p > 15, Generator.p), over=time)")
+
+    # Assert
+    assert kept == (("gas", "wind"), [[None, 30.0], [None, 20.0]])
+    assert summed == (None, [[50.0]])
+    assert averaged == (("gas", "wind"), [[30.0], [20.0]])
+
+
+def test_a_one_branch_mean_over_no_matching_cell_is_a_gap() -> None:
+    # Act
+    found = _calculate("mean(where(Generator.p > 100, Generator.p))")
+
+    # Assert
+    assert found == (None, [[None]])
+
+
+def test_two_branch_where_takes_the_other_value_where_its_condition_does_not_hold() -> None:
+    # Act
+    found = _calculate("where(Generator.p > 15, Generator.p, -Generator.p_nom)")
+
+    # Assert
+    assert found == (("gas", "wind"), [[-40.0, 30.0], [-20.0, 20.0]])
+
+
+def test_the_run_level_functions_read_the_objective_and_the_hours() -> None:
+    # Act
+    found = _calculate("objective() / hours()")
+
+    # Assert
+    assert found == (None, [[617.25]])
+
+
+def test_where_s_two_values_align_by_name_with_each_other() -> None:
+    # Act
+    found = _calculate(
+        'where(hours() > 1, Generator["gas", "wind"].p, Generator[name in (wind)].p_nom)'
+    )
+
+    # Assert
+    assert found == (("wind",), [[0.0, 20.0]])

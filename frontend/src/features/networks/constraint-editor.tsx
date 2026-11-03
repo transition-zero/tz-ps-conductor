@@ -14,6 +14,8 @@ import {
 	accept,
 	type Completion,
 	completionAt,
+	functionCall,
+	LANGUAGE_FUNCTIONS,
 	offersFor,
 } from "#/lib/expressions/completion";
 import { underlined } from "#/lib/expressions/position";
@@ -36,6 +38,8 @@ const DIMENSIONS = ["components", "time"];
 interface Offer {
 	text: string;
 	hint?: string;
+	/** What accepting it writes, where that is not `text`. */
+	insert?: string;
 }
 
 // The textarea's box, repeated so the underline lands under the characters it marks.
@@ -151,7 +155,7 @@ export function ConstraintEditor({
 		if (completion === undefined || offer === undefined) {
 			return;
 		}
-		const next = accept(value, cursor, completion, offer.text);
+		const next = accept(value, cursor, completion, offer.insert ?? offer.text);
 		pendingCursor.current = next.cursor;
 		setCursor(next.cursor);
 		setOpen(false);
@@ -297,11 +301,22 @@ function offersOf(
 		return { ...quantity, type, attribute };
 	});
 	if (completion.kind === "type") {
-		const types =
-			mode === "derived"
-				? sources.types
-				: [...new Set(quantities.map(({ type }) => type))];
-		return offersFor(completion, types).map((text) => ({ text }));
+		if (mode === "constraint") {
+			const types = [...new Set(quantities.map(({ type }) => type))];
+			return offersFor(completion, types).map((text) => ({ text }));
+		}
+		return [
+			...offersFor(completion, sources.types).map((text) => ({ text })),
+			...offersFor(completion, LANGUAGE_FUNCTIONS).map((text) => ({
+				text,
+				hint: "function",
+				insert: functionCall(text),
+			})),
+			...keywordOffers(completion),
+		];
+	}
+	if (completion.kind === "keyword") {
+		return mode === "derived" ? keywordOffers(completion) : [];
 	}
 	if (completion.kind === "over") {
 		return offersFor(completion, DIMENSIONS).map((text) => ({ text }));
@@ -344,6 +359,16 @@ function offersOf(
 		});
 	}
 	return offersFor(completion, values).map((text) => ({ text }));
+}
+
+// A condition is a derived value's alone, so only a derived value offers its keywords.
+function keywordOffers(
+	completion: Extract<Completion, { kind: "type" | "keyword" }>,
+): Offer[] {
+	return offersFor(completion, completion.keywords).map((text) => ({
+		text,
+		insert: `${text} `,
+	}));
 }
 
 // A constraint offers the vocabulary's quantities; a derived value any number the type

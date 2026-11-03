@@ -233,15 +233,15 @@
     {
       "text": "sum(A >= 1",
       "refusal": {
-        "position": 6,
-        "message": "Expected `,` or `)`, but found `>=`."
+        "position": 10,
+        "message": "Expected `,` or `)`, but found the end."
       }
     },
     {
       "text": "sum(A.x >= 1",
       "refusal": {
-        "position": 8,
-        "message": "Expected `,` or `)`, but found `>=`."
+        "position": 12,
+        "message": "Expected `,` or `)`, but found the end."
       }
     },
     {
@@ -407,8 +407,8 @@
     {
       "text": "sum(A.x >",
       "refusal": {
-        "position": 8,
-        "message": "Expected `,` or `)`, but found `>`."
+        "position": 9,
+        "message": "Expected a number, a reference or a function, but found the end."
       }
     },
     {
@@ -501,8 +501,15 @@
       "valid": true
     },
     {
-      "text": "not.like >= in.over_x",
+      "text": "in.not >= and.or",
       "valid": true
+    },
+    {
+      "text": "not.like >= 1",
+      "refusal": {
+        "position": 0,
+        "message": "Expected a number, a reference or a function, but found `not`."
+      }
     },
     {
       "text": "Link[\"a\", carrier=\"x\"].p_nom >= 1",
@@ -605,6 +612,10 @@
         "position": 14,
         "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `4`."
       }
+    },
+    {
+      "text": "count(Generator.p > 1) >= 1",
+      "valid": true
     }
   ],
   "derived": [
@@ -696,6 +707,86 @@
       "refusal": {
         "position": 10,
         "message": "Expected an attribute, but found the end."
+      }
+    },
+    {
+      "text": "count(Bus.marginal_price > 100)",
+      "valid": true
+    },
+    {
+      "text": "mean(where(Bus.marginal_price < 0, Bus.marginal_price), over=time)",
+      "valid": true
+    },
+    {
+      "text": "where(Generator.p > 0 and not Generator.p >= Generator.p_nom_opt, 1, 0)",
+      "valid": true
+    },
+    {
+      "text": "count((Bus.marginal_price > 100 or Bus.marginal_price < 0) and Bus.marginal_price != 50)",
+      "valid": true
+    },
+    {
+      "text": "count(Bus.marginal_price <= 0, over=time)",
+      "valid": true
+    },
+    {
+      "text": "objective() / hours()",
+      "valid": true
+    },
+    {
+      "text": "count(Bus.marginal_price = 100)",
+      "refusal": {
+        "position": 25,
+        "message": "Use `==` to make the two sides equal."
+      }
+    },
+    {
+      "text": "count(Bus.marginal_price > 100 and)",
+      "refusal": {
+        "position": 34,
+        "message": "Expected a condition after `and`, but found `)`."
+      }
+    },
+    {
+      "text": "count(Bus.marginal_price > 1 or)",
+      "refusal": {
+        "position": 31,
+        "message": "Expected a condition after `or`, but found `)`."
+      }
+    },
+    {
+      "text": "count(not)",
+      "refusal": {
+        "position": 9,
+        "message": "Expected a condition after `not`, but found `)`."
+      }
+    },
+    {
+      "text": "count(Bus.marginal_price > 100 > 5)",
+      "refusal": {
+        "position": 31,
+        "message": "Expected `,` or `)`, but found `>`."
+      }
+    },
+    {
+      "text": "count(Bus.marginal_price >)",
+      "refusal": {
+        "position": 26,
+        "message": "Expected a number, a reference or a function, but found `)`."
+      }
+    },
+    {
+      "text": "not (Bus.marginal_price > 1)",
+      "refusal": {
+        "position": 0,
+        "message": "Expected a number, a reference or a function, but found `not`."
+      }
+    },
+    {
+      "text": "Bus.marginal_price > 100",
+      "refusal": {
+        "position": 19,
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `>`."
       }
     }
   ],
@@ -1047,6 +1138,41 @@
         "refusal": {
           "position": 10,
           "message": "A filter reads inputs only, and `Bus.marginal_price` is a result."
+          }
+        },
+        {
+        "text": "sum(Generator.p) <= 5 * hours()",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "hours(Generator.p) >= 1",
+        "refusal": {
+          "position": 0,
+          "message": "`hours` takes nothing."
+        }
+      },
+      {
+        "text": "count(Generator.p_nom > 1) >= 1",
+        "refusal": {
+          "position": 6,
+          "message": "A constraint can't hold a condition. Conditions work in derived values, inside `count`, `mean` or `where`."
+        }
+      },
+      {
+        "text": "(Generator.p_nom > 1 or not Generator.p_nom < 2) <= 0",
+        "refusal": {
+          "position": 1,
+          "message": "A constraint can't hold a condition. Conditions work in derived values, inside `count`, `mean` or `where`."
+        }
+      },
+      {
+        "text": "where(Generator.p_nom > 1, Generator.p_nom) >= 1",
+        "refusal": {
+          "position": 0,
+          "message": "A constraint can't hold a condition. Conditions work in derived values, inside `count`, `mean` or `where`."
         }
       }
     ]

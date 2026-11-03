@@ -670,6 +670,14 @@ Minor choices, recorded for the owner to review:
 - **A derived-values-only update counts as "no change to the inputs"** (decision 27), so
   `GET …/results` without `version` keeps answering the last solve (`core-api.yaml:4053-4058`).
   The update variant sits beside `ConstraintsChange` (`tz_ps_datawarehouse/warehouse.py:119-130`).
+- **Conditions** (decisions 5, 24):
+  - The grammar takes a condition wherever a value may stand, and the check refuses one
+    outside `count`, `mean` and `where`, so the refusal says where a condition belongs.
+  - `and` and `or` are keywords that stay usable as names, as `in` and `like` are. `not`
+    cannot start a reference, since `not (a > b)` would also read as a call of `not`.
+  - A comparison with a gap on either side is a gap, as is `and` or `or` over one.
+    `count(condition)` counts the cells it holds for, and `mean(condition)` is the share
+    of its cells it holds for, both weighted by step hours.
 
 ## Changes by package
 
