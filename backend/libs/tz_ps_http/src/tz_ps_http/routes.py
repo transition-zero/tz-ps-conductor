@@ -54,6 +54,7 @@ from tz_ps_models import (
     ProjectRecord,
     ReferenceStrength,
     Run,
+    SolveOption,
     StorableText,
     UnknownComponentTypeError,
     UnknownFrameworkError,
@@ -234,6 +235,7 @@ PageOffset = Annotated[int, Query(ge=0)]
 RunFilterQuery = Annotated[str | None, Query(min_length=1)]
 RunLogAfter = Annotated[int | None, Query(ge=0)]
 RunLogLimit = Annotated[int, Query(ge=1, le=10_000)]
+DescriptionsQuery = Annotated[bool, Query()]
 # The query parameters every version write takes. A series patch needs them here rather
 # than in the body, which the route streams unparsed: its top-level keys are url tokens,
 # so a "title" member would read as one.
@@ -707,7 +709,6 @@ def copy_network(
 
 
 JSON_MEDIA_TYPE = "application/json"
-MERGE_PATCH_MEDIA_TYPE = "application/merge-patch+json"
 
 
 @router.get(
@@ -1058,7 +1059,7 @@ async def write_network_series_item(
     tags=["networks"],
     description=(
         "Remove one input series, saving a new version. The attribute is left unset, "
-        "not back at a static value; set one with the component's PATCH."
+        "not back at a static value; set one with an update in a components batch."
     ),
 )
 def delete_network_series_item(
@@ -1097,10 +1098,6 @@ def _validate_media_type(request: Request, wanted: str = JSON_MEDIA_TYPE) -> Non
     # A client may add parameters, as `application/json; charset=utf-8`.
     if given.split(";")[0].strip().lower() != wanted:
         raise UnsupportedMediaTypeError(given, wanted)
-
-
-def validate_merge_patch_media_type(request: Request) -> None:
-    _validate_media_type(request, MERGE_PATCH_MEDIA_TYPE)
 
 
 def _iterate_chunks_on_the_loop(
@@ -1352,26 +1349,6 @@ def _build_compared_series(compared: ComparedSeries) -> schemas.ComparedSeries:
     )
 
 
-@router.delete(
-    "/projects/{project}/networks/{name}/versions/{version_id}",
-    operation_id="delete_network_version",
-    status_code=status.HTTP_204_NO_CONTENT,
-    responses=schemas.build_problem_responses(404, 409, 503),
-    tags=["networks"],
-    description=(
-        "Delete one version of a network. Refused for its only version, for its current "
-        "version and for a version another version derives from."
-    ),
-)
-def delete_network_version(
-    project: ProjectSegment,
-    name: NetworkNameSegment,
-    version_id: VersionIdSegment,
-    projects: ProjectsDep,
-) -> None:
-    projects.get(project).delete_network_version(name, VersionId(version_id))
-
-
 def _build_version_resource(info: VersionInfo) -> schemas.NetworkVersion:
     return schemas.NetworkVersion(
         version_id=info.version_id,
@@ -1521,97 +1498,6 @@ def create_component(
         version_id=info.version_id,
         component=_build_component_body(component, spellings),
         warnings=[*_list_reference_warnings(network), *_list_capacity_warnings([component])],
-        removed=[],
-    )
-
-
-@router.get(
-    "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
-    operation_id="get_component",
-    response_model=schemas.VersionedComponent,
-    responses=schemas.build_problem_responses(404, 422, 503),
-    tags=["components"],
-    description=(
-        "One component, by its type and name. The name is the rest of the path, so a "
-        "name holding a slash is read with the slash left in."
-    ),
-)
-def get_component(
-    project: ProjectSegment,
-    name: NetworkNameSegment,
-    component_type: ComponentTypeSegment,
-    component_name: ComponentNameSegment,
-    response: Response,
-    projects: ProjectsDep,
-) -> schemas.VersionedComponent:
-    no_series = _get_network_no_series(project, name, projects)
-    spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
-    declared = _get_path_component_type(spellings, component_type)
-    component = _get_component(no_series, declared, component_name)
-    version_id = no_series.record.version.version_id
-    _set_etag(response, version_id)
-    return schemas.VersionedComponent(
-        version_id=version_id, component=_build_component_body(component, spellings)
-    )
-
-
-@router.patch(
-    "/projects/{project}/networks/{name}/components/{type}/{component_name:name_path}",
-    operation_id="update_component",
-    response_model=schemas.ComponentWrite,
-    responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 503),
-    tags=["components"],
-    # Before the body is validated, so a JSON body in another media type answers 415. A
-    # body that is not JSON answers 422 whatever its media type: FastAPI decodes it first.
-    dependencies=[Depends(validate_merge_patch_media_type)],
-    description=(
-        "Change one component with a JSON Merge Patch, saving a new version. A key the "
-        "patch leaves out is carried forward, a null clears that attribute, and the "
-        "component's series are kept. A patch that changes nothing writes nothing."
-    ),
-)
-def update_component(
-    project: ProjectSegment,
-    name: NetworkNameSegment,
-    component_type: ComponentTypeSegment,
-    component_name: ComponentNameSegment,
-    patch: Annotated[schemas.ComponentUpdate, RequestBody(media_type=MERGE_PATCH_MEDIA_TYPE)],
-    request: Request,
-    response: Response,
-    projects: ProjectsDep,
-    if_match: IfMatch = None,
-) -> schemas.ComponentWrite:
-    if patch.name is not None:
-        _validate_component_name(patch.name)
-    _validate_no_series(patch.attributes, f"{component_type} {component_name!r}")
-    network = _get_network_without_series_values(project, name, projects)
-    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    declared = _get_path_component_type(spellings, component_type)
-    if "component_type" in patch.model_fields_set:
-        _validate_component_type_matches(declared, patch.component_type)
-    held = _get_component(network, declared, component_name)
-    _validate_no_held_series_named(held, patch.attributes)
-    changed, cleared = _split_merge_patch(patch, held)
-    with _validate_numeric_attributes(network, declared, held.name, patch.attributes):
-        updated = network.update_component(
-            held.component_type, held.name, set=changed, clear=cleared
-        )
-    version_id = _get_version_id(network)
-    if updated != held:
-        with _validate_if_match(if_match):
-            version_id = network.save(
-                title=_build_update_title(component_type, held, updated),
-                description=_build_request_note(request),
-                expected_version_id=if_match,
-            ).version_id
-    _set_etag(response, version_id)
-    return schemas.ComponentWrite(
-        version_id=version_id,
-        component=_build_component_body(updated, spellings),
-        warnings=[
-            *_list_reference_warnings(network),
-            *_list_capacity_warnings([updated] if updated != held else []),
-        ],
         removed=[],
     )
 
@@ -2028,34 +1914,6 @@ def list_components(
 
 
 @router.get(
-    "/projects/{project}/networks/{name}/components",
-    operation_id="list_all_components",
-    response_model=schemas.NetworkComponents,
-    responses=schemas.build_problem_responses(404),
-    tags=["components"],
-    description="Every component of the network, grouped by the type that addresses it.",
-)
-def list_all_components(
-    project: ProjectSegment,
-    name: NetworkNameSegment,
-    response: Response,
-    projects: ProjectsDep,
-    version: VersionQuery = None,
-) -> schemas.NetworkComponents:
-    page = _get_network_no_series(project, name, projects, version)
-    spellings = ComponentTypeSpellings.build_for_framework(page.record.framework_name)
-    grouped: schemas.ComponentsByType = {}
-    for body in page.bodies:
-        declared = spellings.find_declared_type(body["component_type"])
-        if declared is None:
-            continue
-        grouped.setdefault(declared.url_token, []).append(_build_declared_body(body, declared))
-    version_id = page.record.version.version_id
-    _set_etag(response, version_id)
-    return schemas.NetworkComponents(version_id=version_id, components=grouped)
-
-
-@router.get(
     "/projects/{project}/networks/{name}/results",
     operation_id="get_network_results",
     response_model=schemas.NetworkResults,
@@ -2220,6 +2078,11 @@ def _build_etag(revision: str) -> str:
     return f'"{revision}"'
 
 
+def _build_described_etag(revision: str, descriptions: bool) -> str:
+    marker = "descriptions" if descriptions else "no-descriptions"
+    return _build_etag(_hash_revisions([revision, marker]))
+
+
 Body = TypeVar("Body")
 
 
@@ -2248,17 +2111,27 @@ def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
     response_model=schemas.ComponentTypeSummaryPage,
     responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
     tags=["registry"],
-    description="The component types the framework defines, by url token.",
+    description=(
+        "The component types the framework defines, by url token. Each type's description "
+        "is left out unless `descriptions=true`."
+    ),
 )
 def list_framework_component_types(
-    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+    framework: FrameworkSegment,
+    response: Response,
+    if_none_match: IfNoneMatch = None,
+    descriptions: DescriptionsQuery = False,
 ) -> schemas.ComponentTypeSummaryPage | Response:
     found = _get_installed_framework(framework)
     declared = sorted(found.component_types, key=lambda component_type: component_type.url_token)
     body = schemas.ComponentTypeSummaryPage(
-        items=[_build_component_type_summary(component_type) for component_type in declared]
+        items=[
+            _build_component_type_summary(component_type, descriptions)
+            for component_type in declared
+        ]
     )
-    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+    etag = _build_described_etag(found.revision, descriptions)
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
 @router.get(
@@ -2267,18 +2140,23 @@ def list_framework_component_types(
     response_model=schemas.ComponentTypeDescription,
     responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
     tags=["registry"],
-    description="One component type the framework defines, with its fields in declared order.",
+    description=(
+        "One component type the framework defines, with its fields in declared order. The "
+        "type's and each field's description are left out unless `descriptions=true`."
+    ),
 )
 def get_framework_component_type(
     framework: FrameworkSegment,
     component_type: ComponentTypeSegment,
     response: Response,
     if_none_match: IfNoneMatch = None,
+    descriptions: DescriptionsQuery = False,
 ) -> schemas.ComponentTypeDescription | Response:
     found = _get_installed_framework(framework)
     declared = _get_declared_component_type(found, component_type)
-    body = _build_component_type_description(declared, found.component_types)
-    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+    body = _build_component_type_description(declared, found.component_types, descriptions)
+    etag = _build_described_etag(found.revision, descriptions)
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
 @router.get(
@@ -2319,7 +2197,7 @@ def list_framework_standard_types(
         "The options a run of a network on this framework may choose in `solve_params`, "
         "in the order the framework declares them. A choice that depends on the machine, "
         "such as the solver or the HiGHS method, offers only what this deployment can "
-        "solve with."
+        "solve with. Each option's description is left out unless `descriptions=true`."
     ),
 )
 def list_framework_solve_options(
@@ -2327,12 +2205,23 @@ def list_framework_solve_options(
     response: Response,
     runner: RunnerDep,
     if_none_match: IfNoneMatch = None,
+    descriptions: DescriptionsQuery = False,
 ) -> schemas.SolveOptionPage | Response:
     found = _get_installed_framework(framework)
     options = runner.build_solve_options(found.name)
-    body = schemas.SolveOptionPage(items=list(options.options))
-    etag = _build_etag(_hash_revisions([found.revision, options.revision]))
+    body = schemas.SolveOptionPage(
+        items=[_build_solve_option(option, descriptions) for option in options.options]
+    )
+    revision = _hash_revisions([found.revision, options.revision])
+    etag = _build_described_etag(revision, descriptions)
     return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+def _build_solve_option(option: SolveOption, descriptions: bool) -> schemas.SolveOption:
+    held = option.model_dump()
+    return schemas.SolveOption.model_validate(
+        {**held, "description": held["description"] if descriptions else None}
+    )
 
 
 @router.get(
@@ -2356,23 +2245,28 @@ def get_framework_constraint_vocabulary(
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 
-def _build_component_type_summary(component_type: ComponentType) -> schemas.ComponentTypeSummary:
+def _build_component_type_summary(
+    component_type: ComponentType, descriptions: bool
+) -> schemas.ComponentTypeSummary:
     return schemas.ComponentTypeSummary(
         component_type=component_type.name,
         url_token=component_type.url_token,
-        description=component_type.description,
+        description=component_type.description if descriptions else None,
         field_count=len(component_type.parameter_types),
     )
 
 
 def _build_component_type_description(
-    component_type: ComponentType, declared: tuple[ComponentType, ...]
+    component_type: ComponentType, declared: tuple[ComponentType, ...], descriptions: bool
 ) -> schemas.ComponentTypeDescription:
     return schemas.ComponentTypeDescription(
         component_type=component_type.name,
         url_token=component_type.url_token,
-        description=component_type.description,
-        fields=[_build_field_description(field) for field in component_type.parameter_types],
+        description=component_type.description if descriptions else None,
+        fields=[
+            _build_field_description(field, descriptions)
+            for field in component_type.parameter_types
+        ],
         port_families=[
             schemas.PortFamily(
                 name=family.name,
@@ -2401,11 +2295,13 @@ def _list_incoming_references(
     ]
 
 
-def _build_field_description(parameter_type: ParameterType) -> schemas.FieldDescription:
+def _build_field_description(
+    parameter_type: ParameterType, descriptions: bool
+) -> schemas.FieldDescription:
     return schemas.FieldDescription(
         name=parameter_type.name,
         display_name=parameter_type.display_name,
-        description=parameter_type.description,
+        description=parameter_type.description if descriptions else None,
         value_type=parameter_type.value_type,
         unit=parameter_type.unit,
         default=parameter_type.default,
@@ -2522,15 +2418,6 @@ def _validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str
             + " hold a series",
             failures,
         )
-
-
-def _build_update_title(component_type: str, held: ComponentModel, updated: ComponentModel) -> str:
-    if updated.name == held.name:
-        return f"update {component_type} {held.name}"
-    title = f"rename {component_type} {held.name} to {updated.name}"
-    if held.model_copy(update={"name": updated.name}) != updated:
-        title += " and update it"
-    return title
 
 
 def _split_merge_patch(

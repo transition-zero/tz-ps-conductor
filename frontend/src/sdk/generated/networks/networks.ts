@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -2268,8 +2269,9 @@ export const useWriteNetworkSeriesItem = <TError = ErrorType<Error>,
 
 /**
  * Remove the series, saving a new version. The attribute is left unset, not
- * back at a static value; set one with the component's `PATCH`. A series the
- * current version does not hold answers 404 `series-not-found`.
+ * back at a static value; set one with an update in
+ * `POST …/components:batch`. A series the current version does not hold
+ * answers 404 `series-not-found`.
  * @summary Remove one series from a network.
  */
 export const deleteNetworkSeriesItem = async (project: string,
@@ -2915,90 +2917,7 @@ export function useGetNetworkVersionSuspense<TData = Awaited<ReturnType<typeof g
 
 
 
-export const getDeleteNetworkVersionUrl = (project: string,
-    name: string,
-    versionId: string,) => {
-
-
-
-
-  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/versions/${encodeURIComponent(String(versionId))}`
-}
-
-/**
- * Refused while the version is still needed. A run that authored the
- * deleted version keeps its record, and its results answer 409
- * `results-expired`.
- *
- * A file-backed warehouse keeps one version, so it answers 409
- * `last-version` for that version.
- * @summary Delete one version of the network.
- */
-export const deleteNetworkVersion = async (project: string,
-    name: string,
-    versionId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
-
-  return customFetch<void>(getDeleteNetworkVersionUrl(project,name,versionId),
-  {
-    ...options,
-    method: 'DELETE'
-
-
-  }
-);}
-
-
-
-
-
-export const getDeleteNetworkVersionMutationKey = () => ['deleteNetworkVersion'] as const;
-
-export const getDeleteNetworkVersionMutationOptions = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteNetworkVersion>>, TError,DeleteNetworkVersionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deleteNetworkVersion>>, TError,DeleteNetworkVersionMutationVariables, TContext> => {
-
-const mutationKey = getDeleteNetworkVersionMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteNetworkVersion>>, DeleteNetworkVersionMutationVariables> = (props) => {
-          const {project,name,versionId} = props ?? {};
-
-          return  deleteNetworkVersion(project,name,versionId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeleteNetworkVersionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteNetworkVersion>>>
-
-    export type DeleteNetworkVersionMutationError = ErrorType<Error>
-    export type DeleteNetworkVersionMutationVariables = {project: string;name: string;versionId: string}
-
-    /**
- * @summary Delete one version of the network.
- */
-export const useDeleteNetworkVersion = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteNetworkVersion>>, TError,DeleteNetworkVersionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deleteNetworkVersion>>,
-        TError,
-        DeleteNetworkVersionMutationVariables,
-        TContext
-      > => {
-      return useMutation(getDeleteNetworkVersionMutationOptions(options), queryClient);
-    }
-    export const getRestoreNetworkVersionUrl = (project: string,
+export const getRestoreNetworkVersionUrl = (project: string,
     name: string,
     versionId: string,) => {
 
@@ -3017,7 +2936,7 @@ export const useDeleteNetworkVersion = <TError = ErrorType<Error>,
  * written again, so a large network takes as long as a save of it.
  *
  * Restoring the current version writes nothing and answers 200 with it,
- * whatever `If-Match` says, as a patch that changes nothing does.
+ * whatever `If-Match` says, as a batch that changes nothing does.
  *
  * The body may be left out. A file-backed warehouse keeps one version, so
  * only the current version's id resolves on it.

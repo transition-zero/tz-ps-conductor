@@ -197,14 +197,20 @@ class _VersionRows(NamedTuple):
             key, self.found.row, self.components, self.scalar_groups, self.parameters
         )
 
-    def list_input_series(self) -> list[Row[Any]]:
-        return [row for row in self.parameters if row.value_kind == SERIES and not row.is_output]
+    def list_series(self, *, are_outputs: bool) -> list[Row[Any]]:
+        """``is_output`` was fixed when each row was written, from the framework registered
+        then."""
+        return [
+            row
+            for row in self.parameters
+            if row.value_kind == SERIES and row.is_output is are_outputs
+        ]
 
-    def list_held_series(self) -> tuple[HeldSeries, ...]:
+    def list_held_series(self, *, are_outputs: bool) -> tuple[HeldSeries, ...]:
         return tuple(
             sorted(
                 HeldSeries(_build_series_identity(row), row.length)
-                for row in self.list_input_series()
+                for row in self.list_series(are_outputs=are_outputs)
                 if row.length
             )
         )
@@ -455,10 +461,35 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> NetworkRecord:
+        return await self._write_selected_series(
+            key, target, version_id, selection, are_outputs=False
+        )
+
+    async def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        return await self._write_selected_series(
+            key, target, version_id, selection, are_outputs=True
+        )
+
+    async def _write_selected_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        version_id: VersionId | None,
+        selection: SeriesSelection | None,
+        *,
+        are_outputs: bool,
+    ) -> NetworkRecord:
         rows = await self._read_version_without_series(key, version_id)
         selected = [
             row.row_id
-            for row in rows.list_input_series()
+            for row in rows.list_series(are_outputs=are_outputs)
             if selection is None or selection.is_selected(_build_series_identity(row))
         ]
         try:
@@ -486,7 +517,13 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
         rows = await self._read_version_without_series(key, version_id)
-        return SeriesIndex(rows.build_record(key), rows.list_held_series())
+        return SeriesIndex(rows.build_record(key), rows.list_held_series(are_outputs=False))
+
+    async def get_output_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        rows = await self._read_version_without_series(key, version_id)
+        return SeriesIndex(rows.build_record(key), rows.list_held_series(are_outputs=True))
 
     async def _read_version_without_series(
         self, key: NetworkKey, version_id: VersionId | None
@@ -550,7 +587,10 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
                 logger, CorruptRecordError(_build_record_identity(key, rows.found)), unreadable
             )
         return NetworkDocument(
-            rows.build_record(key), document, rows.list_held_series(), rows.component_total
+            rows.build_record(key),
+            document,
+            rows.list_held_series(are_outputs=False),
+            rows.component_total,
         )
 
     async def get_version(

@@ -6,7 +6,7 @@ unpacks a commit before any of these operations can read it. What that unpacking
 never do is make a Python object of a number, or unpack a partition the operation does
 not copy from.
 
-The framework here declares one output attribute and two input attributes, which is the
+The framework here declares two output attributes and two input attributes, which is the
 only thing the warehouse needs to tell a parent version's results from its inputs.
 """
 
@@ -25,7 +25,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
 from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
-    _input_series,
+    _selected_series,
     git_json_network_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -105,6 +105,7 @@ class _SolvingFramework(Framework):
                 url_token="generators",
                 parameter_types=(
                     _parameter_type("p", is_output=True),
+                    _parameter_type("q", is_output=True),
                     _parameter_type("p_max_pu", is_output=False),
                     _parameter_type("p_min_pu", is_output=False),
                 ),
@@ -383,13 +384,67 @@ def test_a_read_lists_the_input_series_without_the_walk_over_the_components(
     def refuse(document: Any) -> None:
         raise AssertionError("the components were walked")
 
-    monkeypatch.setattr(_input_series, "document_without_results", refuse)
+    monkeypatch.setattr(_selected_series, "document_without_results", refuse)
 
     # Act
     held = stored.get_document(KEY).series
 
     # Assert
     assert held == (HeldSeries(SeriesIdentity("generator", "gas", "p_max_pu"), 2),)
+
+
+DISPATCH = tuple(value * 3 for value in LONG)
+"""Unlike every input, so its partition is a blob of its own."""
+
+
+class TestReadingTheOutputSeries:
+    def test_a_read_needs_no_partition_of_an_input(
+        self,
+        stored: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        parent = stored.update(KEY, _input_network(LONG), "the input the solve reads")
+        solved = build_solved_handover({"p": DISPATCH}, component_type="generator")
+        info = _from_a_handover(stored, solved.handover, parent.version_id)
+        _discard_partition_blobs(tmp_path, info.version_id, "p_max_pu")
+        target = StoredObject(InMemoryObjectStore(), ObjectKey("staged/series.parquet"))
+
+        # Act
+        stored.write_output_series(KEY, target)
+
+        # Assert
+        assert _read_staged_lengths(target, tmp_path) == {
+            SeriesIdentity("generator", "gas", "p"): len(LONG)
+        }
+
+    def test_a_read_needs_no_partition_its_selection_leaves_out(
+        self,
+        stored: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        parent = stored.update(KEY, _input_network(LONG), "the input the solve reads")
+        solved = build_solved_handover(
+            {"p": DISPATCH, "q": tuple(-value for value in LONG)}, component_type="generator"
+        )
+        info = _from_a_handover(stored, solved.handover, parent.version_id)
+        _discard_partition_blobs(tmp_path, info.version_id, "q")
+        target = StoredObject(InMemoryObjectStore(), ObjectKey("staged/series.parquet"))
+
+        # Act
+        stored.write_output_series(
+            KEY, target, selection=SeriesSelection(attributes=frozenset({"p"}))
+        )
+
+        # Assert
+        assert _read_staged_lengths(target, tmp_path) == {
+            SeriesIdentity("generator", "gas", "p"): len(LONG)
+        }
 
 
 _ZLIB_LEVEL_0_HEADER = b"\x78\x01"

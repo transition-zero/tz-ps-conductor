@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -80,15 +81,11 @@ import type {
   ComponentCreate,
   ComponentPage,
   ComponentReferrers,
-  ComponentUpdate,
   ComponentWrite,
   DeleteComponentParams,
   Error,
   GetComponentReferrersParams,
-  ListAllComponentsParams,
-  ListComponentsParams,
-  NetworkComponents,
-  VersionedComponent
+  ListComponentsParams
 } from '../model';
 
 import { customFetch } from '../../client.ts';
@@ -113,194 +110,6 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
-
-export const getListAllComponentsUrl = (project: string,
-    name: string,
-    params?: ListAllComponentsParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components`
-}
-
-/**
- * @summary Every component of the network, grouped by type.
- */
-export const listAllComponents = async (project: string,
-    name: string,
-    params?: ListAllComponentsParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkComponents> => {
-
-  return customFetch<NetworkComponents>(getListAllComponentsUrl(project,name,params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getListAllComponentsQueryKey = (project: string,
-    name: string,
-    params?: ListAllComponentsParams,) => {
-    return [
-    `/projects/${project}/networks/${name}/components`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListAllComponentsQueryOptions = <TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(project: string,
-    name: string,
-    params?: ListAllComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListAllComponentsQueryKey(project,name,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAllComponents>>> = ({ signal }) => listAllComponents(project,name,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListAllComponentsQueryResult = NonNullable<Awaited<ReturnType<typeof listAllComponents>>>
-export type ListAllComponentsQueryError = ErrorType<Error>
-
-
-export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params: undefined |  ListAllComponentsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listAllComponents>>,
-          TError,
-          Awaited<ReturnType<typeof listAllComponents>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: ListAllComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listAllComponents>>,
-          TError,
-          Awaited<ReturnType<typeof listAllComponents>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: ListAllComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Every component of the network, grouped by type.
- */
-
-export function useListAllComponents<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: ListAllComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListAllComponentsQueryOptions(project,name,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-export const getListAllComponentsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(project: string,
-    name: string,
-    params?: ListAllComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListAllComponentsQueryKey(project,name,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAllComponents>>> = ({ signal }) => listAllComponents(project,name,params, { signal, ...requestOptions });
-
-
-
-
-
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
-}
-
-export type ListAllComponentsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listAllComponents>>>
-export type ListAllComponentsSuspenseQueryError = ErrorType<Error>
-
-
-export function useListAllComponentsSuspense<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params: undefined |  ListAllComponentsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAllComponentsSuspense<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: ListAllComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAllComponentsSuspense<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: ListAllComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Every component of the network, grouped by type.
- */
-
-export function useListAllComponentsSuspense<TData = Awaited<ReturnType<typeof listAllComponents>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params?: ListAllComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListAllComponentsSuspenseQueryOptions(project,name,params,options)
-
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
 
 export const getGetComponentReferrersUrl = (project: string,
     name: string,
@@ -536,13 +345,25 @@ export const getEditComponentsUrl = (project: string,
  * and a later operation naming one it took is answered 404. `removed`
  * lists every component the batch deleted.
  *
- * A create and an update follow the rules of their item routes: a body
- * carries no series, an update's body is a JSON Merge Patch, and a `name`
- * in it renames the component and rewrites what refers to it. A batch
- * that leaves the network as it was, including one whose operations undo
- * each other, writes nothing, and the body reports the current version,
- * whatever `If-Match` names. On a file-backed warehouse, which
- * keeps one version, a batch is one write.
+ * A create follows the rules of the create route, and no body carries a
+ * series. An update's body is a JSON Merge Patch (RFC 7396): a key it
+ * leaves out is carried forward, and a `null` clears that attribute, so
+ * the framework's default then applies (read it from the field's
+ * `default` on the framework's component-type description). A curve is
+ * replaced whole, never merged breakpoint by breakpoint. An update may
+ * not name an attribute that holds a series, whether to set or to clear
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * `component_type` may be sent, and must be the component's own. A
+ * `name` other than the component's own renames it: every reference of
+ * another component that named the old name (a `bus`, an expanded port
+ * such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
+ * one in the same version, and the component's series follow it. A
+ * `null` `name` is refused.
+ *
+ * A batch that leaves the network as it was, including one whose
+ * operations undo each other, writes nothing, and the body reports the
+ * current version, whatever `If-Match` names. On a file-backed
+ * warehouse, which keeps one version, a batch is one write.
  * @summary Create, change and delete several components in one version.
  */
 export const editComponents = async (project: string,
@@ -925,319 +746,6 @@ export const useCreateComponent = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getCreateComponentMutationOptions(options), queryClient);
-    }
-    export const getGetComponentUrl = (project: string,
-    name: string,
-    type: string,
-    componentName: string,) => {
-
-
-
-
-  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}/${encodeURIComponent(String(componentName))}`
-}
-
-/**
- * By its type and name, at the network's current version. The body
- * carries no series, as a listing carries none.
- * @summary Get one component.
- */
-export const getComponent = async (project: string,
-    name: string,
-    type: string,
-    componentName: string, options?: Parameters<typeof customFetch>[1]): Promise<VersionedComponent> => {
-
-  return customFetch<VersionedComponent>(getGetComponentUrl(project,name,type,componentName),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getGetComponentQueryKey = (project: string,
-    name: string,
-    type: string,
-    componentName: string,) => {
-    return [
-    `/projects/${project}/networks/${name}/components/${type}/${componentName}`
-    ] as const;
-    }
-
-
-export const getGetComponentQueryOptions = <TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(project: string,
-    name: string,
-    type: string,
-    componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetComponentQueryKey(project,name,type,componentName);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getComponent>>> = ({ signal }) => getComponent(project,name,type,componentName, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined && type !== null && type !== undefined && componentName !== null && componentName !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetComponentQueryResult = NonNullable<Awaited<ReturnType<typeof getComponent>>>
-export type GetComponentQueryError = ErrorType<Error>
-
-
-export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    type: string,
-    componentName: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getComponent>>,
-          TError,
-          Awaited<ReturnType<typeof getComponent>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    type: string,
-    componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getComponent>>,
-          TError,
-          Awaited<ReturnType<typeof getComponent>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    type: string,
-    componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get one component.
- */
-
-export function useGetComponent<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    type: string,
-    componentName: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetComponentQueryOptions(project,name,type,componentName,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-export const getGetComponentSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(project: string,
-    name: string,
-    type: string,
-    componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetComponentQueryKey(project,name,type,componentName);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getComponent>>> = ({ signal }) => getComponent(project,name,type,componentName, { signal, ...requestOptions });
-
-
-
-
-
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
-}
-
-export type GetComponentSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getComponent>>>
-export type GetComponentSuspenseQueryError = ErrorType<Error>
-
-
-export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    type: string,
-    componentName: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    type: string,
-    componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    type: string,
-    componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get one component.
- */
-
-export function useGetComponentSuspense<TData = Awaited<ReturnType<typeof getComponent>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    type: string,
-    componentName: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetComponentSuspenseQueryOptions(project,name,type,componentName,options)
-
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-export const getUpdateComponentUrl = (project: string,
-    name: string,
-    type: string,
-    componentName: string,) => {
-
-
-
-
-  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components/${encodeURIComponent(String(type))}/${encodeURIComponent(String(componentName))}`
-}
-
-/**
- * A JSON Merge Patch (RFC 7396), sent as `application/merge-patch+json`.
- * A key the patch leaves out is carried forward, and a `null` clears that
- * attribute, so the framework's default then applies (read it from the
- * field's `default` on the framework's component-type description). A
- * curve is replaced whole, never merged breakpoint by breakpoint.
- *
- * The component's series are kept. A patch may not name an attribute
- * that holds a series, whether to set or to clear it, because a body
- * never shows one: change it with
- * `PATCH /projects/{project}/networks/{name}/series`.
- *
- * `component_type` may be sent, and must be the component's own. A
- * `name` other than the component's own renames it: every reference of
- * another component that named the old name (a `bus`, an expanded port
- * such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
- * one in the same version, and the component's series follow it. A
- * rename may carry other changes, and is still one version. A `null`
- * `name` is refused.
- *
- * A patch that leaves the component as it was writes nothing, and
- * the body reports the current version, whatever `If-Match` names. A
- * change saves a new version, so the network's results are dropped and
- * it reports `not_run`, as for any other edit.
- * @summary Change a component.
- */
-export const updateComponent = async (project: string,
-    name: string,
-    type: string,
-    componentName: string,
-    componentUpdate: ComponentUpdate, options?: Parameters<typeof customFetch>[1]): Promise<ComponentWrite> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<ComponentWrite>(getUpdateComponentUrl(project,name,type,componentName),
-  {
-    ...options,
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/merge-patch+json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(componentUpdate)
-  }
-);}
-
-
-
-
-
-export const getUpdateComponentMutationKey = () => ['updateComponent'] as const;
-
-export const getUpdateComponentMutationOptions = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateComponent>>, TError,UpdateComponentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updateComponent>>, TError,UpdateComponentMutationVariables, TContext> => {
-
-const mutationKey = getUpdateComponentMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateComponent>>, UpdateComponentMutationVariables> = (props) => {
-          const {project,name,type,componentName,data} = props ?? {};
-
-          return  updateComponent(project,name,type,componentName,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpdateComponentMutationResult = NonNullable<Awaited<ReturnType<typeof updateComponent>>>
-    export type UpdateComponentMutationBody = ComponentUpdate
-    export type UpdateComponentMutationError = ErrorType<Error>
-    export type UpdateComponentMutationVariables = {project: string;name: string;type: string;componentName: string;data: ComponentUpdate}
-
-    /**
- * @summary Change a component.
- */
-export const useUpdateComponent = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateComponent>>, TError,UpdateComponentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof updateComponent>>,
-        TError,
-        UpdateComponentMutationVariables,
-        TContext
-      > => {
-      return useMutation(getUpdateComponentMutationOptions(options), queryClient);
     }
     export const getDeleteComponentUrl = (project: string,
     name: string,

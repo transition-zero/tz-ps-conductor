@@ -49,7 +49,10 @@ def _held(context: LifecycleContext, project: str, network: str, version_id: str
     return {
         "timesteps": record["timesteps"],
         "description": record["description"],
-        "components": _read(context, _versioned(f"{url}/components", version_id))["components"],
+        "components": {
+            token: _read(context, _versioned(f"{url}/components/{token}", version_id))["items"]
+            for token in sorted(record["component_counts"])
+        },
         "series": _read(context, _versioned(f"{url}/series", version_id))["series"],
     }
 
