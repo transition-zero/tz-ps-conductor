@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import JobStatus, NetworkModel, NetworkRef
+from tz_ps_datawarehouse import RunRequest
+from tz_ps_models import JobStatus, NetworkModel, NetworkRef, NewVersionTarget, StoredVersionInput
 from tz_ps_runner import Runner
 
 from tz_ps_composer.dependencies import (
@@ -68,7 +69,9 @@ def _store_calliope_network() -> NetworkRef:
 
 
 def _solve_to_its_outcome(runner: Runner, network: NetworkRef) -> tuple[str, str]:
-    run_id = runner.solve(network, {})
+    run_id = runner.solve(
+        RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+    )
     deadline = time.monotonic() + _SOLVE_TIMEOUT_SECONDS
     while runner.find_outcome(run_id) is None:
         assert time.monotonic() < deadline, "the solve did not finish in time"

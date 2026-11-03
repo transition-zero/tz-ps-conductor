@@ -8,7 +8,15 @@ from collections.abc import Callable, Mapping
 
 import pytest
 from tz_ps_datawarehouse import NetworkWarehouse, RunNotFoundError, RunStore
-from tz_ps_models import OBJECTIVE, NetworkKey, NetworkRef
+from tz_ps_models import (
+    OBJECTIVE,
+    NetworkKey,
+    NetworkRef,
+    NewVersionTarget,
+    RunInput,
+    RunTarget,
+    StoredVersionInput,
+)
 from tz_ps_ports import (
     Executor,
     NetworkHandover,
@@ -43,7 +51,9 @@ class _RecordingExecutor:
         self.runs = runs
         self.cancelled: list[tuple[str, JobStatus]] = []
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         return None
 
     def cancel_solve(self, job_id: str) -> None:
@@ -51,7 +61,9 @@ class _RecordingExecutor:
 
 
 class _RefusingExecutor:
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         return None
 
     def cancel_solve(self, job_id: str) -> None:
@@ -85,7 +97,9 @@ def _latest_job_id(runner: Runner, run_id: str) -> str:
 
 def _drive(runner: Runner, run_id: str, network: NetworkRef) -> None:
     job_id = _latest_job_id(runner, run_id)
-    attempt = runner.worker.solve(SolveTask(job_id, network, {}, 1))
+    attempt = runner.worker.solve(
+        SolveTask(job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1)
+    )
     runner.worker.record_outcome(job_id, runner.worker.publish(job_id, attempt))
 
 
@@ -195,7 +209,13 @@ class TestTheWorkerAndACancel:
         runner.cancel(run_id)
 
         attempt = runner.worker.solve(
-            SolveTask(_latest_job_id(runner, run_id), stored_network, {}, 1)
+            SolveTask(
+                _latest_job_id(runner, run_id),
+                StoredVersionInput(network=stored_network),
+                NewVersionTarget(),
+                {},
+                1,
+            )
         )
 
         assert (attempt.outcome, solver.requests) == (Outcome.build_cancelled(), [])
@@ -210,7 +230,13 @@ class TestTheWorkerAndACancel:
         runner.solvers.add_solver(_Solver(stop_part_way))
 
         attempt = runner.worker.solve(
-            SolveTask(_latest_job_id(runner, run_id), stored_network, {}, 1)
+            SolveTask(
+                _latest_job_id(runner, run_id),
+                StoredVersionInput(network=stored_network),
+                NewVersionTarget(),
+                {},
+                1,
+            )
         )
 
         assert attempt.outcome == Outcome.build_cancelled()
@@ -222,7 +248,13 @@ class TestTheWorkerAndACancel:
         runner.solvers.add_solver(_Solver(lambda request: runner.cancel(run_id)))
 
         attempt = runner.worker.solve(
-            SolveTask(_latest_job_id(runner, run_id), stored_network, {}, 1)
+            SolveTask(
+                _latest_job_id(runner, run_id),
+                StoredVersionInput(network=stored_network),
+                NewVersionTarget(),
+                {},
+                1,
+            )
         )
 
         assert attempt.outcome == Outcome.build_cancelled()
@@ -239,7 +271,13 @@ class TestTheWorkerAndACancel:
         runner.solvers.add_solver(_Solver(fail_after_the_cancel))
 
         attempt = runner.worker.solve(
-            SolveTask(_latest_job_id(runner, run_id), stored_network, {}, 1)
+            SolveTask(
+                _latest_job_id(runner, run_id),
+                StoredVersionInput(network=stored_network),
+                NewVersionTarget(),
+                {},
+                1,
+            )
         )
 
         assert attempt.outcome == Outcome.build_cancelled()
@@ -256,7 +294,9 @@ class TestTheWorkerAndACancel:
         runner.cancel(run_id)
 
         # Act
-        runner.worker.solve(SolveTask(job_id, stored_network, {}, 2))
+        runner.worker.solve(
+            SolveTask(job_id, StoredVersionInput(network=stored_network), NewVersionTarget(), {}, 2)
+        )
 
         # Assert
         assert space.list_job_ids() == []
@@ -267,7 +307,9 @@ class TestTheWorkerAndACancel:
         # Arrange
         runner.solvers.add_solver(_Solver())
         job_id = _latest_job_id(runner, run_id)
-        attempt = runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
+        attempt = runner.worker.solve(
+            SolveTask(job_id, StoredVersionInput(network=stored_network), NewVersionTarget(), {}, 1)
+        )
         published = runner.worker.publish(job_id, attempt)
 
         # Act

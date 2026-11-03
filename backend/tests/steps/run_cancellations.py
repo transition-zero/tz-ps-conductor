@@ -12,7 +12,10 @@ from dbos import DBOS, WorkflowStatusString
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig
 from tz_ps_http.routes import get_runner_dependency
-from tz_ps_models import NetworkRef
+from tz_ps_models import (
+    RunInput,
+    RunTarget,
+)
 from tz_ps_runner import HandoverSpace, Runner
 
 from tests.steps.api_client import build_client, get, network_url, post
@@ -61,7 +64,9 @@ class _ExecutorThatStopsPartWayThroughThePublish:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         self.runs.mark_running(job_id)
         self.runs.mark_publishing(job_id)
 

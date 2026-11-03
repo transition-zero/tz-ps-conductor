@@ -12,20 +12,22 @@ from sqlalchemy import Row
 from tz_ps_models import (
     ExtendedFloat,
     FailureReason,
+    HandoverInput,
     Job,
     JobAttempt,
     JobStatus,
     LogSource,
-    NetworkRef,
     Outcome,
     RecordResult,
     Run,
+    RunInput,
     RunLogLine,
     RunView,
     VersionId,
 )
 from tz_ps_models.values import normalise_extended_float
 
+from tz_ps_datawarehouse.adapters.outbound._run_kinds import build_run_input, build_run_target
 from tz_ps_datawarehouse.run_store import RunRequest, RunSubmission
 
 logger = logging.getLogger(__name__)
@@ -80,7 +82,8 @@ def _build_problem_summary(invalid: ValidationError) -> str:
 def build_run(row: Row[Any]) -> Run:
     return Run(
         run_id=row.run_id,
-        network=_build_network_ref(row),
+        input=build_run_input(row),
+        target=build_run_target(row),
         solve_params=json.loads(row.solve_params_json),
         created_at=row.created_at,
         finished_at=row.finished_at,
@@ -99,7 +102,9 @@ def build_run_view(row: Row[Any]) -> RunView:
 
 def build_run_request(row: Row[Any]) -> RunRequest:
     return RunRequest(
-        network=_build_network_ref(row), solve_params=json.loads(row.solve_params_json)
+        input=build_run_input(row),
+        target=build_run_target(row),
+        solve_params=json.loads(row.solve_params_json),
     )
 
 
@@ -118,12 +123,13 @@ def build_job_attempt(row: Row[Any] | None) -> JobAttempt | None:
 
 
 def log_the_submission(
-    store_logger: logging.Logger, submission: RunSubmission, network: NetworkRef | None
+    store_logger: logging.Logger, submission: RunSubmission, input: RunInput
 ) -> None:
     run_id, job_id = submission.run_id, submission.job_id
-    if network is None:
-        store_logger.info("submitted run %r as job %r for a network never saved", run_id, job_id)
+    if isinstance(input, HandoverInput):
+        store_logger.info("submitted run %r as job %r for a handover", run_id, job_id)
         return
+    network = input.network
     store_logger.info(
         "submitted run %r as job %r for network %r (project %r) at version %s",
         run_id,
@@ -190,16 +196,6 @@ def parse_timestamp(stored: datetime | str | None) -> datetime | None:
 def parse_time(stored: datetime | str) -> datetime:
     """SQLite stores a time as text, and PostgreSQL answers a ``datetime``."""
     return datetime.fromisoformat(stored) if isinstance(stored, str) else stored
-
-
-def _build_network_ref(row: Row[Any]) -> NetworkRef | None:
-    if row.network_project is None:
-        return None
-    return NetworkRef(
-        project=row.network_project,
-        name=row.network_name,
-        version_id=VersionId(row.network_version_id),
-    )
 
 
 def _build_outcome(row: Row[Any]) -> Outcome | None:

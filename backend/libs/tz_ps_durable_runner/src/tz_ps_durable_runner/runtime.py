@@ -14,7 +14,14 @@ from dataclasses import dataclass
 from typing import NoReturn, Protocol, override
 
 from dbos import DBOS, DBOSConfig, Queue
-from tz_ps_models import FailureReason, ImportOutcome, NetworkRef, Outcome, RecordResult
+from tz_ps_models import (
+    FailureReason,
+    ImportOutcome,
+    Outcome,
+    RecordResult,
+    RunInput,
+    RunTarget,
+)
 from tz_ps_ports import (
     ImportSteps,
     Published,
@@ -49,7 +56,8 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # 8: ImportOutcome, the recorded result of import_durably's import step, gains warnings.
 # 9: NetworkFileWarning, held in ImportOutcome.warnings, gains value_left_out.
 # 10: Outcome, held in SolveAttempt and Published, replaces is_success with status.
-APPLICATION_VERSION = "10"
+# 11: solve_durably takes the run's input and target in place of its network.
+APPLICATION_VERSION = "11"
 
 _SUFFIX_LENGTH = 8
 
@@ -203,7 +211,8 @@ def _get_import_steps() -> ImportSteps:
 @DBOS.workflow()
 def solve_durably(
     job_id: str,
-    network: NetworkRef,
+    input: RunInput,
+    target: RunTarget,
     params: Mapping[str, object],
     retries: RetryPolicy,
     storage_retries: RetryPolicy,
@@ -211,7 +220,7 @@ def solve_durably(
     """Do not record before publishing: the order is what makes ``finished_at`` mean
     the results are readable."""
     with set_log_context(job=job_id):
-        solved = _solve_until_it_answers(job_id, network, params, retries)
+        solved = _solve_until_it_answers(SolveTask(job_id, input, target, params, 1), retries)
         published = _publish_until_it_stores(job_id, solved, storage_retries)
         _record_outcome(job_id, published)
         if published.is_storage_failure:
@@ -224,16 +233,14 @@ def solve_durably(
             )
 
 
-def _solve_until_it_answers(
-    job_id: str, network: NetworkRef, params: Mapping[str, object], retries: RetryPolicy
-) -> SolveAttempt:
-    attempt = 0
+def _solve_until_it_answers(first: SolveTask, retries: RetryPolicy) -> SolveAttempt:
+    task = first
     while True:
-        attempt += 1
         try:
-            return _solve_once(SolveTask(job_id, network, params, attempt))
+            return _solve_once(task)
         except TransientSolveError as failure:
-            _wait_or_record_exhausted(job_id, attempt, failure, retries)
+            _wait_or_record_exhausted(task.job_id, task.attempt, failure, retries)
+        task = task._replace(attempt=task.attempt + 1)
 
 
 def _publish_until_it_stores(job_id: str, solved: SolveAttempt, retries: RetryPolicy) -> Published:

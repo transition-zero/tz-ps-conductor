@@ -5,23 +5,13 @@ holds the topology, and a parquet table that holds the series.
 from __future__ import annotations
 
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
 
-from tz_ps_models import ObjectKey
+from tz_ps_models import HandoverKeys, ObjectKey
 
 from tz_ps_ports.errors import DuplicateHandoverKeyError
 from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
-
-
-@dataclass(frozen=True)
-class NetworkHandoverRecord:
-    """The recorded form. A durable step's return value is written into a database and
-    read back in a later process, so this holds keys and never a live store."""
-
-    topology: ObjectKey
-    series: ObjectKey
 
 
 class NetworkHandover:
@@ -37,17 +27,15 @@ class NetworkHandover:
     ) -> None:
         if topology == series:
             raise DuplicateHandoverKeyError(topology)
-        self._record = NetworkHandoverRecord(topology=topology, series=series)
+        self._record = HandoverKeys(topology=topology, series=series)
         self._topology = StoredObject(object_store, topology)
         self._series = StoredObject(object_store, series)
 
     @classmethod
-    def build_from_record(
-        cls, record: NetworkHandoverRecord, object_store: ObjectStore
-    ) -> NetworkHandover:
+    def build_from_record(cls, record: HandoverKeys, object_store: ObjectStore) -> NetworkHandover:
         return cls(object_store, topology=record.topology, series=record.series)
 
-    def as_record(self) -> NetworkHandoverRecord:
+    def as_record(self) -> HandoverKeys:
         return self._record
 
     @property

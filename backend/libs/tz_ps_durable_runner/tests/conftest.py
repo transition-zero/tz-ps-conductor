@@ -20,7 +20,7 @@ from tz_ps_durable_runner import (
     start_durable_runtime,
     stop_durable_runtime,
 )
-from tz_ps_models import NetworkRef, Outcome, VersionId
+from tz_ps_models import NetworkRef, Outcome, StoredVersionInput, VersionId
 from tz_ps_ports import Published, SolveAttempt, SolveSteps, SolveTask
 
 _TIMEOUT_SECONDS = 30.0
@@ -148,7 +148,9 @@ def start_durable(runtime_for: RuntimeFactory) -> Iterator[Callable[[SolveSteps]
 
 
 @pytest.fixture
-def network() -> NetworkRef:
+def stored_version() -> StoredVersionInput:
     """No warehouse backs this reference: the member depends on the contracts alone,
     and nothing here reads the version it names."""
-    return NetworkRef(project="acme", name="example-1", version_id=VersionId("v1"))
+    return StoredVersionInput(
+        network=NetworkRef(project="acme", name="example-1", version_id=VersionId("v1"))
+    )

@@ -14,6 +14,9 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRef,
+    RunInput,
+    RunTarget,
+    StoredVersionInput,
 )
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
 from tz_ps_runner import (
@@ -54,7 +57,9 @@ class _RaisingExecutor:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         raise RuntimeError("broker unavailable")
 
 
@@ -169,9 +174,9 @@ def test_a_replayed_idempotency_key_solves_once(
 
 
 def _solved_ref(runner: Runner, job: SolveRun) -> NetworkRef:
-    reference = runner.runs.get(job.run_id).network
-    assert reference is not None
-    return reference
+    run_input = runner.runs.get(job.run_id).input
+    assert isinstance(run_input, StoredVersionInput)
+    return run_input.network
 
 
 def test_an_edit_since_the_last_save_is_stored_before_it_is_solved(

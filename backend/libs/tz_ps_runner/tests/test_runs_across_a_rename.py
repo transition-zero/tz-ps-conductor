@@ -29,7 +29,15 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rena
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     list_network_record_paths,
 )
-from tz_ps_models import OBJECTIVE, NetworkKey, NetworkModel, NetworkRef, ProjectModel
+from tz_ps_models import (
+    OBJECTIVE,
+    NetworkKey,
+    NetworkModel,
+    NetworkRef,
+    NewVersionTarget,
+    ProjectModel,
+    StoredVersionInput,
+)
 from tz_ps_ports import (
     Executor,
     NetworkHandover,
@@ -117,8 +125,12 @@ def _store_the_baseline(warehouse: Warehouse, project: str = "acme") -> NetworkR
 
 
 def _solve(runner: Runner, network: NetworkRef) -> _Solved:
-    submission = runner.runs.submit(RunRequest(network=network))
-    attempt = runner.worker.solve(SolveTask(submission.job_id, network, {}, 1))
+    submission = runner.runs.submit(
+        RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+    )
+    attempt = runner.worker.solve(
+        SolveTask(submission.job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1)
+    )
     assert attempt.outcome.is_success
     return _Solved(submission.run_id, submission.job_id, attempt)
 
@@ -255,11 +267,17 @@ class TestASolveAcrossANetworkRename:
     ) -> None:
         # Arrange
         network = _store_the_baseline(backend.warehouse)
-        submission = runner.runs.submit(RunRequest(network=network))
+        submission = runner.runs.submit(
+            RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+        )
         backend.warehouse.networks.rename(OLD_KEY, "central")
 
         # Act
-        attempt = runner.worker.solve(SolveTask(submission.job_id, network, {}, 1))
+        attempt = runner.worker.solve(
+            SolveTask(
+                submission.job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1
+            )
+        )
 
         # Assert
         assert attempt.outcome.is_success
@@ -578,7 +596,11 @@ class TestARunSubmittedWhileAGitNetworkRenameIsUnderWay:
         submitted: list[RunSubmission] = []
 
         def submit_then_write_intent(root: Path, intent: NetworkRenameIntent) -> None:
-            submitted.append(runner.runs.submit(RunRequest(network=network)))
+            submitted.append(
+                runner.runs.submit(
+                    RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+                )
+            )
             write_intent(root, intent)
 
         monkeypatch.setattr(_json_network_rename, "write_intent", submit_then_write_intent)
@@ -586,7 +608,11 @@ class TestARunSubmittedWhileAGitNetworkRenameIsUnderWay:
         [submission] = submitted
 
         # Act
-        attempt = runner.worker.solve(SolveTask(submission.job_id, network, {}, 1))
+        attempt = runner.worker.solve(
+            SolveTask(
+                submission.job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1
+            )
+        )
 
         # Assert
         assert attempt.outcome.is_success

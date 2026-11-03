@@ -80,19 +80,19 @@ export interface Run {
      * @nullable
      */
   finished_at?: string | null;
-  /** The objective the solve reached. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none; for a solve of a model that was never saved; and when the solved version's record could not be read. A null objective therefore does not mean an old run. */
+  /** The objective the solve reached. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none; and when the solved version's record could not be read. A null objective therefore does not mean an old run. */
   objective?: ExtendedFloat | null;
   /**
-     * How long the solver took, in seconds. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none or a time no number can hold; for a solve of a model that was never saved; and when the solved version's record could not be read.
+     * How long the solver took, in seconds. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none or a time no number can hold; and when the solved version's record could not be read.
      * @nullable
      */
   solve_seconds?: number | null;
-  /** Null for a run submitted from a network that was never saved. */
+  /** Null for a run that reads a handover in place of a stored network. */
   network?: RunNetwork | null;
   /** The solve params the run was submitted with, as sent; empty for a run solved with the framework's defaults. */
   solve_params: RunSolveParams;
   /**
-     * The network version this run wrote its results onto. Follow it to read the solved model. Null until the run reaches an outcome, and for a solve of a model that was never saved.
+     * The network version this run wrote its results onto. Follow it to read the solved model. Null until the run reaches an outcome, and for a run that writes no new version, such as one that writes a handover.
      * @nullable
      */
   output_version_id?: string | null;

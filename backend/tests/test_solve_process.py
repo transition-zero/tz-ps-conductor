@@ -12,10 +12,9 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_models import LogLine, ObjectKey
+from tz_ps_models import HandoverKeys, LogLine, ObjectKey
 from tz_ps_ports import (
     NetworkHandover,
-    NetworkHandoverRecord,
     ObjectStore,
     SolverDependencies,
     SolveRequest,
@@ -64,8 +63,8 @@ class _Registry:
         return self.solver
 
 
-def _record(name: str) -> NetworkHandoverRecord:
-    return NetworkHandoverRecord(
+def _record(name: str) -> HandoverKeys:
+    return HandoverKeys(
         topology=ObjectKey(f"{name}/topology.json"), series=ObjectKey(f"{name}/series.parquet")
     )
 

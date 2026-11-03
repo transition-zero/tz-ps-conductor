@@ -18,10 +18,14 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStor
 from tz_ps_models import (
     NetworkModel,
     NetworkRef,
+    NewVersionTarget,
     Outcome,
     ProjectModel,
     RecordResult,
+    RunInput,
     RunMeasurements,
+    RunTarget,
+    StoredVersionInput,
     VersionId,
 )
 from tz_ps_ports import Executor, ObjectStore
@@ -35,7 +39,9 @@ class NullExecutor:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         return None
 
 
@@ -69,7 +75,10 @@ def stored_network(networks: NetworkWarehouse, projects: ProjectWarehouse) -> Ne
 @pytest.fixture
 def run_id(run_store: RunStore, stored_network: NetworkRef) -> str:
     """A real run: recording a success stamps the run it belongs to as finished."""
-    return run_store.submit(RunRequest(network=stored_network)).run_id
+    request = RunRequest(
+        input=StoredVersionInput(network=stored_network), target=NewVersionTarget()
+    )
+    return run_store.submit(request).run_id
 
 
 @pytest.fixture
