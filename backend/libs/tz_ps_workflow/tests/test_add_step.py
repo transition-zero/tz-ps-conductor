@@ -41,6 +41,7 @@ from tz_ps_workflow import (
     step,
 )
 from tz_ps_workflow._graph import StepCall
+from tz_ps_workflow._types import find_field_type
 
 from tz_ps_composer import Network
 
@@ -77,9 +78,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from tz_ps_composer import Network
-from tz_ps_workflow import step
-
 if TYPE_CHECKING:
     from decimal import Decimal
 
@@ -88,11 +86,6 @@ if TYPE_CHECKING:
 class Report:
     cost: float
     exact: Decimal
-
-
-@step(name="hidden_field.report", version=1)
-def report(net: Network) -> Report:
-    return Report(cost=1.0, exact=None)
 """
 
 _PROTOCOL_STEPS = """\
@@ -293,14 +286,14 @@ def test_add_step_refuses_a_step_whose_annotation_python_cannot_resolve(
         _start_workflow().add_step("hidden", hidden.passthrough)
 
 
-def test_add_step_refuses_an_output_field_whose_annotation_python_cannot_resolve(
+def test_a_dataclass_field_whose_annotation_python_cannot_resolve_is_refused(
     build_step_module: Callable[[str, str], types.ModuleType],
 ) -> None:
+    # A step cannot return a dataclass, but a loop's LoopResult is one.
     hidden = build_step_module("hidden_field_steps", _HIDDEN_FIELD_STEPS)
-    workflow = _start_workflow().add_step("report", hidden.report, Output("load"))
 
     with pytest.raises(UnresolvedAnnotationError, match="'Report'.*Decimal"):
-        workflow.add_step("cost", set_marginal_cost, Output("load"), "gas", Output("report").cost)
+        find_field_type(hidden.Report, "cost")
 
 
 def test_add_step_names_the_step_and_argument_whose_output_field_python_cannot_resolve(
