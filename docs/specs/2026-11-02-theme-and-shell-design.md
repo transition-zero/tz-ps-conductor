@@ -318,34 +318,48 @@ decides its scope by accident.
 
 ## Token mapping
 
-Decision 6 maps the frames' raw values onto shadcn's names in
-`frontend/src/ui/styles.css`. `link` is the one new accent token: light's blue for
-selection and links, which dark folds into its yellow. `content` names the page behind
-the bars and panels, and `overlay` the dimming behind a dialog or sheet, so that no
-component reads a palette class.
+The values come from the variables the designer published in the Figma file
+(https://www.figma.com/design/fczVGqWd1gfkIitBNLXsTw), Light and Dark modes. The tokens
+keep shadcn's names in `frontend/src/ui/styles.css`; a variable shadcn has no name for
+gets a shadcn-style one. `theme.test.ts` pins every row that names a token. A variable
+with no consumer yet has no token.
 
-| Token | Light | Dark | From |
+| Figma variable | Token | Light | Dark |
 | --- | --- | --- | --- |
-| `background` | `#ffffff` | `#1c1c1c` | bars |
-| `foreground` | `#1c1917` | `#f7f7f7` | text |
-| `card`, `popover` | `#ffffff` | `#1c1c1c` | bars and panels |
-| `card-foreground`, `popover-foreground` | `#1c1917` | `#f7f7f7` | text |
-| `primary` | `#000a52` | `#ffb405` (`--tz-yellow`) | primary button |
-| `primary-foreground` | `#ffffff` | `#1a1306` | primary button text |
-| `link` (new) | `#3366d4` | `#ffb405` (`--tz-yellow`) | active tab underline, text links |
-| `muted` | unchanged | `#262626` | dark badges and buttons, frame 37:2 |
-| `muted-foreground` | `#44403c` | `#d0d0d0` | muted text |
-| `border` | `#e7e5e4` | `#2e2e2e` | borders |
-| `input` | `#e7e5e4` | `#444444` | dark button border, frame 37:2 |
-| `success` | `#008a05` | `#2fb67c` | success |
-| `content` (new) | `#f5f5f4` (stone-100) | `#121212` | the page, frame 37:2 |
-| `overlay` (new) | black at 10% | black at 10% | today's `bg-black/10` |
-| `sidebar`, `sidebar-foreground`, `sidebar-border` | as `background`, `foreground`, `border` | as `background`, `foreground`, `border` | until the rail goes |
-| `radius` | `0.625rem` | `0.625rem` | `md` 8px buttons, `lg` 10px fields, `xl` 14px panels |
-| `font-sans` | Figtree | Figtree | `@fontsource-variable/figtree` |
+| `surface/canvas` | `content` | `#f5f5f4` | `#121212` |
+| `surface/panel` | `background`, `card`, `popover`, `sidebar` | `#ffffff` | `#1c1c1c` |
+| `surface/raised` | `muted`, `secondary` | `#fafaf9` | `#262626` |
+| `surface/hover` | `accent` (shadcn's hover fill: menu and select items) | `#f0efed` | `#2a2a2a` |
+| `surface/press` | no token: no consumer yet | `#e7e5e4` | `#333333` |
+| `border/line` | `border`, `sidebar-border` | `#e7e5e4` | `#2e2e2e` |
+| `border/line-strong` | `input` | `#d6d3d1` | `#444444` |
+| `text/fg` | `foreground` and every `*-foreground` on a surface (`card`, `popover`, `secondary`, `accent`) | `#1c1917` | `#f7f7f7` |
+| `text/fg-2` | `subtle-foreground` (ghost button, unselected tab, field label) | `#44403c` | `#d0d0d0` |
+| `text/muted` | `muted-foreground` | `#5c5752` | `#b6b6b6` |
+| `text/faint` | `faint-foreground` (placeholders, disabled primary button) | `#706b68` | `#a5a5a5` |
+| `accent/accent` | `link` (links, checked boxes, selection) | `#3568d6` | `#ffb405` (`--tz-yellow`) |
+| `accent/accent-hi` | `link-hover`; `ring` (the focus stroke) | `#2c57b6` | `#ffc53d` |
+| `accent/accent-fg` | `link-foreground` (a checked box's mark) | `#ffffff` | `#1a1306` |
+| `accent/accent-soft` | `grid-range` | `#3568d6` at 9% (`#3568d617`) | `#ffb405` at 14% (`#ffb40524`) |
+| `accent/accent-line` | no token: no consumer yet | `#3568d6` at 38% (`#3568d661`) | `#ffb405` at 45% (`#ffb40573`) |
+| `status/pos` | `success` | `#038c08` | `#2fb67c` |
+| `status/neg` | `destructive` | `#c33717` | `#f25757` |
+| `status/warn` | `warning-accent`; in dark also `warning` | `#b8860b` | `#fe8348` |
+| `status/info` | no token: no consumer yet | `#4f74b8` | `#8fb0e8` |
+| `series/s1` … `series/s5` | `chart-series-1` … `chart-series-5`, and `chart-1` … `chart-5` through them | `#1f283d`, `#3d5a8c`, `#5f82bf`, `#8fadde`, `#2f9aa6` | `#a9bde3`, `#7d9ad3`, `#5a79b8`, `#c5d5f0`, `#4fb6c0` |
+| `button/primary-bg` | `primary` | `#020d55` | `#ffb405` (`--tz-yellow`) |
+| `button/primary-fg` | `primary-foreground` | `#ffffff` | `#1a1306` |
+| `button/primary-bg-hover` | `primary-hover` | `#020a40` | `#ffc53d` |
+| `text/fg` at 45% | `overlay` (the dim behind a dialog or sheet) | `#1c191773` | `#f7f7f773` |
+| `radius/control` | `radius-md` (buttons, menu items) | 8px | 8px |
+| `radius/panel` | `radius-xl` | 14px | 14px |
+| `radius/float` | `radius-2xl` (dialogs) | 20px | 20px |
+| `radius/badge` | `rounded-4xl` on a badge, `rounded-full` on a status pill: fully round at their heights | 9999 | 9999 |
+| `size/control-height` | `h-10` on the default button | 40px | 40px |
+| `size/row-height`, `header-height`, `cell-padding-x`, `page-padding-x`, `shell-top`, `page-gutter` | no token: no consumer yet | 52, 64, 16, 40, 48, 24px | as light |
+| type: Figtree; display 28, title 22, base 14, small 13, label 14; weights 400–700 | `font-sans` is Figtree; no size tokens: no consumer yet | | |
 
-`secondary`, `accent`, `warning`, `warning-accent`, `destructive`, `ring`, the chart
-colours and `grid-range` keep today's values: the frames do not draw them. The
-separators' `#d6d3d1` has no token yet; the crumbs that use it arrive with the top bar.
-The dark frames' text links are `#ffc53d`, a step lighter than `#ffb405`; `link` takes
-the yellow this design lists.
+Light's `warning` is `#7f5d07`, not `status/warn`: warning text sits on
+`bg-warning-accent/10`, where `#b8860b` reaches 2.9:1 and `#7f5d07` 5.5:1.
+`chart-series-6` … `chart-series-8` keep their earlier values: the file has five series.
+Fields stay at `radius-lg` (10px), as the Figma field draws them.
