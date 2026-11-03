@@ -12,7 +12,7 @@ VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,
 # so only this count refuses it. Lower it as the list shrinks; never raise it.
-ALLOW_LIST_LENGTH = 308
+ALLOW_LIST_LENGTH = 295
 
 # A property, a fixture, a route and an override take their names from elsewhere: a noun
 # by the naming rules, the route's `operation_id` in the contract, and the overridden
@@ -29,6 +29,8 @@ _STEP_DECORATOR = "step"
 _STEP_MODULES = frozenset({"tz_ps_workflow", "tz_ps_workflow._step"})
 # Each is recorded under 'The exceptions to every rule above' in backend/CLAUDE.md.
 _EXCEPTIONS = frozenset({"tz_ps_workflow._step:step"})
+# `make grammar` writes the expression parser here, named by the grammar's rules.
+_GENERATED_DIRECTORY = "_generated"
 
 
 class _Function(NamedTuple):
@@ -145,6 +147,8 @@ def _list_functions(backend: Path) -> dict[str, _Function]:
     functions: dict[str, _Function] = {}
     for root in _source_roots(backend):
         for source in sorted(root.rglob("*.py")):
+            if _GENERATED_DIRECTORY in source.relative_to(root).parts:
+                continue
             tree = ast.parse(source.read_text(encoding="utf-8"))
             module = _module_name(root, source)
             is_migration = "._migrations.versions." in module
