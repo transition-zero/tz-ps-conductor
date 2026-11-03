@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import dataclasses
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -120,7 +119,7 @@ def _(
         space: HandoverSpace, job_id: str, attempt: int
     ) -> NetworkHandover:
         record = build_output_handover(space, job_id, attempt).as_record()
-        return space.build_handover_from_record(dataclasses.replace(record, run_values=None))
+        return space.build_handover_from_record(record.model_copy(update={"run_values": None}))
 
     with monkeypatch.context() as patched:
         patched.setattr(HandoverSpace, "build_output_handover", build_without_run_values)
