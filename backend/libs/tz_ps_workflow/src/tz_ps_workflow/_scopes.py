@@ -10,6 +10,7 @@ from tz_ps_workflow.errors import (
     LoopInputOutsideLoopError,
     StepNotFoundError,
     UnknownOutputAttributeError,
+    UnresolvedAnnotationError,
 )
 
 
@@ -64,11 +65,23 @@ class Scope:
 
 
 def _get_field_type(output: Output, index: int, owner: object, place: str) -> object:
-    field_type = find_field_type(owner, output.attributes[index])
+    field_type = _find_field_type(output, index, owner, place)
     if field_type is None:
-        read = "".join(f".{name}" for name in output.attributes[:index])
         raise UnknownOutputAttributeError(
-            f"{place} reads Output({output.step_id!r}){read}, which is {build_type_text(owner)} "
+            f"{place} reads {_build_read_text(output, index)}, which is {build_type_text(owner)} "
             f"and has no field {output.attributes[index]!r}"
         )
     return field_type
+
+
+def _find_field_type(output: Output, index: int, owner: object, place: str) -> object | None:
+    try:
+        return find_field_type(owner, output.attributes[index])
+    except UnresolvedAnnotationError as error:
+        read = _build_read_text(output, index + 1)
+        raise UnresolvedAnnotationError(f"{place} reads {read}, but {error}") from error
+
+
+def _build_read_text(output: Output, attribute_count: int) -> str:
+    read = "".join(f".{name}" for name in output.attributes[:attribute_count])
+    return f"Output({output.step_id!r}){read}"
