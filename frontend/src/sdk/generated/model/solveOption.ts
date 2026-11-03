@@ -60,7 +60,8 @@ export interface SolveOption {
   value_type: SolveOptionType;
   /** What the solve uses when the option is not chosen. Null leaves it to the solver. */
   default?: unknown;
-  description: string;
+  /** Present only when the read is sent `descriptions=true`. */
+  description?: string;
   /**
      * The values the option may take, or null for any value of its type. Empty when the machine offers none.
      * @nullable

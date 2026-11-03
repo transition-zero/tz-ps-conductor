@@ -60,7 +60,8 @@ export interface FieldDescription {
   /** The attribute a component body carries, e.g. `p_nom`. */
   name: string;
   display_name: string;
-  description: string;
+  /** Present only when the read is sent `descriptions=true`. */
+  description?: string;
   value_type: ValueType;
   /**
      * The field's unit, or null where the framework states none.

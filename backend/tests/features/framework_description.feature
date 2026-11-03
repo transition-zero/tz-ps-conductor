@@ -72,16 +72,32 @@ Feature: Describing the installed frameworks over HTTP
     And the response carries no body
     And the ETag is the one the first read was served
 
+  Scenario Outline: <read> leaves out every description unless asked for them, and moves its ETag with the asking
+    Given a running API against an empty warehouse
+    When <read> of framework "pypsa" is read without asking for descriptions
+    Then the API answers 200
+    And no object in the body carries a description
+    When <read> of framework "pypsa" is read asking for descriptions
+    Then the API answers 200
+    And every type, field and option in the body carries its description
+    And the ETag is not the one the first read was served
+
+    Examples:
+      | read                        |
+      | the component type list     |
+      | component type "generators" |
+      | the solve options           |
+
   Scenario: A framework's component types are listed in url token order
     Given a running API against an empty warehouse
-    When the component type list of framework "pypsa" is read
+    When the component type list of framework "pypsa" is read asking for descriptions
     Then the API answers 200
     And the listing holds 15 component types, in url token order
     And each listed type carries its spellings, description and field count
 
   Scenario: A component type is described with the facts its parameter types hold
     Given a running API against an empty warehouse
-    When component type "generators" of framework "pypsa" is read
+    When component type "generators" of framework "pypsa" is read asking for descriptions
     Then the API answers 200
     And the body describes "Generator" at url token "generators"
     And its fields are the Generator's parameter types, in declared order

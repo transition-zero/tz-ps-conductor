@@ -57,7 +57,8 @@ export interface ComponentTypeSummary {
   component_type: string;
   /** The plural `{type}` path segment, e.g. `generators`. */
   url_token: string;
-  description: string;
+  /** Present only when the read is sent `descriptions=true`. */
+  description?: string;
   /**
      * How many fields the component type defines.
      * @minimum 0

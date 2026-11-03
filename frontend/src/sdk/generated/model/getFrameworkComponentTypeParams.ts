@@ -51,5 +51,11 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { DescriptionsParameter } from './descriptionsParameter.ts';
 
-export type NetworkComponentsComponentsItem = { [key: string]: unknown };
+export type GetFrameworkComponentTypeParams = {
+/**
+ * Answer each `description`. Without it every `description` is left out of the body, and the ETag differs from the one this answers.
+ */
+descriptions?: DescriptionsParameter;
+};

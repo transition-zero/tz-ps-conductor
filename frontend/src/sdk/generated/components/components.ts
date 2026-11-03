@@ -344,13 +344,25 @@ export const getEditComponentsUrl = (project: string,
  * and a later operation naming one it took is answered 404. `removed`
  * lists every component the batch deleted.
  *
- * A create and an update follow the rules of their item routes: a body
- * carries no series, an update's body is a JSON Merge Patch, and a `name`
- * in it renames the component and rewrites what refers to it. A batch
- * that leaves the network as it was, including one whose operations undo
- * each other, writes nothing, and the body reports the current version,
- * whatever `If-Match` names. On a file-backed warehouse, which
- * keeps one version, a batch is one write.
+ * A create follows the rules of the create route, and no body carries a
+ * series. An update's body is a JSON Merge Patch (RFC 7396): a key it
+ * leaves out is carried forward, and a `null` clears that attribute, so
+ * the framework's default then applies (read it from the field's
+ * `default` on the framework's component-type description). A curve is
+ * replaced whole, never merged breakpoint by breakpoint. An update may
+ * not name an attribute that holds a series, whether to set or to clear
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * `component_type` may be sent, and must be the component's own. A
+ * `name` other than the component's own renames it: every reference of
+ * another component that named the old name (a `bus`, an expanded port
+ * such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
+ * one in the same version, and the component's series follow it. A
+ * `null` `name` is refused.
+ *
+ * A batch that leaves the network as it was, including one whose
+ * operations undo each other, writes nothing, and the body reports the
+ * current version, whatever `If-Match` names. On a file-backed
+ * warehouse, which keeps one version, a batch is one write.
  * @summary Create, change and delete several components in one version.
  */
 export const editComponents = async (project: string,

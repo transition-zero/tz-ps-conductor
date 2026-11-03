@@ -77,11 +77,6 @@ Orval generates `src/sdk/generated` from `../contracts/openapi/core-api.yaml`.
   client, change the contract and run `pnpm generate-api`.
 - **Never hand-write a request, or restate a type the contract describes.** Add the
   endpoint to the contract and use the generated hook.
-- **The SDK leaves out the operations the app does not call,** named by operation id in
-  `notCalled` in `orval.config.ts`; any other operation is generated. A change that
-  first calls a listed operation takes it off that list and off the list in
-  `src/sdk/generated-sdk.test.ts`, then regenerates. A change that leaves an operation
-  with no caller outside tests adds it to both.
 - **`client.ts` is the one hand-written file in `src/sdk`.** Adding another is a
   decision, not a fix.
 - **Calls are same-origin, under `/api`,** and no page lives under `/api`.

@@ -1,45 +1,9 @@
-import { defineConfig, defineTransformer } from "orval";
-
-const notCalled = new Set([
-	"update_component",
-	"delete_network_version",
-	"list_all_components",
-	"get_component",
-]);
-
-const methods = [
-	"get",
-	"put",
-	"post",
-	"delete",
-	"patch",
-	"options",
-	"head",
-	"trace",
-] as const;
-
-// `input.filters` selects by tag or schema only, never by operation id.
-const leaveOutNotCalled = defineTransformer((spec) => {
-	const unseen = new Set(notCalled);
-	for (const [path, item] of Object.entries(spec.paths ?? {})) {
-		if (!item) continue;
-		for (const method of methods) {
-			const id = item[method]?.operationId;
-			if (id !== undefined && unseen.delete(id)) delete item[method];
-		}
-		if (!methods.some((method) => item[method])) delete spec.paths?.[path];
-	}
-	if (unseen.size > 0) {
-		throw new Error(`Not in the contract: ${[...unseen].join(", ")}`);
-	}
-	return spec;
-});
+import { defineConfig } from "orval";
 
 export default defineConfig({
 	core: {
 		input: {
 			target: "../contracts/openapi/core-api.yaml",
-			override: { transformer: leaveOutNotCalled },
 		},
 		output: {
 			target: "./src/sdk/generated",

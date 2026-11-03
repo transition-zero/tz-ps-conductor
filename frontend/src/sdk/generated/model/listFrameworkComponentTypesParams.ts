@@ -51,9 +51,11 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { NetworkComponentsComponentsItem } from './networkComponentsComponentsItem.ts';
+import type { DescriptionsParameter } from './descriptionsParameter.ts';
 
+export type ListFrameworkComponentTypesParams = {
 /**
- * Url token to the components of that type, keyed the way a run's outputs are. A type holding none is absent rather than empty.
+ * Answer each `description`. Without it every `description` is left out of the body, and the ETag differs from the one this answers.
  */
-export type NetworkComponentsComponents = {[key: string]: NetworkComponentsComponentsItem[]};
+descriptions?: DescriptionsParameter;
+};

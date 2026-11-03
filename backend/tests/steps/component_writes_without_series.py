@@ -19,25 +19,28 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
 
 from tests.steps.api_client import components_url, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _client
-from tests.steps.component_updates import MERGE_PATCH_MEDIA_TYPE
 from tz_ps_composer import Project
 
 
 def _send_merge_patch(client: TestClient, url: str, body: str) -> Response:
     response: Response = client.patch(
-        url, content=body.encode("utf-8"), headers={"Content-Type": MERGE_PATCH_MEDIA_TYPE}
+        url, content=body.encode("utf-8"), headers={"Content-Type": "application/merge-patch+json"}
     )
     return response
 
 
+def _update_gas(client: TestClient, project: str, network: str, patch: dict[str, Any]) -> Response:
+    operation = {"op": "update", "type": "generators", "name": "gas", "body": patch}
+    url = f"{network_url(project, network)}/components:batch"
+    return post(client, url, {"operations": [operation]})
+
+
 def _change_gas(client: TestClient, project: str, network: str) -> Response:
-    url = components_url("generators/gas", project, network)
-    return _send_merge_patch(client, url, '{"p_nom": 120.0}')
+    return _update_gas(client, project, network, {"p_nom": 120.0})
 
 
 def _rename_gas(client: TestClient, project: str, network: str) -> Response:
-    url = components_url("generators/gas", project, network)
-    return _send_merge_patch(client, url, '{"name": "gas2"}')
+    return _update_gas(client, project, network, {"name": "gas2"})
 
 
 def _add_a_generator(client: TestClient, project: str, network: str) -> Response:

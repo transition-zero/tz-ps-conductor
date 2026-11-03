@@ -339,6 +339,13 @@ section keeps only what none of them states.
   `Framework.revision`; a body that also depends on the machine digests that as well, as
   `solve-options` adds `SolveOptions.revision`. The headers are set by hand, so a new
   framework read answers through `_respond_unless_unchanged`.
+- **A part of a body that few readers need is opt-in through a boolean query parameter
+  named for it,** as `?descriptions=true` is on `list_framework_component_types`,
+  `get_framework_component_type` and `list_framework_solve_options`. Without it the
+  property is left out of the body, never sent as null, and the contract makes it
+  optional: the schema field is `str | SkipJsonSchema[None]` with
+  `Field(exclude_if=...)`, as `OptInDescription` is. The read's `ETag` digests the
+  parameter too, as `_build_described_etag` does, because the body moves with it.
 - **`GET /capabilities` answers from the running server, never from the config.**
   `dependencies.build_capabilities()` reads the warehouse the server opened
   (`NetworkWarehouse.keeps_history`), since the server may fall back from what the config

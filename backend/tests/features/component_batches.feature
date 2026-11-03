@@ -121,10 +121,10 @@ Feature: Several component edits in one version
     And the problem detail starts with "operations[2]"
     When network "baseline" of "acme" is fetched
     Then the network body is at version "before"
-    When "buses/b" of "acme"/"baseline" is read
-    Then the API answers 404
-    When "generators/gas" of "acme"/"baseline" is read
-    Then the component carries "marginal_cost" as 50.0
+    When "buses/b" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "marginal_cost" as 50.0
 
   Scenario Outline: A refused operation is located at the field that names the cause
     Given a running API against an empty warehouse
@@ -182,8 +182,8 @@ Feature: Several component edits in one version
     And project "acme" holds network "baseline"
     When {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "b"}}, {"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
-    When "generators/g" of "acme"/"baseline" is read
-    Then the component carries "bus" as "b"
+    When "generators/g" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "bus" as "b"
 
   Scenario: A required reference the batch leaves naming nothing is refused at the operation that wrote it
     Given a running API against an empty warehouse
@@ -246,8 +246,8 @@ Feature: Several component edits in one version
     When {"operations": [{"op": "create", "type": "buses", "name": "north"}, {"op": "update", "type": "generators", "name": "g", "body": {"bus": "north"}}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
     And the write answers no warnings
-    When "generators/g" of "acme"/"baseline" is read
-    Then the component carries "bus" as "north"
+    When "generators/g" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "bus" as "north"
 
   Scenario: A bus is deleted together with what requires it
     Given a running API against an empty warehouse
@@ -255,8 +255,8 @@ Feature: Several component edits in one version
     When {"operations": [{"op": "delete", "type": "buses", "name": "zone_1"}, {"op": "delete", "type": "generators", "name": "gas"}, {"op": "delete", "type": "loads", "name": "demand"}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
     And the batch answers nothing, nothing, nothing
-    When "buses/zone_1" of "acme"/"baseline" is read
-    Then the API answers 404
+    When "buses/zone_1" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
 
   Scenario: A delete the rest of the batch leaves required is refused at the delete
     Given a running API against an empty warehouse
@@ -276,14 +276,14 @@ Feature: Several component edits in one version
     When {"operations": [{"op": "update", "type": "buses", "name": "zone_1", "body": {"name": "north"}}, {"op": "create", "type": "generators", "name": "wind", "body": {"bus": "north"}}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
     And the batch answers "Bus north", "Generator wind"
-    When "generators/gas" of "acme"/"baseline" is read
-    Then the component carries "bus" as "north"
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "bus" as "north"
 
   Scenario: A batch that changes nothing writes nothing, even with a stale If-Match
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "stale"
-    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And the current version of network "baseline" of "acme" is remembered as "current"
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}]} is sent as a batch to "acme"/"baseline", if it is still at version "stale"
     Then the API answers 200
@@ -301,7 +301,7 @@ Feature: Several component edits in one version
   Scenario: A batch whose later update undoes an earlier one writes nothing
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
-    When "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    When "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And the current version of network "baseline" of "acme" is remembered as "before"
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 30.0}}, {"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
@@ -311,18 +311,18 @@ Feature: Several component edits in one version
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "read"
-    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 30.0}}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
     Then the API answers 412
     And the problem is a "precondition-failed"
-    When "generators/gas" of "acme"/"baseline" is read
-    Then the component carries "marginal_cost" as 40.0
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "marginal_cost" as 40.0
 
   Scenario: A stale If-Match is answered before an operation's refusal
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "read"
-    And "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [{"op": "update", "type": "generators", "name": "missing", "body": {"marginal_cost": 30.0}}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
     Then the API answers 412
     And the problem is a "precondition-failed"
@@ -338,10 +338,10 @@ Feature: Several component edits in one version
     When the version the body reports is remembered as "cascaded"
     And version "cascaded" of network "baseline" of "acme" is read
     Then the version body is titled "edit 1 component"
-    When "generators/g" of "acme"/"baseline" is read
-    Then the API answers 404
-    When "shapes/s" of "acme"/"baseline" is read
-    Then the API answers 200
+    When "generators/g" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
+    When "shapes/s" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds it
 
   Scenario: A batch delete with cascade removes what the item delete with cascade removes
     Given a running API against an empty warehouse
@@ -361,8 +361,8 @@ Feature: Several component edits in one version
     When {"operations": [{"op": "delete", "type": "buses", "name": "b", "cascade": true}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
     And the write removed "buses/b", "generators/g", "meters/m"
-    When "meters/m" of "acme"/"baseline" is read
-    Then the API answers 404
+    When "meters/m" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
 
   Scenario: Every delete is listed in removed, in operation order, each cascade after its target
     Given a running API against an empty warehouse
@@ -387,8 +387,8 @@ Feature: Several component edits in one version
     When {"operations": [{"op": "create", "type": "buses", "name": "zone_2"}, {"op": "update", "type": "generators", "name": "gas", "body": {"bus": "zone_2"}}, {"op": "delete", "type": "buses", "name": "zone_1", "cascade": true}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
     And the write removed "buses/zone_1", "loads/demand"
-    When "generators/gas" of "acme"/"baseline" is read
-    Then the component carries "bus" as "zone_2"
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "bus" as "zone_2"
 
   Scenario: A later operation on a component a cascade removed is not found, and nothing is written
     Given a running API against an empty warehouse
@@ -400,8 +400,8 @@ Feature: Several component edits in one version
     And the refusal locates "operations[1].name"
     When network "baseline" of "acme" is fetched
     Then the network body is at version "before"
-    When "loads/demand" of "acme"/"baseline" is read
-    Then the API answers 200
+    When "loads/demand" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds it
 
   Scenario: A cascade the rest of the batch refuses removes nothing
     Given a running API against an empty warehouse
@@ -412,8 +412,8 @@ Feature: Several component edits in one version
     And the problem is a "invalid-network-values"
     When network "baseline" of "acme" is fetched
     Then the network body is at version "before"
-    When "buses/zone_1" of "acme"/"baseline" is read
-    Then the API answers 200
+    When "buses/zone_1" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds it
 
   Scenario Outline: cascade on a <op> is refused
     Given a running API against an empty warehouse

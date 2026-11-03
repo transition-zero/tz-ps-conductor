@@ -60,7 +60,8 @@ export interface ComponentTypeDescription {
   component_type: string;
   /** The plural `{type}` path segment, e.g. `generators`. */
   url_token: string;
-  description: string;
+  /** Present only when the read is sent `descriptions=true`. */
+  description?: string;
   /** In the order the framework declares them. */
   fields: FieldDescription[];
   /** The families of fields the type grows members of beyond those it declares, e.g. `bus2` on a PyPSA Link or `cost_flow_cap[costs=monetary]` on a Calliope Tech. Empty for a type with no such fields. */

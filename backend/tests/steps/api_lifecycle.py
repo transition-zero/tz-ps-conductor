@@ -761,20 +761,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert listed == lifecycle_context.listed_names, listed
 
 
-@when(parsers.parse('every component of network "{network}" of "{project}" is listed'))
-def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
-    lifecycle_context.response = get(
-        _client(lifecycle_context), f"{network_url(project, network)}/components"
-    )
-
-
-@then(parsers.cfparse("the components are grouped under {tokens}"))
-def _(lifecycle_context: LifecycleContext, tokens: str) -> None:
-    expected = {token.strip().strip('"') for token in tokens.split(" and ")}
-    grouped = _body(lifecycle_context)["components"]
-    assert expected <= set(grouped), grouped
-
-
 @when(parsers.parse('the results of network "{network}" of "{project}" are fetched'))
 def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = get(

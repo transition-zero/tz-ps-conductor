@@ -2268,8 +2268,9 @@ export const useWriteNetworkSeriesItem = <TError = ErrorType<Error>,
 
 /**
  * Remove the series, saving a new version. The attribute is left unset, not
- * back at a static value; set one with the component's `PATCH`. A series the
- * current version does not hold answers 404 `series-not-found`.
+ * back at a static value; set one with an update in
+ * `POST …/components:batch`. A series the current version does not hold
+ * answers 404 `series-not-found`.
  * @summary Remove one series from a network.
  */
 export const deleteNetworkSeriesItem = async (project: string,
@@ -2934,7 +2935,7 @@ export const getRestoreNetworkVersionUrl = (project: string,
  * written again, so a large network takes as long as a save of it.
  *
  * Restoring the current version writes nothing and answers 200 with it,
- * whatever `If-Match` says, as a patch that changes nothing does.
+ * whatever `If-Match` says, as a batch that changes nothing does.
  *
  * The body may be left out. A file-backed warehouse keeps one version, so
  * only the current version's id resolves on it.

@@ -51,10 +51,8 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { ComponentBody } from './componentBody.ts';
 
-export interface VersionedComponent {
-  /** The version this component is from. */
-  version_id: string;
-  component: ComponentBody;
-}
+/**
+ * Answer each `description`. Without it every `description` is left out of the body, and the ETag differs from the one this answers.
+ */
+export type DescriptionsParameter = boolean;
