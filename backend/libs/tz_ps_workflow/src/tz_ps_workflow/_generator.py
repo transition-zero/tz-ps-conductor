@@ -6,6 +6,7 @@ from typing import Final, TypeAlias
 from tz_ps_workflow._graph import StepCall, Variable, WorkflowGraph
 from tz_ps_workflow._imports import list_imports
 from tz_ps_workflow._layout import (
+    Assignment,
     Bracketed,
     Code,
     Entry,
@@ -60,13 +61,15 @@ def _build_parameter_code(variable: Variable) -> ValueCode:
 
 
 def _build_step_statement(call: StepCall, read: set[str]) -> Code:
-    target = f"{build_output_name(call.step_id)} = " if call.step_id in read else ""
     items = (
         *(_build_value_code(value) for value in call.arguments),
         *(_build_value_code(value, f"{name}=") for name, value in call.keywords),
         f"id={_build_string_literal(call.step_id)}",
     )
-    return Bracketed(f"{target}{call.function.__name__}(", items, ")")
+    code = Bracketed(f"{call.function.__name__}(", items, ")")
+    if call.step_id not in read:
+        return code
+    return Assignment(build_output_name(call.step_id), code)
 
 
 def _build_value_code(value: object, prefix: str = "") -> ValueCode:
