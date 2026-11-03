@@ -832,3 +832,27 @@ def test_a_single_row_constraint_keeps_its_dual_in_the_metadata_alone(
     # Assert
     assert _constraint_rows(written, "dual", "wind_share") == []
     assert build_constraint_dual_key("wind_share") in _metadata(written)
+
+
+@requires_pypsa
+def test_a_constraint_the_solver_left_no_dual_for_reports_where_it_binds_alone(
+    build_three_node_network: Callable[..., NetworkModel], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    from linopy.constraints import Constraint
+
+    original: Any = vars(Constraint)["dual"]
+
+    def dual(self: Constraint) -> Any:
+        if self.name.endswith("hourly_wind"):
+            raise AttributeError("Underlying is optimized but does not have dual values stored.")
+        return original.fget(self)
+
+    monkeypatch.setattr(Constraint, "dual", property(dual, original.fset))
+
+    # Act
+    written = _solve_keeping_run_values(build_three_node_network(_HOURLY_WIND))
+
+    # Assert
+    assert _constraint_rows(written, "dual", "hourly_wind") == []
+    assert _constraint_rows(written, "binding", "hourly_wind") != []

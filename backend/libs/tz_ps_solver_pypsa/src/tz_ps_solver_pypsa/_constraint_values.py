@@ -16,6 +16,7 @@ from tz_ps_solver_pypsa._custom_constraints import (
     BINDING_TOLERANCE,
     AddedConstraint,
     has_duals,
+    read_dual,
 )
 
 if TYPE_CHECKING:
@@ -40,8 +41,9 @@ def build_constraint_values(
         frames.append(
             _build_rows(network, constraint, RunValueKind.BINDING, _read_binding(held, constraint))
         )
-        if is_dual_kept:
-            frames.append(_build_rows(network, constraint, RunValueKind.DUAL, held.dual))
+        dual = read_dual(held) if is_dual_kept else None
+        if dual is not None:
+            frames.append(_build_rows(network, constraint, RunValueKind.DUAL, dual))
     if not frames:
         return pd.DataFrame(columns=list(RUN_VALUES_COLUMNS))
     return pd.concat(frames, ignore_index=True)[list(RUN_VALUES_COLUMNS)]

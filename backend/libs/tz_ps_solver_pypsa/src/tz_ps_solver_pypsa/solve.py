@@ -106,9 +106,9 @@ def solve_handover(
     )
     solved = build_solved_network(read.model, read.network, outcome)
     if constraint_values is not None:
-        run_values = pd.concat(
-            [build_measure_values(read.network), constraint_values], ignore_index=True
-        )
+        run_values = build_measure_values(read.network)
+        if not constraint_values.empty:
+            run_values = pd.concat([run_values, constraint_values], ignore_index=True)
         solved = replace(solved, run_values=run_values)
     write_output_handover(request.output_handover, solved, limits)
 

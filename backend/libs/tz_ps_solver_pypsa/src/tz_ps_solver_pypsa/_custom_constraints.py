@@ -175,9 +175,9 @@ def build_constraint_metadata(
         if held.labels.ndim:
             continue
         metadata[build_constraint_binding_key(constraint.name)] = _is_binding(held, constraint)
-        dual = _read_dual(held) if is_dual_kept else None
-        if dual is not None:
-            metadata[build_constraint_dual_key(constraint.name)] = dual
+        dual = read_dual(held) if is_dual_kept else None
+        if dual is not None and not math.isnan(float(dual.item())):
+            metadata[build_constraint_dual_key(constraint.name)] = float(dual.item())
     return metadata
 
 
@@ -195,9 +195,10 @@ def _is_binding(held: linopy.Constraint, constraint: AddedConstraint) -> bool:
     return slack <= BINDING_TOLERANCE * max(1.0, abs(right_hand_side))
 
 
-def _read_dual(held: linopy.Constraint) -> float | None:
+def read_dual(held: linopy.Constraint) -> xr.DataArray | None:
+    """None where the solver stored no dual for the constraint."""
     try:
-        dual = float(held.dual.item())
+        dual: xr.DataArray = held.dual
     except AttributeError:
         return None
-    return None if math.isnan(dual) else dual
+    return dual
