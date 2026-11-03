@@ -383,9 +383,23 @@ Feature: Describing the installed frameworks over HTTP
 
     Examples:
       | read                                 |
-      | the component type list              |
-      | component type "generators"          |
       | the standard types of "line_types"   |
+
+  Scenario Outline: <read> is revalidated by the ETag it was served, and not by the framework's revision it was served under before descriptions were opt-in
+    Given a running API against an empty warehouse
+    When <read> of framework "pypsa" is read
+    Then the API answers 200
+    And the ETag is not framework "pypsa"'s revision, quoted
+    And the response must be revalidated before it is reused
+    When <read> of framework "pypsa" is read again with the strong ETag it was served
+    Then the API answers 304
+    When <read> of framework "pypsa" is read with the framework's revision as its ETag
+    Then the API answers 200
+
+    Examples:
+      | read                        |
+      | the component type list     |
+      | component type "generators" |
 
   Scenario Outline: <read> moves its ETag when a framework's fields change
     Given a running API against an empty warehouse

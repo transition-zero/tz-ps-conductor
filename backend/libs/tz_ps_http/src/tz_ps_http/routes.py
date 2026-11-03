@@ -2079,7 +2079,8 @@ def _build_etag(revision: str) -> str:
 
 
 def _build_described_etag(revision: str, descriptions: bool) -> str:
-    return _build_etag(_hash_revisions([revision, "descriptions"]) if descriptions else revision)
+    marker = "descriptions" if descriptions else "no-descriptions"
+    return _build_etag(_hash_revisions([revision, marker]))
 
 
 Body = TypeVar("Body")

@@ -529,6 +529,23 @@ def _(lifecycle_context: LifecycleContext, framework: str) -> None:
     assert etag == f'"{Framework.get(framework).revision}"'
 
 
+@then(parsers.parse('the ETag is not framework "{framework}"\'s revision, quoted'))
+def _(lifecycle_context: LifecycleContext, framework: str) -> None:
+    etag = _response(lifecycle_context).headers["ETag"]
+    assert etag != f'"{Framework.get(framework).revision}"'
+
+
+@when(
+    parsers.re(
+        _TYPE_READ + r' of framework "(?P<framework>[^"]+)" (?:is|are) read with the '
+        r"framework's revision as its ETag"
+    )
+)
+def _(lifecycle_context: LifecycleContext, read: str, framework: str) -> None:
+    etag = f'"{Framework.get(framework).revision}"'
+    _send(lifecycle_context, _build_type_url(read, framework), etag)
+
+
 @then("the ETag is not the one the first read was served")
 def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkReadContext) -> None:
     assert _response(lifecycle_context).headers["ETag"] != _first_etag(framework_read_context)

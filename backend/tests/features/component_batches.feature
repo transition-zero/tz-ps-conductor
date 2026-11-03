@@ -1,4 +1,4 @@
-# Bound to steps in component_batches.py, component_items.py, component_updates.py,
+# Bound to steps in component_batches.py, component_items.py,
 # component_deletes.py, component_referrers.py, component_references.py, network_versions.py
 # and network_descriptions.py, and run by tests/test_features.py.
 #
