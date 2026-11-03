@@ -308,6 +308,32 @@ def test_the_line_that_gives_a_branch_output_is_wrapped_as_ruff_wraps_it(
     assert (formatted.returncode, formatted.stdout) == (0, "")
 
 
+# In a branch of a branch, "            <condition id>_output = (" is 23 columns more than the id.
+_NESTED_CONDITION_ID_WITH_A_101_COLUMN_WRAP = 78
+
+
+def test_a_nested_empty_branch_stays_flat_when_the_wrapped_first_line_does_not_fit(
+    tmp_path: Path, run_ruff: _RunRuff
+) -> None:
+    inner_id = "c" * _NESTED_CONDITION_ID_WITH_A_101_COLUMN_WRAP
+    inner = Branch().add_condition(
+        inner_id, Var("is_strict"), then=_build_cap_gas(), otherwise=Branch()
+    )
+    (
+        Workflow("nested-empty-branch")
+        .add_variable("base", NetworkRef)
+        .add_variable("is_strict", bool)
+        .add_step("load", load, Var("base"))
+        .add_condition("outer", Var("is_strict"), then=inner, otherwise=Branch())
+        .write(tmp_path / "nested.py")
+    )
+
+    lines = (tmp_path / "nested.py").read_text(encoding="utf-8").splitlines()
+    assert f"            {inner_id}_output = load_output" in lines
+    formatted = run_ruff(tmp_path, "format", "--check", "--diff")
+    assert (formatted.returncode, formatted.stdout) == (0, "")
+
+
 def test_each_step_of_a_branch_reads_the_step_before_it_and_the_last_gives_the_output(
     tmp_path: Path,
 ) -> None:
