@@ -317,6 +317,18 @@ class Project:
             self._warehouse.networks.get_document(key, version_id=version_id, components=components)
         )
 
+    def get_results_no_series(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> NetworkNoSeries:
+        """As ``get_results``, or the version named, without a series' number. Raises
+        what ``get_results`` raises, except that a version named is not checked for
+        results: its status says whether it holds any."""
+        if version_id is None:
+            version_id = self._find_results_info(
+                name, run_id=None, parent_version_id=None
+            ).version_id
+        return self.get_network_no_series(name, version_id=version_id)
+
     def copy_network(
         self,
         name: str,
@@ -683,6 +695,41 @@ class Project:
         )
         self._validate_solved(index.record)
         return _build_narrowed_index(index, url_tokens, attributes, component_names)
+
+    def read_single_value_outputs(
+        self, name: str, *, version_id: VersionId
+    ) -> dict[str, dict[str, dict[str, float]]]:
+        """Each output series of one value, as its value, keyed url token, attribute,
+        component name, with any that is not a finite number left out. It reads no
+        longer series and loads no network. Raises what ``get_output_series_index``
+        raises."""
+        index = self.get_output_series_index(name, version_id=version_id)
+        spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
+        names_by_type_and_attribute: dict[tuple[str, str], list[str]] = {}
+        for held in index.series:
+            declared = spellings.find_declared_type(held.identity.component_type)
+            if held.length == 1 and declared is not None:
+                key = (declared.url_token, held.identity.attribute)
+                names_by_type_and_attribute.setdefault(key, []).append(held.identity.component_name)
+        key = NetworkKey(project=self.name, name=name)
+        found: dict[str, dict[str, dict[str, float]]] = {}
+        for (url_token, attribute), names in names_by_type_and_attribute.items():
+            read = self._read_series_through_staging(
+                key,
+                index.record.framework_name,
+                version_id,
+                url_tokens=(url_token,),
+                attributes=(attribute,),
+                component_names=names,
+                offset=0,
+                limit=None,
+                staging_id=None,
+                are_outputs=True,
+            )
+            for token, by_attribute in read.read_finite_single_values().items():
+                for held_attribute, by_component in by_attribute.items():
+                    found.setdefault(token, {}).setdefault(held_attribute, {}).update(by_component)
+        return found
 
     def _validate_solved(self, record: NetworkRecord) -> None:
         status = record.version.status

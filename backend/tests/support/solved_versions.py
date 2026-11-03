@@ -25,6 +25,7 @@ def write_solved_version(
     value: float,
     *,
     attribute: str = "p",
+    metadata: dict[str, float] | None = None,
 ) -> VersionInfo:
     """Solves ``key``'s current version: each generator's ``attribute`` holds ``value`` at
     every timestep."""
@@ -36,7 +37,7 @@ def write_solved_version(
         topology=ObjectKey("handover/job-1/0/output/topology.json"),
         series=ObjectKey("handover/job-1/0/output/series.parquet"),
     )
-    write_solved_handover(handover, timesteps=tuple(timesteps))
+    write_solved_handover(handover, timesteps=tuple(timesteps), metadata=metadata)
     with duckdb.connect() as connection:
         connection.register_filesystem(StoredObjectFileSystem(series=handover.series))
         connection.execute("CREATE TABLE names (component_name VARCHAR)")

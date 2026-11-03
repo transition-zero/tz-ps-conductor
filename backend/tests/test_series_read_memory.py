@@ -11,15 +11,17 @@ from __future__ import annotations
 import json
 import tracemalloc
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
+from tz_ps_models import OBJECTIVE, ComponentModel, NetworkKey, NetworkModel, ProjectModel
 from tz_ps_ports import ObjectStore
 
+from tests.steps.api_client import build_client
 from tests.support.solved_versions import write_solved_version
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import build_object_store, get_warehouse
@@ -162,6 +164,22 @@ def _measure_the_output_read_once(name: str) -> int:
         tracemalloc.stop()
 
 
+def _measure_the_results(name: str, *, series: bool) -> int:
+    with ExitStack() as stack:
+        client = build_client(stack)
+        url = f"/api/projects/{_PROJECT}/networks/{name}/results?series={str(series).lower()}"
+
+        def measure(_: str) -> int:
+            tracemalloc.start()
+            try:
+                assert client.get(url).status_code == 200
+                return tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+
+        return _measure_the_lower_peak(measure, name)
+
+
 @pytest.fixture
 def object_store(tmp_path: Path) -> ObjectStore:
     return build_object_store(StorageConfig(root_path=str(tmp_path)))
@@ -190,6 +208,7 @@ def solved_networks() -> None:
             [f"gen_{index}" for index in range(generators)],
             timesteps,
             _EIGHTEEN_CHARACTER_VALUE,
+            metadata={OBJECTIVE: 1.0},
         )
 
 
@@ -279,3 +298,27 @@ def test_the_output_read_really_carries_a_year_of_values(solved_networks: None) 
     held = body["series"]["generators"]["p"]
     assert len(held) == MANY_GENERATORS
     assert all(values == [_EIGHTEEN_CHARACTER_VALUE] * TIMESTEP_COUNT for values in held.values())
+
+
+def test_the_results_without_series_peak_does_not_grow_with_the_count_of_numbers(
+    solved_networks: None,
+) -> None:
+    # Act
+    small = _measure_the_results("small", series=False)
+    large = _measure_the_results("large", series=False)
+
+    # Assert
+    assert large - small < _GROWTH_ALLOWANCE, (
+        f"{FEW_GENERATORS} generators' results peaked at {small} bytes and "
+        f"{MANY_GENERATORS}' at {large}, a growth of {large - small}"
+    )
+
+
+def test_the_whole_results_peak_grows_with_the_count_of_numbers(solved_networks: None) -> None:
+    """Guards the test above: the measure sees the cost of the series it leaves out."""
+    # Act
+    small = _measure_the_results("small", series=True)
+    large = _measure_the_results("large", series=True)
+
+    # Assert
+    assert large - small > _GROWTH_ALLOWANCE
