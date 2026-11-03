@@ -21,6 +21,7 @@ def upgrade() -> None:
         sa.Column("run_id", sa.String(), nullable=False),
         sa.Column("code_hash", sa.String(), nullable=False),
         sa.Column("values_json", sa.Text(), nullable=False),
+        sa.Column("solve_params_json", sa.Text(), nullable=False, server_default="{}"),
         sa.Column("status", sa.String(), nullable=False),
         sa.Column("created_at", sa.String(), nullable=False),
         sa.Column("started_at", sa.String(), nullable=True),

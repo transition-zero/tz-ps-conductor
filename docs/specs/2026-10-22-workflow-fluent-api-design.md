@@ -759,8 +759,8 @@ person who starts the run knows the machine, so the run must give them.
 - `solve_params` is a keyword of `Workflow.run`, so no variable can take that name
   (`ReservedNameError`).
 - `WorkflowRun.solve_params` answers the params that the run started with.
-- A durable run must record `solve_params` with the values of its variables, so that a replay
-  merges the same params.
+- The run store keeps `solve_params` in the run's request (`WorkflowRunRequest.solve_params`),
+  beside the values of its variables, so that a recovered run merges the same params.
 
 Choice by the builder: a step cannot ask for the solver's own default of an option that the
 run sets, because `None` means "take the run's value".

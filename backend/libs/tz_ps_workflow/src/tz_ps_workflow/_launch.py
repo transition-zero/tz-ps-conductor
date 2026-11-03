@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import Final, cast
 from uuid import uuid4
 
+from pydantic import JsonValue
 from tz_ps_models import WorkflowRunRequest
 from tz_ps_ports import InProcessStepRecorder
 
@@ -35,7 +36,8 @@ def run_workflow(
     text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
     store = get_workflow_run_store()
     run_id = uuid4().hex
-    store.create(run_id, _build_request(graph, values, text), executor_id=_PROCESS_EXECUTOR_ID)
+    request = _build_request(text, serialize_run_values(graph, values), run_params)
+    store.create(run_id, request, executor_id=_PROCESS_EXECUTOR_ID)
     report = RunReport(run_id, _PROCESS_EXECUTOR_ID, store)
     entry = _load_entry_function(graph, text)
     run_in_worker_thread(
@@ -52,10 +54,10 @@ def _validate_usable_steps(graph: WorkflowGraph) -> None:
 
 
 def _build_request(
-    graph: WorkflowGraph, values: Mapping[str, object], text: str
+    text: str, values: Mapping[str, JsonValue], solve_params: SolveParamsByFramework
 ) -> WorkflowRunRequest:
     code_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    return WorkflowRunRequest(code_hash=code_hash, values=serialize_run_values(graph, values))
+    return WorkflowRunRequest(code_hash=code_hash, values=values, solve_params=solve_params)
 
 
 def _load_entry_function(graph: WorkflowGraph, text: str) -> Callable[..., object]:
