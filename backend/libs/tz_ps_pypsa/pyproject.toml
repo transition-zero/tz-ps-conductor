@@ -5,7 +5,7 @@ requires-python = ">=3.13,<3.15"
 dependencies = [
     "numpy>=2",
     "pandas>=3.0.5",
-    "pydantic>=2.7",
+    "pydantic>=2.12",
     "tz-ps-constraints",
     "tz-ps-models",
 ]

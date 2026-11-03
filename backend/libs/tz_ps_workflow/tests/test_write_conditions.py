@@ -248,6 +248,66 @@ def test_an_empty_branch_gives_the_output_of_the_step_before_the_condition(tmp_p
     ]
 
 
+# In a branch of the entry function, "<condition id>_output = <id>_output" is 25 columns
+# more than the two ids, so 37 and 38 characters make 100 columns.
+_GIVEN_ID_LENGTH = 38
+_CONDITION_ID_AT_THE_LINE_LENGTH = 37
+
+
+def _build_given_by_an_empty_branch(condition_id: str) -> Workflow:
+    return (
+        Workflow("given-by-an-empty-branch")
+        .add_variable("base", NetworkRef)
+        .add_variable("is_strict", bool)
+        .add_step("g" * _GIVEN_ID_LENGTH, load, Var("base"))
+        .add_condition(condition_id, Var("is_strict"), then=Branch(), otherwise=_build_cap_gas())
+    )
+
+
+def _build_given_by_an_inner_condition(condition_id: str) -> Workflow:
+    inner = Branch().add_condition(
+        "g" * _GIVEN_ID_LENGTH, Var("is_strict"), then=_build_cap_gas(), otherwise=Branch()
+    )
+    return (
+        Workflow("given-by-an-inner-condition")
+        .add_variable("base", NetworkRef)
+        .add_variable("is_strict", bool)
+        .add_step("load", load, Var("base"))
+        .add_condition(condition_id, Var("is_strict"), then=inner, otherwise=Branch())
+    )
+
+
+@pytest.mark.parametrize(
+    "build",
+    [_build_given_by_an_empty_branch, _build_given_by_an_inner_condition],
+    ids=["empty-branch", "inner-condition"],
+)
+@pytest.mark.parametrize(
+    ("condition_id_length", "expected"),
+    [
+        (_CONDITION_ID_AT_THE_LINE_LENGTH, ["{target} = {given}"]),
+        (_CONDITION_ID_AT_THE_LINE_LENGTH + 1, ["{target} = (", "    {given}", ")"]),
+    ],
+    ids=["100-columns", "101-columns"],
+)
+def test_the_line_that_gives_a_branch_output_is_wrapped_as_ruff_wraps_it(
+    tmp_path: Path,
+    run_ruff: _RunRuff,
+    build: Callable[[str], Workflow],
+    condition_id_length: int,
+    expected: list[str],
+) -> None:
+    target, given = f"{'c' * condition_id_length}_output", f"{'g' * _GIVEN_ID_LENGTH}_output"
+    build("c" * condition_id_length).write(tmp_path / "given.py")
+
+    lines = (tmp_path / "given.py").read_text(encoding="utf-8").splitlines()
+    wanted = [f"        {text.format(target=target, given=given)}" for text in expected]
+    start = lines.index(wanted[0])
+    assert lines[start : start + len(wanted)] == wanted
+    formatted = run_ruff(tmp_path, "format", "--check", "--diff")
+    assert (formatted.returncode, formatted.stdout) == (0, "")
+
+
 def test_each_step_of_a_branch_reads_the_step_before_it_and_the_last_gives_the_output(
     tmp_path: Path,
 ) -> None:

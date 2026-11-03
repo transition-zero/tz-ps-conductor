@@ -112,9 +112,9 @@ Feature: Building a Calliope network over HTTP
     Then the response is 422 with problem type "invalid-network-values" located at "TechNode.ccgt@region1.tech"
     And that problem's message names "ccgt"
 
-  Scenario: A PATCH on Global changes a setting
+  Scenario: An update on Global changes a setting
     Given a Calliope network with Global "global" holding ensure_feasibility false
-    When a client PATCHes globals/global with ensure_feasibility true
+    When a client updates globals/global with ensure_feasibility true
     Then the response is 200
     And the new version's Global holds ensure_feasibility true
 

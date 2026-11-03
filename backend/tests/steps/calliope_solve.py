@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_calliope.attribute_names import build_attribute_name, parse_attribute_name
 from tz_ps_models import InvalidSolveParamsError
@@ -215,6 +216,13 @@ def _(lifecycle_context: LifecycleContext, variant: str) -> None:
     )
 
 
+def update_in_a_batch(
+    context: LifecycleContext, token: str, name: str, patch: dict[str, Any]
+) -> Response:
+    operation = {"op": "update", "type": token, "name": name, "body": patch}
+    return post(_client(context), f"{network_url()}/components:batch", {"operations": [operation]})
+
+
 @given(
     parsers.re(
         r"the notebook network with its demand as a series, with ccgt flow_cap_max "
@@ -223,22 +231,16 @@ def _(lifecycle_context: LifecycleContext, variant: str) -> None:
 )
 def _(lifecycle_context: LifecycleContext, capacity: str) -> None:
     _write_notebook_network(lifecycle_context, with_global=True)
-    url = f"{components_url('tech_nodes')}/ccgt@region1"
-    patched = _client(lifecycle_context).patch(
-        url,
-        content=json.dumps({"flow_cap_max": float(capacity)}).encode("utf-8"),
-        headers={"Content-Type": "application/merge-patch+json"},
+    patched = update_in_a_batch(
+        lifecycle_context, "tech_nodes", "ccgt@region1", {"flow_cap_max": float(capacity)}
     )
     assert patched.status_code == 200, patched.json()
 
 
 @given(parsers.re(r"Global ensure_feasibility (?P<setting>true|false)$"))
 def _(lifecycle_context: LifecycleContext, setting: str) -> None:
-    patched = _client(lifecycle_context).patch(
-        f"{components_url('globals')}/global",
-        content=json.dumps({"ensure_feasibility": json.loads(setting)}).encode("utf-8"),
-        headers={"Content-Type": "application/merge-patch+json"},
-    )
+    body = {"ensure_feasibility": json.loads(setting)}
+    patched = update_in_a_batch(lifecycle_context, "globals", "global", body)
     assert patched.status_code == 200, patched.json()
 
 
