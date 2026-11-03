@@ -4,6 +4,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 from tz_ps_solver_sienna.pins import read_pins
 from tz_ps_solver_sienna.runtime import PROJECT
@@ -127,6 +128,33 @@ def test_the_image_leg_frees_the_build_cache_before_it_installs_the_test_environ
 
     # Assert
     assert build < prune < sync
+
+
+@pytest.mark.parametrize(
+    ("architecture", "cpu_target"),
+    [
+        (
+            "amd64",
+            "generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)",
+        ),
+        (
+            "arm64",
+            "generic;cortex-a57;thunderx2t99;carmel,clone_all;apple-m1,base(3);"
+            "neoverse-512tvb,-rand,-fpac,base(3)",
+        ),
+    ],
+)
+def test_the_runtime_image_precompiles_for_the_cpu_targets_of_the_julia_binary(
+    architecture: str, cpu_target: str
+) -> None:
+    # Act
+    text = _CONTAINERFILE.read_text(encoding="utf-8")
+
+    # Assert
+    precompile = next(run for run in text.split("\nRUN ") if "Pkg.precompile()" in run)
+    assert "ARG TARGETARCH" in text
+    assert f"{architecture}) cpu_target='{cpu_target}'" in precompile
+    assert 'JULIA_CPU_TARGET="$cpu_target"' in precompile
 
 
 def test_the_runtime_image_uses_the_manifest_julia_and_builds_no_sysimage() -> None:
