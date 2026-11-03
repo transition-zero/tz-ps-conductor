@@ -194,6 +194,22 @@ test("gives a hand-set limit as the memory each solve may use", () => {
 	expect(shared.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 2));
 });
 
+test("gives no memory each solve may use when a solve has no limit", () => {
+	// Arrange
+	writeConfig({ durable: { worker_concurrency: 1 } });
+	const { controller } = control();
+
+	// Act
+	const checked = controller.check({ "compute.solve_memory_unlimited": true });
+
+	// Assert
+	expect(checked).toEqual({
+		errors: {},
+		solveBytes: undefined,
+		overcommitted: false,
+	});
+});
+
 test("saves only the changed settings, then restarts the backend", async () => {
 	// Arrange
 	writeConfig({ other: { kept: true } });

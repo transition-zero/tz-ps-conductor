@@ -123,3 +123,8 @@ class NotGeneratedCodeError(WorkflowError):
 
     def __str__(self) -> str:
         return f"line {self.line}, column {self.column}: {self.message}"
+
+
+class StepExitedError(WorkflowError):
+    """Takes the place of a step's ``SystemExit`` or ``KeyboardInterrupt``, which would stop
+    the run's event loop if it left the step's task."""

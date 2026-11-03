@@ -11,7 +11,13 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import RunFilter, RunRequest, RunStore, StorageConfig
+from tz_ps_datawarehouse import (
+    RunFilter,
+    RunRequest,
+    RunStore,
+    StorageConfig,
+    build_solved_network_writer,
+)
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import (
     OBJECTIVE,
@@ -157,7 +163,9 @@ def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(store, StorageConfig(root_path=str(root)).duckdb_limits),
+        handover=HandoverSpace(
+            store, build_solved_network_writer(StorageConfig(root_path=str(root)))
+        ),
     )
     executor.bind(runner.worker)
     return runner

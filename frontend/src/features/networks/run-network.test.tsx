@@ -1312,6 +1312,37 @@ test("a raw solver option's name offers the keys the framework accepts", async (
 	).toEqual(["presolve", "random_seed"]);
 });
 
+test("the run dialog shows each solve option's description, which it asks the server for", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const options = pypsaSolveOptions();
+	server.use(
+		http.get("*/frameworks/:framework/solve-options", ({ request }) => {
+			const asked = new URL(request.url).searchParams.get("descriptions");
+			return HttpResponse.json(
+				asked === "true"
+					? options
+					: {
+							items: options.items.map((option) => ({
+								...option,
+								description: undefined,
+							})),
+						},
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+
+	// Assert
+	expect(
+		await dialog.findByText("The solver linopy hands the model to."),
+	).toBeVisible();
+});
+
 test("HiGHS-only options are unavailable for another solver, and are not posted for it", async () => {
 	// Arrange
 	arrangeNetwork();

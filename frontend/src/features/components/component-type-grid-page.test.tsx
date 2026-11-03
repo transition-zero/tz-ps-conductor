@@ -184,7 +184,7 @@ function cell(row: string, column: string) {
 	return screen.getByTestId(gridTestId.cell(row, column));
 }
 
-test("a type's route deep-links to its grid under the network", async () => {
+test("a type's route deep-links to its grid under the network, with no badge for its url token", async () => {
 	// Arrange
 	arrange();
 
@@ -207,10 +207,7 @@ test("a type's route deep-links to its grid under the network", async () => {
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base",
 	);
-	expect(banner.getByRole("link", { name: "generators" })).toHaveAttribute(
-		"href",
-		"/frameworks/PyPSA/component-types/generators",
-	);
+	expect(banner.queryByText("generators")).not.toBeInTheDocument();
 	expect(
 		within(screen.getByRole("navigation", { name: "breadcrumb" })).getByText(
 			"Generator",
@@ -1543,7 +1540,7 @@ test("a type with no components still shows its grid and toolbar, counting none"
 	expect(screen.queryByText("No generators yet.")).not.toBeInTheDocument();
 });
 
-test("Add sits after Export in the grid's toolbar, and the bar holds the network's Run and actions", async () => {
+test("Add sits after Export in the grid's toolbar, and the bar holds the network's Run and actions but no framework badge", async () => {
 	// Arrange
 	arrange();
 	server.use(getListRunsMockHandler(runPage([])));
@@ -1566,11 +1563,8 @@ test("Add sits after Export in the grid's toolbar, and the bar holds the network
 		await banner.findByRole("button", { name: "Network actions" }),
 	).toBeInTheDocument();
 	expect(banner.getByRole("button", { name: /^Run/ })).toBeInTheDocument();
-	expect(await banner.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
-		"href",
-		"/frameworks/PyPSA",
-	);
 	expect(await banner.findByText("Not run yet")).toBeInTheDocument();
+	expect(banner.queryByText("PyPSA")).not.toBeInTheDocument();
 });
 
 test("a type the framework does not declare renders the not-found state naming it", async () => {

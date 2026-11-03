@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
+import operator
 import types
 from collections.abc import Callable
-from typing import Any, Final, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Final, Union, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
 from tz_ps_models import NetworkRef
@@ -27,6 +29,7 @@ def validate_variable_type(name: str, value_type: type) -> None:
 def is_assignable(source: object, target: object) -> bool:
     """Whether a value of the type ``source`` may go where ``target`` is declared, with
     ``int`` accepted for ``float`` as type checkers accept it."""
+    target = _remove_metadata(target)
     if Any in (source, target) or target is object or source == target:
         return True
     if get_origin(target) in _UNION_ORIGINS:
@@ -52,23 +55,52 @@ def _list_field_types(origin: object) -> dict[str, object]:
     if issubclass(origin, BaseModel):
         return {name: field.annotation for name, field in origin.model_fields.items()}
     if dataclasses.is_dataclass(origin):
-        hints = get_type_hints(origin)
+        hints = _get_field_hints(origin)
         return {field.name: hints[field.name] for field in dataclasses.fields(origin)}
     return {}
 
 
+def _get_field_hints(origin: type) -> dict[str, Any]:
+    try:
+        return get_type_hints(origin)
+    # An annotation is evaluated as an expression, so any error can come out of it.
+    except Exception as error:
+        raise UnresolvedAnnotationError(
+            f"the output type {origin.__name__!r} has a field annotation that Python cannot "
+            f"resolve: {error}"
+        ) from error
+
+
 def get_return_type(function: Callable[..., object]) -> object:
-    return get_annotations(function)["return"]
+    return _remove_metadata(get_annotations(function)["return"])
 
 
 def get_annotations(function: Callable[..., object]) -> dict[str, Any]:
     try:
-        return get_type_hints(function)
+        # The extras keep an ``Annotated`` constraint, so the value check can enforce it.
+        return get_type_hints(function, include_extras=True)
     # An annotation is evaluated as an expression, so any error can come out of it.
     except Exception as error:
         raise UnresolvedAnnotationError(
             f"the step {function.__name__!r} has an annotation that Python cannot resolve: {error}"
         ) from error
+
+
+def _remove_metadata(annotation: object) -> object:
+    if get_origin(annotation) is Annotated:
+        return _remove_metadata(get_args(annotation)[0])
+    arguments = get_args(annotation)
+    plain_arguments = tuple(_remove_metadata(argument) for argument in arguments)
+    if plain_arguments == arguments:
+        return annotation
+    return _build_generic(annotation, plain_arguments)
+
+
+def _build_generic(annotation: object, arguments: tuple[object, ...]) -> object:
+    origin = get_origin(annotation)
+    if origin in _UNION_ORIGINS:
+        return functools.reduce(operator.or_, arguments)
+    return origin[arguments]  # type: ignore[index]
 
 
 def build_type_text(annotation: object) -> str:

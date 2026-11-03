@@ -2347,5 +2347,22 @@ class TestAStepNamesTheNetworkItCreated:
         assert later.authoring_step is None
         assert stored.list_versions(self.CREATED)[-1].authoring_step is None
 
+    def test_a_later_save_by_the_same_step_stores_its_edit(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        first = self._created(stored)
+        edited = stored.get_version(self.CREATED).network
+        edited.timesteps = ("a", "b")
+
+        # Act
+        stored.update(
+            self.CREATED,
+            StepSave(edited, STEP),
+            "workflow save",
+            parent_version_id=first.version_id,
+        )
+
+        # Assert
+        assert stored.get_version(self.CREATED).network.timesteps == ("a", "b")
+
     def test_a_network_a_person_created_names_no_step(self, stored: NetworkWarehouse) -> None:
         assert stored.get_version(KEY).version.authoring_step is None
