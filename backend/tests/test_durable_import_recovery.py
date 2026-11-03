@@ -84,8 +84,12 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], NetworkImports]]:
 
 def _kill_child_mid_import(state_dir: Path, *arguments: str) -> str:
     child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir), *arguments])
+    sentinel = state_dir / SENTINEL
     try:
-        wait_until((state_dir / SENTINEL).exists, "the child to start importing")
+        wait_until(
+            lambda: sentinel.exists() or child.poll() is not None, "the child to start importing"
+        )
+        assert sentinel.exists(), f"the child exited with {child.returncode} before importing"
     finally:
         # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
         child.kill()

@@ -109,8 +109,12 @@ def relaunch(tmp_path: Path) -> Iterator[Relaunch]:
 
 def _kill_child_mid_solve(state_dir: Path, child_script: Path = _CHILD) -> str:
     child = subprocess.Popen([sys.executable, str(child_script), str(state_dir)])
+    sentinel = state_dir / SENTINEL
     try:
-        wait_until((state_dir / SENTINEL).exists)
+        wait_until(
+            lambda: sentinel.exists() or child.poll() is not None, "the child to start solving"
+        )
+        assert sentinel.exists(), f"the child exited with {child.returncode} before solving"
     finally:
         # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
         child.kill()
