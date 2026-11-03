@@ -33,6 +33,17 @@ HeldGrid = npt.NDArray[np.bool_]
 
 _SOLVED_SUFFIX = "_opt"
 
+_SUPPLY = "supply"
+_REVENUE = "revenue"
+_OPTIMAL_CAPACITY = "optimal_capacity"
+
+_GENERATOR = "Generator"
+_PER_UNIT_LIMIT = "p_max_pu"
+_SOLVED_CAPACITY = "p_nom_opt"
+_DISPATCH = "p"
+"""``curtailment`` is a PyPSA built-in: with no selection it reads every generator, and a
+type that lacks one of these attributes is a gap."""
+
 
 @dataclass(frozen=True)
 class Cells:
@@ -209,14 +220,75 @@ class _Calculation:
         return _build_one_name(cells) if is_one_name(node.filters) else cells
 
     def _build_measure(self, node: Call) -> Cells:
-        measure = find_measure(node.function)
-        assert measure is not None
         selection = node.arguments[0] if node.arguments else None
         assert selection is None or isinstance(selection, Selection)
-        cells = self._source.read_measure(measure, selection)
+        measure = find_measure(node.function)
+        if measure is not None:
+            cells = self._source.read_measure(measure, selection)
+        else:
+            cells = self._build_built_in(node.function, selection, node.position)
         if selection is not None and is_one_name(selection.filters):
             return _build_one_name(cells)
         return cells
+
+    def _build_built_in(self, function: str, selection: Selection | None, position: int) -> Cells:
+        match function:
+            case "capacity_factor":
+                hours = float(self._source.timestep_weights.sum())
+                capacity = self._read_measure(_OPTIMAL_CAPACITY, selection)
+                return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, hours)
+            case "market_value":
+                revenue = self._read_energy(_REVENUE, selection)
+                return _build_ratio(revenue, self._read_energy(_SUPPLY, selection), 1.0)
+        return self._build_curtailment(selection or Selection(_GENERATOR, (), position))
+
+    def _read_measure(self, name: str, selection: Selection | None) -> Cells:
+        measure = find_measure(name)
+        assert measure is not None
+        return self._source.read_measure(measure, selection)
+
+    def _read_energy(self, name: str, selection: Selection | None) -> Cells:
+        """The measure summed over time, a component holding none of it a gap."""
+        cells = self._read_measure(name, selection)
+        summed = self._build_collapsed("sum", cells, TIME)
+        is_held = cells.is_held.any(axis=1, keepdims=True)
+        return _build_with_values(summed, summed.values, is_held)
+
+    def _build_curtailment(self, selection: Selection) -> Cells:
+        def build_quantity(attribute: str) -> Cells:
+            return self._build_quantity(
+                Quantity(
+                    selection.component_type,
+                    selection.filters,
+                    attribute,
+                    selection.position,
+                    selection.position,
+                    selection.position,
+                )
+            )
+
+        names = tuple(self._source.list_matches(selection))
+        attributes = (_PER_UNIT_LIMIT, _SOLVED_CAPACITY, _DISPATCH)
+        if any(
+            self._source.find_attribute(selection.component_type, attribute) is None
+            for attribute in attributes
+        ):
+            width = len(self._source.timestep_weights)
+            return Cells(
+                np.zeros((len(names), width)),
+                np.zeros((len(names), width), dtype=np.bool_),
+                names,
+                (selection.component_type,) * len(names),
+                has_time=True,
+            )
+        available = build_quantity(_PER_UNIT_LIMIT)
+        capacity = build_quantity(_SOLVED_CAPACITY)
+        dispatch = build_quantity(_DISPATCH)
+        values = (
+            available.values * capacity.values - dispatch.values
+        ) * self._source.timestep_weights[np.newaxis, :]
+        is_held = available.is_held & capacity.is_held & dispatch.is_held
+        return _build_with_values(dispatch, values, is_held)
 
 
 def _find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:
@@ -271,6 +343,19 @@ def _build_extreme(
     else:
         found = np.where(cells.is_held, cells.values, -np.inf).max(axis=axes, keepdims=True)
     return np.where(is_held, found, 0.0), is_held
+
+
+def _build_ratio(dividend: Cells, divisor: Cells, scale: float) -> Cells:
+    """Both read with one selection, so aligned by name; a zero divisor is a gap."""
+    dividend, divisor = _build_aligned(dividend, divisor)
+    is_zero = divisor.values == 0
+    values = np.divide(
+        dividend.values,
+        divisor.values * scale,
+        out=np.zeros(dividend.values.shape),
+        where=~is_zero,
+    )
+    return _build_with_values(dividend, values, dividend.is_held & divisor.is_held & ~is_zero)
 
 
 def _build_scalar(value: float, *, is_held: bool) -> Cells:

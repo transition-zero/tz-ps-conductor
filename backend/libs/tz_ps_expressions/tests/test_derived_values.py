@@ -61,6 +61,9 @@ def _refusal_of(text: str, framework: str = "pypsa", *, has_network: bool = Fals
         ('supply(Generator[carrier="wind"])', (True, True)),
         ('optimal_capacity(Generator["gas"])', (False, False)),
         ("capex()", (True, False)),
+        ("capacity_factor(Generator)", (True, False)),
+        ('market_value(Generator["wind"])', (False, False)),
+        ("curtailment()", (True, True)),
         ("sum(supply(Generator), over=time)", (True, False)),
         ("sum(opex(), over=components)", (False, True)),
         (
@@ -86,10 +89,6 @@ def test_a_derived_value_reads_results_and_measures_by_shape(
         ("supply(Generator.p)", "0: `supply` takes components, or nothing for all of them."),
         ("supply(Generator, Link)", "0: `supply` takes one value."),
         ("supply(Generator, over=time)", "23: `supply` takes no `over=`."),
-        (
-            "capacity_factor(Generator)",
-            "0: `capacity_factor` can't be used in a derived value yet.",
-        ),
         ("2 * objective()", "4: `objective` can't be used in a derived value yet."),
         ("cost(Generator)", "0: There is no function `cost`."),
         ('Generator[carrier="x"]', "0: Name an attribute after `Generator`."),
@@ -102,6 +101,14 @@ def test_a_derived_value_refuses_what_it_cannot_read(text: str, refusal: str) ->
 
     # Assert
     assert found == refusal
+
+
+def test_a_built_in_its_framework_does_not_provide_is_refused() -> None:
+    # Act
+    found = _refusal_of("2 * market_value(Generator)", "calliope")
+
+    # Assert
+    assert found == "4: `market_value` isn't available on calliope."
 
 
 def test_a_measure_its_framework_does_not_provide_is_refused() -> None:

@@ -1036,6 +1036,71 @@ components:
             Per timestep, aligned to `timesteps`, when the value varies over
             time; otherwise null.
 
+    ExpressionPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [mode, reference]
+      properties:
+        mode:
+          type: string
+          enum: [constraint, derived]
+          description: >-
+            Which language the reference is read in. A constraint reads an input's
+            values and refuses a result; a derived value also reads an output's.
+        reference:
+          type: string
+          minLength: 1
+          description: >-
+            An expression whose first reference, such as
+            `Generator[carrier="gas"].p` or the selection a measure takes, is
+            previewed.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 5
+          description: How many components, and how many timesteps, to show.
+
+    ExpressionPreview:
+      type: object
+      required: [version_id, timesteps, matched, components, value, problem]
+      properties:
+        version_id:
+          type: string
+          description: >-
+            The version read: in the derived mode, the one holding the latest
+            results where there is one, and the current version otherwise.
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The first `limit` timesteps, which each row's `values` are aligned to.
+        matched:
+          type: integer
+          description: How many components the reference matches.
+        components:
+          type: array
+          items: {$ref: '#/components/schemas/PreviewedComponent'}
+          description: The first `limit` of them, in the order the network sorts them.
+        value:
+          oneOf:
+            - $ref: '#/components/schemas/DerivedValueCells'
+            - type: 'null'
+          description: >-
+            The first components' values. Null for a selection, and for a variable
+            or a result in a constraint or before a solve.
+        problem:
+          oneOf:
+            - $ref: '#/components/schemas/ConstraintCheckProblem'
+            - type: 'null'
+          description: What the mode refuses in the reference, in place of a preview.
+
+    PreviewedComponent:
+      type: object
+      required: [component_type, component]
+      properties:
+        component_type: {type: string}
+        component: {type: string}
+
     SeriesPatch:
       type: object
       description: |
@@ -3444,6 +3509,43 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot read its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/expressions:preview:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: preview_network_expression
+      summary: Preview what a reference in an expression reads.
+      description: |
+        What the first reference in `reference` reads on the network, as an editor
+        shows it: the components it matches, and the first `limit` components'
+        values over the first `limit` timesteps where its mode reads one. A
+        constraint reads an input's values; a derived value also reads an output's,
+        from the version holding the latest results. A reference the mode refuses
+        answers its problem. Writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExpressionPreviewRequest'}
+      responses:
+        '200':
+          description: The preview.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExpressionPreview'}
+        '404':
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The body is not valid.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

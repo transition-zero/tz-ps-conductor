@@ -3,9 +3,20 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from pytest_bdd import parsers, then, when
+from pytest_bdd import given, parsers, then, when
+from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
-from tests.steps.api_client import get, network_url
+from tests.steps.api_client import (
+    URL_TOKENS,
+    add_components,
+    create_network,
+    create_project,
+    get,
+    network_url,
+    patch,
+    poll_until_terminal,
+    post,
+)
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 
@@ -43,6 +54,41 @@ def _parse_rows(listed: str) -> dict[str, list[float]]:
     return rows
 
 
+@given(parsers.parse('a succeeded run of the three-node network in "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    client = _client(lifecycle_context)
+    create_project(client, project)
+    create_network(client, project, network, timesteps=THREE_NODE_TIMESTEPS)
+    bodies, series = _split_series(build_three_node_components())
+    added = add_components(client, bodies, project, network)
+    assert all(response.status_code == 201 for response in added), [
+        response.json() for response in added
+    ]
+    patched = patch(client, f"{network_url(project, network)}/series", series)
+    assert patched.status_code == 200, patched.json()
+    lifecycle_context.run_id = post(client, f"{network_url(project, network)}/runs").json()["id"]
+    finished = poll_until_terminal(client, lifecycle_context.run_id)
+    assert finished.json()["status"] == "succeeded", finished.json()
+
+
+def _split_series(
+    components: list[dict[str, Any]],
+) -> tuple[tuple[dict[str, Any], ...], dict[str, Any]]:
+    """A component body holds no series, so each goes in one series patch instead."""
+    bodies = []
+    series: dict[str, Any] = {}
+    for component in components:
+        token = URL_TOKENS[component["component_type"]]
+        for attribute, value in component.items():
+            if isinstance(value, list):
+                held = series.setdefault(token, {}).setdefault(attribute, {})
+                held[component["name"]] = value
+        bodies.append(
+            {key: value for key, value in component.items() if not isinstance(value, list)}
+        )
+    return tuple(bodies), series
+
+
 @when("the derived values of the run are calculated")
 def _(lifecycle_context: LifecycleContext) -> None:
     url = f"/api/runs/{lifecycle_context.run_id}/derived-values"
@@ -76,8 +122,11 @@ def _(lifecycle_context: LifecycleContext, name: str, unit: str, dimensions: str
     )
 )
 def _(lifecycle_context: LifecycleContext, name: str, listed: str, dimensions: str | None) -> None:
+    _validate_holds(_get_cells(lifecycle_context, name), listed, dimensions)
+
+
+def _validate_holds(cells: dict[str, Any], listed: str, dimensions: str | None) -> None:
     """Every row the list leaves out is a gap."""
-    cells = _get_cells(lifecycle_context, name)
     if dimensions is not None:
         assert cells["dimensions"] == _parse_names(dimensions), cells
     expected = _parse_rows(listed)
@@ -146,3 +195,54 @@ def _(lifecycle_context: LifecycleContext, names: str) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     current = get(_client(lifecycle_context), network_url()).json()["version_id"]
     assert _body(lifecycle_context)["version_id"] == current
+
+
+_PREVIEW_MODES = {"derived value": "derived", "constraint": "constraint"}
+
+
+@when(
+    parsers.re(
+        r'"(?P<reference>.+)" is previewed as an? (?P<mode>derived value|constraint)'
+        r"(?: with a limit of (?P<limit>\d+))?$"
+    )
+)
+def _(lifecycle_context: LifecycleContext, reference: str, mode: str, limit: str | None) -> None:
+    body: dict[str, Any] = {
+        "mode": _PREVIEW_MODES[mode],
+        "reference": reference.replace('\\"', '"'),
+    }
+    if limit is not None:
+        body["limit"] = int(limit)
+    url = f"{network_url()}/expressions:preview"
+    lifecycle_context.response = post(_client(lifecycle_context), url, body)
+
+
+@then(parsers.parse('the preview matches {count:d} components: "{names}"'))
+def _(lifecycle_context: LifecycleContext, count: int, names: str) -> None:
+    body = _body(lifecycle_context)
+    assert body["matched"] == count, body
+    assert [held["component"] for held in body["components"]] == _parse_names(names), body
+
+
+@then(parsers.parse('the preview holds "{listed}" over "{dimensions}"'))
+def _(lifecycle_context: LifecycleContext, listed: str, dimensions: str) -> None:
+    body = _body(lifecycle_context)
+    assert body["problem"] is None, body
+    _validate_holds(body["value"], listed, dimensions)
+
+
+@then("the preview has no value")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    assert (body["value"], body["problem"]) == (None, None), body
+
+
+@then(parsers.parse('the preview names the timesteps "{labels}"'))
+def _(lifecycle_context: LifecycleContext, labels: str) -> None:
+    assert _body(lifecycle_context)["timesteps"] == _parse_names(labels)
+
+
+@then(parsers.parse('the preview is refused at {position:d} with "{message}"'))
+def _(lifecycle_context: LifecycleContext, position: int, message: str) -> None:
+    problem = _body(lifecycle_context)["problem"]
+    assert (problem["position"], problem["message"]) == (position, message), problem

@@ -28,6 +28,8 @@ from tz_ps_models.derived_values import (
     DerivedValue,
     DerivedValueResult,
     DerivedValueResults,
+    ExpressionMode,
+    ReferencePreview,
     build_document_with_derived_values,
 )
 from tz_ps_models.errors import (
@@ -246,6 +248,8 @@ __all__ = [
     "DerivedValue",
     "DerivedValueResult",
     "DerivedValueResults",
+    "ExpressionMode",
+    "ReferencePreview",
     "ProblemSeverity",
     "QuantityMatchCount",
     "ComponentType",

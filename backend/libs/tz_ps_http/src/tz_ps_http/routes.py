@@ -117,7 +117,10 @@ from tz_ps_composer.version_comparison import (
 from tz_ps_http import schemas
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import get_correlation_id
-from tz_ps_http.derived_value_results import build_derived_value_results
+from tz_ps_http.derived_value_results import (
+    build_derived_value_results,
+    build_expression_preview,
+)
 from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
@@ -663,6 +666,33 @@ def _build_checked_constraint(
             if count.index == index
         ],
     )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/expressions:preview",
+    operation_id="preview_network_expression",
+    response_model=schemas.ExpressionPreview,
+    responses=schemas.build_problem_responses(404, 422),
+    tags=["networks"],
+    description=(
+        "What the first reference in `reference` reads on the network, as an editor shows "
+        "it: the components it matches, and the first `limit` components' values over "
+        "the first `limit` timesteps where its mode reads one. A constraint reads an "
+        "input's values; a derived value also reads an output's, from the version holding "
+        "the latest results. A reference the mode refuses answers its problem. Writes "
+        "nothing."
+    ),
+)
+def preview_network_expression(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.ExpressionPreviewRequest,
+    projects: ProjectsDep,
+) -> schemas.ExpressionPreview:
+    preview = projects.get(project).read_reference_preview(
+        name, body.reference, mode=body.mode, limit=body.limit
+    )
+    return build_expression_preview(preview)
 
 
 @router.post(

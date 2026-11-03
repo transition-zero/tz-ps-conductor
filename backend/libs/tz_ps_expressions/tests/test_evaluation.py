@@ -78,13 +78,16 @@ class _Source:
         return ["north" if name == "wind" else None for name in names]
 
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
+        """Every measure over time holds 1 and 2 for gas, 3 and 4 for wind; the optimal
+        capacity is 0 for gas and 10 for wind."""
         names = ("gas", "wind")
+        values = [[1.0, 2.0], [3.0, 4.0]] if measure.is_over_time else [[0.0], [10.0]]
         return Cells(
-            np.array([[1.0, 2.0], [3.0, 4.0]]),
-            np.ones((2, 2), dtype=np.bool_),
+            np.array(values),
+            np.ones((2, len(values[0])), dtype=np.bool_),
             names,
             ("Generator",) * 2,
-            has_time=True,
+            has_time=measure.is_over_time,
         )
 
 
@@ -191,3 +194,11 @@ def test_a_measure_is_read_by_component_and_time() -> None:
 
     # Assert
     assert found == (("gas", "wind"), [[3.0], [7.0]])
+
+
+def test_a_capacity_factor_over_a_capacity_of_zero_is_a_gap() -> None:
+    # Act
+    found = _calculate("capacity_factor(Generator)")
+
+    # Assert
+    assert found == (("gas", "wind"), [[None], [0.35]])

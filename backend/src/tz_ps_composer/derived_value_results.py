@@ -4,21 +4,32 @@ and the filters, and DuckDB reads of only the series and measures an expression 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import numpy as np
 from tz_ps_datawarehouse import RunValuesNotKeptError
 from tz_ps_expressions import (
     AttributeFacts,
+    AttributeKind,
     Cells,
     ConstraintCheckError,
     ConstraintSyntaxError,
     DivisionByZeroError,
+    Filter,
+    FilterOperator,
     Measure,
+    Number,
+    ParsedConstraint,
     Quantity,
     Selection,
+    Sense,
     ValueLookup,
+    build_constraint_shape,
+    build_derived_shape,
     calculate_derived_value,
+    is_one_name,
+    iterate_references,
     parse_derived_value,
 )
 from tz_ps_models import (
@@ -27,6 +38,7 @@ from tz_ps_models import (
     ConstraintProblem,
     DerivedValue,
     DerivedValueResult,
+    ExpressionMode,
     RunValuesQuery,
     RunValueTable,
     SeriesIdentity,
@@ -53,7 +65,11 @@ class VersionValues:
         timestep_count: int,
         read_series: SeriesReader,
         read_run_values: RunValuesReader,
+        *,
+        is_solved: bool = True,
     ) -> None:
+        self.is_solved = is_solved
+        """Whether the version holds a successful solve's results."""
         self._lookup = lookup
         self._timestep_count = timestep_count
         self._read_series = read_series
@@ -220,3 +236,69 @@ def _as_number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value)
+
+
+def build_reference_preview(
+    reference: str,
+    mode: ExpressionMode,
+    values: VersionValues | None,
+    framework_name: str,
+    limit: int,
+) -> tuple[int, tuple[tuple[str, str], ...], Cells | None, ConstraintProblem | None]:
+    """The matches, the first ``limit`` of them, the cells of the first ``limit``
+    components and timesteps where the mode reads a value, and the problem in its place.
+    A variable or a result has no value in a constraint, nor before a solve."""
+    if values is None:
+        message = f"Expressions can't be previewed on {framework_name} yet."
+        return 0, (), None, ConstraintProblem(0, "", message)
+    try:
+        expression = parse_derived_value(reference)
+        if mode is ExpressionMode.DERIVED:
+            build_derived_shape(expression, values, framework_name)
+        else:
+            build_constraint_shape(
+                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0), 0), values
+            )
+    except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
+        return 0, (), None, ConstraintProblem(0, "", refusal.message, refusal.position)
+    first = next(iterate_references(expression), None)
+    if first is None:
+        return 0, (), None, None
+    names = values.list_matches(first)
+    shown = tuple((first.component_type, name) for name in names[:limit])
+    cells = None
+    if isinstance(first, Quantity) and _has_value(first, mode, values):
+        cells = _build_first_cells(first, names[:limit], values, framework_name, limit)
+    return len(names), shown, cells, None
+
+
+def _has_value(quantity: Quantity, mode: ExpressionMode, values: VersionValues) -> bool:
+    owner = quantity.component_type
+    if quantity.step is not None:
+        facts = values.find_attribute(owner, quantity.step)
+        owner = owner if facts is None or facts.references is None else facts.references
+    facts = values.find_attribute(owner, quantity.attribute)
+    if facts is None:
+        return False
+    return facts.kind is AttributeKind.INPUT or (
+        mode is ExpressionMode.DERIVED and values.is_solved
+    )
+
+
+def _build_first_cells(
+    quantity: Quantity, names: list[str], values: VersionValues, framework_name: str, limit: int
+) -> Cells:
+    """Only the first components are read, by naming them in the selection."""
+    if not is_one_name(quantity.filters):
+        quantity = replace(
+            quantity,
+            filters=(Filter("name", tuple(names), quantity.position, FilterOperator.IN),),
+        )
+    cells = calculate_derived_value(quantity, values, framework_name)
+    return Cells(
+        cells.values[:, :limit],
+        cells.is_held[:, :limit],
+        cells.components,
+        cells.component_types,
+        cells.has_time,
+    )

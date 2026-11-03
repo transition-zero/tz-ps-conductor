@@ -20,7 +20,7 @@ from tz_ps_expressions._tree import (
 )
 from tz_ps_expressions.errors import ConstraintCheckError
 from tz_ps_expressions.kinds import AttributeKind
-from tz_ps_expressions.measures import Measure, find_measure
+from tz_ps_expressions.measures import Measure, find_built_in, find_measure
 
 _NAME_KEY = "name"
 _RESULT_SUFFIX = "_opt"
@@ -187,7 +187,7 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checke
 
 
 def _get_measure(node: Call, framework: str) -> Measure:
-    measure = find_measure(node.function)
+    measure = find_measure(node.function) or find_built_in(node.function)
     if measure is None:
         raise _build_error("not_yet", node.position, function=node.function)
     if framework.strip().lower() not in measure.frameworks:
