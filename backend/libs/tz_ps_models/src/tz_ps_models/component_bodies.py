@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from tz_ps_models.component import ComponentModel, serialize_curve
-from tz_ps_models.float_array import normalise_metadata_value, serialize_json_number
+from tz_ps_models.float_array import serialize_json_number
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.network import (
     STORAGE_TAGS,
@@ -30,6 +30,9 @@ class _KeyOrder:
     ranks: Mapping[str, int]
     is_strict: bool
     """The class refuses an extra, so a key it does not declare makes the load generic."""
+    _orders: dict[tuple[str, ...], tuple[str, ...]] = field(
+        default_factory=dict, compare=False, repr=False
+    )
 
     @classmethod
     def build_for(cls, model_class: type[ComponentModel]) -> _KeyOrder:
@@ -37,13 +40,20 @@ class _KeyOrder:
         return cls(ranks, model_class.model_config.get("extra") == "forbid")
 
     def build_ordered(self, body: Mapping[str, Any]) -> dict[str, Any]:
-        is_generic = self.is_strict and not body.keys() <= self.ranks.keys()
-        ranks = _GENERIC_ORDER.ranks if is_generic else self.ranks
+        keys = tuple(body)
+        order = self._orders.get(keys)
+        if order is None:
+            order = self._orders[keys] = self._build_order(keys)
+        return {key: body[key] for key in order}
+
+    def _build_order(self, keys: tuple[str, ...]) -> tuple[str, ...]:
+        is_generic = self.is_strict and not set(keys) <= self.ranks.keys()
+        ranks = _GENERIC_RANKS if is_generic else self.ranks
         extra_rank = len(ranks)
-        return {key: body[key] for key in sorted(body, key=lambda key: ranks.get(key, extra_rank))}
+        return tuple(sorted(keys, key=lambda key: ranks.get(key, extra_rank)))
 
 
-_GENERIC_ORDER = _KeyOrder.build_for(ComponentModel)
+_GENERIC_RANKS = _KeyOrder.build_for(ComponentModel).ranks
 
 
 def serialize_write_bodies(document: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
@@ -108,12 +118,12 @@ def _serialize_write_body(
     curves: dict[str, dict[float, float]],
 ) -> dict[str, Any]:
     body = {
-        attribute: _serialize_value(value)
+        attribute: serialize_json_number(value)
         for attribute, value in component.items()
         if attribute != _UNMAPPED and value is not None and not is_series_value(value)
     }
     unmapped = {
-        name: _serialize_value(value)
+        name: serialize_json_number(value)
         for name, value in (component.get(_UNMAPPED) or {}).items()
         if value is not None
     }
@@ -122,7 +132,3 @@ def _serialize_write_body(
     ordered = order.build_ordered(body)
     ordered.update(curves)
     return ordered
-
-
-def _serialize_value(value: Any) -> Any:
-    return serialize_json_number(normalise_metadata_value(value))

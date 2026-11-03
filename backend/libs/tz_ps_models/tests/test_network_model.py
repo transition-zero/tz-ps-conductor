@@ -1240,6 +1240,26 @@ class TestSerializeWriteBodies:
             list(component.serialize_write_body().items()) for component in model.components
         ]
 
+    def test_bodies_holding_the_same_fields_in_another_order_keep_their_model_s_order(
+        self, solving_framework: Framework
+    ) -> None:
+        document = {
+            "name": "n",
+            "framework_name": "solving_fw",
+            "components": [
+                {"name": "gas", "component_type": "generator", "b": 1.0, "a": 2.0},
+                {"name": "wind", "component_type": "generator", "a": 2.0, "b": 1.0},
+            ],
+            "parameters": [],
+        }
+        model = parse_network_without_series(document)
+
+        bodies = serialize_write_bodies(document)
+
+        assert [list(body) for body in bodies] == [
+            list(component.serialize_write_body()) for component in model.components
+        ]
+
 
 # ---------------------------------------------------------------------------
 # list_output_parameters
