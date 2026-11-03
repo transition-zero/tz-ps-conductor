@@ -14,10 +14,13 @@ from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_solve_params
 from tz_ps_workflow._run_values import build_run_values
 
 
-def run_workflow(graph: WorkflowGraph, given: Mapping[str, object]) -> WorkflowRun:
+def run_workflow(
+    graph: WorkflowGraph, given: Mapping[str, object], solve_params: SolveParamsByFramework
+) -> WorkflowRun:
     """Checks the steps and the values before anything runs, and answers once the run has
     started."""
     calls = _list_step_calls(graph)
@@ -25,11 +28,14 @@ def run_workflow(graph: WorkflowGraph, given: Mapping[str, object]) -> WorkflowR
     for call in calls:
         registry.validate_usable_step(call.function)
     values = build_run_values(graph, given)
+    run_params = build_run_solve_params(solve_params)
     run_id = uuid4().hex
     report = RunReport()
     entry = _load_entry_function(graph)
-    run_in_worker_thread(EngineRun(run_id, InProcessStepRecorder(), report, entry, values))
-    return WorkflowRun(run_id, values, report)
+    run_in_worker_thread(
+        EngineRun(run_id, InProcessStepRecorder(), report, entry, values, run_params)
+    )
+    return WorkflowRun(run_id, values, run_params, report)
 
 
 def _list_step_calls(graph: WorkflowGraph) -> list[StepCall]:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import tz_ps_pypsa
 from tz_ps_models import (
     ComponentKey,
@@ -77,7 +79,7 @@ def _build_raise_gas() -> Workflow:
     )
 
 
-def _run_raise_gas(**values: object) -> WorkflowRun:
+def _run_raise_gas(**values: Any) -> WorkflowRun:
     base = NetworkRef(project="Demo", name="short-of-supply")
     return get_finished_run(_build_raise_gas().run(base=base, **values), seconds=_LOOP_SECONDS)
 

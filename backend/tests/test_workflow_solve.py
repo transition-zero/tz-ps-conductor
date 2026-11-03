@@ -12,12 +12,14 @@ from tz_ps_models import (
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
+    InvalidSolveParamsError,
     LogSource,
     NetworkRef,
     NetworkStatus,
     ObjectKey,
     StepRecord,
     StepStatus,
+    UnknownFrameworkError,
     WorkflowRunStatus,
 )
 from tz_ps_ports import NetworkHandover, ObjectStore, SolveError, SolverDependencies, SolveRequest
@@ -58,9 +60,11 @@ def _build_one_solve(**solve_arguments: object) -> Workflow:
     )
 
 
-def _run(workflow: Workflow, kept: Path) -> WorkflowRun:
+def _run(workflow: Workflow, kept: Path, **run_arguments: Any) -> WorkflowRun:
     return get_finished_run(
-        workflow.run(base=NetworkRef(project="Demo", name="one-bus"), kept=str(kept))
+        workflow.run(
+            base=NetworkRef(project="Demo", name="one-bus"), kept=str(kept), **run_arguments
+        )
     )
 
 
@@ -256,3 +260,93 @@ def test_a_replayed_submission_of_the_solve_gets_the_same_run(tmp_path: Path) ->
 
     # Assert
     assert replayed == _read_kept(kept)["run_id"]
+
+
+def test_a_solve_takes_the_run_s_solve_params_for_its_framework(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+
+    # Act
+    _run(_build_one_solve(), kept, solve_params={tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}})
+
+    # Assert
+    assert get_runner().get_run(_read_kept(kept)["run_id"]).solve_params == {"threads": 1}
+
+
+def test_a_solve_s_own_params_win_over_the_run_s(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+    run_params = {"threads": 2, "transmission_losses": 1}
+
+    # Act
+    _run(
+        _build_one_solve(params={"threads": 1}),
+        kept,
+        solve_params={tz_ps_pypsa.FRAMEWORK_NAME: run_params},
+    )
+
+    # Assert
+    solve_params = get_runner().get_run(_read_kept(kept)["run_id"]).solve_params
+    assert solve_params == {"threads": 1, "transmission_losses": 1}
+
+
+def test_a_run_answers_the_solve_params_it_started_with(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+    given = {tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}}
+
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl", solve_params=given)
+
+    assert run.solve_params == given
+
+
+def test_a_run_refuses_solve_params_its_framework_does_not_offer_before_it_starts(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    workflow = _build_one_solve()
+
+    # Act
+    with pytest.raises(InvalidSolveParamsError) as refused:
+        workflow.run(
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(tmp_path / "kept.jsonl"),
+            solve_params={tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 0}},
+        )
+
+    # Assert
+    assert [failure.param for failure in refused.value.failures] == [
+        f"{tz_ps_pypsa.FRAMEWORK_NAME}.threads"
+    ]
+    assert _list_keys_under("workflow-run") == []
+
+
+def test_a_run_refuses_solve_params_for_a_framework_nothing_registers(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+    workflow = _build_one_solve()
+
+    with pytest.raises(UnknownFrameworkError):
+        workflow.run(
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(tmp_path / "kept.jsonl"),
+            solve_params={"no-such-framework": {}},
+        )
+
+
+def test_a_run_refuses_two_solve_params_keys_that_name_one_framework(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    workflow = _build_one_solve()
+
+    # Act
+    with pytest.raises(InvalidSolveParamsError) as refused:
+        workflow.run(
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(tmp_path / "kept.jsonl"),
+            solve_params={"PyPSA": {"threads": 1}, "pypsa": {"threads": 2}},
+        )
+
+    # Assert
+    assert [failure.param for failure in refused.value.failures] == ["pypsa"]
