@@ -754,6 +754,10 @@ def get_network_series(
 _IMMUTABLE = "private, max-age=31536000, immutable"
 
 
+def _is_concrete_version(version: VersionId | None) -> bool:
+    return version is not None and version != VersionId.LATEST
+
+
 def _build_series_json_response(
     read: NetworkSeriesRead, body: Iterator[bytes], *, immutable: bool = False
 ) -> StreamingResponse:
@@ -2148,7 +2152,9 @@ def get_network_output_series(
         limit=limit,
         staging_id=get_correlation_id(request),
     )
-    return _build_series_json_response(read, read.iterate_json(), immutable=version is not None)
+    return _build_series_json_response(
+        read, read.iterate_json(), immutable=_is_concrete_version(version)
+    )
 
 
 @router.get(
@@ -2179,7 +2185,7 @@ def get_network_output_series_index(
         attributes=attribute or (),
         component_names=component or (),
     )
-    return _build_series_index_resource(index, response, immutable=version is not None)
+    return _build_series_index_resource(index, response, immutable=_is_concrete_version(version))
 
 
 @router.post(
@@ -2248,7 +2254,7 @@ def get_network_output_series_item(
             staging_id=get_correlation_id(request),
         )
         return _build_series_json_response(
-            read, read.iterate_item_json(), immutable=version is not None
+            read, read.iterate_item_json(), immutable=_is_concrete_version(version)
         )
 
 

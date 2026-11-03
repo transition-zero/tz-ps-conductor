@@ -295,6 +295,30 @@ def _(
     _start_with_solver(lifecycle_context, run_store, _with_series(name, gapped))
 
 
+@given(
+    parsers.parse(
+        "a running API against an empty {backend} warehouse whose solver reports a p series "
+        'with a gap for generator "{name}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    run_store: DurableRunStore,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+    backend: str,
+    name: str,
+) -> None:
+    gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
+    runner = _stub_runner(run_store, _with_series(name, gapped), is_provisioned=True)
+    lifecycle_context.client = build_client_on(
+        lifecycle_context.stack,
+        monkeypatch,
+        storage_by_backend[backend],
+        {get_runner_dependency: lambda: runner},
+    )
+
+
 @given(parsers.parse('a running API whose solver refuses the model as "{reason}"'))
 def _(
     lifecycle_context: LifecycleContext,

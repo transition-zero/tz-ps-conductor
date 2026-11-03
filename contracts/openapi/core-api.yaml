@@ -4299,8 +4299,8 @@ paths:
             Cache-Control:
               schema: {type: string, const: 'private, max-age=31536000, immutable'}
               description: >-
-                Sent only when the request names `version`: that version's bytes never
-                change. A read with no `version` sends none.
+                Sent only when the request names a concrete `version`: that version's
+                bytes never change. A read with no `version`, or with `@latest`, sends none.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
@@ -4397,8 +4397,8 @@ paths:
             Cache-Control:
               schema: {type: string, const: 'private, max-age=31536000, immutable'}
               description: >-
-                Sent only when the request names `version`: that version's bytes never
-                change. A read with no `version` sends none.
+                Sent only when the request names a concrete `version`: that version's
+                bytes never change. A read with no `version`, or with `@latest`, sends none.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
@@ -4554,8 +4554,8 @@ paths:
             Cache-Control:
               schema: {type: string, const: 'private, max-age=31536000, immutable'}
               description: >-
-                Sent only when the request names `version`: that version's bytes never
-                change. A read with no `version` sends none.
+                Sent only when the request names a concrete `version`: that version's
+                bytes never change. A read with no `version`, or with `@latest`, sends none.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
