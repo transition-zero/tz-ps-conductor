@@ -33,3 +33,26 @@ def _(
         (slack, False),
     ], reported
     assert all(math.isfinite(item["dual"]) for item in reported), reported
+
+
+@then(
+    parsers.parse(
+        'the Calliope run\'s results report "{name}" binding at {binding:d} of {timesteps:d} '
+        "timesteps, with a dual at each"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    calliope_solve_context: CalliopeSolveContext,
+    name: str,
+    binding: int,
+    timesteps: int,
+) -> None:
+    reported = _read_results(lifecycle_context, calliope_solve_context)["constraints"]
+    (found,) = [item for item in reported if item["name"] == name]
+    assert found["binding"]["dimensions"] == ["time"], found
+    (binding_row,) = found["binding"]["rows"]
+    assert len(binding_row["values"]) == timesteps, found
+    assert binding_row["total"] == binding, found
+    (dual_row,) = found["dual"]["rows"]
+    assert all(math.isfinite(value) for value in dual_row["values"]), found

@@ -46,15 +46,15 @@ Feature: Publishing what a custom constraint may name
     When the constraint vocabulary of framework "calliope" is read
     Then the API answers 200
     And the vocabulary lists these quantities in this order
-      | name                 | kind     | filter_keys            |
-      | TechNode.flow_cap    | variable | nodes, techs, carriers |
-      | TechNode.storage_cap | variable | nodes, techs           |
-      | TechNode.flow_out    | variable | nodes, techs, carriers |
-      | TechNode.flow_in     | variable | nodes, techs, carriers |
-      | Tech.flow_cap        | variable | nodes, techs, carriers |
-      | Tech.flow_out        | variable | nodes, techs, carriers |
-      | Tech.flow_in         | variable | nodes, techs, carriers |
-    And the vocabulary's filter keys are "nodes, techs, carriers"
+      | name                 | kind     | filter_keys                  |
+      | TechNode.flow_cap    | variable | name, nodes, techs, carriers |
+      | TechNode.storage_cap | variable | name, nodes, techs           |
+      | TechNode.flow_out    | variable | name, nodes, techs, carriers |
+      | TechNode.flow_in     | variable | name, nodes, techs, carriers |
+      | Tech.flow_cap        | variable | name, nodes, techs, carriers |
+      | Tech.flow_out        | variable | name, nodes, techs, carriers |
+      | Tech.flow_in         | variable | name, nodes, techs, carriers |
+    And the vocabulary's filter keys are "name, nodes, techs, carriers"
 
   Scenario: A framework that takes no custom constraints publishes an empty vocabulary
     Given a running API against an empty warehouse

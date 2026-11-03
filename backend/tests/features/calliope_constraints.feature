@@ -26,8 +26,9 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
       | a PyPSA quantity         | sum(TechNode.flow_cap) + sum(Generator.p_nom) <= 5      | 29       | Calliope has no quantity on `Generator`                |
       | a variable it lacks      | sum(TechNode.flow_cap) + sum(TechNode.p_nom) <= 5       | 38       | Calliope has no quantity `p_nom`                       |
       | a key the variable lacks | sum(TechNode[carriers=\"power\"].storage_cap) <= 5      | 13       | `storage_cap` cannot be filtered by `carriers`         |
-      | a bare reference         | TechNode[\"ccgt@region1\"].flow_cap <= 5               | 0        | Calliope does not take this form of constraint yet.    |
-      | a sum over time          | sum(TechNode.flow_cap) <= sum(Tech.flow_cap, over=time) | 26       | Calliope does not take this form of constraint yet.    |
+      | a label compared         | sum(TechNode[techs < 5].flow_cap) <= 5                  | 13       | `techs` is text, so it can't be compared with `<`.     |
+      | a product of variables   | TechNode.flow_cap * TechNode.flow_cap <= 5              | 18       | Two variables can't be multiplied                      |
+      | sides sharing nothing    | TechNode.flow_cap <= Tech.flow_cap                      | 18       | The two sides share no component.                      |
 
   Scenario: A save refuses a Global math holding the maths name Composer keeps for the constraints
     Given the notebook network with its demand as a series, as the two-region notebook builds it
@@ -50,16 +51,16 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
             "name": "caps",
             "problems": [],
             "quantities": [
-              {"quantity": "TechNode.flow_cap", "position": 0, "variables": 1, "constants": 0},
-              {"quantity": "Tech.flow_cap", "position": 39, "variables": 1, "constants": 0}
+              {"quantity": "TechNode.flow_cap", "position": 4, "variables": 1, "constants": 0},
+              {"quantity": "Tech.flow_cap", "position": 43, "variables": 1, "constants": 0}
             ]
           },
           {
             "name": "power",
             "problems": [],
             "quantities": [
-              {"quantity": "TechNode.flow_out", "position": 0, "variables": 1, "constants": 0},
-              {"quantity": "Tech.flow_out", "position": 43, "variables": 1, "constants": 0}
+              {"quantity": "TechNode.flow_out", "position": 4, "variables": 1, "constants": 0},
+              {"quantity": "Tech.flow_out", "position": 47, "variables": 1, "constants": 0}
             ]
           }
         ]
@@ -77,8 +78,8 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
       | a tech the network lacks           | sum(TechNode[techs=\"gas\"].flow_cap) <= 5                     | 13       | `flow_cap` covers no tech `gas`.                            |
       | a tech the variable does not cover | sum(TechNode[techs=\"demand_power\"].flow_out) <= 5            | 13       | `flow_out` covers no tech `demand_power`.                   |
       | a transmission tech on a TechNode  | sum(TechNode[techs=\"ac\"].flow_cap) <= 5                      | 13       | `flow_cap` covers no tech `ac`.                             |
-      | filters that never coincide        | sum(TechNode[techs=\"ccgt\", nodes=\"region2\"].flow_cap) <= 5 | 0        | `flow_cap` covers nothing that matches all of these filters. |
-      | a variable the network lacks       | sum(TechNode.storage_cap) <= 5                                 | 0        | The network holds nothing `storage_cap` covers.             |
+      | filters that never coincide        | sum(TechNode[techs=\"ccgt\", nodes=\"region2\"].flow_cap) <= 5 | 4        | `flow_cap` covers nothing that matches all of these filters. |
+      | a variable the network lacks       | sum(TechNode.storage_cap) <= 5                                 | 4        | The network holds nothing `storage_cap` covers.             |
 
   Scenario: A Calliope run reports whether each custom constraint binds, with its dual
     Given the notebook network with its demand as a series, as the two-region notebook builds it
@@ -87,3 +88,16 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
     When a client submits a run for the Calliope network and polls it to completion
     Then the Calliope run succeeds
     And the Calliope run's results report the constraints "delivered" binding and "loose" not binding, each with a dual
+
+  Scenario: A Calliope network takes a constraint with a row per cell
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    When the constraints of the network are replaced with [{"name": "per_cell", "expression": "TechNode[techs like \"cc*\"].flow_out <= 2 * TechNode[\"ccgt@region1\"].flow_cap"}, {"name": "hourly", "expression": "mean(Tech[techs=\"ac\"].flow_out, over=components) <= 0.5 * hours()"}]
+    Then the API answers 200
+
+  Scenario: A Calliope run reports where a per-timestep constraint binds, with a dual at each timestep
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    When the constraints of the network are replaced with [{"name": "delivered", "expression": "sum(Tech[techs=\"ac\", nodes=\"region2\"].flow_out, over=components) <= 1000"}]
+    Then the API answers 200
+    When a client submits a run for the Calliope network and polls it to completion
+    Then the Calliope run succeeds
+    And the Calliope run's results report "delivered" binding at 48 of 48 timesteps, with a dual at each

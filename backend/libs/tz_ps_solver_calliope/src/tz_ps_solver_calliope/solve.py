@@ -26,12 +26,15 @@ from tz_ps_solver_support import (
     write_output_handover,
 )
 
+from tz_ps_solver_calliope._constraint_values import build_constraint_values
 from tz_ps_solver_calliope._custom_constraints import (
     CompiledConstraint,
+    SolvedConstraint,
     build_constraint_data,
     build_constraint_math,
     build_constraint_metadata,
     compile_constraints,
+    read_solved_constraints,
 )
 from tz_ps_solver_calliope.parameters import RunParameters, validate_run_parameters
 from tz_ps_solver_calliope.placement import place_outputs
@@ -48,7 +51,8 @@ class _Solved:
     results: xr.Dataset
     objective: float
     seconds: float
-    constraint_metadata: dict[str, float | bool]
+    constraints: tuple[SolvedConstraint, ...]
+    timesteps: pd.Index
 
 
 def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
@@ -77,13 +81,20 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
             OBJECTIVE: solved.objective,
             SOLVE_TIME: solved.seconds,
             **placed.metadata,
-            **solved.constraint_metadata,
+            **build_constraint_metadata(solved.constraints),
         },
         timesteps=document.timesteps,
         parameters=placed.parameters,
     )
+    run_values = (
+        build_constraint_values(document.model, solved.constraints, solved.timesteps)
+        if request.output_handover.run_values is not None
+        else None
+    )
     write_output_handover(
-        request.output_handover, SolvedNetwork(output, tuple(placed.frames)), limits
+        request.output_handover,
+        SolvedNetwork(output, tuple(placed.frames), run_values=run_values),
+        limits,
     )
 
 
@@ -118,7 +129,13 @@ def _run_calliope(
     if reason is not None:
         raise SolveError(reason, detail=f"calliope solve ended {condition!r}")
     objective = float(model.results[model.config.build.objective])
-    return _Solved(model.results, objective, seconds, build_constraint_metadata(model, compiled))
+    return _Solved(
+        model.results,
+        objective,
+        seconds,
+        read_solved_constraints(model, compiled),
+        model.inputs.timesteps.to_index(),
+    )
 
 
 def _read_model(exported: CalliopeModelDefinition) -> calliope.model.Model:

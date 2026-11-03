@@ -10,12 +10,8 @@ tz_ps_calliope.attribute_names:AttributeName.spell
 tz_ps_calliope.attribute_names:sort_dimensions
 tz_ps_calliope.component_classes:CalliopeComponent._coerce_member
 tz_ps_calliope.component_classes:_describe_grammar_error
-tz_ps_calliope.constraints:_check_quantity
 tz_ps_calliope.constraints:_join
-tz_ps_calliope.constraints:_resolve_quantities
 tz_ps_calliope.constraints:count_quantity_matches
-tz_ps_calliope.constraints:resolve_linear_constraint
-tz_ps_calliope.constraints:select_matches
 tz_ps_calliope.export:_collect_inputs
 tz_ps_calliope.export:_group_by_type
 tz_ps_calliope.export:_name_dimensions
@@ -260,7 +256,6 @@ tz_ps_runner.solve_run:SolveRun._wait_until_terminal
 tz_ps_runner.worker:_AttemptLog._keep_going
 tz_ps_runner.worker:_report_a_storage_failure
 tz_ps_solver_calliope._custom_constraints:_compile
-tz_ps_solver_calliope._custom_constraints:_compile_term
 tz_ps_solver_calliope._custom_constraints:compile_constraints
 tz_ps_solver_calliope.placement:_place_metadata
 tz_ps_solver_calliope.placement:_place_result
