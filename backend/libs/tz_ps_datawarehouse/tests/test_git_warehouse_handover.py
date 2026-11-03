@@ -12,6 +12,8 @@ only thing the warehouse needs to tell a parent version's results from its input
 
 from __future__ import annotations
 
+import os
+import stat
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -310,6 +312,7 @@ def _discard_partition_blobs(root: Path, commit_sha: str, attribute: str) -> Non
         blob = _git._run_git(["rev-parse", f"{commit_sha}:{path}"], cwd=root).decode().strip()
         loose = root / ".git" / "objects" / blob[:2] / blob[2:]
         assert loose.is_file()
+        os.chmod(loose, stat.S_IWRITE)
         loose.unlink()
 
 
