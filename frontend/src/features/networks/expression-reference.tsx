@@ -145,7 +145,7 @@ function PreviewTable({
 	const columns = overTime ? timesteps : ["Value"];
 	return (
 		<div className="overflow-x-auto">
-			<table aria-label="Preview" className="text-xs">
+			<table aria-label="Preview" className="whitespace-nowrap text-xs">
 				<thead>
 					<tr>
 						<th className="pe-3 text-start font-medium">Component</th>
