@@ -51,8 +51,14 @@ from tests.steps.api_client import (
     poll_until_terminal,
     post,
     store_dispatch_network,
+    use_storage,
 )
-from tz_ps_composer.dependencies import build_object_store, get_config, get_warehouse
+from tz_ps_composer.dependencies import (
+    build_object_store,
+    get_config,
+    get_persistence,
+    get_warehouse,
+)
 
 
 @dataclass
@@ -297,6 +303,27 @@ def _(
 ) -> None:
     gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
     _start_with_solver(lifecycle_context, run_store, _with_series(name, gapped))
+
+
+@given(
+    parsers.parse(
+        "a running API against an empty {backend} warehouse whose solver reports a p series "
+        'with a gap for generator "{name}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+    backend: str,
+    name: str,
+) -> None:
+    gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
+    use_storage(monkeypatch, storage_by_backend[backend])
+    runner = _stub_runner(get_persistence().run_store, _with_series(name, gapped))
+    lifecycle_context.client = build_client(
+        lifecycle_context.stack, {get_runner_dependency: lambda: runner}
+    )
 
 
 @given(parsers.parse('a running API whose solver refuses the model as "{reason}"'))
