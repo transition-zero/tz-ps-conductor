@@ -5,6 +5,7 @@ from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import components_url
 from tests.steps.api_lifecycle import LifecycleContext, _client
+from tests.steps.framework_description import _response
 from tests.steps.series_reads import _series_url
 
 _ACCEPTS_GZIP = {"Accept-Encoding": "gzip"}
@@ -29,9 +30,13 @@ def _(lifecycle_context: LifecycleContext) -> None:
     _send_accepting_gzip(lifecycle_context, _series_url())
 
 
-@then("the response is gzip-encoded and varies by Accept-Encoding")
+@then("the response is gzip-encoded")
 def _(lifecycle_context: LifecycleContext) -> None:
-    assert lifecycle_context.response is not None, "no request has been sent"
-    headers = lifecycle_context.response.headers
+    headers = _response(lifecycle_context).headers
     assert headers.get("Content-Encoding") == "gzip", headers
+
+
+@then("the response varies by Accept-Encoding")
+def _(lifecycle_context: LifecycleContext) -> None:
+    headers = _response(lifecycle_context).headers
     assert "Accept-Encoding" in headers.get("Vary", ""), headers

@@ -2288,7 +2288,9 @@ def _respond_unless_unchanged(
 
 
 def _build_not_modified(etag: str) -> Response:
-    return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=_build_validators(etag))
+    # GZipMiddleware adds this Vary to the 200 but sends an empty 304 as it is.
+    headers = {**_build_validators(etag), "Vary": "Accept-Encoding"}
+    return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
 
 
 def _build_validators(etag: str) -> dict[str, str]:

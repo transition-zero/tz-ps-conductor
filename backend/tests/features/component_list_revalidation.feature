@@ -1,6 +1,6 @@
 # Bound to tests/steps/component_list_revalidation.py, component_listings.py,
-# framework_description.py, write_preconditions.py and api_lifecycle.py, and run by
-# tests/test_features.py.
+# framework_description.py, response_compression.py, write_preconditions.py and
+# api_lifecycle.py, and run by tests/test_features.py.
 #
 # A component list's ETag is the version it was read at.
 
@@ -17,6 +17,7 @@ Feature: Revalidating a component list with the ETag it was served
     And the response carries no body
     And the ETag is the one the first read was served
     And the response must be revalidated before it is reused
+    And the response varies by Accept-Encoding
 
     Examples:
       | form   | backend     |

@@ -12,7 +12,8 @@ Feature: Compressing a response for a client that accepts gzip
     And the "buses" of "acme"/"baseline" are listed by a client that accepts gzip
     Then the API answers 200
     And the response is served as application/json
-    And the response is gzip-encoded and varies by Accept-Encoding
+    And the response is gzip-encoded
+    And the response varies by Accept-Encoding
     And the component listing holds 20 components
 
   Scenario: An input series read is streamed gzip-encoded
@@ -22,5 +23,6 @@ Feature: Compressing a response for a client that accepts gzip
     And the series of the read network are read by a client that accepts gzip
     Then the API answers 200
     And the response is served as application/json
-    And the response is gzip-encoded and varies by Accept-Encoding
+    And the response is gzip-encoded
+    And the response varies by Accept-Encoding
     And the read holds every series as written
