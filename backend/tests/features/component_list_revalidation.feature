@@ -35,6 +35,7 @@ Feature: Revalidating a component list with the ETag it was served
     And the buses south_1 are posted to "acme"/"baseline"
     And the "buses" of "acme"/"baseline" are listed with the strong remembered ETag
     Then the API answers 200
+    And the response is served as application/json
     And the ETag names the current version of network "baseline" of "acme"
     And the response must be revalidated before it is reused
     And the component listing reads north_1, south_1
@@ -51,6 +52,7 @@ Feature: Revalidating a component list with the ETag it was served
     And the ETag the listing was served is remembered
     And the "ghosts" of "acme"/"baseline" are listed with the strong remembered ETag
     Then the API answers 404
+    And the response is served as application/problem+json
     And the problem is a "component-type-not-found"
 
   Scenario Outline: A list revalidated after its network was deleted and created again answers the new network's components on a <backend> warehouse
@@ -64,6 +66,7 @@ Feature: Revalidating a component list with the ETag it was served
     And the buses south_1 are posted to "acme"/"baseline"
     And the "buses" of "acme"/"baseline" are listed with the strong remembered ETag
     Then the API answers 200
+    And the response is served as application/json
     And the component listing reads south_1
 
     Examples:
