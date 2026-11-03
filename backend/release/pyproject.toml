@@ -14,12 +14,12 @@ description = "The TZ Power System Composer: the app, its API, and the PyPSA fra
 requires-python = ">=3.13,<3.15"
 dependencies = [
     "alembic>=1.19.1",
+    "antlr4-python3-runtime==4.13.2",
     "dbos>=3,<4",
     "duckdb>=1.1,<2",
     "fastapi>=0.142.2",
     "filelock>=3.13",
     "fsspec>=2024.6",
-    "lark>=1.3",
     "netcdf4>=1.6",
     "numpy>=2",
     "opentelemetry-api>=1.44,<1.45",
@@ -75,10 +75,10 @@ artifacts = [
 packages = [
     "src/tz_ps_composer",
     "libs/tz_ps_app/src/tz_ps_app",
-    "libs/tz_ps_constraints/src/tz_ps_constraints",
     "libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse",
     "libs/tz_ps_duckdb_filesystem/src/tz_ps_duckdb_filesystem",
     "libs/tz_ps_durable_runner/src/tz_ps_durable_runner",
+    "libs/tz_ps_expressions/src/tz_ps_expressions",
     "libs/tz_ps_http/src/tz_ps_http",
     "libs/tz_ps_local_objectstore/src/tz_ps_local_objectstore",
     "libs/tz_ps_models/src/tz_ps_models",
