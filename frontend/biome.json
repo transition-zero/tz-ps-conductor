@@ -18,6 +18,7 @@
 			"**/playwright.config.ts",
 			"!**/src/routeTree.gen.ts",
 			"!**/src/sdk/generated",
+			"!**/src/lib/expressions/generated",
 			"!**/src/ui/styles.css",
 			"!**/playwright-report",
 			"!**/test-results"

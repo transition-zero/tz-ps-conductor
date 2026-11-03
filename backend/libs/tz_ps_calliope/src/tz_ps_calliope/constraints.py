@@ -122,8 +122,11 @@ def build_vocabulary() -> Mapping[str, QuantityDefinition]:
 def build_constraint_vocabulary() -> ConstraintVocabulary:
     quantities = tuple(
         ConstraintQuantity(
-            name=definition.name, kind=definition.kind.value, filter_keys=definition.dimensions
+            name=f"{holder}.{definition.name}",
+            kind=definition.kind.value,
+            filter_keys=definition.dimensions,
         )
+        for holder in HOLDER_TYPES
         for definition in build_vocabulary().values()
     )
     filter_keys = dict.fromkeys(key for quantity in quantities for key in quantity.filter_keys)
