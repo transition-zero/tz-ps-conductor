@@ -63,18 +63,6 @@ tz_ps_composer.version_comparison:_compare_fields
 tz_ps_composer.version_comparison:_compare_one_type
 tz_ps_composer.version_comparison:_compare_series
 tz_ps_composer.version_comparison:_compare_series._ordered
-tz_ps_constraints._parser:_TreeBuilder.expression
-tz_ps_constraints._parser:_TreeBuilder.filter
-tz_ps_constraints._parser:_TreeBuilder.filters
-tz_ps_constraints._parser:_TreeBuilder.quantity
-tz_ps_constraints._parser:_TreeBuilder.sense
-tz_ps_constraints._parser:_TreeBuilder.term
-tz_ps_constraints._parser:_describe_expected
-tz_ps_constraints._parser:_feed
-tz_ps_constraints._parser:_lex
-tz_ps_constraints._parser:_negate
-tz_ps_constraints._parser:_position
-tz_ps_constraints._parser:_replay
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git:_DocumentCache._keep
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git:_whole_second
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git_rename:_carry_the_marker
@@ -252,7 +240,6 @@ tz_ps_pypsa.constraints:_admits
 tz_ps_pypsa.constraints:_check_quantity
 tz_ps_pypsa.constraints:_declares
 tz_ps_pypsa.constraints:_describe_unheld
-tz_ps_pypsa.constraints:_describe_unknown_name
 tz_ps_pypsa.constraints:_join
 tz_ps_pypsa.constraints:_resolve_constraint
 tz_ps_pypsa.constraints:count_quantity_matches
