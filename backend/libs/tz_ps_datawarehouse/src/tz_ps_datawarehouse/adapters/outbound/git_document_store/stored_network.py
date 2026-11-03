@@ -76,6 +76,7 @@ def build_split_record(
     removed_series: frozenset[SeriesIdentity] = frozenset(),
     kept_timesteps: tuple[int, ...] | None = None,
     series_values: Mapping[SeriesIdentity, FloatArray] | None = None,
+    series_sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
 ) -> SplitRecord:
     """The same split a ``StoredNetwork`` dump makes, for a caller holding the document
     itself: the warehouse authors a run's version without ever building the model.
@@ -96,7 +97,10 @@ def build_split_record(
         version_to_write.series_values,
         version_to_write.series_to_copy_from_update,
         SeriesToCopy.build_if_any(
-            carried_from, version_to_write.series_to_copy_from_previous_version, kept_timesteps
+            carried_from,
+            version_to_write.series_to_copy_from_previous_version,
+            kept_timesteps,
+            series_sources,
         ),
     )
 

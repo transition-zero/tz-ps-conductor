@@ -49,8 +49,8 @@ export const server = setupServer(
 	// The generated listing answers a random `total`, and the explorer reads pages
 	// until it reaches it; this default is the warehouse the API starts with.
 	getListProjectsMockHandler(projectPage([project("_unassigned")])),
-	// The generated names are random and can repeat, and the framework picker
-	// shows only for more than one; this is the one framework the API installs.
+	// The generated names are random, and a new network preselects a framework only
+	// when it is PyPSA or the only one; this is the one framework the API installs.
 	getListFrameworksMockHandler(frameworkPage([framework("PyPSA")])),
 	// A generated framework takes constraints or not at random, which shows or hides
 	// the network page's Constraints section.

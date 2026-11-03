@@ -7,7 +7,7 @@ like `git commit`/`git checkout`.
 
 Two narrow exceptions read/write repository setup rather than content:
  -`git init` (create_repository_if_absent, to create the repository)
- - `git config` (to read the committer identity, and to set `core.longpaths`).
+ - `git config` (to read the committer identity, and to write `_REPOSITORY_SETTINGS`).
 
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
 Every git invocation here is scoped to that repository.
@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -43,6 +44,7 @@ from tz_ps_models import (
     NetworkModel,
     ProjectModel,
     ProjectRecord,
+    SeriesIdentity,
     VersionId,
 )
 
@@ -168,20 +170,37 @@ def create_repository_if_absent(
         logger.info("initializing git repository at %s", root)
         _run_git(["init", "--quiet"], cwd=root)
 
-    """A ref nests two encoded segments and a 40-character commit id, which
-    passes Windows' 260-character limit on names well short of the length
-    the models allow; git enforces that limit itself unless told not to."""
-    held = _run_git(
-        ["config", "--local", "--get", "core.longpaths"], cwd=root, on_error_raise=False
-    )
-    if held.strip() != b"true":
-        _run_git(["config", "--local", "core.longpaths", "true"], cwd=root)
+    _write_repository_settings(root)
 
     if before_the_scan is not None:
         before_the_scan(root)
     _migrate_if_needed(root)
 
     return not git_existed
+
+
+_REPOSITORY_SETTINGS = {
+    "core.longpaths": "true",
+}
+"""``core.longpaths``: a ref nests two encoded segments and a 40-character commit id,
+which passes Windows' 260-character limit on names well short of the length the models
+allow; git enforces that limit itself unless told not to.
+
+Each key is in lower case, as git answers it, or it is written again on every start."""
+
+
+def _write_repository_settings(root: Path) -> None:
+    pattern = "^(" + "|".join(re.escape(key) for key in _REPOSITORY_SETTINGS) + ")$"
+    output = _run_git(
+        ["config", "--local", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False
+    ).decode("utf-8")
+    held: dict[str, str] = {}
+    for entry in output.split("\0"):
+        key, _, value = entry.partition("\n")
+        held[key] = value
+    for key, value in _REPOSITORY_SETTINGS.items():
+        if held.get(key, "").strip() != value:
+            _run_git(["config", "--local", key, value], cwd=root)
 
 
 def commit_tree(
@@ -415,13 +434,31 @@ def write_object(root: Path, data: bytes) -> str:
 
 def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
     """One ``hash-object`` for every path, answering in the order given. ``--no-filters``
-    stores each file's own bytes whatever ``core.autocrlf`` says."""
+    stores each file's own bytes whatever ``core.autocrlf`` says.
+
+    Each object is stored uncompressed, loose or, above ``core.bigFileThreshold``,
+    streamed into a pack: a series read extracts a whole partition, which
+    can be over 100 MB, and inflating it costs about three times what copying it does.
+    Only a partition goes through here, so the network document and every other object
+    keep git's default compression. Git packs and repacks at its own level, which
+    nothing in the warehouse sets or triggers."""
+    if not paths:
+        return []
     for path in paths:
         if not path.is_absolute() or any(character in str(path) for character in "\n\r"):
             raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
     listing = "".join(f"{path}\n" for path in paths)
     output = _run_git(
-        ["hash-object", "-w", "--no-filters", "--stdin-paths"],
+        [
+            "-c",
+            "core.loosecompression=0",
+            "-c",
+            "pack.compression=0",
+            "hash-object",
+            "-w",
+            "--no-filters",
+            "--stdin-paths",
+        ],
         cwd=root,
         input_bytes=listing.encode("utf-8"),
     )
@@ -446,6 +483,7 @@ def write_network_tree(
     dataset: StoredSeries,
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
+    sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
 ) -> str:
     """A version's document and every partition it names, as one tree. The partitions
     are written to ``dataset`` and left there for the caller.
@@ -465,18 +503,16 @@ def write_network_tree(
             carried_from,
             version_to_write.series_to_copy_from_previous_version,
             kept_timesteps,
+            sources,
         ),
     )
     partitions = dataset.list_files()
-    with tempfile.TemporaryDirectory() as scratch:
-        document = Path(scratch) / f"{name_segment}.json"
-        document.write_bytes(_serialize_document(version_to_write.document))
-        names = [
-            f"{name_segment}.json",
-            *(f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions),
-        ]
-        blobs = write_objects_from_files(root, [document, *partitions])
-    return write_tree(root, dict(zip(names, blobs, strict=True)))
+    entries = {
+        f"{name_segment}.json": write_object(root, _serialize_document(version_to_write.document))
+    }
+    names = [f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions]
+    entries.update(zip(names, write_objects_from_files(root, partitions), strict=True))
+    return write_tree(root, entries)
 
 
 def write_network_tree_over_partitions(

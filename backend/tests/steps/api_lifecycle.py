@@ -67,6 +67,7 @@ class LifecycleContext:
     run_result_responses: list[Response] = field(default_factory=list)
     created_at: str = ""
     version_id: str = ""
+    version_count: int = 0
     listed_names: list[str] = field(default_factory=list)
     project_created_at: str = ""
     project_updated_at: str = ""
@@ -762,20 +763,6 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     listed = [network["name"] for network in _body(lifecycle_context)["items"]]
     assert listed == lifecycle_context.listed_names, listed
-
-
-@when(parsers.parse('every component of network "{network}" of "{project}" is listed'))
-def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
-    lifecycle_context.response = get(
-        _client(lifecycle_context), f"{network_url(project, network)}/components"
-    )
-
-
-@then(parsers.cfparse("the components are grouped under {tokens}"))
-def _(lifecycle_context: LifecycleContext, tokens: str) -> None:
-    expected = {token.strip().strip('"') for token in tokens.split(" and ")}
-    grouped = _body(lifecycle_context)["components"]
-    assert expected <= set(grouped), grouped
 
 
 @when(parsers.parse('the results of network "{network}" of "{project}" are fetched'))
