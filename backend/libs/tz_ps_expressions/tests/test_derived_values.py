@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 from tz_ps_expressions import (
@@ -14,8 +13,9 @@ from tz_ps_expressions import (
     build_derived_shape,
     parse_derived_value,
 )
+from tz_ps_testing.paths import REPOSITORY
 
-CASES = Path(__file__).resolve().parents[4] / "contracts" / "grammar" / "cases.json"
+CASES = REPOSITORY / "contracts" / "grammar" / "cases.json"
 
 
 class _Lookup:
