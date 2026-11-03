@@ -18,6 +18,7 @@ from httpx import Response
 from tz_ps_http.app import build_app
 from tz_ps_http.routes import JSON_MEDIA_TYPE
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 __all__ = ["JSON_MEDIA_TYPE"]
@@ -94,7 +95,6 @@ COUPLED_COMPONENTS: tuple[dict[str, Any], ...] = (
 )
 
 _TERMINAL = ("succeeded", "failed", "cancelled")
-_POLL_TIMEOUT_SECONDS = 120.0
 
 
 def build_client(
@@ -234,7 +234,7 @@ def store_dispatch_network(client: TestClient) -> None:
 
 
 def poll_until_terminal(client: TestClient, run_id: str) -> Response:
-    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+    deadline = time.monotonic() + TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         response = get(client, f"/api/runs/{run_id}")
         if response.json()["status"] in _TERMINAL:
