@@ -63,7 +63,7 @@ MEASURES_QUEUE_NAME = "tz-ps-measures"
 # 10: Outcome, held in SolveAttempt and Published, replaces is_success with status.
 # 11: solve_durably takes the run's input and target in place of its network.
 # 12: HandoverKeys, held in the solve request, gains run_values.
-# 13: backfill_measures_durably joins, which a process on 12 has not registered.
+# 13: write_missing_measures_durably joins, which a process on 12 has not registered.
 APPLICATION_VERSION = "13"
 
 _SUFFIX_LENGTH = 8
@@ -353,7 +353,7 @@ def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
 
 
 @DBOS.workflow()
-def backfill_measures_durably() -> list[MeasuresWritten]:
+def write_missing_measures_durably() -> list[MeasuresWritten]:
     """Lists the runs once, then a step per run, so a replay after a restart reads each
     finished run's result and works out only the runs still to do."""
     return [_write_missing_measures(run_id) for run_id in _list_runs_missing_measures()]

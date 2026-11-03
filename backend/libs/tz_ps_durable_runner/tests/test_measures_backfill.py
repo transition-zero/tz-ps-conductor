@@ -22,7 +22,7 @@ from tz_ps_durable_runner import (
     stop_durable_runtime,
     submit_measures_backfill,
 )
-from tz_ps_durable_runner.runtime import backfill_measures_durably
+from tz_ps_durable_runner.runtime import write_missing_measures_durably
 from tz_ps_ports import MeasuresWritten
 
 _TIMEOUT_SECONDS = 30.0
@@ -167,7 +167,7 @@ def test_a_restart_resumes_the_backfill_without_repeating_a_finished_run(
         )
     )
     try:
-        (recovered,) = DBOS.list_workflows(name=backfill_measures_durably.__qualname__)
+        (recovered,) = DBOS.list_workflows(name=write_missing_measures_durably.__qualname__)
         written = _wait_for(recovered.workflow_id)
     finally:
         stop_durable_runtime()

@@ -14,10 +14,10 @@ from tz_ps_durable_runner.runtime import (
     IMPORT_QUEUE_NAME,
     MEASURES_QUEUE_NAME,
     QUEUE_NAME,
-    backfill_measures_durably,
     build_workflow_id,
     import_durably,
     solve_durably,
+    write_missing_measures_durably,
 )
 
 _MEASURES_JOB = "measures"
@@ -84,7 +84,7 @@ def submit_measures_backfill() -> str:
     waiting in the queue when there is one, since it has not listed them yet, and a new
     one otherwise. One that already runs listed its runs before this call."""
     waiting = DBOS.list_workflows(
-        name=backfill_measures_durably.__qualname__,
+        name=write_missing_measures_durably.__qualname__,
         status=WorkflowStatusString.ENQUEUED.value,
         app_version=APPLICATION_VERSION,
         load_input=False,
@@ -94,7 +94,7 @@ def submit_measures_backfill() -> str:
         return waiting[0].workflow_id
     workflow_id = build_workflow_id(_MEASURES_JOB)
     with SetWorkflowID(workflow_id):
-        DBOS.enqueue_workflow(MEASURES_QUEUE_NAME, backfill_measures_durably)
+        DBOS.enqueue_workflow(MEASURES_QUEUE_NAME, write_missing_measures_durably)
     return workflow_id
 
 
