@@ -83,6 +83,25 @@ Feature: Reading the output series a solve wrote
       | index                          |
       | series item "generators/p/gas" |
 
+  Scenario Outline: A read that names a version is cacheable for good: <read>
+    Given a running API whose solver reports a p series with a gap for generator "gas"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the network's current version is remembered
+    And the output <read> is requested at the remembered version
+    Then the API answers 200
+    And the response is cacheable for good
+    When the output <read> is requested
+    Then the API answers 200
+    And the response sets no cache policy
+
+    Examples:
+      | read                           |
+      | series                         |
+      | index                          |
+      | series item "generators/p/gas" |
+
   Scenario: The output CSV names the version it was written at
     Given a running API whose solver reports a p series with a gap for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components

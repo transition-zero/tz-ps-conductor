@@ -4236,6 +4236,11 @@ paths:
           description: The output series, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names `version`: that version's bytes never
+                change. A read with no `version` sends none.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
@@ -4329,6 +4334,11 @@ paths:
           description: The output series held, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names `version`: that version's bytes never
+                change. A read with no `version` sends none.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
@@ -4481,6 +4491,11 @@ paths:
           description: The output series, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names `version`: that version's bytes never
+                change. A read with no `version` sends none.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
