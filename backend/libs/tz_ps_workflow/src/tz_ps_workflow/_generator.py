@@ -108,10 +108,10 @@ def _build_branch_lines(
     """Each branch ends by giving the condition's output, so a step after it reads one name."""
     output = build_output_name(step.step_id)
     if not steps:
-        return build_lines(build_value_code(step.branch_input, f"{output} = "), depth)
+        return build_lines(Assignment(output, build_value_code(step.branch_input)), depth)
     *leading, last = steps
     lines = _build_block_lines(leading, depth, read)
     if isinstance(last, StepCall):
         return [*lines, *build_lines(_build_call_code(last, output), depth)]
-    given = f"{output} = {build_output_name(last.step_id)}"
+    given = Assignment(output, build_output_name(last.step_id))
     return [*lines, *_build_condition_lines(last, depth, read), *build_lines(given, depth)]
