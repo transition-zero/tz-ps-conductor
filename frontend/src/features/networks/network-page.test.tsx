@@ -5,7 +5,6 @@ import { gridTestId } from "#/lib/data-grid/testing";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetComponentReferrersQueryKey,
-	getListAllComponentsQueryKey,
 	getListComponentsQueryKey,
 } from "#/sdk/generated/components/components";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
@@ -728,7 +727,7 @@ function cachedComponentListsOf(
 	project: string,
 	name: string,
 ) {
-	const lists = getListAllComponentsQueryKey(project, name)[0];
+	const lists = getListComponentsQueryKey(project, name, "")[0];
 	return queryClient
 		.getQueryCache()
 		.findAll()

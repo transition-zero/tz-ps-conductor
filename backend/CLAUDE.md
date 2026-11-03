@@ -330,7 +330,8 @@ section keeps only what none of them states.
   instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the
   default `LogCap` (1,000 head and 9,000 tail lines), so a whole log takes about one read.
 - **A `tz_ps_http` schema that reuses a domain model puts it on the wire** (`RunLogLine`,
-  `NetworkRef`, `SolveOption`), so a change to that model is a contract change.
+  `NetworkRef`), so a change to that model is a contract change. `SolveOption` is the
+  exception: its wire type subclasses it to make `description` opt-in.
 - **A route holding a network builds `ComponentTypeSpellings` from that network's
   framework, never from a mapping flattened across frameworks:** flattened, a second
   framework declaring the same `url_token` would silently win. Do not memoise one on a
@@ -339,6 +340,15 @@ section keeps only what none of them states.
   `Framework.revision`; a body that also depends on the machine digests that as well, as
   `solve-options` adds `SolveOptions.revision`. The headers are set by hand, so a new
   framework read answers through `_respond_unless_unchanged`.
+- **A part of a body that few readers need is opt-in through a boolean query parameter
+  named for it,** as `?descriptions=true` is on `list_framework_component_types`,
+  `get_framework_component_type` and `list_framework_solve_options`. Without it the
+  property is left out of the body, never sent as null, and the contract makes it
+  optional: the schema field is `str | SkipJsonSchema[None]` with
+  `Field(exclude_if=...)`, as `OptInDescription` is. The read's `ETag` digests the
+  parameter too, as `_build_described_etag` does, with a marker for the absent and the
+  present form alike, because the body moves with it and the ETag of an earlier body
+  must match neither.
 - **`GET /capabilities` answers from the running server, never from the config.**
   `dependencies.build_capabilities()` reads the warehouse the server opened
   (`NetworkWarehouse.keeps_history`), since the server may fall back from what the config

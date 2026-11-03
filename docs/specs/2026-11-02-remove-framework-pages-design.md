@@ -28,8 +28,10 @@ They are reached from:
 - the framework badge in a network's header (`features/networks/network-buttons.tsx:55-65`);
 - the url-token badge on a component grid page (`features/components/component-type-grid-page.tsx:407-418`).
 
-**Left out:** the backend and the HTTP API. Every operation the pages call is also called
-by pages that stay (see below), so no endpoint goes. The Python API's framework discovery
+**Left out:** every framework operation the pages call, which pages that stay also call
+(see below), so none of them goes. Decisions 4 and 8 (revised) change the backend for
+reasons outside the pages: four operations the app does not call are removed, and
+descriptions become opt-in. The Python API's framework discovery
 (`discover_frameworks`) is untouched. Showing the lost framework information somewhere else
 is a follow-up, not this epic; the badges and field descriptions can come back later
 (decisions 3 and 6).
@@ -126,6 +128,13 @@ and the counts are cheap and harmless.
 **Decided:** A. The backend and the contract keep every operation and field. The frontend's
 generated SDK may leave out what the app does not call (decision 7). By @jdunkerley (in a Claude Code session, 2026-11-02; recorded in a comment below).
 
+**Revised (2026-11-03):** the four operations the app does not call are removed from the
+backend and the contract: `update_component`, `delete_network_version`,
+`list_all_components` and `get_component` (their HTTP routes only; the Python API's
+`Network.update_component` and `Project.delete_network_version` stay). And descriptions
+become opt-in on the framework API (decision 8). `component_type_count` and `field_count`
+stay. Revised by @jdunkerley (in a Claude Code session, 2026-11-03; recorded in a comment below).
+
 ### 5. What an old `/frameworks/...` URL does — **Decided**
 
 - **Option A: "Page not found",** through the existing splat route (`_shell/$.tsx:1-8`).
@@ -190,6 +199,26 @@ operation.
 **Decided:** A, an exclude list. By @jdunkerley (in a Claude Code session, 2026-11-02;
 recorded in a comment below).
 
+**Revised (2026-11-03):** no filter. Orval generates the whole contract as before, and the
+operations the app does not call leave the contract instead (decision 4). The design's
+premise was also wrong: Orval's `input.filters` selects by tag or schema only, never by
+operation id (`@orval/core@8.44.0` `InputFiltersOptions`). Revised by @jdunkerley (in a Claude Code session, 2026-11-03; recorded in a comment below).
+
+### 8. Descriptions on the framework API — **Decided**
+
+Descriptions are in every framework read today: `ComponentTypeSummary.description`
+(`list_framework_component_types`), `ComponentTypeDescription.description` and each
+`FieldDescription.description` (`get_framework_component_type`), and
+`SolveOption.description` (`list_framework_solve_options`). After sub-issue 3 the app reads
+only the solve options' (`runs/solve-options-fields.tsx:193`).
+
+**Decided:** opt-in through a boolean query parameter, `?descriptions=true`, on all three
+reads. Without it the `description` property is left out of the body (optional in the
+contract), not null. The run dialog passes it when it lists solve options. A read's `ETag`
+moves with the parameter, since the body does. The convention goes in `backend/CLAUDE.md`.
+Not taken: `?include=descriptions` (a list-valued param for later opt-ins), `?view=full`;
+component types only; a null field. Revised by @jdunkerley (in a Claude Code session, 2026-11-03; recorded in a comment below).
+
 ## Changes by package
 
 - `frontend/src/routes/_shell/frameworks/`: deleted (3 routes, 63 lines).
@@ -213,9 +242,11 @@ recorded in a comment below).
 - `frontend/scripts/a11y-audit.ts`, `a11y-findings.ts`: `/frameworks` start path removed.
 - `frontend/CLAUDE.md`: the `SECTIONS` rule removed.
 - `frontend/src/test/server.ts:52-53`: comment naming the picker updated.
-- `contracts/`, `backend/`: none (decision 4).
-- `frontend/orval.config.ts`, `frontend/src/sdk/generated/`, `frontend/CLAUDE.md`: the
-  filter and its convention, and the regenerated SDK (decision 7).
+- `contracts/openapi/core-api.yaml`, `backend/libs/tz_ps_http/` and its scenarios: the four
+  uncalled operations removed (decision 4); `descriptions` on the three framework reads
+  (decision 8); the convention in `backend/CLAUDE.md`.
+- `frontend/src/sdk/generated/`: regenerated from the contract; the run dialog asks for
+  solve-option descriptions (decision 8).
 - `desktop/`, docs: none. The historical specs that describe the pages stay as written.
 
 ## Test plan
@@ -232,8 +263,10 @@ recorded in a comment below).
 | The series sheet's description names no field description | `series-sheet` test: the description reads the unit and the timestep sentence only |
 | An old framework URL answers "Page not found" in the shell (decision 5 A) | e2e: visiting `/frameworks/pypsa` shows the shell's not-found page |
 | Dropping a file still works on the pages that stay | `network-drop.test.tsx` (`:227`) moved off `/frameworks` to a projects path |
-| The API is unchanged (decision 4 A) | `framework_description.feature` passes as it stands |
-| The generated SDK holds no operation the app does not call (decision 7) | `make -C frontend api` leaves the tree clean, and the frontend typechecks and builds without the left-out operations |
+| None of the four uncalled operations is served or in the contract (decision 4, revised) | `api_problem_documents.feature`: a read and a merge patch of one component and a delete of one version answer 405 `method-not-allowed`, a read of every component 404 `not-found`; `api_contract_conformance.feature` passes |
+| Each framework read leaves `description` out unless asked, and its `ETag` moves with the asking (decision 8) | `framework_description.feature`: for the component type list, one component type and the solve options, no object in the default body carries a description, every one carries it with `?descriptions=true`, and the two `ETag`s differ |
+| The run dialog still shows each solve option's description (decision 8) | `run-network.test.tsx`: the dialog shows a description the server answers only with `descriptions=true` |
+| The generated SDK holds no operation the app does not call (decision 7, revised) | `make -C frontend api` leaves the tree clean, with Orval's config as on `main` |
 
 Deleted with the pages: `features/frameworks/*.test.tsx`, `explorer/frameworks-tree.test.tsx`,
 `shell/section-switcher.test.tsx`, `e2e/frameworks.spec.ts` and its four snapshots.
