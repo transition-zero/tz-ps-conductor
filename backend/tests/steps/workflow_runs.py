@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 import pytest
 import tz_ps_pypsa
@@ -148,7 +148,7 @@ def _build_one_solve() -> Workflow:
     )
 
 
-def _run_to_end(context: WorkflowRunContext, workflow: Workflow, **values: object) -> None:
+def _run_to_end(context: WorkflowRunContext, workflow: Workflow, **values: Any) -> None:
     base = NetworkRef(project=_PROJECT, name=_NETWORK)
     context.run = get_finished_run(workflow.run(base=base, **values), seconds=_RUN_SECONDS)
 
