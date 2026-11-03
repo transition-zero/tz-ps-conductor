@@ -4,7 +4,7 @@
 #   docker build --target sienna -t tz-ps-composer:<wheel version>-sienna .
 
 # The digest is the one backend/runtimes/sienna/pins.toml names; change both together.
-ARG SIENNA_RUNTIME=ghcr.io/transition-zero/tz-ps-composer/sienna-runtime@sha256:5c22951c4d13d1c6cf3eeba85a846879e4944973e14d628ffd03a6dcef23d950
+ARG SIENNA_RUNTIME=ghcr.io/transition-zero/tz-ps-composer/sienna-runtime@sha256:21900e5675424d9a4edcaa7618e48d7841120d1e8df4280ce83810711d62f792
 
 FROM node:22-trixie-slim@sha256:b26b04c123d9ff8ab646ceb18b9d75a1173acf64b9a401094b906d27b29338d4 AS frontend
 RUN apt-get update \
