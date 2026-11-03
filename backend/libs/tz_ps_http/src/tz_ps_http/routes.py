@@ -751,8 +751,11 @@ def get_network_series(
     return _build_series_json_response(read, read.iterate_json())
 
 
+_IMMUTABLE = "private, max-age=31536000, immutable"
+
+
 def _build_series_json_response(
-    read: NetworkSeriesRead, body: Iterator[bytes]
+    read: NetworkSeriesRead, body: Iterator[bytes], *, immutable: bool = False
 ) -> StreamingResponse:
     # Taken here, while a failing query can still answer its problem status: once the
     # StreamingResponse starts, it has sent 200.
@@ -760,7 +763,8 @@ def _build_series_json_response(
     return StreamingResponse(
         itertools.chain((first_chunk,), body),
         media_type=JSON_MEDIA_TYPE,
-        headers={"ETag": f'"{read.version_id}"'},
+        headers={"ETag": f'"{read.version_id}"'}
+        | ({"Cache-Control": _IMMUTABLE} if immutable else {}),
         # A response that never starts never runs the iterator's own discard.
         background=BackgroundTask(read.discard),
     )
@@ -799,10 +803,12 @@ def get_network_series_index(
 
 
 def _build_series_index_resource(
-    index: SeriesIndex, response: Response
+    index: SeriesIndex, response: Response, *, immutable: bool = False
 ) -> schemas.NetworkSeriesIndex:
     version_id = index.record.version.version_id
     _set_etag(response, version_id)
+    if immutable:
+        response.headers["Cache-Control"] = _IMMUTABLE
     return schemas.NetworkSeriesIndex(
         version_id=version_id,
         series=_build_lengths_by_token(
@@ -2142,7 +2148,7 @@ def get_network_output_series(
         limit=limit,
         staging_id=get_correlation_id(request),
     )
-    return _build_series_json_response(read, read.iterate_json())
+    return _build_series_json_response(read, read.iterate_json(), immutable=version is not None)
 
 
 @router.get(
@@ -2173,7 +2179,7 @@ def get_network_output_series_index(
         attributes=attribute or (),
         component_names=component or (),
     )
-    return _build_series_index_resource(index, response)
+    return _build_series_index_resource(index, response, immutable=version is not None)
 
 
 @router.post(
@@ -2241,7 +2247,9 @@ def get_network_output_series_item(
             limit=limit,
             staging_id=get_correlation_id(request),
         )
-        return _build_series_json_response(read, read.iterate_item_json())
+        return _build_series_json_response(
+            read, read.iterate_item_json(), immutable=version is not None
+        )
 
 
 IfNoneMatch = Annotated[str | None, Header()]

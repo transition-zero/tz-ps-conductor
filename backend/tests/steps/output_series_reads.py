@@ -239,3 +239,18 @@ def _(lifecycle_context: LifecycleContext, values: str) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.response is not None, "no request has been sent"
     assert lifecycle_context.response.headers["ETag"] == f'"{lifecycle_context.version_id}"'
+
+
+@then("the response is cacheable for good")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None, "no request has been sent"
+    assert (
+        lifecycle_context.response.headers["Cache-Control"]
+        == "private, max-age=31536000, immutable"
+    )
+
+
+@then("the response sets no cache policy")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None, "no request has been sent"
+    assert "Cache-Control" not in lifecycle_context.response.headers
