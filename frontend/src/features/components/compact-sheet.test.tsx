@@ -109,12 +109,14 @@ async function openSheet() {
 	return sheet;
 }
 
-test.each([
+const FIELDS = [
 	["textbox", "P Nom", "Nominal power."],
 	["combobox", "Bus", "The bus the generator feeds."],
 	["checkbox", "Committable, default", "Use unit commitment."],
-] as const)(
-	"a %s's description is its accessible description, shown under its name only while the name is hovered",
+] as const;
+
+test.each(FIELDS)(
+	"hovering a %s's name shows no description",
 	async (role, name, description) => {
 		// Arrange
 		arrange();
@@ -124,33 +126,18 @@ test.each([
 		const label = input
 			.closest("[data-slot=field]")
 			?.querySelector("[data-slot=field-label]") as HTMLElement;
-		expect(input).toHaveAccessibleDescription(description);
-		expect(sheet.getByText(description)).toHaveClass("sr-only");
 
 		// Act
 		await userEvent.hover(label);
 
 		// Assert
-		await waitFor(() =>
-			expect(sheet.getByText(description)).not.toHaveClass("sr-only"),
-		);
-
-		// Act
-		await userEvent.unhover(label);
-
-		// Assert
-		await waitFor(() =>
-			expect(sheet.getByText(description)).toHaveClass("sr-only"),
-		);
+		expect(sheet.queryByText(description)).not.toBeInTheDocument();
+		expect(input).not.toHaveAccessibleDescription();
 	},
 );
 
-test.each([
-	["textbox", "P Nom", "Nominal power."],
-	["combobox", "Bus", "The bus the generator feeds."],
-	["checkbox", "Committable, default", "Use unit commitment."],
-] as const)(
-	"a %s's description is shown under its name while it has keyboard focus",
+test.each(FIELDS)(
+	"a %s with keyboard focus shows no description",
 	async (role, name, description) => {
 		// Arrange
 		arrange();
@@ -159,36 +146,16 @@ test.each([
 		const input = sheet.getByRole(role, { name });
 		input.focus();
 		await userEvent.tab();
-		expect(sheet.getByText(description)).toHaveClass("sr-only");
 
 		// Act
 		await userEvent.tab({ shift: true });
 
 		// Assert
 		expect(input).toHaveFocus();
-		expect(sheet.getByText(description)).not.toHaveClass("sr-only");
-
-		// Act
-		await userEvent.tab();
-
-		// Assert
-		expect(sheet.getByText(description)).toHaveClass("sr-only");
+		expect(sheet.queryByText(description)).not.toBeInTheDocument();
+		expect(input).not.toHaveAccessibleDescription();
 	},
 );
-
-test("a click into a field does not show its description", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-	const sheet = await openSheet();
-
-	// Act
-	await userEvent.click(sheet.getByRole("textbox", { name: "P Nom" }));
-
-	// Assert
-	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveFocus();
-	expect(sheet.getByText("Nominal power.")).toHaveClass("sr-only");
-});
 
 test("a required bool field left unset is marked invalid on its checkbox", async () => {
 	// Arrange
@@ -224,20 +191,6 @@ test("a required bool field left unset is marked invalid on its checkbox", async
 	const active = sheet.getByRole("checkbox", { name: "Active, default" });
 	await waitFor(() => expect(active).toBeInvalid());
 	expect(active).toHaveAccessibleDescription("Active is required.");
-});
-
-test("a field with no description has none", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-
-	// Act
-	const sheet = await openSheet();
-
-	// Assert
-	expect(
-		sheet.getByRole("textbox", { name: "Marginal Cost" }),
-	).not.toHaveAttribute("aria-describedby");
 });
 
 test("a refusal shows in the field it belongs to", async () => {
