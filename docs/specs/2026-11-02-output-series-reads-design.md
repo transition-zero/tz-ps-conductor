@@ -108,6 +108,7 @@ Today the set view counts holders from the whole results body (`attribute-series
 - **Option B: an additive flag that leaves the series out** (for example `?series=false`).
   - It answers the objective, the constraints and the output constants, built from a read with no series (`Project.get_network_no_series`, as `list_components` uses at `routes.py:2013`).
   - The version grid, the rail and the run page switch to it.
+  - An output series of one value is answered as a constant, so a single-snapshot network's grid still shows each value in its cell.
   - The slim form takes a memory bound. `backend/CLAUDE.md`'s "Add no memory bound for the results response" then covers only the whole form.
 - **Option C: network results stop carrying series** (a breaking change). `GET /runs/{id}/results` stays whole.
 
