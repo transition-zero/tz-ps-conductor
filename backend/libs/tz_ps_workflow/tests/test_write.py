@@ -6,7 +6,9 @@ import subprocess
 import sys
 import types
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from typing import Final
 
 import pytest
 from tz_ps_models import NetworkRef
@@ -191,6 +193,26 @@ def _build_long_name_with_a_variable() -> Workflow:
     return Workflow(_LONG_NAME).add_variable("base", NetworkRef)
 
 
+# At 65 characters, "    <id>_output = set_component_values(" is 100 columns.
+_STEP_ID_AT_THE_LINE_LENGTH: Final = 65
+
+
+def _build_long_step_id(length: int) -> Workflow:
+    return (
+        Workflow("long-step-id")
+        .add_variable("base", NetworkRef)
+        .add_step("load", load, Var("base"))
+        .add_step(
+            "s" * length,
+            set_component_values,
+            component_type="Generator",
+            name="gas-1",
+            marginal_cost=50.0,
+        )
+        .add_step("save", save, title="Long step id")
+    )
+
+
 _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "cheap_gas.py": _build_cheap_gas,
     "retire_coal.py": _build_retire_coal,
@@ -198,6 +220,8 @@ _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "empty.py": _build_empty,
     "long_name.py": _build_long_name,
     "long_name_with_a_variable.py": _build_long_name_with_a_variable,
+    "step_call_at_100_columns.py": partial(_build_long_step_id, _STEP_ID_AT_THE_LINE_LENGTH),
+    "step_call_at_101_columns.py": partial(_build_long_step_id, _STEP_ID_AT_THE_LINE_LENGTH + 1),
 }
 
 
@@ -302,6 +326,23 @@ def test_each_generated_module_passes_ruff_format_and_the_import_order_check(
 
     assert (formatted.returncode, formatted.stdout) == (0, "")
     assert imports.returncode == 0, imports.stdout
+
+
+def test_a_step_call_whose_first_line_fits_splits_only_its_own_brackets(tmp_path: Path) -> None:
+    _build_long_step_id(_STEP_ID_AT_THE_LINE_LENGTH).write(tmp_path / "long_step_id.py")
+
+    lines = (tmp_path / "long_step_id.py").read_text(encoding="utf-8").splitlines()
+    assert f"    {'s' * _STEP_ID_AT_THE_LINE_LENGTH}_output = set_component_values(" in lines
+
+
+def test_a_step_call_whose_first_line_does_not_fit_is_wrapped_in_parentheses(
+    tmp_path: Path,
+) -> None:
+    _build_long_step_id(_STEP_ID_AT_THE_LINE_LENGTH + 1).write(tmp_path / "long_step_id.py")
+
+    lines = (tmp_path / "long_step_id.py").read_text(encoding="utf-8").splitlines()
+    start = lines.index(f"    {'s' * (_STEP_ID_AT_THE_LINE_LENGTH + 1)}_output = (")
+    assert lines[start + 1] == "        set_component_values("
 
 
 def test_a_step_that_names_no_input_reads_the_output_of_the_step_before_it(
