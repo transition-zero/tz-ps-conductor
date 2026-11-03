@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import get, network_url
@@ -47,34 +49,59 @@ def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesCo
         assert slim[key] == whole[key], key
 
 
-@then("the results without series hold exactly the constants the whole results hold")
+def _held_values(outputs: dict[str, Any]) -> list[tuple[str, str, str, Any]]:
+    return [
+        (token, attribute, component, value)
+        for token, attributes in outputs.items()
+        for attribute, components in attributes.items()
+        for component, value in components.items()
+    ]
+
+
+@then(
+    "the results without series hold exactly the constants and the series of one value "
+    "the whole results hold, each as a constant"
+)
 def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext) -> None:
-    whole = output_series_context.results["outputs"]
-    constants = {
-        token: {
-            attribute: {
-                component: value
-                for component, value in components.items()
-                if not isinstance(value, list)
-            }
-            for attribute, components in attributes.items()
-        }
-        for token, attributes in whole.items()
-    }
+    held = _held_values(output_series_context.results["outputs"])
+    assert any(isinstance(value, list) for *_, value in held), (
+        "the results hold no series, so this test proves nothing"
+    )
     expected = {
-        token: {attribute: held for attribute, held in attributes.items() if held}
-        for token, attributes in constants.items()
+        (token, attribute, component): value[0] if isinstance(value, list) else value
+        for token, attribute, component, value in held
+        if not isinstance(value, list) or len(value) == 1
     }
-    assert any(expected.values()), "the results hold no constant, so this test proves nothing"
-    assert any(
-        isinstance(value, list)
-        for attributes in whole.values()
-        for components in attributes.values()
-        for value in components.values()
-    ), "the results hold no series, so this test proves nothing"
-    assert _body(lifecycle_context)["outputs"] == {
-        token: attributes for token, attributes in expected.items() if attributes
+    assert any(len(value) == 1 for *_, value in held if isinstance(value, list)), (
+        "the results hold no series of one value, so this test proves nothing"
+    )
+    actual = {
+        (token, attribute, component): value
+        for token, attribute, component, value in _held_values(_body(lifecycle_context)["outputs"])
     }
+    assert actual == expected
+
+
+@then("the results without series leave out every series of more than one value")
+def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext) -> None:
+    long = {
+        (token, attribute, component)
+        for token, attribute, component, value in _held_values(
+            output_series_context.results["outputs"]
+        )
+        if isinstance(value, list) and len(value) > 1
+    }
+    assert long, "the results hold no series of more than one value, so this test proves nothing"
+    held = {
+        (token, attribute, component)
+        for token, attribute, component, _ in _held_values(_body(lifecycle_context)["outputs"])
+    }
+    assert not long & held
+
+
+@then(parsers.parse('generator "{name}" reports a p of {value:f} as a constant'))
+def _(lifecycle_context: LifecycleContext, name: str, value: float) -> None:
+    assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == value
 
 
 @then("the results without series name the remembered version")

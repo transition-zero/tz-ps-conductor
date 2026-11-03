@@ -636,6 +636,32 @@ test("the solved grid and the constraints read the results without series, and n
 	expect(seriesReads).toEqual([]);
 });
 
+test("an output series of one value shows its value in the cell, and a longer one a series chip", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	server.use(
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: { generators: { p: { "ES1-solar": 5 } } },
+		}),
+		getGetNetworkOutputSeriesIndexMockHandler({
+			version_id: "v-10",
+			series: { generators: { p: { "ES1-solar": 1, "ES1-ccgt": 3 } } },
+		}),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+	const longer = await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p"));
+
+	// Assert
+	expect(longer).toHaveTextContent("Series · 3");
+	const single = screen.getByTestId(gridTestId.cell("ES1-solar", "p"));
+	expect(single).toHaveTextContent("5");
+	expect(single).not.toHaveTextContent("Series");
+});
+
 test("an output a solved component holds no value for shows a dash, not its default, while an unset input shows its default", async () => {
 	// Arrange
 	arrangeNetwork();

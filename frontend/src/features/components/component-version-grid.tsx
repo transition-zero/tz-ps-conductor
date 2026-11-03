@@ -19,7 +19,12 @@ import { Skeleton } from "#/ui/components/skeleton";
 import { componentBody, type DraftRow } from "./draft/draft";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import { componentColumns, fillToWidth } from "./grid/columns";
-import { defaultColumns, gridFields, NO_SERIES } from "./grid/grid-fields";
+import {
+	defaultColumns,
+	gridFields,
+	NO_SERIES,
+	type TypeSeries,
+} from "./grid/grid-fields";
 import { type GridScope, GridScopeContext } from "./grid/grid-scope";
 import { componentRowsQueryOptions } from "./rows/component-rows";
 import { typeLabel, typeMaps } from "./type-label";
@@ -30,8 +35,9 @@ type TypeOutputs = Readonly<
 	Record<string, Readonly<Record<string, number | readonly number[]>>>
 >;
 
-// A version's output constants are in its results, not its component bodies. Its output
-// series are counted by the output index and read when one is opened.
+// A version's output constants, and each output series of one value, are in its results,
+// not its component bodies. Its longer output series are counted by the output index and
+// read when one is opened.
 function withOutputs(body: ComponentBody, outputs: TypeOutputs): ComponentBody {
 	const values = Object.entries(outputs).flatMap(([field, byName]) => {
 		const value = byName[body.name];
@@ -43,6 +49,15 @@ function withOutputs(body: ComponentBody, outputs: TypeOutputs): ComponentBody {
 	return values.length === 0
 		? body
 		: { ...body, ...Object.fromEntries(values) };
+}
+
+function longerThanOne(held: TypeSeries): TypeSeries {
+	return Object.fromEntries(
+		Object.entries(held).flatMap(([field, byName]) => {
+			const longer = Object.entries(byName).filter(([, length]) => length > 1);
+			return longer.length === 0 ? [] : [[field, Object.fromEntries(longer)]];
+		}),
+	);
 }
 
 function typeOutputs(
@@ -93,10 +108,13 @@ export function ComponentVersionGrid({
 		[results.data, type],
 	);
 	const inputSeries = seriesIndex.data?.series[type] ?? NO_SERIES;
-	const heldOutputs = outputIndex.data?.series[type] ?? NO_SERIES;
+	const outputSeries = useMemo(
+		() => longerThanOne(outputIndex.data?.series[type] ?? NO_SERIES),
+		[outputIndex.data, type],
+	);
 	const series = useMemo(
-		() => ({ ...inputSeries, ...heldOutputs }),
-		[inputSeries, heldOutputs],
+		() => ({ ...inputSeries, ...outputSeries }),
+		[inputSeries, outputSeries],
 	);
 
 	const rows = useMemo(

@@ -2085,8 +2085,8 @@ def list_all_components(
     tags=["networks"],
     description=(
         "What the solve that wrote this version produced. With `series=false` an output "
-        "that holds a value for each snapshot is left out, and none is read: the outputs "
-        "are the constants and the curves."
+        "series of more than one value is left out and none is read: the outputs are the "
+        "constants, the curves and each series of one value as a constant."
     ),
 )
 def get_network_results(
@@ -2115,12 +2115,19 @@ def get_network_results(
     if info.status is not NetworkStatus.SUCCEEDED:
         raise NetworkNotSolvedError(holder.name, name, info.status.value)
     result = build_run_result(model)
+    outputs = build_outputs(result)
+    if not series:
+        for token, by_attribute in holder.read_single_value_outputs(
+            name, version_id=info.version_id
+        ).items():
+            for attribute, by_component in by_attribute.items():
+                outputs.setdefault(token, {}).setdefault(attribute, {}).update(by_component)
     return schemas.NetworkResults(
         version_id=info.version_id,
         authoring_run_id=info.authoring_run_id,
         objective=get_objective(result, f"network {name!r} in project {holder.name!r}"),
         snapshots=list(result.timesteps),
-        outputs=build_outputs(result),
+        outputs=outputs,
         constraints=build_constraint_results(result),
     )
 

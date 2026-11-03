@@ -58,10 +58,10 @@ export type GetNetworkResultsParams = {
  */
 version?: string;
 /**
- * `false` leaves out each output that holds a value for each snapshot and reads
- * none: `outputs` then holds the constants and the curves, and the rest of the
- * body is as it is whole. The output series are read from
- * `GET …/results/series`, and counted by `GET …/results/series:index`.
+ * `false` leaves out each output series of more than one value and reads none:
+ * `outputs` then holds the constants, the curves and each series of one value as
+ * a constant, and the rest of the body is as it is whole. The output series are
+ * read from `GET …/results/series`, and counted by `GET …/results/series:index`.
  */
 series?: boolean;
 };

@@ -588,8 +588,8 @@ DuckDB binds that solver alone.
   the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
   the other.
 - **Add no memory bound for the whole results response:** a results route answers JSON, so
-  it makes a Python object per number by design. `GET …/results?series=false` leaves the
-  series out and reads none, and `tests/test_series_read_memory.py` bounds it. Below the
+  it makes a Python object per number by design. `GET …/results?series=false` leaves out
+  each series of more than one value and reads none of them, and `tests/test_series_read_memory.py` bounds it. Below the
   whole form, a version's load holds its series as arrays, with no Python object per number.
   `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` bounds the load, and
   `tests/test_series_read_memory.py` bounds the input series read.
