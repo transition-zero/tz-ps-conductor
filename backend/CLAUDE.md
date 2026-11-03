@@ -334,7 +334,8 @@ section keeps only what none of them states.
   instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the
   default `LogCap` (1,000 head and 9,000 tail lines), so a whole log takes about one read.
 - **A `tz_ps_http` schema that reuses a domain model puts it on the wire** (`RunLogLine`,
-  `NetworkRef`, `SolveOption`), so a change to that model is a contract change.
+  `NetworkRef`), so a change to that model is a contract change. `SolveOption` is the
+  exception: its wire type subclasses it to make `description` opt-in.
 - **A route holding a network builds `ComponentTypeSpellings` from that network's
   framework, never from a mapping flattened across frameworks:** flattened, a second
   framework declaring the same `url_token` would silently win. Do not memoise one on a
@@ -343,6 +344,15 @@ section keeps only what none of them states.
   `Framework.revision`; a body that also depends on the machine digests that as well, as
   `solve-options` adds `SolveOptions.revision`. The headers are set by hand, so a new
   framework read answers through `_respond_unless_unchanged`.
+- **A part of a body that few readers need is opt-in through a boolean query parameter
+  named for it,** as `?descriptions=true` is on `list_framework_component_types`,
+  `get_framework_component_type` and `list_framework_solve_options`. Without it the
+  property is left out of the body, never sent as null, and the contract makes it
+  optional: the schema field is `str | SkipJsonSchema[None]` with
+  `Field(exclude_if=...)`, as `OptInDescription` is. The read's `ETag` digests the
+  parameter too, as `_build_described_etag` does, with a marker for the absent and the
+  present form alike, because the body moves with it and the ETag of an earlier body
+  must match neither.
 - **`GET /capabilities` answers from the running server, never from the config.**
   `dependencies.build_capabilities()` reads the warehouse the server opened
   (`NetworkWarehouse.keeps_history`), since the server may fall back from what the config
@@ -435,9 +445,10 @@ section keeps only what none of them states.
   the model alone uses a private helper. Versions are listed through `list_versions` and
   its filters, on `NetworkWarehouse`, `Project` and `Network`; there is no `list_solves`.
 - **`update` takes its content as one union,** `VersionContent` (`NetworkModel |
-  SolveResult | StepSave | SeriesChange | TimestepsChange | ConstraintsChange | None`), so
-  each form carries its own facts and no call can pass a wrong combination. The `NetworkWarehouse.update`
-  docstring is the contract.
+  SolveResult | StepSave | TimestepsChange | ConstraintsChange | ComponentsChange | None`),
+  so each form carries its own facts and no call can pass a wrong combination. A series
+  change goes through `write_series` instead. The `NetworkWarehouse.update` docstring is
+  the contract.
 - **Each port has an async form with the same methods as coroutines,** and a rule is
   written once, on the sync form.
   - **A sync PostgreSQL call past its limit raises `StorageTimeoutError`; the async form
@@ -671,12 +682,13 @@ DuckDB binds that solver alone.
 - **An inline series spells a non-finite number as a string** of `NON_FINITE_BY_SPELLING`,
   whatever spelling the stored document held: a bare `NaN` token and `null` read back, and
   the next write spells them as strings.
-- **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write and a read to a
-  cost for each value.** A child process writes about one million and about ten million
-  values through `NetworkWarehouse.add`, and the test limits the growth of its RSS for each
-  added value. RSS, because `tracemalloc` does not see what numpy and DuckDB hold. A read is
-  measured in a child of its own, after the write's child, because a read in the writing
-  process reuses the memory the write released and measures too low.
+- **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write, a read and an
+  edit to a cost for each value, on every warehouse kind.** A child process writes about one
+  million and about ten million values through `NetworkWarehouse.add`, and the test limits
+  the growth of its RSS for each added value. RSS, because `tracemalloc` does not see what
+  numpy and DuckDB hold. A read, and an edit that saves the whole network, are each measured
+  in a child of their own, after the write's child, because a call in the writing process
+  reuses the memory the write released and measures too low.
 
 #### The warehouse read
 
@@ -684,7 +696,8 @@ DuckDB binds that solver alone.
   `ParquetSeriesReader.read_values` give one read-only array for each series, through
   `_series_arrays.read_series_arrays`. `_series_codec.parse_stored_network` gives the arrays
   and the stored document to `NetworkModel.parse_with_series_values`, which copies each array
-  into the model.
+  into the model. The PostgreSQL warehouse gives each part of the series to
+  `NetworkAwaitingSeries` instead, so it holds one part beside the model's copy.
 - **The values come back in parts of `PART_VALUE_COUNT` rows of one file.** Each part goes
   straight to its place in one array, at the series' start plus its timestep index, so DuckDB
   neither sorts the values nor holds them all. The filters on `filename` and

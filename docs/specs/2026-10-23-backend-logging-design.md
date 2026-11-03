@@ -328,6 +328,7 @@ D4 puts the contextvars in `tz_ps_ports`, which `tz_ps_http` reached only throug
 | uvicorn, DBOS and a forwarded pypsa WARNING take our format; pypsa INFO does not reach the file | `configure_logging` with a file; records on each logger; the solve child through `LocalProcessSolver` |
 | A taken port still prints uvicorn's bind-error text | `tz-ps-composer serve` on a bound port; stderr matches `supervisor.ts`'s `PORT_TAKEN` |
 | `serve` prints the JSON `listening` line | `tz_ps_app/tests/test_main.py` |
+| `serve` prints one `startup-failed` event (`reason`, `detail`) when start-up fails, for a refused lifespan, an unusable root and a held root | `tz_ps_app/tests/test_main.py`; `desktop/tests/supervisor.spec.ts` reads it ahead of the traceback |
 | A record in a request carries its request id, including the unmapped 500 | API client + file handler |
 | An unmapped 500 under uvicorn is one ERROR; uvicorn's other records still reach the file | scenario: a real `uvicorn.Server` with `log_config=None` + file handler |
 | A failed publish, or retries run out, is one ERROR naming the job and none from DBOS; DBOS still logs a failure the runner did not | the workflow started through DBOS; file handler / a handler on `dbos` |

@@ -685,6 +685,21 @@ describe("planImport: series and curves (decision G)", () => {
 		expect(planned.warnings).toEqual([]);
 	});
 
+	test("skips a series label as the chip shows it, with a capital", () => {
+		// Act
+		const planned = plan('name,p_max_pu\nG1,"Series · 8,760"', {
+			saved: [G1],
+			series: { p_max_pu: { G1: 8760 } },
+		});
+
+		// Assert
+		expect(rowNamed(planned, "G1")).toMatchObject({
+			state: "unchanged",
+			warnings: [],
+		});
+		expect(planned.warnings).toEqual([]);
+	});
+
 	test("reads a JSON curve of two or more numeric points", () => {
 		// Act
 		const planned = plan(

@@ -40,6 +40,7 @@ from tz_ps_workflow import (
     step,
 )
 from tz_ps_workflow._graph import StepCall
+from tz_ps_workflow._types import find_field_type
 
 from tz_ps_composer import Network
 
@@ -68,6 +69,22 @@ if TYPE_CHECKING:
 @step(name="hidden.passthrough", version=1)
 def passthrough(net: Network) -> Network:
     return net
+"""
+
+_HIDDEN_FIELD_STEPS = """\
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from decimal import Decimal
+
+
+@dataclass(frozen=True)
+class Report:
+    cost: float
+    exact: Decimal
 """
 
 _PROTOCOL_STEPS = """\
@@ -246,6 +263,16 @@ def test_add_step_refuses_a_step_whose_annotation_python_cannot_resolve(
 
     with pytest.raises(UnresolvedAnnotationError, match="'passthrough'.*Network"):
         _start_workflow().add_step("hidden", hidden.passthrough)
+
+
+def test_a_dataclass_field_whose_annotation_python_cannot_resolve_is_refused(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    # A step cannot return a dataclass, but a loop's LoopResult is one.
+    hidden = build_step_module("hidden_field_steps", _HIDDEN_FIELD_STEPS)
+
+    with pytest.raises(UnresolvedAnnotationError, match="'Report'.*Decimal"):
+        find_field_type(hidden.Report, "cost")
 
 
 def test_add_step_refuses_a_value_for_an_annotation_pydantic_cannot_check(

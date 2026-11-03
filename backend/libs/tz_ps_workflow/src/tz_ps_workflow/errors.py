@@ -107,3 +107,8 @@ class UnsetAttributeError(WorkflowError): ...
 
 
 class SaveTargetError(WorkflowError): ...
+
+
+class StepExitedError(WorkflowError):
+    """Takes the place of a step's ``SystemExit`` or ``KeyboardInterrupt``, which would stop
+    the run's event loop if it left the step's task."""

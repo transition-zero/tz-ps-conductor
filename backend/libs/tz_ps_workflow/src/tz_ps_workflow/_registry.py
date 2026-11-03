@@ -103,7 +103,7 @@ def list_steps() -> list[StepDescription]:
 def _build_registry() -> StepRegistry:
     steps: list[StepDescription] = []
     broken: list[_BrokenModule] = []
-    for entry_point in importlib.metadata.entry_points(group=STEP_ENTRY_POINT_GROUP):
+    for entry_point in _list_entry_points_once_per_module():
         package = entry_point.dist.name if entry_point.dist is not None else entry_point.name
         try:
             module = importlib.import_module(entry_point.value)
@@ -113,6 +113,18 @@ def _build_registry() -> StepRegistry:
             continue
         steps.extend(_iterate_steps_of(module, package))
     return StepRegistry(tuple(steps), tuple(broken))
+
+
+def _list_entry_points_once_per_module() -> list[importlib.metadata.EntryPoint]:
+    """A module that two entry points announce is read once, or each of its step names would
+    count as announced twice, and no step of it could be used."""
+    seen: set[str] = set()
+    unique: list[importlib.metadata.EntryPoint] = []
+    for entry_point in importlib.metadata.entry_points(group=STEP_ENTRY_POINT_GROUP):
+        if entry_point.value not in seen:
+            seen.add(entry_point.value)
+            unique.append(entry_point)
+    return unique
 
 
 def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDescription]:

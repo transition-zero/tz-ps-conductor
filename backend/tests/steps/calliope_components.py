@@ -4,6 +4,7 @@ import importlib.metadata
 import json
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 import tz_ps_calliope  # noqa: F401  (registers the framework, as discovery would)
@@ -144,12 +145,11 @@ def _read_version(context: LifecycleContext) -> str:
     return version
 
 
-def _send_merge_patch(context: LifecycleContext, url: str, body: dict[str, Any]) -> None:
-    context.response = _client(context).patch(
-        url,
-        content=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/merge-patch+json"},
-    )
+def _get_listed(context: LifecycleContext, token: str, name: str) -> dict[str, Any]:
+    listed = get(_client(context), f"{components_url(token)}?name_prefix={quote(name)}").json()
+    (held,) = [item for item in listed["items"] if item["name"] == name]
+    found: dict[str, Any] = held
+    return found
 
 
 def _send_batch(context: LifecycleContext, operations: list[dict[str, Any]]) -> None:
@@ -388,7 +388,7 @@ def _(lifecycle_context: LifecycleContext, name: str, tech: str, node: str) -> N
     )
 
 
-@when(parsers.parse("a client PATCHes {token}/{name} with ensure_feasibility {value}"))
+@when(parsers.parse("a client updates {token}/{name} with ensure_feasibility {value}"))
 def _(
     lifecycle_context: LifecycleContext,
     calliope_context: CalliopeContext,
@@ -397,8 +397,8 @@ def _(
     value: str,
 ) -> None:
     calliope_context.version_before = _read_version(lifecycle_context)
-    url = f"{components_url(token)}/{name}"
-    _send_merge_patch(lifecycle_context, url, {"ensure_feasibility": json.loads(value)})
+    body = {"ensure_feasibility": json.loads(value)}
+    _send_batch(lifecycle_context, [{"op": "update", "type": token, "name": name, "body": body}])
 
 
 @when(parsers.parse("a client deletes {token}/{name} with cascade=true"))
@@ -410,7 +410,9 @@ def _(lifecycle_context: LifecycleContext, token: str, name: str) -> None:
 
 @when(parsers.parse('a client renames Tech "{old}" to "{new}" on its own'))
 def _(lifecycle_context: LifecycleContext, old: str, new: str) -> None:
-    _send_merge_patch(lifecycle_context, f"{components_url('techs')}/{old}", {"name": new})
+    _send_batch(
+        lifecycle_context, [{"op": "update", "type": "techs", "name": old, "body": {"name": new}}]
+    )
 
 
 @when(
@@ -472,7 +474,7 @@ def _(calliope_context: CalliopeContext) -> None:
 )
 def _(lifecycle_context: LifecycleContext, tech: str, base_tech: str, same: str) -> None:
     client = _client(lifecycle_context)
-    held = get(client, f"{components_url('techs')}/{tech}").json()["component"]
+    held = _get_listed(lifecycle_context, "techs", tech)
     tech_nodes = get(client, components_url("tech_nodes")).json()["items"]
     assert held["base_tech"] == base_tech
     assert [node["name"] for node in tech_nodes if node["tech"] == same] == []
@@ -488,8 +490,8 @@ def _(calliope_context: CalliopeContext) -> None:
 
 @then(parsers.parse('reading "{name}" answers "{attribute}" {value:g}'))
 def _(lifecycle_context: LifecycleContext, name: str, attribute: str, value: float) -> None:
-    held = get(_client(lifecycle_context), f"{components_url('techs')}/{name}").json()
-    assert held["component"][attribute] == value
+    held = _get_listed(lifecycle_context, "techs", name)
+    assert held[attribute] == value, held
 
 
 @then(parsers.parse('the response is {status:d} with problem type "{slug}" naming {attribute}'))
@@ -540,8 +542,8 @@ def _(lifecycle_context: LifecycleContext, slug: str, location: str) -> None:
 def _(lifecycle_context: LifecycleContext, name: str, tech: str) -> None:
     assert lifecycle_context.response is not None
     assert lifecycle_context.response.status_code == 200, lifecycle_context.response.json()
-    held = get(_client(lifecycle_context), f"{components_url('tech_nodes')}/{name}").json()
-    assert held["component"]["tech"] == tech, held
+    held = _get_listed(lifecycle_context, "tech_nodes", name)
+    assert held["tech"] == tech, held
 
 
 @then("no version is written")

@@ -12,8 +12,8 @@ from tz_ps_models import (
     list_component_keys,
 )
 
-from tz_ps_datawarehouse.adapters.outbound.git_document_store._input_series import (
-    list_held_series,
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
+    list_held_inputs,
 )
 
 
@@ -21,10 +21,10 @@ def build_network_document(
     record: NetworkRecord, document: dict[str, Any], components: ComponentSelection | None
 ) -> NetworkDocument:
     if components is None:
-        return NetworkDocument(record, document, tuple(list_held_series(document)))
+        return NetworkDocument(record, document, tuple(list_held_inputs(document)))
     page = components.build_page(_list_keys(document))
     paged = build_component_page_document(document, page)
-    return NetworkDocument(record, paged, tuple(list_held_series(paged)), page.total)
+    return NetworkDocument(record, paged, tuple(list_held_inputs(paged)), page.total)
 
 
 def _list_keys(document: Mapping[str, Any]) -> list[ComponentKey]:

@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import WarehouseKind
@@ -35,14 +37,15 @@ SMALL_SERIES_COUNT = 115
 LARGE_SERIES_COUNT = 1_142
 """10,003,920 values."""
 
-_MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 4.3
-"""The highest of six runs on Linux, three for each kind, which measured 2.5 to 4.3 bytes."""
+_MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 5.4
+"""The highest of eighteen runs on Linux, three writes and three edits for each kind, which
+measured 0.0 to 5.4 bytes."""
 
 _WRITE_BYTES_FOR_EACH_ADDED_VALUE = 16
 """Raise it only with a new measurement in ``_MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
 
-_MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE = 12.3
-"""The highest of six runs on Linux, three for each kind, which measured 11.7 to 12.3 bytes.
+_MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE = 13.5
+"""The highest of nine runs on Linux, three for each kind, which measured 9.7 to 13.5 bytes.
 The model's own copy is 8 of them. Before the read placed each part of DuckDB's answer
 straight into an array, it measured about 140."""
 
@@ -61,17 +64,54 @@ _BYTES_PER_PYTHON_FLOAT = 32
 
 _CHILD_SECONDS = 600
 
+_KINDS = [WarehouseKind.NON_VERSIONED, WarehouseKind.GIT, WarehouseKind.POSTGRESQL]
 
-def _measure(root: Path, kind: WarehouseKind, series_count: int, call: str) -> RssGrowth:
+
+class _Storage(NamedTuple):
+    root: Path
+    warehouse_url: str | None
+
+
+class _Storages(NamedTuple):
+    kind: WarehouseKind
+    small: _Storage
+    large: _Storage
+
+
+@pytest.fixture(params=_KINDS, ids=[kind.value for kind in _KINDS])
+def storages(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[_Storages]:
+    """A PostgreSQL warehouse holds each network in a database of its own, as each other kind
+    holds it under a root of its own."""
+    kind: WarehouseKind = request.param
+    if kind is not WarehouseKind.POSTGRESQL:
+        yield _Storages(
+            kind, _Storage(tmp_path / "small", None), _Storage(tmp_path / "large", None)
+        )
+        return
+    from tz_ps_testing.postgresql import create_test_database
+
+    server = request.getfixturevalue("postgresql_server")
+    with ExitStack() as databases:
+        small, large = (
+            databases.enter_context(contextmanager(create_test_database)(server)) for _ in range(2)
+        )
+        yield _Storages(
+            kind, _Storage(tmp_path / "small", small), _Storage(tmp_path / "large", large)
+        )
+
+
+def _measure(storage: _Storage, kind: WarehouseKind, series_count: int, call: str) -> RssGrowth:
+    url = [] if storage.warehouse_url is None else [storage.warehouse_url]
     finished = subprocess.run(
         [
             sys.executable,
             str(_CHILD),
-            str(root),
+            str(storage.root),
             kind.value,
             str(series_count),
             str(TIMESTEP_COUNT),
             call,
+            *url,
         ],
         capture_output=True,
         text=True,
@@ -83,39 +123,51 @@ def _measure(root: Path, kind: WarehouseKind, series_count: int, call: str) -> R
 
 
 def _measure_the_last_call(
-    root: Path, kind: WarehouseKind, series_count: int, calls: Sequence[str]
+    storage: _Storage, kind: WarehouseKind, series_count: int, calls: Sequence[str]
 ) -> RssGrowth:
-    """Each call runs in a child of its own, on the same root."""
-    measured = [_measure(root, kind, series_count, call) for call in calls]
+    """Each call runs in a child of its own, on the same storage."""
+    measured = [_measure(storage, kind, series_count, call) for call in calls]
     return measured[-1]
 
 
-def _measure_each_added_value(
-    root: Path, kind: WarehouseKind, calls: Sequence[str]
-) -> GrowthForEachAddedValue:
-    small = _measure_the_last_call(root / "small", kind, SMALL_SERIES_COUNT, calls)
-    large = _measure_the_last_call(root / "large", kind, LARGE_SERIES_COUNT, calls)
+def _measure_each_added_value(storages: _Storages, calls: Sequence[str]) -> GrowthForEachAddedValue:
+    small = _measure_the_last_call(storages.small, storages.kind, SMALL_SERIES_COUNT, calls)
+    large = _measure_the_last_call(storages.large, storages.kind, LARGE_SERIES_COUNT, calls)
     assert small.values_held == SMALL_SERIES_COUNT * TIMESTEP_COUNT
     assert large.values_held == LARGE_SERIES_COUNT * TIMESTEP_COUNT
     return calculate_growth_for_each_added_value(calls[-1], small, large)
 
 
-@pytest.mark.parametrize("kind", [WarehouseKind.NON_VERSIONED, WarehouseKind.GIT])
-def test_each_value_a_write_adds_holds_a_few_bytes(tmp_path: Path, kind: WarehouseKind) -> None:
+def test_each_value_a_write_adds_holds_a_few_bytes(storages: _Storages) -> None:
     # Act
-    growth = _measure_each_added_value(tmp_path, kind, ["add"])
+    growth = _measure_each_added_value(storages, ["add"])
 
     # Assert
     assert growth.bytes <= _WRITE_BYTES_FOR_EACH_ADDED_VALUE, growth.description
 
 
-@pytest.mark.parametrize("kind", [WarehouseKind.NON_VERSIONED, WarehouseKind.GIT])
-def test_each_value_a_read_adds_holds_a_few_bytes(tmp_path: Path, kind: WarehouseKind) -> None:
+def test_each_value_a_read_adds_holds_a_few_bytes(storages: _Storages) -> None:
     # Act
-    growth = _measure_each_added_value(tmp_path, kind, ["add", "get_version"])
+    growth = _measure_each_added_value(storages, ["add", "get_version"])
 
     # Assert
     assert growth.bytes <= _read_limit(), growth.description
+
+
+def test_each_value_an_edit_adds_holds_a_few_bytes(storages: _Storages) -> None:
+    # Act
+    growth = _measure_each_added_value(storages, ["add", "update"])
+
+    # Assert
+    assert growth.bytes <= _WRITE_BYTES_FOR_EACH_ADDED_VALUE, growth.description
+
+
+def test_each_value_a_change_of_components_adds_holds_a_few_bytes(storages: _Storages) -> None:
+    # Act
+    growth = _measure_each_added_value(storages, ["add", "change"])
+
+    # Assert
+    assert growth.bytes <= _WRITE_BYTES_FOR_EACH_ADDED_VALUE, growth.description
 
 
 def _read_limit() -> int:
