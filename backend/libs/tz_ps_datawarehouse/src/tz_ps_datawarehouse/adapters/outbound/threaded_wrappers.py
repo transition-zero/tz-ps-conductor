@@ -98,6 +98,10 @@ class ThreadedNetworkWarehouse:
     def keeps_history(self) -> bool:
         return self._networks.keeps_history
 
+    @property
+    def has_unique_version_ids(self) -> bool:
+        return self._networks.has_unique_version_ids
+
     async def add(
         self,
         network: NetworkModel,
