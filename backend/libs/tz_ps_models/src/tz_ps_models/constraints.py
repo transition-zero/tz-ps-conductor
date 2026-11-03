@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
-from tz_ps_constraints import ConstraintSyntaxError, parse_constraint
+from tz_ps_expressions import ConstraintSyntaxError, parse_constraint
 
 from tz_ps_models.types import NamedModel, StorableText
 
