@@ -51,8 +51,14 @@ from tests.steps.api_client import (
     poll_until_terminal,
     post,
     store_dispatch_network,
+    use_storage,
 )
-from tz_ps_composer.dependencies import build_object_store, get_config, get_warehouse
+from tz_ps_composer.dependencies import (
+    build_object_store,
+    get_config,
+    get_persistence,
+    get_warehouse,
+)
 
 
 @dataclass
@@ -303,19 +309,16 @@ def _(
 )
 def _(
     lifecycle_context: LifecycleContext,
-    run_store: DurableRunStore,
     monkeypatch: pytest.MonkeyPatch,
     storage_by_backend: dict[str, dict[str, str]],
     backend: str,
     name: str,
 ) -> None:
     gapped = (DISPATCH_PER_SNAPSHOT[0], float("nan"))
-    runner = _stub_runner(run_store, _with_series(name, gapped), is_provisioned=True)
-    lifecycle_context.client = build_client_on(
-        lifecycle_context.stack,
-        monkeypatch,
-        storage_by_backend[backend],
-        {get_runner_dependency: lambda: runner},
+    use_storage(monkeypatch, storage_by_backend[backend])
+    runner = _stub_runner(get_persistence().run_store, _with_series(name, gapped))
+    lifecycle_context.client = build_client(
+        lifecycle_context.stack, {get_runner_dependency: lambda: runner}
     )
 
 
