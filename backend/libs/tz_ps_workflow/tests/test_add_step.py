@@ -152,6 +152,26 @@ def set_positive(net: Network, cost: Annotated[float, Field(gt=0)]) -> Network:
 @step(name="constrained.find_cost", version=1)
 def find_cost(net: Network) -> Annotated[float, Field(gt=0)]:
     return 1.0
+
+
+@step(name="constrained.set_positive_costs", version=1)
+def set_positive_costs(net: Network, costs: list[Annotated[float, Field(gt=0)]]) -> Network:
+    return net
+
+
+@step(name="constrained.find_costs", version=1)
+def find_costs(net: Network) -> list[Annotated[float, Field(gt=0)]]:
+    return [1.0]
+
+
+@step(name="constrained.set_costs", version=1)
+def set_costs(net: Network, costs: list[float]) -> Network:
+    return net
+
+
+@step(name="constrained.find_plain_costs", version=1)
+def find_plain_costs(net: Network) -> list[float]:
+    return [1.0]
 """
 
 
@@ -304,6 +324,20 @@ def test_add_step_accepts_a_value_and_a_reference_for_a_constrained_annotation(
         .add_step("again", constrained.set_positive, cost=Var("cost"))
         .add_step("find", constrained.find_cost, Output("load"))
         .add_step("cost", set_marginal_cost, Output("load"), "gas", cost_per_mwh=Output("find"))
+    )
+
+
+def test_add_step_accepts_a_reference_whose_constraint_is_inside_a_generic(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    constrained = build_step_module("constrained_steps", _CONSTRAINED_STEPS)
+
+    (
+        _start_workflow()
+        .add_step("plain", constrained.find_plain_costs, Output("load"))
+        .add_step("positive", constrained.set_positive_costs, Output("load"), Output("plain"))
+        .add_step("find", constrained.find_costs, Output("load"))
+        .add_step("costs", constrained.set_costs, Output("load"), Output("find"))
     )
 
 
