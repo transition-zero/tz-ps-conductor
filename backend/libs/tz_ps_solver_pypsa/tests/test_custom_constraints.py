@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -501,3 +502,21 @@ def test_a_binding_upper_cap_reports_a_negative_dual() -> None:
     # Assert
     assert metadata[build_constraint_binding_key("solar_cap")] is True
     assert metadata[build_constraint_dual_key("solar_cap")] < 0.0
+
+
+@requires_pypsa
+def test_a_custom_constraint_is_still_held_and_reported_with_limits_as_bounds() -> None:
+    # Arrange
+    model = _three_node_network(("wind_share", _WIND_SHARE))
+    request = replace(_request_for(model), params={"limits_as_bounds": True})
+    plain = _metadata(_solve(model))
+
+    # Act
+    written = PyPSASolver(SolverDependencies(object_store=InMemoryObjectStore())).solve(request)
+
+    # Assert
+    assert _wind_share(written) == pytest.approx(0.3, abs=1e-6)
+    assert _metadata(written)[build_constraint_binding_key("wind_share")] is True
+    assert _metadata(written)[build_constraint_dual_key("wind_share")] == pytest.approx(
+        plain[build_constraint_dual_key("wind_share")], rel=1e-6
+    )

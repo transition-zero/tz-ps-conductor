@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
-import { frameworkName } from "#/features/frameworks/framework-name";
 import { VersionName } from "#/features/versions/version-name";
 import {
 	DataGrid,
@@ -22,6 +21,7 @@ import {
 	EmptyHeader,
 	EmptyTitle,
 } from "#/ui/components/empty";
+import { frameworkName } from "./framework-name";
 import { NetworkActions } from "./network-actions";
 import { NetworkStatus, statusLabel } from "./network-status";
 import { NewNetworkButton } from "./new-network-dialog";

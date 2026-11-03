@@ -17,7 +17,7 @@ from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_definition import StepDefinition
-from tz_ps_workflow.errors import StepOutsideRunError
+from tz_ps_workflow.errors import StepExitedError, StepOutsideRunError
 
 logger = logging.getLogger(__name__)
 
@@ -74,9 +74,16 @@ class _ActiveRun:
         self.report.record_step_started(step_key)
         try:
             output = await self._run_through_recorder(step_key, invocation)
+        except asyncio.CancelledError:
+            self.report.record_step_cancelled(step_key)
+            raise
         except Exception as error:
             self.report.record_step_failed(step_key, error)
             raise
+        except BaseException as error:
+            self.report.record_step_failed(step_key, error)
+            message = f"the step {step_key!r} raised {type(error).__name__}: {error}"
+            raise StepExitedError(message) from error
         self._record_step_ended(step_key, output)
         return output
 
@@ -172,6 +179,11 @@ async def _run_entry(run: EngineRun) -> None:
     status = WorkflowRunStatus.FAILED
     try:
         status = await _run_module(run)
+    except asyncio.CancelledError:
+        status = WorkflowRunStatus.CANCELLED
+        logger.warning("workflow run %s was cancelled", run.run_id)
+    except BaseException as error:
+        logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
     finally:
         # Ended whatever escapes, or an await of the run never returns.
         run.report.record_run_ended(status)

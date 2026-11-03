@@ -161,3 +161,16 @@ def test_the_built_in_steps_are_listed_as_the_steps_of_a_package() -> None:
         ("Save", "Storage", Recovery.RECORD),
     ]
     assert {step.package for step in built_in} == {"tz-ps-workflow"}
+
+
+def test_a_module_that_two_entry_points_announce_is_listed_once(
+    install_step_package: Callable[..., None],
+) -> None:
+    install_step_package(
+        "my-cost-steps",
+        {"my_cost_steps.steps": _COST_STEPS},
+        {"costs": "my_cost_steps.steps", "costs_alias": "my_cost_steps.steps"},
+    )
+
+    costs = [name for name in _list_step_names() if name.startswith("costs.")]
+    assert costs == ["costs.add_one", "costs.subtract_one"]

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import DurableRunStore, StorageConfig
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import FailureReason, LogLine, LogSource, RunInput, RunTarget
 from tz_ps_ports import (
@@ -137,7 +137,7 @@ def _build_runner(
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(store, get_config(StorageConfig).duckdb_limits),
+        handover=HandoverSpace(store, build_solved_network_writer(get_config(StorageConfig))),
     )
     executor.bind(runner.worker)
     return runner
