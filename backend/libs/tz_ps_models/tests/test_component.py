@@ -551,6 +551,39 @@ class TestTheLookupFollowsTheFields:
 
         assert link == _link_type()
 
+    def test_an_output_answer_follows_assigned_parameter_types(self) -> None:
+        link = _link_type()
+        assert link.is_output_attribute("p1")
+
+        link.parameter_types = (_build_parameter_type("p1"),)
+
+        assert not link.is_output_attribute("p1")
+
+    def test_an_output_answer_follows_a_copy_that_updates_the_port_families(self) -> None:
+        link = _link_type()
+        assert link.is_output_attribute("p2")
+
+        copied = link.model_copy(update={"port_families": ()})
+
+        assert not copied.is_output_attribute("p2")
+        assert link.is_output_attribute("p2")
+
+    def test_an_attribute_is_looked_up_once(self) -> None:
+        lookups = 0
+
+        class _Counting(ComponentType):
+            def find_parameter_type(self, attribute: str) -> ParameterType | None:
+                nonlocal lookups
+                lookups += 1
+                return super().find_parameter_type(attribute)
+
+        link = _Counting.model_validate(_link_type().model_dump())
+
+        answers = [link.is_output_attribute("p2"), link.is_output_attribute("p2")]
+
+        assert answers == [True, True]
+        assert lookups == 1
+
 
 def test_two_equal_types_stay_equal_after_one_is_looked_up() -> None:
     looked_up, untouched = _link_type(), _link_type()
@@ -558,6 +591,7 @@ def test_two_equal_types_stay_equal_after_one_is_looked_up() -> None:
 
     assert looked_up.find_parameter_type("bus1") is not None
     assert looked_up.find_parameter_type("efficiency2") is not None
+    assert looked_up.is_output_attribute("p1")
 
     assert looked_up == untouched
     assert untouched == looked_up

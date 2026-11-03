@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
@@ -10,6 +11,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesSelection,
     document_without_results,
+    list_input_parameters,
 )
 from tz_ps_ports import StoredObject
 
@@ -68,7 +70,7 @@ def list_held_series(document: dict[str, Any]) -> list[HeldSeries]:
     for it."""
     held = (
         HeldSeries(_build_identity(parameter), read_series_length(parameter))
-        for parameter in document_without_results(document).get("parameters", [])
+        for parameter in list_input_parameters(document)
         if is_a_series(parameter)
     )
     return [series for series in held if series.length]
@@ -90,7 +92,7 @@ def build_selected_inputs(
     return inputs
 
 
-def _build_identity(parameter: dict[str, Any]) -> SeriesIdentity:
+def _build_identity(parameter: Mapping[str, Any]) -> SeriesIdentity:
     return SeriesIdentity(
         str(parameter.get("component_type", "")),
         str(parameter.get("component_name", "")),

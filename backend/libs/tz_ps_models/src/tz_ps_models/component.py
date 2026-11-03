@@ -974,8 +974,12 @@ class ComponentType(NamedModel):
         return None if family is None else family.references
 
     def is_output_attribute(self, attribute: str) -> bool:
-        found = self.find_parameter_type(attribute)
-        return found is not None and found.is_output_field
+        answers = self._output_answers
+        answer = answers.get(attribute)
+        if answer is None:
+            found = self.find_parameter_type(attribute)
+            answer = answers[attribute] = found is not None and found.is_output_field
+        return answer
 
     def _find_family(self, attribute: str) -> PortFamily | None:
         return next(
@@ -983,11 +987,11 @@ class ComponentType(NamedModel):
             None,
         )
 
-    # Each index is kept beside the tuple it was built from and rebuilt when the field no
-    # longer holds that tuple, so neither an assignment nor model_copy(update=...), which
-    # copies __dict__, can answer from stale fields. It lives in __dict__ rather than a
-    # private attribute because pydantic's equality compares private attributes but ignores
-    # __dict__ keys that are not fields.
+    # Each index, and the memo of output answers, is kept beside the tuples it was built from
+    # and rebuilt when a field no longer holds that tuple, so neither an assignment nor
+    # model_copy(update=...), which copies __dict__, can answer from stale fields. Each lives
+    # in __dict__ rather than a private attribute because pydantic's equality compares private
+    # attributes but ignores __dict__ keys that are not fields.
     @property
     def _parameter_types_by_name(self) -> dict[str, ParameterType]:
         cached: tuple[tuple[ParameterType, ...], dict[str, ParameterType]] | None
@@ -1008,6 +1012,16 @@ class ComponentType(NamedModel):
             patterns = tuple((re.compile(family.pattern), family) for family in self.port_families)
             cached = (self.port_families, patterns)
             self.__dict__["_family_index"] = cached
+        return cached[1]
+
+    @property
+    def _output_answers(self) -> dict[str, bool]:
+        fields = (self.parameter_types, self.port_families)
+        cached: tuple[tuple[object, object], dict[str, bool]] | None
+        cached = self.__dict__.get("_output_answers")
+        if cached is None or cached[0][0] is not fields[0] or cached[0][1] is not fields[1]:
+            cached = (fields, {})
+            self.__dict__["_output_answers"] = cached
         return cached[1]
 
     @property

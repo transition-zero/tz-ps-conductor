@@ -1157,7 +1157,8 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     """A stored network document with the last solve's outputs taken out.
 
     What ``NetworkModel.clear_results`` does, for a caller that holds the stored JSON
-    and never builds the model.
+    and never builds the model. Each kept parameter, and each component that holds no
+    output, is the document's own dict, not a copy.
     """
     framework = _framework_of(document)
     cleared = {
@@ -1280,11 +1281,12 @@ def _component_without_outputs(
     component_type = framework.find_component_type(str(component.get("component_type", "")))
     if component_type is None:
         return component
-    return {
-        attribute: value
-        for attribute, value in component.items()
-        if not component_type.is_output_attribute(attribute)
-    }
+    outputs = [
+        attribute for attribute in component if component_type.is_output_attribute(attribute)
+    ]
+    if not outputs:
+        return component
+    return {attribute: value for attribute, value in component.items() if attribute not in outputs}
 
 
 def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -1327,6 +1329,12 @@ def list_output_parameters(document: Mapping[str, Any]) -> list[Mapping[str, Any
         for parameter in _parameters_of(document)
         if _names_an_output(framework, parameter)
     ]
+
+
+def list_input_parameters(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """What ``document_without_results`` keeps of the parameters. Each entry is the
+    document's own dict."""
+    return _parameters_without_outputs(_framework_of(document), document)
 
 
 def list_component_keys(document: Mapping[str, Any]) -> set[tuple[str, str]]:

@@ -177,7 +177,7 @@ def _build_parameter_without_values(parameter: dict[str, Any]) -> dict[str, Any]
     return {key: value for key, value in parameter.items() if key not in _SPLIT_KEYS}
 
 
-def is_a_series(parameter: dict[str, Any]) -> bool:
+def is_a_series(parameter: Mapping[str, Any]) -> bool:
     """A constant is one number whatever its length says, so the limit never applies.
 
     A curve is excluded for a different reason. The parquet table is indexed by
@@ -203,7 +203,7 @@ def build_parameter_identity(parameter: dict[str, Any]) -> SeriesIdentity:
     return _build_identity(parameter)
 
 
-def read_series_length(parameter: dict[str, Any]) -> int:
+def read_series_length(parameter: Mapping[str, Any]) -> int:
     if parameter.get(_FORM) == _PARQUET:
         return int(parameter[_LENGTH])
     return len(parameter.get(_VALUES) or [])

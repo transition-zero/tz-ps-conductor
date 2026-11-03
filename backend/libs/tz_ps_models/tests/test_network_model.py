@@ -17,6 +17,7 @@ from tz_ps_models.network import (
     NetworkKey,
     NetworkModel,
     document_without_results,
+    list_input_parameters,
     list_output_parameters,
     parse_network_without_series,
 )
@@ -1211,6 +1212,19 @@ class TestDocumentWithoutResults:
 
         assert given == before
 
+    def test_a_component_holding_no_output_is_the_document_s_own(
+        self, solving_framework: Framework
+    ) -> None:
+        gas = {"name": "gas", "component_type": "generator", "p": 5.0, "p_max_pu": 0.1}
+        wind = {"name": "wind", "component_type": "generator", "p_max_pu": 0.2}
+        document = {"framework_name": "solving_fw", "components": [gas, wind], "parameters": []}
+
+        cleared_gas, cleared_wind = document_without_results(document)["components"]
+
+        assert cleared_wind is wind
+        assert cleared_gas is not gas
+        assert cleared_gas == {"name": "gas", "component_type": "generator", "p_max_pu": 0.1}
+
 
 class TestSerializeWriteBodies:
     @pytest.mark.parametrize("representation", ["series", "constant", "extra"])
@@ -1262,6 +1276,29 @@ class TestListOutputParameters:
         document = _solved_network().model_dump(mode="json")
 
         found = list_output_parameters(document)
+
+        assert any(parameter is entry for entry in document["parameters"] for parameter in found)
+
+
+# ---------------------------------------------------------------------------
+# list_input_parameters
+# ---------------------------------------------------------------------------
+
+
+class TestListInputParameters:
+    def test_it_answers_what_document_without_results_keeps(
+        self, solving_framework: Framework
+    ) -> None:
+        document = _solved_network().model_dump(mode="json")
+
+        found = list_input_parameters(document)
+
+        assert found == document_without_results(document)["parameters"]
+
+    def test_each_entry_is_the_document_s_own(self, solving_framework: Framework) -> None:
+        document = _solved_network().model_dump(mode="json")
+
+        found = list_input_parameters(document)
 
         assert any(parameter is entry for entry in document["parameters"] for parameter in found)
 
