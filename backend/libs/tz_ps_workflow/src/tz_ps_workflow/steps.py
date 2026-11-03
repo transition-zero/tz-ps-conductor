@@ -24,6 +24,7 @@ from tz_ps_composer import ComponentHandle, Network, Project
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._feasibility import FeasibilityReport
+from tz_ps_workflow._run_solve_params import build_step_solve_params
 from tz_ps_workflow._solve_handovers import build_solve_handovers
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
@@ -119,13 +120,18 @@ async def solve(
     params: dict[str, JsonValue] | None = None,
 ) -> SolveResult:
     """``OnInfeasible.CONTINUE`` answers an infeasible solve as a result. Every other failed
-    solve fails the step, whatever ``on_infeasible`` says."""
-    handovers = build_solve_handovers(get_current_step())
+    solve fails the step, whatever ``on_infeasible`` says. An option ``params`` leaves
+    unchosen takes the run's solve params for the network's framework."""
+    current = get_current_step()
+    handovers = build_solve_handovers(current)
+    solve_params = await asyncio.to_thread(
+        build_step_solve_params, current.solve_params, net.framework_name, params or {}
+    )
     run = await asyncio.to_thread(
         net.solve_into_handover,
         input=handovers.input,
         target=handovers.target,
-        params=params,
+        params=solve_params,
         idempotency_key=handovers.idempotency_key,
     )
     outcome = (await run).find_outcome()

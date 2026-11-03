@@ -25,6 +25,8 @@ _VALUES: Final = TypeAdapter(dict[str, JsonValue])
 
 _STEPS: Final = TypeAdapter(tuple[RequiredStep, ...])
 
+_SOLVE_PARAMS: Final = TypeAdapter(dict[str, dict[str, JsonValue]])
+
 _STEP_FIELDS: Final = frozenset(StepRecord.model_fields)
 
 
@@ -36,11 +38,17 @@ def serialize_steps(steps: tuple[RequiredStep, ...]) -> str:
     return _STEPS.dump_json(steps).decode()
 
 
+def serialize_solve_params(solve_params: Mapping[str, Mapping[str, JsonValue]]) -> str:
+    plain = {framework: dict(params) for framework, params in solve_params.items()}
+    return _SOLVE_PARAMS.dump_json(plain).decode()
+
+
 def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
     request = WorkflowRunRequest(
         code_hash=row.code_hash,
         values=_VALUES.validate_json(row.values_json),
         steps=_STEPS.validate_json(row.steps_json),
+        solve_params=_SOLVE_PARAMS.validate_json(row.solve_params_json),
     )
     return WorkflowRunRecord(
         run_id=row.run_id,

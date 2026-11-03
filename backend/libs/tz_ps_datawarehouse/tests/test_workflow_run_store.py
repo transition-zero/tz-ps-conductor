@@ -63,6 +63,18 @@ def test_a_created_run_reads_back_queued_with_its_values_and_its_code_hash(
     assert (read.started_at, read.finished_at) == (None, None)
 
 
+def test_a_created_run_reads_back_its_solve_params(store: WorkflowRunStore) -> None:
+    # Arrange
+    solve_params = {"PyPSA": {"threads": 8, "solver_options": {"parallel": "on"}}}
+    request = _REQUEST.model_copy(update={"solve_params": solve_params})
+
+    # Act
+    store.create(_RUN, request, executor_id="executor-1")
+
+    # Assert
+    assert store.get(_RUN).request.solve_params == solve_params
+
+
 def test_a_second_run_with_one_id_is_refused(store: WorkflowRunStore) -> None:
     store.create(_RUN, _REQUEST, executor_id="executor-1")
 

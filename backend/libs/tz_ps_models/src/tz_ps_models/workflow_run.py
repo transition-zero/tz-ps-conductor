@@ -66,6 +66,13 @@ def _validate_storable_json(value: JsonValue) -> None:
             _validate_storable_json(element)
 
 
+def _validate_storable_solve_params(
+    solve_params: Mapping[str, Mapping[str, JsonValue]],
+) -> Mapping[str, Mapping[str, JsonValue]]:
+    _validate_storable_json({framework: dict(params) for framework, params in solve_params.items()})
+    return solve_params
+
+
 class RequiredStep(BaseModel):
     """A step that a run calls, as the process that started the run had it: ``package`` is
     the distribution whose entry point announced ``module``."""
@@ -81,13 +88,17 @@ class RequiredStep(BaseModel):
 class WorkflowRunRequest(BaseModel):
     """``code_hash`` is the SHA-256 of the generated module's text, in hex, and ``values``
     holds the value of each variable as JSON. ``steps`` holds the version of each step, which
-    the stored module does not."""
+    the stored module does not. ``solve_params`` holds the run's solve params under the name
+    that each framework registers."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     code_hash: StorableText
     values: Annotated[Mapping[str, JsonValue], AfterValidator(_validate_storable_values)]
     steps: tuple[RequiredStep, ...] = ()
+    solve_params: Annotated[
+        Mapping[str, Mapping[str, JsonValue]], AfterValidator(_validate_storable_solve_params)
+    ] = {}
 
 
 class WorkflowRunState(BaseModel):

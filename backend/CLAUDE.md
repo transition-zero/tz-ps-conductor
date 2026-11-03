@@ -531,8 +531,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   thread starts in a copy of the caller's context, so a context variable reaches each step.
   `get_current_step` gives a built-in step its run id and step key.
 - **A run is recorded in the workflow run store** (`WorkflowRunStore`): the run's
-  `WorkflowRunStatus`, its code hash and the JSON of each variable's value, and one
-  `StepRecord` for each step, with its error type and message when it failed.
+  `WorkflowRunStatus`, its code hash, the JSON of each variable's value and its solve
+  params, and one `StepRecord` for each step, with its error type and message when it
+  failed.
   `Workflow.run` creates the record before it answers, and `get_status` and
   `list_step_statuses` read the store. `await run` waits for the end whatever the outcome:
   it wakes on the end in this process, and reads the store each second, as another process
@@ -582,7 +583,10 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   With `OnInfeasible.CONTINUE`, an `INFEASIBLE` outcome is a result whose `network` is the
   input network with the status `infeasible`. Every other failed solve raises
   `SolveFailedError`. `objective` is `float | None`, because a solve that is not feasible has
-  none, so the builder refuses an order on it.
+  none, so the builder refuses an order on it. An option that `params` leaves unchosen takes
+  the run's `solve_params` for the network's framework (decision 32 of the design). The run
+  keys them by the registered framework name, because a stored network can spell it in
+  another case (`pypsa` for `PyPSA`).
 - **A step whose output is a `FeasibilityReport` with `is_feasible` False is `infeasible`,**
   and its `StepRecord.detail` holds the reason. `SolveResult` is the one such output.
 - **A change is a plain value of a step argument, and a `NetworkRef` is a plain value.**

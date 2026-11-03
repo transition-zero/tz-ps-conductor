@@ -385,6 +385,7 @@ WORKFLOW_RUNS = Table(
     Column("code_hash", Text, nullable=False),
     Column("values_json", Text, nullable=False),
     Column("steps_json", Text, nullable=False),
+    Column("solve_params_json", Text, nullable=False),
     Column("status", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("started_at", DateTime(timezone=True), nullable=True),

@@ -15,6 +15,7 @@ from tz_ps_ports import StepRecorder
 
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.errors import StepOutsideRunError
@@ -40,6 +41,7 @@ class StepInvocation:
 class CurrentStep:
     workflow_run_id: str
     step_key: str
+    solve_params: SolveParamsByFramework
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,7 @@ class EngineRun:
     outputs: StepOutputs
     entry: Callable[..., object]
     values: Mapping[str, object]
+    solve_params: SolveParamsByFramework
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,7 @@ class _ActiveRun:
     recorder: StepRecorder
     report: RunReport
     outputs: StepOutputs
+    solve_params: SolveParamsByFramework
     loop: asyncio.AbstractEventLoop
 
     def run_step_from_module(self, invocation: StepInvocation, step_key: str) -> object:
@@ -71,7 +75,7 @@ class _ActiveRun:
     async def _run_step(self, invocation: StepInvocation, step_key: str) -> object:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
         shows a long step as running."""
-        _CURRENT_STEP.set(CurrentStep(self.run_id, step_key))
+        _CURRENT_STEP.set(CurrentStep(self.run_id, step_key, self.solve_params))
         keeping = self._build_keeping(invocation.definition)
         self.report.record_step_started(step_key)
         try:
@@ -197,7 +201,12 @@ def get_current_step() -> CurrentStep:
 
 async def _run_entry(run: EngineRun) -> None:
     active = _ActiveRun(
-        run.run_id, run.recorder, run.report, run.outputs, asyncio.get_running_loop()
+        run.run_id,
+        run.recorder,
+        run.report,
+        run.outputs,
+        run.solve_params,
+        asyncio.get_running_loop(),
     )
     _ACTIVE_RUN.set(active)
     status = WorkflowRunStatus.FAILED

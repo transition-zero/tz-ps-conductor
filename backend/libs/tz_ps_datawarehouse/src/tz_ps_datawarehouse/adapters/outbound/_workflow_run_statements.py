@@ -24,6 +24,7 @@ from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunRecord, WorkflowRunStatus
 
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    serialize_solve_params,
     serialize_steps,
     serialize_values,
 )
@@ -64,6 +65,7 @@ class WorkflowRunStatements:
             code_hash=run.request.code_hash,
             values_json=serialize_values(run.request.values),
             steps_json=serialize_steps(run.request.steps),
+            solve_params_json=serialize_solve_params(run.request.solve_params),
             status=run.status.value,
             created_at=self._serialize_time(run.created_at),
             executor_id=run.executor_id,

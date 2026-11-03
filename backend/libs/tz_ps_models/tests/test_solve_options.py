@@ -127,3 +127,36 @@ def test_the_revision_moves_when_an_option_changes() -> None:
     narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs"])
 
     assert narrowed.revision != _OPTIONS.revision
+
+
+@pytest.mark.parametrize(
+    ("defaults", "chosen", "merged"),
+    [
+        ({"threads": 8}, {"threads": 2}, {"threads": 2}),
+        ({"threads": 8, "time_limit": 60}, {"time_limit": None}, {"threads": 8, "time_limit": 60}),
+        (
+            {"solver_options": {"presolve": "off", "parallel": "on"}},
+            {"solver_options": {"parallel": "off"}},
+            {"solver_options": {"presolve": "off", "parallel": "off"}},
+        ),
+        ({"method": "ipm", "threads": 8}, {"solver": "gurobi"}, {"solver": "gurobi", "threads": 8}),
+        (
+            {"solver_options": {"presolve": "off"}},
+            {"solver": "gurobi", "solver_options": {"parallel": "on"}},
+            {"solver": "gurobi", "solver_options": {"parallel": "on"}},
+        ),
+        ({}, {"solver": "gurobi", "method": "ipm"}, {"solver": "gurobi", "method": "ipm"}),
+    ],
+    ids=[
+        "chosen-wins",
+        "unchosen-takes-the-default",
+        "mapping-merges-by-key",
+        "default-left-out-where-it-does-not-apply",
+        "mapping-keeps-only-its-chosen-keys-where-the-default-does-not-apply",
+        "chosen-kept-where-it-does-not-apply",
+    ],
+)
+def test_merged_params_take_each_default_the_chosen_params_leave_out(
+    defaults: dict[str, Any], chosen: dict[str, Any], merged: dict[str, Any]
+) -> None:
+    assert _OPTIONS.build_merged_params(defaults, chosen) == merged

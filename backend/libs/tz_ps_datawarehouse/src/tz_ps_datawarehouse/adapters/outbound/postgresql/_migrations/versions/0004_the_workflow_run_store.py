@@ -28,6 +28,7 @@ def _create_workflow_runs() -> None:
         sa.Column("code_hash", sa.Text(), nullable=False),
         sa.Column("values_json", sa.Text(), nullable=False),
         sa.Column("steps_json", sa.Text(), nullable=False),
+        sa.Column("solve_params_json", sa.Text(), nullable=False),
         sa.Column("status", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),

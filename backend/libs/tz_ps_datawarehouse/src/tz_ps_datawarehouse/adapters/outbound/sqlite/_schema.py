@@ -152,6 +152,7 @@ WORKFLOW_RUNS = Table(
     # The durable executor that runs the run; a take-over moves it with a guarded write.
     Column("executor_id", String, nullable=True),
     Column("steps_json", Text, nullable=False, server_default="[]"),
+    Column("solve_params_json", Text, nullable=False, server_default="{}"),
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
 )
 
