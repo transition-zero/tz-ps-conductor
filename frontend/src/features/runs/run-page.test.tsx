@@ -920,12 +920,46 @@ test("the type rail lists the solved types with their counts, opens on the first
 });
 
 describe("Constraints", () => {
-	function arrangeConstraints(constraints: NetworkResults["constraints"]) {
+	const downloads = captureDownloads();
+
+	function arrangeConstraints(
+		constraints: NetworkResults["constraints"],
+		outputs: NetworkResults["outputs"] = VERSION_RESULTS.outputs,
+	) {
 		arrangeNetwork();
 		arrangeRun(SUCCEEDED);
 		server.use(
-			getGetNetworkResultsMockHandler({ ...VERSION_RESULTS, constraints }),
+			getGetNetworkResultsMockHandler({
+				...VERSION_RESULTS,
+				outputs,
+				constraints,
+			}),
 		);
+	}
+
+	function byHour(values: number[], component: string | null = null) {
+		return {
+			component_type: component === null ? null : "Generator",
+			component,
+			total: values.reduce((sum, value) => sum + value, 0),
+			values,
+		};
+	}
+
+	function rowsOf(table: HTMLElement) {
+		return within(table)
+			.getAllByRole("row")
+			.slice(1)
+			.map((row) =>
+				[
+					...within(row).queryAllByRole("rowheader"),
+					...within(row).getAllByRole("cell"),
+				].map((cell) => cell.textContent),
+			);
+	}
+
+	async function renderConstraints() {
+		await renderRun(`${PAGE}?tab=constraints`);
 	}
 
 	test("a run with constraints lists each one's dual and whether it was binding", async () => {
@@ -936,7 +970,7 @@ describe("Constraints", () => {
 		]);
 
 		// Act
-		await renderRun();
+		await renderConstraints();
 		const table = await screen.findByRole("table", { name: "Constraints" });
 
 		// Assert
@@ -955,43 +989,170 @@ describe("Constraints", () => {
 		arrangeConstraints([{ name: "Link cap", dual: null, binding: true }]);
 
 		// Act
-		await renderRun();
+		await renderConstraints();
 		const table = await screen.findByRole("table", { name: "Constraints" });
 
 		// Assert
 		const row = within(table).getByRole("row", { name: /Link cap/ });
-		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
+		expect(within(row).getAllByRole("cell")[0]).toHaveTextContent("—");
 	});
 
-	test("a constraint with a row per cell shows how many of its cells bind", async () => {
+	test("a constraint with a row per timestep says in how many hours it binds", async () => {
 		// Arrange
-		const byHour = (values: number[]) => ({
-			dimensions: ["time" as const],
-			rows: [
-				{
-					component_type: null,
-					component: null,
-					total: values.reduce((sum, value) => sum + value, 0),
-					values,
-				},
-			],
-		});
 		arrangeConstraints([
 			{
 				name: "Hourly wind",
-				dual: byHour([4, 0, 2]),
-				binding: byHour([1, 0, 1]),
+				dual: { dimensions: ["time"], rows: [byHour([4, 0, 2])] },
+				binding: { dimensions: ["time"], rows: [byHour([1, 0, 1])] },
 			},
 		]);
 
 		// Act
-		await renderRun();
+		await renderConstraints();
 		const table = await screen.findByRole("table", { name: "Constraints" });
 
 		// Assert
 		const row = within(table).getByRole("row", { name: /Hourly wind/ });
-		expect(within(row).getByText("Binding in 2 of 3")).toBeInTheDocument();
-		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
+		expect(within(row).getByText("Binding in 2 of 3 hours")).toBeVisible();
+	});
+
+	test("a constraint with a row per component says in how many components it binds", async () => {
+		// Arrange
+		const perComponent = (totals: number[]) => ({
+			dimensions: ["components" as const],
+			rows: totals.map((total, index) => ({
+				component_type: "Generator",
+				component: `G${index}`,
+				total,
+				values: null,
+			})),
+		});
+		arrangeConstraints([
+			{
+				name: "Each cap",
+				dual: perComponent([3, 0]),
+				binding: perComponent([1, 0]),
+			},
+		]);
+
+		// Act
+		await renderConstraints();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const row = within(table).getByRole("row", { name: /Each cap/ });
+		expect(within(row).getByText("Binding in 1 of 2 components")).toBeVisible();
+	});
+
+	test("a per-cell constraint's cells show each timestep's dual and whether it binds", async () => {
+		// Arrange
+		arrangeConstraints([
+			{
+				name: "Hourly wind",
+				dual: { dimensions: ["time"], rows: [byHour([4, 0, 2])] },
+				binding: { dimensions: ["time"], rows: [byHour([1, 0, 1])] },
+			},
+		]);
+		await renderConstraints();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Act
+		await userEvent.click(
+			within(within(table).getByRole("row", { name: /Hourly wind/ })).getByRole(
+				"button",
+				{ name: "Cells" },
+			),
+		);
+
+		// Assert
+		const cells = await screen.findByRole("table", { name: "Hourly wind" });
+		expect(rowsOf(cells)).toEqual([
+			["t1", "4", "Binding"],
+			["t2", "0", ""],
+			["t3", "2", "Binding"],
+		]);
+	});
+
+	test("a per-cell constraint's Download CSV holds every cell", async () => {
+		// Arrange
+		arrangeConstraints([
+			{
+				name: "Each hour",
+				dual: {
+					dimensions: ["components", "time"],
+					rows: [byHour([4, 0, 2], "G0"), byHour([1, 1, 1], "G1")],
+				},
+				binding: {
+					dimensions: ["components", "time"],
+					rows: [byHour([1, 0, 1], "G0"), byHour([0, 0, 0], "G1")],
+				},
+			},
+		]);
+		await renderConstraints();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+		await userEvent.click(within(table).getByRole("button", { name: "Cells" }));
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Download CSV" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(downloads[0]?.fileName).toBe(`run-${ID}-Each hour.csv`);
+		expect(await downloads[0]?.text).toBe(
+			[
+				"component,timestep,dual,binding",
+				"G0,t1,4,1",
+				"G0,t2,0,0",
+				"G0,t3,2,1",
+				"G1,t1,1,0",
+				"G1,t2,1,0",
+				"G1,t3,1,0",
+			].join("\r\n"),
+		);
+	});
+
+	test("each global constraint shows its dual, mu, in its unit", async () => {
+		// Arrange
+		arrangeConstraints([], {
+			...VERSION_RESULTS.outputs,
+			global_constraints: { mu: { co2_limit: -12.5, gas_cap: 0 } },
+		});
+		server.use(
+			getGetFrameworkComponentTypeMockHandler(({ params }) =>
+				params.type === "global_constraints"
+					? componentTypeDescription("GlobalConstraint", "global_constraints", {
+							fields: [
+								field("mu", {
+									display_name: "Mu",
+									unit: "currency/constant",
+									is_output: true,
+								}),
+							],
+						})
+					: GENERATOR,
+			),
+		);
+
+		// Act
+		await renderConstraints();
+		const table = await screen.findByRole("table", {
+			name: "Global constraints",
+		});
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				within(table)
+					.getAllByRole("columnheader")
+					.map((header) => header.textContent),
+			).toEqual(["Name", "Dualcurrency/constant"]),
+		);
+		expect(rowsOf(table)).toEqual([
+			["co2_limit", "-12.5"],
+			["gas_cap", "0"],
+		]);
 	});
 
 	test("a gap where a component holds no cell is not counted as a cell", async () => {
@@ -1016,23 +1177,23 @@ describe("Constraints", () => {
 		]);
 
 		// Act
-		await renderRun();
+		await renderConstraints();
 		const table = await screen.findByRole("table", { name: "Constraints" });
 
 		// Assert
 		const row = within(table).getByRole("row", { name: /Wind cap/ });
-		expect(within(row).getByText("Binding in 1 of 2")).toBeInTheDocument();
+		expect(within(row).getByText("Binding in 1 of 2 cells")).toBeVisible();
 	});
 
-	test("a run with no constraints shows no table", async () => {
+	test("a run with no constraints says so", async () => {
 		// Arrange
 		arrangeConstraints([]);
 
 		// Act
-		await renderRun();
-		await screen.findByRole("navigation", { name: "Solved components" });
+		await renderConstraints();
 
 		// Assert
+		expect(await screen.findByText("No constraints.")).toBeVisible();
 		expect(screen.queryByRole("table", { name: "Constraints" })).toBeNull();
 	});
 });

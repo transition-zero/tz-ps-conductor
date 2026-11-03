@@ -148,6 +148,7 @@ function PreviewTable({
 	const columns = overTime ? timesteps : ["Value"];
 	return (
 		<CellsTable
+			compact
 			label="Preview"
 			corner="Component"
 			columns={columns.map((column) => ({ key: column, header: column }))}

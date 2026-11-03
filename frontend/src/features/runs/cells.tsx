@@ -1,10 +1,17 @@
 import { cn } from "cn";
 import Papa from "papaparse";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { DataGrid, type DataGridColumn } from "#/lib/data-grid";
 import { formatNumber } from "#/lib/format-number";
 import { guardFormula } from "#/lib/formula-guard";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/ui/components/select";
 
 const SPECIAL: Record<string, string> = {
 	Infinity: "∞",
@@ -189,35 +196,70 @@ export function CellsTable({
 	corner,
 	columns,
 	rows,
+	compact = false,
 }: {
 	label: string;
 	corner: string;
 	columns: readonly CellsColumn[];
 	rows: readonly CellsRow[];
+	compact?: boolean;
 }) {
+	const cell = compact ? "pe-3" : "px-3 py-1.5";
 	return (
-		<div className="overflow-auto">
-			<table aria-label={label} className="whitespace-nowrap text-xs">
-				<thead>
+		<div
+			className={cn(
+				"overflow-auto",
+				!compact && "max-h-96 rounded-xl bg-card ring-1 ring-foreground/10",
+			)}
+		>
+			<table
+				aria-label={label}
+				className={cn(
+					"whitespace-nowrap",
+					compact ? "text-xs" : "w-full text-sm",
+				)}
+			>
+				<thead
+					className={cn(
+						!compact && "sticky top-0 bg-card text-muted-foreground text-xs",
+					)}
+				>
 					<tr>
-						<th className="pe-3 text-start font-medium">{corner}</th>
+						<th
+							className={cn(
+								cell,
+								"text-start",
+								compact
+									? "font-medium"
+									: "py-2 font-normal uppercase tracking-wide",
+							)}
+						>
+							{corner}
+						</th>
 						{columns.map((column) => (
-							<th key={column.key} className="pe-3 text-end font-medium">
+							<th
+								key={column.key}
+								className={cn(
+									cell,
+									"text-end",
+									compact ? "font-medium" : "py-2 font-normal",
+								)}
+							>
 								{column.header}
 							</th>
 						))}
 					</tr>
 				</thead>
-				<tbody className="font-mono tabular-nums">
+				<tbody className={cn("tabular-nums", compact && "font-mono")}>
 					{rows.map((row) => (
-						<tr key={row.key}>
-							<th scope="row" className="pe-3 text-start font-normal">
+						<tr key={row.key} className={cn(!compact && "border-t")}>
+							<th scope="row" className={cn(cell, "text-start font-normal")}>
 								{row.head}
 							</th>
 							{row.cells.map((value, index) => (
 								<td
 									key={columns[index]?.key ?? index}
-									className="pe-3 text-end"
+									className={cn(cell, "text-end")}
 								>
 									{value}
 								</td>
@@ -226,6 +268,100 @@ export function CellsTable({
 					))}
 				</tbody>
 			</table>
+		</div>
+	);
+}
+
+type Cell = ExtendedFloat | null;
+
+export interface ShapedRow {
+	component: string | null;
+	total: Cell;
+	values: readonly Cell[] | null;
+}
+
+export interface ShapedColumn {
+	key: string;
+	header: ReactNode;
+	rows: readonly ShapedRow[];
+	format: (cell: Cell | undefined) => string;
+}
+
+export type Dimension = "components" | "time";
+
+/** Rows by component, or by timestep; a value over both shows one chosen component's timesteps. */
+export function ShapedTable({
+	label,
+	dimensions,
+	timesteps,
+	columns,
+}: {
+	label: string;
+	dimensions: readonly Dimension[];
+	timesteps: readonly string[];
+	columns: readonly ShapedColumn[];
+}) {
+	const byComponent = dimensions.includes("components");
+	const overTime = dimensions.includes("time");
+	const components = (columns[0]?.rows ?? []).map((row) => row.component ?? "");
+	const [picked, setChosen] = useState("");
+	const chosen = components.includes(picked) ? picked : (components[0] ?? "");
+	const rowOf = (column: ShapedColumn) =>
+		byComponent
+			? column.rows.find((row) => (row.component ?? "") === chosen)
+			: column.rows[0];
+	const table = (
+		<CellsTable
+			label={label}
+			corner={overTime ? "Timestep" : "Component"}
+			columns={columns}
+			rows={
+				overTime
+					? timesteps.map((timestep, index) => ({
+							key: timestep,
+							head: timestep,
+							cells: columns.map((column) =>
+								column.format(rowOf(column)?.values?.[index]),
+							),
+						}))
+					: components.map((component) => ({
+							key: component,
+							head: component,
+							cells: columns.map((column) =>
+								column.format(
+									column.rows.find((row) => (row.component ?? "") === component)
+										?.total,
+								),
+							),
+						}))
+			}
+		/>
+	);
+	if (!(byComponent && overTime)) {
+		return table;
+	}
+	return (
+		<div className="flex flex-col gap-2">
+			<Select
+				value={chosen}
+				items={components.map((component) => ({
+					value: component,
+					label: component,
+				}))}
+				onValueChange={(next) => next !== null && setChosen(next)}
+			>
+				<SelectTrigger aria-label="Component" className="w-fit min-w-48">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{components.map((component) => (
+						<SelectItem key={component} value={component}>
+							{component}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			{table}
 		</div>
 	);
 }

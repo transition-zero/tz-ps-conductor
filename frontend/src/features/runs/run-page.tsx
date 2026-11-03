@@ -10,6 +10,7 @@ import {
 	capabilitiesQueryOptions,
 	loadCapabilities,
 } from "#/features/capabilities/capabilities";
+import { HistoryNote } from "#/features/capabilities/history-note";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { RESULTS_TABS, type ResultsTab } from "#/features/product-tips/events";
@@ -46,6 +47,7 @@ import {
 } from "#/ui/components/tooltip";
 import { CancelRunButton } from "./cancel-run";
 import { DownloadResults } from "./download-results";
+import { RunConstraints } from "./run-constraints";
 import { RunDerivedValues } from "./run-derived-values";
 import { formatMoment, formatNetworkAsRead, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
@@ -57,6 +59,7 @@ import { formatSolveParam } from "./solve-options";
 import {
 	currentNetworkQueryOptions,
 	isReplacedProblem,
+	REPLACED_NOTE,
 	solvedFrom,
 } from "./solved";
 
@@ -64,6 +67,7 @@ const RESULT_TABS = [
 	{ value: "results", label: "Results" },
 	{ value: "measures", label: "Measures" },
 	{ value: "derived-values", label: "Derived values" },
+	{ value: "constraints", label: "Constraints" },
 ] as const;
 
 type RunTab = ResultsTab;
@@ -285,6 +289,16 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 				</TabsContent>
 				<TabsContent value="derived-values">
 					{succeeded && <RunDerivedValues run={run} />}
+				</TabsContent>
+				<TabsContent value="constraints">
+					{succeeded &&
+						(replaced ? (
+							<HistoryNote history={history}>{REPLACED_NOTE}</HistoryNote>
+						) : (
+							solved !== undefined && (
+								<RunConstraints runId={run.id} solved={solved} />
+							)
+						))}
 				</TabsContent>
 			</Tabs>
 		</PageBody>
