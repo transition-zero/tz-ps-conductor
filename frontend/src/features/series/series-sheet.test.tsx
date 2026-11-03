@@ -70,6 +70,20 @@ test("the series chip opens a sheet with the series' statistics, read in windows
 	]);
 });
 
+test("the sheet's description reads the unit and the timestep sentence only", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+
+	// Act
+	await openSheet("Open the p_max_pu series of ES1-solar");
+
+	// Assert
+	expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+		/^Unit: per unit\. One value per timestep of [^.]+\.$/,
+	);
+});
+
 test("an input series on the current version opens the editable panel, read at the latest version and not marked read-only", async () => {
 	// Arrange
 	arrangeSeries();

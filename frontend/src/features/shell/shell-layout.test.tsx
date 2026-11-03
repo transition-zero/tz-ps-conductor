@@ -1,8 +1,5 @@
 import { expect, test } from "vitest";
-import { getGetFrameworkMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { framework } from "#/test/fixtures";
 import { renderWithRouter, screen, userEvent, within } from "#/test/render";
-import { server } from "#/test/server";
 
 test("the root sends the browser to the projects page", async () => {
 	// Arrange
@@ -43,13 +40,9 @@ test("the breadcrumbs follow the route down to a network", async () => {
 test.each([
 	["/projects", "Projects"],
 	["/projects/Iberia%202035", "Iberia 2035"],
-	["/frameworks/PyPSA", "PyPSA"],
 ])(
 	"on %s the crumb %s is marked as the current page",
 	async (location, crumb) => {
-		// Arrange
-		server.use(getGetFrameworkMockHandler(framework("PyPSA")));
-
 		// Act
 		await renderWithRouter({ initialLocation: location });
 
@@ -62,12 +55,9 @@ test.each([
 	},
 );
 
-test.each(["/projects", "/projects/Iberia%202035", "/frameworks/PyPSA"])(
+test.each(["/projects", "/projects/Iberia%202035"])(
 	"on %s the breadcrumbs offer no way to a Frameworks section",
 	async (location) => {
-		// Arrange
-		server.use(getGetFrameworkMockHandler(framework("PyPSA")));
-
 		// Act
 		await renderWithRouter({ initialLocation: location });
 

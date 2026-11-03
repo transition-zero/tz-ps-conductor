@@ -7,7 +7,6 @@ import {
 } from "@tanstack/react-router";
 import type { ReactElement, ReactNode } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
-import { FrameworkPicker } from "#/features/frameworks/framework-picker";
 import { projectLabel } from "#/features/projects/reserved-project";
 import {
 	getGetNetworkQueryOptions,
@@ -26,7 +25,7 @@ import { NetworkPicker, TypePicker } from "./network-picker";
 import { ProjectPicker } from "./project-picker";
 
 export function ShellBreadcrumbs() {
-	const { project, name, framework, type, id, version } = useParams({
+	const { project, name, type, id, version } = useParams({
 		strict: false,
 	});
 	const pathname = useLocation({ select: (l) => l.pathname });
@@ -61,28 +60,6 @@ export function ShellBreadcrumbs() {
 				{id !== undefined && (
 					<Crumb>
 						<CrumbPage>{id}</CrumbPage>
-					</Crumb>
-				)}
-				{framework !== undefined && (
-					<Crumb>
-						<PickerCrumb
-							label={framework}
-							link={
-								type === undefined ? undefined : (
-									<Link to="/frameworks/$framework" params={{ framework }} />
-								)
-							}
-							picker={(label) => (
-								<FrameworkPicker current={framework} label={label} />
-							)}
-						/>
-					</Crumb>
-				)}
-				{framework !== undefined && type !== undefined && (
-					<Crumb>
-						<CrumbPage>
-							<TypeLabel framework={framework} urlToken={type} />
-						</CrumbPage>
 					</Crumb>
 				)}
 				{project !== undefined && (

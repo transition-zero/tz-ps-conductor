@@ -734,7 +734,6 @@ function PanelHeader({
 			</div>
 			<SheetDescription>
 				{[
-					field.description,
 					field.unit === null ? undefined : `Unit: ${field.unit}.`,
 					`One value per timestep of ${network.name}.`,
 				]
