@@ -15,6 +15,7 @@ from tz_ps_ports import StepRecorder
 
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow.errors import StepOutsideRunError
 
@@ -39,6 +40,7 @@ class StepInvocation:
 class CurrentStep:
     workflow_run_id: str
     step_key: str
+    solve_params: SolveParamsByFramework
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,7 @@ class EngineRun:
     report: RunReport
     entry: Callable[..., object]
     values: Mapping[str, object]
+    solve_params: SolveParamsByFramework
 
 
 @dataclass(frozen=True)
@@ -58,6 +61,7 @@ class _ActiveRun:
     run_id: str
     recorder: StepRecorder
     report: RunReport
+    solve_params: SolveParamsByFramework
     loop: asyncio.AbstractEventLoop
 
     def run_step_from_module(self, invocation: StepInvocation, step_key: str) -> object:
@@ -68,7 +72,7 @@ class _ActiveRun:
     async def _run_step(self, invocation: StepInvocation, step_key: str) -> object:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
         shows a long step as running."""
-        _CURRENT_STEP.set(CurrentStep(self.run_id, step_key))
+        _CURRENT_STEP.set(CurrentStep(self.run_id, step_key, self.solve_params))
         is_recorded = invocation.definition.recovery is Recovery.RECORD
         write_steps = self._write_steps if is_recorded else _write_no_steps
         self.report.record_step_started(step_key)
@@ -173,7 +177,11 @@ def get_current_step() -> CurrentStep:
 
 
 async def _run_entry(run: EngineRun) -> None:
-    _ACTIVE_RUN.set(_ActiveRun(run.run_id, run.recorder, run.report, asyncio.get_running_loop()))
+    _ACTIVE_RUN.set(
+        _ActiveRun(
+            run.run_id, run.recorder, run.report, run.solve_params, asyncio.get_running_loop()
+        )
+    )
     status = WorkflowRunStatus.FAILED
     try:
         status = await _run_module(run)
