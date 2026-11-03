@@ -25,10 +25,11 @@ replayed after its save finds the network it saved.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -86,10 +87,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
     _json_rename,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store._input_series import (
-    build_selected_inputs,
-    write_input_series,
-)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
     NetworkRenameIntent,
 )
@@ -110,6 +107,12 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
     has_json_project,
     project_lock,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
+    build_selected_inputs,
+    build_selected_outputs,
+    list_held_outputs,
+    write_selected_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
@@ -656,19 +659,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> NetworkRecord:
-        with self._hold_existing_record(key) as path:
-            record = self._read_record(path)
-            if version_id is not None and version_id != record.version.version_id:
-                raise_logged(logger, VersionNotFoundError(key, version_id))
-            payload = StoredNetwork.payload_in(path)
-            write_input_series(
-                target,
-                build_selected_inputs(self._build_document(payload, path), selection),
-                self._build_stored_series(payload, path),
-                self._limits,
-            )
+        record = self._write_selected_series(
+            key, target, version_id, partial(build_selected_inputs, selection=selection)
+        )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
-        return record if record.key == key else record.model_copy(update={"key": key})
+        return record
 
     def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -676,6 +671,47 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         read = self._read_document(key, version_id, None)
         logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
         return SeriesIndex(read.record, read.series)
+
+    def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        record = self._write_selected_series(
+            key, target, version_id, partial(build_selected_outputs, selection=selection)
+        )
+        logger.debug("wrote the output series of network %r (project %r)", key.name, key.project)
+        return record
+
+    def get_output_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        read = self._read_document(key, version_id, None)
+        logger.debug("listed the output series of network %r (project %r)", key.name, key.project)
+        return SeriesIndex(read.record, tuple(list_held_outputs(dict(read.document))))
+
+    def _write_selected_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        version_id: VersionId | None,
+        select: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> NetworkRecord:
+        with self._hold_existing_record(key) as path:
+            record = self._read_record(path)
+            if version_id is not None and version_id != record.version.version_id:
+                raise_logged(logger, VersionNotFoundError(key, version_id))
+            payload = StoredNetwork.payload_in(path)
+            write_selected_series(
+                target,
+                select(self._build_document(payload, path)),
+                self._build_stored_series(payload, path),
+                self._limits,
+            )
+        return record if record.key == key else record.model_copy(update={"key": key})
 
     def get_document(
         self,

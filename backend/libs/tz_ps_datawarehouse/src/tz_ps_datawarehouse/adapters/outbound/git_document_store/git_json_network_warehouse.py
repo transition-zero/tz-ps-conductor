@@ -31,6 +31,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple, TypeVar
@@ -94,10 +95,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git_rename,
     _json_network_rename,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store._input_series import (
-    build_selected_inputs,
-    write_input_series,
-)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
     NetworkMirror,
     ProjectMirror,
@@ -119,6 +116,12 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate impo
     build_project_current_ref,
     has_git_project,
     project_lock,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
+    build_selected_inputs,
+    build_selected_outputs,
+    list_held_outputs,
+    write_selected_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -1162,22 +1165,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> NetworkRecord:
-        _, name = _build_segments(key)
-        commit_sha = self._get_commit_sha(key, version_id)
-        document = self._read_document_at_commit(name, commit_sha)
-        record = self._build_record_at_commit(name, commit_sha, document)
-        inputs = build_selected_inputs(document, selection)
-        with TemporaryDirectory() as scratch:
-            stored = _git.extract_series(
-                self._root,
-                commit_sha,
-                Path(scratch),
-                self._limits,
-                wanted=parse_partition_pairs(inputs),
-            )
-            write_input_series(target, inputs, stored, self._limits)
+        record = self._write_selected_series(
+            key, target, version_id, partial(build_selected_inputs, selection=selection)
+        )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
-        return record if record.key == key else record.model_copy(update={"key": key})
+        return record
 
     def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1185,6 +1177,50 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         read = self._read_document(key, version_id, None)
         logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
         return SeriesIndex(read.record, read.series)
+
+    def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        record = self._write_selected_series(
+            key, target, version_id, partial(build_selected_outputs, selection=selection)
+        )
+        logger.debug("wrote the output series of network %r (project %r)", key.name, key.project)
+        return record
+
+    def get_output_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        read = self._read_document(key, version_id, None)
+        logger.debug("listed the output series of network %r (project %r)", key.name, key.project)
+        return SeriesIndex(read.record, tuple(list_held_outputs(dict(read.document))))
+
+    def _write_selected_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        version_id: VersionId | None,
+        select: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> NetworkRecord:
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        document = self._read_document_at_commit(name, commit_sha)
+        record = self._build_record_at_commit(name, commit_sha, document)
+        selected = select(document)
+        with TemporaryDirectory() as scratch:
+            stored = _git.extract_series(
+                self._root,
+                commit_sha,
+                Path(scratch),
+                self._limits,
+                wanted=parse_partition_pairs(selected),
+            )
+            write_selected_series(target, selected, stored, self._limits)
+        return record if record.key == key else record.model_copy(update={"key": key})
 
     def get_document(
         self,
