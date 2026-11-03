@@ -95,11 +95,15 @@ class VersionValues:
             if is_over_time and held
             else {}
         )
+        by_name = {
+            (identity.component_type.lower(), identity.component_name, identity.attribute): array
+            for identity, array in series.items()
+        }
         for row, name in enumerate(names):
             if name is None:
                 continue
-            found: npt.NDArray[np.float64] | float | None = series.get(
-                SeriesIdentity(component_type, name, attribute)
+            found: npt.NDArray[np.float64] | float | None = by_name.get(
+                (component_type.lower(), name, attribute)
             )
             if found is None:
                 found = _as_number(self._lookup.read_value(component_type, name, attribute))
