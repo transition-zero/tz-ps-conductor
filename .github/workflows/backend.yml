@@ -199,6 +199,40 @@ jobs:
       - name: Check no Calliope parameter or lookup narrowed
         run: make calliope-registry-narrowing-check NARROWING_ARGS=--require-baseline
 
+  # The Python parser is generated from contracts/grammar/Expression.g4 by the ANTLR tool,
+  # which needs Java. The make target fetches the tool jar and checks its checksum.
+  grammar-drift:
+    if: >-
+      (github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
+
+      - name: Set up Java
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Check the generated parser matches the grammar
+        run: make grammar-check
+
   maintainability:
     if: >-
       (github.event_name != 'pull_request'
