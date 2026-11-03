@@ -214,7 +214,7 @@ function EditTimeAxis({
 	};
 
 	return (
-		<div className="grid gap-4">
+		<div className="grid min-w-0 gap-4">
 			<DialogHeader>
 				<DialogTitle>Edit time axis</DialogTitle>
 				<DialogDescription>
@@ -396,7 +396,7 @@ function ReplaceForm({
 				event.preventDefault();
 				void form.handleSubmit();
 			}}
-			className="grid gap-4"
+			className="grid min-w-0 gap-4"
 		>
 			{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
 			<TimeAxisFields

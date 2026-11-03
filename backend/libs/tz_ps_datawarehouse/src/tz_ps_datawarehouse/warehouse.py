@@ -29,6 +29,8 @@ from typing import Any, Protocol, TypeAlias
 
 from tz_ps_models import (
     AuthoringStep,
+    ComponentKey,
+    ComponentModel,
     ComponentSelection,
     CopiedFrom,
     CustomConstraint,
@@ -116,6 +118,17 @@ class SeriesChange:
 
 
 @dataclass(frozen=True)
+class SeriesWriteResult:
+    """``version`` is the version the write made, or the current one when ``created`` is
+    False. ``changed`` and ``unchanged`` split every series the change named."""
+
+    version: VersionInfo
+    created: bool
+    changed: frozenset[SeriesIdentity]
+    unchanged: frozenset[SeriesIdentity]
+
+
+@dataclass(frozen=True)
 class TimestepsChange:
     """The content of a version a person authored by slicing the time axis.
 
@@ -133,13 +146,36 @@ class ConstraintsChange:
     constraints: tuple[CustomConstraint, ...]
 
 
+@dataclass(frozen=True)
+class PutComponent:
+    """A component a person's version holds under its key, in place of any component the
+    parent holds there."""
+
+    component: ComponentModel
+    """Holds no series value."""
+
+    kept_series: frozenset[SeriesIdentity] = frozenset()
+    """Input series of the parent that the component holds under its own key, each with the
+    same attribute: its own series, or those of a component it renames."""
+
+
+@dataclass(frozen=True)
+class ComponentsChange:
+    """The content of a version a person authored by removing and putting components."""
+
+    removed_components: frozenset[ComponentKey] = frozenset()
+    put_components: tuple[PutComponent, ...] = ()
+    network_description: str | None = None
+    """None keeps the parent's."""
+
+
 VersionContent: TypeAlias = (
     NetworkModel
     | SolveResult
     | StepSave
-    | SeriesChange
     | TimestepsChange
     | ConstraintsChange
+    | ComponentsChange
     | None
 )
 
@@ -425,28 +461,27 @@ class NetworkWarehouse(Protocol):
         solve's numbers as this one's; none of those numbers becomes a Python object,
         because an implementer copies parquet to parquet. A ``SolveResult`` with no
         handover is the parent with its outputs dropped and nothing added, which is how a
-        solve that produced no results reaches the network. A ``SeriesChange`` names one
-        parquet object holding input series and the series to remove, and the version is
-        the parent carrying that change, again with the parent's outputs dropped: a change
-        is an edit, so it clears the last solve the way every other edit does. A series
-        the change does not name is carried forward unchanged. A ``TimestepsChange`` is
+        solve that produced no results reaches the network. A ``TimestepsChange`` is
         the parent cut to the timesteps it keeps, every series with it, again with the
         outputs dropped; parquet is filtered and renumbered parquet to parquet, and
         indexes that are empty, not strictly increasing or past the parent's axis raise
         ValueError before anything is written. A ``ConstraintsChange`` is the parent's
         document with its constraints replaced and its outputs dropped; the parent's input
         partitions are carried as they are, neither read nor written again, and a name
-        held twice raises ValueError before anything is written. None is the parent with
-        its outputs dropped. A call giving neither numbers nor ``status`` asks for nothing
-        and raises ValueError.
+        held twice raises ValueError before anything is written. A ``ComponentsChange`` is
+        the parent's document with its outputs dropped, each component it removes taken out
+        with its series, each component it puts written in place of any the parent holds
+        under that key, and the network description it names; a put component holds the
+        input series ``kept_series`` names, renamed to its key, and no other. No series
+        number is read or written: the kept series are copied inside storage. The change is
+        built against ``parent_version_id``, so a backend that keeps one version raises
+        VersionConflictError when the stored version is not that one. A change that does
+        not fit its parent raises ComponentsChangeRefusedError, naming every reason, before
+        anything is written. None is the parent with its outputs dropped. A call giving
+        neither numbers nor ``status`` asks for nothing and raises ValueError.
 
-        A series change is checked against the parent document and refused as a whole
-        when any of its series names a component the network has not got, names an
-        attribute the framework does not let carry a series, is not as long as the
-        network's timesteps, or does not index those timesteps 0 to n-1. The refusal is
-        ``SeriesChangeRefusedError``, which names every refused series. A solve's
-        handover is filtered instead of refused, because a solve that reported one bad
-        series still produced results.
+        A solve's handover is filtered rather than refused, because a solve that
+        reported one bad series still produced results.
 
         ``key`` is the caller's and never the content's. A model handed to a solve carries
         whatever names its caller held it under, so an implementer stamps ``key`` into the
@@ -531,6 +566,39 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult:
+        """Append the version ``change`` makes of the current one, unless it changes nothing.
+
+        Each series the change names is compared with what the current version holds,
+        reading only those series and never through a full load. A write is unchanged
+        when the held series has the same length and every value is equal as a float64,
+        a NaN matching a NaN; a removal is unchanged when the component holds no value for
+        that attribute. The new version carries only the changed series, with the
+        parent's outputs dropped, as every edit drops them. A change where nothing changed
+        writes no version and answers the current one, its outputs kept.
+
+        The change is checked against the current document first, and refused as a whole
+        with ``SeriesChangeRefusedError``, which names every refused series, when any
+        series names a component the network has not got, names an attribute the
+        framework does not let carry a series, is not as long as the network's timesteps,
+        or does not index those timesteps 0 to n-1.
+
+        ``expected_version_id`` guards the tip as ``update``'s does when a version is
+        written. A change that changes nothing against the current version writes
+        nothing to guard, so it answers the current version whatever the guard names, as
+        an unchanged component edit does. Raises what ``update`` raises for a person's
+        save.
+        """
+        ...
+
     def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
@@ -582,6 +650,39 @@ class NetworkWarehouse(Protocol):
         implementer must not build a ``NetworkModel``, extract a series or decode a
         partition. It lists the series ``write_input_series`` would copy, and no other:
         no output a solve wrote, no constant and no curve.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        """``write_input_series`` for the series a solve wrote: every output series the
+        selection keeps, and no input. A series is an output exactly when
+        ``write_input_series`` leaves it out as one, so the two reads never share a series.
+
+        A non-finite number is copied as it is stored. An implementer that keeps a version's
+        series in partitions reads only the partitions of the series the selection keeps,
+        and none of an input. A version with no results writes an object with no rows.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def get_output_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        """``get_series_index`` for the output series a solve wrote: it lists the series
+        ``write_output_series`` would copy, and no other. A version with no results lists
+        none.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -814,6 +915,16 @@ class AsyncNetworkWarehouse(Protocol):
         restored_from: VersionId | None = None,
     ) -> VersionInfo: ...
 
+    async def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult: ...
+
     async def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None: ...
@@ -828,6 +939,19 @@ class AsyncNetworkWarehouse(Protocol):
     ) -> NetworkRecord: ...
 
     async def get_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex: ...
+
+    async def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord: ...
+
+    async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex: ...
 

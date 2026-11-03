@@ -331,16 +331,17 @@ def start_serve(tmp_path: Path) -> Iterator[Callable[..., _Process]]:
     started: list[_Process] = []
     environment = {name: value for name, value in os.environ.items() if name != ENV_VAR}
 
-    def start(root: Path, *flags: str) -> _Process:
+    def start(root: Path | None, *flags: str, config: dict[str, Any] | None = None) -> _Process:
         name = f"serve-{len(started)}"
         stdout, stderr = tmp_path / f"{name}.out", tmp_path / f"{name}.err"
         # Files, not pipes: startup writes more than a pipe buffers, and a full pipe blocks
         # the server before it answers.
+        root_flags = [] if root is None else ["--root", str(root)]
+        env = environment if config is None else {**environment, ENV_VAR: json.dumps(config)}
         with stdout.open("wb") as out, stderr.open("wb") as err:
             process = subprocess.Popen(
-                [sys.executable, "-m", "tz_ps_app", "serve", "--no-open", "--root", str(root)]
-                + list(flags),
-                env=environment,
+                [sys.executable, "-m", "tz_ps_app", "serve", "--no-open", *root_flags, *flags],
+                env=env,
                 stdin=subprocess.PIPE,
                 stdout=out,
                 stderr=err,
@@ -524,3 +525,67 @@ def test_a_killed_serve_leaves_its_root_free(
 
     # Assert
     assert _read_status(f"{url}api/projects") == 200
+
+
+def _read_startup_failed(refused: _Process) -> dict[str, Any]:
+    events = [json.loads(line) for line in refused.read_stdout().splitlines() if line[:1] == "{"]
+    assert [event["event"] for event in events] == ["startup-failed"]
+    failure: dict[str, Any] = events[0]
+    return failure
+
+
+def test_a_wrong_git_path_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    missing = tmp_path / "no-such-git"
+    config = {
+        "storage": {"root_path": str(tmp_path / "root"), "git_path": str(missing)},
+        "http_server": {"port": 0},
+    }
+
+    # Act
+    refused = start_serve(None, config=config)
+    returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    failure = _read_startup_failed(refused)
+    assert failure["reason"] == "GitNotInstalledError"
+    assert str(missing) in failure["detail"]
+
+
+def test_an_unwritable_root_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    blocker = tmp_path / "a-file"
+    blocker.write_text("", encoding="utf-8")
+
+    # Act
+    refused = start_serve(blocker / "root", "--port", "0")
+    returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    failure = _read_startup_failed(refused)
+    assert failure["reason"] in {"NotADirectoryError", "FileExistsError"}
+    assert repr(str(blocker))[:-1] in failure["detail"]
+
+
+def test_a_root_another_process_holds_is_reported_as_a_startup_failed_event(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    _read_listening_url(start_serve(root, "--port", "0"))
+
+    # Act
+    second = start_serve(root, "--port", "0")
+    returncode = second.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == ROOT_IN_USE_EXIT_CODE
+    failure = _read_startup_failed(second)
+    assert failure["reason"] == "StorageRootInUseError"
+    assert str(root.resolve()) in failure["detail"]

@@ -95,14 +95,16 @@ def postgresql_url(postgresql_server: URL) -> Iterator[str]:
 
 @pytest.fixture()
 def answered_numbers() -> Iterator[list[str]]:
-    """Every statement whose answer held the column of series numbers, ``values``."""
+    """Every statement whose answer held series numbers: the column ``values``, or its binary
+    form, which the PostgreSQL warehouse labels ``series_bytes``."""
     from sqlalchemy import event
     from sqlalchemy.engine import Engine
 
     statements: list[str] = []
+    watched = {"values", "series_bytes"}
 
     def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
-        if "values" in [column[0] for column in cursor.description or ()]:
+        if watched.intersection(column[0] for column in cursor.description or ()):
             statements.append(statement)
 
     event.listen(Engine, "after_cursor_execute", record)
@@ -153,7 +155,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
     # Imported inside the body, not at module scope: this module is a pytest11 plugin
     # and so loads for every suite in the workspace, including ones with no durable
     # dependency at all.
-    from tz_ps_datawarehouse import StorageConfig, build_run_store
+    from tz_ps_datawarehouse import StorageConfig, build_run_store, build_solved_network_writer
     from tz_ps_durable_runner import (
         DbosExecutor,
         DurableConfig,
@@ -184,7 +186,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
             # The port, not an adapter: only tz_ps_composer may name one, and this
             # runtime and its solver share one process, so a store in memory serves.
-            handover=HandoverSpace(InMemoryObjectStore(), storage.duckdb_limits),
+            handover=HandoverSpace(InMemoryObjectStore(), build_solved_network_writer(storage)),
         )
         start_durable_runtime(
             DurableRuntime(
