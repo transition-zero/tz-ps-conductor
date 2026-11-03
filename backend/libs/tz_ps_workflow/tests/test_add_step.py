@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import re
 import threading
 import types
 from collections.abc import Callable
@@ -299,6 +300,17 @@ def test_add_step_refuses_an_output_field_whose_annotation_python_cannot_resolve
     workflow = _start_workflow().add_step("report", hidden.report, Output("load"))
 
     with pytest.raises(UnresolvedAnnotationError, match="'Report'.*Decimal"):
+        workflow.add_step("cost", set_marginal_cost, Output("load"), "gas", Output("report").cost)
+
+
+def test_add_step_names_the_step_and_argument_whose_output_field_python_cannot_resolve(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    hidden = build_step_module("hidden_field_place_steps", _HIDDEN_FIELD_STEPS)
+    workflow = _start_workflow().add_step("report", hidden.report, Output("load"))
+    expected = re.escape("step 'cost', argument 'cost_per_mwh', reads Output('report').cost, but")
+
+    with pytest.raises(UnresolvedAnnotationError, match=expected):
         workflow.add_step("cost", set_marginal_cost, Output("load"), "gas", Output("report").cost)
 
 
