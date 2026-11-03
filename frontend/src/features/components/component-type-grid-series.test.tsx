@@ -14,7 +14,7 @@ async function cellOf(row: string, column: string) {
 	return within(await screen.findByTestId(gridTestId.cell(row, column)));
 }
 
-test("a series-capable cell without a series offers a labelled Add series button, and one with a series shows its length", async () => {
+test("a series-capable cell without a series offers an Add series button named by its text first, and one with a series shows its length", async () => {
 	// Arrange
 	arrangeSeries();
 
@@ -24,7 +24,7 @@ test("a series-capable cell without a series offers a labelled Add series button
 	// Assert
 	const empty = await cellOf("ES1-ccgt", "p_max_pu");
 	expect(
-		empty.getByRole("button", { name: "Add a p_max_pu series for ES1-ccgt" }),
+		empty.getByRole("button", { name: "Add series for p_max_pu of ES1-ccgt" }),
 	).toHaveTextContent("Add series");
 	const held = await cellOf("ES1-solar", "p_max_pu");
 	expect(
@@ -32,7 +32,7 @@ test("a series-capable cell without a series offers a labelled Add series button
 	).toHaveTextContent("Series · 3");
 	expect(
 		(await cellOf("ES1-ccgt", "p_nom")).queryByRole("button", {
-			name: /Add a .* series/,
+			name: /^Add series/,
 		}),
 	).toBeNull();
 });
@@ -56,7 +56,7 @@ test("a component the draft creates shows Add series disabled, saying to save it
 	// Assert
 	const created = await cellOf("ES1-new", "p_max_pu");
 	const button = created.getByRole("button", {
-		name: "Add a p_max_pu series for ES1-new",
+		name: "Add series for p_max_pu of ES1-new",
 	});
 	expect(button).toBeDisabled();
 	expect(button).toHaveAttribute("title", "Save the component first");

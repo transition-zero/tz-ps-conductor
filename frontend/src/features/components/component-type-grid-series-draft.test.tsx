@@ -1,7 +1,9 @@
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { writeSeriesDraft } from "#/features/series/series-draft-store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { renderComponentGrid } from "#/test/networks";
+import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
 	screen,
@@ -9,13 +11,19 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
-import { arrangeSeries, capturePatches, serveTypeSeries } from "#/test/series";
+import {
+	arrangeSeries,
+	capturePatches,
+	openSheet,
+	serveTypeSeries,
+} from "#/test/series";
+import { server } from "#/test/server";
 
 const PROJECT = "Iberia 2035";
 const NETWORK = "iberia-base";
 const GRID =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators";
-const SERIES_PAGE = `${GRID}/series/p_max_pu`;
+const SERIES_PAGE = `${GRID}/series?attribute=p_max_pu`;
 
 function draftBar() {
 	return screen.findByRole("region", { name: "Series draft" });
@@ -73,7 +81,7 @@ test("saving the series draft from the type grid page reads only the edited comp
 	});
 });
 
-test("a series edited on the series grid page shows on the type grid page and saves as one PATCH", async () => {
+test("a series edited in the set view shows on the type grid page and saves as one PATCH", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [1, 1, 1] });
@@ -99,4 +107,171 @@ test("a series edited on the series grid page shows on the type grid page and sa
 	expect(patches[0]?.body).toEqual({
 		generators: { p_max_pu: { "ES1-solar": [0.1, 0.5, 0.3] } },
 	});
+});
+
+const UNSAVED = "bg-warning-accent/25";
+
+const ccgtCell = () =>
+	screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu"));
+
+test("a series only the draft holds shows its chip and counts in the header before saving", async () => {
+	// Arrange
+	arrangeSeries();
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-ccgt": { 1: "0.5" } } } },
+	});
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	const cell = await ccgtCell();
+	await waitFor(() =>
+		expect(
+			within(cell).getByRole("button", {
+				name: "Open the p_max_pu series of ES1-ccgt",
+			}),
+		).toHaveTextContent("Series · 3"),
+	);
+	expect(
+		within(cell).queryByRole("button", {
+			name: "Add series for p_max_pu of ES1-ccgt",
+		}),
+	).not.toBeInTheDocument();
+	expect(
+		within(
+			await screen.findByTestId(gridTestId.headerCell("p_max_pu")),
+		).getByText("2 series"),
+	).toBeInTheDocument();
+	expect(cell).toHaveClass(UNSAVED);
+});
+
+test("an edited series' chip is marked unsaved, and the mark clears once the draft is saved", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	capturePatches();
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
+	});
+	await renderComponentGrid();
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ES1-solar", "p_max_pu"),
+	);
+	await waitFor(() => expect(cell).toHaveClass(UNSAVED));
+
+	// Act
+	await saveFromBar();
+
+	// Assert
+	await waitFor(() => expect(cell).not.toHaveClass(UNSAVED));
+});
+
+test("the mark clears when the draft is discarded", async () => {
+	// Arrange
+	arrangeSeries();
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
+	});
+	await renderComponentGrid();
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ES1-solar", "p_max_pu"),
+	);
+	await waitFor(() => expect(cell).toHaveClass(UNSAVED));
+
+	// Act
+	await userEvent.click(
+		within(await draftBar()).getByRole("button", { name: "Discard" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(cell).not.toHaveClass(UNSAVED));
+});
+
+test("drawing the chips reads no series values", async () => {
+	// Arrange
+	arrangeSeries();
+	const reads = serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-ccgt": { 1: "0.5" } } } },
+	});
+
+	// Act
+	await renderComponentGrid();
+	await waitFor(async () => expect(await ccgtCell()).toHaveClass(UNSAVED));
+
+	// Assert
+	expect(reads).toEqual([]);
+});
+
+function draftOnlyCcgt() {
+	arrangeSeries();
+	const reads: string[] = [];
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-ccgt",
+			({ request }) => {
+				reads.push(request.url);
+				return problemResponse(404, "series-not-found", "No such series.");
+			},
+		),
+	);
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-ccgt": { 1: "0.5" } } } },
+	});
+	return reads;
+}
+
+test("a series only the draft holds opens its draft cells in the sheet without reading a saved series", async () => {
+	// Arrange
+	const reads = draftOnlyCcgt();
+
+	// Act
+	const sheet = await openSheet("Open the p_max_pu series of ES1-ccgt");
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("1", "ES1-ccgt")),
+	).toHaveTextContent("0.5");
+	expect(sheet.queryByText("Could not read the series.")).toBeNull();
+	expect(reads).toEqual([]);
+});
+
+test("Remove series on a series only the draft holds drops it from the draft without a DELETE", async () => {
+	// Arrange
+	draftOnlyCcgt();
+	const deletes: string[] = [];
+	server.use(
+		http.delete(
+			"*/projects/:project/networks/:name/series/*",
+			({ request }) => {
+				deletes.push(request.url);
+				return HttpResponse.json({}, { status: 500 });
+			},
+		),
+	);
+	const sheet = await openSheet("Open the p_max_pu series of ES1-ccgt");
+	await screen.findByTestId(gridTestId.cell("1", "ES1-ccgt"));
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Remove series" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+	expect(
+		await within(await ccgtCell()).findByRole("button", {
+			name: "Add series for p_max_pu of ES1-ccgt",
+		}),
+	).toBeInTheDocument();
+	expect(deletes).toEqual([]);
 });

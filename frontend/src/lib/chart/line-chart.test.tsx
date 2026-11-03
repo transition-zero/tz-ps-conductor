@@ -312,3 +312,177 @@ test("the span shown reads date-only labels as UTC whatever the browser's zone",
 		screen.getByText("Showing 1 Jan 2030 to 3 Jan 2030 · drag to zoom"),
 	).toBeInTheDocument();
 });
+
+type Highlight = { from: number; to: number } | undefined;
+
+async function highlighted(count: number, highlight: Highlight) {
+	restoreBox = stubChartBox(WIDTH, 160);
+	const labels = hourly(count);
+	const values = labels.map((_, index) => index);
+	const view = renderWithQuery(
+		<LineChart
+			labels={labels}
+			values={values}
+			label="p_max_pu"
+			highlight={highlight}
+		/>,
+	);
+	await settle();
+	const element = view.container.querySelector<HTMLElement>(
+		"[data-chart]",
+	) as HTMLElement;
+	const over = view.container.querySelector<HTMLElement>(
+		".u-over",
+	) as HTMLElement;
+	const band = () => element.querySelector<HTMLElement>("[data-band-box]");
+	const show = async (next: Highlight) => {
+		view.rerender(
+			<LineChart
+				labels={labels}
+				values={values}
+				label="p_max_pu"
+				highlight={next}
+			/>,
+		);
+		await settle();
+	};
+	const seconds = (index: number) => Date.parse(`${labels[index]}Z`) / 1000;
+	return { element, over, band, show, seconds };
+}
+
+async function dragZoom(over: HTMLElement) {
+	fireEvent.mouseDown(over, { clientX: 100, clientY: 50 });
+	fireEvent.mouseMove(over, { clientX: 160, clientY: 50, movementX: 60 });
+	fireEvent.mouseUp(document, { clientX: 160, clientY: 50 });
+	await settle();
+}
+
+test("a highlighted range of steps is drawn as a band from its first step to the step after its last", async () => {
+	// Act
+	const { element, band, seconds } = await highlighted(100, {
+		from: 10,
+		to: 19,
+	});
+
+	// Assert
+	expect(element.dataset.band).toBe(`${seconds(10)},${seconds(20)}`);
+	expect(band()).not.toBeNull();
+});
+
+test("a one-step highlight is a band one step wide", async () => {
+	// Act
+	const { element, seconds } = await highlighted(100, { from: 5, to: 5 });
+
+	// Assert
+	expect(element.dataset.band).toBe(`${seconds(5)},${seconds(6)}`);
+});
+
+test("a highlight that ends on the last step is a band as wide as its steps", async () => {
+	// Act
+	const { element, seconds } = await highlighted(100, { from: 98, to: 99 });
+
+	// Assert
+	expect(element.dataset.band).toBe(`${seconds(98)},${seconds(99) + 3600}`);
+});
+
+test("a highlight that ends on the last step is drawn to the plot's right edge", async () => {
+	// Arrange
+	const { over, band } = await highlighted(100, { from: 98, to: 99 });
+	const plotWidth = Number.parseFloat(over.style.width);
+
+	// Act
+	const box = band() as HTMLElement;
+	const left = Number.parseFloat(box.style.left);
+	const width = Number.parseFloat(box.style.width);
+
+	// Assert
+	expect(left / plotWidth).toBeCloseTo(0.98, 2);
+	expect(left + width).toBeCloseTo(plotWidth, 0);
+});
+
+test("the band of only the last step starts a step after the band that also covers the step before it", async () => {
+	// Arrange
+	const { over, band, show } = await highlighted(100, { from: 98, to: 99 });
+	const plotWidth = Number.parseFloat(over.style.width);
+	const both = band() as HTMLElement;
+	const bothLeft = Number.parseFloat(both.style.left);
+
+	// Act
+	await show({ from: 99, to: 99 });
+	const box = band() as HTMLElement;
+	const left = Number.parseFloat(box.style.left);
+	const width = Number.parseFloat(box.style.width);
+
+	// Assert
+	expect(left - bothLeft).toBeCloseTo(plotWidth / 100, 0);
+	expect(left + width).toBeCloseTo(plotWidth, 0);
+});
+
+test("removing the highlight removes the band", async () => {
+	// Arrange
+	const { element, band, show } = await highlighted(100, { from: 10, to: 19 });
+
+	// Act
+	await show(undefined);
+
+	// Assert
+	expect(element.dataset.band).toBeUndefined();
+	expect(band()).toBeNull();
+});
+
+test("a band follows a highlight that changes without resetting the zoom", async () => {
+	// Arrange
+	const { element, over, show, seconds } = await highlighted(100, {
+		from: 10,
+		to: 19,
+	});
+	await dragZoom(over);
+
+	// Act
+	await show({ from: 30, to: 31 });
+
+	// Assert
+	expect(element.dataset.band).toBe(`${seconds(30)},${seconds(32)}`);
+	expect(screen.getByRole("button", { name: "Reset zoom" })).toBeVisible();
+});
+
+test("zooming keeps the band on the same steps, wider on the screen", async () => {
+	// Arrange
+	const { element, over, band } = await highlighted(100, { from: 10, to: 19 });
+	const before = element.dataset.band;
+	const wide = (box: HTMLElement | null) =>
+		Number.parseFloat(box?.style.width ?? "0");
+	const whole = wide(band());
+
+	// Act
+	await dragZoom(over);
+
+	// Assert
+	expect(element.dataset.band).toBe(before);
+	expect(whole).toBeGreaterThan(0);
+	expect(wide(band())).toBeGreaterThan(whole);
+});
+
+test("the band takes its tint from the theme's muted token and follows a change of theme", async () => {
+	// Arrange
+	const style = document.createElement("style");
+	style.textContent =
+		":root{--muted-foreground:rgb(1,2,3)} .dark{--muted-foreground:rgb(4,5,6)}";
+	document.head.append(style);
+	const { band } = await highlighted(10, { from: 2, to: 3 });
+	const light = band()?.style.background;
+
+	// Act
+	await act(async () => {
+		document.documentElement.classList.add("dark");
+	});
+	await settle();
+
+	// Assert
+	const dark = band()?.style.background;
+	const opacity = band()?.style.opacity;
+	style.remove();
+	expect(light).toBe("rgb(1, 2, 3)");
+	expect(dark).toBe("rgb(4, 5, 6)");
+	expect(opacity).toBe("0.12");
+});

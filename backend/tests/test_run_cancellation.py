@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import tz_ps_datawarehouse as datawarehouse
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import StorageConfig, build_solved_network_writer
 from tz_ps_models import (
     RunInput,
     RunTarget,
@@ -40,7 +40,7 @@ def _build_cancelling_runner(storage: StorageConfig) -> Runner:
         networks=warehouse.networks,
         projects=warehouse.projects,
         executor=_NoExecutor(),
-        handover=HandoverSpace(build_object_store(storage), storage.duckdb_limits),
+        handover=HandoverSpace(build_object_store(storage), build_solved_network_writer(storage)),
     )
 
 

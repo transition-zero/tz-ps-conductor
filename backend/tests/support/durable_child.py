@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import (
     RunRequest,
     StorageConfig,
     build_heartbeat_store,
+    build_solved_network_writer,
     build_workflow_run_store,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
@@ -87,7 +88,7 @@ def main(state_dir: Path) -> None:
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
-        handover=HandoverSpace(store, storage.duckdb_limits),
+        handover=HandoverSpace(store, build_solved_network_writer(storage)),
     )
     start_durable_runtime(
         DurableRuntime(

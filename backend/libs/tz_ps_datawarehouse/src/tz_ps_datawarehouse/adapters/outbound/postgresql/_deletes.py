@@ -1,4 +1,4 @@
-"""A single version's delete (design section 6.4). The foreign keys remove the rows the
+"""A single version's delete (design section 6.6). The foreign keys remove the rows the
 version added, the removals it made and the keyframe it owns."""
 
 from __future__ import annotations

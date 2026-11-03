@@ -954,6 +954,28 @@ class TestTheSolveProcesses:
 
         assert settings.memory_limit_bytes == 8 * 1024**3
 
+    def test_a_document_with_no_solve_limit_limits_no_solve_process_and_tells_the_solver_the_memory(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 32 * 1024**3)
+        sections = {
+            "compute": {"solve_memory_unlimited": True},
+            "durable": {"worker_concurrency": 1},
+        }
+        _use_config(monkeypatch, write_config, tmp_path, sections)
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        settings = build_solve_process_settings(storage)
+        limits = build_solver_dependencies(storage, build_object_store(storage)).limits
+
+        # Assert
+        assert settings.memory_limit_bytes is None
+        assert limits is not None
+        assert limits.solve_memory_limit_bytes is None
+        assert limits.visible_memory_bytes == 32 * 1024**3
+
     def test_a_document_without_a_solve_limit_shares_the_visible_memory_between_the_solves(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:

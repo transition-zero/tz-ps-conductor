@@ -4,13 +4,13 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from tz_ps_datawarehouse import (
-    DuckdbLimits,
     NetworkWarehouse,
     ProjectWarehouse,
     RunRequest,
     RunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     JobAttempt,
     LogLine,
@@ -82,7 +82,7 @@ def test_a_log_that_cannot_be_stored_does_not_fail_the_solve(
     projects: ProjectWarehouse,
     stored_network: NetworkRef,
     runner_executor: Executor,
-    handover_limits: DuckdbLimits,
+    handover_writer: SolvedNetworkWriter,
 ) -> None:
     # Arrange
     run_store = _LogRefusingRunStore(database_url)
@@ -91,7 +91,7 @@ def test_a_log_that_cannot_be_stored_does_not_fail_the_solve(
         networks=networks,
         projects=projects,
         executor=runner_executor,
-        handover=HandoverSpace(InMemoryObjectStore(), handover_limits),
+        handover=HandoverSpace(InMemoryObjectStore(), handover_writer),
     )
     runner.solvers.add_solver(_TalkingSolver("Running HiGHS"))
     run_id = run_store.submit(

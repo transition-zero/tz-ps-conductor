@@ -184,7 +184,7 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     _remove_the_dbos_console_handler()
     # register_queue refuses to run on a thread with a running event loop.
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        pool.submit(_register_queues, runtime.config.worker_concurrency, executor_id).result()
+        pool.submit(_register_queues, runtime.config, executor_id).result()
     _take_over_loop = TakeOverLoop(_build_take_over, runtime.config.heartbeat_seconds)
     _take_over_loop.start()
 
@@ -222,9 +222,12 @@ def _build_take_over(stranded_run_ids: set[str]) -> TakeOver:
     )
 
 
-def _register_queues(worker_concurrency: int, executor_id: str) -> None:
-    for name in (QUEUE_NAME, IMPORT_QUEUE_NAME, build_run_queue_name(executor_id)):
-        DBOS.register_queue(name, worker_concurrency=worker_concurrency)
+def _register_queues(config: DurableConfig, executor_id: str) -> None:
+    DBOS.register_queue(QUEUE_NAME, worker_concurrency=config.worker_concurrency)
+    DBOS.register_queue(IMPORT_QUEUE_NAME, worker_concurrency=config.import_concurrency)
+    DBOS.register_queue(
+        build_run_queue_name(executor_id), worker_concurrency=config.worker_concurrency
+    )
 
 
 def build_run_queue_name(executor_id: str) -> str:

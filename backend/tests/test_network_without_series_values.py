@@ -1,0 +1,401 @@
+"""A network read without its series' values: an edit through the fluent methods, saved as a
+change of components.
+
+600 timesteps is past the 512 values a stored version keeps in its document, so on git and
+JSON the series sit in parquet.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+import duckdb
+import pytest
+import tz_ps_pypsa
+from tz_ps_datawarehouse import (
+    ComponentsChange,
+    PutComponent,
+    VersionConflictError,
+    WarehouseKind,
+)
+from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
+    PostgresqlNetworkWarehouse,
+)
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    CustomConstraint,
+    NetworkKey,
+    NetworkModel,
+    NetworkStatus,
+    Parameter,
+    ProjectModel,
+    SeriesIdentity,
+    ValueKind,
+    VersionInfo,
+)
+
+from tz_ps_composer import Network, Project
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
+from tz_ps_composer.errors import SeriesValuesNotReadError
+
+_COUNT = 600
+
+_GAS = ComponentKey(name="gas", component_type="Generator")
+
+_WIND = ComponentKey(name="wind", component_type="Generator")
+
+
+def _build_network() -> NetworkModel:
+    network = NetworkModel(
+        project_name="acme",
+        name="baseline",
+        framework_name=tz_ps_pypsa.FRAMEWORK_NAME,
+        timesteps=tuple(f"t{index}" for index in range(_COUNT)),
+    )
+    network.add_or_replace(ComponentModel(component_type="Bus", name="zone_1"))
+    for name in ("gas", "wind"):
+        # Splatted: ComponentModel carries its attributes as extras.
+        attributes: dict[str, Any] = {
+            "component_type": "Generator",
+            "name": name,
+            "bus": "zone_1",
+            "p_nom": 100.0,
+        }
+        network.add_or_replace(ComponentModel(**attributes))
+    return network
+
+
+@pytest.fixture(
+    params=[WarehouseKind.GIT, WarehouseKind.NON_VERSIONED, WarehouseKind.POSTGRESQL],
+    ids=lambda kind: kind.value,
+)
+def project(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Project:
+    storage: dict[str, str] = {"warehouse_kind": request.param.value}
+    if request.param is WarehouseKind.POSTGRESQL:
+        storage["warehouse_url"] = request.getfixturevalue("postgresql_url")
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+    clear_dependencies()
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name="acme"))
+    warehouse.networks.add(_build_network(), "create network")
+    body = {"generators": {"p_max_pu": {"gas": [0.5] * _COUNT, "wind": [0.25] * _COUNT}}}
+    Project.get("acme").write_series(
+        "baseline", [json.dumps(body).encode("utf-8")], title="write series"
+    )
+    return Project.get("acme")
+
+
+@pytest.fixture()
+def saved_changes(monkeypatch: pytest.MonkeyPatch) -> list[ComponentsChange]:
+    """Each change a save writes."""
+    changes: list[ComponentsChange] = []
+    original = Project.update_components
+
+    def update_components(self: Project, name: str, change: ComponentsChange, **kwargs: Any) -> Any:
+        changes.append(change)
+        return original(self, name, change, **kwargs)
+
+    monkeypatch.setattr(Project, "update_components", update_components)
+    return changes
+
+
+def _read_series(project: Project) -> dict[tuple[str, str], tuple[float, ...]]:
+    return {
+        (component.name, parameter.attribute): tuple(parameter.values.tolist())
+        for component in project.get_network("baseline").model.list_components("Generator")
+        for parameter in component.parameters
+    }
+
+
+def _held_series(name: str) -> SeriesIdentity:
+    return SeriesIdentity("Generator", name, "p_max_pu")
+
+
+def _save(network: Network) -> VersionInfo:
+    return network.save(title="edit")
+
+
+def test_each_series_is_a_stand_in_of_its_length_that_holds_no_memory(project: Project) -> None:
+    # Act
+    network = project.get_network_without_series_values("baseline")
+
+    # Assert
+    gas = network.find_component("Generator", "gas")
+    assert gas is not None
+    parameter = gas.find_parameter("p_max_pu")
+    assert parameter is not None
+    assert parameter.values.size == _COUNT
+    assert parameter.values.strides == (0,)
+
+
+def test_an_edit_saves_only_its_component_with_the_series_it_keeps(
+    project: Project, saved_changes: list[ComponentsChange]
+) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+
+    # Act
+    _save(network)
+
+    # Assert
+    (change,) = saved_changes
+    assert change.removed_components == frozenset()
+    assert [put.kept_series for put in change.put_components] == [frozenset({_held_series("gas")})]
+    stored = project.get_network("baseline").find_component("Generator", "gas")
+    assert stored is not None
+    assert stored.model_dump()["p_nom"] == 120.0
+    assert _read_series(project) == {
+        ("gas", "p_max_pu"): (0.5,) * _COUNT,
+        ("wind", "p_max_pu"): (0.25,) * _COUNT,
+    }
+
+
+def test_a_renamed_component_keeps_its_series_under_its_new_name(project: Project) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"name": "gas2"})
+
+    # Act
+    _save(network)
+
+    # Assert
+    assert _read_series(project) == {
+        ("gas2", "p_max_pu"): (0.5,) * _COUNT,
+        ("wind", "p_max_pu"): (0.25,) * _COUNT,
+    }
+
+
+def test_a_deleted_component_takes_its_series(project: Project) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.remove_component("Generator", "wind")
+
+    # Act
+    _save(network)
+
+    # Assert
+    assert _read_series(project) == {("gas", "p_max_pu"): (0.5,) * _COUNT}
+
+
+def test_a_component_deleted_and_added_again_holds_no_series(project: Project) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.remove_component("Generator", "gas")
+    network.add_component("Generator", "gas", bus="zone_1")
+
+    # Act
+    _save(network)
+
+    # Assert
+    assert _read_series(project) == {("wind", "p_max_pu"): (0.25,) * _COUNT}
+
+
+def test_a_second_save_builds_on_the_first(
+    project: Project, saved_changes: list[ComponentsChange]
+) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"name": "gas2"})
+    _save(network)
+    network.update_component("Generator", "gas2", set={"p_nom": 80.0})
+
+    # Act
+    _save(network)
+
+    # Assert
+    second = saved_changes[-1]
+    assert second.removed_components == frozenset()
+    assert [put.kept_series for put in second.put_components] == [frozenset({_held_series("gas2")})]
+    assert _read_series(project)[("gas2", "p_max_pu")] == (0.5,) * _COUNT
+
+
+def _refuse(*args: object, **kwargs: object) -> Any:
+    raise AssertionError("an edit that keeps every series in place must read none")
+
+
+def test_an_edit_that_keeps_every_series_in_place_reads_none(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+
+    # Act
+    with monkeypatch.context() as refusing:
+        for owner, name in (
+            (duckdb, "connect"),
+            (StoredSeries, "read"),
+            (StoredSeries, "write"),
+            (_git, "extract_series"),
+            (Network, "parse_model"),
+            (PostgresqlNetworkWarehouse, "get_version"),
+        ):
+            refusing.setattr(owner, name, _refuse)
+        _save(network)
+
+    # Assert
+    assert _read_series(project)[("gas", "p_max_pu")] == (0.5,) * _COUNT
+
+
+def test_a_change_the_save_cannot_write_is_refused_and_writes_nothing(project: Project) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    before = project.get_network_record("baseline").version.version_id
+    network.constraints = (CustomConstraint(name="cap", expression="1 <= 2"),)
+
+    # Act / Assert
+    with pytest.raises(SeriesValuesNotReadError, match="constraints"):
+        _save(network)
+    assert project.get_network_record("baseline").version.version_id == before
+
+
+@pytest.mark.parametrize(
+    "read",
+    [lambda network: network.model_dump(), lambda network: network.build_frame("Generator")],
+    ids=["dump", "frame"],
+)
+def test_a_read_of_series_values_is_refused(
+    project: Project, read: Callable[[Network], object]
+) -> None:
+    network = project.get_network_without_series_values("baseline")
+
+    with pytest.raises(SeriesValuesNotReadError):
+        read(network)
+
+
+def test_a_solved_network_saves_only_the_component_an_edit_changed(
+    project: Project, saved_changes: list[ComponentsChange]
+) -> None:
+    """The edit drops every output in place, which changes no component's input."""
+    # Arrange
+    solved = project.get_network("baseline").model
+    for component in solved.list_components("Generator"):
+        component.set_parameter(
+            Parameter(attribute="p_nom_opt", values=(90.0,), value_kind=ValueKind.CONSTANT),
+            check_capability=False,
+        )
+    solved.status = NetworkStatus.SUCCEEDED
+    solved.metadata = {"objective": 1.0}
+    get_warehouse().networks.update(NetworkKey("acme", "baseline"), solved, "solved")
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+
+    # Act
+    _save(network)
+
+    # Assert
+    (change,) = saved_changes
+    assert [put.component.name for put in change.put_components] == ["gas"]
+    assert project.get_network_record("baseline").version.status is NetworkStatus.NOT_RUN
+
+
+def test_a_change_names_the_version_it_was_read_at(project: Project) -> None:
+    """Another save lands between the read and this save, so the latest version is not the
+    one read."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    read = network.version
+    other = project.get_network_without_series_values("baseline")
+    other.update_component("Generator", "wind", set={"p_nom": 60.0})
+    _save(other)
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+
+    # Act / Assert
+    if not get_warehouse().networks.keeps_history:
+        with pytest.raises(VersionConflictError):
+            _save(network)
+        return
+    info = _save(network)
+    assert info.parent_version_id == read
+
+
+def _rename(network: Network, name: str, new_name: str) -> None:
+    network.update_component("Generator", name, set={"name": new_name})
+
+
+def _delete_gas_and_rename_wind_to_it(network: Network) -> None:
+    network.remove_component("Generator", "gas")
+    _rename(network, "wind", "gas")
+
+
+def _swap_gas_and_wind(network: Network) -> None:
+    _rename(network, "gas", "spare")
+    _rename(network, "wind", "gas")
+    _rename(network, "spare", "wind")
+
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        (_delete_gas_and_rename_wind_to_it, {("gas", "p_max_pu"): (0.25,) * _COUNT}),
+        (
+            _swap_gas_and_wind,
+            {("gas", "p_max_pu"): (0.25,) * _COUNT, ("wind", "p_max_pu"): (0.5,) * _COUNT},
+        ),
+    ],
+    ids=["delete-and-rename", "swap"],
+)
+def test_a_component_that_takes_another_ones_name_takes_its_series(
+    project: Project,
+    edit: Callable[[Network], None],
+    expected: dict[tuple[str, str], tuple[float, ...]],
+) -> None:
+    """Both generators hold the same values but their series, so only the stand-ins tell
+    them apart."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    edit(network)
+
+    # Act
+    _save(network)
+
+    # Assert
+    assert _read_series(project) == expected
+
+
+def test_a_save_that_changes_nothing_writes_nothing(project: Project) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    before = project.get_network_record("baseline").version.version_id
+
+    # Act
+    info = _save(network)
+
+    # Assert
+    assert info.version_id == before
+    assert project.get_network_record("baseline").version.version_id == before
+
+
+def test_a_whole_save_of_it_is_refused_and_writes_nothing(project: Project) -> None:
+    """A whole save would write each stand-in over its stored series."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+
+    # Act / Assert
+    with pytest.raises(SeriesValuesNotReadError):
+        project.save_network(network, title="edit")
+    assert _read_series(project)[("gas", "p_max_pu")] == (0.5,) * _COUNT
+
+
+def test_a_put_component_holds_no_stand_in(
+    project: Project, saved_changes: list[ComponentsChange]
+) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+
+    # Act
+    _save(network)
+
+    # Assert
+    (change,) = saved_changes
+    (put,) = change.put_components
+    assert isinstance(put, PutComponent)
+    assert put.component.find_parameter("p_max_pu") is None
