@@ -7,7 +7,7 @@ from typing import Any, ClassVar, Literal
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import (
-    OUTPUT_ANSWER_LIMIT,
+    MEMOISED_NAME_LIMIT,
     ComponentKey,
     ComponentModel,
     ComponentType,
@@ -569,6 +569,16 @@ class TestTheLookupFollowsTheFields:
         assert not copied.is_output_attribute("p2")
         assert link.is_output_attribute("p2")
 
+    def test_an_output_answer_follows_a_field_changed_in_place(self) -> None:
+        link = _link_type()
+        assert link.is_output_attribute("p1")
+        found = link.find_parameter_type("p1")
+        assert found is not None
+
+        found.is_output_field = False
+
+        assert not link.is_output_attribute("p1")
+
     def test_an_attribute_is_looked_up_once(self) -> None:
         link, looked_up = _build_counting_link()
 
@@ -579,7 +589,7 @@ class TestTheLookupFollowsTheFields:
 
     def test_a_full_memo_still_answers_without_keeping_the_answer(self) -> None:
         link, looked_up = _build_counting_link()
-        for index in range(OUTPUT_ANSWER_LIMIT):
+        for index in range(MEMOISED_NAME_LIMIT):
             link.is_output_attribute(f"undeclared_{index}")
         looked_up.clear()
 
