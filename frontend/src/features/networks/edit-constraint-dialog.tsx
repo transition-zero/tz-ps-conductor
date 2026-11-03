@@ -42,6 +42,7 @@ import {
 	warningsOf,
 } from "./constraint-check";
 import { ConstraintEditor } from "./constraint-editor";
+import { ExpressionReference } from "./expression-reference";
 
 type ConstraintField = "name" | "description" | "expression";
 
@@ -130,6 +131,7 @@ function ConstraintForm({
 	const [reloadError, setReloadError] = useState<string | undefined>(undefined);
 	const { refusal, reset, show, clear } = useRefusal<ConstraintField>();
 	const [refused, setRefused] = useState<Refused | undefined>(undefined);
+	const [cursor, setCursor] = useState(0);
 	const write = useWriteNetworkConstraints({
 		request: { headers: ifMatch(base.version) },
 	});
@@ -386,6 +388,7 @@ function ConstraintForm({
 										clear("expression");
 										field.handleChange(next);
 									}}
+									onCursorChange={setCursor}
 									problemAt={underlineAt}
 								/>
 							</FieldControl>
@@ -417,6 +420,12 @@ function ConstraintForm({
 									))}
 								</ul>
 							)}
+							<ExpressionReference
+								network={network}
+								mode="constraint"
+								text={field.state.value}
+								cursor={cursor}
+							/>
 						</Field>
 					);
 				}}

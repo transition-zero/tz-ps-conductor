@@ -1,0 +1,50 @@
+import type { AttributeWords } from "#/lib/expressions/reference";
+import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
+import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import { getGetFrameworkComponentTypeQueryOptions } from "#/sdk/generated/registry/registry";
+
+// The fields of `componentType`, once the type listing gives its token.
+export function typeFieldsQueryOptions(
+	framework: string,
+	types: ComponentTypeSummaryPage | undefined,
+	componentType: string | undefined,
+) {
+	const token = types?.items.find(
+		({ component_type }) => component_type === componentType,
+	)?.url_token;
+	return {
+		...getGetFrameworkComponentTypeQueryOptions(framework, token ?? ""),
+		enabled: token !== undefined,
+	};
+}
+
+// A step follows only a reference to one component type, as the server's check does.
+export function targetOf(
+	field: FieldDescription | undefined,
+): string | undefined {
+	const references = field?.references;
+	if (
+		references == null ||
+		references.kind !== "component" ||
+		references.type_from_field !== null ||
+		references.component_types.length !== 1
+	) {
+		return undefined;
+	}
+	return references.component_types[0];
+}
+
+export function wordsOf(
+	field: FieldDescription | undefined,
+): AttributeWords | undefined {
+	if (field === undefined) {
+		return undefined;
+	}
+	return {
+		label: field.display_name,
+		unit: field.unit,
+		kind: field.kind,
+		overTime: field.series_support !== "none",
+		references: targetOf(field),
+	};
+}

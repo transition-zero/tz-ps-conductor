@@ -15,6 +15,7 @@ import {
 	getProjectsMock,
 } from "#/sdk/generated/projects/projects.msw";
 import {
+	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
@@ -28,6 +29,7 @@ import {
 } from "#/sdk/generated/runs/runs.msw";
 import {
 	capabilities,
+	componentTypeDescription,
 	framework,
 	frameworkPage,
 	project,
@@ -56,6 +58,11 @@ export const server = setupServer(
 	// the network page's Constraints section.
 	getGetFrameworkMockHandler(framework("PyPSA")),
 	getGetFrameworkConstraintVocabularyMockHandler(pypsaConstraintVocabulary()),
+	// The generated fields are random, and an expression's completions offer each one
+	// that names a component.
+	getGetFrameworkComponentTypeMockHandler(({ params }) =>
+		componentTypeDescription(String(params.type), String(params.type)),
+	),
 	// The generated check holds random problems; this one finds none.
 	getCheckNetworkConstraintsMockHandler(async ({ request }) => {
 		const { constraints } = (await request.json()) as NetworkConstraints;

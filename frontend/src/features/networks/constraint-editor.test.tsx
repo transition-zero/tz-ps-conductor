@@ -2,6 +2,7 @@ import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { CheckedConstraint } from "#/sdk/generated/model/checkedConstraint";
+import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { Constraint } from "#/sdk/generated/model/constraint";
 import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraints";
 import {
@@ -9,16 +10,22 @@ import {
 	getGetNetworkMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import {
+	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
 import {
 	component,
 	componentPage,
+	componentTypeDescription,
 	componentTypeSummary,
 	componentTypeSummaryPage,
+	field,
+	fieldReference,
 	framework,
 	network,
+	pypsaConstraintVocabulary,
 	version,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -95,6 +102,61 @@ async function openAddDialog() {
 async function enter(box: HTMLElement, text: string) {
 	await userEvent.click(box);
 	await userEvent.paste(text);
+}
+
+function optionLabels() {
+	return within(screen.getByRole("listbox", { name: "Completions" }))
+		.getAllByRole("option")
+		.map((option) => option.textContent);
+}
+
+const TYPES: Record<string, ComponentTypeDescription> = {
+	buses: componentTypeDescription("Bus", "buses", {
+		fields: [
+			field("carrier", { value_type: "string" }),
+			field("v_nom", { display_name: "Nominal voltage", unit: "kV" }),
+			field("marginal_price", {
+				is_output: true,
+				series_support: "optional",
+				unit: "currency/MWh",
+				display_name: "Marginal price",
+			}),
+		],
+	}),
+	generators: componentTypeDescription("Generator", "generators", {
+		fields: [
+			field("bus", { value_type: "string", references: fieldReference("Bus") }),
+			field("carrier", { value_type: "string" }),
+			field("p_nom", {
+				kind: "variable",
+				unit: "MW",
+				display_name: "Nominal power",
+			}),
+			field("p", {
+				is_output: true,
+				kind: "variable",
+				series_support: "optional",
+				unit: "MW",
+				display_name: "Active power",
+			}),
+		],
+	}),
+};
+
+function serveTypes() {
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		getGetFrameworkComponentTypeMockHandler(
+			({ params }) =>
+				TYPES[String(params.type)] ??
+				componentTypeDescription(String(params.type), String(params.type)),
+		),
+	);
 }
 
 function optionTexts() {
@@ -256,23 +318,112 @@ test("after each filter operator the type's values are offered, and after a comm
 	expect(optionTexts()).toEqual(["name", "carrier", "bus"]);
 });
 
-test("a key or an attribute read one step through a reference is not offered the type's own", async () => {
+test("after a type's dot, an attribute naming a component is offered as bus → Bus", async () => {
 	// Arrange
 	serveNetwork();
+	serveTypes();
 	const { box } = await openAddDialog();
 
 	// Act
-	await userEvent.type(box, "Generator[[bus.");
+	await userEvent.type(box, "Generator.");
 
 	// Assert
-	expect(
-		screen.queryByRole("listbox", { name: "Completions" }),
-	).not.toBeInTheDocument();
-	await userEvent.clear(box);
+	await waitFor(() =>
+		expect(optionLabels()).toEqual([
+			"p_nomvariable",
+			"pvariable",
+			"p_max_puinput",
+			"bus→ Bus",
+		]),
+	);
+});
+
+test("after a step's dot, the attributes of the type it names are offered", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	server.use(
+		getGetFrameworkConstraintVocabularyMockHandler({
+			...pypsaConstraintVocabulary(),
+			quantities: [
+				...pypsaConstraintVocabulary().quantities,
+				{ name: "Bus.v_mag_pu_set", kind: "input", filter_keys: ["name"] },
+			],
+		}),
+	);
+	const { box } = await openAddDialog();
+
+	// Act
 	await userEvent.type(box, "Generator.bus.");
-	expect(
-		screen.queryByRole("listbox", { name: "Completions" }),
-	).not.toBeInTheDocument();
+
+	// Assert
+	await waitFor(() => expect(optionLabels()).toEqual(["v_mag_pu_setinput"]));
+	await userEvent.keyboard("{Enter}");
+	expect(box).toHaveValue("Generator.bus.v_mag_pu_set");
+});
+
+test("in a filter, a key naming a component is offered as bus → Bus, and after its dot the inputs of the type it names", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "Generator[[");
+
+	// Assert
+	await waitFor(() =>
+		expect(optionLabels()).toEqual(["name", "carrier", "bus→ Bus"]),
+	);
+	await userEvent.type(box, "bus.");
+	await waitFor(() => expect(optionTexts()).toEqual(["carrier", "v_nom"]));
+});
+
+test("the reference at the cursor reads in words, its filters and steps included", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(
+		box,
+		'sum(Generator[carrier="gas"].p) <= sum(Generator[bus.carrier in (AC, DC)].p_nom)',
+	);
+
+	// Assert
+	const reading = await screen.findByRole("region", { name: "At the cursor" });
+	await waitFor(() =>
+		expect(reading).toHaveTextContent(
+			'Nominal power (MW) of each Generator whose bus\'s carrier is "AC" or "DC". A variable.',
+		),
+	);
+	await userEvent.keyboard(
+		"{Home}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}",
+	);
+	await waitFor(() =>
+		expect(reading).toHaveTextContent(
+			'Active power (MW) of each Generator whose carrier is "gas", at each timestep. A variable.',
+		),
+	);
+});
+
+test("an attribute read through a step reads as the referenced component's", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(box, 'Generator["gas"].bus.v_nom <= 5');
+
+	// Assert
+	const reading = await screen.findByRole("region", { name: "At the cursor" });
+	await waitFor(() =>
+		expect(reading).toHaveTextContent(
+			'Nominal voltage (kV) of the bus (Bus) of Generator "gas". An input.',
+		),
+	);
 });
 
 test("Ctrl+Space opens the completions for the word at the cursor", async () => {

@@ -18,6 +18,9 @@ import {
 } from "./generated/ExpressionParser";
 import messages from "./generated/messages.json";
 
+/** A constraint compares two sides; a derived value is one expression. */
+export type ExpressionMode = "constraint" | "derived";
+
 /** `position` counts code points, as the API does. */
 export interface SyntaxRefusal {
 	message: string;
@@ -32,6 +35,7 @@ interface ExpectedEntry {
 }
 
 const END_TOKEN = "EOF";
+const AFTER_A_VALUE = new Set([END_TOKEN, "PLUS", "MINUS", "STAR", "SLASH"]);
 
 const SENSE_REFUSALS = new Map([
 	[ExpressionParser.GT, "strict_greater"],
@@ -78,7 +82,10 @@ class FirstErrorListener extends BaseErrorListener {
 	}
 }
 
-export function syntaxRefusal(text: string): SyntaxRefusal | undefined {
+export function syntaxRefusal(
+	text: string,
+	mode: ExpressionMode = "constraint",
+): SyntaxRefusal | undefined {
 	const stream = tokenStream(text);
 	const unreadable = lexicalRefusal(stream.getTokens());
 	if (unreadable !== undefined) {
@@ -89,8 +96,24 @@ export function syntaxRefusal(text: string): SyntaxRefusal | undefined {
 	const listener = new FirstErrorListener();
 	parser.addErrorListener(listener);
 	try {
-		const tree = parser.constraint();
-		return first([...refusalsIn(tree)]);
+		if (mode === "constraint") {
+			return first([...refusalsIn(parser.constraint())]);
+		}
+		const tree = parser.expression();
+		const inside = first([...refusalsIn(tree)]);
+		const following = stream.LT(1);
+		if (
+			inside !== undefined ||
+			following === null ||
+			following.type === Token.EOF
+		) {
+			return inside;
+		}
+		return syntaxError(stream, {
+			token: following,
+			expected: AFTER_A_VALUE,
+			tree,
+		});
 	} catch (error) {
 		if (!(error instanceof StopParse) || listener.error === undefined) {
 			throw error;

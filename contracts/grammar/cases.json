@@ -607,6 +607,98 @@
       }
     }
   ],
+  "derived": [
+    {
+      "text": "Bus.marginal_price",
+      "valid": true
+    },
+    {
+      "text": "capex()",
+      "valid": true
+    },
+    {
+      "text": "-Generator.p_nom_opt / 2",
+      "valid": true
+    },
+    {
+      "text": "sum(supply(Generator[carrier like \"wind*\"]) * Generator.bus.marginal_price) / sum(supply(Generator[carrier like \"wind*\"]))",
+      "valid": true
+    },
+    {
+      "text": "mean(Generator[\"gas\", \"coal\"].p, over=time)",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator.p) <= 5",
+      "refusal": {
+        "position": 17,
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `<=`."
+      }
+    },
+    {
+      "text": "Generator.p 5",
+      "refusal": {
+        "position": 12,
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `5`."
+      }
+    },
+    {
+      "text": "Generator.p > 0",
+      "refusal": {
+        "position": 12,
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `>`."
+      }
+    },
+    {
+      "text": "Generator.p = 0",
+      "refusal": {
+        "position": 12,
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `=`."
+      }
+    },
+    {
+      "text": "sum(Generator.p",
+      "refusal": {
+        "position": 15,
+        "message": "Expected `,` or `)`, but found the end."
+      }
+    },
+    {
+      "text": "Generator[carrier=\"wind].p",
+      "refusal": {
+        "position": 18,
+        "message": "This value has no closing \"."
+      }
+    },
+    {
+      "text": "1e999 * Generator.p",
+      "refusal": {
+        "position": 0,
+        "message": "This number is too large."
+      }
+    },
+    {
+      "text": "Generator.p $",
+      "refusal": {
+        "position": 12,
+        "message": "`$` can't appear in a constraint."
+      }
+    },
+    {
+      "text": "",
+      "refusal": {
+        "position": 0,
+        "message": "Expected a number, a reference or a function, but found the end."
+      }
+    },
+    {
+      "text": "Generator.",
+      "refusal": {
+        "position": 10,
+        "message": "Expected an attribute, but found the end."
+      }
+    }
+  ],
   "checks": {
     "attributes": {
       "Generator.p": {
