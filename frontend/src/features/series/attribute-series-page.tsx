@@ -177,7 +177,7 @@ export async function loadSeriesSetPage(
 			);
 			return;
 		}
-		const field = description.fields.find((item) => item.name === attribute);
+		const field = findInputMember(description, attribute);
 		if (field === undefined || !isSeriesCapable(field)) {
 			throw notFound();
 		}
@@ -189,16 +189,32 @@ export async function loadSeriesSetPage(
 const isOutputSeries = (field: FieldDescription) =>
 	field.is_output && field.series_support !== "none";
 
+function findMember(
+	description: ComponentTypeDescription,
+	attribute: string | undefined,
+): FieldDescription | undefined {
+	return (
+		description.fields.find((item) => item.name === attribute) ??
+		(attribute === undefined
+			? undefined
+			: familyMember(description, attribute)?.field)
+	);
+}
+
 function findOutput(
 	description: ComponentTypeDescription,
 	attribute: string | undefined,
 ): FieldDescription | undefined {
-	const field =
-		description.fields.find((item) => item.name === attribute) ??
-		(attribute === undefined
-			? undefined
-			: familyMember(description, attribute)?.field);
+	const field = findMember(description, attribute);
 	return field !== undefined && isOutputSeries(field) ? field : undefined;
+}
+
+function findInputMember(
+	description: ComponentTypeDescription,
+	attribute: string | undefined,
+): FieldDescription | undefined {
+	const field = findMember(description, attribute);
+	return field !== undefined && isSeriesCapable(field) ? field : undefined;
 }
 
 const outputIndexQueryOptions = (
@@ -256,9 +272,14 @@ export function AttributeSeriesPage({
 	});
 	const outputHeld =
 		(output && outputIndex.data?.series[type]?.[output.name]) || NO_HELD;
+	const member = findInputMember(description, search.attribute);
+	const extra = output ?? member;
 	const fields = useMemo(
-		() => (output === undefined ? inputs : [...inputs, output]),
-		[inputs, output],
+		() =>
+			extra === undefined || inputs.some((item) => item.name === extra.name)
+				? inputs
+				: [...inputs, extra],
+		[inputs, extra],
 	);
 	const typeHeld = useMemo(
 		() =>
