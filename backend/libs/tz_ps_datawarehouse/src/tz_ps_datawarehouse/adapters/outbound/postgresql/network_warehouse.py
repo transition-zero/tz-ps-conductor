@@ -884,10 +884,12 @@ async def _write_step_version(
 async def _find_step_version(
     connection: AsyncConnection, network_id: int, step: AuthoringStep
 ) -> Row[Any] | None:
+    # The first version names the step that created the network, but no step save wrote it.
     statement = select(VERSION).where(
         VERSION.c.network_id == network_id,
         VERSION.c.authoring_workflow_run_id == step.workflow_run_id,
         VERSION.c.authoring_step_key == step.step_key,
+        VERSION.c.version_number != FIRST_VERSION,
     )
     return (await connection.execute(statement)).first()
 
