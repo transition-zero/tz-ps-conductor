@@ -11,6 +11,7 @@ import logging
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
+    ComponentsChangeRefusedError,
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
     EmptyIdempotencyKeyError,
@@ -44,6 +45,7 @@ from tz_ps_datawarehouse.factories import (
     build_import_store,
     build_persistence,
     build_run_store,
+    build_solved_network_writer,
     build_warehouse,
 )
 from tz_ps_datawarehouse.git_installed import is_git_installed
@@ -66,10 +68,13 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWarehouse,
+    ComponentsChange,
     ConstraintsChange,
     NetworkWarehouse,
     ProjectWarehouse,
+    PutComponent,
     SeriesChange,
+    SeriesWriteResult,
     SolveResult,
     StepSave,
     TimestepsChange,
@@ -110,8 +115,11 @@ __all__ = [
     "RunStore",
     "RunSubmission",
     "SeriesChange",
+    "SeriesWriteResult",
     "TimestepsChange",
+    "ComponentsChange",
     "ConstraintsChange",
+    "PutComponent",
     "SolveResult",
     "Persistence",
     "StepSave",
@@ -129,6 +137,7 @@ __all__ = [
     "ProjectAlreadyExistsError",
     "ProjectHasNetworksError",
     "RefusedSeries",
+    "ComponentsChangeRefusedError",
     "SeriesChangeRefusedError",
     "StorageTimeoutError",
     "StorageUnwritableError",
@@ -150,6 +159,7 @@ __all__ = [
     "build_import_store",
     "build_persistence",
     "build_run_store",
+    "build_solved_network_writer",
     "build_warehouse",
     "is_git_installed",
 ]

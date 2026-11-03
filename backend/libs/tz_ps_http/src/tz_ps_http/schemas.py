@@ -15,6 +15,7 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import (
     ExtendedFloat,
@@ -28,13 +29,13 @@ from tz_ps_models import (
     ReferenceStrength,
     RunLogLine,
     SeriesSupport,
-    SolveOption,
     StorableText,
     ValueType,
     validate_addressable_name,
     validate_project_name,
     validate_storable_text,
 )
+from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
@@ -46,6 +47,10 @@ PROBLEM_JSON = "application/problem+json"
 
 ComponentBody = dict[str, Any]
 """One component as it travels on the wire, keyed by attribute name."""
+
+OptInDescription = Annotated[
+    str | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
+]
 
 
 class LocatedError(BaseModel):
@@ -318,17 +323,29 @@ class NetworkVersion(BaseModel):
     copied_from: CopiedFrom | None = None
 
 
+class SeriesRef(BaseModel):
+    type: str
+    attribute: str
+    component: str
+
+
+class NetworkSeriesWrite(NetworkVersion):
+    created: bool
+    changed: list[SeriesRef]
+    unchanged: list[SeriesRef]
+
+
+class SeriesCsvSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Annotated[str, Field(min_length=1)]
+    attribute: Annotated[str, Field(min_length=1)]
+    components: list[str]
+    version: Annotated[str, Field(min_length=1)]
+
+
 class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
-
-
-ComponentsByType = dict[str, list[ComponentBody]]
-"""Url token to the components of that type, keyed as the outputs mapping is."""
-
-
-class NetworkComponents(BaseModel):
-    version_id: str | None = None
-    components: ComponentsByType
 
 
 class ConstraintResult(BaseModel):
@@ -407,8 +424,8 @@ class ComponentOperationKind(StrEnum):
 
 
 class ComponentOperation(BaseModel):
-    """``type`` is the url token, as in an item route's path, and ``body`` is that route's
-    body: a create's attributes, or an update's merge patch."""
+    """``type`` is the url token, as in an item route's path, and ``body`` is a create's
+    attributes or an update's merge patch."""
 
     op: ComponentOperationKind
     type: str = Field(min_length=1)
@@ -474,11 +491,6 @@ class ComponentPage(BaseModel):
     total: int
     limit: int | None
     offset: int
-
-
-class VersionedComponent(BaseModel):
-    version_id: str
-    component: ComponentBody
 
 
 class WriteWarning(BaseModel):
@@ -580,7 +592,7 @@ class AppVersion(BaseModel):
 class ComponentTypeSummary(BaseModel):
     component_type: str
     url_token: str
-    description: str
+    description: OptInDescription = None
     field_count: int
 
 
@@ -595,6 +607,10 @@ class StandardType(BaseModel):
 
 class StandardTypePage(BaseModel):
     items: list[StandardType]
+
+
+class SolveOption(ModelSolveOption):
+    description: OptInDescription = None  # type: ignore[assignment]
 
 
 class SolveOptionPage(BaseModel):
@@ -619,7 +635,7 @@ class FieldReference(BaseModel):
 class FieldDescription(BaseModel):
     name: str
     display_name: str
-    description: str
+    description: OptInDescription = None
     value_type: ValueType
     unit: str | None
     default: MetadataValue | None
@@ -649,7 +665,7 @@ class IncomingReference(BaseModel):
 class ComponentTypeDescription(BaseModel):
     component_type: str
     url_token: str
-    description: str
+    description: OptInDescription = None
     fields: list[FieldDescription]
     port_families: list[PortFamily]
     referenced_by: list[IncomingReference]

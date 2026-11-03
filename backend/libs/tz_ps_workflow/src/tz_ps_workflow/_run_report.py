@@ -48,7 +48,10 @@ class RunReport:
             step_key, status=StepStatus.INFEASIBLE, finished_at=_build_now(), detail=detail
         )
 
-    def record_step_failed(self, step_key: str, error: Exception) -> None:
+    def record_step_cancelled(self, step_key: str) -> None:
+        self._update_step(step_key, status=StepStatus.CANCELLED, finished_at=_build_now())
+
+    def record_step_failed(self, step_key: str, error: BaseException) -> None:
         self._update_step(
             step_key,
             status=StepStatus.FAILED,

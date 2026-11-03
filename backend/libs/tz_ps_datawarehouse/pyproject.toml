@@ -14,7 +14,7 @@ dependencies = [
     "duckdb>=1.1,<2",
     "filelock>=3.13",
     "numpy>=2",
-    "pydantic>=2.7",
+    "pydantic>=2.12",
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-duckdb-filesystem",

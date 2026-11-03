@@ -376,27 +376,6 @@ def _a_version_saved_not_solved(client: TestClient) -> Response:
     return get(client, f"{network_url()}/results?version={version_id}")
 
 
-def _delete_a_version(client: TestClient, version_id: str) -> Response:
-    return delete(client, f"{network_url()}/versions/{version_id}")
-
-
-def _a_delete_of_the_only_version(client: TestClient) -> Response:
-    create_project(client)
-    create_network(client)
-    return _delete_a_version(client, get(client, network_url()).json()["version_id"])
-
-
-def _a_delete_of_the_current_version(client: TestClient) -> Response:
-    store_dispatch_network(client)
-    return _delete_a_version(client, get(client, network_url()).json()["version_id"])
-
-
-def _a_delete_of_a_version_others_derive_from(client: TestClient) -> Response:
-    store_dispatch_network(client)
-    first = get(client, f"{network_url()}/versions").json()["items"][0]["version_id"]
-    return _delete_a_version(client, first)
-
-
 def _unparseable_body(client: TestClient) -> Response:
     return post(client, "/api/projects", {"description": "no name here"})
 
@@ -425,6 +404,28 @@ def _no_such_route(client: TestClient) -> Response:
 
 def _wrong_method(client: TestClient) -> Response:
     return put(client, network_url(PROJECT, NETWORK), {})
+
+
+def _read_one_component(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    return get(client, components_url("generators/gas"))
+
+
+def _merge_patch_one_component(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    url = components_url("generators/gas")
+    return patch_bytes(client, url, b'{"marginal_cost": 40.0}', "application/merge-patch+json")
+
+
+def _read_every_component(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    return get(client, f"{network_url()}/components")
+
+
+def _delete_one_version(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    first = get(client, f"{network_url()}/versions").json()["items"][0]["version_id"]
+    return delete(client, f"{network_url()}/versions/{first}")
 
 
 def _storage_refusing_its_lock_file(client: TestClient) -> Response:
@@ -600,11 +601,12 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a framework name of only spaces": _blank_framework,
     "a path with no route": _no_such_route,
     "a method the path does not serve": _wrong_method,
+    "a read of one component": _read_one_component,
+    "a merge patch of one component": _merge_patch_one_component,
+    "a read of every component": _read_every_component,
+    "a delete of one version": _delete_one_version,
     "storage that refuses its lock file": _storage_refusing_its_lock_file,
     "a version that was saved, not solved": _a_version_saved_not_solved,
-    "a delete of the only version": _a_delete_of_the_only_version,
-    "a delete of the current version": _a_delete_of_the_current_version,
-    "a delete of a version others derive from": _a_delete_of_a_version_others_derive_from,
     "a project description holding NUL": _create_project_described_with_nul,
     "a project change holding NUL": _describe_project_with_nul,
     "a network description holding NUL": _create_network_described_with_nul,
@@ -711,9 +713,7 @@ def _(
 
 @when("the components of the network holding the undeclared part are read")
 def _(problem_context: ProblemContext) -> None:
-    problem_context.response = get(
-        _client(problem_context), f"{network_url(PROJECT, NETWORK)}/components"
-    )
+    problem_context.response = get(_client(problem_context), components_url("buses"))
 
 
 @then(parsers.parse("the read of the stored network answers {status:d}"))

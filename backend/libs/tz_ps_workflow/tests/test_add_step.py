@@ -40,6 +40,7 @@ from tz_ps_workflow import (
     step,
 )
 from tz_ps_workflow._graph import StepCall
+from tz_ps_workflow._types import find_field_type
 
 from tz_ps_composer import Network
 
@@ -68,6 +69,22 @@ if TYPE_CHECKING:
 @step(name="hidden.passthrough", version=1)
 def passthrough(net: Network) -> Network:
     return net
+"""
+
+_HIDDEN_FIELD_STEPS = """\
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from decimal import Decimal
+
+
+@dataclass(frozen=True)
+class Report:
+    cost: float
+    exact: Decimal
 """
 
 _PROTOCOL_STEPS = """\
@@ -115,6 +132,46 @@ class Level(Enum):
 @step(name="enums.describe", version=1)
 def describe(net: Network, label: object) -> Network:
     return net
+"""
+
+
+_CONSTRAINED_STEPS = """\
+from typing import Annotated
+
+from pydantic import Field
+
+from tz_ps_composer import Network
+from tz_ps_workflow import step
+
+
+@step(name="constrained.set_positive", version=1)
+def set_positive(net: Network, cost: Annotated[float, Field(gt=0)]) -> Network:
+    return net
+
+
+@step(name="constrained.find_cost", version=1)
+def find_cost(net: Network) -> Annotated[float, Field(gt=0)]:
+    return 1.0
+
+
+@step(name="constrained.set_positive_costs", version=1)
+def set_positive_costs(net: Network, costs: list[Annotated[float, Field(gt=0)]]) -> Network:
+    return net
+
+
+@step(name="constrained.find_costs", version=1)
+def find_costs(net: Network) -> list[Annotated[float, Field(gt=0)]]:
+    return [1.0]
+
+
+@step(name="constrained.set_costs", version=1)
+def set_costs(net: Network, costs: list[float]) -> Network:
+    return net
+
+
+@step(name="constrained.find_plain_costs", version=1)
+def find_plain_costs(net: Network) -> list[float]:
+    return [1.0]
 """
 
 
@@ -228,6 +285,16 @@ def test_add_step_refuses_a_step_whose_annotation_python_cannot_resolve(
         _start_workflow().add_step("hidden", hidden.passthrough)
 
 
+def test_a_dataclass_field_whose_annotation_python_cannot_resolve_is_refused(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    # A step cannot return a dataclass, but a loop's LoopResult is one.
+    hidden = build_step_module("hidden_field_steps", _HIDDEN_FIELD_STEPS)
+
+    with pytest.raises(UnresolvedAnnotationError, match="'Report'.*Decimal"):
+        find_field_type(hidden.Report, "cost")
+
+
 def test_add_step_refuses_a_value_for_an_annotation_pydantic_cannot_check(
     build_step_module: Callable[[str, str], types.ModuleType],
 ) -> None:
@@ -235,6 +302,43 @@ def test_add_step_refuses_a_value_for_an_annotation_pydantic_cannot_check(
 
     with pytest.raises(TypeMismatchError, match="'price'.*Priced"):
         _start_workflow().add_step("price", priced.set_price, price=3.0)
+
+
+def test_add_step_refuses_a_value_outside_the_constraint_of_its_annotation(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    constrained = build_step_module("constrained_steps", _CONSTRAINED_STEPS)
+
+    with pytest.raises(TypeMismatchError, match="'positive'.*'cost'.*-5.0"):
+        _start_workflow().add_step("positive", constrained.set_positive, cost=-5.0)
+
+
+def test_add_step_accepts_a_value_and_a_reference_for_a_constrained_annotation(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    constrained = build_step_module("constrained_steps", _CONSTRAINED_STEPS)
+
+    (
+        _start_workflow()
+        .add_step("positive", constrained.set_positive, cost=5.0)
+        .add_step("again", constrained.set_positive, cost=Var("cost"))
+        .add_step("find", constrained.find_cost, Output("load"))
+        .add_step("cost", set_marginal_cost, Output("load"), "gas", cost_per_mwh=Output("find"))
+    )
+
+
+def test_add_step_accepts_a_reference_whose_constraint_is_inside_a_generic(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    constrained = build_step_module("constrained_steps", _CONSTRAINED_STEPS)
+
+    (
+        _start_workflow()
+        .add_step("plain", constrained.find_plain_costs, Output("load"))
+        .add_step("positive", constrained.set_positive_costs, Output("load"), Output("plain"))
+        .add_step("find", constrained.find_costs, Output("load"))
+        .add_step("costs", constrained.set_costs, Output("load"), Output("find"))
+    )
 
 
 def test_add_step_refuses_a_value_only_a_lax_check_would_take() -> None:
