@@ -788,7 +788,7 @@ in the entry point group `tz_ps_composer.workflow_runs`, and `get_runner()` load
 composer loads frameworks and solve runtimes. So every process that has `tz-ps-workflow`
 installed binds the engine, and can take over a run when it has the run's step packages.
 
-### 33. How a recovered run reaches only a process that has its step packages: **Decided**
+### 34. How a recovered run reaches only a process that has its step packages: **Decided**
 
 Raised by #966 on 2026-10-23. Decision 1 of #966 recovers the runs of a dead process with
 `DBOS._recover_pending_workflows`. Decision 29 and decision 4 of #966 say that a process
@@ -839,7 +839,7 @@ The comment of 2026-10-23 on this issue gives the cost of each option.
   with the workflow run id and step key on the version (git: a new trailer); the
   `WorkflowRunStore` port with its SQLite and PostgreSQL adapters and revisions; the
   heartbeat table on both; the run's executor and the versions of its steps, and the guarded
-  write that takes a run over (decision 33).
+  write that takes a run over (decision 34).
 - `backend/libs/tz_ps_runner`: `Runner.solve` takes a `RunRequest` and refuses keys under
   `handover/`; the worker reads a `HandoverInput` in place, merges into a `HandoverTarget`
   and publishes no version for it; `ResultNotStoredError`.
@@ -847,7 +847,7 @@ The comment of 2026-10-23 on this issue gives the cost of each option.
   `APPLICATION_VERSION` 11, `DbosStepRecorder`, `run_workflow_durably`, a random executor
   id for each process, the heartbeat and the take-over of a dead executor's workflows; a run
   queue for each executor, and the claim of a run with a guarded write in the workflow run
-  store (decision 33).
+  store (decision 34).
 - `backend/src/tz_ps_composer`: `Network.solve` builds a `RunRequest`; `Project.save_network_as`;
   the `Network` wrapper of the handover codec; the composition root builds the workflow run
   store and binds the `WorkflowRuns` that the `tz_ps_composer.workflow_runs` entry point group
