@@ -3980,6 +3980,11 @@ dependencies = [
     { name = "tz-ps-sienna" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-testing" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "h5py", specifier = "==3.15.1" },
@@ -3990,6 +3995,9 @@ requires-dist = [
     { name = "tz-ps-reader-support", editable = "libs/tz_ps_reader_support" },
     { name = "tz-ps-sienna", editable = "libs/tz_ps_sienna" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "tz-ps-testing", editable = "libs/tz_ps_testing" }]
 
 [[package]]
 name = "tz-ps-reader-support"
@@ -4051,12 +4059,20 @@ dependencies = [
     { name = "tz-ps-models" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-testing" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "power-openapi-models", specifier = "==0.2.0" },
     { name = "pydantic", specifier = ">=2.12" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "tz-ps-testing", editable = "libs/tz_ps_testing" }]
 
 [[package]]
 name = "tz-ps-sienna-hdf5"

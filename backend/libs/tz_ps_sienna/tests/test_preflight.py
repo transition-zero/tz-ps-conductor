@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 import tarfile
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -10,8 +9,9 @@ from tz_ps_models import NetworkModel
 from tz_ps_sienna import ReadSystem, SiennaFramework
 from tz_ps_sienna.component_types import URL_TOKENS
 from tz_ps_sienna.preflight import DISPATCHED_CARRIED_TYPES
+from tz_ps_testing.paths import BACKEND
 
-_ASSET = Path(__file__).parents[3] / "ci_scripts" / "sienna_schemas" / "schemas-v0.2.0.tar.gz"
+_ASSET = BACKEND / "ci_scripts" / "sienna_schemas" / "schemas-v0.2.0.tar.gz"
 
 HOURS = ("2030-01-01T00:00:00", "2030-01-01T01:00:00", "2030-01-01T02:00:00")
 
