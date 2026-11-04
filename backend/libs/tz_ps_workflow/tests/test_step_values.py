@@ -181,6 +181,16 @@ def test_add_step_refuses_an_add_that_reads_a_variable_that_is_not_a_number() ->
         )
 
 
+@pytest.mark.parametrize("reference", [Output("load"), Var("base")], ids=["network", "network-ref"])
+def test_add_step_refuses_a_set_that_reads_a_value_that_is_not_one_scalar(
+    reference: object,
+) -> None:
+    with pytest.raises(TypeMismatchError, match="'recarry'.*'attributes'"):
+        _start_workflow().add_step(
+            "recarry", update_component, Output("load"), "Generator", "gas", carrier=Set(reference)
+        )
+
+
 def test_add_step_refuses_a_change_that_reads_a_step_the_workflow_does_not_hold() -> None:
     with pytest.raises(StepNotFoundError, match="'nowhere'"):
         _start_workflow().add_step(

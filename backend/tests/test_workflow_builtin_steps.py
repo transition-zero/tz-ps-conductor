@@ -134,6 +134,22 @@ def test_change_refuses_an_add_or_a_scale_of_an_unset_attribute(changed: object)
     assert message is not None and "'marginal_cost'" in message
 
 
+@pytest.mark.parametrize("changed", [Add(5.0), Scale(2.0)], ids=["add", "scale"])
+def test_change_refuses_an_add_or_a_scale_of_an_attribute_the_component_type_does_not_declare(
+    changed: object,
+) -> None:
+    # Arrange
+    _save_short_of_supply()
+
+    # Act
+    run = get_finished_run(_build_raise_gas(("p_nomm", changed)).run(base=_base()))
+
+    # Assert
+    error_type, message = _read_failure(run, "raise")
+    assert error_type == "ValueShapeError"
+    assert message is not None and "p_nomm - is not an attribute of Generator" in message
+
+
 def test_a_save_after_another_save_of_base_keeps_both_versions_and_current_stays_at_the_other() -> (
     None
 ):

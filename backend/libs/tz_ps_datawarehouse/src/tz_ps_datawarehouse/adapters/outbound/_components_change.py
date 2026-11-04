@@ -13,6 +13,7 @@ from tz_ps_models import (
     ValueKind,
     document_without_results,
     list_component_keys,
+    list_input_parameters,
 )
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -38,7 +39,7 @@ def build_parent_holdings(document: Mapping[str, Any]) -> ParentHoldings:
         ComponentKey(name=name, component_type=component_type)
         for component_type, name in list_component_keys(document)
     }
-    return ParentHoldings(components, set(_list_identities(document_without_results(document))))
+    return ParentHoldings(components, set(_list_identities(list_input_parameters(document))))
 
 
 def validate_components_change(key: Any, change: ComponentsChange, parent: ParentHoldings) -> None:
@@ -184,8 +185,8 @@ def _list_parquet_series(document: Mapping[str, Any]) -> set[SeriesIdentity]:
     }
 
 
-def _list_identities(document: Mapping[str, Any]) -> Iterator[SeriesIdentity]:
-    for parameter in document.get("parameters") or []:
+def _list_identities(parameters: Iterable[Mapping[str, Any]]) -> Iterator[SeriesIdentity]:
+    for parameter in parameters:
         if is_a_series(parameter):
             yield _build_identity(parameter)
 
