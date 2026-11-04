@@ -832,18 +832,23 @@ The handover is a JSON topology document plus parquet series in the object store
 and to its scratch files. Each solve runs in a solve process of its own, which
 `LocalProcessSolver` (`tz_ps_runner/local_process_solver.py`) starts with `multiprocessing`
 and `spawn`, under `compute.solve_memory_limit_bytes`, and the solve's own directory is
-its spill directory. There is no container or sidecar in the solve path, and nothing
-cancels a solve process. `SolveRequest` (`tz_ps_ports/solver.py:68`) carries `solve_id`,
-`params`, the two handovers and `log`, and no cancellation signal. The
-durable runner is DBOS inside the Composer process, so stopping the server and stopping
-the worker are one event today. `MetadataValue` is `bool | int | float | str`
-(`tz_ps_models/values.py:14`), so a version has nowhere to keep structured data or bytes.
-No framework writes a network file (checked: `backend/src/tz_ps_composer/network.py`
-has `import_network` and `load_network_file` only). `FailureReason`
+its spill directory. There is no container or sidecar in the solve path. A run can be
+cancelled (#902): `POST /runs/{id}/cancel` and `SolveRun.cancel()` call `Runner.cancel`,
+which records the cancel with `RunStore.mark_cancelled` and then calls
+`Executor.cancel_solve`. `SolveRequest` (`tz_ps_ports/solver.py`) carries `solve_id`,
+`params`, the two handovers, `log`, `log_context` and `cancellation`, a
+`SolveCancellation` that a solver can ask. `LocalProcessSolver` asks it every
+`durable.cancel_poll_seconds` and kills the solve process at once, but not the processes
+that the solve process started. The durable runner is DBOS inside the Composer process,
+so stopping the server and stopping the worker are one event today. `MetadataValue` is
+`bool | int | float | str` (`tz_ps_models/values.py:14`), so a version has nowhere to
+keep structured data or bytes. No framework writes a network file (checked:
+`backend/src/tz_ps_composer/network.py` has `import_network` and `load_network_file`
+only). `FailureReason`
 (`tz_ps_models/job.py:12`) already has `INVALID`: "the network cannot be solved as it
-stands"; the HTTP run status already has `CANCELLED`. Composer deploys to Cloud Run
-(`docs/specs/2026-09-28-install-and-deploy-design.md`), which gives a container no
-Docker socket.
+stands"; `JobStatus` and the HTTP run status already have `CANCELLED`. Composer deploys
+to Cloud Run (`docs/specs/2026-09-28-install-and-deploy-design.md`), which gives a
+container no Docker socket.
 
 The Calliope epic (`docs/specs/2026-10-01-calliope-framework-design.md`) is the worked
 example. Its decision 19 says: "Overturn if a third framework arrives; then the generator
@@ -951,10 +956,10 @@ flowchart TB
   reasons and writes the output handover. A cancel and a stop end the runtime through the
   solve process.
 - **Shared changes outside the Sienna packages:** attachments in the warehouse
-  (decision 23), `SolveRequest.cancelled` and `FailureReason.CANCELLED` in the ports and
-  runner, and `LocalProcessSolver` ending a solve process and every process it started
-  (decision 24), the `FileWriter` port (decision 12) and the solve preflight
-  concept (decision 25). Each is framework-neutral and lands in its own rung.
+  (decision 23), `LocalProcessSolver` ending a cancelled or stopped solve process and
+  every process it started (decision 24), the `FileWriter` port (decision 12) and the
+  solve preflight concept (decision 25). Each is framework-neutral and lands in its own
+  rung.
 - **The Sienna solver runtime** at `backend/runtimes/sienna/` is a Julia project. It
   reads a run directory, builds a `System`, runs the formulation in decision 14 with
   HiGHS, and writes results as parquet plus `result.json`. Its interface is files and an
@@ -1237,7 +1242,7 @@ version of a network and is saved, loaded, copied and versioned with it.
 `NetworkModel.attachments: Mapping[str, bytes]`; the git warehouse stores each as a file
 beside the version's document, the JSON warehouse as a sibling file; the handover does
 not carry attachments, so a solver never sees them. A version the warehouse publishes
-from a solve, whatever its status (solved, infeasible, failed or cancelled), carries the
+from a solve, whatever its status (solved, infeasible or failed), carries the
 attachments of the exact version the run was submitted from, unchanged; a solve never
 adds, changes or removes an attachment. `build_solved_document` builds from the parent
 already (`_solved_document.py:30`); the attachment copy sits beside it. A per-network
@@ -1251,15 +1256,19 @@ HDF5 bytes (megabytes of text in a git-tracked JSON document, and
 
 ### 24. Cancellation and shutdown - **Decided**
 
-`SolveRequest` gains `cancelled: threading.Event`, set in the API process when a run is
-cancelled; `FailureReason` gains `CANCELLED`, after `INVALID`, matching the HTTP run
-status. The event does not travel to the solve process. `LocalProcessSolver` watches it
-while it waits for the solve process's response and, when it is set, sends SIGTERM to the
-solve process's group, SIGKILL after `compute.solve_grace_seconds`, removes the solve's
-directory, which holds the run directory, and raises `SolveError(CANCELLED)`. On Windows
-the API process holds each solve process in a job object and terminates the job. This
-holds for every framework, so a cancel also ends a running PyPSA or Calliope solve. When
-the API process ends, the solve process ends its whole group, not only itself.
+The run cancel of #902 is the contract. `POST /runs/{id}/cancel` and `SolveRun.cancel()`
+call `Runner.cancel`, which records the cancel with `RunStore.mark_cancelled` and then
+calls `Executor.cancel_solve`. The job ends with `JobStatus.CANCELLED` and no failure
+reason, and the HTTP run status is `cancelled`. `SolveRequest.cancellation` answers
+whether the run is cancelled. `LocalProcessSolver` asks it every
+`durable.cancel_poll_seconds` while it waits for the solve process's response and, when
+it answers true, sends SIGTERM to the solve process's group, SIGKILL after
+`compute.solve_grace_seconds`, removes the solve's directory, which holds the run
+directory, and raises `SolveCancelledError`. On Windows the API process holds each solve
+process in a job object and terminates the job. This holds for every framework, so a
+cancel also ends a running PyPSA or Calliope solve. When the API process ends, the solve
+process ends its whole group, not only itself. A solve over its memory ceiling is killed
+with SIGKILL at once, with no grace period.
 
 A stop is not a cancel. Stopping the runner stops DBOS first, then ends every running
 solve process, so no outcome is recorded and DBOS solves the run again when the service
@@ -1267,6 +1276,10 @@ starts. The Sienna solver signals nothing and keeps no registry, `atexit` hook o
 records (decision 33). Rejected: no cancellation this release (a Julia process keeps a
 Cloud Run instance busy after the user gave up); the Sienna solver ending its own runtime,
 which a cancel in the API process cannot reach once the solver runs in a solve process.
+
+**Changed for #902:** the owner decided on 2026-11-04 that #902's cancel is the contract.
+`SolveRequest` gains no `cancelled` event, `FailureReason` gains no `CANCELLED` member,
+and no solver raises `SolveError(CANCELLED)`.
 
 ### 25. Solve preflight problems - **Decided**
 
@@ -1483,7 +1496,7 @@ input handover (JSON document + parquet series)
   -> write the run directory
   -> julia launcher: start in the solve process's group or job, stream stdout to the solver log,
      read phase markers, enforce the allowances
-     (LocalProcessSolver, in the API process, watches SolveRequest.cancelled)
+     (LocalProcessSolver, in the API process, asks SolveRequest.cancellation)
   -> runtime: System(document) -> DecisionModel(EconomicDispatchProblem, template) -> solve with HiGHS
   -> runtime writes result.json and results.parquet
   -> exit status
@@ -1492,17 +1505,18 @@ input handover (JSON document + parquet series)
        3, or killed in solving  -> SolveError(TIMED_OUT)
        4                 -> SolveError(OUT_OF_MEMORY)
        phase overrun     -> SolveError(SOLVER_ERROR, "did not reach/finish <phase> within N s")
-       cancelled         -> SolveError(CANCELLED), raised by LocalProcessSolver, not the launcher
+       cancelled         -> SolveCancelledError, raised by LocalProcessSolver, not the launcher;
+                            the job is CANCELLED
        not provisioned   -> is_provisioned() false before the run; SOLVER_NOT_PROVISIONED
        killed by SIGKILL -> SolveError(SOLVER_ERROR), the detail names the out-of-memory killer
        other             -> SolveError(SOLVER_ERROR, exit status and last log lines)
   -> tz_ps_solver_support: write the output document and the solved frames
 ```
 
-The warehouse gains attachments (decision 23); the ports and runner gain
-`SolveRequest.cancelled`, `FailureReason.CANCELLED` and the preflight call
-(decisions 24 and 25). The results endpoint does not change. A retried attempt gets the
-same output handover and rewrites it, as for PyPSA.
+The warehouse gains attachments (decision 23); the runner gains the preflight call
+(decision 25), and `LocalProcessSolver` ends a cancelled solve's processes (decision 24).
+The results endpoint does not change. A retried attempt gets the same output handover and
+rewrites it, as for PyPSA.
 
 ## Risks
 
@@ -1536,9 +1550,9 @@ same output handover and rewrites it, as for PyPSA.
   PowerOperationsModels.jl.
 - **Non-unique optimum.** If `c_sys5` had one, the series comparison would be
   meaningless. The spike found its optimum unique.
-- **Shared changes.** Attachments, cancellation and solve preflight each touch the
-  warehouse, ports or runner. Each lands in its own rung so a Sienna PR never carries a
-  core change.
+- **Shared changes.** Attachments, the ending of a solve's processes and solve preflight
+  each touch the warehouse, ports or runner. Each lands in its own rung so a Sienna PR
+  never carries a core change.
 
 ## Sub-issues (draft)
 
@@ -1557,12 +1571,12 @@ In build order. Each stops at a reviewable rung, as the Calliope epic did.
 3. **Solve preflight and cancellation in the ports and runner.**
    `Framework.list_solve_problems`, the runner's `INVALID` refusal before submit,
    `NetworkModel.resolution` with its Python and HTTP setters and its place in the handover,
-   `SolveRequest.cancelled`, `FailureReason.CANCELLED`; `LocalProcessSolver` ending a
-   cancelled solve process and every process it started (a process group on POSIX, a job
-   object on Windows), ending every running solve process on stop with no outcome
-   recorded, and forwarding the `ProvisioningGuide` role interface the worker reads for
-   the not-provisioned detail; `compute.solve_grace_seconds`. Framework-neutral; a cancel
-   ends a running solve of every framework.
+   `LocalProcessSolver` ending a cancelled solve process and every process it started on
+   #902's `SolveCancelledError` (a process group on POSIX, a job object on Windows;
+   SIGTERM, then SIGKILL after the grace period), ending every running solve process on
+   stop with no outcome recorded, and forwarding the `ProvisioningGuide` role interface
+   the worker reads for the not-provisioned detail; `compute.solve_grace_seconds`.
+   Framework-neutral; a cancel ends a running solve of every framework.
 4. **Generate the Sienna registry.** `generate_sienna_registry.py`,
    `registry/sienna.gen.json` with the thirteen types and their output attributes in full
    and every type's reference attributes and group, the drift and narrowing checks, CI
