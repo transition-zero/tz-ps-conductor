@@ -15,7 +15,7 @@ from tz_ps_workflow._step import (
     validate_step_return_type,
 )
 from tz_ps_workflow._types import get_annotations
-from tz_ps_workflow._values import validate_plain_value, validate_value_type
+from tz_ps_workflow._values import validate_argument_value, validate_value_type
 from tz_ps_workflow.errors import MissingArgumentError, UnknownArgumentError
 
 _POSITIONAL: Final = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -91,7 +91,7 @@ def _validate_plain_arguments(call: StepCall) -> None:
     for argument in iterate_bound_arguments(call):
         if not isinstance(argument.value, Reference):
             place = argument.build_place(call)
-            validate_plain_value(argument.value, place)
+            validate_argument_value(argument.value, place)
             validate_value_type(argument.value, argument.annotation, place)
 
 

@@ -63,6 +63,9 @@ pypsa = "tz_ps_solver_pypsa.solve"
 pypsa = "pypsa"
 linopy = "linopy"
 
+[project.entry-points."tz_ps_workflow.steps"]
+workflow = "tz_ps_workflow.steps"
+
 [tool.hatch.build]
 artifacts = [
     "libs/tz_ps_app/src/tz_ps_app/static",

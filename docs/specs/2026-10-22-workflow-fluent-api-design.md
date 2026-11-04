@@ -82,7 +82,8 @@ Out of scope, and the milestone that adds it:
   #913 with assignment, for example `Generator.p_nom[carrier="gas"] += 20`, used by a built-in
   `transform` step. A person in the browser cannot install a step library, and the HTTP API
   does not accept Python, so this is how such a person would change a network beyond what
-  `change` can do. The built-in `change` step, with `Set`, `Add` and `Scale`, is the first
+  `update_component` can do. The built-in `update_component` step, with `Set`, `Add` and
+  `Scale`, is the first
   form of it. Not needed until the GUI is hosted.
 - two servers on one storage root: milestone 5. Decision 29 makes the take-over of work
   ready for it, but the run store and the DBOS database must first move to PostgreSQL, and
@@ -105,7 +106,15 @@ A step reads the output of the step before it, unless it names another input:
 from tz_ps_composer import Project
 from tz_ps_models import NetworkRef
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow
-from tz_ps_workflow.steps import Add, OnInfeasible, change, check, load, save, solve
+from tz_ps_workflow.steps import (
+    Add,
+    OnInfeasible,
+    check_predicate,
+    load,
+    save,
+    solve,
+    update_component,
+)
 
 wf = (
     Workflow("raise-gas")
@@ -113,7 +122,7 @@ wf = (
     .add_variable("step_mw", float, default=20.0)
     .add_variable("max_passes", int, default=10)
     .add_step("load", load, Var("base"))
-    .add_step("check-gas", check, has_component=("Generator", "gas"))
+    .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
     .add_loop_until(
         "raise-loop",
         max_passes=Var("max_passes"),
@@ -121,7 +130,9 @@ wf = (
             LoopBody()
             .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
             .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
-            .add_step("raise", change, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw")))
+            .add_step(
+                "raise", update_component, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw"))
+            )
         ),
     )
     .add_step("save", save, as_new_version_of=Var("base"))
@@ -147,12 +158,24 @@ that reaches `max_passes` ends the run as `not_converged` by default (decision 2
 from tz_ps_composer import Network
 from tz_ps_models import NetworkRef
 from tz_ps_workflow import Finished, NextPass, loop_until
-from tz_ps_workflow.steps import Add, OnInfeasible, change, check, load, save, solve
+from tz_ps_workflow.steps import (
+    Add,
+    OnInfeasible,
+    check_predicate,
+    load,
+    save,
+    solve,
+    update_component,
+)
 
 
 def raise_gas(base: NetworkRef, step_mw: float = 20.0, max_passes: int = 10) -> None:
     load_output = load(base, id="load")
-    check_gas_output = check(load_output, has_component=("Generator", "gas"), id="check-gas")
+    check_gas_output = check_predicate(
+        load_output,
+        has_component=("Generator", "gas"),
+        id="check-gas",
+    )
     raise_loop_output = loop_until(
         raise_loop_pass,
         start=check_gas_output,
@@ -167,7 +190,7 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
     solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
     if solve_output.is_feasible:
         return Finished(solve_output.network)
-    raise_output = change(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
+    raise_output = update_component(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
     return NextPass(raise_output)
 ```
 
@@ -497,8 +520,8 @@ values. This answers open question 1 of #817. By @thomaschristopherking on 2026-
 | Step | Recovery | What it does |
 | --- | --- | --- |
 | `load(version)` | RECORD | Reads a network version, and records which version it read. |
-| `check(net, has_component=(type, name))` | RECOMPUTE | Fails the run before any solve, and passes its network on unchanged. |
-| `change(net, type, name, attribute=Set(v) \| Add(v) \| Scale(v))` | RECOMPUTE | Changes one static value of one component. |
+| `check_predicate(net, has_component=(type, name))` | RECOMPUTE | Fails the run before any solve, and passes its network on unchanged. |
+| `update_component(net, type, name, attribute=Set(v) \| Add(v) \| Scale(v))` | RECOMPUTE | Changes one static value of one component. |
 | `solve(net, on_infeasible=OnInfeasible.FAIL \| OnInfeasible.CONTINUE)` | RECORD | A run with a `HandoverInput` and a `HandoverTarget`. |
 | `save(net, as_new_version_of=... \| as_new_network=...)` | RECORD | Writes a warehouse version. |
 | `loop_until(body, start, max_passes)` | (a loop) | Calls `body` once per pass, until it returns `Finished`, or until the limit. |
@@ -639,8 +662,11 @@ rule above" in `backend/CLAUDE.md`.
 
 - A `NetworkRef` variable takes a `NetworkRef` or a saved `Network`. An unpinned
   `NetworkRef` is pinned when the run starts. A `Network` with unsaved changes is refused.
-- `change` refuses an attribute that holds a time series, and refuses `Add` or `Scale` on an
-  unset attribute.
+- `update_component` refuses an attribute that holds a time series, and refuses `Add` or
+  `Scale` on an unset attribute.
+- The Python name of each step follows the verb table of `backend/CLAUDE.md` and its step
+  verbs, so the steps are `update_component` and `check_predicate`. Their registered names
+  stay `workflow.change` and `workflow.check`. By @thomaschristopherking on 2026-10-29.
 - `save(as_new_version_of=...)` follows the rule of a run's save: the version is a child of
   the pinned version, becomes current only if current did not move, and never raises a
   version conflict. The version records the workflow run id and the step key.
@@ -684,6 +710,24 @@ rule above" in `backend/CLAUDE.md`.
 **Decided** with @thomaschristopherking on 2026-10-22. This refines decision 18. The
 proving notebook compares the objective within 0.01 EUR, the gas `p_nom` within 1e-6 MW,
 and the gas dispatch in each hour, matched by time label, within 1e-6 MW.
+
+### 31. The error for a hand edit that breaks a rule of the builder: **Decided**
+
+Raised by #962 (PRs #1091 and #1092) on 2026-10-23. A hand edit can stay inside the grammar
+but break a rule of the builder. For example, `cost_per_mwh="35"` where the step wants a
+`float`, or one step id that is used two times. Options considered:
+
+- (A) `Workflow.load_module` raises the builder's own typed error, for example
+  `TypeMismatchError`, with no line and no column.
+- (B) `Workflow.load_module` raises `NotGeneratedCodeError` at the line and the column of
+  the call, with the builder's error as its cause.
+
+The comment of 2026-10-23 on this issue gives the cost of each option.
+
+**Decided:** B. `Workflow.load_module` and the strict check of recovery raise
+`NotGeneratedCodeError` at the line and the column of the part that the builder refused, with
+the builder's error as its cause. So every refused file gives one error type with a position.
+By @thomaschristopherking on 2026-10-23, in the build session.
 
 ## Changes by package
 

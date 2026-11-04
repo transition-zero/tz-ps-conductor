@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from tz_ps_models import NetworkRef
+from tz_ps_models import AuthoringStep, NetworkRef
 from tz_ps_testing.workflow_steps import (
     build_unchanged_network,
     calculate_component_count,
@@ -448,7 +448,7 @@ class _Colour(Enum):
 @pytest.mark.parametrize(
     "value",
     [
-        NetworkRef(project="Demo", name="short"),
+        AuthoringStep(workflow_run_id="run-1", step_key="save"),
         {"gas", "coal"},
         float("inf"),
         float("nan"),

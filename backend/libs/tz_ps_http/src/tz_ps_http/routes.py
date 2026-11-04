@@ -224,6 +224,12 @@ ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 # APIs (Stripe, Square) take this approach, and there is an IETF draft for this header.
 IdempotencyKey = Annotated[str | None, Header(min_length=1)]
 
+IfNoneMatch = Annotated[str | None, Header()]
+
+_NOT_MODIFIED: dict[int | str, dict[str, Any]] = {
+    304: {"description": "The representation named by If-None-Match is still current."}
+}
+
 NetworkNameSegment = Annotated[str, Path(min_length=1)]
 VersionIdSegment = Annotated[str, Path(min_length=1)]
 FrameworkSegment = Annotated[str, Path(min_length=1)]
@@ -1895,7 +1901,7 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="list_components",
     response_model=schemas.ComponentPage,
-    responses=schemas.build_problem_responses(404, 422, 503),
+    responses={**schemas.build_problem_responses(404, 422, 503), **_NOT_MODIFIED},
     tags=["components"],
     description=(
         "One page of the components of one type, by name. `name_prefix` keeps the "
@@ -1914,12 +1920,16 @@ def list_components(
     limit: ComponentPageLimit = None,
     offset: PageOffset = 0,
     name_prefix: str = "",
-) -> schemas.ComponentPage:
+    if_none_match: IfNoneMatch = None,
+) -> schemas.ComponentPage | Response:
     holder = projects.get(project)
     # The framework names the declared type, which the warehouse needs before it reads.
-    framework_name = holder.get_network_record(name, version_id=version).framework_name
-    spellings = ComponentTypeSpellings.build_for_framework(framework_name)
+    record = holder.get_network_record(name, version_id=version)
+    spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
     declared = _get_path_component_type(spellings, component_type)
+    etag = _build_etag(record.version.version_id)
+    if _is_unchanged(etag, if_none_match):
+        return _build_not_modified(etag)
     page = holder.get_network_no_series(
         name,
         version_id=version,
@@ -1927,7 +1937,7 @@ def list_components(
     )
     assert page.component_total is not None  # a selected read always counts its matches
     version_id = page.record.version.version_id
-    _set_etag(response, version_id)
+    response.headers.update(_build_validators(_build_etag(version_id)))
     return schemas.ComponentPage(
         version_id=version_id,
         items=[_build_declared_body(body, declared) for body in page.bodies],
@@ -2140,13 +2150,6 @@ def get_network_output_series_item(
         )
 
 
-IfNoneMatch = Annotated[str | None, Header()]
-
-_NOT_MODIFIED: dict[int | str, dict[str, Any]] = {
-    304: {"description": "The representation named by If-None-Match is still current."}
-}
-
-
 @router.get(
     "/frameworks",
     operation_id="list_frameworks",
@@ -2278,11 +2281,20 @@ Body = TypeVar("Body")
 def _respond_unless_unchanged(
     body: Body, etag: str, if_none_match: str | None, response: Response
 ) -> Body | Response:
-    validators = {"ETag": etag, "Cache-Control": "no-cache"}
     if _is_unchanged(etag, if_none_match):
-        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=validators)
-    response.headers.update(validators)
+        return _build_not_modified(etag)
+    response.headers.update(_build_validators(etag))
     return body
+
+
+def _build_not_modified(etag: str) -> Response:
+    # GZipMiddleware adds this Vary to the 200 but sends an empty 304 as it is.
+    headers = {**_build_validators(etag), "Vary": "Accept-Encoding"}
+    return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+
+
+def _build_validators(etag: str) -> dict[str, str]:
+    return {"ETag": etag, "Cache-Control": "no-cache"}
 
 
 def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
