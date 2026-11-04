@@ -77,6 +77,16 @@ const SIZES: [string, string, string][] = [
 	["size/header-height · 64px", "--spacing-header", "4rem"],
 	["size/shell-top · 48px", "--spacing-shell-top", "3rem"],
 	["type · Figtree", "--font-sans", "Figtree Variable"],
+	[
+		"Shadow/float",
+		"--shadow-float",
+		"0 0 0 1px rgb(0 0 0 / 6%), 0 12px 32px -8px rgb(20 20 40 / 18%)",
+	],
+	[
+		"the pressed segment",
+		"--shadow-segment",
+		"0 1px 1px rgb(0 0 0 / 6%), 0 2px 4px rgb(0 0 0 / 7%)",
+	],
 ];
 
 function block(selector: string) {
@@ -162,6 +172,7 @@ const NAMED_UTILITIES = [
 	"ease-standard",
 	"shadow-panel",
 	"shadow-float",
+	"shadow-segment",
 	"h-control",
 	"h-control-sm",
 	"h-row",

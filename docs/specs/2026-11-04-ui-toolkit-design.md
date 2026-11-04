@@ -233,10 +233,12 @@ The same in both modes, in `@theme` so Tailwind exposes them as utilities (`h-co
 | size/shell-top · 48 | `--spacing-shell-top` | `3rem` |
 | spacing 4 … 48 | Tailwind's spacing scale, undeclared | `1 … 12` |
 | type · Figtree | `--font-sans` | `"Figtree Variable", sans-serif` |
+| Shadow/float | `--shadow-float` | `0 0 0 1px rgb(0 0 0 / 6%), 0 12px 32px -8px rgb(20 20 40 / 18%)` |
+| the pressed segment of the segmented `ToggleGroup` | `--shadow-segment` | `0 1px 1px rgb(0 0 0 / 6%), 0 2px 4px rgb(0 0 0 / 7%)` |
 
-The Figma is silent on elevation, motion, layering and breakpoints, so these are
-shadcn's and Tailwind's defaults given a name: `--shadow-panel` and `--shadow-float`
-(Tailwind's `sm` and `lg`), `--ease-standard`, `--transition-duration-fast` (120ms) and
+The Figma has no panel shadow, and is silent on motion, layering and breakpoints, so
+these are shadcn's and Tailwind's defaults given a name: `--shadow-panel` (Tailwind's
+`sm`), `--ease-standard`, `--transition-duration-fast` (120ms) and
 `--transition-duration-base` (200ms), `--z-index-overlay` (shadcn's `z-50`), each in the
 namespace Tailwind reads, so `duration-fast` and `z-overlay` exist; breakpoints stay
 Tailwind's.
