@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import psutil
@@ -55,6 +56,17 @@ def parse_rss_growth(child_output: str) -> RssGrowth:
     ``values_held``."""
     measured = json.loads(child_output.splitlines()[-1])
     return RssGrowth(measured["rss_peak"] - measured["rss_before"], measured["values_held"])
+
+
+def build_median_growth(growths: Sequence[GrowthForEachAddedValue]) -> GrowthForEachAddedValue:
+    """RSS moves by several bytes a value from one run to the next on an idle machine, so a
+    limit a few bytes above the measurement holds only for the median of several runs."""
+    ordered = sorted(growths, key=lambda growth: growth.bytes)
+    median = ordered[len(ordered) // 2]
+    runs = "; ".join(growth.description for growth in growths)
+    return GrowthForEachAddedValue(
+        median.bytes, f"the median of {len(growths)} runs is {median.bytes:.1f} bytes ({runs})"
+    )
 
 
 def calculate_growth_for_each_added_value(

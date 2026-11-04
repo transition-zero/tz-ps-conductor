@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -39,6 +38,7 @@ from tests.support.durable_import_child import (
     build_network_imports,
     build_runner,
 )
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer import NetworkImports, Project
 from tz_ps_composer.dependencies import (
     ENV_VAR,
@@ -48,7 +48,6 @@ from tz_ps_composer.dependencies import (
 )
 
 _CHILD = Path(__file__).parent / "support" / "durable_import_child.py"
-_TIMEOUT_SECONDS = 60.0
 
 pytestmark = pytest.mark.slow
 
@@ -91,28 +90,23 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], NetworkImports]]:
     stop_durable_runtime()
 
 
-def _wait_until(predicate: Callable[[], bool], waiting_for: str) -> None:
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        time.sleep(0.02)
-    raise AssertionError(f"timed out waiting for {waiting_for}")
-
-
 def _kill_child_mid_import(state_dir: Path, *arguments: str) -> str:
     child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir), *arguments])
+    sentinel = state_dir / SENTINEL
     try:
-        _wait_until((state_dir / SENTINEL).exists, "the child to start importing")
+        wait_until(
+            lambda: sentinel.exists() or child.poll() is not None, "the child to start importing"
+        )
+        assert sentinel.exists(), f"the child exited with {child.returncode} before importing"
     finally:
         # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
         child.kill()
-    child.wait(timeout=_TIMEOUT_SECONDS)
+    child.wait(timeout=TIMEOUT_SECONDS)
     return (state_dir / IMPORT_ID).read_text()
 
 
 def _wait_for_the_outcome(imports: NetworkImports, import_id: str) -> NetworkImport:
-    _wait_until(lambda: imports.get(import_id).outcome is not None, "the import's outcome")
+    wait_until(lambda: imports.get(import_id).outcome is not None, "the import's outcome")
     return imports.get(import_id)
 
 
@@ -135,7 +129,7 @@ def test_an_import_killed_mid_flight_completes_from_its_staged_file(
     network = imports.projects.get(PROJECT).get_network_record(NETWORK)
     assert imported.outcome is not None
     assert network.version.version_id == imported.outcome.version_id
-    _wait_until(lambda: not staged.exists(), "the staged file to be discarded")
+    wait_until(lambda: not staged.exists(), "the staged file to be discarded")
     # Two entries means the import step itself ran again, not that a record was re-read.
     assert (tmp_path / ATTEMPTS).read_text().splitlines() == ["child", "recovered"]
 
