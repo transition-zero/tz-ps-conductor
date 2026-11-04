@@ -56,14 +56,12 @@ import type { SeriesWriteDescriptionParameter } from './seriesWriteDescriptionPa
 import type { SeriesWriteTitleParameter } from './seriesWriteTitleParameter.ts';
 
 export type WriteNetworkSeriesItemParams = {
-/**
- * The saved version's title, such as how the series was made. A blank title, or one with a line break, is refused with 422 `validation-failed` at `query.title`, since a version keeps only its title's first line. Left out, the server titles the version after the write, as `update series`, `update series loads demand p_set` or `delete series loads demand p_set`. It travels in the query because the body is a series change whose keys are url tokens.
- * @minLength 1
- * @pattern ^[^\r\n]*$
- */
-title?: SeriesWriteTitleParameter;
-/**
- * The saved version's description. Left out or blank, it is the request's note, `request urn:uuid:<id>`.
- */
-description?: SeriesWriteDescriptionParameter;
+  /**
+   * The saved version's title, such as how the series was made. A blank title, or one with a line break, is refused with 422 `validation-failed` at `query.title`, since a version keeps only its title's first line. Left out, the server titles the version after the write, as `update series`, `update series loads demand p_set` or `delete series loads demand p_set`. It travels in the query because the body is a series change whose keys are url tokens.
+   * @minLength 1
+   * @pattern ^[^\r\n]*$
+   */
+  title?: SeriesWriteTitleParameter;
+  /** The saved version's description. Left out or blank, it is the request's note, `request urn:uuid:<id>`. */
+  description?: SeriesWriteDescriptionParameter;
 };

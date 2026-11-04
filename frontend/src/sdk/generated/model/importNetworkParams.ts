@@ -54,26 +54,26 @@
  */
 
 export type ImportNetworkParams = {
-/**
- * The new network's name. It must fit in a URL path segment, so `/`, `?`, `#`, a control character, `.` and `..` are refused.
- * @minLength 1
- */
-name: string;
-/**
- * The framework whose reader reads the file, such as `pypsa`.
- * @minLength 1
- */
-framework: string;
-/**
- * The first version's title, on one line. A blank title, or one with a line break, is refused with 422 `validation-failed` at `query.title`. Left out, it names the file.
- * @minLength 1
- * @nullable
- * @pattern ^[^\r\n]*$
- */
-title?: string | null;
-/**
- * The first version's description. Left out or empty, it is the request note.
- * @nullable
- */
-description?: string | null;
+  /**
+   * The new network's name. It must fit in a URL path segment, so `/`, `?`, `#`, a control character, `.` and `..` are refused.
+   * @minLength 1
+   */
+  name: string;
+  /**
+   * The framework whose reader reads the file, such as `pypsa`.
+   * @minLength 1
+   */
+  framework: string;
+  /**
+   * The first version's title, on one line. A blank title, or one with a line break, is refused with 422 `validation-failed` at `query.title`. Left out, it names the file.
+   * @minLength 1
+   * @nullable
+   * @pattern ^[^\r\n]*$
+   */
+  title?: string | null;
+  /**
+   * The first version's description. Left out or empty, it is the request note.
+   * @nullable
+   */
+  description?: string | null;
 };

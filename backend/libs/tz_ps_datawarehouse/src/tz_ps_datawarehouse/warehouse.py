@@ -47,6 +47,7 @@ from tz_ps_models import (
     ProjectModel,
     ProjectRecord,
     RunAttempt,
+    RunValueName,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -408,6 +409,12 @@ class NetworkWarehouse(Protocol):
         ...
 
     @property
+    def keeps_run_values(self) -> bool:
+        """Whether a run's version keeps the run values its handover holds. Where False, a
+        solve still succeeds and its run values are dropped."""
+        ...
+
+    @property
     def has_unique_version_ids(self) -> bool:
         """Whether a version id, once given, never names other content. False where a
         network deleted and added again under its name gives its earlier ids again
@@ -761,6 +768,21 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        """The run values one stored version holds, each kind and name once, sorted: read
+        at ``version_id``, or at the current version by default.
+
+        Only a run's version holds any, and only those its handover held; every other
+        write keeps none, so an edit drops them as it drops the outputs. An implementer
+        reads the names off the version's run values file and builds no ``NetworkModel``.
+
+        Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
+        NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
     def list_versions(
         self,
         key: NetworkKey,
@@ -899,6 +921,9 @@ class AsyncNetworkWarehouse(Protocol):
     def keeps_history(self) -> bool: ...
 
     @property
+    def keeps_run_values(self) -> bool: ...
+
+    @property
     def has_unique_version_ids(self) -> bool: ...
 
     async def add(
@@ -984,6 +1009,10 @@ class AsyncNetworkWarehouse(Protocol):
     async def get_record(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkRecord: ...
+
+    async def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]: ...
 
     async def list_versions(
         self,

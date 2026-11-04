@@ -55,23 +55,19 @@
 import type { PageOffsetParameter } from './pageOffsetParameter.ts';
 
 export type ListComponentsParams = {
-/**
- * List the components of this version rather than the latest, which is how a client reads the components a run solved.
- */
-version?: string;
-/**
- * The most items one page holds. Without it, the page holds every component the list keeps, which is how a client reads a whole type in one request. Outside its bounds is a 422.
- * @minimum 1
- * @maximum 200
- */
-limit?: number;
-/**
- * How many items to skip before the page starts. Past the end, the page holds no items and still reports `total`. Below zero is a 422.
- * @minimum 0
- */
-offset?: PageOffsetParameter;
-/**
- * Keep only the components whose name starts with this, ignoring case and full- or half-width forms (both folded with NFKC, then casefold). `total` counts what it keeps, and the page is taken from those.
- */
-name_prefix?: string;
+  /** List the components of this version rather than the latest, which is how a client reads the components a run solved. */
+  version?: string;
+  /**
+   * The most items one page holds. Without it, the page holds every component the list keeps, which is how a client reads a whole type in one request. Outside its bounds is a 422.
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: number;
+  /**
+   * How many items to skip before the page starts. Past the end, the page holds no items and still reports `total`. Below zero is a 422.
+   * @minimum 0
+   */
+  offset?: PageOffsetParameter;
+  /** Keep only the components whose name starts with this, ignoring case and full- or half-width forms (both folded with NFKC, then casefold). `total` counts what it keeps, and the page is taken from those. */
+  name_prefix?: string;
 };

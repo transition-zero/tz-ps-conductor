@@ -30,6 +30,7 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkVersion,
     ProjectModel,
+    RunValueName,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -120,6 +121,11 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     VERSION,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import discard_staged_rows
+from tz_ps_datawarehouse.adapters.outbound.postgresql._statistics import (
+    list_tables_to_analyze,
+    read_inserted_row_counts,
+    update_statistics,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
     build_document_from_scalar_groups,
@@ -134,6 +140,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkRenameNotSupportedError,
     ProjectNotFoundError,
     RunNotFoundError,
+    RunValuesNotKeptError,
     VersionConflictError,
     VersionNotFoundError,
 )
@@ -240,6 +247,10 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         return True
 
     @property
+    def keeps_run_values(self) -> bool:
+        return False
+
+    @property
     def has_unique_version_ids(self) -> bool:
         return False
 
@@ -268,6 +279,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             copied_values=IncomingSeries.build(fields.framework_name, content.series),
         )
         async with self._engine.begin() as connection:
+            at_start = await read_inserted_row_counts(connection)
             project_id = await share_project_row(connection, network.project_name)
             if project_id is None:
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
@@ -275,6 +287,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             row = await _create_first_version(connection, network_id, fields)
             await write_change(connection, network_id, FIRST_VERSION, fields.framework_name, change)
             await write_first_keyframe(connection, network_id, FIRST_VERSION, row.keyframe_id)
+            at_end = await read_inserted_row_counts(connection)
+        await update_statistics(self._engine, list_tables_to_analyze(at_start, at_end))
         logger.info("created network %r (project %r)", network.name, network.project_name)
         return build_version_info(row)
 
@@ -339,26 +353,33 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> SeriesWriteResult:
         assert staged is not None
         async with self._engine.begin() as connection:
-            network = await _lock_network(connection, request.key)
-            parent = await _get_version_at(connection, request.key, network, VersionId.LATEST)
-            against = await build_series_change(connection, parent, request, staged)
-            if not against.changed:
-                return SeriesWriteResult(
-                    build_version_info(parent.row), False, against.changed, against.unchanged
-                )
-            _validate_expected_version(request, network)
-            written = await create_version(connection, parent, against.fields, against.change)
-            if not await update_current_version(
-                connection, network, written, network.current_version_number
-            ):
-                _raise_version_conflict(request, network)
-            if self._is_keyframe_due(_Written(written, is_new=True)):
-                await write_keyframe(
-                    connection, written, build_child_lineage(parent.lineage, written)
-                )
+            at_start = await read_inserted_row_counts(connection)
+            written = await self._write_series_version(connection, request, staged)
+            at_end = await read_inserted_row_counts(connection)
+        await update_statistics(self._engine, list_tables_to_analyze(at_start, at_end))
+        return written
+
+    async def _write_series_version(
+        self, connection: AsyncConnection, request: UpdateRequest, staged: Staged
+    ) -> SeriesWriteResult:
+        network = await _lock_network(connection, request.key)
+        parent = await _get_version_at(connection, request.key, network, VersionId.LATEST)
+        against = await build_series_change(connection, parent, request, staged)
+        if not against.changed:
             return SeriesWriteResult(
-                build_version_info(written), True, against.changed, against.unchanged
+                build_version_info(parent.row), False, against.changed, against.unchanged
             )
+        _validate_expected_version(request, network)
+        written = await create_version(connection, parent, against.fields, against.change)
+        if not await update_current_version(
+            connection, network, written, network.current_version_number
+        ):
+            _raise_version_conflict(request, network)
+        if self._is_keyframe_due(_Written(written, is_new=True)):
+            await write_keyframe(connection, written, build_child_lineage(parent.lineage, written))
+        return SeriesWriteResult(
+            build_version_info(written), True, against.changed, against.unchanged
+        )
 
     @asynccontextmanager
     async def _build_attempt_lock(self, request: UpdateRequest) -> AsyncIterator[None]:
@@ -405,13 +426,16 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> Row[Any]:
         prepared = await self._build_change_before_locking(request, parent_version_id)
         async with self._engine.begin() as connection:
+            at_start = await read_inserted_row_counts(connection)
             network = await _lock_network(connection, request.key)
             parent = await _get_version_at(connection, request.key, network, parent_version_id)
             written = await _write_version(connection, network, parent, request, staged, prepared)
             if self._is_keyframe_due(written):
                 lineage = build_child_lineage(parent.lineage, written.row)
                 await write_keyframe(connection, written.row, lineage)
-            return written.row
+            at_end = await read_inserted_row_counts(connection)
+        await update_statistics(self._engine, list_tables_to_analyze(at_start, at_end))
+        return written.row
 
     async def _build_change_before_locking(
         self, request: UpdateRequest, parent_version_id: VersionId
@@ -641,6 +665,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             network = await _lock_network_for_read(connection, key)
             row = await _get_record_row(connection, key, network, version_id)
         return build_network_record(key, row)
+
+    async def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        raise_logged(logger, RunValuesNotKeptError(key))
 
     async def list_versions(
         self,

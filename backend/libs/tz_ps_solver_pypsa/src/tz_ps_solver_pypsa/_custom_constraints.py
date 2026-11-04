@@ -68,7 +68,8 @@ def compile_constraints(
     network: pypsa.Network, constraints: Sequence[CustomConstraint]
 ) -> tuple[CompiledConstraint, ...]:
     """Raises ``SolveError`` (``INVALID``) for a constraint holding no decision variable on
-    this network. A quantity matching nothing counts as 0."""
+    this network, or reading an input that a matched component holds no value of. A
+    quantity matching nothing counts as 0."""
     return tuple(_compile(network, constraint) for constraint in constraints)
 
 
@@ -83,7 +84,7 @@ def _compile(network: pypsa.Network, constraint: CustomConstraint) -> CompiledCo
     scales: dict[tuple[str, str, tuple[str, ...]], float] = {}
     right_hand_side = resolved.constant
     for term in resolved.terms:
-        variables, constant = _split_term(network, term)
+        variables, constant = _split_term(network, constraint.name, term)
         if variables:
             definition = term.definition
             key = (definition.component_type, definition.attribute, variables)
@@ -108,7 +109,9 @@ def _compile(network: pypsa.Network, constraint: CustomConstraint) -> CompiledCo
     return CompiledConstraint(constraint.name, tuple(terms), resolved.sense.value, right_hand_side)
 
 
-def _split_term(network: pypsa.Network, term: ResolvedTerm) -> tuple[tuple[str, ...], float]:
+def _split_term(
+    network: pypsa.Network, constraint_name: str, term: ResolvedTerm
+) -> tuple[tuple[str, ...], float]:
     """The names of the variables a term sums, and the value of its constants."""
     definition = term.definition
     static = network.components[definition.component_type].static
@@ -116,7 +119,7 @@ def _split_term(network: pypsa.Network, term: ResolvedTerm) -> tuple[tuple[str, 
     if not matches.constants:
         return matches.variables, 0.0
     if definition.kind is QuantityKind.INPUT:
-        return matches.variables, _sum_input(network, term, matches.constants)
+        return matches.variables, _sum_input(network, constraint_name, term, matches.constants)
     return matches.variables, float(static.loc[list(matches.constants), definition.attribute].sum())
 
 
@@ -124,11 +127,28 @@ def _iterate_active_rows(static: pd.DataFrame) -> Iterator[tuple[str, ComponentV
     return iterate_active_components((str(name), row) for name, row in static.iterrows())
 
 
-def _sum_input(network: pypsa.Network, term: ResolvedTerm, names: tuple[str, ...]) -> float:
+def _sum_input(
+    network: pypsa.Network, constraint_name: str, term: ResolvedTerm, names: tuple[str, ...]
+) -> float:
+    """Raises ``SolveError`` (``INVALID``) where a matched component's input has no value,
+    which would make the right-hand side NaN and the solver drop the constraint."""
     definition = term.definition
     dense = network.get_switchable_as_dense(definition.component_type, definition.attribute)
+    held = dense[list(names)]
+    missing = held.isna()
+    if missing.to_numpy().any():
+        component = missing.any().idxmax()
+        snapshot = missing[component].idxmax()
+        raise SolveError(
+            FailureReason.INVALID,
+            detail=(
+                f"Custom constraint `{constraint_name}` cannot be held: "
+                f"{definition.component_type} `{component}` has no {definition.attribute} "
+                f"at timestep `{snapshot}`."
+            ),
+        )
     weights = network.snapshot_weightings[_WEIGHTING]
-    return float(dense[list(names)].mul(weights, axis=0).to_numpy().sum())
+    return float(held.mul(weights, axis=0).to_numpy().sum())
 
 
 def add_compiled_constraints(

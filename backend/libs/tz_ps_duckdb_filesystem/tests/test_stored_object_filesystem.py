@@ -11,6 +11,7 @@ import duckdb
 import pytest
 from tz_ps_duckdb_filesystem import (
     PARQUET_COPY_OPTIONS,
+    RUN_VALUES_URL,
     SERIES_URL,
     TOPOLOGY_URL,
     StoredObjectFileSystem,
@@ -245,6 +246,36 @@ def test_a_handover_lists_both_of_its_objects(handover: NetworkHandover) -> None
     listed = StoredObjectFileSystem.build_for_handover(handover).ls(SERIES_URL)
 
     assert [entry["name"] for entry in listed] == ["series", "topology"]
+
+
+def _output_handover(store: ObjectStore) -> NetworkHandover:
+    return NetworkHandover(
+        store,
+        topology=ObjectKey("handover/run-91f3/output/topology.json"),
+        series=ObjectKey("handover/run-91f3/output/series.parquet"),
+        run_values=ObjectKey("handover/run-91f3/output/run_values.parquet"),
+    )
+
+
+def test_the_run_values_are_a_third_object(store: _Store) -> None:
+    handover = _output_handover(store)
+    with _connected(handover) as connection:
+        connection.execute(
+            f"COPY (SELECT 3 AS value) TO '{RUN_VALUES_URL}' ({PARQUET_COPY_OPTIONS})"
+        )
+        found = connection.execute(f"SELECT value FROM read_parquet('{RUN_VALUES_URL}')").fetchone()
+
+    assert found == (3,)
+    assert ObjectKey("handover/run-91f3/output/run_values.parquet") in store.objects
+
+
+def test_a_handover_with_no_run_values_object_reads_them_as_absent(
+    handover: NetworkHandover,
+) -> None:
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+
+    with pytest.raises(FileNotFoundError):
+        filesystem.info(RUN_VALUES_URL)
 
 
 def _write_values(parquet: StoredObject, values: tuple[int, ...]) -> None:

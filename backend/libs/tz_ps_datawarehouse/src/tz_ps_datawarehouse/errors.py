@@ -29,6 +29,18 @@ class NetworkRenameNotSupportedError(RuntimeError):
         self.key = key
 
 
+class RunValuesNotKeptError(RuntimeError):
+    """The warehouse keeps no run values, so a solve's measures and per-cell duals cannot
+    be read from it."""
+
+    def __init__(self, key: NetworkKey) -> None:
+        super().__init__(
+            f"this warehouse keeps no run values for network {key.name!r} in project "
+            f"{key.project!r}"
+        )
+        self.key = key
+
+
 class VersionNotFoundError(KeyError):
     def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
         super().__init__(
