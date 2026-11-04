@@ -170,7 +170,7 @@ test("checks changed settings, and gives the memory each solve may use", () => {
 	// Assert
 	expect(valid).toEqual({
 		errors: {},
-		solveBytes: Math.floor((0.8 * 32 * GIB) / 4),
+		solveBytes: Math.floor((0.8 * 32 * GIB) / 5),
 		overcommitted: false,
 	});
 	expect(invalid.errors).toEqual({
@@ -191,7 +191,7 @@ test("gives a hand-set limit as the memory each solve may use", () => {
 
 	// Assert
 	expect(kept.solveBytes).toBe(6 * GIB);
-	expect(shared.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 2));
+	expect(shared.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 3));
 });
 
 test("gives no memory each solve may use when a solve has no limit", () => {
@@ -764,7 +764,7 @@ test("warns when the solves times a hand-set limit pass 80% of the memory", () =
 	// Act
 	const warned = [
 		controller.check({}).overcommitted,
-		controller.check({ "durable.worker_concurrency": 4 }).overcommitted,
+		controller.check({ "durable.worker_concurrency": 3 }).overcommitted,
 	];
 
 	// Assert

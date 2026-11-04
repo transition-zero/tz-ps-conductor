@@ -291,9 +291,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   only the code that opens a connection knows that format. The warehouse's cap
   (`storage.duckdb_memory_limit_bytes`) and the solve side's (`compute.memory_limit_bytes`)
   are separate settings.
-- **The memory limits must fit the machine:** `durable.worker_concurrency` times
+- **The memory limits must fit the machine:** `durable.worker_concurrency` plus one times
   `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
-  limit.
+  limit. The one is the measures backfill's process, which runs on a queue of its own
+  beside the solves and takes the solve limit (`MEASURES_BACKFILL_PROCESSES`).
 
 ### Errors
 
