@@ -46,6 +46,7 @@ from tz_ps_datawarehouse.factories import (
     build_import_store,
     build_persistence,
     build_run_store,
+    build_solved_network_writer,
     build_warehouse,
 )
 from tz_ps_datawarehouse.git_installed import is_git_installed
@@ -76,6 +77,7 @@ from tz_ps_datawarehouse.warehouse import (
     SeriesChange,
     SeriesWriteResult,
     SolveResult,
+    StepSave,
     TimestepsChange,
     Warehouse,
 )
@@ -121,6 +123,7 @@ __all__ = [
     "PutComponent",
     "SolveResult",
     "Persistence",
+    "StepSave",
     "Warehouse",
     "WorkflowRunStore",
     # errors
@@ -158,6 +161,7 @@ __all__ = [
     "build_import_store",
     "build_persistence",
     "build_run_store",
+    "build_solved_network_writer",
     "build_warehouse",
     "is_git_installed",
 ]

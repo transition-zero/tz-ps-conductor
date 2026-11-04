@@ -27,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import NetworkKey, ProjectRecord, SeriesIdentity
+from tz_ps_models import AuthoringStep, NetworkKey, ProjectRecord, SeriesIdentity
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -82,6 +82,7 @@ class NetworkMirror:
         kept_timesteps: tuple[int, ...] | None = None,
         authoring_import_id: str | None = None,
         run_values: Path | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``created_at`` is the record's own creation time (its
         root commit's date on the git side), used only if this write turns out to be a
@@ -109,6 +110,7 @@ class NetworkMirror:
                 kept_timesteps,
                 authoring_import_id,
                 run_values=run_values,
+                authoring_step=authoring_step,
             )
             return int(path.stat().st_mtime_ns)
 
@@ -121,6 +123,7 @@ class NetworkMirror:
         created_at: datetime,
         authoring_import_id: str | None = None,
         run_values: Path | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``document`` and ``partitions`` are what a commit
         holds: the mirror copies the files, so it holds the commit's bytes rather than a
@@ -129,7 +132,13 @@ class NetworkMirror:
         with record_lock(path):
             held = StoredNetwork.created_at_in(path) if path.exists() else created_at
             self._warehouse._write_document_over_partitions(
-                path, document, held, partitions, authoring_import_id, run_values
+                path,
+                document,
+                held,
+                partitions,
+                authoring_import_id,
+                run_values=run_values,
+                authoring_step=authoring_step,
             )
             return int(path.stat().st_mtime_ns)
 

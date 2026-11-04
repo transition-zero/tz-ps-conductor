@@ -21,6 +21,7 @@ from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import (
     NetworkWarehouse,
+    RunRequest,
     SeriesChange,
     SolveResult,
     VersionConflictError,
@@ -32,6 +33,8 @@ from tz_ps_models import (
     OBJECTIVE,
     UNASSIGNED_PROJECT_TOKEN,
     ComponentModel,
+    HandoverInput,
+    HandoverTarget,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -41,12 +44,14 @@ from tz_ps_models import (
 )
 
 from tests.steps.api_client import (
+    FRAMEWORK,
     JSON_MEDIA_TYPE,
     NETWORK,
     PROJECT,
     build_client,
     build_client_on,
     build_config,
+    build_handover_keys,
     components_url,
     create_network,
     create_project,
@@ -314,6 +319,24 @@ def _results_that_cannot_be_read(client: TestClient) -> Response:
     return get(client, f"/api/runs/{run_id}/results")
 
 
+def _results_of_a_run_that_writes_a_handover(client: TestClient) -> Response:
+    """Recorded without a dispatch: no result of such a run is ever stored, so the read
+    is refused whatever state the run is in."""
+    run_id = (
+        get_runner()
+        .runs.submit(
+            RunRequest(
+                input=HandoverInput(
+                    framework=FRAMEWORK, keys=build_handover_keys("workflow-run/run-7/load")
+                ),
+                target=HandoverTarget(keys=build_handover_keys("workflow-run/run-7/solve")),
+            )
+        )
+        .run_id
+    )
+    return get(client, f"/api/runs/{run_id}/results")
+
+
 def _an_objective_no_number_can_hold(client: TestClient) -> Response:
     """An unbounded solve reports an infinite objective, which the results body types
     as a number and the JSON encoder refuses. It reaches the reader as the sentinel the
@@ -569,6 +592,7 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a project change holding only a null": _a_project_change_holding_only_a_null,
     "results asked for before the run ends": _results_before_the_end,
     "results that cannot be read": _results_that_cannot_be_read,
+    "results of a run that writes a handover": _results_of_a_run_that_writes_a_handover,
     "an objective no number can hold": _an_objective_no_number_can_hold,
     "a body that does not parse": _unparseable_body,
     "a project name of only spaces": _blank_project_name,

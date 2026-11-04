@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import (
+    MEMOISED_NAME_LIMIT,
     ComponentKey,
     ComponentModel,
     ComponentType,
@@ -553,6 +554,63 @@ class TestTheLookupFollowsTheFields:
 
         assert link == _link_type()
 
+    def test_an_output_answer_follows_assigned_parameter_types(self) -> None:
+        link = _link_type()
+        assert link.is_output_attribute("p1")
+
+        link.parameter_types = (_build_parameter_type("p1"),)
+
+        assert not link.is_output_attribute("p1")
+
+    def test_an_output_answer_follows_a_copy_that_updates_the_port_families(self) -> None:
+        link = _link_type()
+        assert link.is_output_attribute("p2")
+
+        copied = link.model_copy(update={"port_families": ()})
+
+        assert not copied.is_output_attribute("p2")
+        assert link.is_output_attribute("p2")
+
+    def test_an_output_answer_follows_a_field_changed_in_place(self) -> None:
+        link = _link_type()
+        assert link.is_output_attribute("p1")
+        found = link.find_parameter_type("p1")
+        assert found is not None
+
+        found.is_output_field = False
+
+        assert not link.is_output_attribute("p1")
+
+    def test_an_attribute_is_looked_up_once(self) -> None:
+        link, looked_up = _build_counting_link()
+
+        answers = [link.is_output_attribute("p2"), link.is_output_attribute("p2")]
+
+        assert answers == [True, True]
+        assert looked_up == ["p2"]
+
+    def test_a_full_memo_still_answers_without_keeping_the_answer(self) -> None:
+        link, looked_up = _build_counting_link()
+        for index in range(MEMOISED_NAME_LIMIT):
+            link.is_output_attribute(f"undeclared_{index}")
+        looked_up.clear()
+
+        answers = [link.is_output_attribute("p2"), link.is_output_attribute("p2")]
+
+        assert answers == [True, True]
+        assert looked_up == ["p2", "p2"]
+
+
+def _build_counting_link() -> tuple[ComponentType, list[str]]:
+    looked_up: list[str] = []
+
+    class _Counting(ComponentType):
+        def find_parameter_type(self, attribute: str) -> ParameterType | None:
+            looked_up.append(attribute)
+            return super().find_parameter_type(attribute)
+
+    return _Counting.model_validate(_link_type().model_dump()), looked_up
+
 
 def test_two_equal_types_stay_equal_after_one_is_looked_up() -> None:
     looked_up, untouched = _link_type(), _link_type()
@@ -560,6 +618,7 @@ def test_two_equal_types_stay_equal_after_one_is_looked_up() -> None:
 
     assert looked_up.find_parameter_type("bus1") is not None
     assert looked_up.find_parameter_type("efficiency2") is not None
+    assert looked_up.is_output_attribute("p1")
 
     assert looked_up == untouched
     assert untouched == looked_up

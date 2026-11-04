@@ -12,6 +12,7 @@ missing is reconciled the same way an edited one is
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -20,7 +21,7 @@ from shutil import rmtree
 from typing import Any, NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import SolveResult
+from tz_ps_datawarehouse import CorruptRecordError, SolveResult, StepSave
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
@@ -50,6 +51,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
+    AuthoringStep,
     ComponentKey,
     ComponentModel,
     FloatArray,
@@ -157,6 +159,34 @@ class TestTheImportLeavesItsSource:
 
         # Assert
         assert git.networks.list_versions(KEY)[0].authoring_import_id == "import-1"
+
+    def test_the_network_it_imported_names_the_workflow_step_that_created_it(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        step = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+        original = _json_pair(tmp_path)
+        original.projects.create(ProjectModel(name="acme"))
+        original.networks.add(_network(), "workflow save", authoring_step=step)
+
+        # Act
+        git = _git_pair(tmp_path)
+
+        # Assert
+        assert git.networks.list_versions(KEY)[0].authoring_step == step
+
+    def test_a_malformed_workflow_step_is_a_corrupt_record(self, tmp_path: Path) -> None:
+        # Arrange
+        original = _json_pair(tmp_path)
+        original.projects.create(ProjectModel(name="acme"))
+        original.networks.add(_network(), "v1")
+        record = build_network_record_path(tmp_path, KEY.project, KEY.name)
+        stored = json.loads(record.read_text(encoding="utf-8"))
+        record.write_text(json.dumps({**stored, "authoring_step": "not a step"}), encoding="utf-8")
+
+        # Act and assert
+        with pytest.raises(CorruptRecordError, match="baseline"):
+            _git_pair(tmp_path)
 
     @pytest.mark.parametrize(
         ("earlier", "earlier_import_id"),
@@ -476,6 +506,33 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         # Assert
         json_networks = JsonNetworkWarehouse(tmp_path)
         assert json_networks.list_versions(KEY)[0].authoring_import_id == "import-1"
+
+    def test_the_json_record_names_the_workflow_step_that_created_it(self, tmp_path: Path) -> None:
+        # Arrange
+        step = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+
+        # Act
+        git.networks.add(_network(), "workflow save", authoring_step=step)
+
+        # Assert
+        assert JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].authoring_step == step
+
+    def test_the_json_record_names_no_step_after_a_later_step_save(self, tmp_path: Path) -> None:
+        # Arrange
+        step = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        first = git.networks.add(_network(), "v1")
+
+        # Act
+        git.networks.update(
+            KEY, StepSave(_network(), step), "workflow save", parent_version_id=first.version_id
+        )
+
+        # Assert
+        assert JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].authoring_step is None
 
     def test_a_rejected_ref_write_writes_no_json_record(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -816,6 +873,22 @@ class TestAMirrorRecordThatWentMissing:
         # Assert
         json_networks = JsonNetworkWarehouse(tmp_path)
         assert json_networks.list_versions(KEY)[0].authoring_import_id == "import-1"
+
+    def test_the_backfilled_record_names_the_workflow_step_that_created_it(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        step = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.networks.add(_network(), "workflow save", authoring_step=step)
+        _strip_the_mirror(tmp_path, KEY)
+
+        # Act
+        _git_pair(tmp_path)
+
+        # Assert
+        assert JsonNetworkWarehouse(tmp_path).list_versions(KEY)[0].authoring_step == step
 
     def test_a_project_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)

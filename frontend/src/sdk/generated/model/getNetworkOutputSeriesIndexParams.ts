@@ -54,20 +54,12 @@
  */
 
 export type GetNetworkOutputSeriesIndexParams = {
-/**
- * List this version's output series rather than the latest's.
- */
-version?: string;
-/**
- * Keep the series of the component types this url token addresses. A token the framework does not declare is refused with 422 `unknown-component-type`.
- */
-type?: string[];
-/**
- * Keep the series of these attributes.
- */
-attribute?: string[];
-/**
- * Keep the series of the components with these names.
- */
-component?: string[];
+  /** List this version's output series rather than the latest's. */
+  version?: string;
+  /** Keep the series of the component types this url token addresses. A token the framework does not declare is refused with 422 `unknown-component-type`. */
+  type?: string[];
+  /** Keep the series of these attributes. */
+  attribute?: string[];
+  /** Keep the series of the components with these names. */
+  component?: string[];
 };

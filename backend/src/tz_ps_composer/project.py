@@ -13,18 +13,23 @@ from uuid import uuid4
 from tz_ps_datawarehouse import (
     ComponentsChange,
     ConstraintsChange,
+    NetworkAlreadyExistsError,
     NetworkNotFoundError,
     SeriesChangeRefusedError,
+    StepSave,
     TimestepsChange,
     VersionConflictError,
     Warehouse,
 )
 from tz_ps_models import (
+    AuthoringStep,
     ComponentSelection,
     ConstraintCheck,
     CopiedFrom,
     CustomConstraint,
+    NetworkDocument,
     NetworkKey,
+    NetworkModel,
     NetworkNoSeries,
     NetworkRecord,
     NetworkStatus,
@@ -35,7 +40,6 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     parse_network_no_series,
-    parse_network_without_series,
 )
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -947,9 +951,7 @@ class Project:
             return stored.record.version
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)
-        model = parse_network_without_series(stored.document).model_copy(
-            update={"constraints": constraints}
-        )
+        model = _build_model_for_check(stored).model_copy(update={"constraints": constraints})
         model.validate_constraints()
         return self._warehouse.networks.update(
             key,
@@ -966,7 +968,7 @@ class Project:
         networks, as a save would, warnings included, and write nothing. No series is read.
         Raises ConstraintsNotSupportedError for a framework that takes none."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return parse_network_without_series(stored.document).check_constraints(constraints)
+        return _build_model_for_check(stored).check_constraints(constraints)
 
     def slice_timesteps(
         self,
@@ -1042,6 +1044,43 @@ class Project:
             parent_version_id=network.version,
             expected_version_id=expected_version_id,
         )
+
+    def save_step_version(
+        self,
+        network: Network,
+        name: str,
+        *,
+        parent_version_id: VersionId,
+        title: str,
+        authored_by: AuthoringStep,
+    ) -> VersionInfo:
+        """The rule of a run's save: the version becomes current only while
+        ``parent_version_id`` is still current, and it never raises VersionConflictError. A
+        replay of ``authored_by`` answers the version it saved."""
+        network.validate()
+        return self._warehouse.networks.update(
+            NetworkKey(project=self.name, name=name),
+            StepSave(network.model, authored_by),
+            title,
+            parent_version_id=parent_version_id,
+        )
+
+    def save_network_as(
+        self, network: Network, name: str, *, title: str, authored_by: AuthoringStep
+    ) -> VersionInfo:
+        """Leaves ``network`` as it was. A replay of ``authored_by`` answers the version it
+        saved; any other holder of ``name`` raises NetworkAlreadyExistsError."""
+        network.validate()
+        copied = network.model.model_copy()
+        copied.project_name = self.name
+        copied.name = name
+        try:
+            return self._warehouse.networks.add(copied, title, authoring_step=authored_by)
+        except NetworkAlreadyExistsError:
+            first = self.list_versions(name)[0]
+            if first.authoring_step != authored_by:
+                raise
+            return first
 
     def import_network(
         self,
@@ -1122,6 +1161,12 @@ class Project:
             parent_version_id=parent_version_id,
             expected_version_id=expected_version_id,
         )
+
+
+def _build_model_for_check(stored: NetworkDocument) -> NetworkModel:
+    """Each held series is a stand-in that holds no value, so a check sees which inputs a
+    component sets without reading a series."""
+    return NetworkWithoutSeriesValues.build_from_document(stored).model
 
 
 def _build_narrowed_index(

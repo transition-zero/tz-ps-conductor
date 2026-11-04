@@ -1,10 +1,11 @@
-"""An fsspec filesystem over up to three stored objects, so DuckDB reads and writes them
-without ever seeing a key.
+"""An fsspec filesystem over stored objects, so DuckDB reads and writes them without ever
+seeing a key.
 
 A stored object holds its key privately, so no URL carrying a key can address one. This
-filesystem is bound to a series object, and optionally a topology object and a run values
-object, and serves fixed paths, which is what lets a caller name an object in SQL while
-holding neither the key nor the store.
+filesystem is bound to a series object, optionally a topology object and a run values
+object, and any further objects under names its caller gives, and serves each at a fixed
+path. That is what lets a caller name an object in SQL while holding neither the key nor
+the store.
 
 Register one on a connection, then name the object by its fixed path::
 
@@ -18,6 +19,7 @@ fsspec keys a filesystem on its protocol and both answer ``handover``.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, override
 
@@ -28,9 +30,14 @@ from tz_ps_duckdb_filesystem._write_through_stream import _WriteThroughStream
 
 PROTOCOL = "handover"
 
-TOPOLOGY_URL = f"{PROTOCOL}://topology"
 
-SERIES_URL = f"{PROTOCOL}://series"
+def build_url(name: str) -> str:
+    return f"{PROTOCOL}://{name}"
+
+
+TOPOLOGY_URL = build_url("topology")
+
+SERIES_URL = build_url("series")
 
 RUN_VALUES_URL = f"{PROTOCOL}://run_values"
 
@@ -83,11 +90,13 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
         series: StoredObject,
         topology: StoredObject | None = None,
         run_values: StoredObject | None = None,
+        named: Mapping[str, StoredObject] | None = None,
         **settings: Any,
     ) -> None:
         super().__init__(**settings)
         self._series = series
         self._optional = {_TOPOLOGY_PATH: topology, _RUN_VALUES_PATH: run_values}
+        self._named = dict(named or {})
 
     @classmethod
     def build_for_handover(cls, handover: NetworkHandover) -> StoredObjectFileSystem:
@@ -96,7 +105,7 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
         )
 
     def _open(self, path: str, mode: str = "rb", **settings: Any) -> Any:
-        name = self._strip_protocol(path)
+        name = self._validate_name(path)
         if mode in _WRITE_MODE:
             return _WriteThroughStream(self._open_for_write(name))
         if mode in _READ_MODE:
@@ -122,6 +131,8 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
         failure fsspec reads as an absence."""
         if name == _SERIES_PATH:
             return self._series
+        if name in self._named:
+            return self._named[name]
         held = self._optional[name]
         if held is None:
             raise FileNotFoundError(name)
@@ -130,23 +141,31 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
     @override
     @classmethod
     def _strip_protocol(cls, path: str) -> str:
-        name = str(path).removeprefix(f"{PROTOCOL}://").strip("/")
-        if name not in _SERVED_PATHS:
-            raise ValueError(f"this filesystem serves {sorted(_SERVED_PATHS)}, not {name!r}")
+        return str(path).removeprefix(f"{PROTOCOL}://").strip("/")
+
+    def _validate_name(self, path: str) -> str:
+        name = self._strip_protocol(path)
+        served = (*sorted(_SERVED_PATHS), *self._named)
+        if name not in served:
+            raise ValueError(f"this filesystem serves {list(served)}, not {name!r}")
         return name
 
     @override
     def info(self, path: str, **settings: Any) -> dict[str, Any]:
         # The port answers no size, so a seek to the end is what measures the object.
-        name = self._strip_protocol(path)
+        name = self._validate_name(path)
         with self._open_for_read(name) as stream:
             return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}
 
     @override
     def ls(self, path: str, detail: bool = True, **settings: Any) -> list[Any]:
         # For the effect of refusing a path this filesystem does not hold.
-        self._strip_protocol(path)
-        names = [_SERIES_PATH, *(name for name, held in self._optional.items() if held is not None)]
+        self._validate_name(path)
+        names = [
+            _SERIES_PATH,
+            *(name for name, held in self._optional.items() if held is not None),
+            *self._named,
+        ]
         if detail:
             return [{"name": name, "size": None, "type": "file"} for name in names]
         return names

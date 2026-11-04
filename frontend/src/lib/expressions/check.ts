@@ -200,7 +200,13 @@ function checkQuantity(
 	for (const filter of node.filters) {
 		if (filter.step !== undefined) {
 			const target = stepTarget(find, node.type, filter.key, filter.position);
-			facts(find, target, filter.step, filter.position);
+			const read = facts(find, target, filter.step, filter.position);
+			if (read.kind !== "input") {
+				throw refuse("filter_input", filter.position, {
+					name: `${target}.${filter.step}`,
+					kind: read.kind,
+				});
+			}
 		}
 	}
 	const owner =

@@ -29,6 +29,8 @@ from tz_ps_pypsa.constraints import (
     build_filter_attributes,
     build_name_list,
     build_unknown_quantity_message,
+    build_unset_input_message,
+    has_no_value_by_default,
 )
 from tz_ps_pypsa.models import component_types
 
@@ -256,12 +258,36 @@ def _list_data_findings(lookup: NetworkLookup, quantity: Quantity) -> list[Findi
         return errors
     matches = lookup.build_selection(quantity.component_type, quantity.filters)
     if matches.names:
-        return []
+        return _list_unset_inputs(lookup, quantity, matches.names)
     if not matches.held:
         message = f"The network holds no {quantity.component_type}."
     else:
         message = f"No {quantity.component_type} matches all of these filters."
     return [(message, quantity.position, ProblemSeverity.WARNING)]
+
+
+def _list_unset_inputs(
+    lookup: NetworkLookup, quantity: Quantity, names: frozenset[str]
+) -> list[Finding]:
+    declared = _find_type(quantity.component_type)
+    step = None
+    owner = declared
+    if declared is not None and quantity.step is not None:
+        step = build_filter_attributes(declared).get(quantity.step, quantity.step)
+        owner = _find_type(_find_target(declared.find_parameter_type(step)) or "")
+    found = None if owner is None else owner.find_parameter_type(quantity.attribute)
+    if found is None or found.kind is not AttributeKind.INPUT or not has_no_value_by_default(found):
+        return []
+    for component in lookup.iterate_active(quantity.component_type):
+        if component.name not in names:
+            continue
+        held: ComponentModel | None = component
+        if step is not None and owner is not None:
+            held = lookup.find_component(owner.name, str(lookup.read(component, step)))
+        if held is not None and getattr(held, quantity.attribute, None) is None:
+            message = build_unset_input_message(held.component_type, held.name, quantity.attribute)
+            return [(message, quantity.position, ProblemSeverity.ERROR)]
+    return []
 
 
 def _list_empty_references(

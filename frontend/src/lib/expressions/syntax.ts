@@ -11,6 +11,7 @@ import {
 } from "antlr4ng";
 import { ExpressionLexer } from "./generated/ExpressionLexer";
 import {
+	ArgumentsContext,
 	ExpressionParser,
 	FactorContext,
 	SenseContext,
@@ -130,8 +131,8 @@ function first(refusals: SyntaxRefusal[]): SyntaxRefusal | undefined {
 	);
 }
 
-// What the grammar takes but a constraint refuses: a strict or single-`=` sense, and a
-// number too large to hold.
+// What the grammar takes but a constraint refuses: a strict or single-`=` sense, a
+// number too large to hold, and a second `over=` in one call.
 function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 	if (node instanceof SenseContext) {
 		const key =
@@ -145,6 +146,17 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 			yield {
 				message: refusal("number_too_large"),
 				position: number.symbol.start,
+			};
+		}
+	} else if (node instanceof ArgumentsContext) {
+		const [, second] = node
+			.argument()
+			.map((argument) => argument.OVER())
+			.filter((over) => over !== null);
+		if (second !== undefined) {
+			yield {
+				message: refusal("repeated_over"),
+				position: second.symbol.start,
 			};
 		}
 	}

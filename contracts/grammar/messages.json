@@ -35,7 +35,8 @@
     "strict_greater": "Use `>=`. An optimiser can't hold a strict inequality, so the value at the boundary is allowed.",
     "strict_less": "Use `<=`. An optimiser can't hold a strict inequality, so the value at the boundary is allowed.",
     "single_equals": "Use `==` to make the two sides equal.",
-    "number_too_large": "This number is too large."
+    "number_too_large": "This number is too large.",
+    "repeated_over": "Give `over=` once. Leave it out to work over both components and time."
   },
   "checks": {
     "product": "Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number.",
@@ -50,6 +51,7 @@
     "arguments": "`{function}` takes one value.",
     "selection": "Name an attribute after `{type}`.",
     "step": "`{name}` names no component, so nothing can follow it.",
+    "filter_input": "A filter reads inputs only, and `{name}` is a {kind}.",
     "unknown_attribute": "`{name}` is not an attribute.",
     "intersection": "The two sides share no component. Each side's components are aligned by name, so a constraint over both has no row."
   },

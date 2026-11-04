@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import keyword
+import math
+from collections.abc import Callable, Iterable
+from enum import Enum
+from typing import Any, Final
+
+from pydantic import ConfigDict, TypeAdapter, ValidationError
+
+from tz_ps_workflow._step_definition import is_step_enum
+from tz_ps_workflow._types import build_type_text
+from tz_ps_workflow.errors import TypeMismatchError, UnsupportedValueError
+
+# A model's own config refuses a second one, so the annotation sits inside a tuple.
+_STRICT: Final = ConfigDict(strict=True, arbitrary_types_allowed=True)
+
+
+def validate_plain_value(value: object, place: str) -> None:
+    if not _is_plain_value(value):
+        raise UnsupportedValueError(
+            f"{place} holds {value!r}, which is not a plain value: None, a bool, int, finite "
+            "float or str, a tuple, list or dict of these, or a member of an Enum that a "
+            "step module defines. A network goes from step to step as a reference"
+        )
+
+
+def validate_value_type(value: object, annotation: Any, place: str) -> None:
+    """Strict, and the value must come through unchanged, because the generated module
+    passes the value as it is written."""
+    adapter = _build_adapter(value, annotation, place)
+    try:
+        (checked,) = adapter.validate_python((value,))
+    except ValidationError as error:
+        raise _build_mismatch(value, annotation, place) from error
+    if checked != value:
+        raise _build_mismatch(value, annotation, place)
+
+
+def _build_adapter(value: object, annotation: Any, place: str) -> TypeAdapter[tuple[object]]:
+    try:
+        return TypeAdapter(tuple[annotation], config=_STRICT)
+    # pydantic raises a PydanticUserError, or its SchemaError, which it does not export.
+    except Exception as error:
+        raise TypeMismatchError(
+            f"{place} holds {value!r}, which pydantic cannot check against "
+            f"{build_type_text(annotation)}"
+        ) from error
+
+
+def _build_mismatch(value: object, annotation: object, place: str) -> TypeMismatchError:
+    return TypeMismatchError(f"{place} holds {value!r}, which is not {build_type_text(annotation)}")
+
+
+def _is_plain_value(value: object) -> bool:
+    if isinstance(value, Enum):
+        return is_step_enum(type(value)) and _is_named_member(value)
+    is_plain = _IS_PLAIN_BY_TYPE.get(type(value))
+    return is_plain is not None and is_plain(value)
+
+
+def _is_named_member(member: Enum) -> bool:
+    """Whether ``Class.NAME`` in the generated module gives the member back. A combination of
+    flags has no such name."""
+    name = member.name
+    if not (isinstance(name, str) and name.isidentifier() and not keyword.iskeyword(name)):
+        return False
+    return getattr(type(member), name, None) is member
+
+
+def _is_plain_collection(members: Iterable[object]) -> bool:
+    return all(_is_plain_value(member) for member in members)
+
+
+def _is_plain_mapping(entries: dict[object, object]) -> bool:
+    return _is_plain_collection(entries) and _is_plain_collection(entries.values())
+
+
+def _is_always_plain(value: object) -> bool:
+    return True
+
+
+# Exact types, because a subclass such as numpy.float64 writes itself as a call.
+_IS_PLAIN_BY_TYPE: Final[dict[type, Callable[[Any], bool]]] = {
+    type(None): _is_always_plain,
+    bool: _is_always_plain,
+    int: _is_always_plain,
+    str: _is_always_plain,
+    float: math.isfinite,
+    tuple: _is_plain_collection,
+    list: _is_plain_collection,
+    dict: _is_plain_mapping,
+}

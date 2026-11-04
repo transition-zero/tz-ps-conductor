@@ -10,7 +10,7 @@ from typing import Any, NamedTuple, Protocol
 
 from sqlalchemy import Row, Table, insert, update
 from sqlalchemy.ext.asyncio import AsyncConnection
-from tz_ps_models import ComponentKey, CopiedFrom, NetworkStatus, VersionId
+from tz_ps_models import AuthoringStep, ComponentKey, CopiedFrom, NetworkStatus, VersionId
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
@@ -67,6 +67,7 @@ class VersionFields:
     restored_from: VersionId | None = None
     copied_from: CopiedFrom | None = None
     authoring_import_id: str | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 class ValueCopy(Protocol):
@@ -256,7 +257,14 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "restored_from": fields.restored_from,
         **_serialize_copied_from(fields.copied_from),
         "authoring_import_id": fields.authoring_import_id,
+        **_serialize_authoring_step(fields.authoring_step),
     }
+
+
+def _serialize_authoring_step(step: AuthoringStep | None) -> dict[str, str]:
+    if step is None:
+        return {}
+    return {"authoring_workflow_run_id": step.workflow_run_id, "authoring_step_key": step.step_key}
 
 
 def _serialize_copied_from(copied_from: CopiedFrom | None) -> dict[str, str | None]:

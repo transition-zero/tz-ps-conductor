@@ -35,6 +35,7 @@ Feature: Every API error is an RFC 9457 problem document
       | a project name already in the warehouse | 409    | project-exists         |
       | results asked for before the run ends   | 409    | run-unfinished         |
       | results that cannot be read             | 409    | results-expired        |
+      | results of a run that writes a handover | 409    | result-not-stored      |
       | an objective no number can hold         | 409    | objective-unreportable |
       | a body that does not parse              | 422    | validation-failed      |
       | a project name of only spaces           | 422    | validation-failed      |

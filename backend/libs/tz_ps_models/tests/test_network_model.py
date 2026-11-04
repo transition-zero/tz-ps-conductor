@@ -18,6 +18,7 @@ from tz_ps_models.network import (
     NetworkKey,
     NetworkModel,
     document_without_results,
+    list_input_parameters,
     list_output_parameters,
     parse_network_without_series,
 )
@@ -1216,6 +1217,19 @@ class TestDocumentWithoutResults:
 
         assert given == before
 
+    def test_a_component_holding_no_output_is_the_document_s_own(
+        self, solving_framework: Framework
+    ) -> None:
+        gas = {"name": "gas", "component_type": "generator", "p": 5.0, "p_max_pu": 0.1}
+        wind = {"name": "wind", "component_type": "generator", "p_max_pu": 0.2}
+        document = {"framework_name": "solving_fw", "components": [gas, wind], "parameters": []}
+
+        cleared_gas, cleared_wind = document_without_results(document)["components"]
+
+        assert cleared_wind is wind
+        assert cleared_gas is not gas
+        assert cleared_gas == {"name": "gas", "component_type": "generator", "p_max_pu": 0.1}
+
 
 class TestSerializeWriteBodies:
     @pytest.mark.parametrize("representation", ["series", "constant", "extra"])
@@ -1229,6 +1243,26 @@ class TestSerializeWriteBodies:
 
         assert [list(body.items()) for body in bodies] == [
             list(component.serialize_write_body().items()) for component in model.components
+        ]
+
+    def test_bodies_holding_the_same_fields_in_another_order_keep_their_model_s_order(
+        self, solving_framework: Framework
+    ) -> None:
+        document = {
+            "name": "n",
+            "framework_name": "solving_fw",
+            "components": [
+                {"name": "gas", "component_type": "generator", "b": 1.0, "a": 2.0},
+                {"name": "wind", "component_type": "generator", "a": 2.0, "b": 1.0},
+            ],
+            "parameters": [],
+        }
+        model = parse_network_without_series(document)
+
+        bodies = serialize_write_bodies(document)
+
+        assert [list(body) for body in bodies] == [
+            list(component.serialize_write_body()) for component in model.components
         ]
 
 
@@ -1269,6 +1303,40 @@ class TestListOutputParameters:
         found = list_output_parameters(document)
 
         assert any(parameter is entry for entry in document["parameters"] for parameter in found)
+
+
+# ---------------------------------------------------------------------------
+# list_input_parameters
+# ---------------------------------------------------------------------------
+
+
+def _build_parameter_entry(component_name: str, attribute: str) -> dict[str, Any]:
+    return {"component_type": "generator", "component_name": component_name, "attribute": attribute}
+
+
+class TestListInputParameters:
+    def test_it_answers_what_document_without_results_keeps(
+        self, solving_framework: Framework
+    ) -> None:
+        document = _solved_network().model_dump(mode="json")
+
+        found = list_input_parameters(document)
+
+        assert found == document_without_results(document)["parameters"]
+
+    def test_each_entry_is_the_document_s_own(self, solving_framework: Framework) -> None:
+        gas_input = _build_parameter_entry("gas", "p_max_pu")
+        wind_input = _build_parameter_entry("wind", "p_max_pu")
+        document = {
+            "framework_name": "solving_fw",
+            "parameters": [gas_input, _build_parameter_entry("gas", "p"), wind_input],
+        }
+
+        found = list_input_parameters(document)
+
+        assert len(found) == 2
+        assert found[0] is gas_input
+        assert found[1] is wind_input
 
 
 @pytest.mark.parametrize("value", ["hello", True])

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -23,6 +24,7 @@ from tz_ps_models import (
     NetworkModel,
     ProblemSeverity,
 )
+from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 
 from tz_ps_pypsa.models import component_types
@@ -123,6 +125,17 @@ def _is_varying_input(parameter_type: ParameterType) -> bool:
         and parameter_type.value_type in (ValueType.FLOAT, ValueType.INT)
         and parameter_type.series_support is not SeriesSupport.NONE
     )
+
+
+def has_no_value_by_default(parameter_type: ParameterType) -> bool:
+    """PyPSA reads an unset input whose default is NaN as having no value, so a constraint
+    summing it compiles a right-hand side of NaN, which the solver drops."""
+    default = normalise_metadata_value(parameter_type.default)
+    return default is None or (isinstance(default, float) and math.isnan(default))
+
+
+def build_unset_input_message(component_type: str, name: str, attribute: str) -> str:
+    return f"{component_type} `{name}` has no {attribute}, and {attribute} has no default."
 
 
 def _find_quantity_kind(parameter_type: ParameterType) -> QuantityKind:
@@ -338,12 +351,36 @@ def _list_unmatched(
         return warnings
     matches = select_matches(definition, quantity, components)
     if matches.variables or matches.constants:
-        return []
+        return _list_unset_inputs(definition, quantity, components, matches)
     if not components:
         message = f"The network holds no {definition.component_type}."
     else:
         message = f"No {definition.component_type} matches all of these filters."
     return [(message, quantity.position, ProblemSeverity.WARNING)]
+
+
+def _list_unset_inputs(
+    definition: QuantityDefinition,
+    quantity: Quantity,
+    components: list[tuple[str, ComponentValues]],
+    matches: QuantityMatches,
+) -> list[Finding]:
+    declared = next(found for found in component_types if found.name == definition.component_type)
+    parameter_type = declared.find_parameter_type(definition.attribute)
+    if (
+        definition.kind is not QuantityKind.INPUT
+        or parameter_type is None
+        or not has_no_value_by_default(parameter_type)
+    ):
+        return []
+    matched = set(matches.constants)
+    for name, values in components:
+        if name in matched and values.get(definition.attribute) is None:
+            message = build_unset_input_message(
+                definition.component_type, name, definition.attribute
+            )
+            return [(message, quantity.position, ProblemSeverity.ERROR)]
+    return []
 
 
 def _describe_unheld(definition: QuantityDefinition, key: str, value: str) -> str:
@@ -357,6 +394,8 @@ def _list_component_values(
     network: NetworkModel, definition: QuantityDefinition
 ) -> list[tuple[str, ComponentValues]]:
     attributes = [*definition.filter_attributes.values(), ACTIVE_ATTRIBUTE]
+    if definition.kind is QuantityKind.INPUT:
+        attributes.append(definition.attribute)
     if definition.extendable_attribute is not None:
         attributes.append(definition.extendable_attribute)
     held = (

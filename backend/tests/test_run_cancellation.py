@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import tz_ps_datawarehouse as datawarehouse
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import StorageConfig, build_solved_network_writer
 from tz_ps_models import (
     RunInput,
     RunTarget,
@@ -40,7 +40,7 @@ def _build_cancelling_runner(storage: StorageConfig) -> Runner:
         networks=warehouse.networks,
         projects=warehouse.projects,
         executor=_NoExecutor(),
-        handover=HandoverSpace(build_object_store(storage)),
+        handover=HandoverSpace(build_object_store(storage), build_solved_network_writer(storage)),
     )
 
 
@@ -54,10 +54,12 @@ def test_a_cancel_from_one_process_stops_a_solve_another_process_started(
         [sys.executable, "-m", _CHILD, str(tmp_path)], cwd=_BACKEND, env=environment
     )
     try:
-        wait_until((tmp_path / RUN_ID).exists)
+        wait_until(lambda: (tmp_path / RUN_ID).exists() or child.poll() is not None)
+        assert child.poll() is None, f"the child exited with {child.returncode} before solving"
         run_id = (tmp_path / RUN_ID).read_text()
         heartbeat = tmp_path / HEARTBEATS / run_id
-        wait_until(heartbeat.exists)
+        wait_until(lambda: heartbeat.exists() or child.poll() is not None)
+        assert child.poll() is None, f"the child exited with {child.returncode} mid-solve"
 
         # Act
         _build_cancelling_runner(storage).cancel(run_id)

@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from tz_ps_datawarehouse import RunRequest, StorageConfig
+from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
@@ -89,7 +89,7 @@ def main(state_dir: Path) -> None:
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
-        handover=HandoverSpace(store),
+        handover=HandoverSpace(store, build_solved_network_writer(storage)),
     )
     start_durable_runtime(
         DurableRuntime(

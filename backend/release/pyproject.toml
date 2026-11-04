@@ -27,6 +27,7 @@ dependencies = [
     "opentelemetry-sdk>=1.44,<1.45",
     "pandas>=3.0.5",
     "pydantic>=2.12",
+    "pydantic>=2.7",
     "pypsa==1.4.0",
     "python-multipart>=0.0.20",
     "sqlalchemy>=2",
@@ -85,4 +86,5 @@ packages = [
     "libs/tz_ps_runner/src/tz_ps_runner",
     "libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa",
     "libs/tz_ps_solver_support/src/tz_ps_solver_support",
+    "libs/tz_ps_workflow/src/tz_ps_workflow",
 ]

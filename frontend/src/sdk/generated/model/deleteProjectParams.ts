@@ -54,8 +54,6 @@
  */
 
 export type DeleteProjectParams = {
-/**
- * Delete the project's networks with it.
- */
-cascade?: boolean;
+  /** Delete the project's networks with it. */
+  cascade?: boolean;
 };

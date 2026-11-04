@@ -147,7 +147,14 @@ def _build_checked_quantity(node: Quantity, lookup: ConstraintLookup) -> _Checke
     for found in node.filters:
         if found.step is not None:
             target = _get_step_target(lookup, node.component_type, found.key, found.position)
-            _get_facts(lookup, target, found.step, found.position)
+            facts = _get_facts(lookup, target, found.step, found.position)
+            if facts.kind is not AttributeKind.INPUT:
+                raise _build_error(
+                    "filter_input",
+                    found.position,
+                    name=f"{target}.{found.step}",
+                    kind=facts.kind.value,
+                )
     owner = node.component_type
     if node.step is not None and node.step_position is not None:
         owner = _get_step_target(lookup, owner, node.step, node.step_position)

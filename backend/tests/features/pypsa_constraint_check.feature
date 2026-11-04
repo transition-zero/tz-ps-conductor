@@ -160,6 +160,18 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
       | filters that never coincide  | sum(Generator[carrier=\"gas\", name=\"wind\"].p_nom) <= 5 | 0        | No Generator matches all of these filters. |
       | a type the network lacks     | sum(Store.e_nom) <= 5                                    | 0        | The network holds no Store.            |
 
+  Scenario Outline: A check refuses an input that a matched component leaves unset and PyPSA gives no default, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the constraints [{"name": "cap", "expression": "<expression>"}] are checked against the network
+    Then the API answers 200
+    And the check refuses "<message>" at position <position>
+
+    Examples:
+      | case            | expression                                                  | position | message                                                          |
+      | in a sum        | sum(Generator[name=\"wind\"].p) <= 10 + sum(Generator.p_set) | 38       | Generator `gas` has no p_set, and p_set has no default.          |
+      | in a new form   | Generator.p <= Generator.ramp_limit_up                      | 15       | Generator `gas` has no ramp_limit_up, and ramp_limit_up has no default. |
+
   Scenario: A save whose only problem is a filter that matches nothing succeeds
     Given a running API against an empty warehouse
     And project "acme" holds the battery network "baseline"

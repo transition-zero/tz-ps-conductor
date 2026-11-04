@@ -10,7 +10,8 @@ from typing import Any, NamedTuple
 
 import pytest
 from embedded_postgres.postgres_server import PostgresServer
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
@@ -118,6 +119,24 @@ _RECORD_RUN = (
     "VALUES (:run_id, 'handover', 'pypsa', 'load/topology.json', 'load/series.parquet', "
     "'new-version', '{}', now()) ON CONFLICT (run_id) DO NOTHING"
 )
+
+
+@pytest.fixture()
+def fetched_rows() -> Iterator[list[dict[str, Any]]]:
+    """Every row fetched whose statement answered a ``component_type`` column."""
+    rows: list[dict[str, Any]] = []
+
+    def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
+        columns = [column[0] for column in cursor.description or ()]
+        if "component_type" in columns:
+            # asyncpg's adapted cursor holds every fetched row in `_rows` until it is read.
+            rows.extend(dict(zip(columns, fetched, strict=True)) for fetched in cursor._rows)
+
+    event.listen(Engine, "after_cursor_execute", record)
+    try:
+        yield rows
+    finally:
+        event.remove(Engine, "after_cursor_execute", record)
 
 
 @pytest.fixture()

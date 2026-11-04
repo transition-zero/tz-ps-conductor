@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from tz_ps_models import (
+    AuthoringStep,
     ComponentSelection,
     CopiedFrom,
     ImportOutcome,
@@ -50,12 +51,9 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
-    ComponentsChange,
-    ConstraintsChange,
     SeriesChange,
     SeriesWriteResult,
-    SolveResult,
-    TimestepsChange,
+    VersionContent,
 )
 
 
@@ -124,6 +122,7 @@ class SyncNetworkWarehouse:
         description: str = "",
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo:
         return self._loop_thread.run_until_complete(
             self._networks.add(
@@ -132,18 +131,14 @@ class SyncNetworkWarehouse:
                 description=description,
                 copied_from=copied_from,
                 authoring_import_id=authoring_import_id,
+                authoring_step=authoring_step,
             )
         )
 
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | TimestepsChange
-        | ConstraintsChange
-        | ComponentsChange
-        | None,
+        content: VersionContent,
         title: str,
         *,
         status: NetworkStatus | None = None,
