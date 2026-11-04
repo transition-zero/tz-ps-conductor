@@ -12,3 +12,13 @@ class ConstraintSyntaxError(ConstraintError):
         super().__init__(f"{message} (at position {position})")
         self.message = message
         self.position = position
+
+
+class ConstraintCheckError(ConstraintError):
+    """A constraint that parses but that its kinds or shapes refuse. ``position`` counts
+    code points, as ``ConstraintSyntaxError``'s does."""
+
+    def __init__(self, message: str, position: int) -> None:
+        super().__init__(f"{message} (at position {position})")
+        self.message = message
+        self.position = position

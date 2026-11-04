@@ -242,6 +242,31 @@ def discard_series_except(record: Path, keep: str | None) -> None:
             rmtree(directory, ignore_errors=True)
 
 
+RUN_VALUES_PREFIX = "run_values"
+
+_RUN_VALUES_SUFFIX = ".parquet"
+
+
+def build_run_values_path(record: Path, name: str) -> Path:
+    """Where a record's run values sit: a file beside the document, named by it, as the
+    series directory is."""
+    if name in ("", ".", "..") or name != Path(name).name:
+        raise MalformedSeriesNameError(f"{name!r} does not name a run values file")
+    return record.parent / name
+
+
+def build_fresh_run_values_name() -> str:
+    return f"{RUN_VALUES_PREFIX}-{uuid4().hex}{_RUN_VALUES_SUFFIX}"
+
+
+def discard_run_values_except(record: Path, keep: str | None) -> None:
+    """Every run values file beside ``record`` that its document no longer names. Called
+    only once the document naming ``keep`` is on disk."""
+    for held in record.parent.glob(f"{RUN_VALUES_PREFIX}*{_RUN_VALUES_SUFFIX}"):
+        if held.name != keep:
+            held.unlink(missing_ok=True)
+
+
 _LOCK_SUFFIX = ".lock"
 """Appended to a record's path for its lock file. Distinct from ".tmp", which
 atomic_write already claims for the same path."""

@@ -18,6 +18,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_aliases_path,
     build_network_record_path,
     build_network_rename_intent_path,
+    build_run_values_path,
     build_series_directory,
     list_network_rename_intent_paths,
     record_lock,
@@ -27,6 +28,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     SERIES_KEY,
     StoredNetwork,
+    find_run_values_name,
 )
 from tz_ps_datawarehouse.errors import CorruptRecordError
 
@@ -145,6 +147,12 @@ def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
     new_path.parent.mkdir(parents=True, exist_ok=True)
     if source.is_dir():
         os.replace(source, build_series_directory(new_path, series))
+    run_values = find_run_values_name(payload)
+    if run_values is not None and build_run_values_path(old_path, run_values).is_file():
+        os.replace(
+            build_run_values_path(old_path, run_values),
+            build_run_values_path(new_path, run_values),
+        )
     held = old_path.stat()
     renamed = {**payload, "network": {**payload["network"], "name": intent.new}}
     write_atomically(old_path, json.dumps(renamed, indent=2) + "\n")
