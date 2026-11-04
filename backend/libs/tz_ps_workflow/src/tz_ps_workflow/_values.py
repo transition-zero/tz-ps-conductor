@@ -7,7 +7,10 @@ from enum import Enum
 from typing import Any, Final
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError
+from tz_ps_models import NetworkRef
 
+from tz_ps_workflow._changes import AttributeChange
+from tz_ps_workflow._references import Reference
 from tz_ps_workflow._step_definition import is_step_enum
 from tz_ps_workflow._types import build_type_text
 from tz_ps_workflow.errors import TypeMismatchError, UnsupportedValueError
@@ -20,9 +23,26 @@ def validate_plain_value(value: object, place: str) -> None:
     if not _is_plain_value(value):
         raise UnsupportedValueError(
             f"{place} holds {value!r}, which is not a plain value: None, a bool, int, finite "
-            "float or str, a tuple, list or dict of these, or a member of an Enum that a "
-            "step module defines. A network goes from step to step as a reference"
+            "float or str, a tuple, list or dict of these, a member of an Enum that a step "
+            "module defines, or a NetworkRef. A network goes from step to step as a reference"
         )
+
+
+def validate_argument_value(value: object, place: str) -> None:
+    """A step argument may also be a change, such as ``Add(Var("step_mw"))``; a change's
+    reference is checked when the step joins its workflow."""
+    if not isinstance(value, AttributeChange):
+        validate_plain_value(value, place)
+        return
+    operand = value.value
+    if isinstance(operand, Reference):
+        return
+    if not _is_plain_value(operand) or isinstance(operand, tuple | list | dict | NetworkRef):
+        raise UnsupportedValueError(
+            f"{place} holds {value!r}, whose value must be a reference or one plain value that "
+            "is not a collection or a NetworkRef"
+        )
+    validate_value_type(operand, value.operand_type, place)
 
 
 def validate_value_type(value: object, annotation: Any, place: str) -> None:
@@ -90,4 +110,5 @@ _IS_PLAIN_BY_TYPE: Final[dict[type, Callable[[Any], bool]]] = {
     tuple: _is_plain_collection,
     list: _is_plain_collection,
     dict: _is_plain_mapping,
+    NetworkRef: _is_always_plain,
 }

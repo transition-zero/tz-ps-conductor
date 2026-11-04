@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import NetworkRef
-from tz_ps_testing.builtin_step_stand_ins import load, solve
 from tz_ps_testing.workflow_steps import (
     Fuel,
+    build_estimate,
     build_unchanged_network,
     calculate_component_count,
     set_fuel_cost,
@@ -33,6 +33,7 @@ from tz_ps_workflow import (
     VariableNotFoundError,
     Workflow,
 )
+from tz_ps_workflow.steps import load, solve
 
 
 def _start_workflow() -> Workflow:
@@ -210,18 +211,38 @@ def test_add_condition_refuses_a_side_that_is_not_a_plain_value(condition: objec
 def test_add_condition_reads_the_fields_of_a_step_output() -> None:
     (
         _start_workflow()
-        .add_step("solve", solve)
+        .add_step("estimate", build_estimate)
         .add_condition(
             "if-dear",
-            All(Output("solve").objective > Var("gas_price"), Not(Output("solve").is_feasible)),
+            All(
+                Output("estimate").objective > Var("gas_price"),
+                Not(Output("estimate").is_feasible),
+            ),
             then=Branch().add_step(
-                "cheaper", set_fuel_cost, Output("solve").network, carrier="gas", cost_per_mwh=1.0
+                "cheaper",
+                set_fuel_cost,
+                Output("estimate").network,
+                carrier="gas",
+                cost_per_mwh=1.0,
             ),
             otherwise=Branch().add_step(
-                "same", set_fuel_cost, Output("solve").network, carrier="gas", cost_per_mwh=2.0
+                "same", set_fuel_cost, Output("estimate").network, carrier="gas", cost_per_mwh=2.0
             ),
         )
     )
+
+
+def test_add_condition_refuses_an_order_on_the_objective_of_a_solve() -> None:
+    """A solve that is not feasible has no objective."""
+    workflow = _start_workflow().add_step("solve", solve)
+
+    with pytest.raises(TypeMismatchError, match=r"float \| None.*two numbers"):
+        workflow.add_condition(
+            "if-dear",
+            Output("solve").objective > Var("gas_price"),
+            then=Branch(),
+            otherwise=Branch(),
+        )
 
 
 @pytest.mark.parametrize(

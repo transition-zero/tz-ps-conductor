@@ -61,7 +61,7 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 
 const IBERIA = network("Iberia 2035", "iberia-base", {
 	version_id: "v-8",
-	component_counts: { generators: 1, buses: 1 },
+	component_counts: { generators: 1, buses: 2 },
 });
 
 function arrange() {
@@ -89,7 +89,7 @@ function arrange() {
 				HttpResponse.json(
 					componentPage(
 						params.type === "buses"
-							? [component("Bus", "ES1")]
+							? [component("Bus", "ES1"), component("Bus", "ES2")]
 							: [component("Generator", "ES1-solar", { bus: "ES1" })],
 					),
 				),

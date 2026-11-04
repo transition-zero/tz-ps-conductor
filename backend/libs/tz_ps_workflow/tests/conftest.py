@@ -85,11 +85,15 @@ def install_step_package(
             written.append(module)
         _write_metadata(site, name, entry_points)
         importlib.invalidate_caches()
+        monkeypatch.setattr("tz_ps_workflow._registry._announced", None)
         monkeypatch.setattr("tz_ps_workflow._registry._discovered", None)
 
     yield install
+    # A package left in sys.modules keeps this folder as its path, so a later test reads it.
     for module in written:
-        sys.modules.pop(module, None)
+        parts = module.split(".")
+        for depth in range(len(parts), 0, -1):
+            sys.modules.pop(".".join(parts[:depth]), None)
 
 
 def _write_metadata(site: Path, name: str, entry_points: Mapping[str, str]) -> None:

@@ -5,6 +5,9 @@ from collections.abc import Iterator
 from enum import Enum
 from typing import Final, TypeAlias
 
+from tz_ps_models import NetworkRef
+
+from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._graph import (
     LoopStep,
     Step,
@@ -68,7 +71,7 @@ def _iterate_type_import(value_type: type) -> Iterator[tuple[str, str]]:
 
 
 def _iterate_value_imports(value: object) -> Iterator[tuple[str, str]]:
-    if isinstance(value, Enum):
+    if isinstance(value, Enum | NetworkRef | AttributeChange):
         yield from _iterate_type_import(type(value))
     elif isinstance(value, tuple | list):
         for member in value:

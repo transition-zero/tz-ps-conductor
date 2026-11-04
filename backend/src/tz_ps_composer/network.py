@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self, overload
 
 import numpy as np
 from pydantic import JsonValue, ValidationError
-from tz_ps_datawarehouse import RunRequest
+from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig
+from tz_ps_datawarehouse.solved_network import read_network_handover, write_network_handover
 from tz_ps_models import (
     OBJECTIVE,
     AttributeFailure,
@@ -27,6 +28,9 @@ from tz_ps_models import (
     ComponentType,
     CustomConstraint,
     Framework,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
     NetworkFileWarning,
     NetworkModel,
     NetworkRef,
@@ -54,10 +58,16 @@ from tz_ps_models.values import (
     is_indexed_series,
     is_series_value,
 )
+from tz_ps_ports import NetworkHandover
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
-from tz_ps_composer.dependencies import get_file_loader, get_runner
+from tz_ps_composer.dependencies import (
+    get_config,
+    get_file_loader,
+    get_object_store,
+    get_runner,
+)
 from tz_ps_composer.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
@@ -1134,10 +1144,7 @@ class Network:
         validates the network before anything is submitted, so a problem
         ``validate`` reports raises InvalidNetworkValuesError, and checks ``params``
         against the framework's solve options, raising InvalidSolveParamsError."""
-        self.validate()
-        if params:
-            options = (runner or get_runner()).build_solve_options(self.framework_name)
-            options.validate_params(params)
+        self._validate_solve(params, runner)
         if self.has_unsaved_changes:
             self._save_before_solving()
         resolved = runner or get_runner()
@@ -1148,6 +1155,46 @@ class Network:
         )
         run_id = resolved.solve(request, idempotency_key=idempotency_key)
         return SolveRun(run_id, resolved)
+
+    def solve_into_handover(
+        self,
+        *,
+        input: HandoverKeys,
+        target: HandoverKeys,
+        params: Mapping[str, JsonValue] | None = None,
+        idempotency_key: str | None = None,
+    ) -> SolveRun:
+        """Writes the network to ``input``, solves it into ``target`` with the shared runner,
+        and saves no version. It checks the network and ``params`` as ``solve`` does, before
+        it writes anything."""
+        self._validate_solve(params, None)
+        self.write_handover(input)
+        runner = get_runner()
+        request = RunRequest(
+            input=HandoverInput(framework=self.framework_name, keys=input),
+            target=HandoverTarget(keys=target),
+            solve_params=params or {},
+        )
+        return SolveRun(runner.solve(request, idempotency_key=idempotency_key), runner)
+
+    def write_handover(self, keys: HandoverKeys) -> None:
+        """At ``keys`` in the shared object store, in the format a solve reads."""
+        write_network_handover(self._model, _build_shared_handover(keys), _read_duckdb_limits())
+
+    @classmethod
+    def load_handover(cls, keys: HandoverKeys) -> Network:
+        """On whatever framework the handover names, as a stored network loads, and at no
+        version."""
+        handover = _build_shared_handover(keys)
+        return cls._build_around(read_network_handover(handover, _read_duckdb_limits()))
+
+    def _validate_solve(
+        self, params: Mapping[str, JsonValue] | None, runner: Runner | None
+    ) -> None:
+        self.validate()
+        if params:
+            options = (runner or get_runner()).build_solve_options(self.framework_name)
+            options.validate_params(params)
 
     def _has_unsaved_edits(self) -> bool:
         return self.version is None or self._model.hash_content() != self._saved_digest
@@ -1173,3 +1220,11 @@ class Network:
         version = self.version
         assert version is not None
         return NetworkRef(project=self.project_name, name=self.name, version_id=version)
+
+
+def _build_shared_handover(keys: HandoverKeys) -> NetworkHandover:
+    return NetworkHandover.build_from_record(keys, get_object_store())
+
+
+def _read_duckdb_limits() -> DuckdbLimits:
+    return get_config(StorageConfig).duckdb_limits

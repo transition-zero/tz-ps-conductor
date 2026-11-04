@@ -6,6 +6,9 @@ requires-python = ">=3.13,<3.15"
 # that runs it.
 dependencies = ["pydantic>=2.7", "tz-ps-composer-backend", "tz-ps-models", "tz-ps-ports"]
 
+[project.entry-points."tz_ps_workflow.steps"]
+workflow = "tz_ps_workflow.steps"
+
 [dependency-groups]
 # The generator tests check each generated module with ruff, which never ships.
 dev = ["ruff>=0.16.2", "tz-ps-testing"]

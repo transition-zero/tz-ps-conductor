@@ -125,6 +125,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate impo
     has_git_project,
     project_lock,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._record_cache import RecordCache
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
     build_selected_inputs,
     build_selected_outputs,
@@ -435,6 +436,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
         self._root = root
         self._reads = _git.CachedReads(root)
+        self._records = RecordCache()
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
@@ -604,12 +606,22 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     self._publish_onto_held_partitions(key, save, committed.commit_sha)
                 elif advanced:
                     self._publish_committed(key, save, committed)
-        return _Written(
-            _build_version_info_from_commit(
-                committed.commit_sha, self._reads.read_commit_metadata(committed.commit_sha)
-            ),
-            advanced,
+        info = _build_version_info_from_commit(
+            committed.commit_sha, self._reads.read_commit_metadata(committed.commit_sha)
         )
+        self._set_committed_record(name, committed, info)
+        return _Written(info, advanced)
+
+    def _set_committed_record(
+        self, name_segment: str, committed: _Committed, info: VersionInfo
+    ) -> None:
+        created_at = self._reads.read_root_commit_date(committed.commit_sha)
+        try:
+            record = build_record(committed.document, created_at=created_at, version=info)
+        except (KeyError, TypeError, ValueError):
+            # The refs already name this version, so the next read reports it, not the save.
+            return
+        self._records.set_record(committed.commit_sha, name_segment, record)
 
     def _publish_committed(self, key: NetworkKey, save: _Save, committed: _Committed) -> None:
         """Call under ``self._mirror.hold(key)``."""
@@ -1450,11 +1462,23 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
 
     def _read_record_at_commit(self, name_segment: str, commit_sha: str) -> NetworkRecord:
+        record = self._records.find_record(commit_sha, name_segment)
+        if record is not None:
+            return record
         return self._build_record_at_commit(
             name_segment, commit_sha, self._read_document_at_commit(name_segment, commit_sha)
         )
 
     def _build_record_at_commit(
+        self, name_segment: str, commit_sha: str, document: dict[str, Any]
+    ) -> NetworkRecord:
+        record = self._records.find_record(commit_sha, name_segment)
+        if record is None:
+            record = self._build_record_from_document(name_segment, commit_sha, document)
+            self._records.set_record(commit_sha, name_segment, record)
+        return record
+
+    def _build_record_from_document(
         self, name_segment: str, commit_sha: str, document: dict[str, Any]
     ) -> NetworkRecord:
         created_at = self._reads.read_root_commit_date(commit_sha)

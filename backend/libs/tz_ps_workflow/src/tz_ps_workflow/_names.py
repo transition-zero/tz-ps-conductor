@@ -8,6 +8,10 @@ from tz_ps_workflow.errors import MalformedNameError, ReservedNameError
 
 LOOP_INPUT_NAME: Final = "loop_input"
 
+# The keywords of Workflow.run, so a variable of one of these names could not be given.
+_RUN_KEYWORDS: Final = frozenset({"solve_params"})
+
+_OUTPUT_SUFFIX: Final = "_output"
 _HYPHENATED: Final = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 _UNDERSCORED: Final = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 
@@ -25,6 +29,8 @@ def validate_step_id(step_id: str) -> str:
 def validate_variable_name(name: str) -> str:
     _validate_pattern("variable name", name, _UNDERSCORED, "step_mw")
     _validate_not_keyword("variable name", name, name)
+    if name in _RUN_KEYWORDS:
+        raise ReservedNameError(f"the variable name {name!r} is a keyword of Workflow.run")
     return name
 
 
@@ -39,8 +45,20 @@ def build_python_name(name: str) -> str:
     return name.replace("-", "_")
 
 
+def parse_python_name(python_name: str) -> str:
+    """Exact, because no workflow name or step id holds an underscore."""
+    return python_name.replace("_", "-")
+
+
 def build_output_name(step_id: str) -> str:
-    return f"{build_python_name(step_id)}_output"
+    return f"{build_python_name(step_id)}{_OUTPUT_SUFFIX}"
+
+
+def find_output_step_id(name: str) -> str | None:
+    """The step whose output ``build_output_name`` gives this name."""
+    if not name.endswith(_OUTPUT_SUFFIX) or name == _OUTPUT_SUFFIX:
+        return None
+    return parse_python_name(name.removesuffix(_OUTPUT_SUFFIX))
 
 
 def _validate_pattern(kind: str, name: str, pattern: re.Pattern[str], example: str) -> str:

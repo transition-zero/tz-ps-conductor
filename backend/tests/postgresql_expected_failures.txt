@@ -16,3 +16,6 @@ test_every_version_moves_with_the_network_on_a_backend_warehouse[versioned-2]
 
 ## the PostgreSQL warehouse keeps no run values yet (decision 29 of the expressions design)
 test_a_versioned_warehouse_keeps_the_measures_a_run_computes
+
+## PostgreSQL gives a network created again the version ids of the deleted one (#1412)
+test_a_list_revalidated_after_its_network_was_deleted_and_created_again_answers_the_new_networks_components_on_a_backend_warehouse[versioned]

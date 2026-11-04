@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -44,6 +45,11 @@ def test_add_variable_refuses_a_malformed_name(name: str) -> None:
 def test_add_variable_refuses_a_name_that_is_a_python_keyword() -> None:
     with pytest.raises(ReservedNameError, match="'class'"):
         Workflow("raise-gas").add_variable("class", int)
+
+
+def test_add_variable_refuses_the_name_of_a_keyword_of_run() -> None:
+    with pytest.raises(ReservedNameError, match="'solve_params'"):
+        Workflow("raise-gas").add_variable("solve_params", int)
 
 
 def test_add_variable_refuses_a_name_the_workflow_already_holds() -> None:
@@ -91,10 +97,22 @@ def test_add_variable_refuses_a_default_only_a_lax_check_would_take(
 
 
 def test_add_variable_refuses_a_default_that_is_not_a_plain_value() -> None:
-    with pytest.raises(UnsupportedValueError, match="'base'"):
-        Workflow("raise-gas").add_variable(
-            "base", NetworkRef, default=NetworkRef(project="Demo", name="short")
-        )
+    with pytest.raises(UnsupportedValueError, match="'path'"):
+        Workflow("raise-gas").add_variable("path", str, default=Path("gas.csv"))
+
+
+def test_add_variable_takes_a_network_ref_as_a_default(tmp_path: Path) -> None:
+    (
+        Workflow("raise-gas")
+        .add_variable("base", NetworkRef, default=NetworkRef(project="Demo", name="short"))
+        .write(tmp_path / "raise_gas.py")
+    )
+
+    text = (tmp_path / "raise_gas.py").read_text(encoding="utf-8")
+    assert (
+        'def raise_gas(base: NetworkRef = NetworkRef(project="Demo", name="short")) -> None:'
+        in text
+    )
 
 
 def test_add_variable_refuses_a_variable_with_no_default_after_one_with_a_default() -> None:

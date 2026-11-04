@@ -5,6 +5,7 @@ import logging
 from tz_ps_workflow._blocks import Branch, LoopBody
 from tz_ps_workflow._comparisons import Equal, NotEqual
 from tz_ps_workflow._conditions import All, Any, Not
+from tz_ps_workflow._loop_until import loop_until
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._references import LoopInput, Output, Var
 from tz_ps_workflow._registry import StepDescription, list_steps
@@ -24,6 +25,7 @@ from tz_ps_workflow.errors import (
     MissingArgumentError,
     MissingStopConditionError,
     NotAStepError,
+    NotGeneratedCodeError,
     ReservedNameError,
     StepNotFoundError,
     StepOutsideRunError,
@@ -40,7 +42,6 @@ from tz_ps_workflow.errors import (
     UnsupportedReturnTypeError,
     UnsupportedValueError,
     UnsupportedVariableTypeError,
-    UnsupportedWorkflowError,
     VariableNotFoundError,
     VariableOrderError,
     WorkflowError,
@@ -71,6 +72,7 @@ __all__ = [
     "Not",
     "NotAStepError",
     "NotEqual",
+    "NotGeneratedCodeError",
     "OnLimit",
     "Output",
     "Recovery",
@@ -91,7 +93,6 @@ __all__ = [
     "UnsupportedReturnTypeError",
     "UnsupportedValueError",
     "UnsupportedVariableTypeError",
-    "UnsupportedWorkflowError",
     "Var",
     "VariableNotFoundError",
     "VariableOrderError",
@@ -99,5 +100,6 @@ __all__ = [
     "WorkflowError",
     "WorkflowRun",
     "list_steps",
+    "loop_until",
     "step",
 ]
