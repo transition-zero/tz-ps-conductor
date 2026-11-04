@@ -20,7 +20,7 @@ import {
 } from "#/ui/components/select";
 import { CellsTable, formatCell, scaleFor, writeCsv } from "./cells";
 import { RUN_POLL_MS } from "./run-status";
-import { StillComputing } from "./still-computing";
+import { StillComputing, Unavailable } from "./still-computing";
 
 export function RunDerivedValues({ run }: { run: Run }) {
 	const results = useQuery(
@@ -50,10 +50,12 @@ export function RunDerivedValues({ run }: { run: Run }) {
 		derived_values: values,
 		timesteps,
 		measures_computing,
+		measures_unavailable,
 	} = results.data;
 	return (
 		<div className="flex flex-col gap-4">
 			<StillComputing measures={measures_computing} />
+			<Unavailable measures={measures_unavailable} />
 			{values.length === 0 ? (
 				<p className="text-muted-foreground text-sm">
 					No derived values.

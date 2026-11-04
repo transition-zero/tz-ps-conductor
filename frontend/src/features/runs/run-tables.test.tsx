@@ -1,10 +1,11 @@
 import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
 import type { MeasureQuery } from "#/sdk/generated/model/measureQuery";
 import type { MeasureValues } from "#/sdk/generated/model/measureValues";
 import type { RunMeasures } from "#/sdk/generated/model/runMeasures";
+import type { UnavailableMeasure } from "#/sdk/generated/model/unavailableMeasure";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkVersionMockHandler,
@@ -18,6 +19,7 @@ import { captureDownloads } from "#/test/download";
 import { capabilities, network, run, version } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -71,9 +73,21 @@ function measures(
 		group_by: ["component_type", "component"],
 		measures: answer,
 		measures_computing: [],
+		measures_unavailable: [],
 		...overrides,
 	};
 }
+
+const OUT_OF_MEMORY =
+	"Working it out from the run's results failed: RuntimeError: out of memory";
+
+function unavailable(name: string): UnavailableMeasure {
+	return { name, reason: "backfill-failed", detail: OUT_OF_MEMORY };
+}
+
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 function arrangeRun() {
 	server.use(
@@ -303,6 +317,30 @@ describe("Measures", () => {
 		]);
 	});
 
+	test("measures the backfill could not work out say they are unavailable and why, and are not asked for again", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		arrangeRun();
+		const queries = arrangeMeasures(() =>
+			measures({ measures_unavailable: [unavailable("supply")] }, [
+				OPTIMAL_CAPACITY,
+				{ ...SUPPLY, rows: [] },
+			]),
+		);
+		await renderTab("measures");
+		await screen.findByRole("table", { name: "Measures" });
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(
+			screen.getByText(`supply is unavailable. ${OUT_OF_MEMORY}`),
+		).toBeVisible();
+		expect(screen.queryByText(/still being computed/)).toBeNull();
+		expect(queries).toHaveLength(1);
+	});
+
 	test("on storage that keeps no measures the tab says why and asks for none", async () => {
 		// Arrange
 		arrangeRun();
@@ -365,6 +403,7 @@ describe("Derived values", () => {
 	function arrangeDerived(
 		values: DerivedValueResult[],
 		computing: string[] = [],
+		unavailableMeasures: UnavailableMeasure[] = [],
 	) {
 		server.use(
 			getGetRunDerivedValuesMockHandler({
@@ -373,6 +412,7 @@ describe("Derived values", () => {
 				timesteps: TIMESTEPS,
 				derived_values: values,
 				measures_computing: computing,
+				measures_unavailable: unavailableMeasures,
 			}),
 		);
 	}
@@ -589,6 +629,30 @@ describe("Derived values", () => {
 		expect(
 			await screen.findByText("supply and opex are still being computed."),
 		).toBeVisible();
+	});
+
+	test("measures the backfill could not work out say they are unavailable and why, and are not read again", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		arrangeRun();
+		const reads: string[] = [];
+		server.events.on("request:start", ({ request }) => {
+			if (new URL(request.url).pathname.endsWith("/derived-values")) {
+				reads.push(request.url);
+			}
+		});
+		arrangeDerived([], [], [unavailable("supply"), unavailable("opex")]);
+		await renderTab("derived-values");
+		await screen.findByText(
+			`supply and opex are unavailable. ${OUT_OF_MEMORY}`,
+		);
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(reads).toHaveLength(1);
+		server.events.removeAllListeners("request:start");
 	});
 
 	test("a network with no derived values says so, linking to the network", async () => {

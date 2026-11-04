@@ -34,7 +34,7 @@ import {
 } from "#/ui/components/select";
 import { formatCell, scaleFor, writeCsv } from "./cells";
 import { RUN_POLL_MS } from "./run-status";
-import { StillComputing } from "./still-computing";
+import { StillComputing, Unavailable } from "./still-computing";
 
 const BY_COMPONENT = "component";
 const TYPE = "component_type";
@@ -174,6 +174,7 @@ function MeasuresTable({
 				measures.data !== undefined && (
 					<>
 						<StillComputing measures={measures.data.measures_computing} />
+						<Unavailable measures={measures.data.measures_unavailable} />
 						<MeasuresGrid measures={measures.data} />
 					</>
 				)
