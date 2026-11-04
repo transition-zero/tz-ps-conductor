@@ -563,6 +563,24 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   inside it. A `NetworkRef` is written as `NetworkRef(project=..., name=...)`, so
   `as_new_network` can name a network that does not exist yet; a `NetworkRef` variable
   cannot, because a run pins it.
+- **`Workflow.load_module` reads a generated module of steps back into its graph.** It takes
+  any layout and refuses every other module with `NotGeneratedCodeError`, whose `line` and
+  `column` count from 1. It refuses a condition and a loop. The parse reads the module in
+  source order into parsed steps, and then builds the graph with the builder's own calls. A
+  builder error becomes `NotGeneratedCodeError` at the part that the builder call read, with
+  the builder's error as its cause; decision 31 of the design records it. Then it generates the
+  module again and compares the two syntax trees, so only the layout, the comments and the
+  order of the imports can differ. A refusal names the first part outside the grammar. The
+  exception is a part that the graph decides, such as the place of `id=` among the keywords:
+  the comparison finds it, and only when nothing else refuses. One `UserWarning` lists each
+  comment but the header, because the next `write` removes them.
+- **The parser imports only the modules that a `tz_ps_workflow.steps` entry point
+  announces.** `discover_step_modules` reads the entry points once per process and imports
+  nothing, and `discover_steps` imports those modules and no other. Before it imports any
+  module, the parser refuses a line `from M import ...` unless an entry point announces `M`,
+  or the line is `from tz_ps_models import NetworkRef`. From an announced module it takes a
+  step that the module defines, or a class that the module holds. A run refuses a
+  step of any other module with `UnknownStepError`, so the two refuse the same modules.
 
 ### Network file imports
 

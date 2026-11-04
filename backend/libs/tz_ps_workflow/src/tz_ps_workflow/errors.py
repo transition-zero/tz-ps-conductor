@@ -109,6 +109,19 @@ class UnsetAttributeError(WorkflowError): ...
 class SaveTargetError(WorkflowError): ...
 
 
+class NotGeneratedCodeError(WorkflowError):
+    """``line`` and ``column`` count from 1, as an editor counts them."""
+
+    def __init__(self, line: int, column: int, message: str) -> None:
+        super().__init__(line, column, message)
+        self.line = line
+        self.column = column
+        self.message = message
+
+    def __str__(self) -> str:
+        return f"line {self.line}, column {self.column}: {self.message}"
+
+
 class StepExitedError(WorkflowError):
     """Takes the place of a step's ``SystemExit`` or ``KeyboardInterrupt``, which would stop
     the run's event loop if it left the step's task."""

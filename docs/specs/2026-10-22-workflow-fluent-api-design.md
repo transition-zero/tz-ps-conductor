@@ -711,6 +711,24 @@ rule above" in `backend/CLAUDE.md`.
 proving notebook compares the objective within 0.01 EUR, the gas `p_nom` within 1e-6 MW,
 and the gas dispatch in each hour, matched by time label, within 1e-6 MW.
 
+### 31. The error for a hand edit that breaks a rule of the builder: **Decided**
+
+Raised by #962 (PRs #1091 and #1092) on 2026-10-23. A hand edit can stay inside the grammar
+but break a rule of the builder. For example, `cost_per_mwh="35"` where the step wants a
+`float`, or one step id that is used two times. Options considered:
+
+- (A) `Workflow.load_module` raises the builder's own typed error, for example
+  `TypeMismatchError`, with no line and no column.
+- (B) `Workflow.load_module` raises `NotGeneratedCodeError` at the line and the column of
+  the call, with the builder's error as its cause.
+
+The comment of 2026-10-23 on this issue gives the cost of each option.
+
+**Decided:** B. `Workflow.load_module` and the strict check of recovery raise
+`NotGeneratedCodeError` at the line and the column of the part that the builder refused, with
+the builder's error as its cause. So every refused file gives one error type with a position.
+By @thomaschristopherking on 2026-10-23, in the build session.
+
 ## Changes by package
 
 - New `backend/libs/tz_ps_workflow`: the `Workflow` builder, the graph, the code generator,

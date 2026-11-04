@@ -32,6 +32,12 @@ class StepDescription:
 
 
 @dataclass(frozen=True)
+class _Announcement:
+    package: str
+    module: str
+
+
+@dataclass(frozen=True)
 class _BrokenModule:
     package: str
     module: str
@@ -51,9 +57,22 @@ class StepRegistry:
         usable = [step for step in self.steps if len(self._list_named(step.name)) == 1]
         return sorted(usable, key=lambda step: step.name)
 
+    def has_step(self, module: str, function_name: str) -> bool:
+        return any(
+            step.module == module and step.function_name == function_name for step in self.steps
+        )
+
+    def validate_imported_module(self, module: str) -> None:
+        broken = self._find_broken(module)
+        if broken is not None:
+            raise StepPackageBrokenError(
+                f"the step module {module!r} of the package {broken.package!r} failed to import "
+                f"when the steps were discovered: {broken.cause}"
+            )
+
     def validate_usable_step(self, function: Callable[..., object]) -> None:
         module = function.__module__
-        broken = next((failed for failed in self.broken if failed.module == module), None)
+        broken = self._find_broken(module)
         if broken is not None:
             raise StepPackageBrokenError(
                 f"the step {function.__name__!r} comes from the module {module!r} of the "
@@ -79,20 +98,31 @@ class StepRegistry:
                 "step can be used"
             )
 
+    def _find_broken(self, module: str) -> _BrokenModule | None:
+        return next((failed for failed in self.broken if failed.module == module), None)
+
     def _list_named(self, name: str) -> list[StepDescription]:
         return [step for step in self.steps if step.name == name]
 
 
 _lock = threading.Lock()
+_announced: tuple[_Announcement, ...] | None = None
 _discovered: StepRegistry | None = None
 
 
+def discover_step_modules() -> frozenset[str]:
+    """Reads the entry points once per process and imports nothing. ``discover_steps`` imports
+    these modules and no other, so the parser and a run refuse the same modules."""
+    with _lock:
+        return frozenset(announcement.module for announcement in _read_announcements())
+
+
 def discover_steps() -> StepRegistry:
-    """Reads the entry points and imports the modules they announce, once per process."""
+    """Imports the modules that the entry points announce, once per process."""
     global _discovered
     with _lock:
         if _discovered is None:
-            _discovered = _build_registry()
+            _discovered = _build_registry(_read_announcements())
         return _discovered
 
 
@@ -100,16 +130,29 @@ def list_steps() -> list[StepDescription]:
     return discover_steps().list_usable_steps()
 
 
-def _build_registry() -> StepRegistry:
+def _read_announcements() -> tuple[_Announcement, ...]:
+    """The caller holds ``_lock``."""
+    global _announced
+    if _announced is None:
+        _announced = tuple(map(_build_announcement, _list_entry_points_once_per_module()))
+    return _announced
+
+
+def _build_announcement(entry_point: importlib.metadata.EntryPoint) -> _Announcement:
+    package = entry_point.dist.name if entry_point.dist is not None else entry_point.name
+    return _Announcement(package, entry_point.value)
+
+
+def _build_registry(announcements: tuple[_Announcement, ...]) -> StepRegistry:
     steps: list[StepDescription] = []
     broken: list[_BrokenModule] = []
-    for entry_point in _list_entry_points_once_per_module():
-        package = entry_point.dist.name if entry_point.dist is not None else entry_point.name
+    for announcement in announcements:
+        package = announcement.package
         try:
-            module = importlib.import_module(entry_point.value)
+            module = importlib.import_module(announcement.module)
         except Exception as error:
-            logger.exception("skipping the step module %r of %r", entry_point.value, package)
-            broken.append(_BrokenModule(package, entry_point.value, _build_cause(error)))
+            logger.exception("skipping the step module %r of %r", announcement.module, package)
+            broken.append(_BrokenModule(package, announcement.module, _build_cause(error)))
             continue
         steps.extend(_iterate_steps_of(module, package))
     return StepRegistry(tuple(steps), tuple(broken))
