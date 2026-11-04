@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import RunRequest
+from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
 from tz_ps_durable_runner import APPLICATION_VERSION
 from tz_ps_expressions import measures
 from tz_ps_models import (
@@ -27,6 +27,7 @@ from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner
 
 from tz_ps_composer import measures_backfill
 from tz_ps_composer.dependencies import (
+    get_config,
     get_object_store,
     get_runner,
     get_series_staging_space,
@@ -107,7 +108,10 @@ def runner() -> Runner:
 
 @pytest.fixture
 def backfill(runner: Runner) -> MeasuresBackfill:
-    return MeasuresBackfill(runner, runner.solvers, HandoverSpace(get_object_store()))
+    handovers = HandoverSpace(
+        get_object_store(), build_solved_network_writer(get_config(StorageConfig))
+    )
+    return MeasuresBackfill(runner, runner.solvers, handovers)
 
 
 @pytest.fixture
