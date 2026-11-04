@@ -11,16 +11,16 @@ import copy
 import functools
 import json
 import os
-from pathlib import Path
 from typing import Any, Final
 from unittest import mock
 
 import nbformat
 from nbclient import NotebookClient
+from tz_ps_testing.paths import REPOSITORY
 
 from tests.support.sienna_provisioned import PROVISIONED_HOME, build_runtime_environment
 
-EXAMPLES: Final = Path(__file__).resolve().parents[3] / "docs" / "examples"
+EXAMPLES: Final = REPOSITORY / "docs" / "examples"
 NOTEBOOK: Final = EXAMPLES / "sienna" / "c_sys5_in_sienna_and_pypsa.ipynb"
 _KERNEL: Final = "python3"
 _EXECUTE_TIMEOUT_SECONDS: Final = 1800

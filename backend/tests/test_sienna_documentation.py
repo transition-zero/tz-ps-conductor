@@ -12,6 +12,7 @@ import pytest
 import tz_ps_sienna  # noqa: F401  (registers the framework, as discovery would)
 from tz_ps_models import Framework
 from tz_ps_sienna.preflight import DISPATCHED_CARRIED_TYPES
+from tz_ps_testing.paths import REPOSITORY
 
 from tests.support import sienna_example
 from tests.support.sienna_example import report_the_example
@@ -21,7 +22,7 @@ from tests.support.sienna_provisioned import (
     report_no_runtime,
 )
 
-_DIRECTORY: Final = Path(__file__).resolve().parents[2] / "docs" / "examples" / "sienna"
+_DIRECTORY: Final = REPOSITORY / "docs" / "examples" / "sienna"
 _PAGES: Final = {
     "methodology": "methodology.md",
     "how-to": "how-to.md",
