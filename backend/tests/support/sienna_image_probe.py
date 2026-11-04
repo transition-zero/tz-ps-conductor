@@ -4,6 +4,7 @@ the image holds, or about one cold start of the Sienna runtime.
     python sienna_image_probe.py packages
     python sienna_image_probe.py runtime
     python sienna_image_probe.py cold-start <c_sys5.json> <run directory>
+    python sienna_image_probe.py limited-solve <c_sys5.json> <run directory>
 """
 
 from __future__ import annotations
@@ -86,12 +87,46 @@ def _time_a_cold_start(document: Path, directory: Path) -> dict[str, object]:
     return {"phases": phases, "exit_seconds": time.monotonic() - started, "exit_code": exit_code}
 
 
+def _solve_under_the_inherited_limit(document: Path, directory: Path) -> dict[str, object]:
+    from tz_ps_runner.memory_limit import limit_memory
+    from tz_ps_solver_sienna.runtime import MINIMUM_SOLVE_MEMORY_LIMIT_BYTES
+
+    from tz_ps_composer.compute_config import ComputeConfig
+
+    _build_run_directory(document, directory)
+    runtime = _build_solver().find_runtime()
+    if runtime is None:
+        return {"error": "the runtime is not provisioned in this image"}
+    compute = ComputeConfig(solve_memory_limit_bytes=MINIMUM_SOLVE_MEMORY_LIMIT_BYTES)
+    limits = compute.calculate_memory_limits(1, MINIMUM_SOLVE_MEMORY_LIMIT_BYTES)
+    command = runtime.build_command(directory, heap_size_hint_bytes=limits.memory_limit_bytes)
+    # As a solve process does before its solver starts the runtime, which inherits the limit.
+    limit_memory(MINIMUM_SOLVE_MEMORY_LIMIT_BYTES)
+    completed = subprocess.run(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
+    )
+    result_file = directory / "result.json"
+    status = (
+        json.loads(result_file.read_text(encoding="utf-8"))["status"]
+        if result_file.exists()
+        else None
+    )
+    return {
+        "exit_code": completed.returncode,
+        "status": status,
+        "solve_memory_limit_bytes": MINIMUM_SOLVE_MEMORY_LIMIT_BYTES,
+        "log_tail": completed.stdout[-4000:],
+    }
+
+
 def main(arguments: list[str]) -> None:
     mode = arguments[0]
     if mode == "packages":
         report = _report_packages()
     elif mode == "runtime":
         report = _report_runtime()
+    elif mode == "limited-solve":
+        report = _solve_under_the_inherited_limit(Path(arguments[1]), Path(arguments[2]))
     else:
         report = _time_a_cold_start(Path(arguments[1]), Path(arguments[2]))
     print(json.dumps(report))
