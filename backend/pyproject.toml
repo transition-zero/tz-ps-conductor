@@ -60,7 +60,7 @@ dev = [
     "pypsa==1.4.0",
     "calliope==0.7.0",
     # The Sienna scenarios write HDF5 series files; the pin matches tz-ps-reader-sienna's.
-    "h5py==3.13.0",
+    "h5py==3.15.1",
     "pytest>=8",
     "pytest-cov>=5",
     "pytest-xdist>=3.6",
