@@ -104,23 +104,54 @@ test("a move to a page with a name waits until Userpilot has started", async () 
 	expect(userpilot.reload).toHaveBeenNthCalledWith(1, { url: "/projects" });
 });
 
-test("a Userpilot that does not start is blocked for the session, and the move goes ahead", async () => {
+test("a Userpilot that does not start is blocked for the session before the move goes ahead", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const desktop = inDesktopApp("NX-test");
+	let stopped = () => {};
+	desktop.stop.mockReturnValueOnce(
+		new Promise((resolve) => {
+			stopped = resolve;
+		}),
+	);
 	const { router } = await renderWithRouter({ initialLocation: "/projects" });
 	await loadSdk();
 	const moved = router.navigate({
 		to: "/projects/$project",
 		params: { project: "Iberia 2035" },
 	});
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	expect(desktop.stop).toHaveBeenCalledOnce();
+	expect(router.state.location.pathname).toBe("/projects");
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	stopped();
 	await act(() => moved);
 
 	// Assert
-	expect(desktop.stop).toHaveBeenCalledOnce();
+	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
+});
+
+test("a move to a page with a name is refused while blocking Userpilot fails, and retries it", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const desktop = inDesktopApp("NX-test");
+	desktop.stop.mockImplementationOnce(() =>
+		Promise.reject(new Error("refused")),
+	);
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+	await loadSdk();
+	const to = "/projects/$project";
+	const params = { project: "Iberia 2035" };
+	void router.navigate({ to, params });
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() => expect(desktop.stop).toHaveBeenCalledTimes(2));
+	expect(router.state.location.pathname).toBe("/projects");
+
+	// Act
+	await act(() => router.navigate({ to, params }));
+
+	// Assert
 	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
 });
 
