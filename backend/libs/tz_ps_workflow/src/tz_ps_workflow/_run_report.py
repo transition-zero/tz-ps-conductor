@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
+from tz_ps_models.types import normalise_storable_text
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,10 @@ class RunReport:
 
     def record_step_infeasible(self, step_key: str, detail: str | None) -> None:
         self._update_step(
-            step_key, status=StepStatus.INFEASIBLE, finished_at=_build_now(), detail=detail
+            step_key,
+            status=StepStatus.INFEASIBLE,
+            finished_at=_build_now(),
+            detail=None if detail is None else normalise_storable_text(detail),
         )
 
     def record_step_not_converged(self, step_key: str) -> None:
@@ -83,7 +87,7 @@ class RunReport:
             status=StepStatus.FAILED,
             finished_at=_build_now(),
             error_type=type(error).__name__,
-            error_message=str(error),
+            error_message=normalise_storable_text(str(error)),
         )
 
     def _update_step(self, step_key: str, **fields: object) -> None:
