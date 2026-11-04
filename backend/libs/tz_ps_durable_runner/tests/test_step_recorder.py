@@ -4,6 +4,7 @@ step, so each step that ran before answers from its record."""
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -25,7 +26,7 @@ from tz_ps_durable_runner import (
 from tz_ps_durable_runner.errors import WorkflowRunsNotBoundError
 from tz_ps_durable_runner.runtime import build_run_workflow_id
 from tz_ps_models import NewVersionTarget, StoredVersionInput
-from tz_ps_ports import StepRecorder
+from tz_ps_ports import StepNotRecordedError, StepRecorder
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -140,8 +141,9 @@ def test_a_replay_that_meets_another_step_key_at_a_recorded_place_raises(
     replay = _replay("two-steps")
 
     # Assert
-    with pytest.raises(Exception, match="renamed"):
+    with pytest.raises(Exception, match="renamed") as raised:
         replay.get_result()
+    assert not isinstance(raised.value, StepNotRecordedError)
     assert _calls == ["first", "second"]
 
 
@@ -223,3 +225,86 @@ def _wait_for_the_end(workflow_id: str) -> None:
             return
         time.sleep(0.02)
     raise AssertionError(f"workflow {workflow_id!r} did not succeed")
+
+
+_released = threading.Event()
+_started = threading.Event()
+_raised: list[BaseException] = []
+
+
+def _wait_for_release() -> str:
+    _started.set()
+    _released.wait(_TIMEOUT_SECONDS)
+    return "released"
+
+
+async def _wait_for_release_later() -> str:
+    return await asyncio.to_thread(_wait_for_release)
+
+
+@DBOS.workflow()
+def _record_a_step_that_waits() -> None:
+    try:
+        DbosStepRecorder().run_step("wait", _wait_for_release)
+    except Exception as error:
+        _raised.append(error)
+
+
+@DBOS.workflow()
+def _record_an_async_step_that_waits() -> None:
+    with asyncio.Runner() as runner:
+        try:
+            runner.run(DbosStepRecorder().run_async_step("wait", _wait_for_release_later))
+        except Exception as error:
+            _raised.append(error)
+        runner.get_loop().set_default_executor(ThreadPoolExecutor())
+
+
+@DBOS.workflow()
+def _record_a_step_after_a_wait() -> None:
+    _wait_for_release()
+    try:
+        DbosStepRecorder().run_step("after", _call, "after")
+    except Exception as error:
+        _raised.append(error)
+
+
+@pytest.mark.parametrize(
+    ("workflow", "step_key"),
+    [
+        (_record_a_step_that_waits, "wait"),
+        (_record_an_async_step_that_waits, "wait"),
+        (_record_a_step_after_a_wait, "after"),
+    ],
+    ids=["a step", "an async step", "a step that starts after the stop"],
+)
+def test_a_step_after_the_runtime_stops_raises_that_its_record_is_not_kept(
+    start_with_workflow_runs: Callable[[_RecordingWorkflowRuns | None], None],
+    workflow: Callable[[], None],
+    step_key: str,
+) -> None:
+    # Arrange
+    _started.clear()
+    _released.clear()
+    _raised.clear()
+    start_with_workflow_runs(None)
+    DBOS.start_workflow(workflow)
+    assert _started.wait(_TIMEOUT_SECONDS)
+    stop_durable_runtime()
+
+    # Act
+    _released.set()
+
+    # Assert
+    _wait_until(lambda: bool(_raised))
+    (raised,) = _raised
+    assert isinstance(raised, StepNotRecordedError)
+    assert raised.step_key == step_key
+
+
+def _wait_until(predicate: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not met within the time limit")
+        time.sleep(0.02)

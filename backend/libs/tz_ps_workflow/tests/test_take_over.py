@@ -4,10 +4,10 @@ that its process left queued (decision 34 of the design)."""
 from __future__ import annotations
 
 import importlib
-import json
 import time
 import types
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -21,15 +21,19 @@ from tz_ps_durable_runner.runtime import (
     run_workflow_durably,
     submit_taken_over_run,
 )
-from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
+from tz_ps_models import (
+    RequiredStep,
+    StepRecord,
+    StepStatus,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
 from tz_ps_workflow import Var, Workflow
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._stored_code import write_module_text
 
 from tz_ps_composer.dependencies import (
-    ENV_VAR,
-    clear_dependencies,
     get_object_store,
     get_runner,
     get_workflow_run_store,
@@ -49,8 +53,6 @@ _BROKEN = 'raise RuntimeError("the cost table is missing")\n'
 _PACKAGE = "cost-steps"
 
 _STOPPED = "stopped-executor"
-
-_TAKEOVER_SECONDS = 1.0
 
 _RUN_SECONDS = 60.0
 
@@ -128,13 +130,6 @@ def test_a_process_whose_step_module_fails_to_import_has_its_package_missing(
     )
 
 
-@pytest.fixture
-def quick_take_over(monkeypatch: pytest.MonkeyPatch) -> None:
-    durable = {"heartbeat_seconds": 0.1, "takeover_seconds": _TAKEOVER_SECONDS}
-    monkeypatch.setenv(ENV_VAR, json.dumps({"durable": durable}))
-    clear_dependencies()
-
-
 def _store_a_run_of_a_stopped_process(
     steps: types.ModuleType, tmp_path: Path, run_id: str | None = None, executor_id: str = _STOPPED
 ) -> str:
@@ -167,7 +162,7 @@ def _wait_for_the_end(run_id: str) -> WorkflowRunStatus:
 @pytest.mark.parametrize("is_enqueued", [False, True], ids=["never enqueued", "never dequeued"])
 def test_a_run_that_a_stopped_process_left_queued_is_taken_over_and_runs(
     install_step_package: Callable[..., None],
-    quick_take_over: None,
+    quick_take_over: float,
     tmp_path: Path,
     is_enqueued: bool,
 ) -> None:
@@ -188,10 +183,35 @@ def test_a_run_that_a_stopped_process_left_queued_is_taken_over_and_runs(
     assert get_workflow_run_store().get(run_id).executor_id not in (None, _STOPPED)
 
 
+def test_a_cancelled_run_that_is_taken_over_ends_the_step_its_stopped_process_left_running(
+    install_step_package: Callable[..., None], quick_take_over: None, tmp_path: Path
+) -> None:
+    # Arrange
+    steps = _install(install_step_package, _STEPS.format(version=1))
+    assert steps is not None
+    store = get_workflow_run_store()
+    run_id = _store_a_run_of_a_stopped_process(steps, tmp_path)
+    store.mark_running(run_id)
+    running = StepRecord(step_key="add", status=StepStatus.RUNNING, started_at=datetime.now(UTC))
+    store.record_steps(run_id, [running])
+    store.record_cancel_request(run_id)
+
+    # Act
+    get_runner()
+    status = _wait_for_the_end(run_id)
+
+    # Assert
+    assert status is WorkflowRunStatus.CANCELLED
+    assert [(step.step_key, step.status) for step in store.list_steps(run_id)] == [
+        ("add", StepStatus.CANCELLED)
+    ]
+    assert store.list_steps(run_id)[0].finished_at is not None
+
+
 @pytest.mark.parametrize("is_started", [False, True], ids=["queued", "running"])
 def test_a_run_whose_hand_off_fails_once_is_taken_over_again_and_runs(
     install_step_package: Callable[..., None],
-    quick_take_over: None,
+    quick_take_over: float,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     is_started: bool,
@@ -222,7 +242,7 @@ def test_a_run_whose_hand_off_fails_once_is_taken_over_again_and_runs(
 
 
 def test_a_run_this_process_launches_is_left_to_its_launch(
-    install_step_package: Callable[..., None], quick_take_over: None, tmp_path: Path
+    install_step_package: Callable[..., None], quick_take_over: float, tmp_path: Path
 ) -> None:
     # Arrange
     steps = _install(install_step_package, _STEPS.format(version=1))
@@ -231,7 +251,7 @@ def test_a_run_this_process_launches_is_left_to_its_launch(
 
     # Act
     run_id = _store_a_run_of_a_stopped_process(steps, tmp_path, executor_id=DBOS.executor_id)
-    time.sleep(_TAKEOVER_SECONDS * 2)
+    time.sleep(quick_take_over * 2)
 
     # Assert
     assert get_workflow_run_store().get(run_id).status is WorkflowRunStatus.QUEUED
@@ -244,7 +264,7 @@ def _end_at_once(run_id: str) -> None:
 
 
 def test_a_run_whose_durable_workflow_ended_without_its_end_fails_at_its_take_over(
-    install_step_package: Callable[..., None], quick_take_over: None, tmp_path: Path
+    install_step_package: Callable[..., None], quick_take_over: float, tmp_path: Path
 ) -> None:
     # Arrange
     steps = _install(install_step_package, _STEPS.format(version=1))

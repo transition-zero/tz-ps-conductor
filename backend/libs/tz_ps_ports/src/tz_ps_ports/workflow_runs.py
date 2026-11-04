@@ -13,7 +13,9 @@ class WorkflowRuns(Protocol):
         """Runs the run from its stored code to its end, and records the end in the workflow
         run store. After a restart it is called again with a recorder that answers each
         recorded step from its record. A run whose stored code cannot run is recorded as
-        failed and does not raise; a run that has ended is left as it is."""
+        failed and does not raise; a run that has ended is left as it is. When the recorder
+        raises ``StepNotRecordedError``, it records no end and raises that error, so the run
+        continues after a restart."""
         ...
 
     def find_missing_step_package(self, run_id: str) -> str | None:

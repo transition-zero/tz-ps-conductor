@@ -11,6 +11,7 @@ from tz_ps_ports.errors import (
     ObjectNotFoundError,
     SolveCancelledError,
     SolveError,
+    StepNotRecordedError,
     TransientSolveError,
 )
 from tz_ps_ports.executor import Executor, ImportExecutor, WorkflowRunExecutor
@@ -74,6 +75,7 @@ __all__ = [
     "ImportSteps",
     "StepRecorder",
     "InProcessStepRecorder",
+    "StepNotRecordedError",
     "FileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
     "LIBRARY_LOGGER_ENTRY_POINT_GROUP",
