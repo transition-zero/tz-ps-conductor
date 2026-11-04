@@ -998,7 +998,9 @@ describe("Solved series", () => {
 		);
 
 		// Act
-		await userEvent.click(header.getByRole("link", { name: "2 series" }));
+		await userEvent.click(
+			await header.findByRole("link", { name: "2 series" }),
+		);
 
 		// Assert
 		await waitFor(() =>
