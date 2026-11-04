@@ -53,6 +53,9 @@ const config = defineConfig(({ mode }) => ({
 		env: { TZ: "UTC" },
 		globals: true,
 		setupFiles: ["./src/test/setup.ts"],
+		// A worker per core starves the grid and dialog tests of CPU when another suite
+		// runs beside them, and they then pass their 5-second limit.
+		maxWorkers: "50%",
 		exclude: ["node_modules/**", "dist/**", "e2e/**"],
 		coverage: {
 			provider: "v8",

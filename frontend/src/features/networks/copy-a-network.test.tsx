@@ -120,7 +120,7 @@ test("the Copy a network tab copies the source into the chosen project and opens
 		project: OTHER,
 	});
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-});
+}, 15_000);
 
 test("a name the server refuses on a copy is shown on the name field", async () => {
 	// Arrange
