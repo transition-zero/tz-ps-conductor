@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 from dbos import DBOS
-from dbos._queue import DEFAULT_QUEUE_POLLING_INTERVAL_SEC
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -31,6 +30,8 @@ from tz_ps_durable_runner.runtime import (
     import_durably,
 )
 from tz_ps_models import NewVersionTarget, RecordResult, StoredVersionInput
+
+IMPORT_QUEUE_POLL_SECONDS = 0.1
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -254,7 +255,7 @@ def test_a_failed_queue_registration_leaves_nothing_launched(
         stop_durable_runtime()
 
 
-def test_the_import_queue_is_checked_more_often_than_dbos_checks_by_default(
+def test_the_import_queue_is_checked_ten_times_a_second(
     runtime_for: Any, recording_work: WorkFactory
 ) -> None:
     # Arrange
@@ -265,6 +266,6 @@ def test_the_import_queue_is_checked_more_often_than_dbos_checks_by_default(
 
         # Assert
         assert queue is not None
-        assert queue.polling_interval_sec < DEFAULT_QUEUE_POLLING_INTERVAL_SEC
+        assert queue.polling_interval_sec == IMPORT_QUEUE_POLL_SECONDS
     finally:
         stop_durable_runtime()

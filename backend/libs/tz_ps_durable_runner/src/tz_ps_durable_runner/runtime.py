@@ -65,7 +65,7 @@ _SUFFIX_LENGTH = 8
 # DBOS.destroy() joins it, so every stop waits up to one interval.
 _NOTIFICATION_POLL_SECONDS = 0.05
 
-# DBOS's default is 1.0, and an import waits up to one interval before it starts.
+# The shortest time between two checks of the import queue for new work; DBOS's default is 1.0.
 _IMPORT_QUEUE_POLL_SECONDS = 0.1
 
 # The name dbos._logger.init_logger gives the handler.
