@@ -6,7 +6,7 @@ function Toolbar({ className, ...props }: ToolbarPrimitive.Root.Props) {
 		<ToolbarPrimitive.Root
 			data-slot="toolbar"
 			className={cn(
-				"inline-flex w-fit items-center gap-0.5 rounded-[12px] border border-border bg-muted p-1 shadow-float data-[orientation=vertical]:flex-col",
+				"inline-flex w-fit items-center gap-0.5 rounded-toolbar border border-border bg-muted p-1 shadow-float data-[orientation=vertical]:flex-col",
 				className,
 			)}
 			{...props}
