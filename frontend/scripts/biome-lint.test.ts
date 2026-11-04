@@ -89,3 +89,31 @@ test("the same file in the old ui fails only on Lucide", () => {
 	// Assert
 	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
 });
+
+test("a feature importing Lucide directly fails", () => {
+	// Arrange
+	const file = "src/features/projects/fixture.tsx";
+
+	// Act
+	const categories = lint(
+		file,
+		`import { SunIcon } from "lucide-react";\nexport const Fixture = () => <SunIcon />;`,
+	);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+});
+
+test("a feature importing Lucide through the toolkit's icons passes", () => {
+	// Arrange
+	const file = "src/features/projects/fixture.tsx";
+
+	// Act
+	const categories = lint(
+		file,
+		`import { BusGlyph, SunIcon } from "@transitionzero/ui/icons";\nexport const Fixture = () => [<SunIcon key="sun" />, <BusGlyph key="bus" />];`,
+	);
+
+	// Assert
+	expect(categories).toEqual([]);
+});

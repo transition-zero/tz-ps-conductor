@@ -1,4 +1,4 @@
-import { MoonIcon, SunIcon } from "lucide-react";
+import { MoonIcon, SunIcon } from "@transitionzero/ui/icons";
 import { Button } from "./button";
 import { useTheme } from "./theme-provider";
 

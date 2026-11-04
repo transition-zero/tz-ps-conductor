@@ -165,6 +165,20 @@ test("the toolkit importing the engines and the old ui importing the primitives 
 	expect(violations).toEqual([]);
 });
 
+test("a feature importing the toolkit's icons passes", () => {
+	// Arrange
+	const tree: Tree = {
+		"src/ui-toolkit/icons/index.ts": `export * from "lucide-react";`,
+		"src/features/shared/row.tsx": `import { BusGlyph, SunIcon } from "@transitionzero/ui/icons";`,
+	};
+
+	// Act
+	const violations = check(tree);
+
+	// Assert
+	expect(violations).toEqual([]);
+});
+
 test("ui naming XMLHttpRequest only as a type passes", () => {
 	// Arrange
 	const tree: Tree = {
