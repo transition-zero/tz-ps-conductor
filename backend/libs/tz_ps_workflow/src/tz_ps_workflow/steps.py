@@ -115,7 +115,8 @@ def _build_changed_value(
             f"{component.component_type} {component.name!r} holds a time series in "
             f"{attribute!r}, and change changes static values only"
         )
-    if isinstance(changed, Set):
+    # handle.set refuses an attribute that the component type does not declare.
+    if isinstance(changed, Set) or not type(component).can_hold_attribute(attribute):
         return changed.value
     if not (isinstance(held, float | int) and math.isfinite(held)):
         raise UnsetAttributeError(
