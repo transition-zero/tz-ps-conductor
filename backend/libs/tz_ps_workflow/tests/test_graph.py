@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import re
 import types
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -30,6 +31,7 @@ from tz_ps_workflow import (
     Workflow,
 )
 from tz_ps_workflow.graph import (
+    Comparison,
     ConditionStep,
     FinishCheck,
     LoopStep,
@@ -51,13 +53,23 @@ def add(value: float, amount: float) -> float:
     return value + amount
 """
 
-_POSITIONAL_ONLY_STEPS = """\
+_KEYWORDLESS_PARAMETER_STEPS = """\
 from tz_ps_workflow import Recovery, step
 
 
-@step(name="positional.add", version=1, recovery=Recovery.RECOMPUTE)
+@step(name="keywordless.add", version=1, recovery=Recovery.RECOMPUTE)
 def add(value: float, /, **amounts: float) -> float:
     return value + sum(amounts.values())
+
+
+@step(name="keywordless.add_to_one", version=1, recovery=Recovery.RECOMPUTE)
+def add_to_one(value: float = 1.0, /, **amounts: float) -> float:
+    return value + sum(amounts.values())
+
+
+@step(name="keywordless.add_count", version=1, recovery=Recovery.RECOMPUTE)
+def add_count(value: float, *names: str, **amounts: float) -> float:
+    return value + len(names) + sum(amounts.values())
 """
 
 _UNREADABLE = """\
@@ -139,7 +151,7 @@ def test_read_run_graph_answers_the_graph_of_a_stored_run(plain: types.ModuleTyp
             StepCall("first", plain.add, (Var("start"), 1.0), ()),
             ConditionStep(
                 "is-large",
-                Output("first") > 10.0,
+                Comparison(Output("first"), ">", 10.0),
                 Output("first"),
                 then=(StepCall("again", plain.add, (Output("first"),), (("amount", 5.0),)),),
                 otherwise=(),
@@ -151,7 +163,7 @@ def test_read_run_graph_answers_the_graph_of_a_stored_run(plain: types.ModuleTyp
                 OnLimit.STOP,
                 (
                     StepCall("raise", plain.add, (LoopInput(),), (("amount", Var("increment")),)),
-                    FinishCheck(Output("raise") > 3.0, Output("raise")),
+                    FinishCheck(Comparison(Output("raise"), ">", 3.0), Output("raise")),
                 ),
             ),
         ),
@@ -259,6 +271,38 @@ def test_bind_arguments_gives_one_answer_for_a_call_with_positional_and_with_key
     assert (bind_arguments(positional), bind_arguments(by_keyword)) == (bound, bound)
 
 
+def test_bind_arguments_gives_the_entries_of_a_double_star_parameter_in_the_order_of_the_call() -> (
+    None
+):
+    # Arrange
+    first = StepCall(
+        "raise",
+        set_component_values,
+        (LoopInput(), "Generator", "gas"),
+        (("p_nom", 30.0), ("marginal_cost", 50.0)),
+    )
+    second = StepCall(
+        "raise",
+        set_component_values,
+        (LoopInput(),),
+        (
+            ("marginal_cost", 50.0),
+            ("name", "gas"),
+            ("p_nom", 30.0),
+            ("component_type", "Generator"),
+        ),
+    )
+
+    # Act
+    orders = (list(bind_arguments(first)), list(bind_arguments(second)))
+
+    # Assert
+    assert orders == (
+        ["net", "component_type", "name", "p_nom", "marginal_cost"],
+        ["net", "component_type", "name", "marginal_cost", "p_nom"],
+    )
+
+
 def test_bind_arguments_gives_the_members_of_a_star_parameter_as_one_tuple_under_its_name() -> None:
     call = StepCall("remove", remove_components, (Output("load"), "Generator", "gas", "coal"), ())
 
@@ -269,13 +313,33 @@ def test_bind_arguments_gives_the_members_of_a_star_parameter_as_one_tuple_under
     }
 
 
-def test_bind_arguments_refuses_a_keyword_with_the_name_of_a_positional_only_parameter(
+@pytest.mark.parametrize(
+    ("function_name", "arguments", "keyword", "clash"),
+    [
+        ("add", (Var("start"),), "value", "a positional-only parameter"),
+        ("add_to_one", (), "value", "a positional-only parameter"),
+        ("add_count", (Var("start"), "gas"), "names", "a * parameter"),
+        ("add_count", (Var("start"),), "names", "a * parameter"),
+    ],
+    ids=[
+        "a positional-only parameter",
+        "a positional-only parameter that keeps its default",
+        "a * parameter with members",
+        "a * parameter with no members",
+    ],
+)
+def test_bind_arguments_refuses_a_keyword_with_the_name_of_a_parameter_that_takes_no_keyword(
     build_step_module: Callable[[str, str], types.ModuleType],
+    function_name: str,
+    arguments: tuple[object, ...],
+    keyword: str,
+    clash: str,
 ) -> None:
     # Arrange
-    module = build_step_module("positional_steps", _POSITIONAL_ONLY_STEPS)
-    call = StepCall("first", module.add, (Var("start"),), (("value", 2.0),))
+    module = build_step_module("keywordless_steps", _KEYWORDLESS_PARAMETER_STEPS)
+    call = StepCall("first", getattr(module, function_name), arguments, ((keyword, 2.0),))
+    message = f"the keyword {keyword!r} is also the name of {clash}, so no one name holds"
 
     # Act and assert
-    with pytest.raises(UnknownArgumentError, match="the keyword 'value' is also the name of"):
+    with pytest.raises(UnknownArgumentError, match=re.escape(message)):
         bind_arguments(call)
