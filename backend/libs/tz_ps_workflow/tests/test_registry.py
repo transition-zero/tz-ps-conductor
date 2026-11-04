@@ -76,14 +76,15 @@ def test_a_step_of_an_installed_package_is_listed(
     )
 
 
-def test_a_step_with_no_description_is_listed_with_none(
+def test_a_step_with_no_label_or_description_is_listed_with_none_for_each(
     install_step_package: Callable[..., None],
 ) -> None:
     _install_cost_steps(install_step_package)
 
     listed = {description.name: description for description in list_steps()}
 
-    assert listed["costs.subtract_one"].description is None
+    subtract_one = listed["costs.subtract_one"]
+    assert (subtract_one.label, subtract_one.description) == (None, None)
 
 
 def test_the_steps_are_listed_by_name(install_step_package: Callable[..., None]) -> None:
