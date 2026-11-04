@@ -101,7 +101,7 @@ from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import build_capabilities
 from tz_ps_composer.errors import NetworkNotSolvedError
-from tz_ps_composer.measures_backfill import list_failed_measures, list_missing_measures
+from tz_ps_composer.measures_backfill import read_measure_status
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
 from tz_ps_composer.series_csv import WideSeriesCsv
@@ -3121,14 +3121,11 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
 def query_run_measures(
     run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
 ) -> schemas.RunMeasures:
-    table = runner.read_run_values(run_id, build_run_values_query(body))
     key, version = runner.get_authored_version(run_id)
+    status = read_measure_status(runner.networks, key, version)
+    table = runner.read_run_values(run_id, build_run_values_query(body))
     return build_run_measures(
-        run_id,
-        body,
-        table,
-        list_missing_measures(runner.networks, key, version),
-        build_unavailable_measures(list_failed_measures(runner.networks, key, version)),
+        run_id, body, table, status.computing, build_unavailable_measures(status.failed)
     )
 
 
@@ -3148,6 +3145,7 @@ def get_run_derived_values(
     run_id: RunIdSegment, runner: RunnerDep, projects: ProjectsDep
 ) -> schemas.DerivedValueResults:
     key, version = runner.get_authored_version(run_id)
+    status = read_measure_status(runner.networks, key, version)
     holder = projects.get(key.project)
     latest = holder.get_network_record(key.name).derived_values
     try:
@@ -3157,9 +3155,7 @@ def get_run_derived_values(
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     return build_derived_value_results(
-        results,
-        list_missing_measures(runner.networks, key, version),
-        build_unavailable_measures(list_failed_measures(runner.networks, key, version)),
+        results, status.computing, build_unavailable_measures(status.failed)
     )
 
 

@@ -118,3 +118,28 @@ Feature: Query the measures a run computed
     Then the API answers 200
     And no measure is still being computed
     And the measures unavailable are "capex, installed_capacity, opex, optimal_capacity, revenue, supply, withdrawal", each for the reason "backfill-failed" saying "the solve process ran out of memory"
+
+  Scenario: A measure a backfill adds while the results are read is not reported as done without its rows
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures
+    And a backfill that works out the run's measures while the results are read
+    When every measure of the run is queried
+    Then the API answers 200
+    And the measures still being computed are "optimal_capacity, installed_capacity, supply, withdrawal, capex, opex, revenue"
+
+  Scenario: A measure a backfill adds while the derived values are calculated is not reported as done
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures
+    And a backfill that works out the run's measures while the results are read
+    When the derived values of the run are calculated
+    Then the API answers 200
+    And the measures still being computed are "optimal_capacity, installed_capacity, supply, withdrawal, capex, opex, revenue"
+
+  Scenario: A measure whose failure is recorded while the status is read is in one list only
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures
+    And a backfill that could not work out the run's measures
+    And the measure failures appear only after the first read of them
+    When every measure of the run is queried
+    Then the API answers 200
+    And no measure is both still being computed and unavailable

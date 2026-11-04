@@ -20,6 +20,7 @@ from tests.steps.api_client import (
     post,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tz_ps_composer import Project
 from tz_ps_composer.dependencies import get_object_store, get_runner
 from tz_ps_composer.measures_backfill import MeasuresBackfill
 
@@ -139,6 +140,49 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
         patched.setattr(LocalProcessSolver, "write_measures", fail)
         written = backfill.write_missing_measures(lifecycle_context.run_id)
     assert written.failure is not None, written
+
+
+@given("a backfill that works out the run's measures while the results are read")
+def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = get_runner()
+    backfill = MeasuresBackfill(runner, runner.solvers, HandoverSpace(get_object_store()))
+    read_run_values = type(runner).read_run_values
+    calculate_derived_values = Project.calculate_derived_values
+    published: list[bool] = []
+
+    def publish_once() -> None:
+        if not published:
+            published.append(True)
+            assert backfill.write_missing_measures(lifecycle_context.run_id).failure is None
+
+    def read_then_publish(self: Any, *args: Any, **kwargs: Any) -> Any:
+        result = read_run_values(self, *args, **kwargs)
+        publish_once()
+        return result
+
+    def calculate_then_publish(self: Any, *args: Any, **kwargs: Any) -> Any:
+        result = calculate_derived_values(self, *args, **kwargs)
+        publish_once()
+        return result
+
+    monkeypatch.setattr(type(runner), "read_run_values", read_then_publish)
+    monkeypatch.setattr(Project, "calculate_derived_values", calculate_then_publish)
+
+
+@given("the measure failures appear only after the first read of them")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    networks_type = type(get_runner().networks)
+    list_measure_failures = networks_type.list_measure_failures
+    reads: list[bool] = []
+
+    def list_after_first_read(self: Any, *args: Any, **kwargs: Any) -> Any:
+        failures = list_measure_failures(self, *args, **kwargs)
+        if not reads:
+            reads.append(True)
+            return []
+        return failures
+
+    monkeypatch.setattr(networks_type, "list_measure_failures", list_after_first_read)
 
 
 def _run_two_bus_network(
@@ -327,3 +371,10 @@ def _(lifecycle_context: LifecycleContext, measures: str, reason: str, detail: s
     assert [held["name"] for held in unavailable] == _parse_names(measures)
     assert {held["reason"] for held in unavailable} == {reason}
     assert all(detail in held["detail"] for held in unavailable), unavailable
+
+
+@then("no measure is both still being computed and unavailable")
+def _(lifecycle_context: LifecycleContext) -> None:
+    body = _body(lifecycle_context)
+    unavailable = {held["name"] for held in body["measures_unavailable"]}
+    assert not unavailable & set(body["measures_computing"]), body
