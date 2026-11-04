@@ -1,4 +1,5 @@
 import type { IpcRendererEvent } from "electron";
+import type { DesktopProductTips } from "./product-tips.ts";
 import type { DesktopUpdates, UpdateState } from "./updates.ts";
 
 // Sandboxed, so CommonJS: a sandboxed preload cannot be an ES module.
@@ -21,6 +22,18 @@ const updates: DesktopUpdates = {
 	openDownload: () => ipcRenderer.invoke("updates:open-download"),
 };
 
+const productTips: DesktopProductTips = {
+	token: () => ipcRenderer.invoke("product-tips:token"),
+	onTokenChange: (listener) => {
+		const forward = (_event: IpcRendererEvent, token: string | undefined) =>
+			listener(token);
+		ipcRenderer.on("product-tips:token", forward);
+		return () => {
+			ipcRenderer.removeListener("product-tips:token", forward);
+		};
+	},
+};
+
 // The shape is frontend/src/features/updates/desktop-bridge.ts's DesktopBridge, whose
 // presence alone tells the web app it runs in the desktop app.
-contextBridge.exposeInMainWorld("desktop", { updates });
+contextBridge.exposeInMainWorld("desktop", { updates, productTips });

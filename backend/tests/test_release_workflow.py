@@ -418,6 +418,19 @@ def test_the_desktop_app_and_its_payload_carry_the_versions_the_caller_names() -
     )
 
 
+def test_only_a_release_gives_the_desktop_app_its_userpilot_token() -> None:
+    job = _package_job()
+
+    for workflow in ("release.yml", "nightly-release.yml"):
+        jobs = _load(workflow)["jobs"]
+        secrets = jobs[_desktop_caller(jobs)]["secrets"]
+        assert _compact(secrets["USER_PILOT_TOKEN"]) == "${{secrets.USER_PILOT_TOKEN}}"
+    assert "secrets.USER_PILOT_TOKEN" not in _compact(job["env"])
+    assert '${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"}' in (
+        _run_line(job, "pnpm package")
+    )
+
+
 def test_the_macos_app_is_left_out_only_when_a_caller_asks() -> None:
     matrix = _compact(_package_job()["strategy"]["matrix"]["os"])
 

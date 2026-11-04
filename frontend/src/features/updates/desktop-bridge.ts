@@ -33,9 +33,18 @@ export interface DesktopUpdates {
 	openDownload(): Promise<void>;
 }
 
+/** The desktop app's `DesktopProductTips` (`desktop/src/product-tips.ts`). */
+export interface DesktopProductTips {
+	/** `undefined` until Userpilot may load. */
+	token(): Promise<string | undefined>;
+	onTokenChange(listener: (token: string | undefined) => void): () => void;
+}
+
 export interface DesktopBridge {
 	/** Absent from a desktop build older than its updater. */
 	readonly updates?: DesktopUpdates;
+	/** Absent from a desktop build older than its product tips. */
+	readonly productTips?: DesktopProductTips;
 }
 
 declare global {

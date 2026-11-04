@@ -1,0 +1,117 @@
+import { act } from "react";
+import { afterEach, expect, test, vi } from "vitest";
+import type { DesktopProductTips } from "#/features/updates/desktop-bridge";
+import { renderWithRouter, waitFor } from "#/test/render";
+
+const SDK = "https://js.userpilot.io/sdk/latest.js";
+
+function sdkScripts() {
+	return document.head.querySelectorAll(`script[src="${SDK}"]`);
+}
+
+function inDesktopApp(token: string | undefined) {
+	let tell: (token: string | undefined) => void = () => {};
+	const productTips: DesktopProductTips = {
+		token: () => Promise.resolve(token),
+		onTokenChange: (listener) => {
+			tell = listener;
+			return () => {};
+		},
+	};
+	window.desktop = { productTips };
+	return { tell: (next: string | undefined) => act(() => tell(next)) };
+}
+
+async function startSdk() {
+	const userpilot = { anonymous: vi.fn(), reload: vi.fn() };
+	await waitFor(() => expect(sdkScripts()).toHaveLength(1));
+	window.userpilot = userpilot;
+	await act(async () => {
+		sdkScripts()[0]?.dispatchEvent(new Event("load"));
+	});
+	return userpilot;
+}
+
+afterEach(() => {
+	for (const script of sdkScripts()) {
+		script.remove();
+	}
+	delete window.desktop;
+	delete window.userpilot;
+	delete window.userpilotSettings;
+});
+
+test("starts Userpilot anonymously, without autocapture, and tells it each page's pattern", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+
+	// Act
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+	const userpilot = await startSdk();
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project",
+			params: { project: "Iberia 2035" },
+		}),
+	);
+
+	// Assert
+	expect(window.userpilotSettings).toEqual({
+		token: "NX-test",
+		pageview: "pathonly",
+		auto_capture: { enabled: false },
+	});
+	expect(userpilot.anonymous).toHaveBeenCalledOnce();
+	await waitFor(() =>
+		expect(userpilot.reload.mock.calls).toEqual([
+			[{ url: "/projects" }],
+			[{ url: "/projects/$project" }],
+		]),
+	);
+});
+
+test("waits for a page with no name in its address before starting", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+	await act(async () => {});
+	expect(sdkScripts()).toHaveLength(0);
+
+	// Act
+	await act(() => router.navigate({ to: "/projects" }));
+	const userpilot = await startSdk();
+
+	// Assert
+	await waitFor(() =>
+		expect(userpilot.reload).toHaveBeenCalledWith({ url: "/projects" }),
+	);
+});
+
+test("loads nothing until the desktop app gives a token, then loads at once", async () => {
+	// Arrange
+	const desktop = inDesktopApp(undefined);
+	await renderWithRouter({ initialLocation: "/projects" });
+	await act(async () => {});
+	expect(sdkScripts()).toHaveLength(0);
+
+	// Act
+	await desktop.tell("NX-test");
+
+	// Assert
+	await waitFor(() => expect(sdkScripts()).toHaveLength(1));
+});
+
+test("loads nothing outside the desktop app", async () => {
+	// Arrange
+	delete window.desktop;
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+	await act(async () => {});
+
+	// Assert
+	expect(sdkScripts()).toHaveLength(0);
+	expect(window.userpilotSettings).toBeUndefined();
+});

@@ -37,6 +37,9 @@ on:
       RUNNER_STATUS_TOKEN:
         description: A token with Administration read on this repository, to see whether the self-hosted Mac is online
         required: false
+      USER_PILOT_TOKEN:
+        description: The Userpilot app token, stamped into a release build so its product tips can load
+        required: false
 
 permissions:
   contents: read
@@ -159,10 +162,15 @@ jobs:
       # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
       # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
       # secrets reaching a fork's code; this workflow has none.
+      # Only a release workflow passes the Userpilot token; a push or PR build has none,
+      # so its app never loads Userpilot.
       - name: Build the installer
         env:
           CSC_FOR_PULL_REQUEST: "true"
-        run: pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"}
+          USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}
+        run: |
+          pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"} \
+            ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"}
 
       # electron-builder names the metadata for the publish channel, `${channel}`, which
       # is the version's pre-release id (nightly) or latest. A nightly's files must be

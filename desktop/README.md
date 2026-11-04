@@ -24,11 +24,19 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
   Open Logs** opens the folder, and the app offers to open it in the dialog it shows when
   the backend stops unexpectedly or fails to start.
 - The app keeps its own small files in Electron's `userData` folder, apart from the Composer
-  data: `preferences.json` (your update channel), `backend.json` (the port) and, on macOS,
+  data: `preferences.json` (your update channel and product tips choice), `backend.json` (the port) and, on macOS,
   `login-path.json` (see Git). The folder is named for the app, "TZ Power System Composer":
   `~/Library/Application Support/TZ Power System Composer` on macOS,
   `%APPDATA%\TZ Power System Composer` on Windows and `~/.config/TZ Power System Composer`
   on Linux.
+
+### Product tips and surveys
+
+A release build loads [Userpilot](https://userpilot.com) through its anonymous flow, to
+show tips, checklists and short surveys. On first launch a notice says what is sent, and
+Userpilot loads only once it is dismissed. **Settings → Diagnostics → Product tips and
+surveys** turns it off, and the app then blocks every request to a Userpilot host. A
+local or pull request build carries no Userpilot token, so it never loads Userpilot.
 
 ### Git
 
