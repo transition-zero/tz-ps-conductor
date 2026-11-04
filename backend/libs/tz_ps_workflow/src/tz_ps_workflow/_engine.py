@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Final, cast
 
 from tz_ps_models import WorkflowRunStatus
-from tz_ps_ports import StepRecorder
+from tz_ps_ports import StepNotRecordedError, StepRecorder
 
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
@@ -87,6 +87,8 @@ class _ActiveRun:
         try:
             await write_steps()
             output = await self._run_step_function(step_key, invocation)
+        except StepNotRecordedError:
+            raise
         except asyncio.CancelledError:
             self.report.record_step_cancelled(step_key)
             raise
@@ -130,6 +132,8 @@ class _ActiveRun:
         attempt = _ThisAttempt()
         try:
             record = await self._record_through_recorder(step_key, invocation, attempt)
+        except StepNotRecordedError:
+            raise
         except Exception as recorded:
             # The step's own error, when it ran in this attempt, and not what DBOS read back.
             raise attempt.error or recorded from None
@@ -221,10 +225,12 @@ def run_to_end(run: EngineRun) -> None:
     end is recorded. Each step runs in the caller's context, so what the caller set, such as
     the context of a durable workflow, reaches every step."""
     with asyncio.Runner() as runner:
-        runner.run(_run_entry(run))
-        # An async DBOS step makes DBOS's own pool the loop's default, and the close of the
-        # loop shuts its default down, which would stop DBOS and wait on this thread.
-        runner.get_loop().set_default_executor(ThreadPoolExecutor())
+        try:
+            runner.run(_run_entry(run))
+        finally:
+            # An async DBOS step makes DBOS's own pool the loop's default, and the close of the
+            # loop shuts its default down, which would stop DBOS and wait on this thread.
+            runner.get_loop().set_default_executor(ThreadPoolExecutor())
 
 
 def run_step_of_active_run(invocation: StepInvocation) -> object:
@@ -281,14 +287,17 @@ async def _run_entry(run: EngineRun) -> None:
     status = WorkflowRunStatus.FAILED
     try:
         status = await _run_module(run)
+    except StepNotRecordedError as error:
+        # No end is recorded, so the run continues when the recorder replays it.
+        logger.warning("workflow run %s stopped: %s", run.run_id, error)
+        raise
     except asyncio.CancelledError:
         status = WorkflowRunStatus.CANCELLED
         logger.warning("workflow run %s was cancelled", run.run_id)
     except BaseException as error:
         logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
-    finally:
-        # Ended whatever escapes, or an await of the run never returns.
-        await asyncio.to_thread(run.report.record_run_ended, status)
+    # Ended whatever else escapes, or an await of the run never returns.
+    await asyncio.to_thread(run.report.record_run_ended, status)
 
 
 async def _run_module(run: EngineRun) -> WorkflowRunStatus:
@@ -297,6 +306,8 @@ async def _run_module(run: EngineRun) -> WorkflowRunStatus:
         await asyncio.to_thread(run.entry, **run.values)
         if await asyncio.to_thread(run.report.is_cancel_requested):
             raise RunCancelledError("the run was cancelled before its end")
+    except StepNotRecordedError:
+        raise
     except PassLimitReachedError as reached:
         logger.info("workflow run %s did not converge: %s", run.run_id, reached)
         return WorkflowRunStatus.NOT_CONVERGED

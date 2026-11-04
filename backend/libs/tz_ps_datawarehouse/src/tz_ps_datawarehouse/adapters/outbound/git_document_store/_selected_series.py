@@ -3,6 +3,7 @@ parquet object."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
@@ -12,6 +13,8 @@ from tz_ps_models import (
     SeriesSelection,
     build_results_only_document,
     document_without_results,
+    list_input_parameters,
+    list_output_parameters,
 )
 from tz_ps_ports import StoredObject
 
@@ -66,19 +69,19 @@ def write_selected_series(
 
 
 def list_held_inputs(document: dict[str, Any]) -> list[HeldSeries]:
-    return _list_held_series(document_without_results(document))
+    return _list_held_series(list_input_parameters(document))
 
 
 def list_held_outputs(document: dict[str, Any]) -> list[HeldSeries]:
-    return _list_held_series(build_results_only_document(document))
+    return _list_held_series(list_output_parameters(document))
 
 
-def _list_held_series(document: dict[str, Any]) -> list[HeldSeries]:
+def _list_held_series(parameters: Iterable[Mapping[str, Any]]) -> list[HeldSeries]:
     """A series with no value is left out, because ``write_selected_series`` copies no
     row for it."""
     held = (
         HeldSeries(_build_identity(parameter), read_series_length(parameter))
-        for parameter in document.get("parameters", [])
+        for parameter in parameters
         if is_a_series(parameter)
     )
     return [series for series in held if series.length]
@@ -111,7 +114,7 @@ def _build_selected(document: dict[str, Any], selection: SeriesSelection | None)
     return document
 
 
-def _build_identity(parameter: dict[str, Any]) -> SeriesIdentity:
+def _build_identity(parameter: Mapping[str, Any]) -> SeriesIdentity:
     return SeriesIdentity(
         str(parameter.get("component_type", "")),
         str(parameter.get("component_name", "")),

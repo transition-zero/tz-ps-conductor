@@ -1127,6 +1127,16 @@ _CAUSED: dict[str, tuple[_Edit, type[Exception]]] = {
         _OTHER_PYTHON["a NetworkRef that pydantic refuses"],
         ValidationError,
     ),
+    "a keyword after a loop, before a part outside the grammar": (
+        _Edit(
+            _RAISE_GAS,
+            _SAVE,
+            '    save(raise_loop_output, as_new_version_of=base, id="save", colour=1)\n'
+            "    print(base)\n",
+            "save(raise_loop_output",
+        ),
+        UnknownArgumentError,
+    ),
 }
 
 
