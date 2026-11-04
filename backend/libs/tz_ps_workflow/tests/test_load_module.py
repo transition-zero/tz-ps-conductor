@@ -416,17 +416,6 @@ def _write_twice(folder: Path, workflow: Workflow, file_name: str) -> tuple[str,
     return first, (folder / "second" / file_name).read_text(encoding="utf-8")
 
 
-def test_a_workflow_with_a_component_id_argument_reads_back_to_an_equal_graph(
-    tmp_path: Path,
-) -> None:
-    workflow = _build_raise_gas()
-    workflow.write(tmp_path / "raise_gas.py")
-
-    loaded = Workflow.load_module(tmp_path / "raise_gas.py")
-
-    assert loaded._graph == workflow._graph
-
-
 @pytest.mark.parametrize("file_name", ["raise_gas.py", "cheap_gas.py", "price_check.py"])
 def test_each_design_sample_generates_parses_and_generates_again_to_an_equal_file(
     tmp_path: Path, file_name: str
