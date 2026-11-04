@@ -352,6 +352,30 @@ describe.each<[string, Rule, string, Tree]>([
 		},
 	],
 	[
+		"a toolkit story importing a test fixture",
+		"test-import",
+		"src/ui-toolkit/components/stepper.stories.tsx",
+		{
+			"src/ui-toolkit/components/stepper.stories.tsx": `import { runFixture } from "#/test/fixtures";`,
+		},
+	],
+	[
+		"a toolkit story importing an sdk type",
+		"layer",
+		"src/ui-toolkit/components/timeline.stories.tsx",
+		{
+			"src/ui-toolkit/components/timeline.stories.tsx": `import type { Run } from "#/sdk/generated/model/run";`,
+		},
+	],
+	[
+		"a toolkit story importing a feature",
+		"layer",
+		"src/ui-toolkit/components/log-lines.stories.tsx",
+		{
+			"src/ui-toolkit/components/log-lines.stories.tsx": `import { LogLines } from "#/features/runs/solver-output";`,
+		},
+	],
+	[
 		"a feature importing Base UI",
 		"primitive-import",
 		"src/features/shared/row.tsx",
