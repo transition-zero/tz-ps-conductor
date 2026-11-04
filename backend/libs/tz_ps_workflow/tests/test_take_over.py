@@ -8,6 +8,7 @@ import json
 import time
 import types
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -21,7 +22,13 @@ from tz_ps_durable_runner.runtime import (
     run_workflow_durably,
     submit_taken_over_run,
 )
-from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
+from tz_ps_models import (
+    RequiredStep,
+    StepRecord,
+    StepStatus,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
 from tz_ps_workflow import Var, Workflow
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._generator import build_module_text
@@ -186,6 +193,31 @@ def test_a_run_that_a_stopped_process_left_queued_is_taken_over_and_runs(
     # Assert
     assert status is WorkflowRunStatus.SUCCEEDED
     assert get_workflow_run_store().get(run_id).executor_id not in (None, _STOPPED)
+
+
+def test_a_cancelled_run_that_is_taken_over_ends_the_step_its_stopped_process_left_running(
+    install_step_package: Callable[..., None], quick_take_over: None, tmp_path: Path
+) -> None:
+    # Arrange
+    steps = _install(install_step_package, _STEPS.format(version=1))
+    assert steps is not None
+    store = get_workflow_run_store()
+    run_id = _store_a_run_of_a_stopped_process(steps, tmp_path)
+    store.mark_running(run_id)
+    running = StepRecord(step_key="add", status=StepStatus.RUNNING, started_at=datetime.now(UTC))
+    store.record_steps(run_id, [running])
+    store.record_cancel_request(run_id)
+
+    # Act
+    get_runner()
+    status = _wait_for_the_end(run_id)
+
+    # Assert
+    assert status is WorkflowRunStatus.CANCELLED
+    assert [(step.step_key, step.status) for step in store.list_steps(run_id)] == [
+        ("add", StepStatus.CANCELLED)
+    ]
+    assert store.list_steps(run_id)[0].finished_at is not None
 
 
 @pytest.mark.parametrize("is_started", [False, True], ids=["queued", "running"])

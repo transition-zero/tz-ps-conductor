@@ -51,11 +51,28 @@ class RunReport:
             self.write_steps()
         except Exception as error:
             first_error = error
+        if status is WorkflowRunStatus.CANCELLED:
+            try:
+                self._cancel_running_steps()
+            except Exception as error:
+                first_error = first_error or error
         try:
             self._store.record_outcome(self._run_id, self._held_by, status)
         except Exception as error:
             first_error = first_error or error
         return first_error
+
+    def _cancel_running_steps(self) -> None:
+        """Ends a step that reads running in the store, such as one a stopped process left."""
+        stored = self._store.list_steps(self._run_id)
+        finished_at = _build_now()
+        cancelled = [
+            step.model_copy(update={"status": StepStatus.CANCELLED, "finished_at": finished_at})
+            for step in stored
+            if step.status is StepStatus.RUNNING
+        ]
+        if cancelled:
+            self._store.record_steps(self._run_id, cancelled)
 
     def write_steps(self) -> None:
         with self._write_lock:
