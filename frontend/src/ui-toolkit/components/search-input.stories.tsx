@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent } from "storybook/test";
+import { resolvedColour } from "../lib/resolved-colour";
 import { SearchInput } from "./search-input";
 
 const meta = {
@@ -19,7 +20,18 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+export const Default: Story = {
+	play: async ({ canvas }) => {
+		const input = canvas.getByRole("searchbox", { name: "Search" });
+		const group = input.closest("[data-slot=input-group]");
+		await expect(group && getComputedStyle(group).borderColor).toBe(
+			resolvedColour("--border-strong"),
+		);
+		await expect(getComputedStyle(input, "::placeholder").color).toBe(
+			resolvedColour("--foreground-faint"),
+		);
+	},
+};
 
 export const Filled: Story = { args: { defaultValue: "p_nom" } };
 
@@ -32,7 +44,15 @@ export const Focus: Story = {
 	},
 };
 
-export const Disabled: Story = { args: { disabled: true } };
+export const Disabled: Story = {
+	args: { disabled: true },
+	play: async ({ canvas }) => {
+		await expect(
+			getComputedStyle(canvas.getByRole("searchbox", { name: "Search" }))
+				.opacity,
+		).toBe("0.6");
+	},
+};
 
 export const ErrorState: Story = {
 	name: "Error",

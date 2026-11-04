@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent } from "storybook/test";
+import { resolvedColour } from "../lib/resolved-colour";
 import { NumberField } from "./number-field";
 
 const meta = {
@@ -25,16 +26,43 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-	play: async ({ canvas }) => {
+	play: async ({ canvas, canvasElement }) => {
 		await expect(canvas.getByRole("textbox", { name: "Capacity" })).toHaveValue(
 			"1,200",
 		);
 		await expect(canvas.getByText("MW")).toBeVisible();
+		const group = canvasElement.querySelector("[data-slot=number-field-group]");
+		await expect(group && getComputedStyle(group).borderColor).toBe(
+			resolvedColour("--border-strong"),
+		);
+	},
+};
+
+export const UnitAnnounced: Story = {
+	args: { "aria-describedby": "capacity-help" },
+	render: (args) => (
+		<>
+			<NumberField {...args} />
+			<p id="capacity-help">Nameplate.</p>
+		</>
+	),
+	play: async ({ canvas }) => {
+		await expect(
+			canvas.getByRole("textbox", { name: "Capacity" }),
+		).toHaveAccessibleDescription("Nameplate. MW");
 	},
 };
 
 export const Placeholder: Story = {
 	args: { defaultValue: undefined, placeholder: "Build year", unit: "year" },
+	play: async ({ canvas }) => {
+		await expect(
+			getComputedStyle(canvas.getByRole("textbox"), "::placeholder").color,
+		).toBe(resolvedColour("--foreground-faint"));
+		await expect(canvas.getByRole("textbox")).toHaveAccessibleDescription(
+			"year",
+		);
+	},
 };
 
 export const Focus: Story = {
@@ -44,7 +72,13 @@ export const Focus: Story = {
 	},
 };
 
-export const Disabled: Story = { args: { disabled: true } };
+export const Disabled: Story = {
+	args: { disabled: true },
+	play: async ({ canvasElement }) => {
+		const group = canvasElement.querySelector("[data-slot=number-field-group]");
+		await expect(group && getComputedStyle(group).opacity).toBe("0.6");
+	},
+};
 
 export const ErrorState: Story = {
 	name: "Error",

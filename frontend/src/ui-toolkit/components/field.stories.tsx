@@ -73,6 +73,11 @@ export const Disabled: Story = {
 			<FieldDescription>In years.</FieldDescription>
 		</Field>
 	),
+	play: async ({ canvas }) => {
+		await expect(getComputedStyle(canvas.getByText("Lifetime")).opacity).toBe(
+			"0.6",
+		);
+	},
 };
 
 export const ErrorState: Story = {
