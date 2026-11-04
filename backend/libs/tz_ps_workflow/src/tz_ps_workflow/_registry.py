@@ -28,6 +28,7 @@ class StepDescription:
     recovery: Recovery
     label: str | None
     group: str | None
+    description: str | None
     package: str
     module: str
     function_name: str
@@ -205,6 +206,7 @@ def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDe
                 recovery=definition.recovery,
                 label=definition.label,
                 group=definition.group,
+                description=definition.description,
                 package=package,
                 module=module.__name__,
                 function_name=function_name,
