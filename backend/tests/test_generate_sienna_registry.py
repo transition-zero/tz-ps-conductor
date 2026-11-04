@@ -11,8 +11,9 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import BACKEND, REPOSITORY
 
-_SCRIPT = Path(__file__).parents[1] / "ci_scripts" / "generate_sienna_registry.py"
+_SCRIPT = BACKEND / "ci_scripts" / "generate_sienna_registry.py"
 
 _MODELLED = {
     "ACBus",
@@ -268,7 +269,7 @@ def test_the_sienna_registry_drift_job_runs_the_registry_check() -> None:
     import yaml
 
     # Arrange
-    workflow = Path(__file__).parents[2] / ".github" / "workflows" / "backend.yml"
+    workflow = REPOSITORY / ".github" / "workflows" / "backend.yml"
 
     # Act
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
