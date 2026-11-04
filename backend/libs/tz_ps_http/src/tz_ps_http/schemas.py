@@ -1056,3 +1056,54 @@ class RunMeasures(BaseModel):
     measures_unavailable: list[UnavailableMeasure]
     """The measures the run's version does not hold that the backfill could not work out,
     and will not try again until the application changes how measures are worked out."""
+
+
+class RunComparisonQuery(MeasureQuery):
+    runs: Annotated[list[str], Field(min_length=2, max_length=10)]
+
+    @field_validator("runs")
+    @classmethod
+    def _validate_distinct_runs(cls, runs: list[str]) -> list[str]:
+        repeated = [run for run, count in Counter(runs).items() if count > 1]
+        if repeated:
+            raise ValueError(f"each run is compared once: {', '.join(map(repr, repeated))}")
+        return runs
+
+
+class ComparedRun(BaseModel):
+    run: Run
+    framework: str
+    version_id: str
+    measures_computing: list[str]
+    measures_unavailable: list[UnavailableMeasure]
+
+
+class ComparedMeasureCell(BaseModel):
+    total: float
+    values: list[float] | None
+
+
+class ComparedMeasureRow(BaseModel):
+    group: dict[str, str | None]
+    cells: list[ComparedMeasureCell | None]
+
+
+class ComparedMeasure(BaseModel):
+    name: str
+    unit: str
+    dimensions: list[str]
+    absent_from: list[str]
+    rows: list[ComparedMeasureRow]
+
+
+class ComparedDerivedValue(BaseModel):
+    name: str
+    results: list[DerivedValueResult | None]
+
+
+class RunComparison(BaseModel):
+    runs: list[ComparedRun]
+    timesteps: list[str] | None
+    group_by: list[str]
+    measures: list[ComparedMeasure]
+    derived_values: list[ComparedDerivedValue]
