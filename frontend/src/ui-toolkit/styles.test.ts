@@ -98,13 +98,31 @@ function block(selector: string) {
 	);
 }
 
+const MODE_FREE = ["--radius"];
+
+test("--radius is declared once, in :root, as shadcn declares it", () => {
+	// Arrange
+	const light = block(":root");
+	const dark = block(".dark");
+
+	// Act
+	const declarations = css.match(/--radius:/g) ?? [];
+
+	// Assert
+	expect(light["--radius"]).toBe("0.5rem");
+	expect(dark["--radius"]).toBeUndefined();
+	expect(declarations).toHaveLength(1);
+});
+
 test("the light and dark blocks declare the same variable set", () => {
 	// Arrange
 	const light = block(":root");
 	const dark = block(".dark");
 
 	// Act
-	const lightNames = Object.keys(light).sort();
+	const lightNames = Object.keys(light)
+		.filter((name) => !MODE_FREE.includes(name))
+		.sort();
 	const darkNames = Object.keys(dark).sort();
 
 	// Assert

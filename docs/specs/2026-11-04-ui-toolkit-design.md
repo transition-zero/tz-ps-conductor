@@ -156,6 +156,8 @@ this rung on, as this decision accepts, and its files stay untouched.
 `vega`, base colour `stone`, theme `blue`, chart `blue`, font `figtree`, heading
 `inherit`, icons `lucide`, radius `small`, menu colour `default`, menu accent `subtle`.
 The code carries neither the base nor RTL, so `init` takes `--base base --rtl`.
+**The style stays `vega`,** confirmed by @Adam-Mould in the review of #1472: the
+redesign's spacing reads as `vega` rather than `nova`.
 
 ### 3. The token vocabulary and the hand-edit zone — **Decided**
 
@@ -297,6 +299,16 @@ The focus ring is `--ring`.
 
 **Decided:** A, by @Adam-Mould ([decision record](https://github.com/transition-zero/tz-ps-composer/issues/1461#issuecomment-6629437746), item 7).
 
+**Revised** by @Adam-Mould in the review of #1472:
+
+- **No `sonner`.** The toolkit's toast is shadcn's Base UI `toast`, so the toast is on
+  the same primitive library as everything else. `sonner` is confined to the old code:
+  `src/ui` and the files that call it today, listed in `scripts/check-boundaries.ts`.
+  The toolkit may not import it either.
+- **The old files that break the Tailwind rules are listed by name** in `biome.json`'s
+  last override, so a new file anywhere fails. The list and the `sonner` list only
+  shrink; a file leaves each list when its screen is redesigned.
+
 ### 8. Storybook, phase 1 — **Decided**
 
 - **Option A: stories are the tests.** Storybook 10 on `@storybook/react-vite` in
@@ -409,7 +421,7 @@ screens" page, and by counting layer names across all 119 (`Table Cell` 9,825, `
 | `Chip` | hand-written | "HiGHS", "Solved just now", "current" |
 | `StatTile`, `StatGroup` | hand-written | Objective / CO₂ / Renewable share row |
 | `PercentRing` | hand-written | ×103 |
-| `Spinner`, `Skeleton`, `Alert`, `Toast` (sonner) | CLI | |
+| `Spinner`, `Skeleton`, `Alert`, `Toast` (Base UI) | CLI | |
 | `EmptyState` | CLI (`Empty`) | "No runs yet · Configure the solver and press Solve." |
 
 **Overlays and menus**
@@ -513,4 +525,6 @@ Stays in Composer: the network canvas and map, `VersionGraph`, `ConstraintsCard`
 - **The uplot `LineChart`** goes with the series screens, built on the toolkit's `Chart`.
 - **Publishing:** a `package.json` in the folder, npm, the public repository, LICENSE,
   CONTRIBUTING, changesets.
+- **The toolkit's tests import the app's `src/test/render`,** as `frontend/CLAUDE.md`
+  requires. The toolkit takes a render helper of its own when it becomes a package.
 - **The epic skill** sizes sub-issues but not epics; this one was sized by hand (`size:XL`).

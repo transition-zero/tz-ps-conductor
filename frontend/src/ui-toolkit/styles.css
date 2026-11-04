@@ -51,7 +51,6 @@
 	--color-foreground-faint: var(--foreground-faint);
 	--color-foreground: var(--foreground);
 	--color-background: var(--background);
-	--radius: 0.5rem;
 	--radius-sm: calc(var(--radius) * 0.6);
 	--radius-md: calc(var(--radius) * 0.8);
 	--radius-lg: var(--radius);
@@ -94,6 +93,7 @@
 */
 
 :root {
+	--radius: 0.5rem;
 	--background: #f5f5f4;
 	--foreground: #1c1917;
 	--foreground-secondary: #44403c;

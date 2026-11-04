@@ -26,6 +26,7 @@ export type Rule =
 	| "ui-data-fetching"
 	| "grid-import"
 	| "primitive-import"
+	| "toast-import"
 	| "chart-import"
 	| "styles-import"
 	| "msw-unhandled"
@@ -75,7 +76,9 @@ const UI_CLI_DIRECTORIES = ["components", "hooks", "lib"];
 const UI_DATA_FETCHING_PACKAGES = ["@tanstack/react-query"];
 
 // A package imported only under its wrappers' directories. The old src/ui keeps the
-// primitives until it is deleted, and the two run files name a Base UI type only.
+// primitives until it is deleted, and the two run files name a Base UI type only. The
+// toolkit's toast is Base UI's, so sonner is confined to the old code: the files below
+// already call it, and the list only shrinks.
 const CONFINED = [
 	{
 		rule: "grid-import",
@@ -107,6 +110,54 @@ const CONFINED = [
 		package: /^lucide-react(\/|$)/,
 		wrappers: ["ui-toolkit"],
 		except: [],
+	},
+	{
+		rule: "toast-import",
+		names: "sonner",
+		package: /^sonner(\/|$)/,
+		wrappers: ["ui"],
+		except: [
+			"features/components/add/add-component-sheet.tsx",
+			"features/components/component-type-grid-page.tsx",
+			"features/components/delete/use-delete-components.ts",
+			"features/components/draft/store.ts",
+			"features/components/grid/bulk-edit.tsx",
+			"features/components/import/import-dialog.tsx",
+			"features/components/rebase/rebase-dialog.tsx",
+			"features/components/save/save-dialog.tsx",
+			"features/components/save/saved-toast.tsx",
+			"features/forms/problem.ts",
+			"features/networks/copy-network.tsx",
+			"features/networks/delete-network-dialog.tsx",
+			"features/networks/destination-project.tsx",
+			"features/networks/edit-constraint-dialog.tsx",
+			"features/networks/edit-time-axis-dialog.tsx",
+			"features/networks/import-networks-dialog.tsx",
+			"features/networks/latest-run.tsx",
+			"features/networks/network-constraints.tsx",
+			"features/networks/network-drop.tsx",
+			"features/networks/network-page.tsx",
+			"features/networks/new-network-dialog.tsx",
+			"features/networks/run-network.tsx",
+			"features/projects/delete-project-dialog.tsx",
+			"features/projects/new-project-dialog.tsx",
+			"features/runs/cancel-run.tsx",
+			"features/runs/copy-button.tsx",
+			"features/runs/download-results.tsx",
+			"features/runs/solver-output.tsx",
+			"features/series/copy-series-dialog.tsx",
+			"features/series/import-sheet-dialog.tsx",
+			"features/series/load-series-dialog.tsx",
+			"features/series/series-draft-bar.tsx",
+			"features/series/series-draft-store.ts",
+			"features/series/series-sheet.tsx",
+			"features/shell/window-drop.tsx",
+			"features/versions/restore-dialog.tsx",
+			"lib/data-grid/clipboard.ts",
+			"lib/data-grid/data-grid.tsx",
+			"lib/progress-toast.ts",
+			"test/setup.ts",
+		],
 	},
 ] as const;
 

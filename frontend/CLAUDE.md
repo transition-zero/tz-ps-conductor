@@ -65,6 +65,8 @@ at their locked versions during the add, so the lockfile changes only by it.
   outside `src/`. They are packages in waiting; keep them extractable by `git mv`.
 - `@base-ui/react`, `cmdk` and `react-resizable-panels` are imported only under
   `src/ui-toolkit` and the old `src/ui`; `lucide-react` only under `src/ui-toolkit`.
+- `sonner` only in the old code: the toolkit's toast is Base UI's. The old files that call
+  it are listed in `scripts/check-boundaries.ts`; that list only shrinks.
 - `src/ui` holds no data fetching and no domain types. A component that knows about a
   `Network`, a `Run` or a `Component` belongs in `src/features`.
 - A new directory under `src/` is not a layer until `scripts/check-boundaries.ts` lists

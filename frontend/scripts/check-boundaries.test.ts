@@ -58,6 +58,8 @@ const CLEAN: Tree = {
 	"src/ui/components/button.tsx": `import { Button as B } from "@base-ui/react/button";\nimport { cn } from "../lib/utils";`,
 	"src/ui/components/button.test.tsx": `import { renderWithQuery } from "#/test/render";\nimport { Button } from "./button";`,
 	"src/ui/hooks/use-mobile.ts": `import { useEffect } from "react";`,
+	"src/ui/components/sonner.tsx": `import { Toaster } from "sonner";`,
+	"src/features/runs/copy-button.tsx": `import { toast } from "sonner";`,
 	"src/ui-toolkit/styles.css": `@import "tailwindcss";\n@import "shadcn/tailwind.css";`,
 	"src/ui-toolkit/lib/utils.ts": `export { cn } from "cn";`,
 	"src/ui-toolkit/components/button.tsx": `import { Button as B } from "@base-ui/react/button";\nimport { SunIcon } from "lucide-react";\nimport { cn } from "@transitionzero/ui/lib/utils";`,
@@ -362,6 +364,20 @@ describe.each<[string, Rule, string, Tree]>([
 		"primitive-import",
 		"src/lib/format.ts",
 		{ "src/lib/format.ts": `import { Panel } from "react-resizable-panels";` },
+	],
+	[
+		"a new feature importing sonner",
+		"toast-import",
+		"src/features/shared/row.tsx",
+		{ "src/features/shared/row.tsx": `import { toast } from "sonner";` },
+	],
+	[
+		"the toolkit importing sonner",
+		"toast-import",
+		"src/ui-toolkit/components/button.tsx",
+		{
+			"src/ui-toolkit/components/button.tsx": `import { toast } from "sonner";`,
+		},
 	],
 	[
 		"the old ui importing Lucide",
