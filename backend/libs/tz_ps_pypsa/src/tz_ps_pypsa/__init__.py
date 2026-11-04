@@ -18,11 +18,8 @@ from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
-from tz_ps_pypsa.constraints import (
-    build_constraint_vocabulary,
-    count_quantity_matches,
-    list_constraint_problems,
-)
+from tz_ps_pypsa.constraint_check import list_constraint_problems, list_quantity_match_counts
+from tz_ps_pypsa.constraints import build_constraint_vocabulary
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.parameters import list_parameter_types
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
@@ -64,7 +61,7 @@ class PyPSAFramework(Framework):
     def count_constraint_matches(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]
     ) -> list[QuantityMatchCount]:
-        return count_quantity_matches(network, constraints)
+        return list_quantity_match_counts(network, constraints)
 
     def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
         return _list_standard_types(self.get_component_type(component_type).name)

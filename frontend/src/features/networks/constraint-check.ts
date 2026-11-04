@@ -54,8 +54,9 @@ export function warningsOf(problems: readonly ConstraintCheckProblem[]) {
 	return problems.filter(({ severity }) => severity === "warning");
 }
 
-// A capacity's variables are its extendable components and its constants the fixed
-// ones; any other quantity is a count of the components it matches.
+// A variable that some components fix is a capacity: its variables are the extendable
+// components and its constants the fixed ones. Any other quantity is a count of the
+// components it matches.
 export function describeMatches(
 	count: QuantityMatchCount,
 	vocabulary: readonly ConstraintQuantity[],
@@ -64,7 +65,7 @@ export function describeMatches(
 	if (count.variables + count.constants === 0) {
 		return `${count.quantity}: matches nothing`;
 	}
-	if (kind === "capacity") {
+	if (kind === "variable" && count.constants > 0) {
 		return `${count.quantity}: ${formatCount(count.variables)} extendable, ${formatCount(count.constants)} fixed`;
 	}
 	return `${count.quantity}: ${plural(count.variables + count.constants, "component")}`;

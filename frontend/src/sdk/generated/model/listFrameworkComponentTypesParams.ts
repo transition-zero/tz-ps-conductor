@@ -55,8 +55,6 @@
 import type { DescriptionsParameter } from './descriptionsParameter.ts';
 
 export type ListFrameworkComponentTypesParams = {
-/**
- * Answer each `description`. Without it every `description` is left out of the body, and the ETag differs from the one this answers.
- */
-descriptions?: DescriptionsParameter;
+  /** Answer each `description`. Without it every `description` is left out of the body, and the ETag differs from the one this answers. */
+  descriptions?: DescriptionsParameter;
 };

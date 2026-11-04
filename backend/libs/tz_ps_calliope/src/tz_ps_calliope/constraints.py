@@ -8,12 +8,13 @@ from functools import cache
 from typing import Final
 
 from tz_ps_expressions import (
-    Constant,
+    AttributeKind,
     ConstraintSyntaxError,
+    ParsedConstraint,
     Quantity,
     Sense,
-    Term,
-    normalise_constraint,
+    as_linear_constraint,
+    find_new_form_position,
     parse_constraint,
 )
 from tz_ps_models import (
@@ -32,6 +33,7 @@ from tz_ps_calliope.component_types import NODE, TECH, TECH_NODE
 from tz_ps_calliope.registry import EntryKind, load_registry
 from tz_ps_calliope.rules import TRANSMISSION
 
+NEW_FORM_MESSAGE = "Calliope does not take this form of constraint yet."
 QUANTITY_NAMES: Final = ("flow_cap", "storage_cap", "flow_out", "flow_in")
 HOLDER_TYPES: Final = (TECH_NODE, TECH)
 _HOLDER_QUANTITIES: Final = {
@@ -128,7 +130,7 @@ def build_constraint_vocabulary() -> ConstraintVocabulary:
     quantities = tuple(
         ConstraintQuantity(
             name=f"{holder}.{definition.name}",
-            kind=definition.kind.value,
+            kind=AttributeKind.VARIABLE,
             filter_keys=definition.dimensions,
         )
         for holder in HOLDER_TYPES
@@ -200,7 +202,11 @@ def list_constraint_problems(
                 ConstraintProblem(index, constraint.name, refusal.message, refusal.position)
             )
             continue
-        for quantity in _list_quantities(parsed.left + parsed.right):
+        new_form = find_new_form_position(parsed)
+        if new_form is not None:
+            problems.append(ConstraintProblem(index, constraint.name, NEW_FORM_MESSAGE, new_form))
+            continue
+        for quantity in _list_quantities(parsed):
             problems += [
                 ConstraintProblem(index, constraint.name, message, position, severity)
                 for message, position, severity in _check_quantity(network, quantity)
@@ -233,8 +239,10 @@ def resolve_linear_constraint(expression: str) -> ResolvedConstraint | None:
     """None when the expression does not parse, or names a quantity or filter key the
     vocabulary does not hold."""
     try:
-        normalised = normalise_constraint(parse_constraint(expression))
+        normalised = as_linear_constraint(parse_constraint(expression))
     except ConstraintSyntaxError:
+        return None
+    if normalised is None:
         return None
     terms = []
     for term in normalised.terms:
@@ -251,7 +259,9 @@ def _resolve_quantities(expression: str) -> list[tuple[Quantity, QuantityDefinit
     except ConstraintSyntaxError:
         return None
     resolved = []
-    for quantity in _list_quantities(parsed.left + parsed.right):
+    if find_new_form_position(parsed) is not None:
+        return None
+    for quantity in _list_quantities(parsed):
         definition = _find_definition(quantity)
         if definition is None or _list_key_errors(definition, quantity):
             return None
@@ -259,10 +269,9 @@ def _resolve_quantities(expression: str) -> list[tuple[Quantity, QuantityDefinit
     return resolved
 
 
-def _list_quantities(parts: Iterable[Term | Constant]) -> Iterator[Quantity]:
-    for part in parts:
-        if isinstance(part, Term):
-            yield part.quantity
+def _list_quantities(parsed: ParsedConstraint) -> list[Quantity]:
+    linear = as_linear_constraint(parsed)
+    return [] if linear is None else [term.quantity for term in linear.terms]
 
 
 _Finding = tuple[str, int, ProblemSeverity]

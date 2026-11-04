@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 from dataclasses import replace
 from typing import Any
 
@@ -372,6 +373,30 @@ def test_a_constraint_of_constants_alone_fails_the_run_as_invalid_naming_it() ->
     # Assert
     assert raised.value.reason is FailureReason.INVALID
     assert "fixed_only" in (raised.value.detail or "")
+
+
+@requires_pypsa
+def test_an_input_with_no_value_at_a_timestep_fails_the_run_as_invalid_naming_it() -> None:
+    # Arrange
+    peaker = {
+        "component_type": "Generator",
+        "name": "vic_peaker",
+        "bus": "VIC",
+        "p_nom": 10.0,
+        "p_set": [1.0, math.nan, 1.0],
+    }
+    gap = ("gap", 'sum(Generator[carrier="wind"].p) <= 1000 + sum(Generator["vic_peaker"].p_set)')
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve(_three_node_network(gap, extra=(peaker,)))
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert raised.value.detail == (
+        "Custom constraint `gap` cannot be held: Generator `vic_peaker` has no p_set at "
+        "timestep `t1`."
+    )
 
 
 @requires_pypsa

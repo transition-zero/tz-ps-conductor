@@ -2497,6 +2497,7 @@ def _build_field_description(
         required=parameter_type.required,
         series_support=parameter_type.series_support,
         is_output=parameter_type.is_output_field,
+        kind=parameter_type.kind,
         curve=_build_curve_support(parameter_type.curve),
         references=_build_field_reference(parameter_type.references),
         default_rank=parameter_type.default_rank,

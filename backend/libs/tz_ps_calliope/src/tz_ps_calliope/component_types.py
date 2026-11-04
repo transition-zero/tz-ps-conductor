@@ -10,6 +10,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Final
 
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentType, PortFamily
 from tz_ps_models.parameter import (
     FieldReference,
@@ -61,6 +62,15 @@ _TYPES: Final = (
 )
 
 _INPUT_KINDS: Final = frozenset({EntryKind.PARAMETER, EntryKind.LOOKUP})
+
+_KINDS: Final[Mapping[EntryKind, AttributeKind]] = {
+    EntryKind.PARAMETER: AttributeKind.INPUT,
+    EntryKind.LOOKUP: AttributeKind.INPUT,
+    EntryKind.SETTING: AttributeKind.INPUT,
+    EntryKind.VARIABLE: AttributeKind.VARIABLE,
+    EntryKind.GLOBAL_EXPRESSION: AttributeKind.RESULT,
+    EntryKind.POSTPROCESSED: AttributeKind.RESULT,
+}
 
 _VALUE_TYPES: Final[Mapping[Dtype | None, ValueType]] = {
     None: ValueType.FLOAT,
@@ -149,6 +159,7 @@ def _build_reference_field(name: str, target: str) -> ParameterType:
         display_name=name.capitalize(),
         description=f"The {target} this is at.",
         is_output_field=False,
+        kind=AttributeKind.INPUT,
         required=True,
         references=_build_required_reference(target),
     )
@@ -172,6 +183,7 @@ def _build_parameter_type(entry: Entry) -> ParameterType:
         display_name=entry.title or entry.name,
         description=entry.description or "",
         is_output_field=is_output,
+        kind=_KINDS[entry.kind],
         unit=entry.unit,
         default=entry.default,
         required=entry.name == "base_tech",
