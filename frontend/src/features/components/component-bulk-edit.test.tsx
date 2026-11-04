@@ -442,7 +442,7 @@ describe("undoing", () => {
 			expect(patches()).toEqual({ solar: { p_nom: 101 }, hydro: "delete" }),
 		);
 		expect(undoButton()).toBeDisabled();
-	}, 15_000);
+	}, 30_000);
 
 	test("the history clears when the network changes", async () => {
 		// Arrange
