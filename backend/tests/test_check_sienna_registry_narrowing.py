@@ -11,11 +11,11 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import BACKEND
 
-_BACKEND = Path(__file__).parents[1]
-_SCRIPT = _BACKEND / "ci_scripts" / "check_sienna_registry_narrowing.py"
+_SCRIPT = BACKEND / "ci_scripts" / "check_sienna_registry_narrowing.py"
 _ARTEFACT = (
-    _BACKEND / "libs" / "tz_ps_sienna" / "src" / "tz_ps_sienna" / "registry" / "sienna.gen.json"
+    BACKEND / "libs" / "tz_ps_sienna" / "src" / "tz_ps_sienna" / "registry" / "sienna.gen.json"
 )
 
 
