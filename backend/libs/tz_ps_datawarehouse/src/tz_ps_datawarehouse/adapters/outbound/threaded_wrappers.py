@@ -103,6 +103,10 @@ class ThreadedNetworkWarehouse:
     def keeps_run_values(self) -> bool:
         return self._networks.keeps_run_values
 
+    @property
+    def has_unique_version_ids(self) -> bool:
+        return self._networks.has_unique_version_ids
+
     async def add(
         self,
         network: NetworkModel,

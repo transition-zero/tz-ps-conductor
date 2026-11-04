@@ -228,6 +228,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def keeps_run_values(self) -> bool:
         return True
 
+    @property
+    def has_unique_version_ids(self) -> bool:
+        return True
+
     def __init__(
         self,
         root: Path,
