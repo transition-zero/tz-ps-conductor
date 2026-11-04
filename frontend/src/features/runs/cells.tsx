@@ -303,8 +303,14 @@ export function ShapedTable({
 }) {
 	const byComponent = dimensions.includes("components");
 	const overTime = dimensions.includes("time");
-	const components = (columns[0]?.rows ?? []).map((row) => row.component ?? "");
-	const [picked, setChosen] = useState("");
+	const components = [
+		...new Set(
+			columns.flatMap((column) =>
+				column.rows.map((row) => row.component ?? ""),
+			),
+		),
+	];
+	const [picked, setPicked] = useState("");
 	const chosen = components.includes(picked) ? picked : (components[0] ?? "");
 	const rowOf = (column: ShapedColumn) =>
 		byComponent
@@ -348,7 +354,7 @@ export function ShapedTable({
 					value: component,
 					label: component,
 				}))}
-				onValueChange={(next) => next !== null && setChosen(next)}
+				onValueChange={(next) => next !== null && setPicked(next)}
 			>
 				<SelectTrigger aria-label="Component" className="w-fit min-w-48">
 					<SelectValue />

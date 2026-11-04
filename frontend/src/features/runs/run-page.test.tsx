@@ -1073,6 +1073,36 @@ describe("Constraints", () => {
 		]);
 	});
 
+	test("a per-cell constraint with no dual still shows each component's bindings", async () => {
+		// Arrange
+		arrangeConstraints([
+			{
+				name: "Each hour",
+				dual: null,
+				binding: {
+					dimensions: ["components", "time"],
+					rows: [byHour([1, 0, 1], "G0"), byHour([0, 0, 0], "G1")],
+				},
+			},
+		]);
+		await renderConstraints();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Act
+		await userEvent.click(within(table).getByRole("button", { name: "Cells" }));
+
+		// Assert
+		const cells = await screen.findByRole("table", { name: "Each hour" });
+		expect(
+			screen.getByRole("combobox", { name: "Component" }),
+		).toHaveTextContent("G0");
+		expect(rowsOf(cells)).toEqual([
+			["t1", "—", "Binding"],
+			["t2", "—", ""],
+			["t3", "—", "Binding"],
+		]);
+	});
+
 	test("a per-cell constraint's Download CSV holds every cell", async () => {
 		// Arrange
 		arrangeConstraints([
