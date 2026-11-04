@@ -13,6 +13,7 @@ from tz_ps_expressions import (
     Cells,
     ConstraintCheckError,
     ConstraintSyntaxError,
+    DivisionByZeroError,
     Measure,
     Quantity,
     Selection,
@@ -177,7 +178,7 @@ def _build_result(
     try:
         expression = parse_derived_value(held.expression)
         return DerivedValueResult(held, calculate_derived_value(expression, values, framework_name))
-    except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
+    except (ConstraintSyntaxError, ConstraintCheckError, DivisionByZeroError) as refusal:
         problem = ConstraintProblem(index, held.name, refusal.message, refusal.position)
     except RunValuesNotKeptError:
         problem = ConstraintProblem(index, held.name, _NO_MEASURES)

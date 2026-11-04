@@ -55,7 +55,7 @@
 import type { ExtendedFloat } from './extendedFloat.ts';
 
 /**
- * As `CellRow`, where a cell that holds no value, such as a division by zero or a component the version lacks, is null.
+ * As `CellRow`, where a cell that holds no value, such as a component the version lacks, is null.
  */
 export interface DerivedValueCellRow {
   /** @nullable */

@@ -1011,8 +1011,8 @@ components:
     DerivedValueCellRow:
       type: object
       description: >-
-        As `CellRow`, where a cell that holds no value, such as a division by
-        zero or a component the version lacks, is null.
+        As `CellRow`, where a cell that holds no value, such as a
+        component the version lacks, is null.
       required: [component_type, component, total, values]
       properties:
         component_type: {type: [string, 'null']}

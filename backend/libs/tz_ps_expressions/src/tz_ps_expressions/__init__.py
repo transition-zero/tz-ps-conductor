@@ -37,6 +37,7 @@ from tz_ps_expressions.errors import (
     ConstraintCheckError,
     ConstraintError,
     ConstraintSyntaxError,
+    DivisionByZeroError,
 )
 from tz_ps_expressions.evaluation import (
     Cells,
@@ -69,6 +70,7 @@ __all__ = [
     "ConstraintError",
     "ConstraintLookup",
     "ConstraintSyntaxError",
+    "DivisionByZeroError",
     "Expression",
     "Filter",
     "FilterOperator",

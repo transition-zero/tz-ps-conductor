@@ -12,6 +12,7 @@ from tz_ps_expressions import (
     AttributeFacts,
     AttributeKind,
     Cells,
+    DivisionByZeroError,
     Measure,
     Quantity,
     Selection,
@@ -142,12 +143,21 @@ def test_a_component_with_no_value_is_a_gap_that_a_sum_leaves_out() -> None:
     assert found == (("gas", "wind"), [[100.0], [None]])
 
 
-def test_a_division_by_zero_is_a_gap_in_that_cell_alone() -> None:
+def test_a_division_by_a_held_zero_is_refused_at_the_operator() -> None:
     # Act
-    found = _calculate("Generator.p_nom / Generator.p")
+    with pytest.raises(DivisionByZeroError) as refused:
+        _calculate("Generator.p_nom / Generator.p")
 
     # Assert
-    assert found == (("gas", "wind"), [[4.0, 40.0 / 30.0], [None, 1.0]])
+    assert refused.value.position == len("Generator.p_nom ")
+
+
+def test_a_division_by_a_cell_that_holds_no_value_is_a_gap() -> None:
+    # Act
+    found = _calculate("Generator.p_nom / Generator.marginal_cost")
+
+    # Assert
+    assert found == (("gas", "wind"), [[0.8], [None]])
 
 
 def test_a_mean_of_no_value_is_a_gap() -> None:

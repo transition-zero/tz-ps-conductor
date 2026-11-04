@@ -24,6 +24,7 @@ from tz_ps_expressions._tree import (
     Quantity,
     Selection,
 )
+from tz_ps_expressions.errors import DivisionByZeroError
 from tz_ps_expressions.kinds import AttributeKind
 from tz_ps_expressions.measures import Measure, find_measure
 
@@ -92,7 +93,8 @@ class ValueSource(ConstraintLookup, Protocol):
 
 def calculate_derived_value(expression: Expression, source: ValueSource, framework: str) -> Cells:
     """Raises ``ConstraintCheckError`` where ``build_derived_shape`` refuses the expression
-    on ``source``, so the cells always take the shape the check gives."""
+    on ``source``, so the cells always take the shape the check gives, and
+    ``DivisionByZeroError`` where a held cell is divided by zero."""
     build_derived_shape(expression, source, framework)
     return _Calculation(source).build(expression)
 
@@ -129,13 +131,14 @@ class _Calculation:
                 values = left.values * right.values
             case Operator.DIVIDE:
                 is_zero = right.values == 0
+                if (is_zero & is_held).any():
+                    raise DivisionByZeroError(node.position)
                 values = np.divide(
                     left.values,
                     right.values,
                     out=np.zeros(np.broadcast_shapes(left.values.shape, right.values.shape)),
                     where=~is_zero,
                 )
-                is_held = is_held & ~is_zero
         holder = left if left.components is not None else right
         return Cells(
             values,

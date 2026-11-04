@@ -37,14 +37,13 @@ Feature: Calculate a network's derived values from a solve's results
     Then the API answers 200
     And derived value "wind_value" is the number 50
 
-  Scenario: A division by zero leaves a gap in that cell alone
+  Scenario: A division by zero is a problem of the derived value
     Given a running API against an empty warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"
     When the derived values of the network are replaced with [{"name": "per_mw", "expression": "Generator.p_nom / mean(Generator.p, over=time)"}]
     And the derived values of the run are calculated
     Then the API answers 200
-    And derived value "per_mw" holds "gas_north: 5, wind_north: 1" over "components"
-    And derived value "per_mw" has a gap for "gas_south"
+    And derived value "per_mw" has the problem "This divides by zero."
 
   Scenario: A run's results are read with the network's latest derived values
     Given a running API against an empty versioned warehouse

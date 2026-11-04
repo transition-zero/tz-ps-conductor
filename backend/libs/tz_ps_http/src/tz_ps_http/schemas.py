@@ -944,8 +944,8 @@ class RunResults(BaseModel):
 
 
 class DerivedValueCellRow(BaseModel):
-    """As a constraint's ``CellRow``, where a cell holding no value, such as a division by
-    zero, is null."""
+    """As a constraint's ``CellRow``, where a cell holding no value, such as a
+    component the version lacks, is null."""
 
     component_type: str | None
     component: str | None

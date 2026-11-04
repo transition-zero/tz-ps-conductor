@@ -106,6 +106,13 @@ def _(lifecycle_context: LifecycleContext, name: str, first: float, second: floa
     assert row["total"] == pytest.approx(first + second), row
 
 
+@then(parsers.parse('derived value "{name}" has the problem "{message}"'))
+def _(lifecycle_context: LifecycleContext, name: str, message: str) -> None:
+    held = _find_derived_value(lifecycle_context, name)
+    assert held["value"] is None, held
+    assert held["problem"]["message"] == message, held
+
+
 @then(parsers.parse('derived value "{name}" has a gap for "{component}"'))
 def _(lifecycle_context: LifecycleContext, name: str, component: str) -> None:
     rows = _get_cells(lifecycle_context, name)["rows"]
