@@ -28,7 +28,13 @@
 		"enabled": true,
 		"indentStyle": "tab"
 	},
-	"assist": { "actions": { "source": { "organizeImports": "on" } } },
+	"assist": {
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
+		}
+	},
 	"linter": {
 		"enabled": true,
 		"rules": {
@@ -49,7 +55,11 @@
 									"lucide",
 									"lucide/**"
 								],
-								"message": "Icons are Phosphor, never Lucide."
+								"message": "Lucide is imported only in src/ui-toolkit; a screen takes icons from @transitionzero/ui/icons."
+							},
+							{
+								"group": ["@base-ui/react", "@base-ui/react/**"],
+								"message": "Base UI is imported only in src/ui-toolkit; a screen uses the toolkit's components."
 							},
 							{
 								"group": ["axios", "axios/**", "ky", "ky/**"],
@@ -62,6 +72,11 @@
 						]
 					}
 				}
+			},
+			"nursery": {
+				"noTailwindArbitraryValue": "error",
+				"noTailwindRawColors": "error",
+				"noTailwindRestyledComponents": "error"
 			}
 		}
 	},
@@ -97,6 +112,183 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["**/src/ui-toolkit/**"],
+			"linter": {
+				"rules": {
+					"nursery": {
+						"noTailwindArbitraryValue": "off",
+						"noTailwindRawColors": "off",
+						"noTailwindRestyledComponents": "off"
+					},
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/ui/**",
+				"**/src/features/runs/run-log-preview.tsx",
+				"**/src/features/runs/run-status.tsx"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Lucide is imported only in src/ui-toolkit; a screen takes icons from @transitionzero/ui/icons."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/ui/**"],
+			"linter": {
+				"rules": {
+					"nursery": {
+						"noTailwindArbitraryValue": "off",
+						"noTailwindRawColors": "off",
+						"noTailwindRestyledComponents": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/features/components/add/add-component-sheet.tsx",
+				"**/src/features/components/add/names-field.tsx",
+				"**/src/features/components/add/sheet-field.tsx",
+				"**/src/features/components/bool-toggle.tsx",
+				"**/src/features/components/draft-bar.tsx",
+				"**/src/features/components/grid/columns.tsx",
+				"**/src/features/components/grid/editors.tsx",
+				"**/src/features/components/import/import-dialog.tsx",
+				"**/src/features/components/rebase/rebase-dialog.tsx",
+				"**/src/features/components/rebase/rebase-flags.tsx",
+				"**/src/features/components/reference-command.tsx",
+				"**/src/features/components/save/save-dialog.tsx",
+				"**/src/features/costs/cost-calculator-panel.tsx",
+				"**/src/features/explorer/explorer.tsx",
+				"**/src/features/explorer/network-node.tsx",
+				"**/src/features/explorer/tree.tsx",
+				"**/src/features/feedback/feedback-button.tsx",
+				"**/src/features/forms/field-message.tsx",
+				"**/src/features/networks/constraint-editor.tsx",
+				"**/src/features/networks/copy-network.tsx",
+				"**/src/features/networks/edit-constraint-dialog.tsx",
+				"**/src/features/networks/edit-time-axis-dialog.tsx",
+				"**/src/features/networks/import-networks-dialog.tsx",
+				"**/src/features/networks/import-progress-list.tsx",
+				"**/src/features/networks/imported-summary.tsx",
+				"**/src/features/networks/label-picker.tsx",
+				"**/src/features/networks/latest-run-card.tsx",
+				"**/src/features/networks/latest-run.tsx",
+				"**/src/features/networks/network-buttons.tsx",
+				"**/src/features/networks/network-components.tsx",
+				"**/src/features/networks/network-drop.tsx",
+				"**/src/features/networks/network-history.tsx",
+				"**/src/features/networks/network-lineage.tsx",
+				"**/src/features/networks/network-page.tsx",
+				"**/src/features/networks/network-time-axis.tsx",
+				"**/src/features/networks/networks-grid.tsx",
+				"**/src/features/networks/new-network-dialog.tsx",
+				"**/src/features/networks/project-field.tsx",
+				"**/src/features/networks/run-trigger.tsx",
+				"**/src/features/networks/time-axis-fields.tsx",
+				"**/src/features/projects/projects-home.tsx",
+				"**/src/features/runs/run-log-preview.tsx",
+				"**/src/features/runs/run-log.tsx",
+				"**/src/features/runs/run-page.tsx",
+				"**/src/features/runs/run-results.tsx",
+				"**/src/features/runs/solve-options-fields.tsx",
+				"**/src/features/series/attribute-series-page.tsx",
+				"**/src/features/series/column-picker.tsx",
+				"**/src/features/series/copy-series-dialog.tsx",
+				"**/src/features/series/fit-section.tsx",
+				"**/src/features/series/import-sheet-dialog.tsx",
+				"**/src/features/series/load-series-dialog.tsx",
+				"**/src/features/series/series-draft-bar.tsx",
+				"**/src/features/series/series-sheet.tsx",
+				"**/src/features/series/shown-version.tsx",
+				"**/src/features/shell/crumb-picker.tsx",
+				"**/src/features/shell/shell-breadcrumbs.tsx",
+				"**/src/features/shell/shell-layout.tsx",
+				"**/src/features/shell/shell-pending.tsx",
+				"**/src/features/versions/compare-page.tsx",
+				"**/src/features/versions/compare-sections.tsx",
+				"**/src/features/versions/version-name.tsx",
+				"**/src/features/versions/version-page.tsx",
+				"**/src/features/versions/version-summary.tsx",
+				"**/src/features/versions/version-type-rail.tsx",
+				"**/src/features/versions/versions-page.tsx",
+				"**/src/lib/chart/line-chart.tsx",
+				"**/src/lib/data-grid/data-grid.tsx",
+				"**/src/lib/data-grid/header.tsx"
+			],
+			"linter": {
+				"rules": {
+					"nursery": {
+						"noTailwindArbitraryValue": "off",
+						"noTailwindRawColors": "off",
+						"noTailwindRestyledComponents": "off"
+					}
+				}
+			}
 		}
-	]
+	],
+	"tailwind": {
+		"stylesheet": "./src/ui-toolkit/styles.css"
+	}
 }

@@ -1,24 +1,25 @@
 {
   "$schema": "https://ui.shadcn.com/schema.json",
-  "style": "base-nova",
+  "style": "base-vega",
   "rsc": false,
   "tsx": true,
   "tailwind": {
     "config": "",
-    "css": "src/ui/styles.css",
-    "baseColor": "neutral",
+    "css": "src/ui-toolkit/styles.css",
+    "baseColor": "stone",
     "cssVariables": true,
     "prefix": ""
   },
-  "iconLibrary": "phosphor",
+  "iconLibrary": "lucide",
   "rtl": true,
+  "aliases": {
+    "components": "@transitionzero/ui/components",
+    "utils": "@transitionzero/ui/lib/utils",
+    "ui": "@transitionzero/ui/components",
+    "lib": "@transitionzero/ui/lib",
+    "hooks": "@transitionzero/ui/hooks"
+  },
   "menuColor": "default",
   "menuAccent": "subtle",
-  "aliases": {
-    "components": "@/ui/components",
-    "ui": "@/ui/components",
-    "utils": "@/ui/lib/utils",
-    "lib": "@/ui/lib",
-    "hooks": "@/ui/hooks"
-  }
+  "registries": {}
 }

@@ -313,6 +313,7 @@ todos.json
 frontend/playwright-report/
 frontend/test-results/
 frontend/e2e/.cache/
+/frontend/.registry/
 .vercel
 .env*
 

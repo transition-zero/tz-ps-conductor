@@ -1,0 +1,19 @@
+{
+	"$schema": "https://ui.shadcn.com/schema/registry.json",
+	"name": "transitionzero",
+	"homepage": "https://github.com/transition-zero/tz-ps-composer",
+	"items": [
+		{
+			"name": "button",
+			"type": "registry:ui",
+			"title": "Button",
+			"dependencies": ["@base-ui/react", "class-variance-authority", "cn"],
+			"files": [
+				{
+					"path": "src/ui-toolkit/components/button.tsx",
+					"type": "registry:ui"
+				}
+			]
+		}
+	]
+}

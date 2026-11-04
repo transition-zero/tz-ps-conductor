@@ -16,7 +16,7 @@ type Tree = Record<string, string | null>;
 const CLEAN: Tree = {
 	"tsconfig.json": `{
 		/* comments are legal in tsconfig */
-		"compilerOptions": { "paths": { "#/*": ["./src/*"], "@/*": ["./src/*",], }, },
+		"compilerOptions": { "paths": { "#/*": ["./src/*"], "@/*": ["./src/*",], "@transitionzero/ui/*": ["./src/ui-toolkit/*"], }, },
 	} // and so are trailing commas`,
 	"package.json": JSON.stringify({
 		dependencies: {
@@ -35,6 +35,7 @@ const CLEAN: Tree = {
 	].join("\n"),
 	"src/features/projects/screen.tsx": [
 		`import { Button } from "@/ui/components/button";`,
+		`import { Button as NewButton } from "@transitionzero/ui/components/button";`,
 		`import type { Project } from "#/sdk/generated/model/project";`,
 		`import { format } from "../../lib/format";`,
 		`import { Row } from "../shared/row";`,
@@ -43,6 +44,7 @@ const CLEAN: Tree = {
 		`const data = () => fetch("/projects");`,
 	].join("\n"),
 	"src/features/shared/row.tsx": `import { useQuery } from "@tanstack/react-query";`,
+	"src/features/runs/run-status.tsx": `import type { useRender } from "@base-ui/react/use-render";`,
 	"src/features/projects/screen.test.tsx": [
 		`import { renderWithQuery } from "#/test/render";`,
 		`import { Screen } from "./screen";`,
@@ -56,6 +58,10 @@ const CLEAN: Tree = {
 	"src/ui/components/button.tsx": `import { Button as B } from "@base-ui/react/button";\nimport { cn } from "../lib/utils";`,
 	"src/ui/components/button.test.tsx": `import { renderWithQuery } from "#/test/render";\nimport { Button } from "./button";`,
 	"src/ui/hooks/use-mobile.ts": `import { useEffect } from "react";`,
+	"src/ui-toolkit/styles.css": `@import "tailwindcss";\n@import "shadcn/tailwind.css";`,
+	"src/ui-toolkit/lib/utils.ts": `export { cn } from "cn";`,
+	"src/ui-toolkit/components/button.tsx": `import { Button as B } from "@base-ui/react/button";\nimport { SunIcon } from "lucide-react";\nimport { cn } from "@transitionzero/ui/lib/utils";`,
+	"src/ui-toolkit/components/button.test.tsx": `import { renderWithQuery } from "#/test/render";\nimport { Button } from "./button";`,
 	"src/sdk/client.ts": "export async function customFetch() {}",
 	"src/sdk/client.test.ts": `import { customFetch } from "./client";`,
 	"src/sdk/generated/projects/projects.ts": `import { useQuery } from "@tanstack/react-query";\nimport { customFetch } from "../../client";\nimport type { Project } from "../model/project";`,
@@ -134,6 +140,20 @@ test("a stylesheet in the wrapper importing ag-grid passes, and one naming it in
 	const tree: Tree = {
 		"src/lib/data-grid/grid.css": `@import "ag-grid-community/styles/ag-grid.css";`,
 		"src/features/shared/row.css": `/* @import "ag-grid-community/styles/ag-grid.css"; */`,
+	};
+
+	// Act
+	const violations = check(tree);
+
+	// Assert
+	expect(violations).toEqual([]);
+});
+
+test("the toolkit importing the engines and the old ui importing the primitives pass", () => {
+	// Arrange
+	const tree: Tree = {
+		"src/ui-toolkit/components/data-grid.tsx": `import { AgGridReact } from "ag-grid-react";\nimport { AgCharts } from "ag-charts-react";\nimport { Command } from "cmdk";\nimport { Panel } from "react-resizable-panels";`,
+		"src/ui/components/command.tsx": `import { Command } from "cmdk";\nimport { Panel } from "react-resizable-panels";`,
 	};
 
 	// Act
@@ -290,6 +310,72 @@ describe.each<[string, Rule, string, Tree]>([
 		{
 			"src/ui/components/button.tsx": `import pkg from "../../../package.json";`,
 		},
+	],
+	[
+		"the toolkit importing features",
+		"layer",
+		"src/ui-toolkit/components/button.tsx",
+		{
+			"src/ui-toolkit/components/button.tsx": `import { Screen } from "#/features/projects/screen";`,
+		},
+	],
+	[
+		"the toolkit importing the old ui",
+		"layer",
+		"src/ui-toolkit/components/button.tsx",
+		{
+			"src/ui-toolkit/components/button.tsx": `import { cn } from "#/ui/lib/utils";`,
+		},
+	],
+	[
+		"the toolkit importing lib",
+		"layer",
+		"src/ui-toolkit/components/button.tsx",
+		{
+			"src/ui-toolkit/components/button.tsx": `import { format } from "#/lib/format";`,
+		},
+	],
+	[
+		"a feature importing Base UI",
+		"primitive-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import { Button } from "@base-ui/react/button";`,
+		},
+	],
+	[
+		"a feature importing Lucide",
+		"primitive-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import { SunIcon } from "lucide-react";`,
+		},
+	],
+	[
+		"a feature importing cmdk",
+		"primitive-import",
+		"src/features/shared/row.tsx",
+		{ "src/features/shared/row.tsx": `import { Command } from "cmdk";` },
+	],
+	[
+		"lib importing react-resizable-panels",
+		"primitive-import",
+		"src/lib/format.ts",
+		{ "src/lib/format.ts": `import { Panel } from "react-resizable-panels";` },
+	],
+	[
+		"the old ui importing Lucide",
+		"primitive-import",
+		"src/ui/components/button.tsx",
+		{
+			"src/ui/components/button.tsx": `import { SunIcon } from "lucide-react";`,
+		},
+	],
+	[
+		"the toolkit's styles.css losing the shadcn import",
+		"styles-import",
+		"src/ui-toolkit/styles.css",
+		{ "src/ui-toolkit/styles.css": `@import "tailwindcss";` },
 	],
 	[
 		"sdk re-exporting from ui",

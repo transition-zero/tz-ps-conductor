@@ -10,6 +10,7 @@ comments and docstrings, and the CI rules every workflow in `.github/workflows/`
 Package-level files, which load only when a file in that directory is read:
 
 - `src/routes/CLAUDE.md`: what a route file holds, and which components it sets.
+- `src/ui-toolkit/CLAUDE.md`: the toolkit's preset, its hand-edit zone and the CLI rule.
 - `src/test/CLAUDE.md`: the traps in the shared test setup, server and render helpers.
 - `e2e/CLAUDE.md`: how a Playwright journey runs, seeds and asserts.
 
@@ -43,30 +44,33 @@ at their locked versions during the add, so the lockfile changes only by it.
 
 ## Layer rules
 
-    routes -> features -> { ui, sdk }
+    routes -> features -> { ui, ui-toolkit, sdk }
 
-| Layer          | May import                                   |
-| -------------- | -------------------------------------------- |
-| `src/ui`       | only `src/ui`                                |
-| `src/sdk`      | only `src/sdk`                               |
-| `src/lib`      | `src/lib`, `src/ui`, `src/sdk`               |
-| `src/features` | `src/features`, `src/lib`, `src/ui`, `src/sdk` |
-| `src/routes`   | anything but `src/test`                      |
-| `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
-| `src/test`     | anything                                     |
+| Layer            | May import                                                      |
+| ---------------- | --------------------------------------------------------------- |
+| `src/ui`         | only `src/ui`                                                   |
+| `src/ui-toolkit` | only `src/ui-toolkit`                                           |
+| `src/sdk`        | only `src/sdk`                                                  |
+| `src/lib`        | `src/lib`, `src/ui`, `src/ui-toolkit`, `src/sdk`                |
+| `src/features`   | `src/features`, `src/lib`, `src/ui`, `src/ui-toolkit`, `src/sdk` |
+| `src/routes`     | anything but `src/test`                                         |
+| `src/*.ts(x)`    | anything but `src/features` and `src/test`                      |
+| `src/test`       | anything                                                        |
 
 `pnpm check:boundaries` enforces these, in `make lint`; each violation names its rule.
 
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
   own layer's row: a `src/ui` test may not mock `src/sdk`.
-- `src/ui` and `src/sdk` import nothing outside themselves, nor outside `src/`. They are
-  packages in waiting; keep them extractable by `git mv`.
+- `src/ui`, `src/ui-toolkit` and `src/sdk` import nothing outside themselves, nor
+  outside `src/`. They are packages in waiting; keep them extractable by `git mv`.
+- `@base-ui/react`, `cmdk` and `react-resizable-panels` are imported only under
+  `src/ui-toolkit` and the old `src/ui`; `lucide-react` only under `src/ui-toolkit`.
 - `src/ui` holds no data fetching and no domain types. A component that knows about a
   `Network`, a `Run` or a `Component` belongs in `src/features`.
 - A new directory under `src/` is not a layer until `scripts/check-boundaries.ts` lists
   it. Change a rule there and in this table together.
-- `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`; tests
-  import `gridTestId` from `#/lib/data-grid/testing`.
+- `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/` and
+  `src/ui-toolkit/`; tests import `gridTestId` from `#/lib/data-grid/testing`.
 - `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.
 
 ## The SDK
@@ -168,14 +172,18 @@ Route loaders prefetch; components read from the cache.
 
 ## UI
 
-- Add components with `pnpm dlx shadcn@latest add <component>`. Hand-write one only
-  when the registry has no equivalent and the piece is domain-free; it goes flat beside
-  the CLI output in `src/ui/components/`. A hand-written file opens with a comment
-  saying so, and a CLI file carrying a hand edit opens with a comment naming the edit,
-  because `--overwrite` silently discards it.
-- Base UI and Phosphor icons, never Radix or Lucide. `biome.json`'s
-  `noRestrictedImports` holds the bans. They are on imports, not the lockfile: `cmdk`
-  depends on `@radix-ui/react-dialog`.
+- **The shadcn CLI writes into `src/ui-toolkit`** (its `CLAUDE.md`), never into the old
+  `src/ui`, which is untouched until each old screen's redesign replaces it. A new piece
+  for an old screen is hand-written flat in `src/ui/components/`, domain-free, opening
+  with a comment saying so; a CLI file there carrying a hand edit opens with a comment
+  naming the edit.
+- Base UI, never Radix. Icons are Phosphor in the old `src/ui` and Lucide in the toolkit
+  only. `biome.json`'s `noRestrictedImports` holds the bans, by directory. They are on
+  imports, not the lockfile: `cmdk` depends on `@radix-ui/react-dialog`.
+- **Biome's Tailwind rules (`noTailwindArbitraryValue`, `noTailwindRawColors`,
+  `noTailwindRestyledComponents`) are errors outside `src/ui-toolkit` and `src/ui`.**
+  The old files that predate them are listed in `biome.json`'s last override; that list
+  only shrinks, as each old screen goes.
 - Flat directories, not atomic design.
 - **Warning text and solid dots are `warning`; borders, icons and rings are
   `warning-accent`,** as are the tints behind text (`bg-warning-accent/10`). `warning` is

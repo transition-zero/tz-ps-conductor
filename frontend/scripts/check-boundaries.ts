@@ -3,7 +3,15 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Node, type Program, parseSync, visitorKeys } from "oxc-parser";
 
-const LAYERS = ["ui", "sdk", "lib", "features", "routes", "test"] as const;
+const LAYERS = [
+	"ui",
+	"ui-toolkit",
+	"sdk",
+	"lib",
+	"features",
+	"routes",
+	"test",
+] as const;
 
 type Layer = (typeof LAYERS)[number] | "app";
 
@@ -17,6 +25,7 @@ export type Rule =
 	| "ui-layout"
 	| "ui-data-fetching"
 	| "grid-import"
+	| "primitive-import"
 	| "chart-import"
 	| "styles-import"
 	| "msw-unhandled"
@@ -32,12 +41,31 @@ export interface Violation {
 // `test` is not listed as a target anywhere: only test files may import it.
 const MAY_IMPORT: Record<Layer, readonly Target[]> = {
 	ui: ["ui"],
+	"ui-toolkit": ["ui-toolkit"],
 	sdk: ["sdk"],
-	lib: ["lib", "ui", "sdk"],
-	features: ["features", "lib", "ui", "sdk"],
-	routes: ["routes", "features", "lib", "ui", "sdk", "app", "outside"],
-	app: ["app", "routes", "lib", "ui", "sdk", "outside"],
-	test: ["app", "routes", "features", "lib", "ui", "sdk", "outside"],
+	lib: ["lib", "ui", "ui-toolkit", "sdk"],
+	features: ["features", "lib", "ui", "ui-toolkit", "sdk"],
+	routes: [
+		"routes",
+		"features",
+		"lib",
+		"ui",
+		"ui-toolkit",
+		"sdk",
+		"app",
+		"outside",
+	],
+	app: ["app", "routes", "lib", "ui", "ui-toolkit", "sdk", "outside"],
+	test: [
+		"app",
+		"routes",
+		"features",
+		"lib",
+		"ui",
+		"ui-toolkit",
+		"sdk",
+		"outside",
+	],
 };
 
 const SDK_HAND_WRITTEN = ["client.ts"];
@@ -46,19 +74,39 @@ const UI_CLI_DIRECTORIES = ["components", "hooks", "lib"];
 
 const UI_DATA_FETCHING_PACKAGES = ["@tanstack/react-query"];
 
-// A package imported only under its wrapper's directory.
+// A package imported only under its wrappers' directories. The old src/ui keeps the
+// primitives until it is deleted, and the two run files name a Base UI type only.
 const CONFINED = [
 	{
 		rule: "grid-import",
 		names: "ag-grid-* and ag-charts-*",
 		package: /^ag-(grid|charts)-/,
-		wrapper: "lib/data-grid",
+		wrappers: ["lib/data-grid", "ui-toolkit"],
+		except: [],
 	},
 	{
 		rule: "chart-import",
 		names: "uplot",
 		package: /^uplot(\/|$)/,
-		wrapper: "lib/chart",
+		wrappers: ["lib/chart"],
+		except: [],
+	},
+	{
+		rule: "primitive-import",
+		names: "@base-ui/react, cmdk and react-resizable-panels",
+		package: /^(@base-ui\/react|cmdk|react-resizable-panels)(\/|$)/,
+		wrappers: ["ui-toolkit", "ui"],
+		except: [
+			"features/runs/run-log-preview.tsx",
+			"features/runs/run-status.tsx",
+		],
+	},
+	{
+		rule: "primitive-import",
+		names: "lucide-react",
+		package: /^lucide-react(\/|$)/,
+		wrappers: ["ui-toolkit"],
+		except: [],
 	},
 ] as const;
 
@@ -142,17 +190,24 @@ export function checkBoundaries(root: string): Violation[] {
 
 		const inside = toPosix(relative(src, file));
 		const confinedHere = CONFINED.filter(
-			({ wrapper }) => !inside.startsWith(`${wrapper}/`),
+			({ wrappers, except }) =>
+				!wrappers.some((wrapper) => inside.startsWith(`${wrapper}/`)) &&
+				!(except as readonly string[]).includes(inside),
 		);
 
 		if (STYLESHEET.test(file)) {
 			for (const { specifier, line } of cssImports(file)) {
-				for (const { rule, names, package: pattern, wrapper } of confinedHere) {
+				for (const {
+					rule,
+					names,
+					package: pattern,
+					wrappers,
+				} of confinedHere) {
 					if (pattern.test(specifier)) {
 						report(
 							rule,
 							file,
-							`${names} are imported only in src/${wrapper}: ${specifier} (line ${line})`,
+							`${names} are imported only in ${wrappers.map((wrapper) => `src/${wrapper}`).join(", ")}: ${specifier} (line ${line})`,
 						);
 					}
 				}
@@ -175,12 +230,17 @@ export function checkBoundaries(root: string): Violation[] {
 				if (layer === "ui" && isPackage(specifier, UI_DATA_FETCHING_PACKAGES)) {
 					report("ui-data-fetching", file, `ui fetches no data: ${where}`);
 				}
-				for (const { rule, names, package: pattern, wrapper } of confinedHere) {
+				for (const {
+					rule,
+					names,
+					package: pattern,
+					wrappers,
+				} of confinedHere) {
 					if (pattern.test(specifier)) {
 						report(
 							rule,
 							file,
-							`${names} are imported only in src/${wrapper}: ${where}`,
+							`${names} are imported only in ${wrappers.map((wrapper) => `src/${wrapper}`).join(", ")}: ${where}`,
 						);
 					}
 				}
@@ -225,14 +285,18 @@ function checkInvariants(
 	root: string,
 	report: (rule: Rule, file: string, detail: string) => void,
 ) {
-	const styles = join(root, "src/ui/styles.css");
-	const css = readIfExists(styles).replace(/\/\*[\s\S]*?\*\//g, "");
-	if (!/^\s*@import\s+["']shadcn\/tailwind\.css["']/m.test(css)) {
-		report(
-			"styles-import",
-			styles,
-			'must keep @import "shadcn/tailwind.css"; generated components use its utilities',
+	for (const styles of ["src/ui/styles.css", "src/ui-toolkit/styles.css"]) {
+		const css = readIfExists(join(root, styles)).replace(
+			/\/\*[\s\S]*?\*\//g,
+			"",
 		);
+		if (!/^\s*@import\s+["']shadcn\/tailwind\.css["']/m.test(css)) {
+			report(
+				"styles-import",
+				join(root, styles),
+				'must keep @import "shadcn/tailwind.css"; generated components use its utilities',
+			);
+		}
 	}
 
 	const setup = join(root, "src/test/setup.ts");

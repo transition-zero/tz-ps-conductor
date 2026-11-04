@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api grammar routes check e2e e2e-visual e2e-update-snapshots a11y-audit
+.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage registry api grammar routes check e2e e2e-visual e2e-update-snapshots a11y-audit
 
 # `api` runs here too, so a contract that moved under you is picked up on install.
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
@@ -39,6 +39,11 @@ test-watch:
 
 coverage:
 	pnpm test:coverage
+
+# Builds the toolkit's registry from src/ui-toolkit/registry.json into an ignored
+# directory, so the registry form never rots. CI runs it; nothing serves the output.
+registry:
+	pnpm exec shadcn build src/ui-toolkit/registry.json --output .registry
 
 # Regenerate the typed client, Query hooks and MSW handlers from
 # contracts/openapi. Rerun after any change to the contract.

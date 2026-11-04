@@ -1,0 +1,17 @@
+# UI toolkit
+
+`@transitionzero/ui/*` is this folder, through `tsconfig.json` `paths`. The design is
+`docs/specs/2026-11-04-ui-toolkit-design.md`.
+
+- **Preset `b1Z5tl0eu`** (https://ui.shadcn.com/create?preset=b1Z5tl0eu), on Base UI
+  with RTL on. `frontend/components.json` is this folder's, so
+  `pnpm dlx shadcn@latest add <component>` from `frontend/` writes `components/`. Never
+  add a CLI component by hand. The old `src/ui` has no CLI support and stays untouched
+  until it is deleted; the two coexist for the life of the redesign.
+- **`styles.css` is the one hand-edited file.** A CLI component carrying a hand edit
+  opens with a comment naming the edit, because `--overwrite` discards it; a hand-written
+  file opens with a comment saying so.
+- This folder imports only itself and its npm packages. The primitives (`@base-ui/react`,
+  `lucide-react`, `cmdk`, `react-resizable-panels`) are imported here only, and Biome's
+  Tailwind rules are off here only.
+- `registry.json` lists every component; `make registry` builds it.
