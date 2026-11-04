@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping
+import types
+from collections.abc import Iterator, Mapping
 from enum import Enum
-from typing import Any, Final
+from typing import Any, Final, Union, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
 from tz_ps_models import HandoverKeys, ObjectKey
@@ -24,12 +25,18 @@ _NETWORK: Final = "network"
 
 _MODEL: Final = "model"
 
+_CLASS: Final = "class"
+
+_FIELDS: Final = "fields"
+
 _PLAIN: Final = "plain"
 
 # A model's own config refuses a second one, so the annotation sits inside a tuple.
 _ARBITRARY_TYPES: Final = ConfigDict(arbitrary_types_allowed=True)
 
 _ANY: Final[TypeAdapter[Any]] = TypeAdapter(Any)
+
+_UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
 
 
 class StepOutputs:
@@ -55,9 +62,7 @@ class StepOutputs:
         """Raises StepOutputNotRecordedError when the step kept no output."""
         node = self._read_record(step_key)[_VALUE]
         # Only a step of this run's workflow keeps an output, and its last key part is its id.
-        adapter = _build_adapter(self._output_types[step_key.rsplit("/", 1)[-1]])
-        (output,) = adapter.validate_python((_load_value(node),))
-        return output
+        return _load_value(node, self._output_types[step_key.rsplit("/", 1)[-1]])
 
     def _read_record(self, step_key: str) -> dict[str, JsonValue]:
         key = ObjectKey(f"{self._build_prefix(step_key)}/{_RECORD_FILE}")
@@ -90,7 +95,7 @@ def _write_value(value: object, prefix: str) -> JsonValue:
     if isinstance(value, Network):
         return {_NETWORK: _write_network(value, prefix)}
     if isinstance(value, BaseModel):
-        return {_MODEL: _write_fields(value, prefix)}
+        return {_MODEL: _write_model(value, prefix)}
     return {_PLAIN: _serialize_plain_value(value, prefix)}
 
 
@@ -99,6 +104,14 @@ def _write_network(network: Network, prefix: str) -> JsonValue:
     network.write_handover(keys)
     dumped: JsonValue = keys.model_dump(mode="json")
     return dumped
+
+
+def _write_model(model: BaseModel, prefix: str) -> JsonValue:
+    return {_CLASS: _build_class_name(type(model)), _FIELDS: _write_fields(model, prefix)}
+
+
+def _build_class_name(model_class: type[BaseModel]) -> str:
+    return f"{model_class.__module__}.{model_class.__qualname__}"
 
 
 def _write_fields(model: BaseModel, prefix: str) -> JsonValue:
@@ -111,34 +124,71 @@ def _write_fields(model: BaseModel, prefix: str) -> JsonValue:
 def _serialize_plain_value(value: object, prefix: str) -> JsonValue:
     """JSON holds no infinity and no NaN, and pydantic writes either as null."""
     _validate_finite_numbers(value, prefix)
+    _validate_dict_keys(value, prefix)
     plain: JsonValue = _ANY.dump_python(value, mode="json")
     return plain
 
 
 def _validate_finite_numbers(value: object, prefix: str) -> None:
+    for held in _iterate_held_values(value):
+        if isinstance(held, float) and not math.isfinite(held):
+            raise UnsupportedValueError(
+                f"the step output at {prefix!r} holds {held!r}, and a plain value holds only "
+                "finite floats"
+            )
+
+
+def _validate_dict_keys(value: object, prefix: str) -> None:
+    """JSON writes a tuple key as a string, which no read turns back into a tuple."""
+    for held in _iterate_held_values(value):
+        if isinstance(held, dict) and any(isinstance(key, tuple) for key in held):
+            raise UnsupportedValueError(
+                f"the step output at {prefix!r} holds a dict with a tuple key, and a plain "
+                "value holds no tuple key"
+            )
+
+
+def _iterate_held_values(value: object) -> Iterator[object]:
+    yield value
     if isinstance(value, Enum):
-        _validate_finite_numbers(value.value, prefix)
-    if isinstance(value, float) and not math.isfinite(value):
-        raise UnsupportedValueError(
-            f"the step output at {prefix!r} holds {value!r}, and a plain value holds only "
-            "finite floats"
-        )
+        yield from _iterate_held_values(value.value)
     if isinstance(value, tuple | list):
         for held in value:
-            _validate_finite_numbers(held, prefix)
+            yield from _iterate_held_values(held)
     if isinstance(value, dict):
         for held in [*value, *value.values()]:
-            _validate_finite_numbers(held, prefix)
+            yield from _iterate_held_values(held)
 
 
-def _load_value(node: JsonValue) -> object:
-    """Reads each handover that ``node`` names. A model's fields come back as a mapping,
-    which the output type then validates."""
+def _load_value(node: JsonValue, output_type: Any) -> object:
     assert isinstance(node, Mapping)
     ((kind, held),) = node.items()
     if kind == _NETWORK:
         return Network.load_handover(HandoverKeys.model_validate(held))
     if kind == _MODEL:
         assert isinstance(held, Mapping)
-        return {name: _load_value(field) for name, field in held.items()}
-    return held
+        return _load_model(held, output_type)
+    (plain,) = _build_adapter(output_type).validate_python((held,))
+    return plain
+
+
+def _load_model(node: Mapping[str, JsonValue], output_type: Any) -> BaseModel:
+    """Does not validate, as a field validator must not run a second time and a field is
+    stored by its name, not by its alias."""
+    class_name, fields = node[_CLASS], node[_FIELDS]
+    assert isinstance(class_name, str) and isinstance(fields, Mapping)
+    model_class = _list_model_classes(output_type)[class_name]
+    values: dict[str, Any] = {
+        name: _load_value(field, model_class.model_fields[name].annotation)
+        for name, field in fields.items()
+    }
+    return model_class.model_construct(**values)
+
+
+def _list_model_classes(output_type: Any) -> dict[str, type[BaseModel]]:
+    members = get_args(output_type) if get_origin(output_type) in _UNION_ORIGINS else (output_type,)
+    return {
+        _build_class_name(member): member
+        for member in members
+        if isinstance(member, type) and issubclass(member, BaseModel)
+    }
