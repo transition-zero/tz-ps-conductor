@@ -18,3 +18,6 @@
 - **A screen uses only a component whose stories are tagged `stable`.** The designer
   moves a tag from `draft` through `review` to `stable` in the published Storybook; review
   enforces the rule, and `stories.test.ts` checks only that each story carries one tag.
+- **"Vite unexpectedly reloaded a test" after moving between rungs** is a stale Vite
+  dependency cache, not a broken story. Delete `frontend/node_modules/.vite` and rerun;
+  CI starts cold and never sees it.
