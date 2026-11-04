@@ -1,35 +1,28 @@
 from __future__ import annotations
 
+import functools
 import inspect
-import sys
 from collections.abc import Callable
-from dataclasses import dataclass
-from enum import Enum, StrEnum
-from typing import Final
+from typing import cast
 
-from tz_ps_workflow._modules import is_importable, is_module_attribute
+from tz_ps_workflow._engine import StepInvocation, run_step_of_active_run
+from tz_ps_workflow._modules import is_module_attribute
+from tz_ps_workflow._outputs import is_step_output_type
+from tz_ps_workflow._step_definition import (
+    Recovery,
+    StepDefinition,
+    find_step_definition,
+    set_step_definition,
+)
+from tz_ps_workflow._types import build_type_text, get_return_type
 from tz_ps_workflow.errors import (
     MissingAnnotationError,
     NotAStepError,
     ReservedNameError,
     UnimportableStepError,
+    UnresolvedAnnotationError,
+    UnsupportedReturnTypeError,
 )
-
-_DEFINITION_ATTRIBUTE: Final = "__step_definition__"
-
-
-class Recovery(StrEnum):
-    RECORD = "record"
-    RECOMPUTE = "recompute"
-
-
-@dataclass(frozen=True)
-class StepDefinition:
-    name: str
-    version: int
-    recovery: Recovery
-    label: str | None
-    group: str | None
 
 
 def step[F: Callable[..., object]](
@@ -40,21 +33,24 @@ def step[F: Callable[..., object]](
     label: str | None = None,
     group: str | None = None,
 ) -> Callable[[F], F]:
-    definition = StepDefinition(name, version, recovery, label, group)
+    """The step that a generated module calls takes ``id=`` beside the function's own
+    arguments, and runs in the workflow run. A call with no ``id`` is a plain call."""
 
-    def set_step_definition(function: F) -> F:
+    def build_step(function: F) -> F:
         _validate_function(function)
         _validate_signature(function)
-        setattr(function, _DEFINITION_ATTRIBUTE, definition)
-        return function
+        _validate_resolvable_return_type(function)
+        is_async = inspect.iscoroutinefunction(function)
+        definition = StepDefinition(name, version, recovery, label, group, is_async)
+        return cast(F, _build_step_function(function, definition))
 
-    return set_step_definition
+    return build_step
 
 
 def get_step_definition(function: Callable[..., object]) -> StepDefinition:
-    if not _is_step(function):
+    definition = find_step_definition(function)
+    if definition is None:
         raise NotAStepError(f"{_build_callable_text(function)} has no @step")
-    definition: StepDefinition = getattr(function, _DEFINITION_ATTRIBUTE)
     return definition
 
 
@@ -71,25 +67,36 @@ def validate_importable_step(function: Callable[..., object]) -> None:
         )
 
 
-def is_step_enum(value_type: object) -> bool:
-    """An Enum that a step module defines. Until the step registry exists, a step module is
-    any module that holds a top-level step."""
-    if not (isinstance(value_type, type) and issubclass(value_type, Enum)):
-        return False
-    return is_importable(value_type) and _is_step_module(value_type.__module__)
+def validate_step_return_type(function: Callable[..., object]) -> None:
+    annotation = get_return_type(function)
+    if not is_step_output_type(annotation, function.__module__):
+        raise UnsupportedReturnTypeError(
+            f"the step {function.__name__!r} returns {build_type_text(annotation)}; a step "
+            "returns a Network, a plain value, or a frozen pydantic model whose fields are of "
+            "these"
+        )
 
 
-def _is_step_module(name: str) -> bool:
-    attributes = vars(sys.modules[name]).values()
-    return any(_is_step_defined_in(value, name) for value in attributes)
+def _build_step_function(
+    function: Callable[..., object], definition: StepDefinition
+) -> Callable[..., object]:
+    # The generated module imports a step by its __module__ and __name__, which wraps keeps.
+    @functools.wraps(function)
+    def run_step(*args: object, id: str | None = None, **kwargs: object) -> object:
+        if id is None:
+            return function(*args, **kwargs)
+        return run_step_of_active_run(StepInvocation(function, definition, id, args, kwargs))
+
+    set_step_definition(run_step, definition)
+    return run_step
 
 
-def _is_step_defined_in(value: object, module: str) -> bool:
-    return inspect.isfunction(value) and value.__module__ == module and _is_step(value)
-
-
-def _is_step(function: Callable[..., object]) -> bool:
-    return isinstance(getattr(function, _DEFINITION_ATTRIBUTE, None), StepDefinition)
+def _validate_resolvable_return_type(function: Callable[..., object]) -> None:
+    try:
+        validate_step_return_type(function)
+    except UnresolvedAnnotationError:
+        # A name defined later in the module resolves by add_step, which checks again.
+        return
 
 
 def _build_callable_text(function: object) -> str:

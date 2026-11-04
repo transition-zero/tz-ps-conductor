@@ -4089,7 +4089,9 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_workflow" }
 dependencies = [
     { name = "pydantic" },
+    { name = "tz-ps-composer-backend" },
     { name = "tz-ps-models" },
+    { name = "tz-ps-ports" },
 ]
 
 [package.dev-dependencies]
@@ -4101,7 +4103,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
+    { name = "tz-ps-composer-backend", editable = "." },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]
 
 [package.metadata.requires-dev]
