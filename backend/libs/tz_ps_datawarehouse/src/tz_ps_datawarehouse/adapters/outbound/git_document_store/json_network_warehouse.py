@@ -49,6 +49,7 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkVersion,
     ProjectModel,
+    RunValueName,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -73,6 +74,10 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     write_both_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound._run_values import (
+    copy_run_values,
+    read_run_value_names,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
@@ -97,9 +102,12 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_document 
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
+    build_fresh_run_values_name,
     build_fresh_series_name,
     build_network_record_path,
+    build_run_values_path,
     build_series_directory,
+    discard_run_values_except,
     discard_series_except,
     list_network_record_paths,
     record_lock,
@@ -129,6 +137,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     build_record,
     build_split_record,
     build_unsplit_record,
+    find_run_values_name,
     parse_authoring_step,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -200,11 +209,29 @@ class _NewVersion:
             return list_renamed_series(self.content)
         return {}
 
+    @property
+    def run_values(self) -> StoredObject | None:
+        if isinstance(self.content, SolveResult) and self.content.handover is not None:
+            return self.content.handover.run_values
+        return None
+
+
+def _copy_run_values(path: Path, run_values: StoredObject | Path | None) -> str | None:
+    """The fresh name the record's run values were copied to, or None when it has none."""
+    name = build_fresh_run_values_name()
+    if not copy_run_values(run_values, build_run_values_path(path, name)):
+        return None
+    return name
+
 
 class JsonNetworkWarehouse(NetworkWarehouse):
     @property
     def keeps_history(self) -> bool:
         return False
+
+    @property
+    def keeps_run_values(self) -> bool:
+        return True
 
     @property
     def has_unique_version_ids(self) -> bool:
@@ -330,8 +357,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         series_values: Mapping[SeriesIdentity, FloatArray] | None = None,
         authoring_step: AuthoringStep | None = None,
         series_sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
+        run_values: StoredObject | Path | None = None,
     ) -> None:
-        """The same write, for a caller that holds a document and not a NetworkModel."""
+        """The same write, for a caller that holds a document and not a NetworkModel.
+        ``run_values`` is where the version's run values are, when it has any."""
         record = build_split_record(
             document,
             created_at,
@@ -344,7 +373,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             series_sources,
         )
         authors = _FirstVersionAuthors(authoring_import_id, authoring_step)
-        self._write_record(path, authors.build_record_with_authors(record))
+        self._write_record(path, authors.build_record_with_authors(record), run_values)
 
     def _write_document_onto_held_partitions(
         self, path: Path, document: dict[str, Any], created_at: datetime
@@ -360,6 +389,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
         held.discard_partitions_except(parse_partition_pairs(document))
         discard_series_except(path, keep=held.location.name)
+        discard_run_values_except(path, keep=None)
 
     def _write_document_over_partitions(
         self,
@@ -368,6 +398,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         created_at: datetime,
         partitions: StoredSeries,
         authoring_import_id: str | None = None,
+        run_values: StoredObject | Path | None = None,
         authoring_step: AuthoringStep | None = None,
     ) -> None:
         """``document`` is already split, and ``partitions`` holds every partition it
@@ -376,24 +407,29 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         partitions.write_copy(build_series_directory(path, fresh))
         authors = _FirstVersionAuthors(authoring_import_id, authoring_step)
         record = authors.build_record_with_authors(build_unsplit_record(document, created_at))
-        self._publish_series(path, record, fresh)
+        self._publish_series(path, record, fresh, _copy_run_values(path, run_values))
 
-    def _write_record(self, path: Path, record: SplitRecord) -> None:
+    def _write_record(
+        self, path: Path, record: SplitRecord, run_values: StoredObject | Path | None = None
+    ) -> None:
         fresh = build_fresh_series_name()
         StoredSeries(build_series_directory(path, fresh), self._limits).write(
             record.series_values,
             record.series_to_copy_from_update,
             record.series_to_copy_from_previous_version,
         )
-        self._publish_series(path, record, fresh)
+        self._publish_series(path, record, fresh, _copy_run_values(path, run_values))
 
     @staticmethod
-    def _publish_series(path: Path, record: SplitRecord, fresh: str) -> None:
+    def _publish_series(
+        path: Path, record: SplitRecord, fresh: str, run_values_name: str | None = None
+    ) -> None:
         # The document names its partitions, so writing it is the only step that can
         # publish them: until it lands, the previous document still names the previous
         # set and nothing has removed those.
-        write_atomically(path, record.serialize(fresh, uuid4().hex))
+        write_atomically(path, record.serialize(fresh, uuid4().hex, run_values_name))
         discard_series_except(path, keep=fresh)
+        discard_run_values_except(path, keep=run_values_name)
 
     def add(
         self,
@@ -549,6 +585,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 new.kept_timesteps,
                 series_values=new.series_values,
                 series_sources=new.series_sources,
+                run_values=new.run_values,
             )
         return self._build_version_info(path, created_at, NetworkStatus(document["status"]))
 
@@ -858,6 +895,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with self._hold_existing_record(key) as path:
             path.unlink()
             discard_series_except(path, keep=None)
+            discard_run_values_except(path, keep=None)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
@@ -882,6 +920,18 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             raise_logged(logger, VersionNotFoundError(key, version_id))
         logger.debug("read record for network %r (project %r)", key.name, key.project)
         return record if record.key == key else record.model_copy(update={"key": key})
+
+    def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        with self._hold_existing_record(key) as path:
+            if version_id is not None:
+                self._validate_version(path, key, version_id)
+            name = find_run_values_name(StoredNetwork.payload_in(path))
+            held = None if name is None else build_run_values_path(path, name)
+            names = read_run_value_names(held, self._limits)
+        logger.debug("listed the run values of network %r (project %r)", key.name, key.project)
+        return names
 
     def list_versions(
         self,

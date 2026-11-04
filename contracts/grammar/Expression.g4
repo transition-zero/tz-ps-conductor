@@ -6,28 +6,50 @@ constraint : expression sense expression EOF ;
 
 expression : term ((PLUS | MINUS) term)* ;
 
-term : MINUS? (NUMBER (STAR quantity)? | quantity) ;
+term : factor ((STAR | SLASH) factor)* ;
 
-quantity : SUM LPAR reference RPAR ;
+// Each choice is made on one token, here and below: ANTLR reports a choice that no
+// alternative takes at the choice's start, so a later token would be refused there. A
+// call and a reference both start with a name, so the token after it chooses.
+factor : MINUS factor | NUMBER | LPAR expression RPAR | name (arguments | reference) ;
 
-reference : name filters? DOT name ;
+arguments : LPAR (argument (COMMA argument)*)? RPAR ;
 
-filters : LSQB filter (COMMA filter)* RSQB ;
+argument : OVER ASSIGN name | expression ;
 
-// Each choice is made on one token, here and in `term`: ANTLR reports a choice that no
-// alternative takes at the choice's start, so a later token would be refused there.
-filter : name (ASSIGN value | IN LPAR value (COMMA value)* RPAR) ;
+// With no attribute, a reference is a selection, which only a measure takes.
+reference : selection? (DOT name (DOT name)?)? ;
 
-name : WORD | SUM | IN ;
+selection : LSQB (names | filter (COMMA filter)*) RSQB ;
 
-value : STRING | WORD | NUMBER | SUM | IN ;
+names : STRING (COMMA STRING)* ;
+
+filter : name (DOT name)? (
+      ASSIGN value
+    | NE value
+    | (LT | LE | GT | GE) number
+    | IN values
+    | NOT IN values
+    | LIKE value
+    ) ;
+
+values : LPAR value (COMMA value)* RPAR ;
+
+number : MINUS? NUMBER ;
+
+name : WORD | IN | NOT | LIKE ;
+
+value : STRING | WORD | NUMBER | IN | NOT | LIKE ;
 
 sense : EQ | LE | GE | GT | LT | ASSIGN ;
 
 // A keyword comes before WORD: on a tie in length the first rule wins.
-SUM : 'sum' ;
 IN : 'in' ;
+NOT : 'not' ;
+LIKE : 'like' ;
+OVER : 'over' ;
 EQ : '==' ;
+NE : '!=' ;
 LE : '<=' ;
 GE : '>=' ;
 GT : '>' ;
@@ -36,6 +58,7 @@ ASSIGN : '=' ;
 PLUS : '+' ;
 MINUS : '-' ;
 STAR : '*' ;
+SLASH : '/' ;
 LPAR : '(' ;
 RPAR : ')' ;
 LSQB : '[' ;

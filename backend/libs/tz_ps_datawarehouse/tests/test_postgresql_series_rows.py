@@ -35,6 +35,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     build_values_in_version_without_series_query,
     find_version,
 )
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -75,6 +76,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         series_support=SeriesSupport.OPTIONAL,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 

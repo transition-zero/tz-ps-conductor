@@ -9,6 +9,7 @@ class CapabilityReason(StrEnum):
 
     CONFIGURED = "configured"
     GIT_NOT_INSTALLED = "git-not-installed"
+    STORAGE_KEEPS_NO_MEASURES = "storage-keeps-no-measures"
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class Capabilities:
     """Each capability is named for what a user can do, never for the adapter behind it."""
 
     network_history: Capability
+    run_measures: Capability
 
 
 def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capability:
@@ -42,4 +44,19 @@ def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capa
         False,
         CapabilityReason.CONFIGURED,
         "This storage keeps only the current version of each network.",
+    )
+
+
+def build_run_measures(keeps_run_values: bool) -> Capability:
+    if keeps_run_values:
+        return Capability(
+            True,
+            CapabilityReason.CONFIGURED,
+            "This storage keeps the measures each run computes.",
+        )
+    return Capability(
+        False,
+        CapabilityReason.STORAGE_KEEPS_NO_MEASURES,
+        "This storage does not keep the measures a run computes. Set "
+        "storage.warehouse_kind to GIT or NON_VERSIONED to keep them.",
     )

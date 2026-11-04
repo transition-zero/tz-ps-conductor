@@ -86,6 +86,7 @@ def solve_handover(
         _get_objective(read.network),
         seconds,
         build_constraint_metadata(read.network, compiled),
+        objective_constant=float(read.network.objective_constant or 0.0),
     )
     _clear_model(read.network)
     logger.info(

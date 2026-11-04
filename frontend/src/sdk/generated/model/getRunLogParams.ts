@@ -54,15 +54,15 @@
  */
 
 export type GetRunLogParams = {
-/**
- * The `seq` of the last line already read.
- * @minimum 0
- */
-after?: number;
-/**
- * The most lines one page holds. Outside its bounds is a 422.
- * @minimum 1
- * @maximum 10000
- */
-limit?: number;
+  /**
+   * The `seq` of the last line already read.
+   * @minimum 0
+   */
+  after?: number;
+  /**
+   * The most lines one page holds. Outside its bounds is a 422.
+   * @minimum 1
+   * @maximum 10000
+   */
+  limit?: number;
 };

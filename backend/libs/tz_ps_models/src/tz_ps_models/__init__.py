@@ -132,6 +132,7 @@ from tz_ps_models.run import (
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
 from tz_ps_models.run_result import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     SOLVE_TIME,
     ConstraintResult,
     RunAttribute,
@@ -139,6 +140,7 @@ from tz_ps_models.run_result import (
     build_constraint_binding_key,
     build_constraint_dual_key,
 )
+from tz_ps_models.run_values import RUN_VALUES_COLUMNS, RunValueKind, RunValueName
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
@@ -279,7 +281,11 @@ __all__ = [
     "JobStatus",
     "RecordResult",
     "OBJECTIVE",
+    "OBJECTIVE_CONSTANT",
     "SOLVE_TIME",
+    "RUN_VALUES_COLUMNS",
+    "RunValueKind",
+    "RunValueName",
     "RunAttribute",
     "RunResult",
     "ConstraintResult",

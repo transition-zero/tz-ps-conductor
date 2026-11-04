@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import ComponentType, PortFamily
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
@@ -386,6 +387,7 @@ def _generator_type() -> ComponentType:
                 display_name="p_max_pu",
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
+                kind=AttributeKind.INPUT,
             ),
         ),
     )
@@ -447,6 +449,7 @@ def _parameter_type(name: str, support: SeriesSupport, *, is_output: bool) -> Pa
         display_name=name,
         series_support=support,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 

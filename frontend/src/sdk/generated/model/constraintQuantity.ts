@@ -52,12 +52,13 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { AttributeKind } from './attributeKind.ts';
 
 export interface ConstraintQuantity {
   /** What an expression names inside `sum(...)`, e.g. `Link.p_nom`. */
   name: string;
-  /** The framework's word for how the quantity enters a solve. PyPSA's are `capacity` (a variable for an extendable component, a constant for a fixed one), `dispatch` (a variable at every timestep) and `input` (a constant). Calliope's are `investment` (one variable per index) and `dispatch` (one variable per index and timestep). */
-  kind: string;
+  /** An `input` or a `variable`; a constraint names no `result`. */
+  kind: AttributeKind;
   /** The keys the quantity's `[...]` filter takes, e.g. `carrier`. */
   filter_keys: string[];
 }

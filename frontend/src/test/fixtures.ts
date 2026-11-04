@@ -117,6 +117,7 @@ export function field(
 		required: null,
 		series_support: "none",
 		is_output: false,
+		kind: overrides.is_output === true ? "result" : "input",
 		curve: null,
 		references: null,
 		default_rank: null,
@@ -271,28 +272,32 @@ export function solveOption(
 	};
 }
 
-// PyPSA's constraint vocabulary as the API publishes it.
+// Part of PyPSA's constraint vocabulary as the API publishes it: each type's variables,
+// then its inputs that may vary over time.
 export function pypsaConstraintVocabulary(): ConstraintVocabulary {
 	const one = ["name", "carrier", "bus"];
 	const two = [...one, "bus0", "bus1"];
 	return {
 		quantities: [
-			{ name: "Generator.p_nom", kind: "capacity", filter_keys: one },
-			{ name: "Line.s_nom", kind: "capacity", filter_keys: two },
-			{ name: "Link.p_nom", kind: "capacity", filter_keys: two },
-			{ name: "Process.p_nom", kind: "capacity", filter_keys: two },
-			{ name: "StorageUnit.p_nom", kind: "capacity", filter_keys: one },
-			{ name: "Store.e_nom", kind: "capacity", filter_keys: one },
+			{ name: "Generator.p_nom", kind: "variable", filter_keys: one },
+			{ name: "Generator.p", kind: "variable", filter_keys: one },
+			{ name: "Generator.p_max_pu", kind: "input", filter_keys: one },
+			{ name: "Line.s_nom", kind: "variable", filter_keys: two },
+			{ name: "Link.p_nom", kind: "variable", filter_keys: two },
+			{ name: "Link.p0", kind: "variable", filter_keys: two },
+			{ name: "Link.p1", kind: "variable", filter_keys: two },
+			{ name: "Link.efficiency", kind: "input", filter_keys: two },
+			{ name: "Load.p_set", kind: "input", filter_keys: one },
+			{ name: "Process.p_nom", kind: "variable", filter_keys: two },
+			{ name: "StorageUnit.p_nom", kind: "variable", filter_keys: one },
+			{ name: "StorageUnit.p_dispatch", kind: "variable", filter_keys: one },
+			{ name: "Store.e_nom", kind: "variable", filter_keys: one },
+			{ name: "Store.e", kind: "variable", filter_keys: one },
 			{
 				name: "Transformer.s_nom",
-				kind: "capacity",
+				kind: "variable",
 				filter_keys: ["name", "bus", "bus0", "bus1"],
 			},
-			{ name: "Generator.p", kind: "dispatch", filter_keys: one },
-			{ name: "Link.p0", kind: "dispatch", filter_keys: two },
-			{ name: "Link.p1", kind: "dispatch", filter_keys: two },
-			{ name: "StorageUnit.p_dispatch", kind: "dispatch", filter_keys: one },
-			{ name: "Load.p_set", kind: "input", filter_keys: one },
 		],
 		filter_keys: two,
 	};
@@ -388,5 +393,12 @@ const NETWORK_HISTORY = {
 export function capabilities(
 	history: keyof typeof NETWORK_HISTORY = "kept",
 ): Capabilities {
-	return { network_history: { ...NETWORK_HISTORY[history] } };
+	return {
+		network_history: { ...NETWORK_HISTORY[history] },
+		run_measures: {
+			is_available: true,
+			reason: "configured",
+			detail: "This storage keeps the measures each run computes.",
+		},
+	};
 }

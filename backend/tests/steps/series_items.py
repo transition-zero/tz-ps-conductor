@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -85,6 +86,7 @@ def _(
         series_support=SeriesSupport.OPTIONAL,
         display_name=field,
         is_output_field=False,
+        kind=AttributeKind.INPUT,
     )
     declared = ComponentType(
         name=component_type,
