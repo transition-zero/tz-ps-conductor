@@ -129,3 +129,19 @@ class DuplicateHandoverKeyError(Exception):
 
     def __str__(self) -> str:
         return f"a handover's topology and series cannot both be {str(self.key)!r}"
+
+
+class StepNotRecordedError(Exception):
+    """A ``StepRecorder`` raises it when it cannot record a step, so the step runs again when
+    the run continues.
+
+    The step key reaches ``Exception.__init__`` so that ``args`` matches the constructor, for
+    the reason ``TransientSolveError`` gives above.
+    """
+
+    def __init__(self, step_key: str) -> None:
+        super().__init__(step_key)
+        self.step_key = step_key
+
+    def __str__(self) -> str:
+        return f"the recorder did not record the step {self.step_key!r}"

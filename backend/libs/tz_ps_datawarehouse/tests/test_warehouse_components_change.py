@@ -20,6 +20,8 @@ from tz_ps_datawarehouse import (
     PutComponent,
     VersionConflictError,
 )
+from tz_ps_datawarehouse.adapters.outbound import _components_change
+from tz_ps_datawarehouse.adapters.outbound._components_change import build_parent_holdings
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
     StoredSeries,
@@ -486,3 +488,21 @@ def test_an_unknown_network_is_refused(networks: NetworkWarehouse) -> None:
             "change components",
             parent_version_id=VersionId.LATEST,
         )
+
+
+def test_the_parent_s_input_series_are_read_without_the_walk_over_its_components(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    document = _solved_network(3).model_dump(mode="json")
+
+    def refuse(document: Any) -> None:
+        raise AssertionError("the components were walked")
+
+    monkeypatch.setattr(_components_change, "document_without_results", refuse)
+
+    # Act
+    holdings = build_parent_holdings(document)
+
+    # Assert
+    assert holdings.input_series == {_held_series(GAS), _held_series(WIND)}
