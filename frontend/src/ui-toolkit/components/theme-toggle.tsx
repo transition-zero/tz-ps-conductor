@@ -1,4 +1,3 @@
-// Not shadcn CLI output: hand-written under the rule in src/ui-toolkit/CLAUDE.md.
 import { MoonIcon, SunIcon } from "lucide-react";
 import { Button } from "./button";
 import { useTheme } from "./theme-provider";

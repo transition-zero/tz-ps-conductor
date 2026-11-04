@@ -1,6 +1,5 @@
-// Not shadcn CLI output: hand-written under the rule in src/ui-toolkit/CLAUDE.md. The
-// light, dark or system choice, kept in localStorage under "theme" and applied as the
-// `dark` class on <html>, which the app's index.html also reads before first paint.
+// The light, dark or system choice, kept in localStorage under "theme" and applied as
+// the `dark` class on <html>, which the app's index.html also reads before first paint.
 import {
 	createContext,
 	type ReactNode,

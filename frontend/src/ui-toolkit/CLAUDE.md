@@ -8,9 +8,10 @@
   `pnpm dlx shadcn@latest add <component>` from `frontend/` writes `components/`. Never
   add a CLI component by hand. The old `src/ui` has no CLI support and stays untouched
   until it is deleted; the two coexist for the life of the redesign.
-- **`styles.css` is the one hand-edited file.** A CLI component carrying a hand edit
-  opens with a comment naming the edit, because `--overwrite` discards it; a hand-written
-  file opens with a comment saying so.
+- **A component is ours once `add` writes it.** Most carry edits for the design, and
+  `add --overwrite` discards them without a trace in the file, so never run it on a
+  component that exists. To take an upstream fix, `add` it in a scratch project and port
+  the change by hand. No file carries a header comment about its origin or its edits.
 - This folder imports only itself and its npm packages. The primitives (`@base-ui/react`,
   `lucide-react`, `cmdk`, `react-resizable-panels`) are imported here only, and Biome's
   Tailwind rules are off here only.

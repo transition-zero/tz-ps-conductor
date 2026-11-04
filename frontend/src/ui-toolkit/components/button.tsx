@@ -1,5 +1,3 @@
-// Hand edit on the CLI output, which --overwrite discards: the sizes are the two
-// controls of the design, sm (26px) and md (40px); lg, xl and icon-* are dropped.
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";

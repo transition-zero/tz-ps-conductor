@@ -175,6 +175,12 @@ redesign's spacing reads as `vega` rather than `nova`.
   one more mapping table to keep.
 
 **Decided:** A, by @Adam-Mould ([decision record](https://github.com/transition-zero/tz-ps-composer/issues/1461#issuecomment-6629437746), item 3).
+
+**Revised** by @Adam-Mould in the review of #1472: every component is the toolkit's own
+once `add` writes it, and most will carry edits for the design. `styles.css` holds the
+tokens; it is not the only hand-edited file. No component carries a header comment
+about its edits or its origin. The rule instead is that `add --overwrite` never runs
+on an existing component, in the toolkit's `CLAUDE.md`.
 shadcn's CSS-variable system is what every engineer knows, and the CLI keeps working.
 
 #### The mapping
@@ -369,7 +375,7 @@ The focus ring is `--ring`.
 
 Names are the toolkit's, not the prototype's. Each row is one file and one story. "CLI"
 means `pnpm dlx shadcn@latest add` against the preset, untouched; "CLI + variant" means
-CLI output with one marked edit for a variant the design needs; "hand-written" means a
+CLI output edited for a variant the design needs; "hand-written" means a
 file beside the CLI output in shadcn's shape; "moved" means Composer's existing code moved
 in. The screens were read by eye across eighteen frames covering every row of the "All
 screens" page, and by counting layer names across all 119 (`Table Cell` 9,825, `Button`
@@ -473,8 +479,8 @@ Stays in Composer: the network canvas and map, `VersionGraph`, `ConstraintsCard`
 
 ## Changes by package
 
-- `frontend/src/ui-toolkit` (new): `CLAUDE.md` (the preset code, the header-comment rule
-  for a hand edit, one story per component, no import from outside the folder, the `stable`
+- `frontend/src/ui-toolkit` (new): `CLAUDE.md` (the preset code, the rule that `add
+  --overwrite` never runs on an existing component, one story per component, no import from outside the folder, the `stable`
   tag, the engines' pass-through rule), `styles.css`, `components/*`, `hooks/*`, `lib/*`,
   `icons/*`, `data-grid/*`, `chart/*`, `*.stories.tsx` beside each file, `registry.json`.
 - `frontend/tsconfig.json`: `@transitionzero/ui/*` in `paths`. `frontend/components.json`:
