@@ -275,11 +275,15 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `updates.check_releases`. The OpenTelemetry SDK's own `OTEL_*` variables stay live, so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values
-  down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
-  `SolverDependencies`. The solver log's settings in `durable` reach the run store as one
-  `LogCap` and the solver as `SolverDependencies.log_poll_seconds`, never through
-  `StorageConfig`, `SolveRequest` or the sink. `durable.cancel_poll_seconds` reaches the
-  solve process as `SolveProcessSettings.poll_seconds`, apart from the log poll.
+  down: `DuckdbLimits` to each warehouse adapter and to `SolvedNetworkWriter`,
+  `SolveLimits` inside `SolverDependencies`. The solver log's settings in `durable` reach
+  the run store as one `LogCap` and the solver as `SolverDependencies.log_poll_seconds`,
+  never through `StorageConfig`, `SolveRequest` or the sink. `durable.cancel_poll_seconds`
+  reaches the solve process as `SolveProcessSettings.poll_seconds`, apart from the log poll.
+- **A config value stays inside the package whose code reads it.** A caller in another
+  package holds an object built at the root with the value inside, never the value
+  itself: `HandoverSpace` takes a `SolvedNetworkWriter`, not `DuckdbLimits` (owner,
+  2026-11-02).
 - **The frontend's `MAX_IMPORT_BYTES` repeats the default of
   `http_server.max_import_bytes`,** so a raised limit reaches only an API client. Change
   both together.
@@ -589,6 +593,11 @@ DuckDB binds that solver alone.
     again after the solver returns or raises. A solve can write its output handover
     after the cancel's delete.
   - The start-up sweep (`discard_orphan_handovers`), for each job that is gone or ended.
+- **A run's `HandoverInput` and `HandoverTarget` belong to their caller, and no action
+  deletes them.** `Runner.solve` refuses a key whose first segment is `handover` in any
+  case, because a disk that ignores case puts `Handover/` in the folder the sweep empties.
+- **A handover run writes its target and no version, in the publish, not the solve
+  step,** so a storage failure retries the write and a replay does not solve again.
 - **A handover is a copy of the numbers, never a reference to where a version keeps
   them:** git holds series as blobs, and a remote solve cannot reach the warehouse's disk.
 - **No `.nc` file passes between packages.** A reader opens one only through
@@ -614,6 +623,8 @@ DuckDB binds that solver alone.
 
 - **Write no new code that splits a series between document and parquet:**
   `_series_codec.build_version_to_write` does it.
+- **A solve into a handover writes its target at `HANDOVER_INLINE_LIMIT`,** in the format
+  of an input handover, so a later solve can read it.
 
 #### The warehouse write
 

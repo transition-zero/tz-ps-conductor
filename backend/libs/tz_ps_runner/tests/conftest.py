@@ -6,15 +6,18 @@ across them picks up a different package's conftest.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
+    DuckdbLimits,
     NetworkWarehouse,
     ProjectWarehouse,
     RunRequest,
     RunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     NetworkModel,
     NetworkRef,
@@ -92,17 +95,23 @@ def handover_store() -> ObjectStore:
 
 
 @pytest.fixture
+def handover_writer(tmp_path: Path) -> SolvedNetworkWriter:
+    return SolvedNetworkWriter(DuckdbLimits.build_default(tmp_path))
+
+
+@pytest.fixture
 def runner(
     run_store: RunStore,
     runner_executor: Executor,
     networks: NetworkWarehouse,
     projects: ProjectWarehouse,
     handover_store: ObjectStore,
+    handover_writer: SolvedNetworkWriter,
 ) -> Runner:
     return Runner(
         run_store=run_store,
         networks=networks,
         projects=projects,
         executor=runner_executor,
-        handover=HandoverSpace(handover_store),
+        handover=HandoverSpace(handover_store, handover_writer),
     )

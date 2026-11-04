@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 import tz_ps_calliope  # noqa: F401  (registers the framework, as discovery would)
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import StorageConfig, build_solved_network_writer
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
@@ -92,7 +92,7 @@ def relaunch(tmp_path: Path) -> Iterator[Relaunch]:
             projects=get_warehouse().projects,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
-            handover=HandoverSpace(store),
+            handover=HandoverSpace(store, build_solved_network_writer(storage)),
         )
         start_durable_runtime(
             DurableRuntime(

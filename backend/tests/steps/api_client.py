@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from tz_ps_http.app import build_app
 from tz_ps_http.routes import JSON_MEDIA_TYPE
+from tz_ps_models import HandoverKeys, ObjectKey
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
@@ -225,6 +226,12 @@ def add_dispatch_components(
     client: TestClient, project: str = PROJECT, network: str = NETWORK
 ) -> list[Response]:
     return add_components(client, DISPATCH_COMPONENTS, project, network)
+
+
+def build_handover_keys(prefix: str) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
 
 
 def store_dispatch_network(client: TestClient) -> None:

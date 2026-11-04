@@ -37,6 +37,7 @@ from tz_ps_models import (
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
 
 from tz_ps_runner.errors import (
+    ResultNotStoredError,
     RunCancelledError,
     RunFinishedError,
     RunHasNoResultsError,
@@ -45,9 +46,18 @@ from tz_ps_runner.errors import (
     UnknownSolverError,
 )
 from tz_ps_runner.fold import build_run_result
-from tz_ps_runner.handover import HandoverSpace
+from tz_ps_runner.handover import (
+    HandoverSpace,
+    validate_distinct_keys,
+    validate_unreserved_keys,
+)
 from tz_ps_runner.registry import SolverRegistry
-from tz_ps_runner.worker import LocalSolveWorker, find_versioned_network, read_current_key
+from tz_ps_runner.worker import (
+    LocalSolveWorker,
+    find_versioned_network,
+    read_current_key,
+    validate_matching_target,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +106,11 @@ class Runner:
         ``idempotency_key`` makes a retried submission return the first run instead of
         solving again; it raises IdempotencyConflictError if the key was used for
         another request. A key whose run already failed answers with that failed run
-        and starts no further attempt: submit again with no key for a fresh run."""
+        and starts no further attempt: submit again with no key for a fresh run.
+
+        Raises RunTargetMismatchError, HandoverKeyReservedError and HandoverKeySharedError
+        before it records a run."""
+        _validate_run_request(request)
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
         if submission.is_new or self._is_awaiting_dispatch(submission.job_id):
             self._dispatch(submission.job_id, request)
@@ -211,13 +225,13 @@ class Runner:
         return self.runs.get(self.runs.get_job(job_id).run_id)
 
     def get_result(self, run_id: str) -> RunResult:
-        # Results key to the run, so a further attempt must not hide them.
         run = self.get_run(run_id)
-        if run.finished_at is None:
-            raise self._build_no_results_error(run_id)
         network = find_versioned_network(run.input, run.target)
         if network is None:
-            raise UnknownResultError(run_id)
+            raise ResultNotStoredError(run_id)
+        # Results key to the run, so a further attempt must not hide them.
+        if run.finished_at is None:
+            raise self._build_no_results_error(run_id)
         key = read_current_key(self.projects, self.networks, run, network)
         try:
             version = run.output_version_id or self._find_authored_version(key, run_id)
@@ -300,6 +314,12 @@ class Runner:
         )
         self._set_waiter_result(job_id)
         return record_result
+
+
+def _validate_run_request(request: RunRequest) -> None:
+    validate_matching_target(request.input, request.target)
+    validate_unreserved_keys(request.input, request.target)
+    validate_distinct_keys(request.input, request.target)
 
 
 def _build_resolved_future(outcome: Outcome) -> Future[Outcome]:
