@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 import tomllib
-from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 from tz_ps_solver_sienna.pins import read_pins
 from tz_ps_solver_sienna.runtime import PROJECT
+from tz_ps_testing.paths import REPOSITORY
 
 from tests.support.sienna_provisioned import RUNTIME_REQUIRED_VARIABLE
 
-_WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "sienna-runtime.yml"
+_WORKFLOW = REPOSITORY / ".github" / "workflows" / "sienna-runtime.yml"
 _CONTAINERFILE = PROJECT / "Containerfile"
 
 

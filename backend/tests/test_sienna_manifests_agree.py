@@ -4,9 +4,10 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-_BACKEND = Path(__file__).resolve().parents[1]
-_RUNTIME_MANIFEST = _BACKEND / "runtimes" / "sienna" / "Manifest.toml"
-_TESTS_MANIFEST = _BACKEND / "tests" / "julia" / "Manifest.toml"
+from tz_ps_testing.paths import BACKEND
+
+_RUNTIME_MANIFEST = BACKEND / "runtimes" / "sienna" / "Manifest.toml"
+_TESTS_MANIFEST = BACKEND / "tests" / "julia" / "Manifest.toml"
 
 # The packages the test project reads Composer's documents with; the runtime solves with
 # the same ones.

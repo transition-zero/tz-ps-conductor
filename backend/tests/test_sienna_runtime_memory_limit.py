@@ -15,6 +15,7 @@ from tz_ps_solver_sienna import SiennaSolver
 from tz_ps_solver_sienna.runtime import MINIMUM_SOLVE_MEMORY_LIMIT_BYTES
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.paths import BACKEND
 
 from tests.support.sienna_provisioned import (
     NOT_PROVISIONED,
@@ -23,10 +24,9 @@ from tests.support.sienna_provisioned import (
 )
 from tz_ps_composer.compute_config import SOLVE_LIMIT_FLOOR_BYTES, ComputeConfig
 
-_BACKEND = Path(__file__).resolve().parents[1]
-_README = _BACKEND / "README.md"
+_README = BACKEND / "README.md"
 _SIZING_SECTION = "### Each solve runs in a process of its own"
-_C_SYS5 = _BACKEND / "tests" / "fixtures" / "sienna" / "c_sys5.json"
+_C_SYS5 = BACKEND / "tests" / "fixtures" / "sienna" / "c_sys5.json"
 
 
 def test_a_runtime_missing_where_one_is_required_fails_the_test(

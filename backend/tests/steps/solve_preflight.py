@@ -17,6 +17,7 @@ from tz_ps_testing.solved_handover import write_solved_handover
 from tests.conftest import StubFramework
 from tests.steps.api_client import PROJECT
 from tests.steps.attachments import AttachmentsContext
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import dependencies
 from tz_ps_composer.dependencies import get_runner, get_warehouse
 from tz_ps_composer.network import Network
@@ -25,7 +26,6 @@ from tz_ps_composer.project import Project
 STUB_FRAMEWORK = "stub"
 NETWORK = "baseline"
 HOURLY = ("2030-01-01T00:00:00", "2030-01-01T01:00:00", "2030-01-01T02:00:00")
-TIMEOUT_SECONDS = 60.0
 _PROBLEM = "needs a widget"
 
 
