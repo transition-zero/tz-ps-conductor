@@ -33,10 +33,9 @@ from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.network import UNFILED_PROJECT, Network
-
-_TIMEOUT_SECONDS = 60.0
 
 
 class _Solver:
@@ -88,7 +87,7 @@ def _unused_object_store() -> ObjectStore:
 
 def _settled(job: SolveRun) -> SolveRun:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    job.runner.build_attempt_completion(job.run_id).future.result(timeout=_TIMEOUT_SECONDS)
+    job.runner.build_attempt_completion(job.run_id).future.result(timeout=TIMEOUT_SECONDS)
     return job
 
 
