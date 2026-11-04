@@ -11,6 +11,7 @@ import threading
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import NoReturn, Protocol, override
 
 from dbos import DBOS, DBOSConfig, Queue
@@ -25,10 +26,12 @@ from tz_ps_models import (
 from tz_ps_ports import (
     ImportSteps,
     Published,
+    ScheduledJobs,
     SolveAttempt,
     SolveSteps,
     SolveTask,
     TransientSolveError,
+    UnknownScheduledJobError,
     set_log_context,
 )
 
@@ -46,6 +49,9 @@ APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 # Its own queue, so imports never wait behind a long solve for a worker slot.
 IMPORT_QUEUE_NAME = "tz-ps-import"
+SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
+# A new queue goes here too, or a process without scheduled jobs never takes its work.
+_QUEUES_OF_A_RUNTIME_WITHOUT_SCHEDULED_JOBS = [QUEUE_NAME, IMPORT_QUEUE_NAME]
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded
@@ -57,7 +63,8 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # 9: NetworkFileWarning, held in ImportOutcome.warnings, gains value_left_out.
 # 10: Outcome, held in SolveAttempt and Published, replaces is_success with status.
 # 11: solve_durably takes the run's input and target in place of its network.
-APPLICATION_VERSION = "11"
+# 12: run_scheduled_job joins, which a process on 11 has not registered.
+APPLICATION_VERSION = "12"
 
 _SUFFIX_LENGTH = 8
 
@@ -85,6 +92,9 @@ class DurableRuntime:
     config: DurableConfig
     imports: ImportSteps | None = None
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
+    scheduled_jobs: ScheduledJobs | None = None
+    """``None`` for a runtime that runs no scheduled job, which then takes none from their
+    queue. Read at launch only: a later start that rebinds the runtime changes neither."""
 
 
 _lock = threading.Lock()
@@ -105,11 +115,14 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
             _runtime = runtime
             try:
                 DBOS(config=_dbos_config(runtime.system_database_url))
+                if runtime.scheduled_jobs is None:
+                    DBOS.listen_queues(_QUEUES_OF_A_RUNTIME_WITHOUT_SCHEDULED_JOBS)
                 DBOS.launch()
                 _remove_the_dbos_console_handler()
                 # register_queue refuses to run on a thread with a running event loop.
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                     pool.submit(_register_queues, runtime.config).result()
+                    pool.submit(_save_schedules, runtime.scheduled_jobs).result()
             except BaseException:
                 _runtime = None
                 DBOS.destroy()
@@ -168,6 +181,25 @@ def stop_durable_runtime() -> None:
 def _register_queues(config: DurableConfig) -> None:
     DBOS.register_queue(QUEUE_NAME, worker_concurrency=config.worker_concurrency)
     DBOS.register_queue(IMPORT_QUEUE_NAME, worker_concurrency=config.import_concurrency)
+    # One run at a time across every process, so a long run never overlaps the next.
+    DBOS.register_queue(SCHEDULED_JOB_QUEUE_NAME, global_concurrency=1)
+
+
+def _save_schedules(scheduled_jobs: ScheduledJobs | None) -> None:
+    if scheduled_jobs is None:
+        return
+    DBOS.apply_schedules(
+        [
+            {
+                "schedule_name": job.name,
+                "workflow_fn": run_scheduled_job,
+                "schedule": job.cron,
+                "context": job.name,
+                "queue_name": SCHEDULED_JOB_QUEUE_NAME,
+            }
+            for job in scheduled_jobs.list_scheduled_jobs()
+        ]
+    )
 
 
 def find_solve_queue() -> Queue | None:
@@ -332,3 +364,27 @@ def _import_staged_file(import_id: str) -> ImportOutcome:
 @DBOS.step()
 def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
     _get_import_steps().record_outcome(import_id, outcome)
+
+
+@DBOS.workflow()
+def run_scheduled_job(scheduled_at: datetime, job_name: str) -> None:
+    """DBOS passes the time the schedule fired first and the schedule's context second."""
+    while _run_part_of_scheduled_job(job_name):
+        pass
+
+
+@DBOS.step()
+def _run_part_of_scheduled_job(job_name: str) -> bool:
+    try:
+        return _get_scheduled_jobs(job_name).run_scheduled_job(job_name)
+    except UnknownScheduledJobError:
+        # A schedule stays in the system database after its job is gone.
+        logger.warning("no scheduled job is named %r, so its run does nothing", job_name)
+        return False
+
+
+def _get_scheduled_jobs(job_name: str) -> ScheduledJobs:
+    scheduled_jobs = _get_runtime().scheduled_jobs
+    if scheduled_jobs is None:
+        raise UnknownScheduledJobError(job_name)
+    return scheduled_jobs

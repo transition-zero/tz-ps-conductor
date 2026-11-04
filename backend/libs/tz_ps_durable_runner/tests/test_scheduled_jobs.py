@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from dbos import DBOS
+from tz_ps_durable_runner import DurableConfig, start_durable_runtime, stop_durable_runtime
+from tz_ps_durable_runner.runtime import (
+    IMPORT_QUEUE_NAME,
+    QUEUE_NAME,
+    SCHEDULED_JOB_QUEUE_NAME,
+    DurableRuntime,
+    run_scheduled_job,
+)
+from tz_ps_ports import ScheduledJob, UnknownScheduledJobError
+
+WorkFactory = Any
+
+JOB = ScheduledJob("remove-deleted-networks", "0 */5 * * * *")
+
+FIRED_AT = datetime(2026, 11, 4, 12, 5, tzinfo=UTC)
+
+
+class CountedJobs:
+    """Answers that more is left until it has run ``parts`` parts."""
+
+    def __init__(self, parts: int) -> None:
+        self.parts = parts
+        self.runs: list[str] = []
+
+    def list_scheduled_jobs(self) -> list[ScheduledJob]:
+        return [JOB]
+
+    def run_scheduled_job(self, name: str) -> bool:
+        if name != JOB.name:
+            raise UnknownScheduledJobError(name)
+        self.runs.append(name)
+        return len(self.runs) < self.parts
+
+
+@pytest.fixture()
+def start_with_jobs(
+    build_workflows_url: str, recording_work: WorkFactory
+) -> Callable[[CountedJobs | None], None]:
+    def start(jobs: CountedJobs | None) -> None:
+        runtime = DurableRuntime(
+            system_database_url=build_workflows_url,
+            work=recording_work(),
+            config=DurableConfig(),
+            scheduled_jobs=jobs,
+        )
+        start_durable_runtime(runtime)
+
+    return start
+
+
+def test_a_scheduled_job_runs_a_part_at_a_time_until_nothing_is_left(
+    start_with_jobs: Callable[[CountedJobs | None], None],
+    run_through_dbos: Callable[..., None],
+) -> None:
+    # Arrange
+    jobs = CountedJobs(parts=3)
+    start_with_jobs(jobs)
+
+    # Act
+    try:
+        run_through_dbos(run_scheduled_job, FIRED_AT, JOB.name)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert jobs.runs == [JOB.name] * 3
+
+
+def test_a_run_of_a_job_no_backend_holds_ends_with_a_warning(
+    start_with_jobs: Callable[[CountedJobs | None], None],
+    run_through_dbos: Callable[..., None],
+    dbos_errors: list[logging.LogRecord],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A schedule stays in the system database after its job is gone."""
+    # Arrange
+    start_with_jobs(CountedJobs(parts=1))
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_durable_runner.runtime"):
+        try:
+            run_through_dbos(run_scheduled_job, FIRED_AT, "gone")
+        finally:
+            stop_durable_runtime()
+
+    # Assert
+    assert dbos_errors == []
+    assert any("'gone'" in record.getMessage() for record in caplog.records)
+
+
+def test_a_runtime_with_scheduled_jobs_applies_their_schedules_to_their_queue(
+    start_with_jobs: Callable[[CountedJobs | None], None],
+) -> None:
+    # Act
+    start_with_jobs(CountedJobs(parts=1))
+
+    # Assert
+    try:
+        (schedule,) = DBOS.list_schedules(schedule_name_prefix=JOB.name)
+        assert schedule["schedule"] == JOB.cron
+        assert schedule["queue_name"] == SCHEDULED_JOB_QUEUE_NAME
+        assert schedule["context"] == JOB.name
+    finally:
+        stop_durable_runtime()
+
+
+def test_the_scheduled_job_queue_runs_one_job_at_a_time_across_every_process(
+    start_with_jobs: Callable[[CountedJobs | None], None],
+) -> None:
+    # Act
+    start_with_jobs(CountedJobs(parts=1))
+
+    # Assert
+    try:
+        queue = DBOS.retrieve_queue(SCHEDULED_JOB_QUEUE_NAME)
+        assert queue is not None
+        assert queue.global_concurrency == 1
+    finally:
+        stop_durable_runtime()
+
+
+@pytest.mark.parametrize(
+    ("jobs", "listened"),
+    [
+        (None, [[QUEUE_NAME, IMPORT_QUEUE_NAME]]),
+        (CountedJobs(parts=1), []),
+    ],
+    ids=["without-jobs-leaves-their-queue", "with-jobs-listens-to-every-queue"],
+)
+def test_only_a_runtime_with_scheduled_jobs_takes_runs_from_their_queue(
+    start_with_jobs: Callable[[CountedJobs | None], None],
+    monkeypatch: pytest.MonkeyPatch,
+    jobs: CountedJobs | None,
+    listened: list[Sequence[str]],
+) -> None:
+    # Arrange
+    calls: list[Sequence[str]] = []
+    listen_queues = DBOS.listen_queues
+
+    def record_then_listen(queues: Sequence[str]) -> None:
+        calls.append(list(queues))
+        listen_queues(queues)
+
+    monkeypatch.setattr(DBOS, "listen_queues", record_then_listen)
+
+    # Act
+    start_with_jobs(jobs)
+    stop_durable_runtime()
+
+    # Assert
+    assert calls == listened
+
+
+def test_a_runtime_without_scheduled_jobs_applies_no_schedule(
+    start_with_jobs: Callable[[CountedJobs | None], None],
+) -> None:
+    # Act
+    start_with_jobs(None)
+
+    # Assert
+    try:
+        assert DBOS.list_schedules() == []
+    finally:
+        stop_durable_runtime()

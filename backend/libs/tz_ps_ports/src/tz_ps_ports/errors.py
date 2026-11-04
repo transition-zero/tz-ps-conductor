@@ -129,3 +129,15 @@ class DuplicateHandoverKeyError(Exception):
 
     def __str__(self) -> str:
         return f"a handover's topology and series cannot both be {str(self.key)!r}"
+
+
+class UnknownScheduledJobError(Exception):
+    """The name reaches ``Exception.__init__`` so that ``args`` matches the constructor, as
+    ``ObjectNotFoundError`` does."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.name = name
+
+    def __str__(self) -> str:
+        return f"no scheduled job is named {self.name!r}"

@@ -28,6 +28,7 @@ from tz_ps_ports import (
     ImportExecutor,
     ImportSteps,
     ObjectStore,
+    ScheduledJobs,
     SolverDependencies,
 )
 from tz_ps_runner import (
@@ -381,7 +382,15 @@ def _build_durable_runner_dependencies(
         config=config,
         imports=_build_import_steps(),
         import_store=get_import_store(),
+        scheduled_jobs=_find_scheduled_jobs(),
     )
+
+
+def _find_scheduled_jobs() -> ScheduledJobs | None:
+    # Only the process that owns the storage root runs them: a notebook's run stops with it.
+    if _root_lock is None:
+        return None
+    return get_persistence().scheduled_jobs
 
 
 def _build_import_steps() -> ImportSteps:

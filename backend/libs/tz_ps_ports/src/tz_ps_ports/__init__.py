@@ -12,6 +12,7 @@ from tz_ps_ports.errors import (
     SolveCancelledError,
     SolveError,
     TransientSolveError,
+    UnknownScheduledJobError,
 )
 from tz_ps_ports.executor import Executor, ImportExecutor, WorkflowRunExecutor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
@@ -20,6 +21,7 @@ from tz_ps_ports.library_loggers import LIBRARY_LOGGER_ENTRY_POINT_GROUP
 from tz_ps_ports.log_context import build_log_context, set_log_context
 from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
+from tz_ps_ports.scheduled_jobs import ScheduledJob, ScheduledJobs
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
     DEFAULT_LOG_POLL_SECONDS,
@@ -72,6 +74,8 @@ __all__ = [
     "WorkflowRunExecutor",
     "WorkflowRuns",
     "ImportSteps",
+    "ScheduledJob",
+    "ScheduledJobs",
     "StepRecorder",
     "InProcessStepRecorder",
     "FileLoader",
@@ -85,6 +89,7 @@ __all__ = [
     "SolveCancelledError",
     "SolveError",
     "TransientSolveError",
+    "UnknownScheduledJobError",
     "set_log_context",
     "build_log_context",
 ]

@@ -851,6 +851,28 @@ class TestAVersionDeletedDuringACopy:
         assert not store.exists(ObjectKey("export/series.parquet"))
 
 
+def test_the_input_handover_of_a_network_deleted_during_the_copy_is_refused(
+    warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A delete only hides the network, so every row the copy reads is still there."""
+    # Arrange
+    store = InMemoryObjectStore()
+    copy_series = _postgresql_crossings.copy_series
+
+    def delete_the_network_then_copy(*args: Any) -> None:
+        warehouse.networks.delete(KEY)
+        copy_series(*args)
+
+    monkeypatch.setattr(_postgresql_crossings, "copy_series", delete_the_network_then_copy)
+
+    # Act
+    with pytest.raises(VersionNotFoundError):
+        warehouse.networks.write_handover(KEY, _handover(store=store), version_id=VersionId("1"))
+
+    # Assert
+    assert not store.exists(ObjectKey(f"{INPUT_PREFIX}/series.parquet"))
+
+
 def _delete_before_the_copy(
     warehouse: Warehouse, version_id: VersionId, monkeypatch: pytest.MonkeyPatch, module: Any
 ) -> None:

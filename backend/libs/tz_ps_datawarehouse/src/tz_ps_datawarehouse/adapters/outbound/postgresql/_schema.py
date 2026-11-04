@@ -59,7 +59,8 @@ NETWORK = Table(
     "network",
     METADATA,
     Column("network_id", BigInteger, Identity(always=True), primary_key=True),
-    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
+    # Null once the network is deleted: no read finds it, and a scheduled job removes its rows.
+    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=True),
     Column("name", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("current_version_number", Integer, nullable=False),

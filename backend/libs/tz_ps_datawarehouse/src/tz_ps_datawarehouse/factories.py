@@ -40,6 +40,9 @@ def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Pe
     from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import (
         build_postgresql_run_store,
     )
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.scheduled_jobs import (
+        PostgresqlScheduledJobs,
+    )
     from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
         build_postgresql_warehouse,
     )
@@ -53,6 +56,7 @@ def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Pe
             run_store=build_postgresql_run_store(started, log_cap),
             import_store=build_postgresql_import_store(started),
             stop=started.stop,
+            scheduled_jobs=PostgresqlScheduledJobs(started, storage.deleted_networks_cron),
         )
     except BaseException:
         started.stop()

@@ -156,6 +156,15 @@ def test_a_keyframe_interval_for_a_kind_that_reads_none_is_refused(kind: Warehou
         StorageConfig(warehouse_kind=kind, keyframe_interval=50)
 
 
+@pytest.mark.parametrize("kind", [WarehouseKind.GIT, WarehouseKind.NON_VERSIONED])
+def test_a_deleted_networks_cron_for_a_kind_that_reads_none_is_refused(
+    kind: WarehouseKind,
+) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="deleted_networks_cron is read only"):
+        StorageConfig(warehouse_kind=kind, deleted_networks_cron="0 0 * * * *")
+
+
 def test_postgresql_limits_left_out_take_their_defaults() -> None:
     # Act
     storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=_DATABASE_URL)

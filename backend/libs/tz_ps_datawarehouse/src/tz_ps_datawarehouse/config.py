@@ -30,6 +30,8 @@ JOBS_DATABASE = "jobs"
 POSTGRESQL_SCHEME = "postgresql+asyncpg"
 LIBPQ_SCHEME = "postgresql"
 DEFAULT_KEYFRAME_INTERVAL = 50
+DEFAULT_DELETED_NETWORKS_CRON = "0 */5 * * * *"
+_POSTGRESQL_KEYS = frozenset({"keyframe_interval", "postgresql_limits", "deleted_networks_cron"})
 
 
 class WarehouseKind(StrEnum):
@@ -56,6 +58,11 @@ class StorageConfig(Config):
     """How many changed rows a ``POSTGRESQL`` warehouse lets a version's read apply past
     its nearest keyframe. Lower, and an old version reads faster and each keyframe costs
     another copy of the rows in a version."""
+
+    deleted_networks_cron: str = DEFAULT_DELETED_NETWORKS_CRON
+    """When a ``POSTGRESQL`` warehouse removes the rows of deleted networks, as a cron
+    expression of six fields, seconds first. A delete only hides a network; its storage
+    stays in use until then."""
 
     root_path: str = DEFAULT_ROOT_PATH
 
@@ -86,17 +93,10 @@ class StorageConfig(Config):
         return self
 
     @model_validator(mode="after")
-    def _validate_keyframe_interval(self) -> Self:
-        is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
-        if not is_postgresql and "keyframe_interval" in self.model_fields_set:
-            raise ValueError("keyframe_interval is read only when warehouse_kind is POSTGRESQL")
-        return self
-
-    @model_validator(mode="after")
-    def _validate_postgresql_limits(self) -> Self:
-        is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
-        if not is_postgresql and "postgresql_limits" in self.model_fields_set:
-            raise ValueError("postgresql_limits is read only when warehouse_kind is POSTGRESQL")
+    def _validate_postgresql_keys(self) -> Self:
+        named = sorted(_POSTGRESQL_KEYS & self.model_fields_set)
+        if named and self.warehouse_kind is not WarehouseKind.POSTGRESQL:
+            raise ValueError(f"{named[0]} is read only when warehouse_kind is POSTGRESQL")
         return self
 
     @model_validator(mode="after")
