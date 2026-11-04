@@ -33,7 +33,14 @@ import {
 } from "#/ui/components/dialog";
 import { Field, FieldError, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
-import { useDebounced } from "./constraint-check";
+import { CheckWarnings } from "./check-warnings";
+import {
+	derivedValueCheckQueryOptions,
+	draftList,
+	errorsOf,
+	useDebounced,
+	warningsOf,
+} from "./constraint-check";
 import { ConstraintEditor } from "./constraint-editor";
 import { ExpressionReference } from "./expression-reference";
 
@@ -234,18 +241,48 @@ function DerivedValueForm({
 	const vocabulary = useQuery(
 		getGetFrameworkConstraintVocabularyQueryOptions(network.framework),
 	);
+	const name = useStore(form.store, (state) => state.values.name);
 	const expression = useStore(form.store, (state) => state.values.expression);
-	const checking = useDebounced(expression);
+	const at =
+		editing === undefined
+			? base.derivedValues.length
+			: base.derivedValues.findIndex(({ name }) => name === editing.name);
+	const draft = useMemo(() => ({ name, expression }), [name, expression]);
+	const checking = useDebounced(draft);
+	const sent = useMemo(
+		() => (at < 0 ? [] : draftList(base.derivedValues, at, checking)),
+		[base.derivedValues, at, checking],
+	);
 	const settledRefusal = useMemo(
 		() =>
-			checking.trim() === "" ? undefined : syntaxRefusal(checking, "derived"),
-		[checking],
+			checking.expression.trim() === ""
+				? undefined
+				: syntaxRefusal(checking.expression, "derived"),
+		[checking.expression],
 	);
-	const syntax = checking === expression ? settledRefusal : undefined;
+	const syntax =
+		checking.expression === expression ? settledRefusal : undefined;
+	const check = useQuery({
+		...derivedValueCheckQueryOptions(network, sent),
+		enabled:
+			at >= 0 &&
+			checking.expression.trim() !== "" &&
+			settledRefusal === undefined,
+	});
+	const checked =
+		checking.expression === expression &&
+		!check.isPlaceholderData &&
+		check.isSuccess
+			? check.data.derived_values[at]
+			: undefined;
+	const checkError =
+		syntax ??
+		(checked === undefined ? undefined : errorsOf(checked.problems)[0]);
+	const warnings = checked === undefined ? [] : warningsOf(checked.problems);
 	const underlineAt =
 		refused !== undefined && refused.expression === expression
 			? refused.position
-			: (syntax?.position ?? undefined);
+			: (checkError?.position ?? undefined);
 
 	return (
 		<form
@@ -357,7 +394,10 @@ function DerivedValueForm({
 							<FieldLabel htmlFor="derived-value-expression">
 								Expression
 							</FieldLabel>
-							<FieldControl error={message ?? syntax?.message} place="top-end">
+							<FieldControl
+								error={message ?? checkError?.message}
+								place="top-end"
+							>
 								<ConstraintEditor
 									id="derived-value-expression"
 									network={network}
@@ -374,6 +414,7 @@ function DerivedValueForm({
 									problemAt={underlineAt}
 								/>
 							</FieldControl>
+							<CheckWarnings warnings={warnings} />
 							<ExpressionReference
 								network={network}
 								mode="derived"

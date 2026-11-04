@@ -654,6 +654,32 @@ describe("Derived values", () => {
 		]);
 	});
 
+	test("each measure and built-in a derived value calls shows its unit", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Firm share",
+				expression:
+					'sum(supply(Generator)) / sum(supply(Generator[carrier="gas"])) * mean(capacity_factor(Generator)) / hours()',
+			}),
+		]);
+
+		// Act
+		await renderTab("derived-values");
+		await screen.findByRole("region", { name: "Firm share" });
+
+		// Assert
+		const units = await section("Firm share").findByRole("list", {
+			name: "Units",
+		});
+		expect(
+			within(units)
+				.getAllByRole("listitem")
+				.map((item) => item.textContent),
+		).toEqual(["supply MWh", "capacity_factor p.u.", "hours h"]);
+	});
+
 	test("a derived value that cannot be worked out shows its problem", async () => {
 		// Arrange
 		arrangeRun();

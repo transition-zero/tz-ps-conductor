@@ -23,8 +23,12 @@ import type { ExpressionMode } from "#/lib/expressions/syntax";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { MeasureDescription } from "#/sdk/generated/model/measureDescription";
 import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import {
+	getGetFrameworkMeasuresQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "#/sdk/generated/registry/registry";
 import { Textarea } from "#/ui/components/textarea";
 import {
 	fieldOfFilterKey,
@@ -32,6 +36,7 @@ import {
 	targetOf,
 	typeFieldsQueryOptions,
 } from "./expression-fields";
+import { measuresOf } from "./measures";
 
 const DIMENSIONS = ["components", "time"];
 
@@ -99,6 +104,10 @@ export function ConstraintEditor({
 	const fields = useQuery(
 		typeFieldsQueryOptions(network.framework, types.data, completedType),
 	).data?.fields;
+	const measures = useQuery({
+		...getGetFrameworkMeasuresQueryOptions(network.framework),
+		enabled: mode === "derived",
+	}).data;
 	const step =
 		completion?.kind === "attribute" || completion?.kind === "key"
 			? completion.step
@@ -118,6 +127,7 @@ export function ConstraintEditor({
 				types:
 					types.data?.items.map(({ component_type }) => component_type) ?? [],
 				vocabulary,
+				measures: measuresOf(measures),
 				values,
 				fields: fields ?? [],
 				target,
@@ -128,6 +138,7 @@ export function ConstraintEditor({
 			mode,
 			types.data,
 			vocabulary,
+			measures,
 			values,
 			fields,
 			target,
@@ -280,6 +291,7 @@ interface OfferSources {
 	/** Every component type, which a derived value may name. */
 	types: readonly string[];
 	vocabulary: readonly ConstraintQuantity[];
+	measures: readonly MeasureDescription[];
 	values: readonly string[];
 	/** The completed type's fields. */
 	fields: readonly FieldDescription[];
@@ -305,11 +317,20 @@ function offersOf(
 			const types = [...new Set(quantities.map(({ type }) => type))];
 			return offersFor(completion, types).map((text) => ({ text }));
 		}
+		const units = new Map(
+			sources.measures.map(({ name, unit }) => [name, unit]),
+		);
+		const functions = LANGUAGE_FUNCTIONS.filter((name) => !units.has(name));
 		return [
 			...offersFor(completion, sources.types).map((text) => ({ text })),
-			...offersFor(completion, LANGUAGE_FUNCTIONS).map((text) => ({
+			...offersFor(completion, functions).map((text) => ({
 				text,
 				hint: "function",
+				insert: functionCall(text),
+			})),
+			...offersFor(completion, [...units.keys()]).map((text) => ({
+				text,
+				hint: units.get(text),
 				insert: functionCall(text),
 			})),
 			...keywordOffers(completion),

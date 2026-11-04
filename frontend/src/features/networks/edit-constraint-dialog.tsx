@@ -1,11 +1,10 @@
-import { WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
-import { nameInUse, nameRefusal } from "#/features/forms/names";
+import { nameRefusal } from "#/features/forms/names";
 import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { track } from "#/features/product-tips/track";
@@ -35,9 +34,11 @@ import {
 } from "#/ui/components/dialog";
 import { Field, FieldError, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
+import { CheckWarnings } from "./check-warnings";
 import {
 	constraintCheckQueryOptions,
 	describeMatches,
+	draftList,
 	errorsOf,
 	useDebounced,
 	warningsOf,
@@ -55,24 +56,6 @@ interface Base {
 interface Refused {
 	expression: string;
 	position: number;
-}
-
-// The list a check is sent, with the draft at `at` under a name no other constraint
-// holds in any case, so a name still being typed cannot make the whole check a 422.
-function draftList(
-	constraints: readonly Constraint[],
-	at: number,
-	draft: { name: string; expression: string },
-): Constraint[] {
-	const others = constraints.filter((_, index) => index !== at);
-	const taken = others.map(({ name }) => name);
-	let name = draft.name.trim() || "Draft";
-	for (let suffix = 2; nameInUse(name, taken) !== undefined; suffix += 1) {
-		name = `Draft ${suffix}`;
-	}
-	const list = constraints.slice();
-	list[at] = { name, expression: draft.expression };
-	return list;
 }
 
 export function ConstraintDialog({
@@ -402,22 +385,7 @@ function ConstraintForm({
 									problemAt={underlineAt}
 								/>
 							</FieldControl>
-							{warnings.length > 0 && (
-								<ul aria-label="Warnings" className="grid gap-1 text-sm">
-									{warnings.map((warning) => (
-										<li
-											key={`${warning.position}:${warning.message}`}
-											className="flex items-start gap-1 text-warning"
-										>
-											<WarningIcon
-												aria-hidden
-												className="mt-0.5 size-4 shrink-0 text-warning-accent"
-											/>
-											{warning.message}
-										</li>
-									))}
-								</ul>
-							)}
+							<CheckWarnings warnings={warnings} />
 							{checked !== undefined && checked.quantities.length > 0 && (
 								<ul
 									aria-label="Matches"

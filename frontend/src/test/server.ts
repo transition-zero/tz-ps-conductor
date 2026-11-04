@@ -6,8 +6,10 @@ import {
 } from "#/sdk/generated/capabilities/capabilities.msw";
 import { getComponentsMock } from "#/sdk/generated/components/components.msw";
 import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraints";
+import type { NetworkDerivedValues } from "#/sdk/generated/model/networkDerivedValues";
 import {
 	getCheckNetworkConstraintsMockHandler,
+	getCheckNetworkDerivedValuesMockHandler,
 	getNetworksMock,
 	getPreviewNetworkExpressionMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
@@ -18,6 +20,7 @@ import {
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworksMockHandler,
@@ -36,6 +39,7 @@ import {
 	project,
 	projectPage,
 	pypsaConstraintVocabulary,
+	pypsaMeasures,
 	pypsaSolveOptions,
 	runPage,
 } from "./fixtures";
@@ -75,6 +79,18 @@ export const server = setupServer(
 			})),
 		};
 	}),
+	// The generated check holds random problems; this one finds none.
+	getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+		const { derived_values } = (await request.json()) as NetworkDerivedValues;
+		return {
+			derived_values: derived_values.map(({ name }) => ({
+				name,
+				problems: [],
+			})),
+		};
+	}),
+	// The generated measures have random names and units, which completion offers.
+	getGetFrameworkMeasuresMockHandler(pypsaMeasures()),
 	// The generated preview holds random values or a random problem; this one matches
 	// nothing.
 	getPreviewNetworkExpressionMockHandler({
