@@ -192,9 +192,9 @@ def _check_absence(
     """An attribute absent on the composer side is explained when it equals the PyPSA
     default, which this check cannot decide. It records nothing rather than guessing,
     except where the value is one a default could never be."""
-    value = static.at[row_name, attribute]
-    if pd.isna(value):
+    if static.isna().at[row_name, attribute]:
         return
+    value = static.at[row_name, attribute]
     if attribute in defaults and _is_scalar_equal(value, defaults[attribute]):
         return  # equal to its declared default, which is why it was not stored
     result.unexplained.append(
