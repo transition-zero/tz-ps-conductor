@@ -16,7 +16,7 @@ from tz_ps_ports import StepRecorder
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
-from tz_ps_workflow._step_definition import StepDefinition
+from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow.errors import StepExitedError, StepOutsideRunError
 
 logger = logging.getLogger(__name__)
@@ -70,22 +70,32 @@ class _ActiveRun:
         return running.result()
 
     async def _run_step(self, invocation: StepInvocation, step_key: str) -> object:
+        """The store gets the batch of statuses when a RECORD step starts and ends, so it
+        shows a long step as running."""
         _CURRENT_STEP.set(CurrentStep(self.run_id, step_key, self.solve_params))
+        is_recorded = invocation.definition.recovery is Recovery.RECORD
+        write_steps = self._write_steps if is_recorded else _write_no_steps
         self.report.record_step_started(step_key)
         try:
+            await write_steps()
             output = await self._run_through_recorder(step_key, invocation)
         except asyncio.CancelledError:
             self.report.record_step_cancelled(step_key)
             raise
         except Exception as error:
             self.report.record_step_failed(step_key, error)
+            await write_steps()
             raise
         except BaseException as error:
             self.report.record_step_failed(step_key, error)
             message = f"the step {step_key!r} raised {type(error).__name__}: {error}"
             raise StepExitedError(message) from error
         self._record_step_ended(step_key, output)
+        await write_steps()
         return output
+
+    async def _write_steps(self) -> None:
+        await asyncio.to_thread(self.report.write_steps)
 
     def _record_step_ended(self, step_key: str, output: object) -> None:
         if isinstance(output, FeasibilityReport) and not output.is_feasible:
@@ -106,6 +116,10 @@ class _ActiveRun:
         return await asyncio.to_thread(
             self.recorder.run_step, step_key, function, *arguments, **keywords
         )
+
+
+async def _write_no_steps() -> None:
+    """A RECOMPUTE step leaves its status in the batch, for the next write."""
 
 
 _ACTIVE_RUN: Final[ContextVar[_ActiveRun]] = ContextVar("tz_ps_workflow_active_run")
@@ -175,7 +189,6 @@ async def _run_entry(run: EngineRun) -> None:
             run.run_id, run.recorder, run.report, run.solve_params, asyncio.get_running_loop()
         )
     )
-    run.report.record_run_started()
     status = WorkflowRunStatus.FAILED
     try:
         status = await _run_module(run)
@@ -186,11 +199,12 @@ async def _run_entry(run: EngineRun) -> None:
         logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
     finally:
         # Ended whatever escapes, or an await of the run never returns.
-        run.report.record_run_ended(status)
+        await asyncio.to_thread(run.report.record_run_ended, status)
 
 
 async def _run_module(run: EngineRun) -> WorkflowRunStatus:
     try:
+        await asyncio.to_thread(run.report.record_run_started)
         await asyncio.to_thread(run.entry, **run.values)
     except PassLimitReachedError as reached:
         logger.info("workflow run %s did not converge: %s", run.run_id, reached)
