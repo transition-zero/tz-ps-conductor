@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import copy
+
 from tz_ps_workflow._graph import Variable, WorkflowGraph
 from tz_ps_workflow._names import validate_variable_name
 from tz_ps_workflow._types import validate_variable_type
@@ -15,7 +17,7 @@ def build_variable(graph: WorkflowGraph, variable: Variable) -> Variable:
         place = f"the default of the variable {variable.name!r}"
         validate_plain_value(variable.default, place)
         validate_value_type(variable.default, variable.value_type, place)
-    return variable
+    return copy.deepcopy(variable)
 
 
 def _validate_new_variable(graph: WorkflowGraph, variable: Variable) -> None:

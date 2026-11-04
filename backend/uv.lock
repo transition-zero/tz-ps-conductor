@@ -4094,6 +4094,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "ruff" },
     { name = "tz-ps-testing" },
 ]
 
@@ -4104,7 +4105,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "tz-ps-testing", editable = "libs/tz_ps_testing" }]
+dev = [
+    { name = "ruff", specifier = ">=0.16.2" },
+    { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
+]
 
 [[package]]
 name = "tzdata"
