@@ -552,6 +552,7 @@ reason `retries_exhausted`.
   restart still answers for its objective and its outputs afterwards.
   `GET /api/runs/{id}/results` answers 409 `run-unfinished` for a run that has
   not succeeded, and 409 `results-expired` once that version, or its network, is deleted.
+  A run that writes its result to a handover answers 409 `result-not-stored`.
 - **The application version is pinned, and bumping it is a deliberate act.** DBOS
   recovers a workflow only when its executor id *and* application version match the
   current process. Left derived, that version is a hash of the workflow source, so
