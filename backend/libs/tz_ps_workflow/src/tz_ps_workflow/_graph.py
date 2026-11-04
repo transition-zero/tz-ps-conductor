@@ -1,3 +1,6 @@
+"""``tz_ps_workflow.graph`` publishes these types, so a change of a field changes a contract
+that other packages read."""
+
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
@@ -26,7 +29,10 @@ class Variable:
 
 @dataclass(frozen=True)
 class StepCall:
-    """``arguments`` holds the input a step reads from the step before it, as an ``Output``."""
+    """``arguments`` and ``keywords`` keep the form that the fluent call gave them, and
+    ``bind_arguments`` gives one form for every form of a call. A call that names no input
+    gets the reference that it reads, such as the output of the step before it, first in
+    ``arguments``."""
 
     step_id: str
     function: Callable[..., object]

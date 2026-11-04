@@ -57,6 +57,18 @@ def build_step_call(
     return copy.deepcopy(call)
 
 
+def bind_arguments(step_call: StepCall) -> dict[str, object]:
+    """Each argument under the name of its parameter, in the order of the signature, whatever
+    form the call gave it in. An entry of a ``**`` parameter comes under its own name, and
+    the members of a ``*`` parameter come as one tuple under the parameter's name. Raises
+    ``UnknownArgumentError`` for a ``**`` entry with the name of a positional-only
+    parameter."""
+    signature = inspect.signature(step_call.function)
+    named = list(_iterate_named_values(signature, _build_bound_arguments(signature, step_call)))
+    _validate_one_value_per_name(step_call, [name for name, _ in named])
+    return dict(named)
+
+
 def iterate_bound_arguments(call: StepCall) -> Iterator[BoundArgument]:
     signature = inspect.signature(call.function)
     annotations = get_annotations(call.function)
@@ -120,3 +132,22 @@ def _iterate_bound_values(
             yield from ((name, entry) for entry in value.values())
         else:
             yield name, value
+
+
+def _iterate_named_values(
+    signature: inspect.Signature, bound: inspect.BoundArguments
+) -> Iterator[tuple[str, object]]:
+    for name, value in bound.arguments.items():
+        if signature.parameters[name].kind is inspect.Parameter.VAR_KEYWORD:
+            yield from value.items()
+        else:
+            yield name, value
+
+
+def _validate_one_value_per_name(call: StepCall, names: list[str]) -> None:
+    repeated = next((name for name in names if names.count(name) > 1), None)
+    if repeated is not None:
+        raise UnknownArgumentError(
+            f"step {call.step_id!r}: the keyword {repeated!r} is also the name of a "
+            "positional-only parameter, so no one name holds each argument"
+        )
