@@ -160,7 +160,7 @@ from tz_ps_models.types import (
     validate_addressable_name,
     validate_storable_text,
 )
-from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
+from tz_ps_models.version import AuthoringStep, CopiedFrom, VersionId, VersionInfo
 from tz_ps_models.workflow_run import (
     RequiredStep,
     StepRecord,
@@ -272,6 +272,7 @@ __all__ = [
     "StepRecord",
     "RequiredStep",
     "CopiedFrom",
+    "AuthoringStep",
     "FailureReason",
     "JobStatus",
     "RecordResult",

@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from tz_ps_models import (
+    AuthoringStep,
     ComponentSelection,
     CopiedFrom,
     ImportOutcome,
@@ -42,14 +43,11 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
-    ComponentsChange,
-    ConstraintsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
     SeriesWriteResult,
-    SolveResult,
-    TimestepsChange,
+    VersionContent,
 )
 
 
@@ -110,6 +108,7 @@ class ThreadedNetworkWarehouse:
         description: str = "",
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo:
         return await to_thread(
             self._networks.add,
@@ -118,17 +117,13 @@ class ThreadedNetworkWarehouse:
             description=description,
             copied_from=copied_from,
             authoring_import_id=authoring_import_id,
+            authoring_step=authoring_step,
         )
 
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | TimestepsChange
-        | ConstraintsChange
-        | ComponentsChange
-        | None,
+        content: VersionContent,
         title: str,
         *,
         status: NetworkStatus | None = None,

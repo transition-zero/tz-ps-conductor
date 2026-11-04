@@ -76,6 +76,7 @@ from tz_ps_datawarehouse.warehouse import (
     SeriesChange,
     SeriesWriteResult,
     SolveResult,
+    StepSave,
     TimestepsChange,
     Warehouse,
 )
@@ -121,6 +122,7 @@ __all__ = [
     "PutComponent",
     "SolveResult",
     "Persistence",
+    "StepSave",
     "Warehouse",
     "WorkflowRunStore",
     # errors

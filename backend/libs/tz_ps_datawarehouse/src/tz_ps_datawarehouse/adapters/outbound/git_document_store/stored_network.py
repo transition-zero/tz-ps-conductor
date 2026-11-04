@@ -8,7 +8,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
 from tz_ps_models import (
+    AuthoringStep,
     FloatArray,
     NetworkKey,
     NetworkModel,
@@ -44,6 +46,16 @@ VERSION_KEY = "version_id"
 existed has none."""
 
 AUTHORING_IMPORT_KEY = "authoring_import_id"
+
+AUTHORING_STEP_KEY = "authoring_step"
+
+
+def parse_authoring_step(payload: Mapping[str, Any], path: Path) -> AuthoringStep | None:
+    held = payload.get(AUTHORING_STEP_KEY)
+    try:
+        return None if held is None else AuthoringStep.model_validate(held)
+    except ValidationError as unreadable:
+        raise CorruptRecordError(path) from unreadable
 
 
 @dataclass(frozen=True)

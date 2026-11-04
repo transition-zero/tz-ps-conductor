@@ -18,7 +18,9 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
+    AuthoringStep,
     ComponentModel,
+    InvalidNetworkValuesError,
     NetworkKey,
     NetworkModel,
     ObjectKey,
@@ -229,6 +231,138 @@ class TestSaveNetwork:
         with pytest.raises(NetworkAlreadyExistsError):
             project.save_network(duplicate, title="v1 again")
         assert duplicate.project_name == "acme"
+
+
+STEP = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+
+
+class _SeriesComponent(ComponentModel):
+    series_fields = frozenset({"p_max_pu"})
+
+
+def _misaligned() -> Network:
+    network = _network(name="misaligned")
+    network.model.timesteps = ("2025", "2030", "2035")
+    component = _SeriesComponent(name="g1", component_type="Generator")
+    component.p_max_pu = (0.5, 0.5)
+    network.model.add_or_replace(component)
+    return network
+
+
+class TestSaveStepVersion:
+    """A workflow step's save of ``as_new_version_of``: a child of the pinned version that
+    becomes current only while that version is still current."""
+
+    def _saved_by_the_step(self, project: Project, network: Network, pinned: VersionId) -> Any:
+        return project.save_step_version(
+            network, "baseline", parent_version_id=pinned, title="workflow save", authored_by=STEP
+        )
+
+    def test_the_version_is_a_child_of_the_pinned_version_and_names_the_step(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        pinned = project.save_network(_network(name="baseline"), title="v1")
+
+        # Act
+        info = self._saved_by_the_step(project, _network(name="raised"), pinned.version_id)
+
+        # Assert
+        assert (info.parent_version_id, info.authoring_step) == (pinned.version_id, STEP)
+        assert project.get_network_record("baseline").version.version_id == info.version_id
+
+    def test_a_save_after_another_save_keeps_both_and_current_stays_at_the_other(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        pinned = project.save_network(_network(name="baseline"), title="v1")
+        held = project.get_network("baseline")
+        held.description = "another writer's edit"
+        theirs = project.save_network(held, title="theirs")
+
+        # Act
+        written = self._saved_by_the_step(project, _network(name="raised"), pinned.version_id)
+
+        # Assert
+        listed = {version.version_id for version in project.list_versions("baseline")}
+        assert {theirs.version_id, written.version_id} <= listed
+        assert project.get_network_record("baseline").version.version_id == theirs.version_id
+
+    def test_a_network_the_checks_refuse_writes_nothing(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        pinned = project.save_network(_network(name="baseline"), title="v1")
+
+        # Act
+        with pytest.raises(InvalidNetworkValuesError, match="2 values.*3 timesteps"):
+            self._saved_by_the_step(project, _misaligned(), pinned.version_id)
+
+        # Assert
+        assert len(project.list_versions("baseline")) == 1
+
+
+class TestSaveNetworkAs:
+    """A workflow step's save of ``as_new_network``: the first version of a network that
+    names the step, so a replay of the step finds it."""
+
+    def _saved_as(self, project: Project, network: Network, step: AuthoringStep = STEP) -> Any:
+        return project.save_network_as(network, "raised", title="workflow save", authored_by=step)
+
+    def test_the_first_version_names_the_step(self) -> None:
+        # Arrange
+        Project.create("acme")
+        branch = Project.create("branch")
+
+        # Act
+        info = self._saved_as(branch, _network(name="baseline", project="acme"))
+
+        # Assert
+        assert info.authoring_step == STEP
+        assert branch.get_network("raised").version_info == info
+
+    def test_the_network_given_is_left_as_it_was(self) -> None:
+        project = Project.create("acme")
+        network = _network(name="baseline", project="acme")
+
+        self._saved_as(project, network)
+
+        assert (network.name, network.project_name, network.version) == ("baseline", "acme", None)
+
+    def test_a_replay_of_the_step_answers_the_first_version_it_saved(self) -> None:
+        # Arrange
+        project = Project.create("acme")
+        first = self._saved_as(project, _network())
+        later = project.get_network("raised")
+        later.description = "a later edit"
+        project.save_network(later, title="v2")
+
+        # Act
+        again = self._saved_as(project, _network())
+
+        # Assert
+        assert again == first
+        assert len(project.list_versions("raised")) == 2
+
+    def test_a_name_a_person_holds_is_refused(self) -> None:
+        project = Project.create("acme")
+        project.save_network(_network(name="raised"), title="theirs")
+
+        with pytest.raises(NetworkAlreadyExistsError):
+            self._saved_as(project, _network())
+
+    def test_a_name_another_step_holds_is_refused(self) -> None:
+        project = Project.create("acme")
+        self._saved_as(project, _network())
+        other = AuthoringStep(workflow_run_id="workflow-run-2", step_key="save")
+
+        with pytest.raises(NetworkAlreadyExistsError):
+            self._saved_as(project, _network(), other)
+
+    def test_a_network_the_checks_refuse_writes_nothing(self) -> None:
+        project = Project.create("acme")
+
+        with pytest.raises(InvalidNetworkValuesError, match="2 values.*3 timesteps"):
+            self._saved_as(project, _misaligned())
+
+        assert project.has_network("raised") is False
 
 
 class TestStamps:

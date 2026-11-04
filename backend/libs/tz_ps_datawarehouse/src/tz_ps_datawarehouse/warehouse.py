@@ -25,9 +25,10 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeAlias
 
 from tz_ps_models import (
+    AuthoringStep,
     ComponentKey,
     ComponentModel,
     ComponentSelection,
@@ -98,6 +99,15 @@ class SolveResult:
 
 
 @dataclass(frozen=True)
+class StepSave:
+    """The content of a version a workflow step saved: a whole network, written under the
+    rule of a run's save."""
+
+    network: NetworkModel
+    authored_by: AuthoringStep
+
+
+@dataclass(frozen=True)
 class SeriesChange:
     """The content of a version a person authored by writing series: one parquet object
     of series to write, and the series to remove."""
@@ -159,13 +169,19 @@ class ComponentsChange:
     """None keeps the parent's."""
 
 
-def validate_update_arguments(
-    content: NetworkModel
+VersionContent: TypeAlias = (
+    NetworkModel
     | SolveResult
+    | StepSave
     | TimestepsChange
     | ConstraintsChange
     | ComponentsChange
-    | None,
+    | None
+)
+
+
+def validate_update_arguments(
+    content: VersionContent,
     status: NetworkStatus | None,
     parent_version_id: VersionId,
     expected_version_id: VersionId | None = None,
@@ -180,9 +196,10 @@ def validate_update_arguments(
     )
     if not carries_numbers and status is None:
         raise ValueError("an update must carry content, a status, or both")
-    if isinstance(content, SolveResult) and parent_version_id == VersionId.LATEST:
+    is_authored = isinstance(content, SolveResult | StepSave)
+    if is_authored and parent_version_id == VersionId.LATEST:
         raise ValueError("an authored version must name the parent_version_id its run read")
-    if isinstance(content, SolveResult) and expected_version_id is not None:
+    if is_authored and expected_version_id is not None:
         raise ValueError("an authored version takes no expected_version_id: it never conflicts")
     if expected_version_id == VersionId.LATEST:
         raise ValueError("an expected_version_id names a stored version, never the latest")
@@ -405,13 +422,15 @@ class NetworkWarehouse(Protocol):
         description: str = "",
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo:
         """Create the first version of a network filed under ``network.project``.
 
-        ``copied_from`` and ``authoring_import_id`` are answered on this version alone,
-        on every read. A ``NON_VERSIONED`` backend keeps no genealogy, so it stores no
-        ``copied_from``; it must keep ``authoring_import_id`` until the network's next
-        write, which is long enough for a replayed import to find the network it saved.
+        ``copied_from``, ``authoring_import_id`` and ``authoring_step`` are answered on this
+        version alone, on every read. A ``NON_VERSIONED`` backend keeps no genealogy, so it
+        stores no ``copied_from``; it must keep ``authoring_import_id`` and
+        ``authoring_step`` until the network's next write, which is long enough for a
+        replayed import or workflow step to find the network it saved.
 
         The project-record lock is held across the project-existence check and the
         write. ``ProjectWarehouse.delete`` checks for remaining networks under that
@@ -429,12 +448,7 @@ class NetworkWarehouse(Protocol):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | TimestepsChange
-        | ConstraintsChange
-        | ComponentsChange
-        | None,
+        content: VersionContent,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -445,9 +459,10 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of five
+        ``content`` says where the new version's content comes from, in one of six
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
-        document. A ``SolveResult`` is a run's version: its handover names two objects in
+        document. A ``StepSave`` is stored as it stands too, under the rule of a run's
+        save below. A ``SolveResult`` is a run's version: its handover names two objects in
         an object store, and the version is the parent carrying that handover's outputs
         with the parent's own outputs dropped, so a version can never report the previous
         solve's numbers as this one's; none of those numbers becomes a Python object,
@@ -492,8 +507,9 @@ class NetworkWarehouse(Protocol):
         only while that version is still the current one, and raises
         VersionConflictError otherwise, whatever ``parent_version_id`` names. Both
         adapters honour it, ``NON_VERSIONED`` included, and make the comparison and the
-        write one step. A ``SolveResult`` takes none, because a run's save never
-        conflicts, and ``VersionId.LATEST`` is refused, because no stored version has it.
+        write one step. A ``SolveResult`` or a ``StepSave`` takes none, because a run's
+        save never conflicts, and ``VersionId.LATEST`` is refused, because no stored
+        version has it.
 
         For a backend that keeps version genealogy, the write is guarded on what the
         record held when this call read it, so a caller never overwrites a version
@@ -511,9 +527,9 @@ class NetworkWarehouse(Protocol):
         stored as given, not checked. A backend with no genealogy stores none, as it
         stores no parent.
 
-        A ``SolveResult`` marks a version a run produced. It is written off
-        ``parent_version_id``, which must name a real version rather than being left at
-        ``VersionId.LATEST``.
+        A ``SolveResult`` marks a version a run produced, and a ``StepSave`` a version a
+        workflow step saved. Each is written off ``parent_version_id``, which must name a
+        real version rather than being left at ``VersionId.LATEST``.
 
         **A version becomes the current version when the current version is still the one
         its writer built on.** That is the whole rule, and the outcome of the solve does
@@ -534,23 +550,26 @@ class NetworkWarehouse(Protocol):
         while a retry of the same run authors its own. Keyed on the attempt, not the
         run — a failed attempt authors a version too, carrying its status and no
         outputs, so a guard keyed on the run would answer a retry with that empty
-        version and the run would name results it does not hold.
+        version and the run would name results it does not hold. One version is written
+        per ``StepSave.authored_by`` on the same terms, and that version's
+        ``VersionInfo.authoring_step`` reports it on every read.
 
         An adapter with no version genealogy (``NON_VERSIONED``) accepts a ``SolveResult``
-        and stores neither id — the same rule it follows for ``title``, ``description``
-        and ``parent_version_id``. Its answer names no run and no parent, and a replayed
-        publish rewrites its one version rather than answering with an earlier one. Only
-        the results survive, as the stored network.
+        or a ``StepSave`` and stores no id of either — the same rule it follows for
+        ``title``, ``description`` and ``parent_version_id``. Its answer names no run and no
+        parent, and a replayed publish rewrites its one version rather than answering with
+        an earlier one. Only the content survives, as the stored network.
 
         Raises NetworkNotFoundError if the network key does not exist, on every adapter.
         Raises NulCharacterError, writing nothing, when ``title`` or ``description`` holds
         the NUL character. A versioned adapter also raises VersionNotFoundError when
-        ``parent_version_id`` names no version of this network. A write that is not a
-        ``SolveResult`` raises VersionConflictError when the record moved on while it was
-        being prepared; an authored write does not, for the reason above — it keeps its
-        version and leaves the current one where the other writer put it. An adapter that
-        keeps its runs in the database that holds its versions raises RunNotFoundError, and
-        writes nothing, when a ``SolveResult`` names a run its run store does not hold.
+        ``parent_version_id`` names no version of this network. A write that is neither a
+        ``SolveResult`` nor a ``StepSave`` raises VersionConflictError when the record moved
+        on while it was being prepared; an authored write does not, for the reason above —
+        it keeps its version and leaves the current one where the other writer put it. An
+        adapter that keeps its runs in the database that holds its versions raises
+        RunNotFoundError, and writes nothing, when a ``SolveResult`` names a run its run
+        store does not hold.
         """
         ...
 
@@ -890,17 +909,13 @@ class AsyncNetworkWarehouse(Protocol):
         description: str = "",
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo: ...
 
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | TimestepsChange
-        | ConstraintsChange
-        | ComponentsChange
-        | None,
+        content: VersionContent,
         title: str,
         *,
         status: NetworkStatus | None = None,
