@@ -1,7 +1,8 @@
 name: Deploy Pages
 
-# Builds the frontend for GitHub Pages and deploys it. `release.yml` calls it once a
-# release is published; a person can dispatch it to redeploy.
+# Builds the frontend, with the toolkit's Storybook under /storybook/, for GitHub Pages
+# and deploys it. `release.yml` calls it once a release is published; a person can
+# dispatch it to redeploy.
 #
 # Dormant until the repository variable PAGES_API_BASE_URL is set: the site is built
 # and kept as the `github-pages` artifact, the job summary says why nothing was
@@ -66,10 +67,20 @@ jobs:
         run: cp dist/index.html dist/404.html
         working-directory: frontend
 
+      - name: Build the Storybook
+        run: make -C frontend storybook-build
+
+      # Assembled outside dist/, so the app's build stays what the release ships.
+      - name: Put the Storybook under /storybook/ beside the app
+        run: |
+          mkdir "$RUNNER_TEMP/site"
+          cp -R frontend/dist/. "$RUNNER_TEMP/site/"
+          cp -R frontend/storybook-static "$RUNNER_TEMP/site/storybook"
+
       - name: Keep the site
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: frontend/dist/
+          path: ${{ runner.temp }}/site/
 
       - name: Say why nothing is deployed
         if: ${{ vars.PAGES_API_BASE_URL == '' }}

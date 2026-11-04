@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api grammar routes check e2e e2e-visual e2e-update-snapshots a11y-audit
+.PHONY: install dev build preview storybook storybook-build lint lint-fix typecheck boundaries test test-watch coverage api grammar routes check e2e e2e-visual e2e-update-snapshots a11y-audit
 
 # `api` runs here too, so a contract that moved under you is picked up on install.
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
@@ -31,7 +31,10 @@ boundaries:
 typecheck:
 	pnpm exec tsc --noEmit
 
+# Runs the jsdom unit project and the Storybook projects, whose stories run in
+# Playwright's Chromium, light and dark. The browser install is a no-op once cached.
 test:
+	pnpm exec playwright install chromium
 	pnpm test
 
 test-watch:
@@ -39,6 +42,13 @@ test-watch:
 
 coverage:
 	pnpm test:coverage
+
+storybook:
+	pnpm exec storybook dev --port 6006
+
+# Builds into storybook-static/, never dist/, so the app's build is unchanged by it.
+storybook-build:
+	pnpm exec storybook build
 
 # Regenerate the typed client, Query hooks and MSW handlers from
 # contracts/openapi. Rerun after any change to the contract.

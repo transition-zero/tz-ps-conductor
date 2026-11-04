@@ -1,12 +1,16 @@
+import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
-
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 
 import viteReact from "@vitejs/plugin-react";
+import { playwright } from "@vitest/browser-playwright";
 // loadEnv comes from vite: vitest/config re-exports its type but not the value.
 import { loadEnv, type ProxyOptions } from "vite";
-import { defineConfig } from "vitest/config";
+import {
+	defineConfig,
+	type TestProjectInlineConfiguration,
+} from "vitest/config";
 
 // `.env*` files are not in process.env while the config itself is evaluated, so
 // they are read explicitly — otherwise VITE_API_PROXY_TARGET would work from the
@@ -19,6 +23,24 @@ function apiProxy(mode: string): Record<string, ProxyOptions> {
 	const target = env.VITE_API_PROXY_TARGET ?? "http://localhost:8080";
 
 	return { "/api": { target, changeOrigin: true } };
+}
+
+function storybook(theme: "light" | "dark"): TestProjectInlineConfiguration {
+	return {
+		extends: "./.storybook/vite.config.ts",
+		plugins: [storybookTest({ initialGlobals: { theme } })],
+		test: {
+			name: `storybook-${theme}`,
+			// After the unit project, which sets its own maxWorkers, so the two never share CPU.
+			sequence: { groupOrder: 1 },
+			browser: {
+				enabled: true,
+				headless: true,
+				provider: playwright(),
+				instances: [{ browser: "chromium" }],
+			},
+		},
+	};
 }
 
 const config = defineConfig(({ mode }) => ({
@@ -57,6 +79,11 @@ const config = defineConfig(({ mode }) => ({
 		// runs beside them, and they then pass their 5-second limit.
 		maxWorkers: "50%",
 		exclude: ["node_modules/**", "dist/**", "e2e/**"],
+		projects: [
+			{ extends: true, test: { name: "unit" } },
+			storybook("light"),
+			storybook("dark"),
+		],
 		coverage: {
 			provider: "v8",
 			include: ["src/**"],

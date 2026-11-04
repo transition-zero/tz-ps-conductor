@@ -15,3 +15,6 @@
 - This folder imports only itself and its npm packages. The primitives (`@base-ui/react`,
   `lucide-react`, `cmdk`, `react-resizable-panels`) are imported here only, and Biome's
   Tailwind rules are off here only.
+- **A screen uses only a component whose stories are tagged `stable`.** The designer
+  moves a tag from `draft` through `review` to `stable` in the published Storybook; review
+  enforces the rule, and `stories.test.ts` checks only that each story carries one tag.

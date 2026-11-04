@@ -9,6 +9,7 @@
 		"ignoreUnknown": false,
 		"includes": [
 			"**/src/**/*",
+			"**/.storybook/**/*",
 			"**/.vscode/**/*",
 			"**/index.html",
 			"**/vite.config.ts",
@@ -21,6 +22,7 @@
 			"!**/src/lib/expressions/generated",
 			"!**/src/ui/styles.css",
 			"!**/playwright-report",
+			"!**/storybook-static",
 			"!**/test-results"
 		]
 	},

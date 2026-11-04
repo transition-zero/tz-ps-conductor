@@ -102,6 +102,12 @@ jobs:
       - name: Typecheck
         run: make typecheck
 
+      # The Storybook projects run the stories in Playwright's Chromium; `make test`
+      # installs the browser itself.
+      - name: Install Chromium's system libraries
+        if: runner.os == 'Linux'
+        run: pnpm exec playwright install-deps chromium
+
       - name: Test
         run: make test
 
@@ -109,6 +115,9 @@ jobs:
       # build is its own gate rather than something the tests imply.
       - name: Build
         run: make build
+
+      - name: Build the Storybook
+        run: make storybook-build
 
       # The build regenerates the route tree, so a hand edit to it, or a new route
       # whose regenerated tree was not committed, shows up here as a diff.

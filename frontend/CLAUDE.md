@@ -10,7 +10,8 @@ comments and docstrings, and the CI rules every workflow in `.github/workflows/`
 Package-level files, which load only when a file in that directory is read:
 
 - `src/routes/CLAUDE.md`: what a route file holds, and which components it sets.
-- `src/ui-toolkit/CLAUDE.md`: the toolkit's preset, its hand-edit zone and the CLI rule.
+- `src/ui-toolkit/CLAUDE.md`: the toolkit's preset, its hand-edit zone, the CLI rule and
+  the stories' status tags.
 - `src/test/CLAUDE.md`: the traps in the shared test setup, server and render helpers.
 - `e2e/CLAUDE.md`: how a Playwright journey runs, seeds and asserts.
 
