@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import NetworkRef
-from tz_ps_testing.workflow_steps import build_estimate, list_component_names, set_fuel_cost
+from tz_ps_testing.workflow_steps import (
+    build_estimate,
+    find_component_id,
+    list_component_names,
+    set_fuel_cost,
+)
 from tz_ps_workflow import (
     All,
     Any,
@@ -530,6 +535,9 @@ def test_a_loop_type_longer_than_a_line_of_its_pass_function_holds_is_refused(
 
 _LONG_COST = "the_maximum_cost_of_the_system_in_euros"
 _LONG_SOLVE = "solve-with-a-long-identifier-for-layout"
+_COMPONENT = ComponentId(
+    component_type="generator-with-a-long-type-name", name="generator-with-a-long-name-1"
+)
 
 
 @pytest.mark.parametrize(
@@ -543,8 +551,16 @@ _LONG_SOLVE = "solve-with-a-long-identifier-for-layout"
             Output(_LONG_SOLVE).objective < Var(_LONG_COST),
         ),
         All(Var("is_strict"), Output(_LONG_SOLVE).is_feasible, Var(_LONG_COST) > 2.5),
+        NotEqual(_COMPONENT, Output("component")),
+        Any(NotEqual(_COMPONENT, Output("component")), Var("is_strict")),
     ],
-    ids=["tail-after-a-group", "tail-after-a-list", "three-operands"],
+    ids=[
+        "tail-after-a-group",
+        "tail-after-a-list",
+        "three-operands",
+        "first-model",
+        "tail-after-a-first-model",
+    ],
 )
 def test_a_long_stop_condition_is_laid_out_as_ruff_lays_it_out(
     tmp_path: Path, run_ruff: _RunRuff, condition: object
@@ -553,6 +569,7 @@ def test_a_long_stop_condition_is_laid_out_as_ruff_lays_it_out(
         LoopBody()
         .add_step(_LONG_SOLVE, build_estimate)
         .add_step("names", list_component_names, LoopInput(), "Generator")
+        .add_step("component", find_component_id, LoopInput(), "Generator", "gas")
         .set_finished_when(
             condition,  # type: ignore[arg-type]
             value=Output(_LONG_SOLVE).network,
