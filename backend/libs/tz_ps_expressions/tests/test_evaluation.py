@@ -24,6 +24,10 @@ _FACTS = {
     "Generator.p": AttributeFacts(AttributeKind.VARIABLE, True),
     "Generator.p_nom": AttributeFacts(AttributeKind.VARIABLE, False),
     "Generator.p_nom_opt": AttributeFacts(AttributeKind.RESULT, False),
+    "Generator.p_max_pu": AttributeFacts(AttributeKind.INPUT, True),
+    "Link.p": AttributeFacts(AttributeKind.VARIABLE, True),
+    "Link.p_max_pu": AttributeFacts(AttributeKind.INPUT, True),
+    "Link.p_nom_opt": AttributeFacts(AttributeKind.RESULT, False),
     "Generator.bus": AttributeFacts(AttributeKind.INPUT, False, "Bus"),
     "Generator.marginal_cost": AttributeFacts(AttributeKind.INPUT, False),
     "Bus.marginal_price": AttributeFacts(AttributeKind.RESULT, True),
@@ -37,6 +41,11 @@ _VALUES: dict[tuple[str, str, str], list[float]] = {
     ("Generator", "wind", "p_nom_opt"): [20.0],
     ("Generator", "gas", "marginal_cost"): [50.0],
     ("Bus", "north", "marginal_price"): [7.0, 9.0],
+    ("Generator", "gas", "p_max_pu"): [1.0, 1.0],
+    ("Generator", "wind", "p_max_pu"): [0.5, 1.0],
+    ("Link", "line", "p"): [2.0, -1.0],
+    ("Link", "line", "p_max_pu"): [1.0, 1.0],
+    ("Link", "line", "p_nom_opt"): [5.0],
 }
 
 
@@ -48,6 +57,8 @@ class _Source:
         return True
 
     def list_matches(self, quantity: Quantity | Selection) -> list[str]:
+        if quantity.component_type == "Link":
+            return ["line"]
         if quantity.filters:
             return [name for name in quantity.filters[0].values if name in ("gas", "wind")]
         return ["gas", "wind"]
@@ -161,6 +172,14 @@ def test_a_division_by_a_cell_that_holds_no_value_is_a_gap() -> None:
 
     # Assert
     assert found == (("gas", "wind"), [[0.8], [None]])
+
+
+def test_curtailment_of_no_selection_reads_each_type_that_holds_its_attributes() -> None:
+    # Act
+    found = _calculate("curtailment()")
+
+    # Assert
+    assert found == (("gas", "wind", "line"), [[30.0, 10.0], [10.0, 0.0], [3.0, 6.0]])
 
 
 def test_a_mean_of_no_value_is_a_gap() -> None:

@@ -38,11 +38,14 @@ _REVENUE = "revenue"
 _OPTIMAL_CAPACITY = "optimal_capacity"
 
 _GENERATOR = "Generator"
+_CURTAILED_TYPES = (_GENERATOR, "Link", "Store")
 _PER_UNIT_LIMIT = "p_max_pu"
 _SOLVED_CAPACITY = "p_nom_opt"
 _DISPATCH = "p"
-"""``curtailment`` is a PyPSA built-in: with no selection it reads every generator, and a
-type that lacks one of these attributes is a gap."""
+_CURTAILMENT_ATTRIBUTES = (_PER_UNIT_LIMIT, _SOLVED_CAPACITY, _DISPATCH)
+"""``curtailment`` is a PyPSA built-in: with no selection it reads every component of each
+of ``_CURTAILED_TYPES`` that declares all of these attributes, and a selection of a type
+that lacks one is a gap."""
 
 
 @dataclass(frozen=True)
@@ -240,7 +243,27 @@ class _Calculation:
             case "market_value":
                 revenue = self._read_energy(_REVENUE, selection)
                 return _build_ratio(revenue, self._read_energy(_SUPPLY, selection), 1.0)
-        return self._build_curtailment(selection or Selection(_GENERATOR, (), position))
+        if selection is not None:
+            return self._build_curtailment(selection)
+        types = [
+            component_type
+            for component_type in _CURTAILED_TYPES
+            if self._holds_curtailment_attributes(component_type)
+        ] or [_GENERATOR]
+        parts = [self._build_curtailment(Selection(kind, (), position)) for kind in types]
+        return Cells(
+            np.vstack([part.values for part in parts]),
+            np.vstack([part.is_held for part in parts]),
+            tuple(name for part in parts for name in part.components or ()),
+            tuple(kind for part in parts for kind in part.component_types),
+            has_time=True,
+        )
+
+    def _holds_curtailment_attributes(self, component_type: str) -> bool:
+        return all(
+            self._source.find_attribute(component_type, attribute) is not None
+            for attribute in _CURTAILMENT_ATTRIBUTES
+        )
 
     def _read_measure(self, name: str, selection: Selection | None) -> Cells:
         measure = find_measure(name)
@@ -268,11 +291,7 @@ class _Calculation:
             )
 
         names = tuple(self._source.list_matches(selection))
-        attributes = (_PER_UNIT_LIMIT, _SOLVED_CAPACITY, _DISPATCH)
-        if any(
-            self._source.find_attribute(selection.component_type, attribute) is None
-            for attribute in attributes
-        ):
+        if not self._holds_curtailment_attributes(selection.component_type):
             width = len(self._source.timestep_weights)
             return Cells(
                 np.zeros((len(names), width)),
