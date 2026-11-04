@@ -4064,7 +4064,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "h5py", specifier = "==3.13.0" }]
+requires-dist = [{ name = "h5py", specifier = "==3.15.1" }]
 
 [[package]]
 name = "tz-ps-solver-calliope"
