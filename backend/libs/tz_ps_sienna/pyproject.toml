@@ -14,6 +14,10 @@ dependencies = [
 [project.entry-points."tz_ps_composer.frameworks"]
 tz-ps-sienna = "tz_ps_sienna:SiennaFramework"
 
+[dependency-groups]
+# tz_ps_testing.paths, which reaches the vendored schema asset.
+dev = ["tz-ps-testing"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -23,6 +27,7 @@ packages = ["src/tz_ps_sienna"]
 
 [tool.uv.sources]
 tz-ps-models = { workspace = true }
+tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
