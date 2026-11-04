@@ -137,6 +137,41 @@
 										"message": "Components come from the shadcn CLI on Base UI, never Radix."
 									},
 									{
+										"group": ["lucide-react", "lucide-react/**"],
+										"message": "Import icons from @transitionzero/ui/icons."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/ui-toolkit/icons/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
 										"group": ["axios", "axios/**", "ky", "ky/**"],
 										"message": "Plain fetch; the SDK's customFetch is the one request path."
 									},

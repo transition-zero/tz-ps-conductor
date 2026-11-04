@@ -68,12 +68,15 @@ test("a feature importing the primitives and restyling a component fails", () =>
 	]);
 });
 
-test("the same file in the toolkit passes", () => {
+test("the same file in the toolkit, with its icon from the barrel, passes", () => {
 	// Arrange
 	const file = "src/ui-toolkit/components/fixture.tsx";
 
 	// Act
-	const categories = lint(file, RESTYLED);
+	const categories = lint(
+		file,
+		RESTYLED.replace('"lucide-react"', '"@transitionzero/ui/icons"'),
+	);
 
 	// Assert
 	expect(categories).toEqual([]);
@@ -112,6 +115,44 @@ test("a feature importing Lucide through the toolkit's icons passes", () => {
 	const categories = lint(
 		file,
 		`import { BusGlyph, SunIcon } from "@transitionzero/ui/icons";\nexport const Fixture = () => [<SunIcon key="sun" />, <BusGlyph key="bus" />];`,
+	);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
+const LUCIDE = `import { SunIcon } from "lucide-react";\nexport const Fixture = () => <SunIcon />;`;
+
+test("a toolkit component importing Lucide directly fails", () => {
+	// Arrange
+	const file = "src/ui-toolkit/components/fixture.tsx";
+
+	// Act
+	const categories = lint(file, LUCIDE);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+});
+
+test("the toolkit's icons import Lucide", () => {
+	// Arrange
+	const file = "src/ui-toolkit/icons/fixture.tsx";
+
+	// Act
+	const categories = lint(file, LUCIDE);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
+test("a toolkit component importing the icon barrel passes", () => {
+	// Arrange
+	const file = "src/ui-toolkit/components/fixture.tsx";
+
+	// Act
+	const categories = lint(
+		file,
+		`import { SunIcon } from "@transitionzero/ui/icons";\nexport const Fixture = () => <SunIcon />;`,
 	);
 
 	// Assert
