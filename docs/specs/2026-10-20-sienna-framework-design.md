@@ -66,16 +66,21 @@ Left out:
   eight shared-file edits: an import-linter layer, `root_packages`, coverage, `mypy_path`, a
   uv source, the framework-blind contracts, the release manifest and `scripts/serve.sh`.
 - **No solve runs outside the worker process.** Every solve runs on a thread in the worker;
-  there is no subprocess, container or sidecar in the solve path, and nothing cancels a
-  child process. `SolveRequest` (`tz_ps_ports/solver.py:68`) carries no cancellation
-  signal. The durable runner is DBOS inside the Composer process. Composer deploys to Cloud
-  Run, which gives a container no Docker socket.
+  there is no subprocess, container or sidecar in the solve path. The durable runner is
+  DBOS inside the Composer process. Composer deploys to Cloud Run, which gives a container
+  no Docker socket.
 - **Changed for #901:** each solve now runs in a solve process of its own. `tz_ps_runner`'s
   `LocalProcessSolver` starts it with `multiprocessing` and `spawn`, applies
   `compute.solve_memory_limit_bytes` in it, and removes the solve's own directory when the
   solve ends. A solver therefore solves in that process, and a runtime it starts is a
-  child of the solve process. Nothing yet cancels a solve process, and a
-  `threading.Event` in the API process cannot reach a solver in it.
+  child of the solve process.
+- **Changed for #902:** a run can be cancelled. `POST /runs/{id}/cancel` and
+  `SolveRun.cancel()` call `Runner.cancel`, which records the cancel with
+  `RunStore.mark_cancelled` and then calls `Executor.cancel_solve`, which cancels the DBOS
+  workflow. `SolveRequest.cancellation`, a `SolveCancellation`, answers whether the run is
+  cancelled. `LocalProcessSolver` asks it every `durable.cancel_poll_seconds` and, when it
+  answers true, kills the solve process at once. It does not end the processes that the
+  solve process started.
 - **A version has nowhere to keep bytes.** `MetadataValue` is `bool | int | float | str`
   (`tz_ps_models/values.py:14`), and every edit clears metadata through
   `clear_results` (`tz_ps_models/network.py:541`).
@@ -509,6 +514,26 @@ executor sets the event on stop. A solver now solves in a solve process, which a
 - The Sienna solver signals nothing and keeps no registry, `atexit` hook or process
   records (decision 33).
 
+**Changed for #902:** the owner decided on 2026-11-04 that the run cancel of #902, "Cancel
+a run from the HTTP API and from Python", is the contract. It replaces the `cancelled`
+event, the `CANCELLED` failure reason and `SolveError(CANCELLED)` above. So:
+
+- `SolveRequest` has no `cancelled` event, and `FailureReason` gains no member.
+  `SolveRequest.cancellation`, a `SolveCancellation`, answers whether the run is
+  cancelled. A solver may ask it and may ignore it.
+- A cancelled run's job ends with `JobStatus.CANCELLED` and no failure reason.
+  `Runner.cancel` records it with `RunStore.mark_cancelled` before it calls
+  `Executor.cancel_solve`.
+- `LocalProcessSolver` asks `SolveRequest.cancellation` every
+  `durable.cancel_poll_seconds` while it waits for the response. When it answers true,
+  `LocalProcessSolver` ends the solve process's group or job: SIGTERM, then SIGKILL after
+  `compute.solve_grace_seconds`. It removes the solve's directory, which holds the run
+  directory, and raises `SolveCancelledError`. This holds for every framework.
+- The process group on POSIX, the job object on Windows, the end of the group when the API
+  process ends, and the stop stay as above. A stop is not a cancel: it ends every solve
+  process and records no outcome.
+- A solve over its memory ceiling is killed with SIGKILL at once, with no grace period.
+
 **Decided:** by @jed72, 2026-10-20.
 
 ### 25. Solve preflight problems - **Decided**
@@ -664,7 +689,7 @@ process
 Exit 0 places outputs on components, with the objective, solve time and versions in
 metadata. Exit 2 is `INFEASIBLE`; exit 3, or a kill while solving, is `TIMED_OUT`; a phase
 overrun or any other exit is `SOLVER_ERROR` with the phase or the exit status and last log
-lines; a cancel is `CANCELLED`; `is_provisioned()` false before the run is
+lines; a cancel ends the run `cancelled`; `is_provisioned()` false before the run is
 `SOLVER_NOT_PROVISIONED`.
 
 ### Risks
@@ -689,17 +714,19 @@ the formulation names are settled (findings 3 and 4); the unreleased-upstream ri
 scratch directory and the ending of every process a solve starts. The launcher owns the
 runtime's phases and allowances. A Sienna solve holds two processes, the solve process and
 the runtime, each under the solve memory limit.
-- **Shared changes:** attachments, cancellation and preflight each land in their own rung,
-  so a Sienna PR never carries a core change.
+- **Shared changes:** attachments, the ending of a solve's processes and preflight each
+  land in their own rung, so a Sienna PR never carries a core change.
 
 ## Changes by package
 
 - `tz_ps_models`, `tz_ps_ports`, `tz_ps_runner`: `NetworkModel.attachments`,
-  `NetworkModel.resolution`, `Framework.list_solve_problems`, `SolveRequest.cancelled`,
-  `FailureReason.CANCELLED`, the runner's preflight refusal, the `FileWriter` port.
-  **Changed for #901:** also `LocalProcessSolver` ending a cancelled solve process and
-  every process it started, ending every running solve process on stop, and forwarding
-  `ProvisioningGuide`; and `compute.solve_grace_seconds`.
+  `NetworkModel.resolution`, `Framework.list_solve_problems`, the runner's preflight
+  refusal, the `FileWriter` port. **Changed for #901:** also `LocalProcessSolver` ending a
+  cancelled solve process and every process it started, ending every running solve
+  process on stop, and forwarding `ProvisioningGuide`; and `compute.solve_grace_seconds`.
+  **Changed for #902:** the cancel itself, `SolveRequest.cancellation` and
+  `JobStatus.CANCELLED` come from #902, so these packages gain no `SolveRequest.cancelled`
+  and no `FailureReason.CANCELLED` (decision 24).
 - Warehouse adapters: attachments in the git and JSON warehouses, with the size cap.
 - `tz_ps_composer`, `tz_ps_http`: `Network.write_network_file`, the
   `tz_ps_composer.file_writers` entry point, `network.list_carried()`, the resolution
@@ -726,8 +753,8 @@ The Gherkin for each scenario is in the PRD's F1 to F6.
 | F5: outputs read back in MW with inputs unchanged; storage balances; an edit clears results; results frames join with PyPSA's | `sienna_solve.feature`, storage fixtures |
 | F6: an imported document round-trips through PowerSystems.jl; carried data and forecasts survive edits, solves and restarts; fresh ids; irregular axes and validation problems refuse to write | `sienna_file_write.feature`, RTS-GMLC nightly |
 | Attachments save, load, copy, version and survive a solve | `attachments.feature` |
-| Preflight, resolution and cancellation are framework-neutral | runner and ports tests; PyPSA and Calliope suites unchanged |
-| A cancel or a stop ends the solve process and every process it started; a stop records no outcome | `run_cancellation.feature` with the solve process stand-ins; `LocalProcessSolver` tests |
+| Preflight, resolution and the ending of a cancelled solve's processes are framework-neutral | runner and ports tests; PyPSA and Calliope suites unchanged |
+| A cancel or a stop ends the solve process and every process it started; a cancelled run's job is `JobStatus.CANCELLED`; a stop records no outcome | `run_cancellation.feature` with the solve process stand-ins; `LocalProcessSolver` tests |
 
 ## Decisions settled at review
 
@@ -818,6 +845,42 @@ bullets above where they differ:
   `TransientSolveError`, so there is no retry in the process. After a crash, DBOS solves
   the run again at the next start, and `discard_left_solve_directories` removes the solve
   directories the crash left. Two runs of one network at once are allowed, as for PyPSA.
+
+**Changed for #902:** the owner decided on 2026-11-04 that the run cancel of #902 is the
+contract (decision 24), so these replace the bullets above where they differ:
+
+- **What cancels a run.** `POST /runs/{id}/cancel` (`cancel_run`) over HTTP and
+  `SolveRun.cancel()` in Python. Both call `Runner.cancel(run_id)`, which records the
+  cancel with `RunStore.mark_cancelled` and then calls `Executor.cancel_solve(job_id)`. The
+  DBOS executor cancels the run's workflow with `DBOS.cancel_workflow`. The route answers
+  202 with the run resource. It answers 404 for an unknown run, 409 `run-finished` for a
+  run that succeeded or failed, and 409 `run-writing-results` for a run that began to
+  write its results. A cancel of a cancelled run changes nothing. There is no
+  `POST /runs/{id}:cancel` route.
+- **What a cancelled run shows.** The job's status is `JobStatus.CANCELLED`, with no
+  failure reason, and the HTTP run status is `cancelled`. `FailureReason` gains no member.
+  A read of the run's results answers 409 `/problems/run-cancelled`. No version is
+  written, and the network's status does not change.
+- **A cancel that meets the run's completion.** A cancel is refused once the run began to
+  write its results, so a cancelled run never has a result version. A solve that returns
+  after the cancel was recorded does not change the outcome: the cancel stands.
+- **A cancel before the solver starts.** `cancel_solve` takes the job off its queue, and
+  no solve starts.
+- **A cancel while the solver runs.** The solver sees the cancel through
+  `SolveRequest.cancellation`. `LocalProcessSolver` asks it every
+  `durable.cancel_poll_seconds`, default 1 s, in the API process while it waits for the
+  response. When it answers true, `LocalProcessSolver` ends the solve process's group or
+  job: SIGTERM, then SIGKILL after `compute.solve_grace_seconds`. It removes the solve's
+  directory and raises `SolveCancelledError`. A solver that solves in the calling process
+  may ignore the cancellation, and its solve then runs to its end with no effect on the
+  outcome. The worker keeps no event for an attempt, and nothing about the cancel travels
+  in `SolveRequestRecord`.
+- **Shutdown.** A stop is not a cancel. `stop_runner()` stops DBOS first and then calls
+  `SolverRegistry.stop()`, which calls `StoppableSolver.stop()` on `LocalProcessSolver`.
+  That ends every running solve process's group with the same grace period and records no
+  outcome.
+- **The memory ceiling.** A solve over its memory ceiling is killed with SIGKILL at once,
+  with no grace period.
 
 ### Solve preflight and the time axis
 
@@ -958,9 +1021,9 @@ content, as a follow-up issue.
 - **`list_carried()` is Python only** in this release. It gets no HTTP route.
 - **The carried-reference rule** has no cost bound in this release. Its time is measured on
   RTS-GMLC when the framework package lands, and recorded.
-- **The contract additions are additive:** `resolution`, the cancel route and `cancelled`,
-  and the second import part. Each lands with its rung, and the frontend client is
-  regenerated in the same pull request.
+- **The contract additions are additive:** `resolution` and the second import part. Each
+  lands with its rung, and the frontend client is regenerated in the same pull request.
+  The cancel route and the `cancelled` run status come from #902.
 
 ### Conventions the owner chose
 
@@ -1061,7 +1124,9 @@ decision.
 - **Who ends a solve's processes.** `LocalProcessSolver`, for every framework. The solve
   process leads a process group of its own on POSIX and is held in a job object on
   Windows. A cancel, a stop and the end of the API process each end the whole group or
-  job, and the Sienna launcher starts the runtime inside it (decisions 18 and 24).
+  job, and the Sienna launcher starts the runtime inside it (decisions 18 and 24). A
+  cancel and a stop give the group the grace period. A solve over its memory ceiling is
+  killed with SIGKILL at once.
 - **A stop is not a cancel.** A stop ends every running solve process and records no
   outcome, and DBOS solves the run again at the next start. Only a cancel ends a run
   `cancelled`.
@@ -1088,8 +1153,8 @@ decision.
   `sienna = "tz_ps_solver_sienna.solve"` in the `tz_ps_composer.solve_runtimes` group in
   the rung that declares its `tz_ps_runner.solvers` entry point, rung 8, because a test
   fails when a solver has no solve runtime.
-- **`cancelled` follows `invalid`** in `FailureReason` and in the contract's enum, as
-  `invalid` follows `unknown`.
+- **Changed for #902:** `FailureReason` gains no `cancelled` member, because a cancelled
+  run's job is `JobStatus.CANCELLED` (decision 24).
 
 ### Decisions settled for the runtime image
 
@@ -1939,7 +2004,7 @@ The runtime does these steps in order:
 The launcher maps the outcomes as the sketch does: exit 0 places outputs on components, with
 the objective, solve time and versions in metadata; exit 2 is `INFEASIBLE`; exit 3, or a
 kill while solving, is `TIMED_OUT`; a phase overrun or any other exit is `SOLVER_ERROR` with
-the phase or the exit status and the last log lines; a cancel is `CANCELLED`; and
+the phase or the exit status and the last log lines; a cancel ends the run `cancelled`; and
 `is_provisioned()` false before the run is `SOLVER_NOT_PROVISIONED`.
 
 Not checked by the spike: the storage and hydro outputs, a network with renewables or a
@@ -1962,17 +2027,18 @@ process
   terminated)
 ```
 
-Exit 4 is `OUT_OF_MEMORY`. A cancel is `CANCELLED`, raised by `LocalProcessSolver`, not by
-the launcher. A runtime ended by SIGKILL is `SOLVER_ERROR` with a detail that names the
-out-of-memory killer as the likely cause. Not checked: that the runtime starts and solves
-under the inherited memory limit on each platform; rung 8 checks it.
+Exit 4 is `OUT_OF_MEMORY`. On a cancel, `LocalProcessSolver`, not the launcher, raises
+`SolveCancelledError`, and the run ends `cancelled`. A runtime ended by SIGKILL is
+`SOLVER_ERROR` with a detail that names the out-of-memory killer as the likely cause. Not
+checked: that the runtime starts and solves under the inherited memory limit on each
+platform; rung 8 checks it.
 
 ## Rollback plan
 
 This plan says how a deployment goes back from the build that adds Sienna to the build
 before it, and what that costs. It covers the changes that are hard to undo: attachments in
-a version's tree, the stored `resolution` and `id_counters` keys, the `cancelled` failure
-reason, SQLite revision `0010` and the `-sienna` image. **It has not been rehearsed.**
+a version's tree, the stored `resolution` and `id_counters` keys, SQLite revision `0010`
+and the `-sienna` image. **It has not been rehearsed.**
 
 ### What breaks
 
@@ -1983,9 +2049,8 @@ On the previous build, after this build has written data:
 | A version document with a `resolution` key or an `id_counters` key | `NetworkModel` is `extra="forbid"` (`backend/libs/tz_ps_models/src/tz_ps_models/types.py:67`), so loading that version raises `CorruptRecordError`. That covers every imported Sienna network with series, and any PyPSA or Calliope network a client gave a resolution. | Opening the network fails, and the server logs the corrupt record. |
 | Attachments at `attachments/<name>` in a version's tree, or in the JSON network directory | Not read. A save by the previous build writes a version without them, so the carried data is missing from that new version. Older versions keep it. | The next Sienna write after a roll-forward lacks carried data, unless the modeller restores an older version. |
 | SQLite revision `0010` on `<root>/state/jobs.sqlite` | The previous build's revisions end at `0009`. Not checked: Alembic refuses to upgrade from a revision it cannot find, so the store would fail at construction. | The process does not start, and the log names the unknown revision. |
-| A job whose `outcome_json` holds `"failure_reason": "cancelled"` | `FailureReason` has no `cancelled` member, so that outcome does not parse. Not checked: whether one such row fails the whole run list or only that run. | The run page or `GET /runs` errors. |
 | The `tz-ps-composer:<version>-sienna` image | Separate from the main image, which this build does not change. | none |
-| Contract additions (`cancelled`, the cancel route, `resolution`, the `series_file` part) | A client generated from the new contract gets 404 on the cancel route and 422 for a `resolution` in a body. The bundled frontend matches its own server. | The client reports the error. |
+| Contract additions (`resolution`, the `series_file` part) | A client generated from the new contract gets 422 for a `resolution` in a body. The bundled frontend matches its own server. | The client reports the error. |
 
 A PyPSA or Calliope network that nobody gave a resolution is unaffected: its document gains
 no key, and it has no attachments.
@@ -2000,12 +2065,11 @@ cannot run at all.
 |---|---|---|
 | 1 | Stop the new build: `docker stop <container>`, or end `tz-ps-composer serve`. | No process holds the storage root. |
 | 2 | With the new build installed, let in-flight imports and runs finish. Fail any that cannot finish through their routes. | No import holds a staged series file. |
-| 3 | Rewrite cancelled outcomes so the previous build can parse them: `sqlite3 <root>/state/jobs.sqlite "UPDATE jobs SET outcome_json = json_set(outcome_json, '$.failure_reason', 'unknown', '$.detail', 'cancelled') WHERE json_extract(outcome_json, '$.failure_reason') = 'cancelled';"` | No row holds `cancelled`. `unknown` needs a detail, so the detail says `cancelled`. |
-| 4 | Downgrade the jobs database with the new build's code: `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '0009')"` | `alembic_version` is `0009`; the two series-file columns are gone. |
-| 5 | Deploy the previous image tag, or install the previous wheel, on the same storage root. | The previous build starts and lists every network. |
-| 6 | Do not save a Sienna network on the previous build. | Its attachments stay only in versions written by this build. |
+| 3 | Downgrade the jobs database with the new build's code: `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '0009')"` | `alembic_version` is `0009`; the two series-file columns are gone. |
+| 4 | Deploy the previous image tag, or install the previous wheel, on the same storage root. | The previous build starts and lists every network. |
+| 5 | Do not save a Sienna network on the previous build. | Its attachments stay only in versions written by this build. |
 
-Not checked: step 4 relies on the migrations' `env.py` building its engine from the
+Not checked: step 3 relies on the migrations' `env.py` building its engine from the
 `sqlalchemy.url` main option when no connection is passed. The rehearsal confirms the
 command.
 
@@ -2019,9 +2083,8 @@ command.
   make it readable is a forward fix, not a rollback.
 - The jobs database loses the series-file columns of finished imports. Their networks are
   already saved.
-- Cancelled runs read as `unknown` with the detail `cancelled`.
 
-**Point of no return:** step 4, for imports that have not finished. Their staged series file
+**Point of no return:** step 3, for imports that have not finished. Their staged series file
 can no longer be named. Step 2 exists so that no import is in that state.
 
 ### Rehearsal
@@ -2035,7 +2098,6 @@ the image, on a copy of a local storage root that holds:
 
 - an imported c_sys5 Sienna network;
 - a PyPSA network given a resolution;
-- a cancelled run;
 - an import of two parts left in flight.
 
 Record the date, the target, the duration, the row counts before and after, and which
