@@ -24,6 +24,7 @@ from tz_ps_workflow import (
 )
 from tz_ps_workflow.steps import (
     Add,
+    ComponentId,
     OnInfeasible,
     Set,
     check_predicate,
@@ -43,6 +44,7 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow import Finished, NextPass, loop_until
 from tz_ps_workflow.steps import (
     Add,
+    ComponentId,
     OnInfeasible,
     check_predicate,
     load,
@@ -56,7 +58,7 @@ def raise_gas(base: NetworkRef, step_mw: float = 20.0, max_passes: int = 10) -> 
     load_output = load(base, id="load")
     check_gas_output = check_predicate(
         load_output,
-        has_component=("Generator", "gas"),
+        has_component=ComponentId(component_type="Generator", name="gas"),
         id="check-gas",
     )
     raise_loop_output = loop_until(
@@ -171,7 +173,7 @@ _CONDITION_IN_A_BODY = """\
 from tz_ps_composer import Network
 from tz_ps_models import NetworkRef
 from tz_ps_workflow import Finished, NextPass, loop_until
-from tz_ps_workflow.steps import Add, check_predicate, load, solve, update_component
+from tz_ps_workflow.steps import Add, ComponentId, check_predicate, load, solve, update_component
 
 
 def condition_in_a_body(base: NetworkRef, is_short: bool, step_mw: float = 20.0) -> None:
@@ -204,7 +206,11 @@ def raise_loop_pass(
     solve_output = solve(if_short_output, id="solve")
     if solve_output.is_feasible:
         return Finished(solve_output.network)
-    gas_output = check_predicate(if_short_output, has_component=("Generator", "gas"), id="gas")
+    gas_output = check_predicate(
+        if_short_output,
+        has_component=ComponentId(component_type="Generator", name="gas"),
+        id="gas",
+    )
     return NextPass(gas_output)
 """
 
@@ -216,7 +222,11 @@ def _build_raise_gas() -> Workflow:
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
-        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
+        .add_step(
+            "check-gas",
+            check_predicate,
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
         .add_loop_until(
             "raise-loop",
             max_passes=Var("max_passes"),
@@ -291,7 +301,12 @@ def _build_condition_in_a_body() -> Workflow:
         .add_condition("if-short", Var("is_short"), then=raise_when_short, otherwise=Branch())
         .add_step("solve", solve)
         .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
-        .add_step("gas", check_predicate, Output("if-short"), has_component=("Generator", "gas"))
+        .add_step(
+            "gas",
+            check_predicate,
+            Output("if-short"),
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
     )
     return (
         Workflow("condition-in-a-body")
@@ -524,12 +539,12 @@ _LONG_SOLVE = "solve-with-a-long-identifier-for-layout"
             All(Var("is_strict"), Var("is_strict")), Output(_LONG_SOLVE).objective < Var(_LONG_COST)
         ),
         Any(
-            NotEqual(("gas", "coal"), Output("names")),
+            NotEqual(["gas", "coal"], Output("names")),
             Output(_LONG_SOLVE).objective < Var(_LONG_COST),
         ),
         All(Var("is_strict"), Output(_LONG_SOLVE).is_feasible, Var(_LONG_COST) > 2.5),
     ],
-    ids=["tail-after-a-group", "tail-after-a-tuple", "three-operands"],
+    ids=["tail-after-a-group", "tail-after-a-list", "three-operands"],
 )
 def test_a_long_stop_condition_is_laid_out_as_ruff_lays_it_out(
     tmp_path: Path, run_ruff: _RunRuff, condition: object
@@ -542,7 +557,12 @@ def test_a_long_stop_condition_is_laid_out_as_ruff_lays_it_out(
             condition,  # type: ignore[arg-type]
             value=Output(_LONG_SOLVE).network,
         )
-        .add_step("gas", check_predicate, LoopInput(), has_component=("Generator", "gas"))
+        .add_step(
+            "gas",
+            check_predicate,
+            LoopInput(),
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
     )
     (
         Workflow("long-stop")

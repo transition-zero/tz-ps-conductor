@@ -27,6 +27,7 @@ from tz_ps_testing.workflow_steps import tally_recomputed, tally_recorded
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow
 from tz_ps_workflow.steps import (
     Add,
+    ComponentId,
     OnInfeasible,
     check_predicate,
     load,
@@ -117,7 +118,11 @@ def build_tallied_raise_gas() -> Workflow:
         .add_step("load", load, Var("base"))
         .add_step("recorded", tally_recorded, path=Var("tally"))
         .add_step("recomputed", tally_recomputed, path=Var("tally"))
-        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
+        .add_step(
+            "check-gas",
+            check_predicate,
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
         .add_loop_until("raise-loop", max_passes=10, body=body)
         .add_step("save", save, as_new_version_of=Var("base"))
     )

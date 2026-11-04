@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from tz_ps_models import NetworkRef, VersionId
 from tz_ps_testing.workflow_steps import (
     Fuel,
+    Retirement,
     build_estimate,
     calculate_component_count,
     list_component_names,
@@ -46,6 +47,7 @@ from tz_ps_workflow._module_parser import parse_module_text
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow.steps import (
     Add,
+    ComponentId,
     OnInfeasible,
     Scale,
     Set,
@@ -66,7 +68,11 @@ def _build_raise_gas_loop(max_passes: int = 10) -> Workflow:
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=max_passes)
         .add_step("load", load, Var("base"))
-        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
+        .add_step(
+            "check-gas",
+            check_predicate,
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
         .add_loop_until(
             "raise-loop",
             max_passes=Var("max_passes"),
@@ -237,7 +243,12 @@ def _build_condition_in_a_body() -> Workflow:
         .add_condition("if-short", Var("is_short"), then=raise_when_short, otherwise=Branch())
         .add_step("solve", solve)
         .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
-        .add_step("gas", check_predicate, Output("if-short"), has_component=("Generator", "gas"))
+        .add_step(
+            "gas",
+            check_predicate,
+            Output("if-short"),
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
     )
     return (
         Workflow("condition-in-a-body")
@@ -310,20 +321,25 @@ _PLAIN_VALUES: tuple[object, ...] = (
     "back\\slash",
     "line\nbreak\ttab\x01",
     "café ☃",
-    (),
-    ("gas",),
-    ("Generator", "gas"),
     [],
+    ["gas"],
     [1, 2.5, "x"],
     {},
     {"gas": 1.0, "coal": [1, 2]},
-    {1: None, ("a", 2): True},
+    {1: None, "a": True},
     Fuel.COAL,
-    (Fuel.GAS, [Fuel.COAL]),
+    [Fuel.GAS, [Fuel.COAL]],
     NetworkRef(project="Demo", name="short-of-supply"),
     NetworkRef(project="Demo", name="short-of-supply", version_id=VersionId("v-1")),
-    ("a value long enough that its tuple does not fit on the line of its call, with room",),
-    {("k" * 50, "j" * 50): [f"item-{number:02d}" for number in range(12)]},
+    ComponentId(component_type="Generator", name="gas"),
+    Retirement(components=[]),
+    Retirement(components=[ComponentId(component_type="Generator", name="coal-1")], fuel=Fuel.GAS),
+    ["a value long enough that its list does not fit on the line of its call, with room"],
+    {
+        ComponentId(component_type="k" * 50, name="j" * 50): [
+            f"item-{number:02d}" for number in range(12)
+        ]
+    },
 )
 
 
@@ -344,7 +360,7 @@ def _build_retire_coal() -> Workflow:
         .add_variable("title", str, default="Coal retired")
         .add_step("load", load, Var("base"))
         .add_step("retire", remove_components, Output("load"), "Generator", "coal-1", "coal-2")
-        .add_step("recarry", set_carrier, generators=("a", "b"), carrier=Fuel.GAS)
+        .add_step("recarry", set_carrier, generators=["a", "b"], carrier=Fuel.GAS)
         .add_step(
             "raise-gas",
             set_component_values,
@@ -400,6 +416,17 @@ def _write_twice(folder: Path, workflow: Workflow, file_name: str) -> tuple[str,
     return first, (folder / "second" / file_name).read_text(encoding="utf-8")
 
 
+def test_a_workflow_with_a_component_id_argument_reads_back_to_an_equal_graph(
+    tmp_path: Path,
+) -> None:
+    workflow = _build_raise_gas()
+    workflow.write(tmp_path / "raise_gas.py")
+
+    loaded = Workflow.load_module(tmp_path / "raise_gas.py")
+
+    assert loaded._graph == workflow._graph
+
+
 @pytest.mark.parametrize("file_name", ["raise_gas.py", "cheap_gas.py", "price_check.py"])
 def test_each_design_sample_generates_parses_and_generates_again_to_an_equal_file(
     tmp_path: Path, file_name: str
@@ -427,7 +454,7 @@ def _build_random_leaf(chooser: random.Random) -> Condition | Reference:
         Output("estimate").objective < chooser.choice([2.5, -1, 10**12]),
         chooser.choice([1.0, 3]) >= Var("year"),
         Equal(Var("label"), chooser.choice(["x", "a label long enough to matter in the layout"])),
-        NotEqual(("gas", "coal")[: chooser.randint(0, 2)], Output("names")),
+        NotEqual(["gas", "coal"][: chooser.randint(0, 2)], Output("names")),
     ]
     return chooser.choice(leaves)
 
@@ -476,6 +503,7 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow import Finished, NextPass, loop_until
 from tz_ps_workflow.steps import (
     Add,
+    ComponentId,
     OnInfeasible,
     check_predicate,
     load,
@@ -489,7 +517,7 @@ def raise_gas(base: NetworkRef, step_mw: float = 20.0, max_passes: int = 10) -> 
     load_output = load(base, id="load")
     check_gas_output = check_predicate(
         load_output,
-        has_component=("Generator", "gas"),
+        has_component=ComponentId(component_type="Generator", name="gas"),
         id="check-gas",
     )
     raise_loop_output = loop_until(
@@ -648,7 +676,7 @@ from tz_ps_workflow.steps import (
     save,
     load,
 )
-from tz_ps_workflow.steps import Add, update_component, check_predicate
+from tz_ps_workflow.steps import Add, update_component, check_predicate, ComponentId
 from tz_ps_workflow import loop_until, Finished, NextPass
 from tz_ps_workflow.steps import solve, OnInfeasible
 from tz_ps_models import NetworkRef
@@ -656,7 +684,8 @@ from tz_ps_composer import Network
 def raise_gas(base: NetworkRef, step_mw: float=2e1, max_passes: int=10)->None:
     load_output=load(base, id='load')
     check_gas_output = check_predicate(
-        load_output, has_component=('Generator', "gas"), id="check-gas",
+        load_output, has_component=ComponentId(
+            component_type='Generator', name="gas"), id="check-gas",
     )
     raise_loop_output = loop_until(raise_loop_pass, start=check_gas_output,
                                    max_passes=max_passes, id="raise-loop", step_mw=step_mw)
@@ -715,6 +744,8 @@ _TEST = "    if gas_price > 50.0:\n"
 _OTHERWISE = "    else:\n        if_expensive_output = load_output\n"
 _PASS_DEF = "def raise_loop_pass(loop_input: Network, step_mw: float)"
 _SAVE = '    save(raise_loop_output, as_new_version_of=base, id="save")\n'
+
+_GAS_COMPONENT_ID = 'has_component=ComponentId(component_type="Generator", name="gas")'
 
 _ENTRY_FUNCTION = _RAISE_GAS[
     _RAISE_GAS.index("def raise_gas(") : _RAISE_GAS.index("def raise_loop_")
@@ -859,7 +890,7 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     "a dict with a double-starred entry": _Edit(
         _CHEAP_GAS, 'carrier="gas"', "carrier={**{}}", "{}}"
     ),
-    "a starred item": _Edit(_CHEAP_GAS, 'carrier="gas"', "carrier=(*(),)", "*()"),
+    "a starred item": _Edit(_CHEAP_GAS, 'carrier="gas"', "carrier=[*()]", "*()"),
     "an attribute of a variable": _Edit(
         _CHEAP_GAS, _LOAD, '    load_output = load(base.project, id="load")\n', "base.project"
     ),
@@ -988,8 +1019,8 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         more=(
             (
                 _SAVE,
-                '    check_predicate(check_gas_output, has_component=("Generator", "gas"), '
-                'id="again")\n'
+                "    check_predicate(check_gas_output, "
+                'has_component=ComponentId(component_type="Generator", name="gas"), id="again")\n'
                 f"{_SAVE}",
             ),
         ),
@@ -1041,6 +1072,13 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     ),
     "a NetworkRef with unpacked fields": _Edit(
         _CHEAP_GAS, _LOAD, '    load_output = load(NetworkRef(**{}), id="load")\n', "**{}"
+    ),
+    "the tuple of milestone 1": _Edit(
+        _RAISE_GAS,
+        _GAS_COMPONENT_ID,
+        'has_component=("Generator", "gas")',
+        '("Generator", "gas")',
+        more=(("    ComponentId,\n", ""),),
     ),
     "a change of two values, in a pass": _Edit(
         _RAISE_GAS, "p_nom=Add(step_mw)", "p_nom=Add(step_mw, 1.0)", "Add(step_mw, 1.0)"
@@ -1125,6 +1163,15 @@ _CAUSED: dict[str, tuple[_Edit, type[Exception]]] = {
     ),
     "a NetworkRef that pydantic refuses": (
         _OTHER_PYTHON["a NetworkRef that pydantic refuses"],
+        ValidationError,
+    ),
+    "a model that pydantic refuses": (
+        _Edit(
+            _RAISE_GAS,
+            _GAS_COMPONENT_ID,
+            'has_component=ComponentId(component_type="Generator")',
+            'ComponentId(component_type="Generator")',
+        ),
         ValidationError,
     ),
     "a keyword after a loop, before a part outside the grammar": (

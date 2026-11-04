@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Final
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue
 from tz_ps_models import (
     AuthoringStep,
     ComponentModel,
@@ -69,6 +69,13 @@ class OnInfeasible(StrEnum):
     CONTINUE = "continue"
 
 
+class ComponentId(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    component_type: str
+    name: str
+
+
 class SolveResult(FeasibilityReport):
     """``network`` is the solved network, or the input network with the status
     ``infeasible``. The solver log stays in the run store, under ``run_id``."""
@@ -91,8 +98,8 @@ def load(version: NetworkRef) -> Network:
 
 
 @step(name="workflow.check", version=1, recovery=Recovery.RECOMPUTE, label="Check", group="Model")
-def check_predicate(net: Network, has_component: tuple[str, str]) -> Network:
-    component_type, name = has_component
+def check_predicate(net: Network, has_component: ComponentId) -> Network:
+    component_type, name = has_component.component_type, has_component.name
     if net.find_component(component_type, name) is None:
         raise CheckFailedError(f"the network {net.name!r} has no {component_type} {name!r}")
     return net
