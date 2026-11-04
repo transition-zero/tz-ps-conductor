@@ -120,6 +120,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. Update
   `COVERAGE.md` only when a run shows that a gap closed or changed. Do not record the date
   or commit of a run in it.
+- **A test in `tests/` that waits on a solve, an import or a child process waits through
+  `tests/support/waits.py`** (`wait_until`, `TIMEOUT_SECONDS`), never a deadline of its
+  own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
+  something did not happen by waiting it out.
 - **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
   never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
   folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
@@ -809,8 +813,8 @@ DuckDB binds that solver alone.
 - **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write, a read and an
   edit to a cost for each value, on every warehouse kind.** A child process writes about one
   million and about ten million values through `NetworkWarehouse.add`, and the test limits
-  the growth of its RSS for each added value. RSS, because `tracemalloc` does not see what
-  numpy and DuckDB hold. A read, and an edit that saves the whole network, are each measured
+  the median, over three such pairs, of the growth of its RSS for each added value (owner,
+  2026-11-03). RSS, because `tracemalloc` does not see what numpy and DuckDB hold. A read, and an edit that saves the whole network, are each measured
   in a child of their own, after the write's child, because a call in the writing process
   reuses the memory the write released and measures too low.
 
