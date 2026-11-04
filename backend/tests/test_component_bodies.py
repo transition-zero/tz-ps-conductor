@@ -130,3 +130,37 @@ def test_a_component_holding_an_undeclared_attribute_keeps_its_generic_key_order
     assert _dump(list(bodies)) == _dump(
         [component.serialize_write_body() for component in model.components]
     )
+
+
+def test_a_document_holding_unspelled_numbers_writes_as_its_model_writes_it() -> None:
+    # Arrange
+    document = {
+        "name": "varied",
+        "project_name": "acme",
+        "framework_name": "pypsa",
+        "status": "not_run",
+        "metadata": {},
+        "timesteps": [],
+        "components": [
+            {
+                "name": "gas",
+                "component_type": "Generator",
+                "bus": "b0",
+                "p_nom_max": math.inf,
+                "marginal_cost": math.nan,
+                "p_nom_extendable": True,
+                "min_up_time": 2,
+                "unmapped": {"weight": math.nan, "zone": "north", "rank": 3},
+            },
+        ],
+        "parameters": [],
+    }
+    model = parse_network_without_series(document)
+
+    # Act
+    bodies = serialize_write_bodies(document)
+
+    # Assert
+    assert _dump(list(bodies)) == _dump(
+        [component.serialize_write_body() for component in model.components]
+    )
