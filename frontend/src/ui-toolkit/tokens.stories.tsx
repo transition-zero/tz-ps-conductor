@@ -20,8 +20,16 @@ for (const [, selector, body = ""] of css.matchAll(
 	}
 }
 
+function rank([name, value]: [string, string]) {
+	return dark.has(name) ? 0 : value.startsWith("var(") ? 2 : 1;
+}
+
+function byMode(a: [string, string], b: [string, string]) {
+	return rank(a) - rank(b);
+}
+
 function Swatch({ value }: { value: string }) {
-	return value.includes("var(") ? null : (
+	return !/^(#|rgb|color-mix)/.test(value) ? null : (
 		<span
 			className="inline-block size-4 shrink-0 rounded-sm border border-border-strong"
 			style={{ background: value }}
@@ -51,7 +59,7 @@ function TokenTable() {
 				</tr>
 			</thead>
 			<tbody>
-				{[...light].map(([name, value]) => (
+				{[...light].sort(byMode).map(([name, value]) => (
 					<tr key={name} className="border-t border-border">
 						<th scope="row" className="px-3 py-1.5 text-left font-mono text-xs">
 							{name}
