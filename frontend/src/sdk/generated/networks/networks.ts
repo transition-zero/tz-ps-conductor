@@ -81,6 +81,8 @@ import type {
   DeleteNetworkSeriesItemParams,
   DerivedValueResults,
   Error,
+  ExpressionPreview,
+  ExpressionPreviewRequest,
   GetNetworkDerivedValueResultsParams,
   GetNetworkOutputSeriesIndexParams,
   GetNetworkOutputSeriesItemParams,
@@ -1240,6 +1242,102 @@ export const useCheckNetworkConstraints = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getCheckNetworkConstraintsMutationOptions(options), queryClient);
+    }
+    export const getPreviewNetworkExpressionUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/expressions:preview`
+}
+
+/**
+ * What the first reference in `reference` reads on the network, as an editor
+ * shows it: the components it matches, and the first `limit` components'
+ * values over the first `limit` timesteps where its mode reads one. A
+ * constraint reads an input's values; a derived value also reads an output's,
+ * from the version holding the latest results. A reference the mode refuses
+ * answers its problem. Writes nothing.
+ * @summary Preview what a reference in an expression reads.
+ */
+export const previewNetworkExpression = async (project: string,
+    name: string,
+    expressionPreviewRequest: ExpressionPreviewRequest, options?: Parameters<typeof customFetch>[1]): Promise<ExpressionPreview> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ExpressionPreview>(getPreviewNetworkExpressionUrl(project,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(expressionPreviewRequest)
+  }
+);}
+
+
+
+
+
+export const getPreviewNetworkExpressionMutationKey = () => ['previewNetworkExpression'] as const;
+
+export const getPreviewNetworkExpressionMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewNetworkExpression>>, TError,PreviewNetworkExpressionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewNetworkExpression>>, TError,PreviewNetworkExpressionMutationVariables, TContext> => {
+
+const mutationKey = getPreviewNetworkExpressionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewNetworkExpression>>, PreviewNetworkExpressionMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  previewNetworkExpression(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewNetworkExpressionMutationResult = NonNullable<Awaited<ReturnType<typeof previewNetworkExpression>>>
+    export type PreviewNetworkExpressionMutationBody = ExpressionPreviewRequest
+    export type PreviewNetworkExpressionMutationError = ErrorType<Error>
+    export type PreviewNetworkExpressionMutationVariables = {project: string;name: string;data: ExpressionPreviewRequest}
+
+    /**
+ * @summary Preview what a reference in an expression reads.
+ */
+export const usePreviewNetworkExpression = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewNetworkExpression>>, TError,PreviewNetworkExpressionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewNetworkExpression>>,
+        TError,
+        PreviewNetworkExpressionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewNetworkExpressionMutationOptions(options), queryClient);
     }
     export const getSliceNetworkTimestepsUrl = (project: string,
     name: string,) => {

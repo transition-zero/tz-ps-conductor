@@ -1,16 +1,18 @@
 """Derived values as ``GET …/results/derived-values`` and ``GET /runs/{id}/derived-values``
-answer them."""
+answer them, and a reference as ``POST …/expressions:preview`` does."""
 
 from __future__ import annotations
 
 import numpy as np
 from tz_ps_expressions import Cells
 from tz_ps_models import (
+    ConstraintProblem,
     DerivedValueResult,
     DerivedValueResults,
     Dimension,
     ExtendedFloat,
     ProblemSeverity,
+    ReferencePreview,
 )
 from tz_ps_models.values import normalise_extended_float
 
@@ -18,9 +20,32 @@ from tz_ps_http.schemas import (
     ConstraintCheckProblem,
     DerivedValueCellRow,
     DerivedValueCells,
+    ExpressionPreview,
+    PreviewedComponent,
 )
 from tz_ps_http.schemas import DerivedValueResult as DerivedValueResultBody
 from tz_ps_http.schemas import DerivedValueResults as DerivedValueResultsBody
+
+
+def build_expression_preview(preview: ReferencePreview) -> ExpressionPreview:
+    problem = preview.problem
+    return ExpressionPreview(
+        version_id=preview.record.version.version_id,
+        timesteps=list(preview.record.timesteps[: preview.timestep_count]),
+        matched=preview.matched,
+        components=[
+            PreviewedComponent(component_type=component_type, component=name)
+            for component_type, name in preview.components
+        ],
+        value=None if preview.cells is None else build_derived_value_cells(preview.cells),
+        problem=None if problem is None else _build_problem(problem),
+    )
+
+
+def _build_problem(problem: ConstraintProblem) -> ConstraintCheckProblem:
+    return ConstraintCheckProblem(
+        severity=ProblemSeverity.ERROR, message=problem.message, position=problem.position
+    )
 
 
 def build_derived_value_results(results: DerivedValueResults) -> DerivedValueResultsBody:
@@ -41,16 +66,12 @@ def _build_result(result: DerivedValueResult) -> DerivedValueResultBody:
         expression=held.expression,
         unit=held.unit,
         description=held.description,
-        value=None if result.cells is None else _build_cells(result.cells),
-        problem=None
-        if problem is None
-        else ConstraintCheckProblem(
-            severity=ProblemSeverity.ERROR, message=problem.message, position=problem.position
-        ),
+        value=None if result.cells is None else build_derived_value_cells(result.cells),
+        problem=None if problem is None else _build_problem(problem),
     )
 
 
-def _build_cells(cells: Cells) -> DerivedValueCells:
+def build_derived_value_cells(cells: Cells) -> DerivedValueCells:
     """A row's total is the sum of its held cells over time, or the cell itself where the
     value does not vary over time; a row holding no cell has none."""
     dimensions = [

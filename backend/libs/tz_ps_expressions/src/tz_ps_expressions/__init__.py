@@ -47,8 +47,10 @@ from tz_ps_expressions.evaluation import (
 )
 from tz_ps_expressions.kinds import AttributeKind
 from tz_ps_expressions.measures import (
+    BUILT_INS,
     MEASURES,
     Measure,
+    find_built_in,
     find_measure,
     list_framework_measures,
 )
@@ -56,7 +58,9 @@ from tz_ps_expressions.measures import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "BUILT_INS",
     "MEASURES",
+    "find_built_in",
     "Measure",
     "find_measure",
     "list_framework_measures",

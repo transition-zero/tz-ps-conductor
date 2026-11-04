@@ -23,6 +23,7 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     Dimension,
+    ExpressionMode,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
@@ -974,6 +975,32 @@ class DerivedValueResults(BaseModel):
     authoring_run_id: str | None
     timesteps: list[str]
     derived_values: list[DerivedValueResult]
+
+
+class ExpressionPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: ExpressionMode
+    reference: Annotated[StorableText, Field(min_length=1)]
+    limit: Annotated[int, Field(ge=1, le=100)] = 5
+
+
+class PreviewedComponent(BaseModel):
+    component_type: str
+    component: str
+
+
+class ExpressionPreview(BaseModel):
+    version_id: str
+    """The version read: in the derived mode, the one holding the latest results where
+    there is one."""
+    timesteps: list[str]
+    matched: int
+    components: list[PreviewedComponent]
+    value: DerivedValueCells | None
+    """Null for a selection, and for a variable or a result in a constraint or before a
+    solve."""
+    problem: ConstraintCheckProblem | None
 
 
 class MeasureQuery(BaseModel):

@@ -30,6 +30,7 @@ from tz_ps_models import (
     CustomConstraint,
     DerivedValue,
     DerivedValueResults,
+    ExpressionMode,
     FloatArray,
     NetworkDocument,
     NetworkKey,
@@ -40,6 +41,7 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     ProjectRecord,
+    ReferencePreview,
     RunValuesQuery,
     RunValueTable,
     SeriesIdentity,
@@ -57,6 +59,7 @@ from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_composer.derived_value_results import (
     VersionValues,
     build_derived_value_results,
+    build_reference_preview,
     read_staged_series,
 )
 from tz_ps_composer.errors import (
@@ -459,23 +462,50 @@ class Project:
         record = stored.record
         if record.version.status is not NetworkStatus.SUCCEEDED:
             raise NetworkNotSolvedError(self.name, name, record.version.status.value)
-        read_at = record.version.version_id
-        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(
-            parse_network_without_series(stored.document)
-        )
-        values = (
-            None
-            if lookup is None
-            else VersionValues(
-                lookup,
-                len(record.timesteps),
-                lambda selection: self._read_result_series(record, selection),
-                lambda query: self.read_run_values(name, query, version_id=read_at),
-            )
-        )
+        values = self._build_version_values(stored)
         held = record.derived_values if derived_values is None else tuple(derived_values)
         return DerivedValueResults(
             record, build_derived_value_results(held, record.framework_name, values)
+        )
+
+    def read_reference_preview(
+        self, name: str, reference: str, *, mode: ExpressionMode, limit: int
+    ) -> ReferencePreview:
+        """The components the first reference in ``reference`` matches on this network,
+        and the first ``limit`` of its components' values over the first ``limit``
+        timesteps, as ``mode`` reads them: a constraint reads an input's values only, and
+        a derived value also an output's, from the version ``get_results`` answers where
+        there is one. A reference the mode refuses answers its problem. Raises what
+        ``get_network`` raises."""
+        version_id = None
+        if mode is ExpressionMode.DERIVED and self.has_results(name):
+            version_id = self._find_results_info(
+                name, run_id=None, parent_version_id=None
+            ).version_id
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key, version_id=version_id)
+        record = stored.record
+        matched, components, cells, problem = build_reference_preview(
+            reference, mode, self._build_version_values(stored), record.framework_name, limit
+        )
+        return ReferencePreview(
+            record, matched, components, min(limit, len(record.timesteps)), cells, problem
+        )
+
+    def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
+        record = stored.record
+        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(
+            parse_network_without_series(stored.document)
+        )
+        if lookup is None:
+            return None
+        read_at = record.version.version_id
+        return VersionValues(
+            lookup,
+            len(record.timesteps),
+            lambda selection: self._read_result_series(record, selection),
+            lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
+            is_solved=record.version.status is NetworkStatus.SUCCEEDED,
         )
 
     def _read_result_series(
