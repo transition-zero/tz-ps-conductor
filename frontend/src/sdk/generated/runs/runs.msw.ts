@@ -62,6 +62,7 @@ import type {
 } from 'msw';
 
 import type {
+  MeasureQuery,
   Run,
   RunCreate,
   RunLogPage,
@@ -155,8 +156,8 @@ export const getGetRunResultsMockHandler = (overrideResponse?: RunResults | ((in
   }, options)
 }
 
-export const getQueryRunMeasuresMockHandler = (overrideResponse?: RunMeasures | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<RunMeasures> | RunMeasures), options?: RequestHandlerOptions) => {
-  return http.post('*/runs/:id/measures\\:query', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getQueryRunMeasuresMockHandler = (overrideResponse?: RunMeasures | ((info: Parameters<HttpResponseResolver<{ id: string }, MeasureQuery>>[0]) => Promise<RunMeasures> | RunMeasures), options?: RequestHandlerOptions) => {
+  return http.post<{ id: string }, MeasureQuery>('*/runs/:id/measures\\:query', async (info: Parameters<HttpResponseResolver<{ id: string }, MeasureQuery>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
