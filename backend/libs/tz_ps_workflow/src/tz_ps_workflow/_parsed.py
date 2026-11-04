@@ -86,10 +86,5 @@ class ParsedBody:
             raise LookupError("the parse read the whole module")
         return self.refusal
 
-    def get_pass(self, name: str) -> ParsedPass:
-        """A pass function is unread only when the parse stopped first, so its refusal is
-        raised."""
-        found = self.passes.get(name)
-        if found is None:
-            raise self.get_refusal()
-        return found
+    def find_pass(self, name: str) -> ParsedPass | None:
+        return self.passes.get(name)
