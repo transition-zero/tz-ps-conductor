@@ -2602,6 +2602,183 @@ components:
             A sentence a client may show a user, with the failure. It may be
             reworded, so do not match on it.
 
+    RunComparisonQuery:
+      type: object
+      additionalProperties: false
+      description: |
+        The runs to compare, and how to read their measures, as `MeasureQuery`
+        reads one run's.
+      required: [runs]
+      properties:
+        runs:
+          type: array
+          items: {type: string}
+          minItems: 2
+          maxItems: 10
+          uniqueItems: true
+          description: >-
+            The runs to compare, from any versions, networks and projects, in the
+            order the answer lists them.
+        measures:
+          type: array
+          items: {type: string}
+          default: []
+          description: >-
+            The measures to read, each one a framework declares. Empty reads
+            every measure any of the runs' frameworks provides.
+        group_by:
+          type: array
+          items: {type: string}
+          default: [component_type, component]
+          description: The keys each row is grouped by, in order; empty for one row a measure.
+        filters:
+          type: object
+          additionalProperties:
+            type: array
+            items: {type: string}
+          default: {}
+          description: >-
+            Keeps the components holding one of the values listed under every
+            key.
+        over_time:
+          type: boolean
+          default: false
+          description: >-
+            Whether a measure that varies over time answers each group's
+            values per timestep beside its total, which it does only when the
+            runs share a time axis.
+
+    RunComparison:
+      type: object
+      description: |
+        Runs side by side. Measures match by name and group, and derived values
+        by name, from each run's network's current list. A value one run lacks
+        is a gap: null in that run's place. A comparison never totals anything
+        itself, and a value per timestep is answered only when every run is on
+        the same time axis.
+      required: [runs, timesteps, group_by, measures, derived_values]
+      properties:
+        runs:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedRun'}
+          description: In the order the query names them; every list below is indexed alike.
+        timesteps:
+          oneOf:
+            - type: array
+              items: {type: string}
+            - type: 'null'
+          description: >-
+            The time axis every run shares, which each value per timestep is
+            aligned to. Null when the runs are on different axes, and then no
+            value per timestep is answered.
+        group_by:
+          type: array
+          items: {type: string}
+        measures:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedMeasure'}
+        derived_values:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedDerivedValue'}
+          description: >-
+            Each name any run's network lists, in the order the runs first list
+            them.
+
+    ComparedRun:
+      type: object
+      required: [run, framework, version_id, measures_computing, measures_unavailable]
+      properties:
+        run: {$ref: '#/components/schemas/Run'}
+        framework:
+          type: string
+          description: The framework the run's network is on.
+        version_id:
+          type: string
+          description: The version whose results were read.
+        measures_computing:
+          type: array
+          items: {type: string}
+          description: As `RunMeasures.measures_computing` says, for this run.
+        measures_unavailable:
+          type: array
+          items: {$ref: '#/components/schemas/UnavailableMeasure'}
+          description: As `RunMeasures.measures_unavailable` says, for this run.
+
+    ComparedMeasure:
+      type: object
+      required: [name, unit, dimensions, absent_from, rows]
+      properties:
+        name: {type: string}
+        unit:
+          type: string
+          description: The base unit every value is in, as `MeasureValues.unit` says.
+        dimensions:
+          type: array
+          items:
+            type: string
+            enum: [components, time]
+        absent_from:
+          type: array
+          items: {type: string}
+          description: >-
+            The runs whose framework does not provide the measure, so that each
+            of their cells is a gap.
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/ComparedMeasureRow'}
+          description: One per group any run holds, sorted by the group's values, null first.
+
+    ComparedMeasureRow:
+      type: object
+      required: [group, cells]
+      properties:
+        group:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: 'null'
+          description: The group's value under each key of `group_by`.
+        cells:
+          type: array
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/ComparedMeasureCell'
+              - type: 'null'
+          description: One per run; null where the run holds no row of the group.
+
+    ComparedMeasureCell:
+      type: object
+      required: [total, values]
+      properties:
+        total:
+          type: number
+          description: The sum over the group's components and the run's whole horizon.
+        values:
+          oneOf:
+            - type: array
+              items: {type: number}
+            - type: 'null'
+          description: >-
+            Per timestep, when `over_time` was asked, the measure varies over
+            time and the runs share a time axis; otherwise null.
+
+    ComparedDerivedValue:
+      type: object
+      required: [name, results]
+      properties:
+        name: {type: string}
+        results:
+          type: array
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/DerivedValueResult'
+              - type: 'null'
+          description: >-
+            One per run, worked out from that run's results; null where its
+            network lists no derived value of the name. Where the runs do not
+            share a time axis, each row's `values` is null.
+
     MeasureValues:
       type: object
       required: [name, unit, dimensions, rows]
@@ -5835,6 +6012,56 @@ paths:
           description: >-
             A paging query outside its bounds, a blank filter, or `network` without
             `project`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs:compare:
+    post:
+      tags: [runs]
+      operationId: compare_runs
+      summary: Compare the measures and derived values of completed runs.
+      description: |
+        Reads each run's measures as `POST /runs/{id}/measures:query` does and its
+        network's current derived values as `GET /runs/{id}/derived-values` does,
+        then lines them up by name. Writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RunComparisonQuery'}
+      responses:
+        '200':
+          description: The runs side by side.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunComparison'}
+        '404':
+          description: A run not found (`run-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A run has no results to read, as `GET /runs/{id}/results` answers:
+            `/problems/run-unfinished`, `/problems/run-cancelled` or
+            `/problems/results-expired`; or its version holds no successful solve
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: >-
+            The body is not valid, such as fewer than two runs, a run named
+            twice, or a measure no framework declares.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The server's storage keeps no measures
+            (`/problems/measures-not-kept`); `GET /capabilities` says so as
+            `run_measures`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

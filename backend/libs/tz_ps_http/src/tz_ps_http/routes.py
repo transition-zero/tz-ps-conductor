@@ -117,6 +117,7 @@ from tz_ps_composer.version_comparison import (
     VersionComparison,
 )
 from tz_ps_http import schemas
+from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import get_correlation_id
 from tz_ps_http.derived_value_results import (
@@ -3125,15 +3126,24 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
 def query_run_measures(
     run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
 ) -> schemas.RunMeasures:
+    measures, _ = _read_run_measures(run_id, body, runner)
+    return measures
+
+
+def _read_run_measures(
+    run_id: str, body: schemas.MeasureQuery, runner: Runner
+) -> tuple[schemas.RunMeasures, str]:
+    """The run's measures, and the name of the framework its network is on."""
     key, version = runner.get_authored_version(run_id)
     try:
         status = read_measure_status(runner.networks, key, version, runner.solvers)
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     table = runner.read_run_values(run_id, build_run_values_query(body))
-    return build_run_measures(
+    measures = build_run_measures(
         run_id, body, table, status.computing, build_unavailable_measures(status.failed)
     )
+    return measures, table.framework_name
 
 
 @router.get(
@@ -3151,6 +3161,12 @@ def query_run_measures(
 def get_run_derived_values(
     run_id: RunIdSegment, runner: RunnerDep, projects: ProjectsDep
 ) -> schemas.DerivedValueResults:
+    return _calculate_run_derived_values(run_id, runner, projects)
+
+
+def _calculate_run_derived_values(
+    run_id: str, runner: Runner, projects: ProjectFactory
+) -> schemas.DerivedValueResults:
     key, version = runner.get_authored_version(run_id)
     holder = projects.get(key.project)
     latest = holder.get_network_record(key.name).derived_values
@@ -3164,6 +3180,37 @@ def get_run_derived_values(
     return build_derived_value_results(
         results, status.computing, build_unavailable_measures(status.failed)
     )
+
+
+@router.post(
+    "/runs:compare",
+    operation_id="compare_runs",
+    response_model=schemas.RunComparison,
+    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    tags=["runs"],
+    description=(
+        "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "
+        "network's current derived values as `GET /runs/{id}/derived-values` does, then "
+        "lines them up by name. A value one run lacks is a gap, and a value per timestep "
+        "is answered only when every run is on the same time axis."
+    ),
+)
+def compare_runs(
+    body: schemas.RunComparisonQuery, runner: RunnerDep, projects: ProjectsDep
+) -> schemas.RunComparison:
+    readings = []
+    for run_id in body.runs:
+        measures, framework = _read_run_measures(run_id, body, runner)
+        view = runner.get_run_view(run_id)
+        readings.append(
+            RunReading(
+                run=_build_run_resource(view.run, view.latest_attempt),
+                framework=framework,
+                measures=measures,
+                derived_values=_calculate_run_derived_values(run_id, runner, projects),
+            )
+        )
+    return build_run_comparison(body, readings)
 
 
 _RUN_STATUS_BY_JOB_STATUS = {
