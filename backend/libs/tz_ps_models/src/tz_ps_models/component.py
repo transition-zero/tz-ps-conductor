@@ -63,6 +63,10 @@ if TYPE_CHECKING:
 # and `unmapped` holds a mapping rather than one attribute's value.
 NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 
+# A document's attribute names are caller data, and a framework's types live for the
+# process, so each type's memo of found parameter types stops growing at this size.
+MEMOISED_NAME_LIMIT = 1024
+
 
 def _as_float(value: object) -> float | None:
     """Only a number is a value in force: text, a bool or ``component_type`` is not."""
@@ -974,7 +978,13 @@ class ComponentType(NamedModel):
         return None if family is None else family.references
 
     def is_output_attribute(self, attribute: str) -> bool:
-        found = self.find_parameter_type(attribute)
+        memo = self._parameter_type_memo
+        try:
+            found = memo[attribute]
+        except KeyError:
+            found = self.find_parameter_type(attribute)
+            if len(memo) < MEMOISED_NAME_LIMIT:
+                memo[attribute] = found
         return found is not None and found.is_output_field
 
     def _find_family(self, attribute: str) -> PortFamily | None:
@@ -983,11 +993,11 @@ class ComponentType(NamedModel):
             None,
         )
 
-    # Each index is kept beside the tuple it was built from and rebuilt when the field no
-    # longer holds that tuple, so neither an assignment nor model_copy(update=...), which
-    # copies __dict__, can answer from stale fields. It lives in __dict__ rather than a
-    # private attribute because pydantic's equality compares private attributes but ignores
-    # __dict__ keys that are not fields.
+    # Each index, and the memo of found parameter types, is kept beside the tuples it was
+    # built from and rebuilt when a field no longer holds that tuple, so neither an assignment
+    # nor model_copy(update=...), which copies __dict__, can answer from stale fields. Each
+    # lives in __dict__ rather than a private attribute because pydantic's equality compares
+    # private attributes but ignores __dict__ keys that are not fields.
     @property
     def _parameter_types_by_name(self) -> dict[str, ParameterType]:
         cached: tuple[tuple[ParameterType, ...], dict[str, ParameterType]] | None
@@ -1008,6 +1018,16 @@ class ComponentType(NamedModel):
             patterns = tuple((re.compile(family.pattern), family) for family in self.port_families)
             cached = (self.port_families, patterns)
             self.__dict__["_family_index"] = cached
+        return cached[1]
+
+    @property
+    def _parameter_type_memo(self) -> dict[str, ParameterType | None]:
+        fields = (self.parameter_types, self.port_families)
+        cached: tuple[tuple[object, object], dict[str, ParameterType | None]] | None
+        cached = self.__dict__.get("_parameter_type_memo")
+        if cached is None or cached[0][0] is not fields[0] or cached[0][1] is not fields[1]:
+            cached = (fields, {})
+            self.__dict__["_parameter_type_memo"] = cached
         return cached[1]
 
     @property
