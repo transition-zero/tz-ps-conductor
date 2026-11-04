@@ -58,11 +58,12 @@ def write_step_package(site: Path) -> None:
 
 def _start(state_dir: Path) -> None:
     from held_steps.steps import hold  # type: ignore[import-not-found]
+    from tz_ps_testing.workflow_runs import RUN_PROJECT
     from tz_ps_workflow import Var, Workflow
 
     workflow = Workflow("held").add_variable("start", float).add_variable("sentinel", str)
     workflow.add_step("hold", hold, Var("start"), sentinel=Var("sentinel"))
-    run = workflow.run(start=1.0, sentinel=str(state_dir / SENTINEL))
+    run = workflow.run(project=RUN_PROJECT, start=1.0, sentinel=str(state_dir / SENTINEL))
     (state_dir / RUN_ID).write_text(run.run_id, encoding="utf-8")
     time.sleep(_HOLD_SECONDS)
 

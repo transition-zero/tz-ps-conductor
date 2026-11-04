@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_models import NetworkRef, StepStatus, WorkflowRunStatus
-from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_testing.workflow_steps import load
 from tz_ps_workflow import UnsavedNetworkError, Var, Workflow
 
@@ -33,7 +33,9 @@ def test_a_run_pins_a_network_ref_with_no_version_to_the_current_version() -> No
     current = project.get_network_record("baseline").version.version_id
 
     # Act
-    run = _build_workflow().run(base=NetworkRef(project="acme", name="baseline"))
+    run = _build_workflow().run(
+        project=RUN_PROJECT, base=NetworkRef(project="acme", name="baseline")
+    )
 
     # Assert
     assert run.values["base"] == NetworkRef(project="acme", name="baseline", version_id=current)
@@ -46,7 +48,9 @@ def test_the_run_record_keeps_the_pinned_version_of_a_network_ref() -> None:
     current = project.get_network_record("baseline").version.version_id
 
     # Act
-    run = get_finished_run(_build_workflow().run(base=NetworkRef(project="acme", name="baseline")))
+    run = get_finished_run(
+        _build_workflow().run(project=RUN_PROJECT, base=NetworkRef(project="acme", name="baseline"))
+    )
 
     # Assert
     values = get_workflow_run_store().get(run.run_id).request.values
@@ -58,7 +62,7 @@ def test_a_run_keeps_a_network_ref_that_names_its_version() -> None:
     first = project.list_versions("baseline")[0].version_id
     pinned = NetworkRef(project="acme", name="baseline", version_id=first)
 
-    run = _build_workflow().run(base=pinned)
+    run = _build_workflow().run(project=RUN_PROJECT, base=pinned)
 
     assert run.values["base"] == pinned
     get_finished_run(run)
@@ -71,7 +75,7 @@ def test_a_run_takes_a_saved_network_as_the_version_it_holds() -> None:
     held = project.get_network("baseline", version_id=first)
 
     # Act
-    run = _build_workflow().run(base=held)
+    run = _build_workflow().run(project=RUN_PROJECT, base=held)
 
     # Assert
     assert run.values["base"] == NetworkRef(project="acme", name="baseline", version_id=first)
@@ -84,9 +88,11 @@ def test_a_run_refuses_a_network_with_unsaved_changes() -> None:
     held.description = "an edit not yet saved"
 
     with pytest.raises(UnsavedNetworkError, match="'base'.*'baseline'"):
-        _build_workflow().run(base=held)
+        _build_workflow().run(project=RUN_PROJECT, base=held)
 
 
 def test_a_run_refuses_a_network_never_saved() -> None:
     with pytest.raises(UnsavedNetworkError, match="'base'.*'baseline'"):
-        _build_workflow().run(base=Network(name="baseline", framework="acme-fw"))
+        _build_workflow().run(
+            project=RUN_PROJECT, base=Network(name="baseline", framework="acme-fw")
+        )

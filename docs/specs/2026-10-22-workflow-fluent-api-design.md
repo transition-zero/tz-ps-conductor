@@ -151,6 +151,9 @@ print(run.get_step_output("raise-loop/3/solve").detail)
 `has_component=ComponentId(component_type="Generator", name="gas")`, not a tuple (decision 3 of
 `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
 
+*Superseded by #1494:* the run also names its project, `wf.run(project="Demo", ...)`
+(decision 24 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
+
 In a loop body, the output of the last step is the input of the next pass. When the
 condition of `set_finished_when` holds, the loop stops, and its output is `value`. A loop
 that reaches `max_passes` ends the run as `not_converged` by default (decision 23).
@@ -522,6 +525,10 @@ with no value takes its default from the generated function's signature. The eng
 each value against its type before the first step, and the workflow run record keeps the
 values. This answers open question 1 of #817. By @thomaschristopherking on 2026-10-19.
 
+*Superseded by #1494:* the run also names its project, for example
+`wf.run(project="Demo", base=..., step_mw=25)`, so no variable can take the name `project`
+(decisions 23 and 24 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
+
 ### 15. The built-in steps: **Decided**
 
 **Decided:**
@@ -756,6 +763,8 @@ person who starts the run knows the machine, so the run must give them.
   solve params: `wf.run(base=..., solve_params={"PyPSA": {"threads": 8}})`. The names of the
   options are not the same in each framework, and a solve step learns its framework only when
   it runs, so the key is the framework.
+  *Superseded by #1494:* the run also names its project, `wf.run(project="Demo", ...)`
+  (decision 24 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
 - Every option can be a default of the run. A step can set any option, `threads` included, and
   its value wins.
 - An option that a step leaves out, or sets to `None`, takes the run's value. A mapping, such

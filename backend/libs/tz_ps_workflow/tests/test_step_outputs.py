@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import pytest
 from tz_ps_models import NetworkRef, ObjectKey, StepStatus, VersionId, WorkflowRunStatus
-from tz_ps_testing.workflow_runs import get_finished_run
+from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
     LoopBody,
     LoopInput,
@@ -178,7 +178,7 @@ def _run_steps(*steps: tuple[str, Callable[..., object]]) -> WorkflowRun:
     workflow = Workflow("kept").add_variable("start", float)
     for step_id, function in steps:
         workflow.add_step(step_id, function, Var("start"))
-    return get_finished_run(workflow.run(start=3.0))
+    return get_finished_run(workflow.run(project=RUN_PROJECT, start=3.0))
 
 
 def test_a_recorded_model_reads_back_as_the_step_returned_it(kept: types.ModuleType) -> None:
@@ -260,7 +260,7 @@ def test_the_output_of_a_step_in_a_pass_is_read_by_its_step_key(kept: types.Modu
     )
 
     # Act
-    run = get_finished_run(workflow.run(start=1.0))
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0))
 
     # Assert
     assert [run.get_step_output(f"count/{number}/add") for number in (1, 2, 3)] == [4.0, 6.0, 8.0]

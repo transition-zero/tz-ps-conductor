@@ -14,7 +14,7 @@ from tz_ps_models import (
     StepStatus,
     WorkflowRunStatus,
 )
-from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_workflow import (
     LoopBody,
     LoopInput,
@@ -96,7 +96,9 @@ def _build_raise_gas() -> Workflow:
 
 def _run_raise_gas(**values: Any) -> WorkflowRun:
     base = NetworkRef(project="Demo", name="short-of-supply")
-    return get_finished_run(_build_raise_gas().run(base=base, **values), seconds=_LOOP_SECONDS)
+    return get_finished_run(
+        _build_raise_gas().run(project=RUN_PROJECT, base=base, **values), seconds=_LOOP_SECONDS
+    )
 
 
 def _load_solved_pass(run: WorkflowRun, pass_number: int) -> Network:

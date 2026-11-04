@@ -5,7 +5,7 @@ import math
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import AuthoringStep, NetworkRef, StepStatus, VersionInfo, WorkflowRunStatus
-from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_testing.workflow_steps import save_another_version
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.errors import InvalidOperandError
@@ -69,7 +69,9 @@ def test_load_check_change_and_save_make_one_new_version() -> None:
     first = _save_short_of_supply()
 
     # Act
-    run = get_finished_run(_build_raise_gas(("p_nom", Add(Var("step_mw")))).run(base=_base()))
+    run = get_finished_run(
+        _build_raise_gas(("p_nom", Add(Var("step_mw")))).run(project=RUN_PROJECT, base=_base())
+    )
 
     # Assert
     project = Project.get("Demo")
@@ -90,7 +92,9 @@ def test_a_network_with_no_gas_generator_fails_at_the_check() -> None:
     _save_short_of_supply(has_gas=False)
 
     # Act
-    run = get_finished_run(_build_raise_gas(("p_nom", Add(Var("step_mw")))).run(base=_base()))
+    run = get_finished_run(
+        _build_raise_gas(("p_nom", Add(Var("step_mw")))).run(project=RUN_PROJECT, base=_base())
+    )
 
     # Assert
     assert run.get_status().status is WorkflowRunStatus.FAILED
@@ -108,7 +112,9 @@ def test_scale_and_set_change_static_values() -> None:
     _save_short_of_supply()
 
     run = get_finished_run(
-        _build_raise_gas(("p_nom", Scale(2.0)), ("marginal_cost", Set(35.0))).run(base=_base())
+        _build_raise_gas(("p_nom", Scale(2.0)), ("marginal_cost", Set(35.0))).run(
+            project=RUN_PROJECT, base=_base()
+        )
     )
 
     gas = (
@@ -124,7 +130,9 @@ def test_change_refuses_an_attribute_that_holds_a_time_series(changed: object) -
     _save_short_of_supply()
 
     # Act
-    run = get_finished_run(_build_raise_gas(("p_max_pu", changed)).run(base=_base()))
+    run = get_finished_run(
+        _build_raise_gas(("p_max_pu", changed)).run(project=RUN_PROJECT, base=_base())
+    )
 
     # Assert
     error_type, message = _read_failure(run, "raise")
@@ -139,7 +147,9 @@ def test_change_refuses_an_add_or_a_scale_of_an_unset_attribute(changed: object)
     _save_short_of_supply()
 
     # Act
-    run = get_finished_run(_build_raise_gas(("marginal_cost", changed)).run(base=_base()))
+    run = get_finished_run(
+        _build_raise_gas(("marginal_cost", changed)).run(project=RUN_PROJECT, base=_base())
+    )
 
     # Assert
     error_type, message = _read_failure(run, "raise")
@@ -155,7 +165,9 @@ def test_change_refuses_an_add_or_a_scale_of_an_attribute_the_component_type_doe
     _save_short_of_supply()
 
     # Act
-    run = get_finished_run(_build_raise_gas(("p_nomm", changed)).run(base=_base()))
+    run = get_finished_run(
+        _build_raise_gas(("p_nomm", changed)).run(project=RUN_PROJECT, base=_base())
+    )
 
     # Assert
     error_type, message = _read_failure(run, "raise")
@@ -178,7 +190,7 @@ def test_a_save_after_another_save_of_base_keeps_both_versions_and_current_stays
     )
 
     # Act
-    run = get_finished_run(workflow.run(base=_base()))
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, base=_base()))
 
     # Assert
     project = Project.get("Demo")
@@ -206,7 +218,7 @@ def test_save_as_a_new_network_writes_its_first_version_in_any_project() -> None
     Project.create("Branch")
 
     # Act
-    run = get_finished_run(_build_save_as_new_network().run(base=_base()))
+    run = get_finished_run(_build_save_as_new_network().run(project=RUN_PROJECT, base=_base()))
 
     # Assert
     created = Project.get("Branch").list_versions("raised")
@@ -224,7 +236,7 @@ def test_save_as_a_new_network_refuses_a_name_that_another_writer_holds() -> Non
     branch.save_network(held, title="theirs")
 
     # Act
-    run = get_finished_run(_build_save_as_new_network().run(base=_base()))
+    run = get_finished_run(_build_save_as_new_network().run(project=RUN_PROJECT, base=_base()))
 
     # Assert
     assert run.get_status().status is WorkflowRunStatus.FAILED
@@ -254,7 +266,7 @@ def test_save_takes_exactly_one_target(targets: dict[str, object]) -> None:
     )
 
     # Act
-    run = get_finished_run(workflow.run(base=_base()))
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, base=_base()))
 
     # Assert
     assert _read_failure(run, "save")[0] == "SaveTargetError"
@@ -266,7 +278,7 @@ def test_load_refuses_a_network_named_inline_at_no_version() -> None:
     workflow = Workflow("inline").add_step("load", load, _base())
 
     # Act
-    run = get_finished_run(workflow.run())
+    run = get_finished_run(workflow.run(project=RUN_PROJECT))
 
     # Assert
     assert run.get_status().status is WorkflowRunStatus.FAILED
@@ -280,7 +292,7 @@ def test_load_reads_a_network_named_inline_at_its_version() -> None:
     workflow = Workflow("inline").add_step("load", load, pinned)
 
     # Act
-    run = get_finished_run(workflow.run())
+    run = get_finished_run(workflow.run(project=RUN_PROJECT))
 
     # Assert
     assert run.get_status().status is WorkflowRunStatus.SUCCEEDED

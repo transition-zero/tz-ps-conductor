@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from uuid import uuid4
 
 from tz_ps_datawarehouse import WorkflowRunStore
@@ -23,22 +24,31 @@ from tz_ps_workflow._run_values import build_run_values, serialize_run_values
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
+from tz_ps_workflow.errors import TypeMismatchError
 
 
-def run_workflow(
-    graph: WorkflowGraph, given: Mapping[str, object], solve_params: SolveParamsByFramework
-) -> WorkflowRun:
-    """Checks the steps and the values before anything runs, and answers once the store
-    holds the run and the durable runtime has it."""
+@dataclass(frozen=True)
+class RunArguments:
+    project: str
+    values: Mapping[str, object]
+    solve_params: SolveParamsByFramework
+
+
+def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
+    """Checks the project, the steps and the values before anything runs, and answers once
+    the store holds the run and the durable runtime has it."""
+    project = _validate_project(arguments.project)
     steps = _build_required_steps(graph)
-    values = build_run_values(graph, given)
-    run_params = build_run_solve_params(solve_params)
+    values = build_run_values(graph, arguments.values)
+    run_params = build_run_solve_params(arguments.solve_params)
     text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
     executor = get_workflow_run_executor()
     store = get_workflow_run_store()
     code_hash = write_module_text(get_object_store(), text)
     run_id = uuid4().hex
     request = WorkflowRunRequest(
+        project=project,
+        workflow_name=graph.name,
         code_hash=code_hash,
         values=serialize_run_values(graph, values),
         steps=steps,
@@ -74,6 +84,12 @@ def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
     stored = load_stored_run(store.get(run_id), get_object_store())
     outputs = stored.build_outputs(get_object_store())
     return RunContents(stored.values, stored.solve_params, outputs)
+
+
+def _validate_project(project: object) -> str:
+    if not isinstance(project, str):
+        raise TypeMismatchError(f"the run names the project {project!r}, which is not a str")
+    return project
 
 
 def _build_required_steps(graph: WorkflowGraph) -> tuple[RequiredStep, ...]:
