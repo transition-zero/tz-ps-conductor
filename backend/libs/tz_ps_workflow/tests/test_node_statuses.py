@@ -1,0 +1,488 @@
+from __future__ import annotations
+
+import importlib
+import types
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+from typing import Final
+
+import pytest
+from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
+from tz_ps_testing.workflow_runs import RUN_PROJECT, RUN_SECONDS, get_finished_run
+from tz_ps_workflow import Branch, LoopBody, LoopInput, OnLimit, Output, Var, Workflow, WorkflowRun
+from tz_ps_workflow.graph import (
+    ConditionStep,
+    FinishCheck,
+    LoopStep,
+    NodeState,
+    NodeStatus,
+    Step,
+    StepCall,
+    WorkflowGraph,
+    list_node_statuses,
+    read_run_graph,
+)
+from tz_ps_workflow.steps import update_component
+
+from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+
+_NODE_STEPS = """\
+import threading
+
+from tz_ps_workflow import Recovery, step
+
+started = threading.Event()
+released = threading.Event()
+
+
+class CheckFailedError(Exception):
+    pass
+
+
+@step(name="nodes.add_one", version=1, recovery=Recovery.RECOMPUTE)
+def add_one(value: float) -> float:
+    return value + 1.0
+
+
+@step(name="nodes.check_positive", version=1)
+def check_positive(value: float) -> float:
+    if value <= 0.0:
+        raise CheckFailedError(f"the value {value} is not positive")
+    return value
+
+
+@step(name="nodes.wait_for_release", version=1)
+def wait_for_release(value: float) -> float:
+    started.set()
+    released.wait(timeout=30.0)
+    return value
+"""
+
+_STARTED_AT: Final = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def steps(install_step_package: Callable[..., None]) -> types.ModuleType:
+    install_step_package(
+        "node-steps", {"node_steps.steps": _NODE_STEPS}, {"nodes": "node_steps.steps"}
+    )
+    return importlib.import_module("node_steps.steps")
+
+
+def _start_workflow(name: str) -> Workflow:
+    return Workflow(name).add_variable("start", float).add_variable("goal", float, default=2.5)
+
+
+def _build_counting_body(steps: types.ModuleType) -> LoopBody:
+    return (
+        LoopBody()
+        .add_step("add", steps.add_one, LoopInput())
+        .set_finished_when(Output("add") > Var("goal"), value=Output("add"))
+    )
+
+
+def _read_node_statuses(run: WorkflowRun) -> list[NodeState]:
+    record = get_workflow_run_store().get(run.run_id)
+    graph = read_run_graph(record, get_object_store())
+    return list_node_statuses(graph, run.list_step_statuses(), record.status)
+
+
+def _list_keys_and_statuses(states: Iterable[NodeState]) -> list[tuple[str, NodeStatus]]:
+    return [(state.step_key, state.status) for state in states]
+
+
+def _build_step(step_id: str) -> StepCall:
+    # The statuses read the ids and the shape of a graph, not the calls.
+    return StepCall(step_id, update_component, (), ())
+
+
+def _build_loop(loop_id: str, *body: Step | FinishCheck) -> LoopStep:
+    return LoopStep(loop_id, LoopInput(), 10, OnLimit.STOP, body)
+
+
+def _build_condition(
+    condition_id: str, then: tuple[Step, ...], otherwise: tuple[Step, ...]
+) -> ConditionStep:
+    return ConditionStep(condition_id, Var("is_large"), None, then, otherwise)
+
+
+def _build_row(step_key: str, status: StepStatus, detail: str | None = None) -> StepRecord:
+    return StepRecord(step_key=step_key, status=status, started_at=_STARTED_AT, detail=detail)
+
+
+def test_a_node_that_the_run_can_still_reach_answers_not_started(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("reach")
+        .add_step("first", steps.wait_for_release, Var("start"))
+        .add_condition(
+            "if-positive",
+            Output("first") > 0.0,
+            then=Branch().add_step("plus", steps.add_one),
+            otherwise=Branch(),
+        )
+        .add_loop_until("count", body=_build_counting_body(steps), max_passes=3)
+        .add_step("last", steps.add_one)
+    )
+    run = workflow.run(project=RUN_PROJECT, start=1.0)
+
+    # Act
+    try:
+        assert steps.started.wait(timeout=RUN_SECONDS)
+        states = _read_node_statuses(run)
+    finally:
+        steps.released.set()
+
+    # Assert
+    assert _list_keys_and_statuses(states) == [
+        ("first", NodeStatus.RUNNING),
+        ("if-positive", NodeStatus.NOT_STARTED),
+        ("plus", NodeStatus.NOT_STARTED),
+        ("count", NodeStatus.NOT_STARTED),
+        ("count/1/add", NodeStatus.NOT_STARTED),
+        ("last", NodeStatus.NOT_STARTED),
+    ]
+    assert get_finished_run(run).get_status().status is WorkflowRunStatus.SUCCEEDED
+
+
+def test_a_step_after_a_failed_check_answers_not_started(steps: types.ModuleType) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("check")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_step("check", steps.check_positive)
+        .add_loop_until("count", body=_build_counting_body(steps), max_passes=3)
+        .add_step("last", steps.add_one)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-5.0))
+
+    # Act
+    states = _read_node_statuses(run)
+
+    # Assert
+    assert [(state.step_key, state.status, state.detail) for state in states] == [
+        ("first", NodeStatus.SUCCEEDED, None),
+        ("check", NodeStatus.FAILED, "the value -4.0 is not positive"),
+        ("count", NodeStatus.NOT_STARTED, None),
+        ("count/1/add", NodeStatus.NOT_STARTED, None),
+        ("last", NodeStatus.NOT_STARTED, None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("start", "plus", "minus"),
+    [
+        (1.0, NodeStatus.SUCCEEDED, NodeStatus.SKIPPED),
+        (-1.0, NodeStatus.SKIPPED, NodeStatus.SUCCEEDED),
+    ],
+    ids=["then", "otherwise"],
+)
+def test_a_step_in_the_path_of_a_condition_that_did_not_run_answers_skipped(
+    steps: types.ModuleType, start: float, plus: NodeStatus, minus: NodeStatus
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("paths")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_condition(
+            "if-positive",
+            Var("start") > 0.0,
+            then=Branch().add_step("plus", steps.add_one),
+            otherwise=Branch().add_step("minus", steps.add_one),
+        )
+        .add_step("last", steps.add_one)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=start))
+
+    # Act
+    states = _read_node_statuses(run)
+
+    # Assert
+    assert _list_keys_and_statuses(states) == [
+        ("first", NodeStatus.SUCCEEDED),
+        ("if-positive", NodeStatus.SUCCEEDED),
+        ("plus", plus),
+        ("minus", minus),
+        ("last", NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_a_step_in_the_path_that_did_not_run_answers_skipped_when_an_empty_path_ends_the_run(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("paths")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_condition(
+            "if-positive",
+            Var("start") > 0.0,
+            then=Branch().add_step("plus", steps.add_one),
+            otherwise=Branch(),
+        )
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-1.0))
+
+    # Act
+    states = _read_node_statuses(run)
+
+    # Assert
+    assert _list_keys_and_statuses(states) == [
+        ("first", NodeStatus.SUCCEEDED),
+        ("if-positive", NodeStatus.SUCCEEDED),
+        ("plus", NodeStatus.SKIPPED),
+    ]
+
+
+def test_each_pass_of_a_loop_has_its_own_state_with_the_pass_number(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("count")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("count", body=_build_counting_body(steps), max_passes=3)
+        .add_step("last", steps.add_one)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0, goal=10.0))
+
+    # Act
+    states = _read_node_statuses(run)
+
+    # Assert
+    assert [(state.step_key, state.step_id, state.passes, state.status) for state in states] == [
+        ("first", "first", (), NodeStatus.SUCCEEDED),
+        ("count", "count", (), NodeStatus.NOT_CONVERGED),
+        ("count/1/add", "add", (1,), NodeStatus.SUCCEEDED),
+        ("count/2/add", "add", (2,), NodeStatus.SUCCEEDED),
+        ("count/3/add", "add", (3,), NodeStatus.SUCCEEDED),
+        ("last", "last", (), NodeStatus.NOT_STARTED),
+    ]
+
+
+def test_a_step_in_a_loop_inside_a_loop_has_the_pass_of_each_loop(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    outer = (
+        LoopBody()
+        .add_loop_until("inner", body=_build_counting_body(steps), max_passes=3)
+        .add_step("again", steps.add_one)
+        .set_finished_when(Output("again") > 4.5, value=Output("again"))
+    )
+    workflow = (
+        _start_workflow("nested")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("outer", body=outer, max_passes=3)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0))
+
+    # Act
+    states = _read_node_statuses(run)
+
+    # Assert
+    assert [(state.step_key, state.passes, state.status) for state in states] == [
+        ("first", (), NodeStatus.SUCCEEDED),
+        ("outer", (), NodeStatus.SUCCEEDED),
+        ("outer/1/inner", (1,), NodeStatus.SUCCEEDED),
+        ("outer/1/inner/1/add", (1, 1), NodeStatus.SUCCEEDED),
+        ("outer/1/inner/2/add", (1, 2), NodeStatus.SUCCEEDED),
+        ("outer/1/again", (1,), NodeStatus.SUCCEEDED),
+        ("outer/2/inner", (2,), NodeStatus.SUCCEEDED),
+        ("outer/2/inner/1/add", (2, 1), NodeStatus.SUCCEEDED),
+        ("outer/2/again", (2,), NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_a_step_after_the_finished_when_test_of_the_last_pass_answers_skipped(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    body = _build_counting_body(steps).add_step("again", steps.add_one)
+    workflow = (
+        _start_workflow("finish")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("count", body=body, max_passes=5)
+        .add_step("last", steps.add_one)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0, goal=3.5))
+
+    # Act
+    states = _read_node_statuses(run)
+
+    # Assert
+    assert _list_keys_and_statuses(states) == [
+        ("first", NodeStatus.SUCCEEDED),
+        ("count", NodeStatus.SUCCEEDED),
+        ("count/1/add", NodeStatus.SUCCEEDED),
+        ("count/1/again", NodeStatus.SUCCEEDED),
+        ("count/2/add", NodeStatus.SUCCEEDED),
+        ("count/2/again", NodeStatus.SKIPPED),
+        ("last", NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_a_loop_in_its_second_pass_answers_each_pass_and_the_rest_of_the_pass_as_not_started() -> (
+    None
+):
+    # Arrange
+    graph = WorkflowGraph(
+        "raise-gas",
+        steps=(
+            _build_step("load"),
+            _build_step("check-gas"),
+            _build_loop(
+                "raise-loop",
+                _build_step("solve"),
+                FinishCheck(Output("solve").is_feasible, Output("solve").network),
+                _build_step("raise"),
+            ),
+            _build_step("save"),
+        ),
+    )
+    rows = [
+        _build_row("load", StepStatus.SUCCEEDED),
+        _build_row("check-gas", StepStatus.SUCCEEDED),
+        _build_row("raise-loop", StepStatus.RUNNING),
+        _build_row("raise-loop/1/solve", StepStatus.INFEASIBLE, "the load exceeds the supply"),
+        _build_row("raise-loop/1/raise", StepStatus.SUCCEEDED),
+        _build_row("raise-loop/2/solve", StepStatus.RUNNING),
+    ]
+
+    # Act
+    states = list_node_statuses(graph, rows, WorkflowRunStatus.RUNNING)
+
+    # Assert
+    assert states == [
+        NodeState("load", "load", (), NodeStatus.SUCCEEDED),
+        NodeState("check-gas", "check-gas", (), NodeStatus.SUCCEEDED),
+        NodeState("raise-loop", "raise-loop", (), NodeStatus.RUNNING),
+        NodeState(
+            "raise-loop/1/solve",
+            "solve",
+            (1,),
+            NodeStatus.INFEASIBLE,
+            "the load exceeds the supply",
+        ),
+        NodeState("raise-loop/1/raise", "raise", (1,), NodeStatus.SUCCEEDED),
+        NodeState("raise-loop/2/solve", "solve", (2,), NodeStatus.RUNNING),
+        NodeState("raise-loop/2/raise", "raise", (2,), NodeStatus.NOT_STARTED),
+        NodeState("save", "save", (), NodeStatus.NOT_STARTED),
+    ]
+
+
+def test_a_path_answers_skipped_while_the_other_path_of_its_condition_runs() -> None:
+    # Arrange
+    graph = WorkflowGraph(
+        "paths",
+        steps=(
+            _build_step("first"),
+            _build_condition("if-large", (_build_step("plus"),), (_build_step("minus"),)),
+            _build_step("last"),
+        ),
+    )
+    rows = [_build_row("first", StepStatus.SUCCEEDED), _build_row("minus", StepStatus.RUNNING)]
+
+    # Act
+    states = list_node_statuses(graph, rows, WorkflowRunStatus.RUNNING)
+
+    # Assert
+    assert _list_keys_and_statuses(states) == [
+        ("first", NodeStatus.SUCCEEDED),
+        ("if-large", NodeStatus.SUCCEEDED),
+        ("plus", NodeStatus.SKIPPED),
+        ("minus", NodeStatus.RUNNING),
+        ("last", NodeStatus.NOT_STARTED),
+    ]
+
+
+def test_a_loop_and_a_condition_in_a_path_that_did_not_run_answer_skipped() -> None:
+    # Arrange
+    skipped = (
+        _build_loop("count", _build_step("add"), FinishCheck(Output("add") > 3.0, Output("add"))),
+        _build_condition("if-small", (_build_step("halve"),), ()),
+    )
+    graph = WorkflowGraph(
+        "paths",
+        steps=(
+            _build_step("first"),
+            _build_condition("if-large", skipped, (_build_step("minus"),)),
+        ),
+    )
+    rows = [_build_row("first", StepStatus.SUCCEEDED), _build_row("minus", StepStatus.SUCCEEDED)]
+
+    # Act
+    states = list_node_statuses(graph, rows, WorkflowRunStatus.SUCCEEDED)
+
+    # Assert
+    assert [(state.step_key, state.passes, state.status) for state in states] == [
+        ("first", (), NodeStatus.SUCCEEDED),
+        ("if-large", (), NodeStatus.SUCCEEDED),
+        ("count", (), NodeStatus.SKIPPED),
+        ("count/1/add", (1,), NodeStatus.SKIPPED),
+        ("if-small", (), NodeStatus.SKIPPED),
+        ("halve", (), NodeStatus.SKIPPED),
+        ("minus", (), NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_a_condition_that_the_run_passed_took_the_path_that_can_run_with_no_row() -> None:
+    # Arrange
+    inner = _build_condition("if-small", (_build_step("halve"),), ())
+    graph = WorkflowGraph(
+        "paths",
+        steps=(
+            _build_step("first"),
+            _build_condition("if-large", (inner,), (_build_step("minus"),)),
+            _build_step("last"),
+        ),
+    )
+    rows = [_build_row("first", StepStatus.SUCCEEDED), _build_row("last", StepStatus.RUNNING)]
+
+    # Act
+    states = list_node_statuses(graph, rows, WorkflowRunStatus.RUNNING)
+
+    # Assert
+    assert _list_keys_and_statuses(states) == [
+        ("first", NodeStatus.SUCCEEDED),
+        ("if-large", NodeStatus.SUCCEEDED),
+        ("if-small", NodeStatus.SUCCEEDED),
+        ("halve", NodeStatus.SKIPPED),
+        ("minus", NodeStatus.SKIPPED),
+        ("last", NodeStatus.RUNNING),
+    ]
+
+
+def test_a_path_with_no_row_in_a_pass_before_the_last_pass_answers_skipped() -> None:
+    # Arrange
+    body = (
+        _build_step("add"),
+        FinishCheck(Output("add") > 3.0, Output("add")),
+        _build_condition("if-large", (_build_step("halve"),), ()),
+    )
+    graph = WorkflowGraph("count", steps=(_build_loop("count", *body),))
+    rows = [
+        _build_row("count", StepStatus.RUNNING),
+        _build_row("count/1/add", StepStatus.SUCCEEDED),
+        _build_row("count/2/add", StepStatus.RUNNING),
+    ]
+
+    # Act
+    states = list_node_statuses(graph, rows, WorkflowRunStatus.RUNNING)
+
+    # Assert
+    assert _list_keys_and_statuses(states) == [
+        ("count", NodeStatus.RUNNING),
+        ("count/1/add", NodeStatus.SUCCEEDED),
+        ("count/1/if-large", NodeStatus.SUCCEEDED),
+        ("count/1/halve", NodeStatus.SKIPPED),
+        ("count/2/add", NodeStatus.RUNNING),
+        ("count/2/if-large", NodeStatus.NOT_STARTED),
+        ("count/2/halve", NodeStatus.NOT_STARTED),
+    ]
+
+
+def test_each_status_of_a_step_row_is_a_node_status() -> None:
+    assert {status.value for status in StepStatus} <= {status.value for status in NodeStatus}
