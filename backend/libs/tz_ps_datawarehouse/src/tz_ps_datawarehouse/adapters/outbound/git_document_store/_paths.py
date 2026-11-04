@@ -79,7 +79,9 @@ NETWORK_FILE = "network.json"
 
 PROJECT_ALIASES_FILE = "_aliases.json"
 RENAMES_DIRECTORY = "_renames"
-"""Both sit among the project directories but outside the encoder's range, and hold no
+NETWORK_ALIASES_FILE = "_network_aliases.json"
+NETWORK_RENAMES_DIRECTORY = "_network_renames"
+"""These sit among the project directories but outside the encoder's range, and hold no
 ``project.json``, so no project collides with them and no listing reads them."""
 
 
@@ -94,6 +96,25 @@ def build_rename_intent_path(root: Path, old: str) -> Path:
 def list_rename_intent_paths(root: Path) -> list[Path]:
     directory = root / PROJECTS_DIRECTORY / RENAMES_DIRECTORY
     return sorted(directory.glob("*.json")) if directory.is_dir() else []
+
+
+def build_network_aliases_path(root: Path) -> Path:
+    return root / PROJECTS_DIRECTORY / NETWORK_ALIASES_FILE
+
+
+def build_network_rename_intent_path(root: Path, project: str, old: str) -> Path:
+    return (
+        root
+        / PROJECTS_DIRECTORY
+        / NETWORK_RENAMES_DIRECTORY
+        / encode_project_segment(project)
+        / f"{encode_segment(old)}.json"
+    )
+
+
+def list_network_rename_intent_paths(root: Path) -> list[Path]:
+    directory = root / PROJECTS_DIRECTORY / NETWORK_RENAMES_DIRECTORY
+    return sorted(directory.glob("*/*.json")) if directory.is_dir() else []
 
 
 def build_project_directory(root: Path, name: str | ProjectModel) -> Path:

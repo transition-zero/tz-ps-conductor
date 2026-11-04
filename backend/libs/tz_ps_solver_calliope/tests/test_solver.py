@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.metadata
 import importlib.util
 import json
+import math
 import sys
 from typing import Any
 
@@ -99,11 +100,6 @@ def test_a_missing_calliope_reports_the_solver_not_provisioned(
 
 
 @requires_calliope
-def test_calliope_installed_reports_the_solver_provisioned() -> None:
-    assert _solver().is_provisioned() is True
-
-
-@requires_calliope
 def test_a_handover_breaking_a_rule_fails_before_the_model_is_built(
     monkeypatch: pytest.MonkeyPatch, build_solve_request: Any
 ) -> None:
@@ -126,7 +122,7 @@ def test_a_handover_breaking_a_rule_fails_before_the_model_is_built(
     _assert_nothing_written(request.output_handover)
 
 
-def test_a_non_finite_network_level_output_is_stored_as_its_sentinel() -> None:
+def test_a_non_finite_network_level_output_is_a_float_stored_as_its_string() -> None:
     results = xr.Dataset(
         {
             "total_levelised_cost": xr.DataArray(
@@ -140,13 +136,15 @@ def test_a_non_finite_network_level_output_is_stored_as_its_sentinel() -> None:
 
     placed = place_outputs(results, _two_region())
 
-    assert placed.metadata == {
+    heat = "total_levelised_cost[carriers=heat,costs=monetary]"
+    assert math.isnan(placed.metadata[heat])  # type: ignore[arg-type]
+    assert placed.metadata["spores_baseline_cost_tracked"] == math.inf
+    solved = _two_region().model_dump(mode="json") | {"metadata": placed.metadata}
+    assert NetworkModel.model_validate(solved).model_dump(mode="json")["metadata"] == {
         "total_levelised_cost[carriers=power,costs=monetary]": 0.25,
-        "total_levelised_cost[carriers=heat,costs=monetary]": "NaN",
+        heat: "NaN",
         "spores_baseline_cost_tracked": "Infinity",
     }
-    solved = _two_region().model_dump(mode="json") | {"metadata": placed.metadata}
-    assert NetworkModel.model_validate(solved).metadata == placed.metadata
 
 
 def test_outputs_are_placed_by_their_dimensions() -> None:

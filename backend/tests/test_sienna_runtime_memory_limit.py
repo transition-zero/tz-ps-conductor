@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import ObjectKey
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import LocalProcessSolver, SolveProcessSettings
@@ -20,7 +21,7 @@ from tests.support.sienna_provisioned import (
     RUNTIME_REQUIRED_VARIABLE,
     report_no_runtime,
 )
-from tz_ps_composer.compute_config import ComputeConfig
+from tz_ps_composer.compute_config import SOLVE_LIMIT_FLOOR_BYTES, ComputeConfig
 
 _BACKEND = Path(__file__).resolve().parents[1]
 _README = _BACKEND / "README.md"
@@ -135,13 +136,15 @@ def test_the_runtime_solves_c_sys5_under_the_solve_memory_limit_it_inherits(
         if solver.find_container_runtime() is not None:
             pytest.skip("the runtime here runs as a container, which has a limit of its own")
         report_no_runtime()
-    compute = ComputeConfig()
+    compute = ComputeConfig(solve_memory_limit_bytes=SOLVE_LIMIT_FLOOR_BYTES)
+    limits = compute.calculate_memory_limits(1, SOLVE_LIMIT_FLOOR_BYTES)
     run_directory = _build_c_sys5_run_directory(tmp_path / "run")
-    command = runtime.build_command(run_directory, heap_size_hint_bytes=compute.memory_limit_bytes)
+    command = runtime.build_command(run_directory, heap_size_hint_bytes=limits.memory_limit_bytes)
     settings = SolveProcessSettings(
         functools.partial(stand_ins.run_a_command, command, dict(os.environ)),
         tmp_path / "work",
-        compute.solve_memory_limit_bytes,
+        limits.solve_memory_limit_bytes,
+        DurableConfig().cancel_poll_seconds,
         grace_seconds=compute.solve_grace_seconds,
     )
     request = SolveRequest("run-1", {}, _handover("input"), _handover("output"))
@@ -161,14 +164,16 @@ def test_the_runtime_container_solves_c_sys5_under_its_own_memory_limit(tmp_path
     container = SiennaSolver(SolverDependencies(InMemoryObjectStore())).find_container_runtime()
     if container is None:
         report_no_runtime()
-    compute = ComputeConfig()
+    compute = ComputeConfig(solve_memory_limit_bytes=SOLVE_LIMIT_FLOOR_BYTES)
+    limits = compute.calculate_memory_limits(1, SOLVE_LIMIT_FLOOR_BYTES)
     run_directory = _build_c_sys5_run_directory(tmp_path / "run")
     name = container.build_name("run-1", run_directory)
     command = container.build_command(run_directory, name=name, solve_id="run-1")
     settings = SolveProcessSettings(
         functools.partial(stand_ins.run_a_command, command, dict(os.environ)),
         tmp_path / "work",
-        compute.solve_memory_limit_bytes,
+        limits.solve_memory_limit_bytes,
+        DurableConfig().cancel_poll_seconds,
         grace_seconds=compute.solve_grace_seconds,
     )
     request = SolveRequest("run-1", {}, _handover("input"), _handover("output"))

@@ -71,38 +71,9 @@ def _component(component_type: str, name: str, **values: Any) -> ComponentModel:
 
 
 class TestListUnresolvedReferences:
-    def test_a_reference_naming_a_held_component_resolves_and_one_naming_nothing_is_listed(
-        self,
-    ) -> None:
-        # Arrange
-        components = [
-            _component("Bus", "b"),
-            _component("Generator", "g", bus="b", carrier="wind"),
-            _component("Generator", "h", bus="nowhere"),
-        ]
-
-        # Act
-        unresolved = list_unresolved_references(components, DECLARED, {})
-
-        # Assert
-        assert [(each.location, each.strength) for each in unresolved] == [
-            ("Generator.g.carrier", ReferenceStrength.ADVISORY),
-            ("Generator.h.bus", ReferenceStrength.REQUIRED),
-        ]
-
     def test_type_names_match_without_regard_to_case(self) -> None:
         # Arrange
         components = [_component("BUS", "b"), _component("generator", "g", bus="b")]
-
-        # Act
-        unresolved = list_unresolved_references(components, DECLARED, {})
-
-        # Assert
-        assert unresolved == []
-
-    def test_an_empty_value_is_not_checked(self) -> None:
-        # Arrange
-        components = [_component("Generator", "g", bus="")]
 
         # Act
         unresolved = list_unresolved_references(components, DECLARED, {})

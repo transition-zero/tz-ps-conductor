@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from typing import Any
 
@@ -18,11 +18,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
+    Persistence,
     PostgresqlLimits,
     StorageConfig,
     StorageTimeoutError,
     Warehouse,
     WarehouseKind,
+    build_persistence,
     build_warehouse,
 )
 from tz_ps_models import ProjectModel
@@ -180,6 +182,102 @@ def _list_networks_until_cancelled(warehouse: Warehouse) -> None:
     timeout cancels it."""
     with contextlib.suppress(StorageTimeoutError):
         warehouse.networks.list()
+
+
+@contextmanager
+def _start_persistence(url: str, **limits: Any) -> Iterator[Persistence]:
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_url=url,
+        postgresql_limits=PostgresqlLimits(**limits),
+    )
+    with ExitStack() as running:
+        persistence = build_persistence(storage)
+        running.callback(persistence.stop)
+        yield persistence
+
+
+_STORE_READS: dict[str, Callable[[Persistence], object]] = {
+    "run-store": lambda persistence: persistence.run_store.exists("run-1"),
+    "import-store": lambda persistence: persistence.import_store.list_pending_dispatches(),
+}
+
+
+@pytest.mark.parametrize("read", _STORE_READS.values(), ids=_STORE_READS.keys())
+def test_each_store_waits_for_the_one_connection_the_warehouse_holds(
+    postgresql_url: str, read: Callable[[Persistence], object]
+) -> None:
+    # Arrange
+    limits = {"pool_size": 1, "max_overflow": 0, "call_timeout_seconds": _CALL_SECONDS}
+    with (
+        _start_persistence(postgresql_url, **limits) as persistence,
+        _hold_a_lock_on(postgresql_url, "network"),
+    ):
+        holder = threading.Thread(
+            target=_list_networks_until_cancelled, args=(persistence.warehouse,)
+        )
+        holder.start()
+        time.sleep(_SHORT_SECONDS)
+        started = time.monotonic()
+
+        # Act
+        read(persistence)
+        waited = time.monotonic() - started
+
+        holder.join(timeout=10)
+
+    # Assert
+    assert waited > _CALL_SECONDS / 2
+
+
+@pytest.mark.parametrize("read", _STORE_READS.values(), ids=_STORE_READS.keys())
+def test_stopping_the_persistence_stops_every_store(
+    postgresql_url: str, read: Callable[[Persistence], object]
+) -> None:
+    # Arrange
+    with _start_persistence(postgresql_url) as persistence:
+        read(persistence)
+
+        # Act
+        persistence.stop()
+
+        # Assert
+        with pytest.raises(RuntimeError, match="outside the loop's with block"):
+            read(persistence)
+
+
+@pytest.mark.parametrize(
+    "failing_step",
+    [
+        "tz_ps_datawarehouse.adapters.outbound.postgresql.import_store.build_postgresql_import_store",
+        "tz_ps_datawarehouse.adapters.outbound.postgresql.run_store.build_postgresql_run_store",
+    ],
+)
+def test_a_persistence_that_fails_to_build_leaves_no_loop_thread(
+    postgresql_url: str, failing_step: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(failing_step, _fail_to_build)
+    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+    before = _count_loop_threads()
+
+    # Act
+    with pytest.raises(OSError, match=_BUILD_FAILURE):
+        build_persistence(storage)
+
+    # Assert
+    assert _count_loop_threads() == before
+
+
+_BUILD_FAILURE = "the storage root cannot be opened"
+
+
+def _fail_to_build(*arguments: Any) -> None:
+    raise OSError(_BUILD_FAILURE)
+
+
+def _count_loop_threads() -> int:
+    return sum(1 for thread in threading.enumerate() if thread.name == "tz-ps-warehouse-loop")
 
 
 @contextmanager

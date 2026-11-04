@@ -10,7 +10,7 @@ from tz_ps_models import VersionId
 from tz_ps_models.errors import ValueShapeError
 from tz_ps_models.framework import Framework
 
-from tests.steps.api_client import build_client, get
+from tests.steps.api_client import build_client, components_url, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext
 from tests.steps.sienna_networks import (
     FRAMEWORK,
@@ -79,7 +79,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 )
 def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
     token = URL_TOKENS[component_type]
-    url = f"/api/frameworks/sienna/component-types/{token}"
+    url = f"/api/frameworks/sienna/component-types/{token}?descriptions=true"
     lifecycle_context.response = get(_client(lifecycle_context), url)
 
 
@@ -353,18 +353,13 @@ def _(
     _client(lifecycle_context)
 
 
-def _component_url(name: str) -> str:
-    return f"/api/projects/{PROJECT}/networks/{NETWORK}/components/thermal_standards/{name}"
-
-
-@when(
-    parsers.parse('a client sends a merge patch for "{name}" that sets its Sienna id to {value:d}')
-)
+@when(parsers.parse('a client sends an update for "{name}" that sets its Sienna id to {value:d}'))
 def _(lifecycle_context: LifecycleContext, name: str, value: int) -> None:
-    lifecycle_context.response = _client(lifecycle_context).patch(
-        _component_url(name),
-        content=json.dumps({"id": value}),
-        headers={"Content-Type": "application/merge-patch+json"},
+    operation = {"op": "update", "type": "thermal_standards", "name": name, "body": {"id": value}}
+    lifecycle_context.response = post(
+        _client(lifecycle_context),
+        f"{network_url(PROJECT, NETWORK)}/components:batch",
+        {"operations": [operation]},
     )
 
 
@@ -375,7 +370,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert response.status_code == 422, response.text
     body = response.json()
     assert body["type"] == "/problems/invalid-component-attributes", body
-    assert [error["location"] for error in body["errors"]] == ["body.id"], body
+    assert [error["location"] for error in body["errors"]] == ["operations[0].id"], body
 
 
 @then(parsers.parse('the Sienna description of ThermalStandard marks "{attribute}" as read-only'))
@@ -389,8 +384,10 @@ def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
 
 @then(parsers.parse('"{name}" still has Sienna id {sienna_id:d}'))
 def _(lifecycle_context: LifecycleContext, name: str, sienna_id: int) -> None:
-    response = get(_client(lifecycle_context), _component_url(name))
-    assert response.json()["component"]["id"] == sienna_id, response.text
+    url = components_url("thermal_standards", PROJECT, NETWORK)
+    response = get(_client(lifecycle_context), url)
+    [held] = [item for item in response.json()["items"] if item["name"] == name]
+    assert held["id"] == sienna_id, held
 
 
 @given(
@@ -538,20 +535,22 @@ def _(sienna_context: SiennaContext) -> None:
     network.save(title="patch load-1")
 
 
-def _read_saved_series(name: str) -> object:
+def _read_saved_series(name: str) -> list[float]:
     held = Project.get(PROJECT).get_network(NETWORK).find_component("PowerLoad", name)
     assert held is not None
-    return held.find_value(DEMAND)
+    series = held.find_value(DEMAND)
+    assert not isinstance(series, float | None)
+    return list(series.tolist())
 
 
 @then("the saved version reads back the patched series")
 def _() -> None:
-    assert _read_saved_series("load-1") == (0.9, 1.0)
+    assert _read_saved_series("load-1") == [0.9, 1.0]
 
 
 @then("the other loads' series are unchanged")
 def _() -> None:
-    assert _read_saved_series("load-2") == (0.7, 0.8)
+    assert _read_saved_series("load-2") == [0.7, 0.8]
 
 
 @when("the modeller sets the generator's active_power_dispatch series")

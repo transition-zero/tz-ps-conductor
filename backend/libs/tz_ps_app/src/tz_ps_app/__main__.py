@@ -7,11 +7,13 @@ import socket
 import sys
 import threading
 import webbrowser
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 import uvicorn
+from fastapi import FastAPI
 from tz_ps_http.config import HttpServerConfig
 from uvicorn.config import STARTUP_FAILURE
 
@@ -120,19 +122,21 @@ def _read_default_document(parser: argparse.ArgumentParser) -> dict[str, object]
 
 def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     configure_run(parser, root=args.root, port=args.port)
-    # Taken here as well as in the app's lifespan, so a refusal is one line, not a
-    # startup traceback, and comes before the port is bound.
-    try:
-        start_root_lock()
-    except OSError as exc:
-        parser.exit(STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n")
-    http_server = get_config(HttpServerConfig)
+    with _record_startup_failure():
+        # Taken here as well as in the app's lifespan, so a refusal is one line, not a
+        # startup traceback, and comes before the port is bound.
+        try:
+            start_root_lock()
+        except OSError as exc:
+            _write_startup_failed(exc)
+            parser.exit(
+                STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n"
+            )
+        http_server = get_config(HttpServerConfig)
+    app = build_app(allowed_origins=http_server.allowed_origins)
+    _set_lifespan_startup_reporting(app)
     server = _ReportingServer(
-        uvicorn.Config(
-            build_app(allowed_origins=http_server.allowed_origins),
-            host=http_server.host,
-            port=http_server.port,
-        ),
+        uvicorn.Config(app, host=http_server.host, port=http_server.port, log_config=None),
         open_browser=not args.no_open,
     )
     if args.stop_on_stdin_close:
@@ -143,6 +147,42 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     server.run()
     if not server.started:
         sys.exit(STARTUP_FAILURE)
+
+
+def _write_startup_failed(exc: BaseException) -> None:
+    while isinstance(exc, BaseExceptionGroup):
+        exc = exc.exceptions[0]
+    event = {"event": "startup-failed", "reason": type(exc).__name__, "detail": str(exc)}
+    print(json.dumps(event), flush=True)
+
+
+@contextmanager
+def _record_startup_failure() -> Iterator[None]:
+    try:
+        yield
+    except Exception as exc:
+        _write_startup_failed(exc)
+        raise
+
+
+def _set_lifespan_startup_reporting(app: FastAPI) -> None:
+    """uvicorn logs a lifespan failure and drops the exception, so it is caught here.
+    A failure at shutdown is not a start-up failure."""
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def run_lifespan(app: FastAPI) -> AsyncIterator[Any]:
+        started = False
+        try:
+            async with inner(app) as state:
+                started = True
+                yield state
+        except Exception as exc:
+            if not started:
+                _write_startup_failed(exc)
+            raise
+
+    app.router.lifespan_context = run_lifespan
 
 
 class _ReportingServer(uvicorn.Server):

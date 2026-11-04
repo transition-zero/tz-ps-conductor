@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'self'; style-src 'self'"
+		/>
+		<title>Settings</title>
+		<link rel="stylesheet" href="settings.css" />
+		<script type="module" src="page.js"></script>
+	</head>
+	<body>
+		<div role="tablist" aria-label="Settings" class="tabs">
+			<button type="button" role="tab" id="tab-storage" aria-controls="panel-storage" aria-selected="true">Storage</button>
+			<button type="button" role="tab" id="tab-solving" aria-controls="panel-solving" aria-selected="false" tabindex="-1">Solving</button>
+			<button type="button" role="tab" id="tab-diagnostics" aria-controls="panel-diagnostics" aria-selected="false" tabindex="-1">Diagnostics</button>
+			<button type="button" role="tab" id="tab-advanced" aria-controls="panel-advanced" aria-selected="false" tabindex="-1">Advanced</button>
+		</div>
+		<main>
+			<div id="read-only" role="note" class="banner" hidden>
+				<p id="read-only-text"></p>
+				<button type="button" id="open-file" hidden>Open in editor</button>
+			</div>
+			<div id="refusal" role="alert" class="banner destructive" hidden></div>
+			<div id="pending" role="status" class="banner" hidden></div>
+			<section role="tabpanel" id="panel-storage" aria-labelledby="tab-storage">
+				<div class="row">
+					<label for="folder">Data folder</label>
+					<div class="control wide" id="folder-control">
+						<input id="folder" type="text" readonly spellcheck="false" />
+					</div>
+					<button type="button" id="change-folder">Change…</button>
+				</div>
+				<p id="fixed-by" class="hint" hidden></p>
+				<div class="row indented">
+					<button type="button" id="show-folder"></button>
+				</div>
+				<p id="settings-file" class="hint" hidden></p>
+				<div class="row indented" id="old-folder-row" hidden>
+					<span id="old-folder-text"></span>
+					<button type="button" id="show-old-folder"></button>
+				</div>
+				<div class="row">
+					<label for="history">Version history</label>
+					<div class="control" id="history-control">
+						<input id="history" type="checkbox" />
+					</div>
+				</div>
+				<div class="row" id="git-row" hidden>
+					<label for="git-path">Git program</label>
+					<div class="control wide" id="git-control">
+						<input id="git-path" type="text" spellcheck="false" />
+					</div>
+					<button type="button" id="choose-git">Choose…</button>
+				</div>
+			</section>
+			<section role="tabpanel" id="panel-solving" aria-labelledby="tab-solving" hidden>
+				<div class="row">
+					<label for="solves">Solves at once</label>
+					<div class="control" id="solves-control">
+						<div class="stepper">
+							<button type="button" id="solves-down" aria-label="One fewer">−</button>
+							<input id="solves" type="number" min="1" step="1" inputmode="numeric" />
+							<button type="button" id="solves-up" aria-label="One more">+</button>
+						</div>
+					</div>
+				</div>
+				<div class="row" id="share-row">
+					<label for="share">Memory for all solves</label>
+					<div class="control" id="share-control">
+						<input id="share" class="percent" type="number" min="10" max="95" step="1" />
+					</div>
+					<span id="share-of" class="muted"></span>
+					<button type="button" id="use-no-limit">No limit</button>
+				</div>
+				<div class="row" id="fixed-row" hidden>
+					<span class="label">Memory per solve</span>
+					<div class="control" id="fixed-control">
+						<span id="fixed" class="fixed"></span>
+					</div>
+					<button type="button" id="use-share">Use a share of memory</button>
+				</div>
+				<div class="row" id="unlimited-row" hidden>
+					<span class="label">Memory per solve</span>
+					<div class="control" id="unlimited-control">
+						<span id="unlimited" class="fixed">No limit</span>
+					</div>
+					<button type="button" id="use-share-not-unlimited">Use a share of memory</button>
+				</div>
+				<p id="each" class="hint" aria-live="polite"></p>
+			</section>
+			<section role="tabpanel" id="panel-diagnostics" aria-labelledby="tab-diagnostics" hidden>
+				<div class="row">
+					<label for="log-file">Write a log file</label>
+					<div class="control" id="log-file-control">
+						<input id="log-file" type="checkbox" />
+					</div>
+					<button type="button" id="open-logs">Open Logs</button>
+				</div>
+				<div class="row">
+					<label for="log-level">Log file detail</label>
+					<div class="control" id="log-level-control">
+						<select id="log-level">
+							<option value="ERROR">Errors</option>
+							<option value="WARNING">Warnings</option>
+							<option value="INFO">Info</option>
+							<option value="DEBUG">Debug</option>
+						</select>
+					</div>
+				</div>
+				<div class="row">
+					<label for="usage">Send telemetry</label>
+					<div class="control" id="usage-control">
+						<input id="usage" type="checkbox" />
+					</div>
+					<span id="usage-hint" class="muted" hidden>Set an endpoint under Advanced first</span>
+				</div>
+			</section>
+			<section role="tabpanel" id="panel-advanced" aria-labelledby="tab-advanced" hidden>
+				<div class="row">
+					<label for="endpoint">Telemetry endpoint</label>
+					<div class="control wide" id="endpoint-control">
+						<input id="endpoint" type="url" spellcheck="false" />
+					</div>
+				</div>
+				<fieldset>
+					<legend>When a solve fails</legend>
+					<div class="row">
+						<label for="attempts">Tries</label>
+						<div class="control" id="attempts-control">
+							<input id="attempts" class="short" type="number" min="1" step="1" inputmode="numeric" />
+						</div>
+					</div>
+					<div class="row">
+						<label for="backoff">First wait (seconds)</label>
+						<div class="control" id="backoff-control">
+							<input id="backoff" class="short" type="number" min="0" step="any" inputmode="decimal" />
+						</div>
+					</div>
+					<div class="row">
+						<label for="backoff-rate">Multiply each wait by</label>
+						<div class="control" id="backoff-rate-control">
+							<input id="backoff-rate" class="short" type="number" min="1" step="any" inputmode="decimal" />
+						</div>
+					</div>
+				</fieldset>
+			</section>
+		</main>
+		<div id="warning" role="alertdialog" aria-labelledby="warning-text" class="banner warning" hidden>
+			<p id="warning-text"></p>
+			<div class="actions">
+				<button type="button" id="warning-cancel">Cancel</button>
+				<button type="button" id="apply-later">Apply when they finish</button>
+				<button type="button" id="restart-now" class="primary">Apply now</button>
+			</div>
+		</div>
+		<footer>
+			<button type="button" id="cancel">Cancel</button>
+			<button type="button" id="save" class="primary" disabled>Save and apply</button>
+		</footer>
+	</body>
+</html>

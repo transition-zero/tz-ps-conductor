@@ -1,5 +1,2 @@
-# These files, and this one, decide who can deploy a preview. A team listed here counts as
-# an owner only if it has write access to the repository.
+# A team listed here counts as an owner only if it has write access to the repository.
 /.github/CODEOWNERS @transition-zero/software-team
-/.github/workflows/preview.yml @transition-zero/software-team
-/backend/ci_scripts/preview_plan.py @transition-zero/software-team

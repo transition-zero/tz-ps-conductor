@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-datawarehouse"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # filelock: the JSON adapters guard a read-modify-write with a cross-process lock, and
 # a correct one needs both a POSIX and a Windows code path.
 # tz-ps-duckdb-filesystem: DuckDB reads and writes a handover's parquet through it, so
@@ -9,10 +9,12 @@ requires-python = ">=3.13,<3.14"
 # duckdb: the series codec reads and writes every parquet through it, and _write_record
 # calls it on each write, so an extra would leave the bare distribution unable to store a
 # network. It reads and writes parquet on its own, so there is no pyarrow here.
+# numpy: a write gives DuckDB the model's own float64 arrays, in parts.
 dependencies = [
-    "duckdb>=1.1",
+    "duckdb>=1.1,<2",
     "filelock>=3.13",
-    "pydantic>=2.7",
+    "numpy>=2",
+    "pydantic>=2.12",
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-duckdb-filesystem",
@@ -27,8 +29,10 @@ postgresql = ["sqlalchemy[asyncio]>=2", "alembic>=1.19.1", "asyncpg>=0.30"]
 
 [dependency-groups]
 # Its own tests exercise the driver-backed stores, so they need both drivers back.
-# embedded-postgres runs a real PostgreSQL server from a wheel, on Linux and Windows.
-dev = ["tz-ps-datawarehouse[sqlite,postgresql]", "tz-ps-testing", "embedded-postgres>=18.6.3"]
+dev = [
+    "tz-ps-datawarehouse[sqlite,postgresql]",
+    "tz-ps-testing",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -47,3 +51,7 @@ tz-ps-testing = { workspace = true }
 # Isolated-run config; the suite fills up in Phase 4 (warehouse).
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib"]
+markers = [
+    "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
+    "slow: spawns a subprocess; seconds rather than milliseconds",
+]

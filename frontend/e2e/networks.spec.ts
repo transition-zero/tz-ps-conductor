@@ -105,9 +105,7 @@ test.describe("a new network", () => {
 		await expect(
 			main.getByRole("heading", { name: "Winter week", level: 1 }),
 		).toBeVisible();
-		await expect(
-			page.getByRole("banner").getByRole("link", { name: "PyPSA" }),
-		).toHaveAttribute("href", "/frameworks/pypsa");
+		await expect(page.getByRole("banner").getByText("PyPSA")).toHaveCount(0);
 		await expect(
 			main.getByRole("link", { name: "v1 create network" }),
 		).toBeVisible();
@@ -575,9 +573,6 @@ test.describe("Save as new network", () => {
 			.getByRole("button", { name: "Save as…" })
 			.click();
 		const dialog = page.getByRole("dialog", { name: "Save as new network" });
-		await expect(
-			dialog.getByRole("combobox", { name: "From version" }),
-		).toHaveText(/v2 Seed the Iberian network/);
 		await dialog.getByLabel("Name").fill("Before the wind");
 
 		// Act
@@ -592,7 +587,7 @@ test.describe("Save as new network", () => {
 	});
 });
 
-test("Load a model imports a PyPSA file as the network's first version", async ({
+test("Load a network imports a PyPSA file as the network's first version", async ({
 	page,
 	request,
 }, testInfo) => {
@@ -600,14 +595,16 @@ test("Load a model imports a PyPSA file as the network's first version", async (
 	const project = uniqueName(testInfo, "Imports");
 	await createProject(request, { name: project });
 	const dialog = await openNewNetwork(page, project);
-	await dialog.getByRole("tab", { name: "Load a model" }).click();
+	await dialog.getByRole("tab", { name: "Load a network" }).click();
 	await dialog.getByLabel("Name").fill("Old writer");
 	const chooser = page.waitForEvent("filechooser");
-	await dialog.getByRole("button", { name: "Model file Choose file" }).click();
+	await dialog
+		.getByRole("button", { name: "Network file Choose file" })
+		.click();
 	await (await chooser).setFiles(OLD_PYPSA_FILE);
 
 	// Act
-	await dialog.getByRole("button", { name: "Import model" }).click();
+	await dialog.getByRole("button", { name: "Import network" }).click();
 
 	// Assert
 	await expect(page).toHaveURL(networkUrl(project, "Old writer"), {
@@ -685,14 +682,14 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 	).toContainText("Solved from v3 update series");
 	await expect(
 		main.getByRole("button", { name: "Open the marginal_price series of ES" }),
-	).toHaveText("series · 24");
+	).toHaveText("Series · 24");
 
 	// Act
 	await header.getByRole("link", { name: `${project} / ${network}` }).click();
 
 	// Assert
 	await expect(
-		page.getByRole("link", { name: /^v4 results of run / }),
+		page.getByRole("link", { name: /^v4 Results of run / }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("link", { name: "Succeeded · objective 0" }),

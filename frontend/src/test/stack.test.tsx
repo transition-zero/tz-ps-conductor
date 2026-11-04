@@ -14,14 +14,14 @@ test("renders a shadcn component", async () => {
 	).toBeInTheDocument();
 });
 
-test("a generated query hook resolves against the generated MSW handlers", async () => {
-	function Frameworks() {
-		const { data, isPending } = useListFrameworks();
-		return (
-			<p>{isPending ? "loading" : `frameworks: ${data ? "loaded" : "none"}`}</p>
-		);
-	}
+function Frameworks() {
+	const { data, isPending } = useListFrameworks();
+	return (
+		<p>{isPending ? "loading" : `frameworks: ${data ? "loaded" : "none"}`}</p>
+	);
+}
 
+test("a generated query hook resolves against the generated MSW handlers", async () => {
 	renderWithQuery(<Frameworks />);
 
 	expect(await screen.findByText("frameworks: loaded")).toBeInTheDocument();

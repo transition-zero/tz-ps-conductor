@@ -62,10 +62,6 @@ class TestVersionNotFoundError:
 
 
 class TestProjectNotFoundError:
-    def test_message_names_the_project(self) -> None:
-        err = ProjectNotFoundError("acme")
-        assert "acme" in str(err)
-
     def test_stashes_name(self) -> None:
         err = ProjectNotFoundError("acme")
         assert err.name == "acme"

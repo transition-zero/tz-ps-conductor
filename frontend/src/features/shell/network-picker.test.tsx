@@ -98,9 +98,11 @@ test("the network crumb's picker offers New network, which opens its dialog", as
 	);
 
 	// Assert
-	expect(
-		await screen.findByRole("dialog", { name: "New network in Iberia 2035" }),
-	).toBeVisible();
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	expect(dialog).toBeVisible();
+	expect(within(dialog).getByLabelText("Project")).toHaveTextContent(
+		"Iberia 2035",
+	);
 });
 
 test("the type crumb's picker lists the framework's types and opens the one picked", async () => {

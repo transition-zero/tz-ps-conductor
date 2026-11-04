@@ -8,9 +8,9 @@ are not imported by anything.
 from __future__ import annotations
 
 import ast
-import importlib.util
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -48,23 +48,37 @@ def _example_of(notebook: Path) -> str:
     return notebook.relative_to(_EXAMPLES).parts[0]
 
 
-def _list_notebook_params(*, is_calliope_installed: bool) -> list[Any]:
-    """Each notebook as a test case. A Calliope notebook solves through Calliope, so on a
-    host without the calliope extra it is skipped rather than failed. A PyPSA notebook is
-    not marked, so a host without pypsa still fails it."""
-    skip = pytest.mark.skip(reason="calliope runtime required")
+def _list_notebook_params() -> list[Any]:
+    """Each notebook as a test case. A Calliope notebook solves through Calliope, so it is
+    a Calliope test. A PyPSA notebook is not marked for pypsa, so a host without pypsa
+    still fails it. A PyPSA coverage port is marked, and tests/conftest.py skips it unless
+    --pypsa-coverage is given."""
     return [
         pytest.param(
             notebook,
             id=notebook.stem,
-            marks=() if is_calliope_installed or not _is_calliope_example(notebook) else skip,
+            marks=_build_marks(notebook),
         )
         for notebook in _list_generic_notebooks()
     ]
 
 
+def _build_marks(notebook: Path) -> tuple[Any, ...]:
+    if _is_pypsa_coverage_port(notebook):
+        return (pytest.mark.pypsa_coverage,)
+    if _is_calliope_example(notebook):
+        return (pytest.mark.calliope,)
+    return ()
+
+
 def _is_calliope_example(notebook: Path) -> bool:
     return _example_of(notebook) == "calliope"
+
+
+def _is_pypsa_coverage_port(notebook: Path) -> bool:
+    # example-3 predates the coverage report and stays in CI.
+    parts = notebook.relative_to(_EXAMPLES).parts
+    return parts[0] == "pypsa" and parts[1] != "example-3"
 
 
 def test_there_is_at_least_one_example_to_run() -> None:
@@ -73,21 +87,35 @@ def test_there_is_at_least_one_example_to_run() -> None:
     assert _notebooks(), f"no notebooks under {_EXAMPLES}"
 
 
-@pytest.mark.parametrize("is_calliope_installed", [True, False])
-def test_only_the_calliope_notebooks_skip_without_the_calliope_extra(
-    is_calliope_installed: bool,
-) -> None:
-    params = _list_notebook_params(is_calliope_installed=is_calliope_installed)
+def test_only_the_calliope_notebooks_are_calliope_tests() -> None:
+    params = _list_notebook_params()
 
-    skipped = {_example_of(Path(str(param.values[0]))) for param in params if param.marks}
+    marked = {
+        _example_of(Path(str(param.values[0])))
+        for param in params
+        if any(mark.name == "calliope" for mark in param.marks)
+    }
     assert [Path(str(param.values[0])) for param in params] == _list_generic_notebooks()
-    assert skipped == (set() if is_calliope_installed else {"calliope"})
+    assert marked == {"calliope"}
 
 
-@pytest.mark.parametrize(
-    "notebook",
-    _list_notebook_params(is_calliope_installed=importlib.util.find_spec("calliope") is not None),
-)
+def test_only_the_pypsa_coverage_ports_wait_for_the_flag() -> None:
+    marked = {
+        Path(str(param.values[0])).relative_to(_EXAMPLES).parent.as_posix()
+        for param in _list_notebook_params()
+        if any(mark.name == "pypsa_coverage" for mark in param.marks)
+    }
+
+    assert "pypsa/example-3" not in marked
+    assert marked == {
+        notebook.relative_to(_EXAMPLES).parent.as_posix()
+        for notebook in _UPSTREAM_PORTS
+        if notebook.parent.name != "example-3"
+    }
+    assert len(marked) == 39
+
+
+@pytest.mark.parametrize("notebook", _list_notebook_params())
 def test_an_example_notebook_runs_end_to_end(notebook: Path, tmp_path: Path) -> None:
     document = nbformat.read(notebook, as_version=4)
     # `allow_errors` keeps execution going past a failing cell, so one report names
@@ -191,6 +219,112 @@ def test_every_assertion_after_the_solve_says_what_differs() -> None:
     assert unexplained == {}, f"assertions with no message, by cell index and line: {unexplained}"
 
 
+_REFERENCE_HEADING = re.compile(r"^## \d+\. The same .+ in PyPSA\b")
+_GAP_HEADING = re.compile(r"^## \d+\. Gap: ")
+# Ports of PyPSA's own examples, which build in the composer and then compare with PyPSA.
+# import_a_preconstructed_model reads a file PyPSA wrote, so it imports PyPSA from the start.
+_UPSTREAM_PORTS = sorted(
+    notebook
+    for notebook in (_EXAMPLES / "pypsa").rglob("*.ipynb")
+    if notebook.name != "import_a_preconstructed_model.ipynb"
+)
+
+
+def _heading(cell: Any) -> str:
+    return "".join(cell.source).lstrip() if cell.cell_type == "markdown" else ""
+
+
+def _upstream_port_problems(cells: list[Any]) -> list[str]:
+    reference = next(
+        (i for i, cell in enumerate(cells) if _REFERENCE_HEADING.match(_heading(cell))), None
+    )
+    if reference is None:
+        return ["no '## N. The same ... in PyPSA' section"]
+
+    sources = ["".join(cell.source) if cell.cell_type == "code" else "" for cell in cells]
+    problems = [
+        f"cell {index} contains {name!r} before the PyPSA section"
+        for index, source in enumerate(sources[:reference])
+        for name in (*_FRAMEWORK_IMPORTS, "tz_ps_pypsa")
+        if name in source
+    ]
+    problems += [
+        f"cell {index} contains '# type: ignore'"
+        for index, source in enumerate(sources)
+        if "# type: ignore" in source
+    ]
+    problems += [
+        f"cell {index}, line {line}: an assertion with no message"
+        for index, source in enumerate(sources[reference:], reference)
+        for line in _assert_without_message(source)
+    ]
+    problems += [
+        f"gap section at cell {index} has no code cell that asserts it"
+        for index, cell in enumerate(cells)
+        if _GAP_HEADING.match(_heading(cell)) and not _asserts_before_next_heading(cells, index)
+    ]
+    return problems
+
+
+def _asserts_before_next_heading(cells: list[Any], start: int) -> bool:
+    for cell in cells[start + 1 :]:
+        if _heading(cell).startswith("## "):
+            return False
+        if cell.cell_type == "code" and _asserts(cell.source):
+            return True
+    return False
+
+
+def _asserts(source: str) -> bool:
+    """Parsed, not searched, so a comment or a string that says "assert" does not count."""
+    return any(
+        isinstance(node, ast.Assert)
+        or (
+            isinstance(node, ast.Raise)
+            and node.exc is not None
+            and "AssertionError" in ast.unparse(node.exc)
+        )
+        for node in ast.walk(ast.parse(source))
+    )
+
+
+@pytest.mark.parametrize("notebook", _UPSTREAM_PORTS, ids=lambda path: path.parent.name)
+def test_an_upstream_port_builds_in_the_composer_then_compares_with_pypsa(
+    notebook: Path,
+) -> None:
+    cells = nbformat.read(notebook, as_version=4).cells
+
+    assert _upstream_port_problems(cells) == []
+    # as_posix: the hook names each notebook with "/", and str() gives "\" on Windows.
+    assert notebook.relative_to(_ROOT).as_posix() in _PRE_COMMIT_CONFIG.read_text()
+
+
+def test_the_upstream_port_check_flags_a_notebook_that_drifts() -> None:
+    markdown, code = nbformat.v4.new_markdown_cell, nbformat.v4.new_code_cell
+    reference = markdown("## 3. The same model in PyPSA")
+    gap = markdown("## 4. Gap: snapshot weightings")
+
+    assert _upstream_port_problems([code("net.solve()")]) == [
+        "no '## N. The same ... in PyPSA' section"
+    ]
+    assert _upstream_port_problems([code("import pypsa"), reference]) == [
+        "cell 0 contains 'import pypsa' before the PyPSA section"
+    ]
+    assert _upstream_port_problems([reference, code("assert x == 1")]) == [
+        "cell 1, line 1: an assertion with no message"
+    ]
+    assert _upstream_port_problems([reference, gap, code("print(1)")]) == [
+        "gap section at cell 1 has no code cell that asserts it"
+    ]
+    assert _upstream_port_problems([reference, gap, code("# assert this gap remains")]) == [
+        "gap section at cell 1 has no code cell that asserts it"
+    ]
+    assert _upstream_port_problems([reference, gap, code("assert x, 'gap closed'")]) == []
+    assert (
+        _upstream_port_problems([reference, gap, code("raise AssertionError('gap closed')")]) == []
+    )
+
+
 _UNSUPPORTED_FRAMEWORK = (
     _EXAMPLES / "unsupported-framework" / "build_a_network_on_an_unsupported_framework.ipynb"
 )
@@ -215,10 +349,6 @@ def test_the_unsupported_framework_example_imports_no_framework_package() -> Non
 
 _CALLIOPE_EXAMPLE = _EXAMPLES / "calliope" / "build_a_two_region_calliope_network.ipynb"
 _CALLIOPE_IMPORTS = ("import calliope", "from calliope", "tz_ps_calliope")
-
-requires_calliope = pytest.mark.skipif(
-    importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
-)
 
 # Appended to an in-memory copy, so the notebook itself carries nothing for the test.
 _REPORT_CELL = """
@@ -310,7 +440,7 @@ def _solve_the_calliope_example_directly() -> dict[str, Any]:
     }
 
 
-@requires_calliope
+@pytest.mark.calliope
 def test_the_calliope_example_matches_a_direct_calliope_solve() -> None:
     composed = _report_the_calliope_example()
     direct = _solve_the_calliope_example_directly()
