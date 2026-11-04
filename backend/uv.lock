@@ -32,6 +32,7 @@ members = [
     "tz-ps-solver-pypsa",
     "tz-ps-solver-support",
     "tz-ps-testing",
+    "tz-ps-workflow",
 ]
 
 [[package]]
@@ -4056,12 +4057,14 @@ dependencies = [
     { name = "embedded-postgres" },
     { name = "psutil" },
     { name = "pytest" },
+    { name = "tz-ps-composer-backend" },
     { name = "tz-ps-datawarehouse", extra = ["postgresql", "sqlite"] },
     { name = "tz-ps-duckdb-filesystem" },
     { name = "tz-ps-durable-runner" },
     { name = "tz-ps-local-objectstore" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-runner" },
+    { name = "tz-ps-workflow" },
 ]
 
 [package.metadata]
@@ -4070,13 +4073,38 @@ requires-dist = [
     { name = "embedded-postgres", specifier = ">=18.6.3" },
     { name = "psutil", specifier = ">=7" },
     { name = "pytest", specifier = ">=8" },
+    { name = "tz-ps-composer-backend", editable = "." },
     { name = "tz-ps-datawarehouse", extras = ["sqlite", "postgresql"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-local-objectstore", editable = "libs/tz_ps_local_objectstore" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
+    { name = "tz-ps-workflow", editable = "libs/tz_ps_workflow" },
 ]
+
+[[package]]
+name = "tz-ps-workflow"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_workflow" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "tz-ps-models" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-testing" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "tz-ps-testing", editable = "libs/tz_ps_testing" }]
 
 [[package]]
 name = "tzdata"

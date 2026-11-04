@@ -738,6 +738,10 @@ test skips it (owner, 2026-10-23).
 **Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
 of the domain, so it takes no row.
 
+**Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
+of a function that has the `@step` decorator, and of no other function. A step that leads
+with a verb of the table keeps the meaning of that row.
+
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
 there is nothing that can be absent. The column answers one question only: what the call
 does when the thing it names is not there. It does not say whether the call can fail for
@@ -979,6 +983,13 @@ above and stand as they are.
   `NotFound` by the rule above. Known deviation.
 - **`pt` and `ct` survive as comprehension variables** in `tz_ps_models/framework.py`
   and `component.py`. Do not copy them.
+- **`Var` keeps its short name.** It names a variable of a workflow in the fluent API of
+  `tz_ps_workflow`, as in `Var("base")`. Decision 25 of
+  `docs/specs/2026-10-22-workflow-fluent-api-design.md` records it. Do not read it as
+  licence for a second abbreviation.
+- **`step` keeps its noun name.** It is the decorator that makes a function a workflow step,
+  as in `@step(name="workflow.load", version=1)`. `tests/test_function_verbs.py` names it in
+  `_EXCEPTIONS`.
 
 ## Coding practices
 
