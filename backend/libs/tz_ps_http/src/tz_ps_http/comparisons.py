@@ -106,12 +106,14 @@ def _build_compared_measure(
         ],
         rows=[
             ComparedMeasureRow(group=dict(zip(group_by, group, strict=True)), cells=cells)
-            for group, cells in sorted(cells_by_group.items(), key=lambda held: _sort_key(held[0]))
+            for group, cells in sorted(
+                cells_by_group.items(), key=lambda held: _build_sort_key(held[0])
+            )
         ],
     )
 
 
-def _sort_key(group: _Group) -> tuple[tuple[bool, str], ...]:
+def _build_sort_key(group: _Group) -> tuple[tuple[bool, str], ...]:
     return tuple((value is not None, value or "") for value in group)
 
 
@@ -132,11 +134,13 @@ def _build_compared_derived_value(
             (result for result in reading.derived_values.derived_values if result.name == name),
             None,
         )
-        results.append(held if held is None or is_shared else _drop_values_per_timestep(held))
+        results.append(
+            held if held is None or is_shared else _build_without_values_per_timestep(held)
+        )
     return ComparedDerivedValue(name=name, results=results)
 
 
-def _drop_values_per_timestep(result: DerivedValueResult) -> DerivedValueResult:
+def _build_without_values_per_timestep(result: DerivedValueResult) -> DerivedValueResult:
     if result.value is None:
         return result
     rows = [row.model_copy(update={"values": None}) for row in result.value.rows]
