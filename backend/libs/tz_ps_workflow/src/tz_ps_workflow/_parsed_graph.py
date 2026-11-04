@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import cast
 
 from tz_ps_workflow._blocks import Branch, LoopBody, StepBlock
+from tz_ps_workflow._comparisons import Equal
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._names import parse_python_name
 from tz_ps_workflow._parsed import (
@@ -17,7 +18,7 @@ from tz_ps_workflow._parsed import (
     ParsedVariable,
     ParsedWorkflow,
 )
-from tz_ps_workflow._references import Reference
+from tz_ps_workflow._references import LoopInput, Reference
 from tz_ps_workflow._source import NESTED_TOO_DEEP, Positioned, Source
 from tz_ps_workflow._workflow_builder import WorkflowBuilder
 from tz_ps_workflow.errors import NotGeneratedCodeError, WorkflowError
@@ -102,7 +103,17 @@ def _add_built_condition(build: _Build, condition: ParsedCondition, block: StepB
 
 
 def _add_built_loop(build: _Build, loop: ParsedLoop, block: StepBlock) -> None:
-    body = LoopBody()
-    _add_built_statements(build, build.parsed.get_pass(loop.pass_name).statements, body)
+    body = _build_loop_body(build, loop.pass_name)
     max_passes = cast("int | Reference", loop.max_passes)
     block.add_loop_until(loop.loop_id, body=body, max_passes=max_passes, on_limit=loop.on_limit)
+
+
+def _build_loop_body(build: _Build, pass_name: str) -> LoopBody:
+    body = LoopBody()
+    parsed_pass = build.parsed.find_pass(pass_name)
+    if parsed_pass is None:
+        # A stop test stands in for an unread body, so a later step that reads the loop's output
+        # builds, and a builder refusal there comes before the refusal of the parse.
+        return body.set_finished_when(Equal(LoopInput(), LoopInput()), value=LoopInput())
+    _add_built_statements(build, parsed_pass.statements, body)
+    return body

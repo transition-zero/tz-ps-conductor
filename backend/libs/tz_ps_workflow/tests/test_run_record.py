@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from tz_ps_models import StepStatus, WorkflowRunStatus
+from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_SECONDS, get_finished_run
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
 
@@ -41,6 +41,11 @@ def solve(value: float, wait_at: int) -> float:
         started.set()
         released.wait(timeout=30.0)
     return value + 1.0
+
+
+@step(name="followed.fail_with_nul", version=1)
+def fail_with_nul(value: float) -> float:
+    raise ValueError("bad byte \\x00 in file")
 
 
 @step(name="followed.wait_to_record", version=1)
@@ -212,6 +217,47 @@ def test_the_statuses_show_the_solve_of_pass_3_as_running_while_it_runs(
         ("raise-loop/2/solve", StepStatus.SUCCEEDED),
         ("raise-loop/2/raise", StepStatus.SUCCEEDED),
         ("raise-loop/3/solve", StepStatus.RUNNING),
+    ]
+
+
+def test_a_failed_step_whose_message_holds_the_nul_character_is_listed(
+    followed: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = Workflow("followed").add_variable("start", float)
+    workflow.add_step("fail", followed.fail_with_nul, Var("start"))
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0))
+
+    # Assert
+    assert [(step.step_key, step.status) for step in run.list_step_statuses()] == [
+        ("fail", StepStatus.FAILED)
+    ]
+
+
+def test_the_store_gets_the_message_of_a_failed_step_with_each_nul_character_replaced(
+    followed: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    store = get_workflow_run_store()
+    record_steps = store.record_steps
+    written: list[StepRecord] = []
+
+    def capture_steps(run_id: str, steps: list[StepRecord]) -> None:
+        written.extend(steps)
+        record_steps(run_id, steps)
+
+    monkeypatch.setattr(store, "record_steps", capture_steps)
+    workflow = Workflow("followed").add_variable("start", float)
+    workflow.add_step("fail", followed.fail_with_nul, Var("start"))
+
+    # Act
+    get_finished_run(workflow.run(start=1.0))
+
+    # Assert
+    assert [step.error_message for step in written if step.status is StepStatus.FAILED] == [
+        "bad byte \ufffd in file"
     ]
 
 

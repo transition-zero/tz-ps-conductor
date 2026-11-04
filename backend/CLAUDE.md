@@ -619,10 +619,14 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `.../recorded/value/network/`. Every other value is JSON. Each node of the object is
   tagged `network`, `model` or `plain`, and `run.get_step_output(step_key)` reads it back
   through the step's return type, so a tuple, an Enum member and a frozen model come back
-  as they were. Nothing is pickled. A step that kept no output, a RECOMPUTE step or one that
-  failed, raises `StepOutputNotRecordedError`. A plain value holds only finite floats, so an
-  infinity or a NaN in a RECORD step's output fails the step with `UnsupportedValueError`:
-  JSON holds neither, and pydantic would write each as `null`.
+  as they were. A `model` node is `{"class": "<module>.<qualname>", "fields": {...}}`. The
+  read builds the member of the return type that has that class, with `model_construct`,
+  so no validator runs again; a `model` node with no `class` is malformed. Nothing is
+  pickled. A step that kept no output, a RECOMPUTE step or one that failed, raises
+  `StepOutputNotRecordedError`. A plain value holds only finite floats, so an infinity or a
+  NaN in a RECORD step's output fails the step with `UnsupportedValueError`: JSON holds
+  neither, and pydantic would write each as `null`. A dict with a tuple key fails the step
+  the same way, as JSON writes the key `(1, 2)` as the string `"1,2"`.
 - **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
   warehouse's database (PostgreSQL revision 0004), and in `jobs.sqlite` for every other kind
   (SQLite revisions 0012 to 0015). The `workflow_runs`, `workflow_steps` and
