@@ -17,6 +17,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ExtendedFloat,
     FailureReason,
@@ -554,7 +555,7 @@ class Framework(BaseModel):
 
 class ConstraintQuantity(BaseModel):
     name: str
-    kind: str
+    kind: AttributeKind
     filter_keys: list[str]
 
 
@@ -575,6 +576,7 @@ class Capability(BaseModel):
 
 class Capabilities(BaseModel):
     network_history: Capability
+    run_measures: Capability
 
 
 class NewerRelease(BaseModel):
@@ -642,6 +644,7 @@ class FieldDescription(BaseModel):
     required: bool | None
     series_support: SeriesSupport
     is_output: bool
+    kind: AttributeKind
     curve: CurveSupport | None
     references: FieldReference | None
     default_rank: int | None

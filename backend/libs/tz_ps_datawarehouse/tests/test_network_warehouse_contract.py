@@ -35,6 +35,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _paths
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     AuthoringStep,
     ComponentKey,
@@ -1353,6 +1354,7 @@ class _FrameworkWithAnOutputConstant(Framework):
             series_support=SeriesSupport.NONE,
             display_name="p_nom_opt",
             is_output_field=True,
+            kind=AttributeKind.RESULT,
         )
         return (
             ComponentType(name="Bus", framework_name=self.name, url_token="buses"),

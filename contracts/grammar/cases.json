@@ -164,37 +164,31 @@
     },
     {
       "text": "sum(A.x) * sum(B.x) >= 0",
-      "refusal": {
-        "position": 9,
-        "message": "Two quantities can't be multiplied: a constraint must be linear, so a quantity can only be multiplied by a number."
-      }
+      "valid": true
     },
     {
       "text": "1 <= 2 * sum(A.x) * sum(B[k=v].x)",
-      "refusal": {
-        "position": 18,
-        "message": "Two quantities can't be multiplied: a constraint must be linear, so a quantity can only be multiplied by a number."
-      }
+      "valid": true
     },
     {
       "text": "",
       "refusal": {
         "position": 0,
-        "message": "Expected a number or `sum(`, but found the end."
+        "message": "Expected a number, a reference or a function, but found the end."
       }
     },
     {
       "text": "   ",
       "refusal": {
         "position": 3,
-        "message": "Expected a number or `sum(`, but found the end."
+        "message": "Expected a number, a reference or a function, but found the end."
       }
     },
     {
       "text": "sum(A.x) >= ",
       "refusal": {
         "position": 12,
-        "message": "Expected a number or `sum(`, but found the end."
+        "message": "Expected a number, a reference or a function, but found the end."
       }
     },
     {
@@ -215,7 +209,7 @@
       "text": "sum(A.x) >= 1 <= 2",
       "refusal": {
         "position": 14,
-        "message": "Expected `*`, `+`, `-` or the end of the constraint, but found `<=`."
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `<=`."
       }
     },
     {
@@ -229,28 +223,25 @@
       "text": "sum A.x) >= 1",
       "refusal": {
         "position": 4,
-        "message": "Expected `(` after `sum`, but found `A`."
+        "message": "Expected `(`, `[` or `.` after a name, but found `A`."
       }
     },
     {
       "text": "sum() >= 1",
-      "refusal": {
-        "position": 4,
-        "message": "Expected a component type, but found `)`."
-      }
+      "valid": true
     },
     {
       "text": "sum(A >= 1",
       "refusal": {
         "position": 6,
-        "message": "Expected `[` or `.`, but found `>=`."
+        "message": "Expected `,` or `)`, but found `>=`."
       }
     },
     {
       "text": "sum(A.x >= 1",
       "refusal": {
         "position": 8,
-        "message": "Expected `)`, but found `>=`."
+        "message": "Expected `,` or `)`, but found `>=`."
       }
     },
     {
@@ -264,14 +255,14 @@
       "text": "sum(A[].x) >= 1",
       "refusal": {
         "position": 6,
-        "message": "Expected a filter key, but found `]`."
+        "message": "Expected a filter key or a quoted name, but found `]`."
       }
     },
     {
       "text": "sum(A[k].x) >= 1",
       "refusal": {
         "position": 7,
-        "message": "Expected `=` or `in` after the filter key, but found `]`."
+        "message": "Expected `=`, `!=`, `in`, `not in`, `like` or a comparison after the filter key, but found `]`."
       }
     },
     {
@@ -332,24 +323,15 @@
     },
     {
       "text": "sum(A[k=v]) >= 1",
-      "refusal": {
-        "position": 10,
-        "message": "Expected `.` and an attribute after `]`, but found `)`."
-      }
+      "valid": true
     },
     {
       "text": "sum(A.x) * 2 >= 1",
-      "refusal": {
-        "position": 9,
-        "message": "Write the number before the quantity, as in `2 * sum(…)`."
-      }
+      "valid": true
     },
     {
       "text": "2 * 3 >= 1",
-      "refusal": {
-        "position": 4,
-        "message": "Expected `sum(` after `*`, but found `3`."
-      }
+      "valid": true
     },
     {
       "text": "2 sum(A.x) >= 1",
@@ -360,10 +342,7 @@
     },
     {
       "text": "Link.p_nom >= 1",
-      "refusal": {
-        "position": 0,
-        "message": "Expected a number or `sum(`, but found `Link`."
-      }
+      "valid": true
     },
     {
       "text": "1e400 * sum(A.x) >= 0",
@@ -380,24 +359,42 @@
       }
     },
     {
-      "text": "sum(A.x) >= - x",
+      "text": "sum(A.x) >= -1e999",
       "refusal": {
-        "position": 14,
-        "message": "Expected a number or `sum(` after `-`, but found `x`."
+        "position": 13,
+        "message": "This number is too large."
       }
+    },
+    {
+      "text": "sum(A.x) >= (1e999)",
+      "refusal": {
+        "position": 13,
+        "message": "This number is too large."
+      }
+    },
+    {
+      "text": "sum(A.x, 1e999) >= 0",
+      "refusal": {
+        "position": 9,
+        "message": "This number is too large."
+      }
+    },
+    {
+      "text": "sum(A.x) >= - x",
+      "valid": true
     },
     {
       "text": "sum(A.x) >= 1e",
       "refusal": {
         "position": 13,
-        "message": "Expected `*`, `+`, `-` or the end of the constraint, but found `e`."
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `e`."
       }
     },
     {
       "text": "sum(A.x) >= 1.5.5",
       "refusal": {
         "position": 15,
-        "message": "Expected `*`, `+`, `-` or the end of the constraint, but found `.5`."
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `.5`."
       }
     },
     {
@@ -411,7 +408,7 @@
       "text": "sum(A.x >",
       "refusal": {
         "position": 8,
-        "message": "Expected `)`, but found `>`."
+        "message": "Expected `,` or `)`, but found `>`."
       }
     },
     {
@@ -432,14 +429,163 @@
       "text": "sum(Generator.p_nom[carrier=wind]) >= 1",
       "refusal": {
         "position": 19,
-        "message": "Expected `)`, but found `[`."
+        "message": "Expected `,` or `)`, but found `[`."
       }
     },
     {
       "text": "sum(flow_cap[techs=ccgt]) <= 5",
+      "valid": true
+    },
+    {
+      "text": "Link[\"charger\"].p_nom == 0.95 * Link[\"discharger\"].p_nom",
+      "valid": true
+    },
+    {
+      "text": "Link['a', \"b\"].p_nom >= 1",
+      "valid": true
+    },
+    {
+      "text": "Link[name=\"charger\"].p_nom == 0.95 * Link[name in (discharger)].p_nom",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator[carrier=\"wind\"].p, over=components) >= 0.3 * sum(Load.p_set, over=components)",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator.p, over=time) <= Generator.bus.v_nom",
+      "valid": true
+    },
+    {
+      "text": "Generator[bus.carrier=\"AC\"].p <= Generator.p_max_pu * Generator.p_nom",
+      "valid": true
+    },
+    {
+      "text": "Generator[carrier != \"coal\"].p >= 0",
+      "valid": true
+    },
+    {
+      "text": "Generator[carrier not in (coal, lignite)].p >= 0",
+      "valid": true
+    },
+    {
+      "text": "Generator[carrier like \"wind*\", bus like '?IC'].p_nom >= 1",
+      "valid": true
+    },
+    {
+      "text": "Generator[p_nom > 100, p_nom <= 1e3, efficiency >= -0.5, marginal_cost < 5].p >= 0",
+      "valid": true
+    },
+    {
+      "text": "sum(Generator.p) / Generator[\"g\"].efficiency >= 1",
+      "valid": true
+    },
+    {
+      "text": "mean(Generator.p, over=time) >= min(Generator.p_max_pu)",
+      "valid": true
+    },
+    {
+      "text": "max(Generator.p_max_pu) + count(Generator.p_nom) - abs(Generator.marginal_cost) <= Generator.p",
+      "valid": true
+    },
+    {
+      "text": "supply(Generator[carrier=\"wind\"]) + capex() >= 1",
+      "valid": true
+    },
+    {
+      "text": "(Generator.p + 1) * 2 >= -(3 - Load.p_set)",
+      "valid": true
+    },
+    {
+      "text": "Generator.p <= 5",
+      "valid": true
+    },
+    {
+      "text": "not.like >= in.over_x",
+      "valid": true
+    },
+    {
+      "text": "Link[\"a\", carrier=\"x\"].p_nom >= 1",
       "refusal": {
-        "position": 24,
-        "message": "Expected `.` and an attribute after `]`, but found `)`."
+        "position": 10,
+        "message": "Expected a quoted name, but found `carrier`."
+      }
+    },
+    {
+      "text": "Generator[p_nom > big].p >= 0",
+      "refusal": {
+        "position": 18,
+        "message": "Expected a number, but found `big`."
+      }
+    },
+    {
+      "text": "Generator[carrier like].p >= 0",
+      "refusal": {
+        "position": 22,
+        "message": "Expected a value, but found `]`."
+      }
+    },
+    {
+      "text": "sum(Generator.p, over=) >= 0",
+      "refusal": {
+        "position": 22,
+        "message": "Expected `components` or `time` after `over=`, but found `)`."
+      }
+    },
+    {
+      "text": "sum(Generator.p, over) >= 0",
+      "refusal": {
+        "position": 21,
+        "message": "Expected `=` after `over`, but found `)`."
+      }
+    },
+    {
+      "text": "sum(Generator.p, over=components, over=time) <= 5",
+      "refusal": {
+        "position": 34,
+        "message": "Give `over=` once. Leave it out to work over both components and time."
+      }
+    },
+    {
+      "text": "Generator.bus.carrier.x >= 1",
+      "refusal": {
+        "position": 21,
+        "message": "Expected `==`, `<=` or `>=`, but found `.`."
+      }
+    },
+    {
+      "text": "Generator[carrier not wind].p >= 0",
+      "refusal": {
+        "position": 22,
+        "message": "Expected `in` after `not`, but found `wind`."
+      }
+    },
+    {
+      "text": "Generator[carrier ! = x].p >= 0",
+      "refusal": {
+        "position": 18,
+        "message": "`!` can't appear in a constraint."
+      }
+    },
+    {
+      "text": "Generator[\"a\" \"b\"].p >= 0",
+      "refusal": {
+        "position": 14,
+        "message": "Expected `,` or `]`, but found `\"b\"`."
+      }
+    },
+    {
+      "text": "sum(A.x, ) >= 0",
+      "refusal": {
+        "position": 9,
+        "message": "Expected a value or `over=`, but found `)`."
+      }
+    },
+    {
+      "text": "A[k] .x >= 1",
+      "refusal": {
+        "position": 3,
+        "message": "Expected `=`, `!=`, `in`, `not in`, `like` or a comparison after the filter key, but found `]`."
       }
     },
     {
@@ -451,17 +597,366 @@
     },
     {
       "text": "sum(A.x) * -sum(B.y) <= 1",
-      "refusal": {
-        "position": 9,
-        "message": "Two quantities can't be multiplied: a constraint must be linear, so a quantity can only be multiplied by a number."
-      }
+      "valid": true
     },
     {
       "text": "sum(A.x) <= 3 4",
       "refusal": {
         "position": 14,
-        "message": "Expected `*`, `+`, `-` or the end of the constraint, but found `4`."
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `4`."
       }
     }
-  ]
+  ],
+  "checks": {
+    "attributes": {
+      "Generator.p": {
+        "kind": "variable",
+        "over_time": true
+      },
+      "Generator.p_nom": {
+        "kind": "variable",
+        "over_time": false
+      },
+      "Generator.p_max_pu": {
+        "kind": "input",
+        "over_time": true
+      },
+      "Generator.efficiency": {
+        "kind": "input",
+        "over_time": false
+      },
+      "Generator.capital_cost": {
+        "kind": "input",
+        "over_time": false
+      },
+      "Generator.p_nom_opt": {
+        "kind": "result",
+        "over_time": false
+      },
+      "Generator.bus": {
+        "kind": "input",
+        "over_time": false,
+        "references": "Bus"
+      },
+      "Generator.carrier": {
+        "kind": "input",
+        "over_time": false,
+        "references": "Carrier"
+      },
+      "Bus.marginal_price": {
+        "kind": "result",
+        "over_time": true
+      },
+      "Bus.v_nom": {
+        "kind": "input",
+        "over_time": false
+      },
+      "Bus.carrier": {
+        "kind": "input",
+        "over_time": false,
+        "references": "Carrier"
+      },
+      "Link.p_nom": {
+        "kind": "variable",
+        "over_time": false
+      },
+      "Link.p0": {
+        "kind": "variable",
+        "over_time": true
+      },
+      "Load.p_set": {
+        "kind": "input",
+        "over_time": true
+      }
+    },
+    "cases": [
+      {
+        "text": "Link[\"charger\"].p_nom == 0.95 * Link[\"discharger\"].p_nom",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "Link[name=\"charger\"].p_nom >= 1",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "Link[carrier=\"x\"].p_nom >= 1",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "Link[\"a\", \"b\"].p_nom >= 1",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "Link[name=\"a\", carrier=\"x\"].p_nom >= 1",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "Link[name in (a)].p_nom >= 1",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "sum(Generator[carrier=\"wind\"].p, over=components) >= 0.3 * sum(Load.p_set, over=components)",
+        "shape": {
+          "components": false,
+          "time": true
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=time) <= Generator.p_nom",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "sum(Generator.p) <= 5",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "Generator.p <= Generator.p_max_pu * Generator.p_nom",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "Generator.p <= 5",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "Generator[\"g\"].p <= 5",
+        "shape": {
+          "components": false,
+          "time": true
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=components) <= Generator[\"g\"].p_nom",
+        "shape": {
+          "components": false,
+          "time": true
+        }
+      },
+      {
+        "text": "Generator.p_nom >= Generator.bus.v_nom",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "Generator[bus.carrier=\"AC\"].p <= 1",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "mean(Generator.p, over=time) >= min(Generator.p_max_pu)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "abs(Generator.efficiency) * Generator.p_nom >= -(1)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "sum(Generator.p) / max(Generator.p_max_pu) >= count(Generator.efficiency)",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "Generator.p_nom * Generator.capital_cost / 2 <= 5",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "sum(Generator[\"g\"].p, over=time) <= 5",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "Generator.p * Generator.p_nom <= 5",
+        "refusal": {
+          "position": 12,
+          "message": "Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number."
+        }
+      },
+      {
+        "text": "sum(Generator.p) * sum(Link.p_nom) >= 0",
+        "refusal": {
+          "position": 17,
+          "message": "Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number."
+        }
+      },
+      {
+        "text": "sum(Generator.p) * -sum(Link.p_nom) >= 0",
+        "refusal": {
+          "position": 17,
+          "message": "Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number."
+        }
+      },
+      {
+        "text": "1 <= 2 * (Generator.p + 1) * Generator.p_nom",
+        "refusal": {
+          "position": 27,
+          "message": "Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number."
+        }
+      },
+      {
+        "text": "Generator.p_max_pu / Generator.p_nom >= 1",
+        "refusal": {
+          "position": 19,
+          "message": "A constraint can divide only by an input or a number, and `Generator.p_nom` is a variable."
+        }
+      },
+      {
+        "text": "min(Generator.p) >= 1",
+        "refusal": {
+          "position": 0,
+          "message": "`min` works over inputs only, and `Generator.p` is a variable."
+        }
+      },
+      {
+        "text": "abs(2 * Generator.p_nom) >= 1",
+        "refusal": {
+          "position": 0,
+          "message": "`abs` works over inputs only, and `Generator.p_nom` is a variable."
+        }
+      },
+      {
+        "text": "Generator.p_nom_opt >= 1",
+        "refusal": {
+          "position": 10,
+          "message": "`Generator.p_nom_opt` is a result, which a constraint can't use. Write `Generator.p_nom`."
+        }
+      },
+      {
+        "text": "Generator.bus.marginal_price >= 1",
+        "refusal": {
+          "position": 14,
+          "message": "`Bus.marginal_price` is a result, which a constraint can't use."
+        }
+      },
+      {
+        "text": "supply(Generator[carrier=\"wind\"]) >= 1",
+        "refusal": {
+          "position": 0,
+          "message": "`supply` is a result, which a constraint can't use."
+        }
+      },
+      {
+        "text": "objective() >= 1",
+        "refusal": {
+          "position": 0,
+          "message": "`objective` is a result, which a constraint can't use."
+        }
+      },
+      {
+        "text": "median(Generator.p) >= 1",
+        "refusal": {
+          "position": 0,
+          "message": "There is no function `median`."
+        }
+      },
+      {
+        "text": "sum(Generator.p, over=nodes) >= 1",
+        "refusal": {
+          "position": 22,
+          "message": "`over` takes `components` or `time`."
+        }
+      },
+      {
+        "text": "abs(Generator.efficiency, over=time) >= 1",
+        "refusal": {
+          "position": 31,
+          "message": "`abs` takes no `over=`."
+        }
+      },
+      {
+        "text": "sum(Generator.p, Generator.p_nom) >= 1",
+        "refusal": {
+          "position": 0,
+          "message": "`sum` takes one value."
+        }
+      },
+      {
+        "text": "sum() >= 1",
+        "refusal": {
+          "position": 0,
+          "message": "`sum` takes one value."
+        }
+      },
+      {
+        "text": "Generator >= 1",
+        "refusal": {
+          "position": 0,
+          "message": "Name an attribute after `Generator`."
+        }
+      },
+      {
+        "text": "sum(Generator[carrier=\"x\"]) >= 1",
+        "refusal": {
+          "position": 4,
+          "message": "Name an attribute after `Generator`."
+        }
+      },
+      {
+        "text": "Generator.p_nom.v_nom >= 1",
+        "refusal": {
+          "position": 10,
+          "message": "`Generator.p_nom` names no component, so nothing can follow it."
+        }
+      },
+      {
+        "text": "Generator[p_nom.x = 1].p >= 1",
+        "refusal": {
+          "position": 10,
+          "message": "`Generator.p_nom` names no component, so nothing can follow it."
+        }
+      },
+      {
+        "text": "Generator[bus.marginal_price > 1].p <= 5",
+        "refusal": {
+          "position": 10,
+          "message": "A filter reads inputs only, and `Bus.marginal_price` is a result."
+        }
+      }
+    ]
+  }
 }

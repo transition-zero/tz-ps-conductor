@@ -291,7 +291,10 @@ class TestASolveFromAHandoverIntoAHandover:
     ) -> None:
         solving.runner.solve(HANDOVER_REQUEST)
 
-        kept = [*INPUT_KEYS.model_dump().values(), *TARGET_KEYS.model_dump().values()]
+        kept = [
+            *INPUT_KEYS.model_dump(exclude_none=True).values(),
+            *TARGET_KEYS.model_dump(exclude_none=True).values(),
+        ]
         assert all(handover_store.exists(key) for key in kept)
 
     def test_recording_the_outcome_still_deletes_the_scratch_output(
