@@ -1516,13 +1516,8 @@ components:
           type: string
           description: What an expression names inside `sum(...)`, e.g. `Link.p_nom`.
         kind:
-          type: string
-          description: >-
-            The framework's word for how the quantity enters a solve. PyPSA's are
-            `capacity` (a variable for an extendable component, a constant for a fixed
-            one), `dispatch` (a variable at every timestep) and `input` (a constant).
-            Calliope's are `investment` (one variable per index) and `dispatch` (one
-            variable per index and timestep).
+          $ref: '#/components/schemas/AttributeKind'
+          description: An `input` or a `variable`; a constraint names no `result`.
         filter_keys:
           type: array
           items: {type: string}
@@ -1864,6 +1859,17 @@ components:
             Whether the value may instead name a standard type the framework
             ships, e.g. a line type.
 
+    AttributeKind:
+      type: string
+      enum: [input, variable, result]
+      description: >-
+        How an expression reads a field. An `input` is a value known before the solve, a
+        number or text such as `carrier` or `bus`, and a number may multiply a variable in a
+        constraint. A `variable` is a decision variable, or a value the solve sets as a
+        linear function of one, and in a constraint stands for it; after the solve it is the
+        solved value, even where a component fixes it. A `result` is only reported by the
+        solve, so a constraint refuses it.
+
     FieldDescription:
       type: object
       required:
@@ -1875,6 +1881,7 @@ components:
         - required
         - series_support
         - is_output
+        - kind
         - curve
         - references
         - default_rank
@@ -1904,6 +1911,7 @@ components:
         is_output:
           type: boolean
           description: Whether a solve writes the field, rather than a client.
+        kind: {$ref: '#/components/schemas/AttributeKind'}
         curve:
           oneOf:
             - $ref: '#/components/schemas/CurveSupport'
@@ -4584,15 +4592,24 @@ paths:
             Keep only the components whose name starts with this, ignoring case
             and full- or half-width forms (both folded with NFKC, then casefold).
             `total` counts what it keeps, and the page is taken from those.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: >-
             One page of the components, by name in code-point order.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ComponentPage'}
+        '304':
+          description: The page named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
         '404':
           description: |
             Project or network not found, or the `{type}` segment is not a

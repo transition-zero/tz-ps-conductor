@@ -11,6 +11,8 @@ from typing import Any, cast
 
 import pytest
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
+from tz_ps_datawarehouse.adapters.outbound.postgresql import network_warehouse
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import SCALAR_COLUMNS
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     build_document_from_scalar_groups,
 )
@@ -141,6 +143,47 @@ def test_a_selected_read_holds_each_value_as_git_holds_it(
     expected = git.networks.get_document(KEY, components=components)
     assert _dump(read.document) == _dump(expected.document)
     assert read.series == expected.series
+
+
+def test_a_scalar_group_holds_the_lists_asyncpg_answered(
+    postgresql: Warehouse, fetched_rows: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    groups: list[Any] = []
+
+    def build_document(
+        key: NetworkKey,
+        version: Any,
+        component_rows: Any,
+        scalar_groups: list[Any],
+        parameter_rows: Any,
+    ) -> dict[str, Any]:
+        groups.extend(scalar_groups)
+        return build_document_from_scalar_groups(
+            key, version, component_rows, scalar_groups, parameter_rows
+        )
+
+    monkeypatch.setattr(network_warehouse, "build_document_from_scalar_groups", build_document)
+    fetched_rows.clear()
+
+    # Act
+    postgresql.networks.get_document(KEY)
+
+    # Assert
+    answered = {
+        (row["component_type"], row["component_name"]): row
+        for row in fetched_rows
+        if isinstance(row.get("attribute"), list)
+    }
+    copied = [
+        (group.component_name, column)
+        for group in groups
+        for column in SCALAR_COLUMNS
+        if getattr(group, column)
+        is not answered[group.component_type, group.component_name][column]
+    ]
+    assert {group.component_name for group in groups} == {"gas", "b0"}
+    assert copied == []
 
 
 def test_a_value_of_a_component_the_version_does_not_hold_is_refused() -> None:

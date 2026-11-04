@@ -519,6 +519,46 @@ test("a required reference offers only the names listed", async () => {
 	expect(screen.queryByRole("option", { name: /ES9/ })).toBeNull();
 });
 
+test("a required reference with one name to take is filled with it, and closing asks nothing", async () => {
+	// Arrange
+	arrange({ ...SAVED, buses: [component("Bus", "ES1")] });
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	await waitFor(() =>
+		expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent(
+			"ES1",
+		),
+	);
+	expect(
+		sheet.getByRole("combobox", { name: "Carrier" }),
+	).not.toHaveTextContent("solar");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+	);
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+});
+
+test("a required reference with two names to take is left empty", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+	await userEvent.click(sheet.getByRole("combobox", { name: "Bus" }));
+	await screen.findByRole("option", { name: "ES2" });
+
+	// Assert
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveTextContent(
+		"Choose a bus",
+	);
+});
+
 test("saving sends the create with only the fields set", async () => {
 	// Arrange
 	const sent = arrange();

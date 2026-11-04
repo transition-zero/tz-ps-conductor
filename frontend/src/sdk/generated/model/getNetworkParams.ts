@@ -54,8 +54,6 @@
  */
 
 export type GetNetworkParams = {
-/**
- * Read this version rather than the latest. A version a run authored is reachable here by the run's output_version_id.
- */
-version?: string;
+  /** Read this version rather than the latest. A version a run authored is reachable here by the run's output_version_id. */
+  version?: string;
 };

@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -63,6 +64,7 @@ def _build_required_reference(framework: str, field_name: str, target: str) -> P
         value_type=ValueType.STRING,
         display_name=field_name,
         is_output_field=False,
+        kind=AttributeKind.INPUT,
         references=FieldReference(
             kind=ReferenceKind.COMPONENT,
             component_types=(target,),
