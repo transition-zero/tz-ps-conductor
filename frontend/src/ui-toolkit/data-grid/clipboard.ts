@@ -1,4 +1,4 @@
-import { toast } from "sonner";
+import { toast } from "@transitionzero/ui/components/toast";
 
 const quoted = (cell: string) =>
 	/[\t\n\r"]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
@@ -73,7 +73,7 @@ function copyByCommand(text: string): boolean {
 export function writeClipboard(text: string): void {
 	const failed = () => {
 		if (!copyByCommand(text)) {
-			toast.error("Could not copy the cells.");
+			toast.add({ title: "Could not copy the cells.", type: "error" });
 		}
 	};
 	if (navigator.clipboard === undefined) {

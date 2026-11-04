@@ -1,10 +1,30 @@
+import { Button } from "@transitionzero/ui/components/button";
 import {
-	ArrowLineDownIcon,
-	CaretDownIcon,
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuSeparator,
+	ContextMenuShortcut,
+	ContextMenuTrigger,
+} from "@transitionzero/ui/components/context-menu";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@transitionzero/ui/components/dropdown-menu";
+import { Input } from "@transitionzero/ui/components/input";
+import { toast } from "@transitionzero/ui/components/toast";
+import {
+	ArrowDownToLineIcon,
+	ChevronDownIcon,
 	CopyIcon,
-	DownloadSimpleIcon,
+	DownloadIcon,
 	EraserIcon,
-} from "@phosphor-icons/react";
+} from "@transitionzero/ui/icons";
+import { plural } from "@transitionzero/ui/lib/format-number";
+import { guardFormula } from "@transitionzero/ui/lib/formula-guard";
+import { saveFile } from "@transitionzero/ui/lib/save-file";
 import type {
 	CellFocusedEvent,
 	GetRowIdParams,
@@ -27,26 +47,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { toast } from "sonner";
-import { plural } from "#/lib/format-number";
-import { guardFormula } from "#/lib/formula-guard";
-import { saveFile } from "#/lib/save-file";
-import { Button } from "#/ui/components/button";
-import {
-	ContextMenu,
-	ContextMenuContent,
-	ContextMenuItem,
-	ContextMenuSeparator,
-	ContextMenuShortcut,
-	ContextMenuTrigger,
-} from "#/ui/components/context-menu";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "#/ui/components/dropdown-menu";
-import { Input } from "#/ui/components/input";
 import { columnId, type DataGridColumn, toColDef } from "./columns";
 import type { EditorContext } from "./editor";
 import { type GridCell, type PastedCell, pastedCells } from "./paste";
@@ -151,7 +151,7 @@ const ROW_SELECTION: RowSelectionOptions = {
 	selectAll: "filtered",
 };
 
-const SELECTION_COLUMN = { pinned: "left", width: 44, minWidth: 44 } as const;
+const SELECTION_COLUMN = { pinned: "left", width: 40, minWidth: 40 } as const;
 
 function selectOnly(api: GridApi | undefined, selected: readonly string[]) {
 	if (api === undefined) {
@@ -437,9 +437,9 @@ export function DataGrid<TRow>({
 						);
 						onPaste(cells);
 						if (dropped > 0) {
-							toast(
-								`${plural(dropped, "pasted cell")} past the grid's edge left out.`,
-							);
+							toast.add({
+								title: `${plural(dropped, "pasted cell")} past the grid's edge left out.`,
+							});
 						}
 					}
 				})
@@ -505,8 +505,8 @@ export function DataGrid<TRow>({
 			data-grid=""
 			className={
 				fitRows
-					? "flex flex-col overflow-hidden rounded-md border bg-background"
-					: "flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border bg-background"
+					? "flex flex-col overflow-hidden rounded-panel border border-border bg-card"
+					: "flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel border border-border bg-card"
 			}
 		>
 			{toolbar && (
@@ -517,7 +517,8 @@ export function DataGrid<TRow>({
 							onChange={(event) => setQuickFilter(event.target.value)}
 							placeholder={filterPlaceholder}
 							aria-label={filterPlaceholder}
-							className="h-7 w-56 text-xs"
+							size="sm"
+							className="w-56"
 						/>
 					)}
 					<div className="ms-auto flex items-center gap-2">
@@ -530,9 +531,9 @@ export function DataGrid<TRow>({
 								<DropdownMenuTrigger
 									render={<Button variant="outline" size="sm" />}
 								>
-									<DownloadSimpleIcon data-icon="inline-start" />
+									<DownloadIcon data-icon="inline-start" />
 									Export
-									<CaretDownIcon data-icon="inline-end" />
+									<ChevronDownIcon data-icon="inline-end" />
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end" className="min-w-48">
 									<DropdownMenuItem
@@ -639,7 +640,7 @@ export function DataGrid<TRow>({
 							<ContextMenuItem
 								onClick={() => menuRange && onCellRangeFillDown(menuRange)}
 							>
-								<ArrowLineDownIcon />
+								<ArrowDownToLineIcon />
 								Fill down
 								<ContextMenuShortcut>{COMMAND}D</ContextMenuShortcut>
 							</ContextMenuItem>
