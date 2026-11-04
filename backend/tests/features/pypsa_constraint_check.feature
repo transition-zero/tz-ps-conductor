@@ -182,7 +182,7 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
 
     Examples:
       | case            | expression                                                  | position | message                                                          |
-      | in a sum        | sum(Generator[name=\"wind\"].p) <= 10 + sum(Generator.p_set) | 38       | Generator `gas` has no p_set, and p_set has no default.          |
+      | in a sum        | sum(Generator[name=\"wind\"].p) <= 10 + sum(Generator.p_set) | 42       | Generator `gas` has no p_set, and p_set has no default.          |
       | in a new form   | Generator.p <= Generator.ramp_limit_up                      | 15       | Generator `gas` has no ramp_limit_up, and ramp_limit_up has no default. |
 
   Scenario: A save whose only problem is a filter that matches nothing succeeds
