@@ -4,7 +4,13 @@ import shutil
 from pathlib import Path
 
 import pytest
+
+# Imported here, at collection, for its effect: PostgresServer fixes its socket directory
+# from HOME when first imported, and isolated_home's HOME makes that path too long for a
+# socket, so a server first imported inside a scenario cannot start.
+import tz_ps_testing.postgresql  # noqa: F401
 from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse import WarehouseKind
 
 from tests.steps.api_client import build_client, build_client_on
 from tests.steps.api_lifecycle import LifecycleContext, _body, _start
@@ -46,6 +52,19 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, tmp_
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
 
+@given("a running API against an empty warehouse that keeps no run values")
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    storage = {
+        "warehouse_kind": WarehouseKind.POSTGRESQL.value,
+        "warehouse_url": request.getfixturevalue("postgresql_url"),
+    }
+    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, storage))
+
+
 @when("the capabilities are read")
 def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkReadContext) -> None:
     framework_read_context.first = _send(lifecycle_context, CAPABILITIES_URL)
@@ -82,3 +101,20 @@ def _(lifecycle_context: LifecycleContext, reason: str) -> None:
 @then(parsers.parse('the network history detail is "{detail}"'))
 def _(lifecycle_context: LifecycleContext, detail: str) -> None:
     assert _body(lifecycle_context)["network_history"]["detail"] == detail
+
+
+@then(parsers.parse('run measures are available, because "{reason}"'))
+def _(lifecycle_context: LifecycleContext, reason: str) -> None:
+    measures = _body(lifecycle_context)["run_measures"]
+    assert (measures["is_available"], measures["reason"]) == (True, reason), measures
+
+
+@then(parsers.parse('run measures are not available, because "{reason}"'))
+def _(lifecycle_context: LifecycleContext, reason: str) -> None:
+    measures = _body(lifecycle_context)["run_measures"]
+    assert (measures["is_available"], measures["reason"]) == (False, reason), measures
+
+
+@then(parsers.parse('the run measures detail is "{detail}"'))
+def _(lifecycle_context: LifecycleContext, detail: str) -> None:
+    assert _body(lifecycle_context)["run_measures"]["detail"] == detail
