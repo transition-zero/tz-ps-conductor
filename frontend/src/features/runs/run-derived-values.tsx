@@ -250,7 +250,8 @@ function ComponentSeries({
 	timesteps: readonly string[];
 }) {
 	const components = value.rows.map((row) => row.component ?? "");
-	const [chosen, setChosen] = useState(components[0] ?? "");
+	const [picked, setChosen] = useState("");
+	const chosen = components.includes(picked) ? picked : (components[0] ?? "");
 	const row = value.rows.find((each) => (each.component ?? "") === chosen);
 	return (
 		<div className="flex flex-col gap-2">

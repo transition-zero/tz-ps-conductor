@@ -617,6 +617,87 @@ describe("Derived values", () => {
 		);
 	});
 
+	test("Download CSV writes a negative infinity as the number, not as text", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Price",
+				unit: "currency/MWh",
+				value: {
+					dimensions: ["time"],
+					rows: [
+						{
+							component_type: null,
+							component: null,
+							total: 12,
+							values: [12, "-Infinity", "Infinity"],
+						},
+					],
+				},
+			}),
+		]);
+		await renderTab("derived-values");
+		await screen.findByRole("table", { name: "Price" });
+
+		// Act
+		await userEvent.click(
+			section("Price").getByRole("button", { name: "Download CSV" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(await downloads[0]?.text).toBe(
+			[
+				"timestep,Price [currency/MWh]",
+				"t1,12",
+				"t2,-Infinity",
+				"t3,Infinity",
+			].join("\r\n"),
+		);
+	});
+
+	test("a value per component and timestep shows the first component once its rows arrive", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		arrangeRun();
+		const output = (value: DerivedValueResult["value"]) =>
+			derived({ name: "Output", unit: "MW", value });
+		arrangeDerived(
+			[
+				output({
+					dimensions: ["components", "time"],
+					rows: [],
+				}),
+			],
+			["supply"],
+		);
+		await renderTab("derived-values");
+		await screen.findByText("supply is still being computed.");
+		arrangeDerived([
+			output({
+				dimensions: ["components", "time"],
+				rows: [{ ...CCGT, total: 6, values: [1, 2, 3] }],
+			}),
+		]);
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByText("supply is still being computed."),
+			).not.toBeInTheDocument(),
+		);
+		const table = screen.getByRole("table", { name: "Output" });
+		expect(rowsOf(table)).toEqual([
+			["t1", "1"],
+			["t2", "2"],
+			["t3", "3"],
+		]);
+	});
+
 	test("measures still being computed say so", async () => {
 		// Arrange
 		arrangeRun();

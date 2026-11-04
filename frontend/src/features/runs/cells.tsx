@@ -89,7 +89,7 @@ export function writeCsv(
 			row.map((cell) =>
 				cell === null
 					? ""
-					: typeof cell === "number"
+					: typeof cell === "number" || cell === "-Infinity"
 						? String(cell)
 						: guardFormula(cell),
 			),
