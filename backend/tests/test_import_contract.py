@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import yaml
 from tz_ps_http.app import build_app
+from tz_ps_testing.paths import REPOSITORY
 
-CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "openapi" / "core-api.yaml"
+CONTRACT = REPOSITORY / "contracts" / "openapi" / "core-api.yaml"
 _FORM = "multipart/form-data"
 
 

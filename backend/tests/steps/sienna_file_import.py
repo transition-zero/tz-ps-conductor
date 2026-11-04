@@ -6,7 +6,6 @@ import io
 import json
 import logging
 import re
-import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
@@ -32,6 +31,7 @@ from tests.support.sienna_files import (
     read_c_sys5,
     write_series_file,
 )
+from tests.support.waits import wait_until
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import (
     ENV_VAR,
@@ -41,7 +41,6 @@ from tz_ps_composer.dependencies import (
 )
 
 PYPSA_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-_POLL_TIMEOUT_SECONDS = 120.0
 FRAMEWORK = "Sienna"
 NETWORK = "c-sys5"
 PROJECT = "sienna-import"
@@ -761,11 +760,15 @@ def _send(context: SiennaImportContext, parts: list[_Part], framework: str = FRA
     if response.status_code != 202:
         return
     location = response.headers["Location"]
-    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
-    while context.response.json()["status"] not in ("succeeded", "failed"):
-        assert time.monotonic() < deadline, f"the import never ended: {context.response.json()}"
-        time.sleep(0.02)
+
+    def has_ended() -> bool:
+        assert context.response is not None
+        if context.response.json()["status"] in ("succeeded", "failed"):
+            return True
         context.response = get(client, location)
+        return False
+
+    wait_until(has_ended, "the import to end")
 
 
 def _list_component_counts(network: Network) -> Counter[str]:

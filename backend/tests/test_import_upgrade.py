@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import time
 from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
@@ -18,13 +17,13 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration
 from tz_ps_models import ImportStatus
 
 from tests.steps.api_client import build_client
+from tests.support.waits import wait_until
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_import_store
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "example_3.nc"
 _IMPORT_ID = "a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5"
 _STAGED_FILE = "f0e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5.nc"
-_TIMEOUT_SECONDS = 60.0
 
 
 def _record_at_0009(storage: StorageConfig) -> None:
@@ -59,10 +58,11 @@ def test_an_import_the_previous_release_recorded_still_runs_after_the_upgrade(
     # Act
     with ExitStack() as stack:
         build_client(stack)
-        deadline = time.monotonic() + _TIMEOUT_SECONDS
-        while (imported := get_import_store().get(_IMPORT_ID)).outcome is None:
-            assert time.monotonic() < deadline, "the recovered import never ended"
-            time.sleep(0.05)
+        wait_until(
+            lambda: get_import_store().get(_IMPORT_ID).outcome is not None,
+            "the recovered import to end",
+        )
+        imported = get_import_store().get(_IMPORT_ID)
 
     # Assert
     assert imported.status is ImportStatus.SUCCEEDED, imported.outcome
