@@ -46,6 +46,11 @@ class ComponentNotFoundError(ComposerError): ...
 class SeriesNotFoundError(ComposerError): ...
 
 
+class SeriesValuesNotReadError(ComposerError):
+    """Raised when a network read without its series' values is asked for one, or for a save
+    that would need one."""
+
+
 _SERIES_NAMED_IN_A_MESSAGE = 5
 
 

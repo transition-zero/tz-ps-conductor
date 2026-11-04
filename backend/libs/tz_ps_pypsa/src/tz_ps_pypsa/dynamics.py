@@ -17,6 +17,7 @@ import logging
 from typing import Any
 
 import pandas as pd
+from pandas.api.types import infer_dtype, is_any_real_numeric_dtype, is_bool_dtype
 from pydantic import ValidationError
 from tz_ps_models import (
     ComponentKey,
@@ -30,9 +31,12 @@ from tz_ps_models.parameter import Parameter, SeriesSupport
 
 from tz_ps_pypsa.invalid_values import log_series_left_out
 from tz_ps_pypsa.registry import NON_FINITE, read_registry_version
-from tz_ps_pypsa.statics import _as_python_scalar, _get_name, _has_no_name
+from tz_ps_pypsa.statics import _get_name, _has_no_name
 
 logger = logging.getLogger(__name__)
+
+# What pandas reports for a column of Python numbers that holds no boolean.
+_NUMBER_KINDS = frozenset({"floating", "integer", "mixed-integer-float"})
 
 
 def _build_series_fields_by_type(framework_name: str) -> dict[str, frozenset[str]]:
@@ -106,7 +110,7 @@ def _can_still_import(declared: ComponentType, attribute: str) -> bool:
     return found.series_support is not SeriesSupport.NONE and not found.is_output_field
 
 
-def _holds_only_numbers(values: tuple[Any, ...]) -> bool:
+def _holds_only_numbers(column: pd.Series) -> bool:
     """Whether one component's series is entirely values a parameter can carry.
 
     Judged per component, never per frame: a frame holds one column per component, so
@@ -116,12 +120,12 @@ def _holds_only_numbers(values: tuple[Any, ...]) -> bool:
     Booleans are excluded deliberately: ``bool`` is a subclass of ``int``, so a
     parameter would take one and store 1.0.
     """
-    for value in values:
-        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-            return False
-        if isinstance(value, str) and value not in NON_FINITE:
-            return False
-    return True
+    if is_bool_dtype(column.dtype):
+        return False
+    if is_any_real_numeric_dtype(column.dtype):
+        return True
+    others = column[~column.isin(NON_FINITE)]
+    return others.empty or infer_dtype(others, skipna=False) in _NUMBER_KINDS
 
 
 def _set_series(
@@ -155,8 +159,8 @@ def _set_series(
             # The static pass skips a row with no name, so its column here has no
             # component to attach to. Expected, and already reported there.
             continue
-        values = tuple(_as_python_scalar(value) for value in frame[component_name])
-        if undeclared and not _holds_only_numbers(values):
+        column = frame[component_name]
+        if undeclared and not _holds_only_numbers(column):
             logger.warning(
                 "%r on %s %r is not numeric, so this undeclared series was not imported",
                 attribute,
@@ -175,6 +179,7 @@ def _set_series(
                 f"no component {str(component_name)!r} of type {component_type!r} "
                 "to attach a series to"
             )
+        values = column.to_numpy()
         try:
             parameter = Parameter(attribute=attribute, values=values)
         except ValidationError as refused:

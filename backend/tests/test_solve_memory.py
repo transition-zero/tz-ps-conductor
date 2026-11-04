@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import RunRequest, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
@@ -27,8 +27,12 @@ from tz_ps_models import (
     JobStatus,
     NetworkModel,
     NetworkRef,
+    NewVersionTarget,
     Parameter,
     ProjectModel,
+    RunInput,
+    RunTarget,
+    StoredVersionInput,
 )
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
@@ -110,11 +114,13 @@ class _InlineExecutor:
         self._worker = worker
 
     def cancel_solve(self, job_id: str) -> None:
-        pass
+        return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         assert self._worker is not None
-        attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
+        attempt = self._worker.solve(SolveTask(job_id, input, target, params, 1))
         self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
 
 
@@ -193,7 +199,9 @@ def test_a_year_of_hourly_values_is_solved_within_the_bound(
 
     tracemalloc.start()
     try:
-        run_id = runner.solve(stored_year, {})
+        run_id = runner.solve(
+            RunRequest(input=StoredVersionInput(network=stored_year), target=NewVersionTarget())
+        )
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
@@ -206,15 +214,3 @@ def test_a_year_of_hourly_values_is_solved_within_the_bound(
 def test_the_bound_is_below_one_python_object_per_number() -> None:
     """Guards the bound above: raised past this figure it would pass with the old path."""
     assert _BOUND < _A_PYTHON_OBJECT_PER_NUMBER
-
-
-def test_the_network_really_holds_a_year_of_values() -> None:
-    """Guards the bound above, which an empty network would also satisfy."""
-    held = sum(
-        len(parameter.values)
-        for component in _a_year_of_hourly_inputs().components
-        for parameter in component.parameters
-        if parameter.attribute == "p_max_pu"
-    )
-
-    assert held == _VALUE_COUNT

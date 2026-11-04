@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, NamedTuple, TypeAlias, TypeGuard
 
+import numpy as np
+import numpy.typing as npt
+
 from tz_ps_models.errors import AttributeFailure, BreakpointOrderError
-from tz_ps_models.types import ExtendedFloat, validate_storable_text
+from tz_ps_models.float_array import FloatArrayLike, build_float_array
+from tz_ps_models.types import validate_storable_text
 
 # bool must come before float: in Python bool is a subclass of int, and Pydantic
 # would otherwise coerce True/False to 1.0/0.0 if float were matched first.
@@ -16,9 +20,8 @@ MetadataValue: TypeAlias = bool | int | float | str
 CurvePoints: TypeAlias = Mapping[float, float] | Mapping[int, float] | Mapping[str, float]
 
 
-def is_series_value(value: Any) -> TypeGuard[list[Any] | tuple[Any, ...]]:
-    """A string or bytes is a scalar, never a series."""
-    return isinstance(value, (list, tuple)) and not isinstance(value, (str, bytes))
+def is_series_value(value: Any) -> TypeGuard[list[Any] | tuple[Any, ...] | npt.NDArray[Any]]:
+    return isinstance(value, (list, tuple, np.ndarray))
 
 
 def is_metadata_value(value: Any) -> bool:
@@ -65,25 +68,20 @@ def normalise_extended_float(value: Any) -> Any:
 
 def normalise_curve(
     value: Mapping[Any, Any], attribute: str
-) -> tuple[tuple[float, ...], tuple[ExtendedFloat, ...]]:
-    """Split a written curve into its x and y tuples, sorted by x.
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[Any]]:
+    """Split a written curve into its x and y arrays, sorted by x. The y values are kept
+    as written, for ``Parameter`` to refuse one that is not a number.
 
     Sorted rather than taken in the order given: a JSON object's member order
     carries no meaning, so a proxy or a serializer may reorder one, and the
     order a curve arrives in must not decide whether it is valid. A repeated x
     survives the sort and ``Parameter`` refuses it.
-
-    Keyed on x alone: sorting the pairs themselves compares the y values
-    wherever two x values tie, which raises a raw ``TypeError`` when they are
-    not all numbers.
     """
     items = list(value.items())
-    x_values = _parse_x_coordinates(items, attribute)
-    paired = sorted(zip(x_values, (y for _, y in items), strict=True), key=lambda pair: pair[0])
-    return (
-        tuple(x for x, _ in paired),
-        tuple(normalise_extended_float(y) for _, y in paired),
-    )
+    x_values = np.array(_parse_x_coordinates(items, attribute), dtype=np.float64)
+    y_values = np.array([y for _, y in items], dtype=object)
+    order = np.argsort(x_values, kind="stable")
+    return x_values[order], y_values[order]
 
 
 BREAKPOINT_PATTERN = r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?"
@@ -132,8 +130,8 @@ def _parse_x_coordinate(x: Any) -> float:
     return float(x)
 
 
-def normalise_series(value: Sequence[Any]) -> tuple[ExtendedFloat, ...]:
-    return tuple(normalise_extended_float(item) for item in value)
+def normalise_series(value: FloatArrayLike) -> npt.NDArray[np.float64]:
+    return build_float_array(value)
 
 
 def validate_written_breakpoints(attribute: str, curve: Mapping[Any, Any]) -> None:
@@ -175,7 +173,7 @@ def normalise_timestep(item: Any) -> str:
     ``isoformat()``; an integer-valued number is normalised to its integer
     form (so ``1`` and ``1.0`` agree); any other scalar becomes ``str(item)``.
 
-    Canonicalisation is by representation: framework-neutral (no numpy/pandas
+    Canonicalisation is by representation: framework-neutral (no pandas
     import), so two representations of the *same* datetime that differ in what
     they expose (e.g. a pandas ``Timestamp`` vs a bare ``numpy.datetime64``)
     can produce different strings. Callers pass a consistent representation;
@@ -294,4 +292,4 @@ def _build_indexed_series_value(
                     f"where the network's timestep is {timestep!r}",
                 )
             )
-    return Accepted(tuple(series))
+    return Accepted(np.asarray(series))

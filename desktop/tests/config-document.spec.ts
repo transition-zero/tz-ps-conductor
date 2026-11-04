@@ -1,0 +1,491 @@
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import {
+	applyChanges,
+	calculateSolveMemory,
+	checkStorageFolder,
+	DEFAULT_SETTINGS,
+	type OwnedSettings,
+	readConfigSource,
+	readOwnedSettings,
+	validateSettings,
+	writeConfigDocument,
+} from "../src/config-document.ts";
+import { CONFIG_VARIABLE } from "../src/settings.ts";
+
+const GIB = 1024 ** 3;
+const MIB = 1024 ** 2;
+const SOLVES_AT_ONCE = 2;
+const A_32_GIB_MACHINE = { cpus: 8, memoryBytes: 32 * GIB };
+
+let scratch: string;
+let home: string;
+
+test.beforeEach(() => {
+	scratch = mkdtempSync(path.join(tmpdir(), "desktop-config-document-"));
+	home = path.join(scratch, "home");
+});
+
+test.afterEach(() => {
+	chmodSync(scratch, 0o700);
+	rmSync(scratch, { recursive: true, force: true });
+});
+
+function defaultFile() {
+	return path.join(home, "tz-ps-composer", "config.json");
+}
+
+function writeDefaultConfig(text: string) {
+	mkdirSync(path.dirname(defaultFile()), { recursive: true });
+	writeFileSync(defaultFile(), text);
+}
+
+function readWritten() {
+	return JSON.parse(readFileSync(defaultFile(), "utf8"));
+}
+
+function saved(document: object, changes: Partial<OwnedSettings>) {
+	writeDefaultConfig(JSON.stringify(document));
+	const source = readConfigSource({}, home);
+	if (source.kind !== "file") {
+		throw new Error(`the document was ${source.kind}`);
+	}
+	writeConfigDocument(source.path, applyChanges(source.document, changes));
+	return readWritten();
+}
+
+test("keeps every key it does not own, and removes an owned key set back to its default", () => {
+	// Act
+	const written = saved(
+		{
+			storage: { root_path: "/data", max_inline_series_length: 10 },
+			durable: { worker_concurrency: 4, storage_max_attempts: 5 },
+			compute: { solve_memory_fraction: 0.5 },
+			http_server: { allowed_origins: ["http://example.org"] },
+		},
+		{
+			"durable.worker_concurrency": 2,
+			"compute.solve_memory_fraction": 0.8,
+			"telemetry.endpoint": "https://otel.example.org",
+		},
+	);
+
+	// Assert
+	expect(written).toEqual({
+		storage: { root_path: "/data", max_inline_series_length: 10 },
+		durable: { storage_max_attempts: 5 },
+		http_server: { allowed_origins: ["http://example.org"] },
+		telemetry: { endpoint: "https://otel.example.org" },
+	});
+});
+
+test("leaves an owned key the user did not change as the document has it, even at its default", () => {
+	// Act
+	const written = saved(
+		{ storage: { warehouse_kind: "GIT" } },
+		{ "durable.worker_concurrency": 3 },
+	);
+
+	// Assert
+	expect(written).toEqual({
+		storage: { warehouse_kind: "GIT" },
+		durable: { worker_concurrency: 3 },
+	});
+});
+
+test("writes version history turned on as GIT, from which the backend does not fall back", () => {
+	// Act
+	const written = saved(
+		{ storage: { warehouse_kind: "NON_VERSIONED" } },
+		{ "storage.warehouse_kind": "GIT" },
+	);
+
+	// Assert
+	expect(written).toEqual({ storage: { warehouse_kind: "GIT" } });
+});
+
+test("removes the git path when version history is turned off", () => {
+	// Act
+	const written = saved(
+		{ storage: { git_path: "/opt/git/bin/git" } },
+		{ "storage.warehouse_kind": "NON_VERSIONED" },
+	);
+
+	// Assert
+	expect(written).toEqual({ storage: { warehouse_kind: "NON_VERSIONED" } });
+});
+
+test("removes a hand-set solve limit when asked to use a share of memory", () => {
+	// Act
+	const written = saved(
+		{ compute: { solve_memory_limit_bytes: 8 * GIB, memory_limit_bytes: GIB } },
+		{ "compute.solve_memory_limit_bytes": undefined },
+	);
+
+	// Assert
+	expect(written).toEqual({ compute: { memory_limit_bytes: GIB } });
+});
+
+test("writes no limit, and removes the key when a limit comes back", () => {
+	// Act
+	const unlimited = saved({}, { "compute.solve_memory_unlimited": true });
+	const limited = saved(
+		{ compute: { solve_memory_unlimited: true } },
+		{ "compute.solve_memory_unlimited": false },
+	);
+
+	// Assert
+	expect(unlimited).toEqual({ compute: { solve_memory_unlimited: true } });
+	expect(limited).toEqual({});
+});
+
+test("turns file logging off with null, and back on by removing the key", () => {
+	// Arrange
+	const off = saved({}, { "logging.file": null });
+
+	// Act
+	const on = saved(off, { "logging.file": undefined });
+
+	// Assert
+	expect(off).toEqual({ logging: { file: null } });
+	expect(on).toEqual({});
+});
+
+test("keeps file logging off when the same save changes the log detail", () => {
+	// Act
+	const together = saved(
+		{},
+		{ "logging.file": null, "logging.file.level": "DEBUG" },
+	);
+	const later = saved(
+		{ logging: { file: null } },
+		{ "logging.file.level": "DEBUG" },
+	);
+
+	// Assert
+	expect(together).toEqual({ logging: { file: null } });
+	expect(later).toEqual({ logging: { file: null } });
+});
+
+test("reads the owned keys from the document, and the default for each it leaves out", () => {
+	// Arrange
+	writeDefaultConfig(
+		JSON.stringify({
+			durable: { worker_concurrency: 4 },
+			logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+		}),
+	);
+	const source = readConfigSource({}, home);
+
+	// Act
+	const settings = readOwnedSettings(
+		source.kind === "file" ? source.document : {},
+	);
+
+	// Assert
+	expect(settings).toEqual({
+		...DEFAULT_SETTINGS,
+		"durable.worker_concurrency": 4,
+		"logging.file.level": "DEBUG",
+	});
+});
+
+test("creates a missing document at the backend's default path", () => {
+	// Arrange
+	const source = readConfigSource({}, home);
+
+	// Act
+	if (source.kind === "file") {
+		writeConfigDocument(
+			source.path,
+			applyChanges(source.document, { "durable.max_attempts": 5 }),
+		);
+	}
+
+	// Assert
+	expect(source).toEqual({ kind: "file", path: defaultFile(), document: {} });
+	expect(readWritten()).toEqual({ durable: { max_attempts: 5 } });
+});
+
+test("reads the file that the config variable names", () => {
+	// Arrange
+	const file = path.join(scratch, "elsewhere.json");
+	writeFileSync(file, JSON.stringify({ durable: { max_attempts: 5 } }));
+
+	// Act
+	const source = readConfigSource({ [CONFIG_VARIABLE]: file }, home);
+
+	// Assert
+	expect(source).toEqual({
+		kind: "file",
+		path: file,
+		document: { durable: { max_attempts: 5 } },
+	});
+});
+
+test("reports inline JSON in the config variable as read-only", () => {
+	// Act
+	const source = readConfigSource(
+		{ [CONFIG_VARIABLE]: '{"durable": {"max_attempts": 5}}' },
+		home,
+	);
+
+	// Assert
+	expect(source).toEqual({
+		kind: "inline",
+		document: { durable: { max_attempts: 5 } },
+	});
+});
+
+test("reports a file that is not JSON as read-only, with the parse error", () => {
+	// Arrange
+	writeDefaultConfig("{not json");
+
+	// Act
+	const source = readConfigSource({}, home);
+
+	// Assert
+	expect(source).toEqual({
+		kind: "unreadable",
+		path: defaultFile(),
+		error: expect.stringMatching(/JSON/),
+	});
+});
+
+test("reports a file whose sections are not mappings as read-only, naming the section", () => {
+	// Arrange
+	writeDefaultConfig(JSON.stringify({ storage: "/data" }));
+
+	// Act
+	const source = readConfigSource({}, home);
+
+	// Assert
+	expect(source).toEqual({
+		kind: "unreadable",
+		path: defaultFile(),
+		error: expect.stringContaining("storage"),
+	});
+});
+
+for (const [machine, memoryBytes, solveBytes, queryBytes] of [
+	["8 GiB machine", 8 * GIB, 4 * GIB, GIB],
+	["16 GiB machine", 16 * GIB, 6_871_947_673, GIB],
+	["32 GiB machine", 32 * GIB, 13_743_895_347, GIB],
+	["4 GiB machine", 4 * GIB, 3_435_973_836, 858_993_459],
+	["2 GiB container", 2 * GIB, 1_717_986_918, 429_496_729],
+] as const) {
+	test(`gives a solve the backend's default limits on a ${machine}`, () => {
+		// Act
+		const memory = calculateSolveMemory(memoryBytes, 0.8, SOLVES_AT_ONCE);
+
+		// Assert
+		expect([memory.solveBytes, memory.queryBytes]).toEqual([
+			solveBytes,
+			queryBytes,
+		]);
+	});
+}
+
+test("warns when the solves together may use more than 80% of the memory", () => {
+	// Act
+	const warned = [
+		calculateSolveMemory(8 * GIB, 0.8, 4).overcommitted,
+		calculateSolveMemory(32 * GIB, 0.8, SOLVES_AT_ONCE).overcommitted,
+	];
+
+	// Assert
+	expect(warned).toEqual([true, false]);
+});
+
+test("accepts the defaults", () => {
+	// Act
+	const errors = validateSettings(DEFAULT_SETTINGS, A_32_GIB_MACHINE);
+
+	// Assert
+	expect(errors).toEqual({});
+});
+
+test("refuses each owned key outside the backend's rules", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"compute.solve_memory_fraction": 0.05,
+			"durable.worker_concurrency": 0,
+			"durable.max_attempts": 1.5,
+			"durable.backoff_seconds": -1,
+			"durable.backoff_rate": 0.5,
+			"logging.file.level": "LOUD",
+			"telemetry.endpoint": "https://user:secret@otel.example.org", // trufflehog:ignore
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(Object.keys(errors).sort()).toEqual([
+		"compute.solve_memory_fraction",
+		"durable.backoff_rate",
+		"durable.backoff_seconds",
+		"durable.max_attempts",
+		"durable.worker_concurrency",
+		"logging.file.level",
+		"telemetry.endpoint",
+	]);
+	expect(errors["telemetry.endpoint"]).not.toContain("secret");
+});
+
+test("refuses usage data with no endpoint, and a git path without version history", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"telemetry.enabled": true,
+			"storage.warehouse_kind": "NON_VERSIONED",
+			"storage.git_path": "/opt/git/bin/git",
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(Object.keys(errors).sort()).toEqual([
+		"storage.git_path",
+		"telemetry.enabled",
+	]);
+});
+
+test("refuses solves at once that leave a solve less than 256 MiB", () => {
+	// Act
+	const errors = validateSettings(
+		{ ...DEFAULT_SETTINGS, "durable.worker_concurrency": 1 },
+		{ cpus: 8, memoryBytes: 256 * MIB },
+	);
+
+	// Assert
+	expect(errors["durable.worker_concurrency"]).toBeDefined();
+});
+
+test("does not refuse solves at once for memory when a solve has no limit", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": true,
+		},
+		{ cpus: 8, memoryBytes: 256 * MIB },
+	);
+
+	// Assert
+	expect(errors).toEqual({});
+});
+
+test("refuses no limit beside a hand-set solve limit, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": true,
+			"compute.solve_memory_limit_bytes": 6 * GIB,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(Object.keys(errors)).toEqual(["compute.solve_memory_unlimited"]);
+});
+
+test("refuses no limit beside more than one solve at a time, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 2,
+			"compute.solve_memory_unlimited": true,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(errors).toEqual({
+		"compute.solve_memory_unlimited": "No limit needs one solve at a time",
+	});
+});
+
+test("refuses no limit that is not a boolean, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": "true" as unknown as boolean,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(errors).toEqual({
+		"compute.solve_memory_unlimited": "Use true or false",
+	});
+});
+
+test("accepts a new folder under one that can be written to", () => {
+	// Act
+	const error = checkStorageFolder(
+		path.join(scratch, "new", "composer"),
+		path.join(scratch, "old"),
+		home,
+	);
+
+	// Assert
+	expect(error).toBeUndefined();
+});
+
+test("refuses a folder inside the old one, and one the old one is inside", () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+
+	// Act
+	const errors = [
+		checkStorageFolder(path.join(old, "inner"), old, home),
+		checkStorageFolder(scratch, old, home),
+		checkStorageFolder("~/composer", "~/composer/old", home),
+	];
+
+	// Assert
+	expect(errors.every((error) => error !== undefined)).toBe(true);
+});
+
+test("refuses a folder that cannot be written to", () => {
+	test.skip(
+		process.platform === "win32",
+		"Windows ignores the POSIX mode bits that make the folder read-only",
+	);
+	// Arrange
+	const locked = path.join(scratch, "locked");
+	mkdirSync(locked);
+	chmodSync(locked, 0o500);
+
+	// Act
+	const errors = [
+		checkStorageFolder(locked, path.join(scratch, "old"), home),
+		checkStorageFolder(
+			path.join(locked, "inner"),
+			path.join(scratch, "old"),
+			home,
+		),
+	];
+	chmodSync(locked, 0o700);
+
+	// Assert
+	expect(errors.every((error) => error !== undefined)).toBe(true);
+});

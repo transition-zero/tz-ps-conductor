@@ -1,0 +1,55 @@
+"""A single version's delete (design section 6.6). The foreign keys remove the rows the
+version added, the removals it made and the keyframe it owns."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import Row, delete, func, select
+from sqlalchemy.ext.asyncio import AsyncConnection
+from tz_ps_models import NetworkKey, VersionId
+
+from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import HeldNetwork
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import VERSION
+from tz_ps_datawarehouse.errors import (
+    CurrentVersionCannotBeDeletedError,
+    LastVersionError,
+    VersionHasDerivedVersionsError,
+)
+
+
+async def build_delete_refusal(
+    connection: AsyncConnection, key: NetworkKey, network: HeldNetwork, version: Row[Any]
+) -> Exception | None:
+    """None when nothing refuses the delete. ``network`` must be locked for a write, so no
+    save adds a child meanwhile."""
+    version_id = VersionId(str(version.version_number))
+    total, derived = await _read_version_counts(connection, version)
+    if total == 1:
+        return LastVersionError(key, version_id)
+    if version.version_number == network.current_version_number:
+        return CurrentVersionCannotBeDeletedError(key, version_id)
+    if derived:
+        return VersionHasDerivedVersionsError(key, version_id, derived)
+    return None
+
+
+async def _read_version_counts(connection: AsyncConnection, version: Row[Any]) -> tuple[int, int]:
+    """Every version of the network, and those that name ``version`` as their parent."""
+    names_it = VERSION.c.parent_version_number == version.version_number
+    statement = select(func.count(), func.count().filter(names_it)).where(
+        VERSION.c.network_id == version.network_id
+    )
+    total, derived = (await connection.execute(statement)).one()
+    return total, derived
+
+
+async def delete_version(connection: AsyncConnection, version: Row[Any]) -> None:
+    """The keyframe's foreign key to ``version`` cascades at once, so it removes the
+    keyframe that the version owns."""
+    await connection.execute(
+        delete(VERSION).where(
+            VERSION.c.network_id == version.network_id,
+            VERSION.c.version_number == version.version_number,
+        )
+    )

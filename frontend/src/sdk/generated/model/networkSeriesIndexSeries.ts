@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -53,8 +54,9 @@
  */
 
 /**
- * The network's input series, keyed as `NetworkSeries` keys them: url
- * token, then attribute, then component name, then the count of values
- * the series holds, which is the network's timestep count.
+ * The series listed, keyed as `NetworkSeries` keys them: url token, then
+ * attribute, then component name, then the count of values the series
+ * holds, which is the network's timestep count. `…/series:index` lists the
+ * input series, and `…/results/series:index` the output series.
  */
 export type NetworkSeriesIndexSeries = {[key: string]: {[key: string]: {[key: string]: number}}};

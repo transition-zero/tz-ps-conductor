@@ -6,13 +6,19 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    FieldSerializationInfo,
+    field_serializer,
+    field_validator,
+)
 
 from tz_ps_models.component import ComponentKey
 from tz_ps_models.errors import UnknownAttributeError
+from tz_ps_models.float_array import serialize_json_number
 from tz_ps_models.parameter import Parameter
 from tz_ps_models.series_table import SolvedSeriesFile
-from tz_ps_models.types import ExtendedFloat
 
 OBJECTIVE = "objective"
 SOLVE_TIME = "solve_time"
@@ -37,7 +43,11 @@ class RunAttribute(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str
-    value: ExtendedFloat
+    value: float
+
+    @field_serializer("value")
+    def _serialize_value(self, value: float, info: FieldSerializationInfo) -> object:
+        return serialize_json_number(value) if info.mode_is_json() else value
 
 
 class ConstraintResult(BaseModel):
@@ -82,7 +92,7 @@ class RunResult(BaseModel):
             for key, component_parameters in parameters.items()
         }
 
-    def attribute(self, name: str) -> ExtendedFloat:
+    def attribute(self, name: str) -> float:
         for held in self.attributes:
             if held.name == name:
                 return held.value

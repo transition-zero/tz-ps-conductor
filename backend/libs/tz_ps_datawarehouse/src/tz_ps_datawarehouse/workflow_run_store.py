@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+from collections.abc import Collection, Sequence
+from typing import Protocol
+
+from tz_ps_models import (
+    RecordResult,
+    StepRecord,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
+
+
+class WorkflowRunStore(Protocol):
+    """Every method but ``create`` raises WorkflowRunNotFoundError for a run that nobody
+    created."""
+
+    def create(
+        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+    ) -> WorkflowRunRecord:
+        """Records the run as queued, run by ``executor_id``. Raises
+        WorkflowRunAlreadyExistsError for a run id that the store holds, and NulCharacterError,
+        writing nothing, when ``run_id`` or ``executor_id`` holds the NUL character."""
+        ...
+
+    def get(self, run_id: str) -> WorkflowRunRecord: ...
+
+    def list_steps(self, run_id: str) -> list[StepRecord]:
+        """In the order that the store first held each step."""
+        ...
+
+    def mark_running(self, run_id: str) -> WorkflowRunStatus:
+        """Answers the status that the run holds after the write. An ended run stays ended,
+        and a repeated start keeps the first ``started_at``."""
+        ...
+
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+        """Adds each step that the store does not hold, and replaces each step that it holds
+        as running, keeping its first ``started_at``. A step that ended is never replaced,
+        so a replay of the run writes again only what the store does not hold as ended."""
+        ...
+
+    def list_unowned_runs(self, live_executor_ids: Collection[str]) -> list[WorkflowRunRecord]:
+        """Each queued or running run whose executor is not in ``live_executor_ids``, or that
+        names no executor, in the order the store created them."""
+        ...
+
+    def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:
+        """Moves a live run from ``held_by`` to ``executor_id``, and clears its note, in one
+        write guarded on both. So of the processes that take over one run, one alone gets
+        APPLIED; another gets CONFLICT, as does a run that has ended. Raises
+        NulCharacterError, writing nothing, when ``executor_id`` holds the NUL character."""
+        ...
+
+    def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult:
+        """Sets the note of a live run that ``held_by`` still runs, for example what it waits
+        for. A run that another process took over, or that has ended, keeps its note, and the
+        answer is CONFLICT. Raises NulCharacterError, writing nothing, when ``note`` holds the
+        NUL character."""
+        ...
+
+    def record_cancel_request(self, run_id: str) -> RecordResult:
+        """Marks a live run to stop before its next step. A run that has ended is left as it
+        is, and the answer is CONFLICT."""
+        ...
+
+    def record_outcome(
+        self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
+    ) -> RecordResult:
+        """Ends a live run that ``held_by`` still runs. A process that another took the run from
+        gets CONFLICT. No recorded end is ever replaced. ``note`` says why a run failed before
+        any step could. Raises ValueError when ``status`` is not an end, and NulCharacterError
+        when ``note`` holds the NUL character, writing nothing either way."""
+        ...
+
+
+class AsyncWorkflowRunStore(Protocol):
+    """Each method keeps the contract that ``WorkflowRunStore`` documents for its namesake."""
+
+    async def create(
+        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+    ) -> WorkflowRunRecord: ...
+
+    async def get(self, run_id: str) -> WorkflowRunRecord: ...
+
+    async def list_steps(self, run_id: str) -> list[StepRecord]: ...
+
+    async def mark_running(self, run_id: str) -> WorkflowRunStatus: ...
+
+    async def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None: ...
+
+    async def list_unowned_runs(
+        self, live_executor_ids: Collection[str]
+    ) -> list[WorkflowRunRecord]: ...
+
+    async def record_takeover(
+        self, run_id: str, held_by: str | None, executor_id: str
+    ) -> RecordResult: ...
+
+    async def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult: ...
+
+    async def record_cancel_request(self, run_id: str) -> RecordResult: ...
+
+    async def record_outcome(
+        self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
+    ) -> RecordResult: ...

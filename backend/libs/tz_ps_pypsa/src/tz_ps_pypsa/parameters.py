@@ -33,8 +33,8 @@ subclass and would otherwise never match (see tz_ps_models/types.py)."""
 def _get_value_type(annotation: Any) -> ValueType:
     """Map a model field's annotation to a ValueType, unwrapping `X | None`.
 
-    `ExtendedFloat | None` flattens at runtime to `(float, Literal[...],
-    NoneType)`; the Literal sentinel isn't a `type` instance so it's dropped,
+    `float | FloatArray | None` flattens at runtime to `(float, Annotated[...],
+    NoneType)`; the annotated array isn't a `type` instance so it's dropped,
     leaving `float`.
     """
     candidates = {arg for arg in get_args(annotation) if isinstance(arg, type)}

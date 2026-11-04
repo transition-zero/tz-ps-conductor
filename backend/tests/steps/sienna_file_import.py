@@ -511,7 +511,8 @@ def _(sienna_import_context: SiennaImportContext) -> None:
     for component_type, record, row in rows:
         component = _find_component(sienna_import_context.imported, component_type, record)
         held = component.find_value(f"series[name={row['name']}]")
-        assert held == tuple(system.arrays[row["uri"]].tolist()), (component_type, row["name"])
+        assert not isinstance(held, float | None), (component_type, row["name"])
+        assert held.tolist() == system.arrays[row["uri"]].tolist(), (component_type, row["name"])
 
 
 @then(
@@ -772,7 +773,7 @@ def _list_component_counts(network: Network) -> Counter[str]:
 
 
 def _dump_components(network: Network) -> dict[tuple[str, str], Any]:
-    return {(c.component_type, c.name): c.model_dump() for c in network.components}
+    return {(c.component_type, c.name): c.model_dump(mode="json") for c in network.components}
 
 
 @given("a project and the Sienna test system c_sys5 as a system document and its HDF5 series file")

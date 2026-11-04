@@ -140,11 +140,7 @@ test("save as new network opens on the source's project with the next free varia
 	await waitFor(() =>
 		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 3"),
 	);
-	await waitFor(() =>
-		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
-			"v7 Battery cost -18%",
-		),
-	);
+	expect(within(dialog).queryByLabelText("From version")).toBeNull();
 	expect(dialog).not.toHaveTextContent("draft");
 });
 
@@ -170,7 +166,7 @@ test("the project picker lists every project and can be searched", async () => {
 	);
 	expect(
 		screen.getAllByRole("option").map((option) => option.textContent),
-	).toEqual(["<No Project>", "Iberia 2035 (selected)", OTHER]);
+	).toEqual(["Iberia 2035 (selected)", OTHER, "<No Project>", "New project"]);
 });
 
 test.each<{ when: string; reserved: ReservedListing }>([
@@ -191,7 +187,7 @@ test.each<{ when: string; reserved: ReservedListing }>([
 	await new Promise((resolve) => setTimeout(resolve, 100));
 	expect(
 		screen.getAllByRole("option").map((option) => option.textContent),
-	).toEqual(["Iberia 2035 (selected)", OTHER]);
+	).toEqual(["Iberia 2035 (selected)", OTHER, "New project"]);
 });
 
 test("from a network in <No Project>, the project picker lists it while its listing loads", async () => {
@@ -218,7 +214,7 @@ test("from a network in <No Project>, the project picker lists it while its list
 	await screen.findByRole("option", { name: OTHER });
 	expect(
 		screen.getAllByRole("option").map((option) => option.textContent),
-	).toEqual(["<No Project> (selected)", SOURCE, OTHER]);
+	).toEqual([SOURCE, OTHER, "<No Project> (selected)", "New project"]);
 });
 
 test("switching project suggests the next free variant among that project's networks", async () => {
@@ -269,7 +265,7 @@ test("a name free in the source's project but taken in the chosen one is refused
 	expect(sent.body).toBeUndefined();
 });
 
-test("saving to another project copies the chosen version there, announces it, refreshes both projects and opens it", async () => {
+test("saving to another project copies the network there, announces it, refreshes both projects and opens it", async () => {
 	// Arrange
 	const state = iberia([network(OTHER, "java-base")]);
 	const sent = captureCopy(state);
@@ -289,10 +285,6 @@ test("saving to another project copies the chosen version there, announces it, r
 	await waitFor(() =>
 		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base"),
 	);
-	await userEvent.click(within(dialog).getByLabelText("From version"));
-	await userEvent.click(
-		await screen.findByRole("option", { name: "v6 Baseline" }),
-	);
 	await userEvent.type(
 		within(dialog).getByLabelText("Description"),
 		"Branch for high VRE",
@@ -310,7 +302,6 @@ test("saving to another project copies the chosen version there, announces it, r
 	expect(sent.body).toEqual({
 		name: "iberia-base",
 		project: OTHER,
-		version_id: "v-6",
 		description: "Branch for high VRE",
 	});
 	await waitFor(() =>
@@ -337,7 +328,7 @@ test("saving to another project copies the chosen version there, announces it, r
 	);
 });
 
-test("a copy at the current version with no description sends neither", async () => {
+test("a copy from the network sends no version and, with no description, no description", async () => {
 	// Arrange
 	const state = iberia();
 	const sent = captureCopy(state);
@@ -356,8 +347,40 @@ test("a copy at the current version with no description sends neither", async ()
 	expect(sent.body).toEqual({
 		name: "iberia-base 3",
 		project: SOURCE,
-		version_id: "v-7",
 	});
+});
+
+test("saving into a New project creates the project, then the copy in it", async () => {
+	// Arrange
+	const state = iberia();
+	const sent = captureCopy(state);
+	const created: unknown[] = [];
+	server.use(
+		http.post("*/projects", async ({ request }) => {
+			const body = (await request.json()) as { name: string };
+			created.push(body);
+			return HttpResponse.json(project(body.name), { status: 201 });
+		}),
+	);
+	const dialog = await openSaveAs();
+	await userEvent.click(within(dialog).getByLabelText("Project"));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "New project" }),
+	);
+	const projectName = await within(dialog).findByLabelText("Project name");
+	await userEvent.clear(projectName);
+	await userEvent.type(projectName, "Fresh");
+	await typeName(dialog, "copy a");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Created copy a in Fresh."),
+	).toBeInTheDocument();
+	expect(created).toEqual([{ name: "Fresh" }]);
+	expect(sent.body).toEqual({ name: "copy a", project: "Fresh" });
 });
 
 test("<No Project> can be chosen and is sent as the reserved project", async () => {

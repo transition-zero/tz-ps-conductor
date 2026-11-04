@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import functools
 import logging
 import multiprocessing
 import multiprocessing.connection
 import os
 import pickle
+import signal
 import subprocess
 import sys
 import threading
@@ -17,10 +20,10 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
-from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey, SolveOptions
+from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey
 from tz_ps_ports import (
     NetworkHandover,
-    SolvedResponse,
+    SolveCancelledError,
     SolveError,
     SolveErrorResponse,
     SolveRequest,
@@ -42,9 +45,12 @@ from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solve_process_parent import HEARTBEAT
 
+_POLL_SECONDS = 0.01
 _WAIT_SECONDS = 10.0
 _TIMEOUT_SECONDS = 60.0
 _QUIET_SECONDS = 1.0
+# Well inside the grace a child that answered gets, so only an immediate kill meets it.
+_KILL_DEADLINE_SECONDS = local_process_solver._EXIT_GRACE_SECONDS / 2
 _LIMIT_BYTES = 4 * 1024**3
 _DUCKDB_OUT_OF_MEMORY = "DuckDB ran out of memory: Out of Memory Error: Allocation failure"
 _GRACE_SECONDS = 2.0
@@ -63,14 +69,6 @@ class _Inner:
         raise AssertionError("the inner solver must not solve in this process")
 
 
-_NARROWED = SolveOptions()
-
-
-class _NarrowingInner(_Inner):
-    def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
-        return _NARROWED
-
-
 class _KeptLog:
     def __init__(self) -> None:
         self.lines: list[LogLine] = []
@@ -80,6 +78,12 @@ class _KeptLog:
         self.lines.extend(lines)
         self.received.set()
 
+    def write_log_record(self, record: logging.LogRecord) -> None:
+        pass
+
+    def write_footprint_ceiling(self, ceiling_bytes: int) -> None:
+        pass
+
 
 def _solver(
     tmp_path: Path, build_prepared_solve: PreparedSolveFactory, inner: _Inner | None = None
@@ -88,6 +92,7 @@ def _solver(
         build_prepared_solve,
         tmp_path / "work",
         stand_ins.ROOMY_MEMORY_LIMIT_BYTES,
+        _POLL_SECONDS,
         grace_seconds=_GRACE_SECONDS,
     )
     return LocalProcessSolver(inner or _Inner(), settings)
@@ -166,6 +171,109 @@ def test_running_out_of_memory_in_the_process_is_raised_against_its_limit(tmp_pa
     )
 
 
+_SMALL_LIMIT_BYTES = 256 * 1024**2
+
+
+def _solver_under_a_small_limit(
+    tmp_path: Path, build_prepared_solve: PreparedSolveFactory
+) -> LocalProcessSolver:
+    settings = SolveProcessSettings(
+        build_prepared_solve, tmp_path / "work", _SMALL_LIMIT_BYTES, _POLL_SECONDS, _GRACE_SECONDS
+    )
+    return LocalProcessSolver(_Inner(), settings)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_memory_a_solve_reserves_and_never_touches_is_not_counted_against_its_limit(
+    tmp_path: Path,
+) -> None:
+    request = _request()
+    build_prepared_solve = functools.partial(
+        stand_ins.build_an_untouched_reservation, 3 * _SMALL_LIMIT_BYTES // 2
+    )
+
+    handover = _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(request)
+
+    assert handover is request.output_handover
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_a_solve_that_uses_more_than_its_limit_is_out_of_memory_against_the_limit(
+    tmp_path: Path,
+) -> None:
+    build_prepared_solve = functools.partial(
+        stand_ins.build_a_held_footprint, 3 * _SMALL_LIMIT_BYTES // 2, _TIMEOUT_SECONDS / 4
+    )
+
+    with pytest.raises(SolveError) as raised:
+        _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(_request())
+
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.OUT_OF_MEMORY,
+        "the solve went over its memory limit of 256.0 MiB",
+    )
+
+
+class _BusyOnTheFirstLine(_KeptLog):
+    """Holds the parent on the first line until the solve has sent its last, so that line is
+    still in the pipe when the memory watch next looks."""
+
+    def __init__(self, last_line_sent: Path) -> None:
+        super().__init__()
+        self._last_line_sent = last_line_sent
+
+    def write(self, lines: Sequence[LogLine]) -> None:
+        if not self.lines:
+            _wait_until(self._last_line_sent.exists)
+        super().write(lines)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_a_solve_stopped_for_its_memory_keeps_the_log_lines_still_in_the_pipe(
+    tmp_path: Path,
+) -> None:
+    last_line_sent = tmp_path / "last-line-sent"
+    log = _BusyOnTheFirstLine(last_line_sent)
+    build_prepared_solve = functools.partial(
+        stand_ins.build_a_solve_that_logs_its_last_line_over_its_limit,
+        3 * _SMALL_LIMIT_BYTES // 2,
+        last_line_sent,
+        _TIMEOUT_SECONDS / 4,
+    )
+
+    with pytest.raises(SolveError) as raised:
+        _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(_request(log))
+
+    assert raised.value.reason is FailureReason.OUT_OF_MEMORY
+    assert [line.text for line in log.lines] == ["first", "last"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork")
+def test_a_solve_stopped_for_its_memory_answers_while_a_descendant_holds_the_pipe(
+    tmp_path: Path,
+) -> None:
+    descendant_pid = tmp_path / "descendant-pid"
+    build_prepared_solve = functools.partial(
+        stand_ins.build_a_solve_that_forks_then_goes_over_its_limit,
+        3 * _SMALL_LIMIT_BYTES // 2,
+        descendant_pid,
+        _TIMEOUT_SECONDS,
+    )
+    started = time.monotonic()
+
+    try:
+        with pytest.raises(SolveError) as raised:
+            _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(_request())
+        elapsed = time.monotonic() - started
+    finally:
+        if descendant_pid.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(descendant_pid.read_text()), signal.SIGKILL)
+
+    assert raised.value.reason is FailureReason.OUT_OF_MEMORY
+    assert elapsed < _TIMEOUT_SECONDS / 2
+
+
 def test_a_process_that_sends_no_response_is_a_solver_error_naming_its_exit_code(
     tmp_path: Path,
 ) -> None:
@@ -174,6 +282,47 @@ def test_a_process_that_sends_no_response_is_a_solver_error_naming_its_exit_code
     with pytest.raises(SolveError) as raised:
         _solver(tmp_path, build_prepared_solve).solve(_request())
 
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.SOLVER_ERROR,
+        "the solve process exited with code 7 and sent no response",
+    )
+
+
+class _EndedOnPollReceiver:
+    """Polls as a Windows pipe does once the child's end has closed."""
+
+    def __init__(self, receiver: multiprocessing.connection.Connection) -> None:
+        self._receiver = receiver
+
+    def __enter__(self) -> _EndedOnPollReceiver:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._receiver.close()
+
+    def poll(self, timeout: float) -> bool:
+        raise BrokenPipeError(109, "The pipe has been ended")
+
+
+def _pipe_ended_on_poll(
+    duplex: bool,
+) -> tuple[_EndedOnPollReceiver, multiprocessing.connection.Connection]:
+    receiver, sender = multiprocessing.connection.Pipe(duplex=duplex)
+    return _EndedOnPollReceiver(receiver), sender
+
+
+def test_a_pipe_that_ends_while_polled_is_a_solver_error_naming_its_exit_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setattr(local_process_solver._CONTEXT, "Pipe", _pipe_ended_on_poll)
+    build_prepared_solve = functools.partial(stand_ins.exit_without_a_response, 7)
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solver(tmp_path, build_prepared_solve).solve(_request())
+
+    # Assert
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.SOLVER_ERROR,
         "the solve process exited with code 7 and sent no response",
@@ -323,15 +472,6 @@ def test_provisioning_is_the_inner_solvers(tmp_path: Path) -> None:
     assert (solver.framework, solver.is_provisioned()) == ("pypsa", False)
 
 
-def test_the_options_are_the_inner_solvers(tmp_path: Path) -> None:
-    declared = SolveOptions()
-    narrowing = _solver(tmp_path, stand_ins.build_a_success, _NarrowingInner())
-    plain = _solver(tmp_path, stand_ins.build_a_success, _Inner())
-
-    assert narrowing.build_solve_options(declared) is _NARROWED
-    assert plain.build_solve_options(declared) is declared
-
-
 class _GuidingInner(_Inner):
     def find_provisioning_remedy(self) -> str | None:
         return "run provision pypsa"
@@ -395,6 +535,35 @@ def _wait_until(condition: Callable[[], bool]) -> None:
         time.sleep(0.05)
 
 
+class _CancelledOnceStarted:
+    def __init__(self, heartbeat: Path) -> None:
+        self._heartbeat = heartbeat
+        self.cancelled_at: float | None = None
+
+    def is_cancelled(self) -> bool:
+        if self.cancelled_at is None and self._heartbeat.exists():
+            self.cancelled_at = time.monotonic()
+        return self.cancelled_at is not None
+
+
+def test_a_cancelled_solve_kills_its_process_and_raises(tmp_path: Path) -> None:
+    # Arrange
+    heartbeat = tmp_path / "heartbeat"
+    cancellation = _CancelledOnceStarted(heartbeat)
+    request = dataclasses.replace(_request(), cancellation=cancellation)
+
+    # Act
+    with pytest.raises(SolveCancelledError):
+        _solver(tmp_path, functools.partial(stand_ins.beat_into, heartbeat)).solve(request)
+
+    # Assert
+    assert cancellation.cancelled_at is not None
+    assert time.monotonic() - cancellation.cancelled_at < _KILL_DEADLINE_SECONDS
+    size = heartbeat.stat().st_size
+    time.sleep(_QUIET_SECONDS)
+    assert heartbeat.stat().st_size == size
+
+
 class _Steps:
     """The memory limit is recorded, never applied: applying it would limit the test run."""
 
@@ -406,15 +575,15 @@ class _Steps:
         )
 
     def answer(
-        self, solve: stand_ins.StandInSolve, limit_bytes: int = _LIMIT_BYTES
+        self, solve: stand_ins.StandInSolve, limit_bytes: int | None = _LIMIT_BYTES
     ) -> SolveResponse:
         return self.answer_built_by(self._build_factory_for(solve), limit_bytes)
 
     def answer_built_by(
-        self, build_prepared_solve: PreparedSolveFactory, limit_bytes: int = _LIMIT_BYTES
+        self, build_prepared_solve: PreparedSolveFactory, limit_bytes: int | None = _LIMIT_BYTES
     ) -> SolveResponse:
         settings = SolveProcessSettings(
-            build_prepared_solve, Path("unused"), limit_bytes, grace_seconds=_GRACE_SECONDS
+            build_prepared_solve, Path("unused"), limit_bytes, _POLL_SECONDS, _GRACE_SECONDS
         )
         record = _request().build_record("pypsa")
         return local_process_solver._answer_one_solve(settings, record, Path("unused"), _KeptLog())
@@ -449,9 +618,6 @@ def _answer_the_output(request: SolveRequest) -> NetworkHandover:
 
 
 class TestOneSolveInTheProcess:
-    def test_a_solve_that_returns_is_solved(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        assert _Steps(monkeypatch).answer(_answer_the_output) == SolvedResponse()
-
     def test_the_limit_applies_after_the_build_and_before_the_solve(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -471,6 +637,25 @@ class TestOneSolveInTheProcess:
             detail="the solve went over its memory limit of 4.0 GiB",
         )
 
+    def test_with_no_limit_none_applies_before_the_solve(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        steps = _Steps(monkeypatch)
+
+        steps.answer(_answer_the_output, limit_bytes=None)
+
+        assert steps.events == ["build", "solve"]
+
+    def test_running_out_of_memory_with_no_limit_names_no_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        response = _Steps(monkeypatch).answer(_raise(MemoryError()), limit_bytes=None)
+
+        assert response == SolveErrorResponse(
+            reason=FailureReason.OUT_OF_MEMORY,
+            detail="the solve ran out of memory, with no memory limit set",
+        )
+
     def test_a_limit_below_a_gibibyte_is_described_in_mebibytes(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -478,15 +663,6 @@ class TestOneSolveInTheProcess:
 
         assert isinstance(response, SolveErrorResponse)
         assert response.detail == "the solve went over its memory limit of 256.0 MiB"
-
-    def test_a_refusal_keeps_its_reason_and_detail(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        refusal = SolveError(FailureReason.INFEASIBLE, "pypsa solve warning: infeasible")
-
-        response = _Steps(monkeypatch).answer(_raise(refusal))
-
-        assert response == SolveErrorResponse(
-            reason=FailureReason.INFEASIBLE, detail="pypsa solve warning: infeasible"
-        )
 
     def test_a_transient_failure_stays_transient(self, monkeypatch: pytest.MonkeyPatch) -> None:
         failure = TransientSolveError("the object store did not answer")

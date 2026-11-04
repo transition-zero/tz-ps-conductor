@@ -218,6 +218,7 @@ def _(
         stand_ins.build_a_success,
         tmp_path / "solve-processes",
         stand_ins.ROOMY_MEMORY_LIMIT_BYTES,
+        poll_seconds=0.05,
         grace_seconds=1.0,
     )
     stub_run_context.solvers.add_solver(LocalProcessSolver(_UnprovisionedStub(remedy), settings))

@@ -34,8 +34,8 @@ Feature: References on write
     And {"component_type": "Generator", "name": "g", "bus": "b", "carrier": "nope"} is sent to "generators" of "acme"/"baseline"
     Then the API answers 201
     And the write warns "unresolved-advisory-reference" at "Generator.g.carrier"
-    When "generators/g" of "acme"/"baseline" is read
-    Then the API answers 200
+    When "generators/g" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds it
 
   Scenario: A generator whose references all resolve is saved with no warnings
     Given a running API against an empty warehouse
@@ -115,23 +115,12 @@ Feature: References on write
     And the problem is a "invalid-network-values"
     And the refusal locates "Transformer.t.type"
 
-  Scenario: A patch that moves a generator onto a missing bus is refused, and nothing is written
+  Scenario: A batch update that changes nothing writes nothing, and answers the network's warnings
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
-    When the current version of network "baseline" of "acme" is remembered as "before"
-    And "generators/gas" of "acme"/"baseline" is patched with {"bus": "nowhere"}
-    Then the API answers 422
-    And the problem is a "invalid-network-values"
-    And the refusal locates "Generator.gas.bus"
-    When network "baseline" of "acme" is fetched
-    Then the network body is at version "before"
-
-  Scenario: A patch that changes nothing writes nothing, and answers the network's warnings
-    Given a running API against an empty warehouse
-    And project "acme" holds network "baseline" with the dispatch components
-    When "generators/gas" of "acme"/"baseline" is patched with {"carrier": "nope"}
+    When "generators/gas" of "acme"/"baseline" is updated in a batch with {"carrier": "nope"}
     And the current version of network "baseline" of "acme" is remembered as "before"
-    And "generators/gas" of "acme"/"baseline" is patched with {"carrier": "nope"}
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"carrier": "nope"}
     Then the API answers 200
     And the write warns "unresolved-advisory-reference" at "Generator.gas.carrier"
     When network "baseline" of "acme" is fetched
@@ -158,9 +147,9 @@ Feature: References on write
     When network "baseline" of "acme" is fetched
     Then the network body is at version "before"
 
-  Scenario: A patch that names a missing carrier is saved, with a warning
+  Scenario: A batch update that names a missing carrier is saved, with a warning
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
-    When "generators/gas" of "acme"/"baseline" is patched with {"carrier": "nope"}
+    When "generators/gas" of "acme"/"baseline" is updated in a batch with {"carrier": "nope"}
     Then the API answers 200
     And the write warns "unresolved-advisory-reference" at "Generator.gas.carrier"

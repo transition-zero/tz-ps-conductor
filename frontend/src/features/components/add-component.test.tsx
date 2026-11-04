@@ -28,7 +28,7 @@ import {
 	version,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
-import { fireEvent, screen, userEvent, waitFor, within } from "#/test/render";
+import { screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
@@ -221,6 +221,19 @@ test("Add puts a create in the draft, shown first in the grid, which counts it w
 	expect(
 		within(screen.getByRole("main")).getByText(/^3 components/),
 	).toBeInTheDocument();
+});
+
+test("a field's unit shows its full text on hover, since a long one is cut short", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	const unit = sheet.getByText("MW", { exact: true });
+	expect(unit).toHaveAttribute("title", "MW");
 });
 
 test("a type with no saved components stays in the tree while the draft creates one", async () => {
@@ -766,11 +779,11 @@ test("applying an edit puts exactly the changed fields in the draft, and saving 
 	await waitFor(() =>
 		expect(
 			screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
-		).toHaveClass("bg-warning/25"),
+		).toHaveClass("bg-warning-accent/25"),
 	);
 	expect(
 		screen.getByTestId(gridTestId.cell("ES1-solar", "carrier")),
-	).not.toHaveClass("bg-warning/25");
+	).not.toHaveClass("bg-warning-accent/25");
 	const bar = screen.getByRole("region", { name: "Draft" });
 	expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
 	await userEvent.click(
@@ -948,6 +961,111 @@ test("a deleted row has no Edit", async () => {
 	).toBeInTheDocument();
 });
 
+function discardPrompt() {
+	return screen.findByRole("alertdialog", { name: "Discard your input?" });
+}
+
+test("Escape with input in the sheet asks first, and Keep editing leaves the input as it was", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await typeInto(sheet, "P Nom", "500");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(
+		within(await discardPrompt()).getByRole("button", { name: "Keep editing" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Add generator" })).toBeVisible();
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("500");
+});
+
+test("a click outside the sheet with input in it asks first, and Discard closes it", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await typeInto(sheet, "P Nom", "500");
+
+	// Act
+	await userEvent.click(document.body);
+	await userEvent.click(
+		within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft()).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull(),
+	);
+	await openSheet();
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+});
+
+test("Escape closes a sheet with nothing entered without asking", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await openSheet();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+	);
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+});
+
+test("Escape closes an Edit sheet whose values are as opened, and asks once one is changed", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await edit("ES1-solar");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+	);
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+	const sheet = await edit("ES1-solar");
+
+	// Act
+	await typeInto(sheet, "P Nom", "4300");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(await discardPrompt()).toBeVisible();
+});
+
+test("Escape asks first once the name is changed or another name is added", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.type(sheet.getByRole("textbox", { name: "Name" }), "x");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await userEvent.click(
+		within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+	);
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	const reopened = await openSheet();
+	await userEvent.click(
+		reopened.getByRole("button", { name: "Add another name" }),
+	);
+	await userEvent.keyboard("{Escape}");
+	expect(await discardPrompt()).toBeVisible();
+});
+
 describe("several names", () => {
 	const nameValues = (sheet: ReturnType<typeof within>) =>
 		sheet
@@ -1062,18 +1180,14 @@ describe("several names", () => {
 		).toBeVisible();
 	});
 
-	test("Undo after a multi-add restores the draft as it was", async () => {
-		// Arrange
-		arrange();
-		const existing = {
-			op: "create",
-			type: "generators",
-			name: "G0",
-			body: { bus: "ES1" },
-		};
-		storeDraft([existing]);
-		await renderComponentGrid();
-		const sheet = await openSheet();
+	const existing = {
+		op: "create",
+		type: "generators",
+		name: "G0",
+		body: { bus: "ES1" },
+	};
+
+	async function addTwo(sheet: ReturnType<typeof within>) {
 		await pick(sheet, "Bus", "ES1");
 		await userEvent.click(
 			sheet.getByRole("button", { name: "Add another name" }),
@@ -1081,43 +1195,126 @@ describe("several names", () => {
 		await userEvent.click(
 			sheet.getByRole("button", { name: "Add 2 generators to draft" }),
 		);
+	}
+
+	const newGenerator = () =>
+		storedDraft().entries.find(
+			(entry: { name: string }) => entry.name === "New generator 2",
+		);
+
+	const draftUndo = () =>
+		within(screen.getByRole("region", { name: "Draft" })).getByRole("button", {
+			name: "Undo",
+		});
+
+	const gridCell = (row: string, column: string) =>
+		screen.queryByTestId(gridTestId.cell(row, column));
+
+	const addedRowsGone = () =>
+		waitFor(() => {
+			expect(gridCell("New generator 2", "name")).toBeNull();
+			expect(gridCell("New generator 3", "name")).toBeNull();
+		});
+
+	test("the add's toast has no Undo, and the draft bar's Undo restores the draft", async () => {
+		// Arrange
+		arrange();
+		storeDraft([existing]);
+		await renderComponentGrid();
+		await addTwo(await openSheet());
+		const added = await screen.findByText("Added 2 generators to your draft.");
 		await waitFor(() => expect(storedDraft().entries).toHaveLength(3));
+		const toast = added.closest<HTMLElement>("[data-sonner-toast]");
 
 		// Act
-		fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+		expect(within(toast as HTMLElement).queryByRole("button")).toBeNull();
+		await waitFor(() => expect(draftUndo()).toBeEnabled());
+		await userEvent.click(draftUndo());
 
 		// Assert
 		expect(storedDraft().entries).toEqual([existing]);
+		await addedRowsGone();
+		expect(gridCell("G0", "name")).not.toBeNull();
 	});
 
-	test("Undo after the draft changed again leaves the draft alone and says so", async () => {
+	test("Ctrl+Z restores the draft as it was before a multi-add", async () => {
 		// Arrange
 		arrange();
+		storeDraft([existing]);
 		await renderComponentGrid();
-		let sheet = await openSheet();
-		await pick(sheet, "Bus", "ES1");
-		await userEvent.click(
-			sheet.getByRole("button", { name: "Add another name" }),
-		);
-		await userEvent.click(
-			sheet.getByRole("button", { name: "Add 2 generators to draft" }),
-		);
-		const undo = await screen.findByRole("button", { name: "Undo" });
-		sheet = await openSheet();
-		await pick(sheet, "Bus", "ES1");
-		await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+		await addTwo(await openSheet());
 		await waitFor(() => expect(storedDraft().entries).toHaveLength(3));
+		await waitFor(() => expect(draftUndo()).toBeEnabled());
+
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.cell("G0", "name")),
+		);
 
 		// Act
-		fireEvent.click(undo);
+		await userEvent.keyboard("{Control>}z{/Control}");
 
 		// Assert
-		expect(
-			await screen.findByText(
-				"Your draft changed after the add, so it was not undone.",
-			),
-		).toBeVisible();
+		await waitFor(() => expect(storedDraft().entries).toEqual([existing]));
+		await addedRowsGone();
+	});
+
+	test("an edit after a multi-add, then two Undos, takes back the edit and then the add", async () => {
+		// Arrange
+		arrange();
+		storeDraft([existing]);
+		await renderComponentGrid();
+		await addTwo(await openSheet());
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(3));
+		await waitFor(() => expect(draftUndo()).toBeEnabled());
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.cell("New generator 2", "p_nom")),
+		);
+		await userEvent.paste("7");
+		await waitFor(() =>
+			expect(newGenerator().body).toMatchObject({ p_nom: 7 }),
+		);
+
+		// Act
+		await userEvent.click(draftUndo());
+
+		// Assert
+		await waitFor(() =>
+			expect(newGenerator().body).not.toHaveProperty("p_nom"),
+		);
 		expect(storedDraft().entries).toHaveLength(3);
+		await waitFor(() =>
+			expect(gridCell("New generator 2", "p_nom")).not.toHaveTextContent("7"),
+		);
+		await userEvent.click(draftUndo());
+		await waitFor(() => expect(storedDraft().entries).toEqual([existing]));
+		await addedRowsGone();
+	});
+
+	test("an edit before a multi-add survives the add's Undo, and the next Undo takes it back", async () => {
+		// Arrange
+		arrange();
+		storeDraft([existing]);
+		await renderComponentGrid();
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.cell("G0", "p_nom")),
+		);
+		await userEvent.paste("7");
+		await waitFor(() => expect(gridCell("G0", "p_nom")).toHaveTextContent("7"));
+		await addTwo(await openSheet());
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(3));
+		await waitFor(() => expect(draftUndo()).toBeEnabled());
+
+		// Act
+		await userEvent.click(draftUndo());
+
+		// Assert
+		await addedRowsGone();
+		expect(gridCell("G0", "p_nom")).toHaveTextContent("7");
+		await userEvent.click(draftUndo());
+		await waitFor(() =>
+			expect(gridCell("G0", "p_nom")).not.toHaveTextContent("7"),
+		);
+		expect(storedDraft().entries).toEqual([existing]);
 	});
 
 	test("a single add gets no toast", async () => {

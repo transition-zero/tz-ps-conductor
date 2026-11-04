@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import StorageConfig, build_run_store
-from tz_ps_models import FailureReason, InvalidSolveParamsError, ObjectKey, Outcome
+from tz_ps_models import FailureReason, InvalidSolveParamsError, JobStatus, ObjectKey, Outcome
 from tz_ps_ports import NetworkHandover, SolveError, SolveLimits, SolverDependencies, SolveRequest
 from tz_ps_solver_sienna import SiennaSolver
 from tz_ps_solver_sienna.container import MOUNT
@@ -34,6 +34,7 @@ from tests.steps.api_lifecycle import LifecycleContext
 from tests.steps.sienna_networks import FRAMEWORK, NETWORK, PROJECT, add_thermal_generator
 from tests.support import sienna_stand_in as stand_in
 from tests.support.sienna_files import C_SYS5, read_c_sys5
+from tests.support.waits import wait_until
 from tz_ps_composer import Network, Project
 from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY, ComputeConfig
 from tz_ps_composer.dependencies import (
@@ -89,7 +90,7 @@ def configure(
     """The storage root is named, so a scenario whose home is the real one keeps its own."""
     sections: dict[str, dict[str, Any]] = {
         "storage": {"root_path": str(context.state.parent / "composer")},
-        "durable": {"log_poll_seconds": _LOG_POLL_SECONDS},
+        "durable": {"log_poll_seconds": _LOG_POLL_SECONDS, "cancel_poll_seconds": _POLL_SECONDS},
         "compute": {"solve_grace_seconds": _GRACE_SECONDS, **context.compute},
     }
     monkeypatch.setenv(ENV_VAR, json.dumps(build_config(storage, sections)))
@@ -116,6 +117,31 @@ def wait_for_the_outcome(context: SiennaSolveContext) -> Outcome:
     runner = get_runner()
     runner.build_attempt_completion(context.held_run).future.result(timeout=TIMEOUT_SECONDS)
     return read_outcome(context)
+
+
+class _Growth:
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._size = path.stat().st_size
+        self.changed_at = time.monotonic()
+
+    def has_stopped(self) -> bool:
+        size = self._path.stat().st_size
+        now = time.monotonic()
+        if size != self._size:
+            self._size = size
+            self.changed_at = now
+        return now - self.changed_at >= _QUIET_SECONDS
+
+
+def _wait_until_the_runtime_is_still(state: Path) -> float:
+    """When the runtime and any child it started last beat, once all have stopped. A cancel
+    returns once it is recorded, and the solve process ends the runtime at its next poll."""
+    heartbeats = [state / stand_in.HEARTBEAT, state / stand_in.CHILD_HEARTBEAT]
+    growths = [_Growth(path) for path in heartbeats if path.exists()]
+    for growth in growths:
+        wait_until(growth.has_stopped, "the runtime to stop")
+    return max(growth.changed_at for growth in growths)
 
 
 def _is_still(path: Path) -> bool:
@@ -407,8 +433,7 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
 def _(sienna_solve_context: SiennaSolveContext) -> None:
     sienna_solve_context.cancelled_at = time.monotonic()
     get_runner().cancel(sienna_solve_context.held_run)
-    wait_for_the_outcome(sienna_solve_context)
-    sienna_solve_context.ended_at = time.monotonic()
+    sienna_solve_context.ended_at = _wait_until_the_runtime_is_still(sienna_solve_context.state)
 
 
 @when("Composer is asked to stop")
@@ -579,8 +604,7 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
 
 @then('the Sienna run\'s status is "cancelled"')
 def _(sienna_solve_context: SiennaSolveContext) -> None:
-    outcome = read_outcome(sienna_solve_context)
-    assert outcome.failure_reason is FailureReason.CANCELLED, outcome
+    assert get_runner().get_status(sienna_solve_context.held_run) is JobStatus.CANCELLED
 
 
 @then("the runtime process is no longer running within the grace period")
@@ -614,7 +638,7 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
 @then("the run's scratch files are discarded")
 def _(sienna_solve_context: SiennaSolveContext) -> None:
     run_directory = Path(stand_in.read_launch(sienna_solve_context.state)["run_directory"])
-    assert not run_directory.exists(), run_directory
+    wait_until(lambda: not run_directory.exists(), "the run directory to go")
 
 
 @then("the Sienna run has no recorded outcome")

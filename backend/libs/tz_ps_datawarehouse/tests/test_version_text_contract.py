@@ -39,7 +39,7 @@ def test_an_add_whose_text_holds_the_nul_character_writes_nothing(
     assert networks.list() == []
 
 
-@pytest.mark.usefixtures("acme", "needs_saves")
+@pytest.mark.usefixtures("acme")
 @_TEXT_HOLDING_THE_NUL_CHARACTER
 def test_an_update_whose_text_holds_the_nul_character_writes_nothing(
     networks: NetworkWarehouse, title: str, description: str

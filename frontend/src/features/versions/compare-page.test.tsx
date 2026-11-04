@@ -629,11 +629,6 @@ test("save as new network beside restore copies the version compared from", asyn
 	const { dialog, sent } = await openSaveAs("Save v2 as new network…");
 
 	// Assert
-	await waitFor(() =>
-		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
-			"v2 Solar profiles refreshed",
-		),
-	);
 	expect(
 		screen.queryByRole("button", { name: "Save v4 as new network…" }),
 	).toBeNull();

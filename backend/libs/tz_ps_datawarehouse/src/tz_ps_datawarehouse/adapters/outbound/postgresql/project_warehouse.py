@@ -97,6 +97,12 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         aliases = [ProjectAlias.model_validate(row._mapping) for row in rows]
         return find_renamed_project(aliases, name, as_of=as_of)
 
+    async def list_aliases(self) -> list[ProjectAlias]:
+        statement = select(PROJECT_ALIAS).order_by(PROJECT_ALIAS.c.renamed_at)
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).all()
+        return [ProjectAlias.model_validate(row._mapping) for row in rows]
+
     async def get(self, name: str) -> ProjectRecord:
         async with self._engine.connect() as connection:
             row = (

@@ -6,6 +6,7 @@ import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { NetworkResults } from "#/sdk/generated/model/networkResults";
 import {
+	getGetNetworkOutputSeriesIndexQueryOptions,
 	getGetNetworkQueryOptions,
 	getGetNetworkResultsQueryOptions,
 	getGetNetworkSeriesIndexQueryOptions,
@@ -24,6 +25,7 @@ import {
 	NO_SERIES,
 	type TypeSeries,
 } from "./grid/grid-fields";
+import { type GridScope, GridScopeContext } from "./grid/grid-scope";
 import { componentRowsQueryOptions } from "./rows/component-rows";
 import { typeLabel, typeMaps } from "./type-label";
 
@@ -33,9 +35,9 @@ type TypeOutputs = Readonly<
 	Record<string, Readonly<Record<string, number | readonly number[]>>>
 >;
 
-// A version's outputs are in its results, not its component bodies: a number is a
-// constant, and a list a series over the snapshots, shown in the cell when it holds
-// one value.
+// A version's output constants, and each output series of one value, are in its results,
+// not its component bodies. Its longer output series are counted by the output index and
+// read when one is opened.
 function withOutputs(body: ComponentBody, outputs: TypeOutputs): ComponentBody {
 	const values = Object.entries(outputs).flatMap(([field, byName]) => {
 		const value = byName[body.name];
@@ -49,15 +51,11 @@ function withOutputs(body: ComponentBody, outputs: TypeOutputs): ComponentBody {
 		: { ...body, ...Object.fromEntries(values) };
 }
 
-function outputSeries(outputs: TypeOutputs): TypeSeries {
+function longerThanOne(held: TypeSeries): TypeSeries {
 	return Object.fromEntries(
-		Object.entries(outputs).flatMap(([field, byName]) => {
-			const series = Object.entries(byName).flatMap(([name, value]) =>
-				typeof value !== "number" && value.length > 1
-					? [[name, value.length] as const]
-					: [],
-			);
-			return series.length === 0 ? [] : [[field, Object.fromEntries(series)]];
+		Object.entries(held).flatMap(([field, byName]) => {
+			const longer = Object.entries(byName).filter(([, length]) => length > 1);
+			return longer.length === 0 ? [] : [[field, Object.fromEntries(longer)]];
 		}),
 	);
 }
@@ -96,17 +94,27 @@ export function ComponentVersionGrid({
 	const seriesIndex = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(project, network, { version }),
 	);
+	const outputIndex = useQuery(
+		getGetNetworkOutputSeriesIndexQueryOptions(project, network, { version }),
+	);
 	const results = useQuery(
-		getGetNetworkResultsQueryOptions(project, network, { version }),
+		getGetNetworkResultsQueryOptions(project, network, {
+			version,
+			series: false,
+		}),
 	);
 	const outputs = useMemo(
 		() => typeOutputs(results.data, type),
 		[results.data, type],
 	);
 	const inputSeries = seriesIndex.data?.series[type] ?? NO_SERIES;
+	const outputSeries = useMemo(
+		() => longerThanOne(outputIndex.data?.series[type] ?? NO_SERIES),
+		[outputIndex.data, type],
+	);
 	const series = useMemo(
-		() => ({ ...inputSeries, ...outputSeries(outputs) }),
-		[inputSeries, outputs],
+		() => ({ ...inputSeries, ...outputSeries }),
+		[inputSeries, outputSeries],
 	);
 
 	const rows = useMemo(
@@ -160,17 +168,16 @@ export function ComponentVersionGrid({
 		[],
 	);
 	const seriesField = fields.find((field) => field.name === seriesOf?.field);
+	const scope = useMemo<GridScope>(
+		() => ({
+			fields,
+			context: { project, network, type, tokens, series, openSeries },
+		}),
+		[fields, project, network, type, tokens, series, openSeries],
+	);
 	const columns = useMemo(
-		() =>
-			componentColumns(fields, visible, {
-				project,
-				network,
-				type,
-				tokens,
-				series,
-				openSeries,
-			}),
-		[fields, visible, project, network, type, tokens, series, openSeries],
+		() => componentColumns(fields, visible, scope.context),
+		[fields, visible, scope],
 	);
 
 	if (description.isError || components.isError) {
@@ -180,11 +187,16 @@ export function ComponentVersionGrid({
 			</p>
 		);
 	}
-	if (description.isPending || components.isPending || results.isPending) {
+	if (
+		description.isPending ||
+		components.isPending ||
+		results.isPending ||
+		outputIndex.isPending
+	) {
 		return <Skeleton className="m-4 h-40" />;
 	}
 	return (
-		<>
+		<GridScopeContext value={scope}>
 			<DataGrid
 				columns={columns}
 				rows={rows}
@@ -228,6 +240,6 @@ export function ComponentVersionGrid({
 					}}
 				/>
 			)}
-		</>
+		</GridScopeContext>
 	);
 }

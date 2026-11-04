@@ -1,3 +1,4 @@
+import logging
 from functools import cache
 from typing import Any
 
@@ -80,5 +81,7 @@ def _build_component_class(type_name: str) -> type[SiennaComponent]:
 
 
 Framework.register(SiennaFramework())
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = ["FRAMEWORK_NAME", "ReadSystem", "SiennaComponent", "SiennaFramework"]
