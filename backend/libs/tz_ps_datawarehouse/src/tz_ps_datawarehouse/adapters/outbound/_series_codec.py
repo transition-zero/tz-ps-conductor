@@ -31,7 +31,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
     MisindexedSeriesError,
     read_series_arrays,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_view import SERIES_VIEW, create_series_view
+from tz_ps_datawarehouse.adapters.outbound._series_view import (
+    SERIES_VIEW,
+    create_series_view,
+    write_partitions,
+)
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -366,6 +370,10 @@ class StoredSeries:
         self.discard()
         copied = [*_list_series(copy_from_update), *_list_series(copy_from_previous_version)]
         if not series_values and not copied:
+            return
+        if not copied:
+            with _open_connection(self.limits) as connection:
+                write_partitions(connection, series_values, self.location)
             return
         update_parquet = copy_from_update.parquet if copy_from_update else None
         with open_series_connection(self.limits, series_values, update_parquet) as connection:

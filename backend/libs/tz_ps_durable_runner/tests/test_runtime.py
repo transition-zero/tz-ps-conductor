@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from dbos import DBOS
+from dbos._queue import DEFAULT_QUEUE_POLLING_INTERVAL_SEC
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -249,5 +250,21 @@ def test_a_failed_queue_registration_leaves_nothing_launched(
     start_durable_runtime(runtime_for(recording_work()))
     try:
         assert find_solve_queue() is not None
+    finally:
+        stop_durable_runtime()
+
+
+def test_the_import_queue_is_checked_more_often_than_dbos_checks_by_default(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    start_durable_runtime(runtime_for(recording_work()))
+    try:
+        # Act
+        queue = DBOS.retrieve_queue(IMPORT_QUEUE_NAME)
+
+        # Assert
+        assert queue is not None
+        assert queue.polling_interval_sec < DEFAULT_QUEUE_POLLING_INTERVAL_SEC
     finally:
         stop_durable_runtime()

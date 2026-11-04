@@ -670,12 +670,15 @@ DuckDB binds that solver alone.
   a `length`, and `NetworkModel.iterate_series_values()`, which gives each series' own array.
   `build_version_to_write` takes both. Do not call `model_dump(mode="json")` on a write path:
   it makes a Python float for each value.
-- **The values reach DuckDB in parts of `PART_VALUE_COUNT` (one million).**
-  `_series_view.create_series_view` writes each part to a parquet file in a scratch folder
-  and reads the files back as one view, so DuckDB never holds every value. Open it through
-  `_series_codec.open_series_connection`, which removes the scratch folder after the
-  connection closes, because Windows cannot remove a file that is open. A part carries a NaN
-  flag, because DuckDB reads a NaN in a numpy array as NULL.
+- **The values reach DuckDB in parts of `PART_VALUE_COUNT` (one million).** A write that
+  copies no stored rows, such as an import, writes each part straight to a file of its own in
+  its partition (`_series_view.write_partitions`), named as DuckDB's `PARTITION_BY` names it.
+  A write that copies stored rows goes through `_series_view.create_series_view`, which writes
+  each part to a parquet file in a scratch folder and reads the files back as one view, so
+  DuckDB never holds every value. Open that through `_series_codec.open_series_connection`,
+  which removes the scratch folder after the connection closes, because Windows cannot remove
+  a file that is open. A part carries a NaN flag, because DuckDB reads a NaN in a numpy array
+  as NULL.
 - **A partitioned `COPY` sets `partitioned_write_flush_threshold` to 122,880 rows**, DuckDB's
   own row group size. At the default a write of ten million values held about 18 bytes more
   for each value.

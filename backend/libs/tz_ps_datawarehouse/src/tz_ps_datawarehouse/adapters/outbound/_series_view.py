@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import numpy as np
 import numpy.typing as npt
@@ -24,6 +25,7 @@ and not a copy of them all."""
 _IDENTITIES = "series_identities"
 _NO_VALUES = "series_without_values"
 _PART = "series_part"
+_NAMES = "series_names"
 
 _Columns = dict[str, npt.NDArray[Any]]
 
@@ -58,6 +60,71 @@ def create_series_view(
         f"CREATE VIEW {SERIES_VIEW} AS SELECT {', '.join(SERIES_COLUMNS)} "
         f"FROM {source} JOIN {_IDENTITIES} USING (series_id)"
     )
+
+
+def write_partitions(
+    connection: duckdb.DuckDBPyConnection,
+    series_values: Mapping[SeriesIdentity, FloatArray],
+    location: Path,
+) -> None:
+    """The layout ``PARTITION_BY (component_type, attribute)`` writes, with one file for each
+    part of a partition's values: DuckDB's partitioned writer and its scratch pass take two
+    thirds of a write's time."""
+    for (component_type, attribute), identities in _build_series_by_partition(
+        series_values
+    ).items():
+        folder = _build_partition_folder(location, component_type, attribute)
+        _write_partition(connection, identities, series_values, folder)
+
+
+def _build_series_by_partition(
+    series_values: Mapping[SeriesIdentity, FloatArray],
+) -> dict[tuple[str, str], list[SeriesIdentity]]:
+    grouped: dict[tuple[str, str], list[SeriesIdentity]] = {}
+    for identity in series_values:
+        grouped.setdefault((identity.component_type, identity.attribute), []).append(identity)
+    return grouped
+
+
+def _build_partition_folder(location: Path, component_type: str, attribute: str) -> Path:
+    """DuckDB's ``PARTITION_BY`` percent-encodes each value this way, and
+    ``parse_partition_pair`` decodes it."""
+    return (
+        location
+        / f"component_type={quote(component_type, safe='')}"
+        / f"attribute={quote(attribute, safe='')}"
+    )
+
+
+def _write_partition(
+    connection: duckdb.DuckDBPyConnection,
+    identities: Sequence[SeriesIdentity],
+    series_values: Mapping[SeriesIdentity, FloatArray],
+    folder: Path,
+) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    names = {
+        "series_id": np.arange(len(identities), dtype=np.int32),
+        "component_name": np.array(
+            [identity.component_name for identity in identities], dtype=object
+        ),
+    }
+    connection.register(_NAMES, names)
+    parts = _iterate_parts([series_values[identity] for identity in identities])
+    for number, part in enumerate(parts):
+        _write_named_part(connection, part, folder / f"data_{number}.parquet")
+    connection.unregister(_NAMES)
+
+
+def _write_named_part(connection: duckdb.DuckDBPyConnection, part: _Columns, file: Path) -> None:
+    connection.register(_PART, part)
+    connection.execute(
+        f"COPY (SELECT {_NAMES}.component_name, {_PART}.timestep_index, "
+        f"CASE WHEN {_PART}.is_nan THEN 'NaN'::DOUBLE ELSE {_PART}.value END AS value "
+        f"FROM {_PART} JOIN {_NAMES} USING (series_id)) "
+        f"TO {encode_sql_literal(file.as_posix())} (FORMAT PARQUET)"
+    )
+    connection.unregister(_PART)
 
 
 def _write_part(connection: duckdb.DuckDBPyConnection, part: _Columns, file: Path) -> None:
