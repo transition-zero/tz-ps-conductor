@@ -69,6 +69,7 @@ const COLOURS: [string, string[], string, string][] = [
 const SIZES: [string, string, string][] = [
 	["radius/control · 8", "--radius", "0.5rem"],
 	["radius/panel · 14", "--radius-panel", "0.875rem"],
+	["the map toolbar · 12", "--radius-toolbar", "0.75rem"],
 	["radius/float · 20", "--radius-float", "1.25rem"],
 	["radius/badge · 9999", "--radius-badge", "9999px"],
 	["size/control-height · 40px", "--spacing-control", "2.5rem"],
@@ -76,6 +77,7 @@ const SIZES: [string, string, string][] = [
 	["size/row-height · 52px", "--spacing-row", "3.25rem"],
 	["size/header-height · 64px", "--spacing-header", "4rem"],
 	["size/shell-top · 48px", "--spacing-shell-top", "3rem"],
+	["the tab row · 46px", "--spacing-tab-row", "2.875rem"],
 	["type · Figtree", "--font-sans", "Figtree Variable"],
 	[
 		"Shadow/float",
@@ -178,7 +180,9 @@ const NAMED_UTILITIES = [
 	"h-row",
 	"h-header",
 	"h-shell-top",
+	"h-tab-row",
 	"rounded-panel",
+	"rounded-toolbar",
 	"rounded-float",
 	"rounded-badge",
 ];

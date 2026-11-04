@@ -59,6 +59,7 @@
 	--radius-3xl: calc(var(--radius) * 2.2);
 	--radius-4xl: calc(var(--radius) * 2.6);
 	--radius-panel: 0.875rem;
+	--radius-toolbar: 0.75rem;
 	--radius-float: 1.25rem;
 	--radius-badge: 9999px;
 }
@@ -70,6 +71,7 @@
 	--spacing-row: 3.25rem;
 	--spacing-header: 4rem;
 	--spacing-shell-top: 3rem;
+	--spacing-tab-row: 2.875rem;
 	--shadow-panel: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
 	--shadow-float:
 		0 0 0 1px rgb(0 0 0 / 6%), 0 12px 32px -8px rgb(20 20 40 / 18%);

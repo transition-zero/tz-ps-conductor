@@ -166,7 +166,7 @@ redesign's spacing reads as `vega` rather than `nova`.
   replaced with the Figma hexes (surfaces, borders, text, accent, status, series, button
   primary), plus elevation, motion, focus ring, z-index and breakpoints as tokens where the
   screens imply them, shadcn's defaults wherever the Figma is silent, and the size tokens
-  (control 40 and 26, row 52, header 64, top bar 48). Component files stay CLI output except
+  (control 40 and 26, row 52, header 64, top bar 48, tab row 46). Component files stay CLI output except
   where the design needs a variant the CLI lacks, each marked by a header comment. A test
   asserts the light and dark blocks declare the same variable set.
 - **Option B: the prototype's names.** The code matches the Figma file word for word;
@@ -224,6 +224,7 @@ The same in both modes, in `@theme` so Tailwind exposes them as utilities (`h-co
 | --- | --- | --- |
 | radius/control · 8 | `--radius` (shadcn's `--radius-sm … 4xl` derive from it) | `0.5rem` |
 | radius/panel · 14 | `--radius-panel` | `0.875rem` |
+| the map toolbar · 12 | `--radius-toolbar` | `0.75rem` |
 | radius/float · 20 | `--radius-float` | `1.25rem` |
 | radius/badge · 9999 | `--radius-badge` | `9999px` |
 | size/control-height · 40 | `--spacing-control` | `2.5rem` |
@@ -231,6 +232,7 @@ The same in both modes, in `@theme` so Tailwind exposes them as utilities (`h-co
 | size/row-height · 52 | `--spacing-row` | `3.25rem` |
 | size/header-height · 64 | `--spacing-header` | `4rem` |
 | size/shell-top · 48 | `--spacing-shell-top` | `3rem` |
+| the tab row · 46 | `--spacing-tab-row` | `2.875rem` |
 | spacing 4 … 48 | Tailwind's spacing scale, undeclared | `1 … 12` |
 | type · Figtree | `--font-sans` | `"Figtree Variable", sans-serif` |
 | Shadow/float | `--shadow-float` | `0 0 0 1px rgb(0 0 0 / 6%), 0 12px 32px -8px rgb(20 20 40 / 18%)` |
@@ -390,7 +392,7 @@ screens" page, and by counting layer names across all 119 (`Table Cell` 9,825, `
 
 | Piece | How | From the design |
 | --- | --- | --- |
-| Tokens and theme (`styles.css`), light and dark | preset, then hand-edited | Tokens page: colour; radius `control 8 / panel 14 / float 20 / badge 9999`; spacing `4 … 48`; sizes `control 40 / row 52 / header 64 / shell-top 48` |
+| Tokens and theme (`styles.css`), light and dark | preset, then hand-edited | Tokens page: colour; radius `control 8 / panel 14 / toolbar 12 / float 20 / badge 9999`; spacing `4 … 48`; sizes `control 40 / row 52 / header 64 / shell-top 48 / tab-row 46` |
 | Typography (`Display`, `Title`, `Base`, `Label`, `Small`; `Eyebrow`, `Caption`) | hand-written | Type row; `Eyebrow` ×36, `Caption` ×8 |
 | `ThemeProvider`, `ThemeToggle` | hand-written | the sun icon in every top bar |
 | `icons`: Lucide re-export, brand marks, component glyphs | hand-written | Icons row; the rail glyphs (hexagon bus, dash line, arrow link, …) |
@@ -450,7 +452,7 @@ screens" page, and by counting layer names across all 119 (`Table Cell` 9,825, `
 
 | Piece | How | From the design |
 | --- | --- | --- |
-| `AppShell`: top bar 48, tab row 40, content | hand-written | every frame |
+| `AppShell`: top bar 48, a 46px tab row with the 40px tabs on its bottom edge, content | hand-written | every frame |
 | `Breadcrumb` | CLI | |
 | `NavList`: collapsible section, item with glyph, label and count; collapsed rail | CLI (`Sidebar`) + variant | the Components rail |
 | `PageHeader`, `PageSection`, `SectionLabel`, `PageBody` | hand-written | "Home", "Recent runs", "Projects · View all" |
