@@ -11,6 +11,7 @@ from tz_ps_workflow._graph import (
     Variable,
     WorkflowGraph,
 )
+from tz_ps_workflow._node_statuses import NodeState, NodeStatus, list_node_statuses
 from tz_ps_workflow._stored_runs import read_run_graph
 
 __all__ = [
@@ -18,10 +19,13 @@ __all__ = [
     "ConditionStep",
     "FinishCheck",
     "LoopStep",
+    "NodeState",
+    "NodeStatus",
     "Step",
     "StepCall",
     "Variable",
     "WorkflowGraph",
     "bind_arguments",
+    "list_node_statuses",
     "read_run_graph",
 ]
