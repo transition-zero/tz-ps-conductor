@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { CircleAlertIcon, InfoIcon } from "lucide-react";
+import { CircleAlertIcon, InfoIcon } from "@transitionzero/ui/icons";
 import { expect } from "storybook/test";
 import { Alert, AlertDescription, AlertTitle } from "./alert";
 

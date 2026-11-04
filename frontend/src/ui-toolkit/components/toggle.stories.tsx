@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { BoldIcon } from "lucide-react";
+import { BoldIcon } from "@transitionzero/ui/icons";
 import { Toggle } from "./toggle";
 
 const meta = {

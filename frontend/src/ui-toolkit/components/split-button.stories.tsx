@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { PlusIcon } from "lucide-react";
+import { PlusIcon } from "@transitionzero/ui/icons";
 import { expect, fn, userEvent } from "storybook/test";
 import { Button } from "./button";
 import { SplitButton, SplitButtonTrigger } from "./split-button";

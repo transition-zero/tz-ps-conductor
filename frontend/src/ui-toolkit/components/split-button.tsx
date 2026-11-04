@@ -1,5 +1,5 @@
+import { ChevronDownIcon } from "@transitionzero/ui/icons";
 import { cn } from "cn";
-import { ChevronDownIcon } from "lucide-react";
 import { Button } from "./button";
 
 function SplitButton({ className, ...props }: React.ComponentProps<"div">) {

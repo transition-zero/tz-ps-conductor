@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { ColumnsIcon, MapIcon } from "lucide-react";
+import { ColumnsIcon, MapIcon } from "@transitionzero/ui/icons";
 import { useState } from "react";
 import { expect, fn, userEvent } from "storybook/test";
 import { ToggleGroup, ToggleGroupItem } from "./toggle-group";

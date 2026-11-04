@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { EllipsisIcon } from "lucide-react";
+import { EllipsisIcon } from "@transitionzero/ui/icons";
 import { expect, fn, userEvent } from "storybook/test";
 import { IconButton } from "./icon-button";
 

@@ -5,9 +5,9 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@transitionzero/ui/components/tooltip";
+import { InfoIcon } from "@transitionzero/ui/icons";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import { InfoIcon } from "lucide-react";
 import { useMemo } from "react";
 
 function FieldSet({ className, ...props }: React.ComponentProps<"fieldset">) {

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { LayoutGridIcon, MapIcon } from "lucide-react";
+import { LayoutGridIcon, MapIcon } from "@transitionzero/ui/icons";
 import { expect, userEvent } from "storybook/test";
 import { resolvedColour } from "../lib/resolved-colour";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";

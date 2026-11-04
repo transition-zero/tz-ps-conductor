@@ -1,7 +1,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
+import { ArrowRightIcon } from "@transitionzero/ui/icons";
 import { cn } from "cn";
-import { ArrowRightIcon } from "lucide-react";
 
 function Link({
 	className,

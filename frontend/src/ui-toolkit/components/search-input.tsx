@@ -3,8 +3,8 @@ import {
 	InputGroupAddon,
 	InputGroupInput,
 } from "@transitionzero/ui/components/input-group";
+import { SearchIcon } from "@transitionzero/ui/icons";
 import { cn } from "cn";
-import { SearchIcon } from "lucide-react";
 import type * as React from "react";
 
 function SearchInput({

@@ -1,6 +1,6 @@
 import { Button } from "@transitionzero/ui/components/button";
+import { FileUpIcon } from "@transitionzero/ui/icons";
 import { cn } from "cn";
-import { FileUpIcon } from "lucide-react";
 import { type DragEvent, useId, useRef, useState } from "react";
 
 function FileDropZone({

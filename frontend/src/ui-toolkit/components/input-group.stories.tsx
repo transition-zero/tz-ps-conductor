@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { AtSignIcon } from "lucide-react";
+import { AtSignIcon } from "@transitionzero/ui/icons";
 import { expect, userEvent } from "storybook/test";
 import { resolvedColour } from "../lib/resolved-colour";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./input-group";
