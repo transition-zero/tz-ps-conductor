@@ -556,6 +556,13 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   when it failed. `await run` waits for the end whatever the outcome. The step key of a
   step is its id, and a run refuses a condition or a loop (`UnsupportedWorkflowError`).
   `InProcessStepRecorder` (`tz_ps_ports`) keeps nothing, so a run stops with its process.
+- **A change is a plain value of a step argument, and a `NetworkRef` is a plain value.**
+  A change holds one plain value that is not a collection, or a reference, which the
+  generated module writes as `Add(step_mw)`. `StepCall.list_values` gives a change's value
+  after the change, so the read set, the loop variables and the imports see the reference
+  inside it. A `NetworkRef` is written as `NetworkRef(project=..., name=...)`, so
+  `as_new_network` can name a network that does not exist yet; a `NetworkRef` variable
+  cannot, because a run pins it.
 
 ### Network file imports
 

@@ -89,5 +89,14 @@ def save(net: Network, title: str, description: str | None = None) -> None:
     net.save(title=title, description=description or "")
 
 
+@step(name="testing.save_another_version", version=1, recovery=Recovery.RECOMPUTE)
+def save_another_version(net: Network, title: str) -> Network:
+    """Another writer saves a new version of the network while the run goes on."""
+    held = Project.get(net.project_name).get_network(net.name)
+    held.description = title
+    held.save(title=title)
+    return net
+
+
 def build_unchanged_network(net: Network) -> Network:
     return net

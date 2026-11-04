@@ -5,14 +5,7 @@ from collections.abc import Callable
 
 import pytest
 from tz_ps_models import NetworkRef
-from tz_ps_testing.builtin_step_stand_ins import (
-    OnInfeasible,
-    check_predicate,
-    load,
-    save,
-    solve,
-    update_component,
-)
+from tz_ps_testing.builtin_step_stand_ins import OnInfeasible, solve
 from tz_ps_testing.workflow_steps import (
     build_unchanged_network,
     calculate_component_count,
@@ -41,6 +34,7 @@ from tz_ps_workflow import (
     Var,
     Workflow,
 )
+from tz_ps_workflow.steps import Add, Set, check_predicate, load, save, update_component
 
 _LITERAL_STEPS = """\
 from typing import Literal
@@ -68,7 +62,7 @@ def _start_workflow() -> Workflow:
 
 def _build_raise() -> LoopBody:
     return LoopBody().add_step(
-        "raise", update_component, LoopInput(), "Generator", "gas", p_nom=Var("step_mw")
+        "raise", update_component, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw"))
     )
 
 
@@ -77,7 +71,9 @@ def _build_body() -> LoopBody:
         LoopBody()
         .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
         .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
-        .add_step("raise", update_component, LoopInput(), "Generator", "gas", p_nom=Var("step_mw"))
+        .add_step(
+            "raise", update_component, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw"))
+        )
     )
 
 
@@ -186,7 +182,7 @@ def test_add_loop_until_refuses_a_stop_value_of_another_type_than_its_input() ->
         LoopBody()
         .add_step("solve", solve)
         .set_finished_when(Output("solve").is_feasible, value=Output("solve"))
-        .add_step("raise", update_component, LoopInput(), "Generator", "gas", p_nom=1.0)
+        .add_step("raise", update_component, LoopInput(), "Generator", "gas", p_nom=Set(1.0))
     )
 
     with pytest.raises(TypeMismatchError, match="'raise-loop'.*SolveResult.*Network"):
@@ -298,7 +294,9 @@ def test_a_variable_that_a_body_reads_must_not_take_a_keyword_of_loop_until(
     )
     body = (
         LoopBody()
-        .add_step("raise", update_component, LoopInput(), "Generator", "gas", p_nom=Var(variable))
+        .add_step(
+            "raise", update_component, LoopInput(), "Generator", "gas", p_nom=Add(Var(variable))
+        )
         .set_finished_when(Var(variable) > 1.0, value=LoopInput())
     )
 

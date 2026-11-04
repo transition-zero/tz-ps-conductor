@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from tz_ps_workflow._arguments import iterate_bound_arguments
+from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._condition_types import validate_condition_types
 from tz_ps_workflow._graph import (
     ConditionStep,
@@ -94,10 +95,18 @@ class _GraphCheck:
 
 def _validate_reference_arguments(scope: Scope, call: StepCall) -> None:
     for argument in iterate_bound_arguments(call):
+        place = argument.build_place(call)
         if isinstance(argument.value, Reference):
-            place = argument.build_place(call)
             source = scope.get_reference_type(argument.value, place)
             _validate_reference_type(source, argument.annotation, f"{place} reads")
+        elif isinstance(argument.value, AttributeChange):
+            _validate_change_reference(scope, argument.value, place)
+
+
+def _validate_change_reference(scope: Scope, change: AttributeChange, place: str) -> None:
+    if isinstance(change.value, Reference):
+        source = scope.get_reference_type(change.value, place)
+        _validate_reference_type(source, change.operand_type, f"{place} reads in a change")
 
 
 def _validate_reference_type(source: object, target: object, place: str) -> None:
