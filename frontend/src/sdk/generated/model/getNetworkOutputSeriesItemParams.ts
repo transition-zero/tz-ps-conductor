@@ -54,18 +54,16 @@
  */
 
 export type GetNetworkOutputSeriesItemParams = {
-/**
- * Read this version rather than the latest.
- */
-version?: string;
-/**
- * The index of the first timestep to read. Below zero is a 422.
- * @minimum 0
- */
-offset?: number;
-/**
- * The most timesteps to read. Left out, the window runs to the last one. Below one is a 422.
- * @minimum 1
- */
-limit?: number;
+  /** Read this version rather than the latest. */
+  version?: string;
+  /**
+   * The index of the first timestep to read. Below zero is a 422.
+   * @minimum 0
+   */
+  offset?: number;
+  /**
+   * The most timesteps to read. Left out, the window runs to the last one. Below one is a 422.
+   * @minimum 1
+   */
+  limit?: number;
 };

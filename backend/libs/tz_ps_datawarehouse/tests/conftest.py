@@ -10,7 +10,8 @@ from typing import Any, NamedTuple
 
 import pytest
 from embedded_postgres.postgres_server import PostgresServer
-from sqlalchemy import create_engine, insert, text
+from sqlalchemy import create_engine, event, insert, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
@@ -136,6 +137,24 @@ _RECORD_RUN = (
     "VALUES (:run_id, 'handover', 'pypsa', 'load/topology.json', 'load/series.parquet', "
     "'new-version', '{}', now()) ON CONFLICT (run_id) DO NOTHING"
 )
+
+
+@pytest.fixture()
+def fetched_rows() -> Iterator[list[dict[str, Any]]]:
+    """Every row fetched whose statement answered a ``component_type`` column."""
+    rows: list[dict[str, Any]] = []
+
+    def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
+        columns = [column[0] for column in cursor.description or ()]
+        if "component_type" in columns:
+            # asyncpg's adapted cursor holds every fetched row in `_rows` until it is read.
+            rows.extend(dict(zip(columns, fetched, strict=True)) for fetched in cursor._rows)
+
+    event.listen(Engine, "after_cursor_execute", record)
+    try:
+        yield rows
+    finally:
+        event.remove(Engine, "after_cursor_execute", record)
 
 
 @pytest.fixture()
@@ -337,6 +356,9 @@ class _Warehouses(NamedTuple):
     """False for a backend whose stored document holds every series apart, as its length,
     however short."""
 
+    keeps_run_values: bool = True
+    """False for a backend that keeps no run values, which the run values tests assert."""
+
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
@@ -375,6 +397,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         renames_networks=False,
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
+        keeps_run_values=False,
     )
 
 
@@ -456,6 +479,11 @@ def writes_series_inline(_both_warehouses: _Warehouses) -> bool:
 
 
 @pytest.fixture()
+def keeps_run_values(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.keeps_run_values
+
+
+@pytest.fixture()
 def needs_series(_both_warehouses: _Warehouses) -> None:
     if not _both_warehouses.stores_series:
         pytest.skip("this backend stores no series yet")
@@ -500,8 +528,10 @@ def _build_solved_handover(
     store: InMemoryObjectStore | None = None,
     prefix: str = "handover/job-1/0/output",
     framework_name: str = "pypsa",
+    run_values: list[tuple[Any, ...]] | None = None,
 ) -> SolvedFixture:
-    """The output handover a solve writes, without running one."""
+    """The output handover a solve writes, without running one. ``run_values`` are rows
+    in ``RUN_VALUES_COLUMNS``; given, the handover holds a run values object."""
     import duckdb
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
@@ -510,6 +540,7 @@ def _build_solved_handover(
         held,
         topology=ObjectKey(f"{prefix}/topology.json"),
         series=ObjectKey(f"{prefix}/series.parquet"),
+        run_values=None if run_values is None else ObjectKey(f"{prefix}/run_values.parquet"),
     )
     document = _solved_topology(status, metadata or {}, timesteps, statics or [], framework_name)
     with handover.open_topology_for_write() as stream:
@@ -528,7 +559,21 @@ def _build_solved_handover(
         if rows:
             connection.executemany("INSERT INTO solved VALUES (?, ?, ?, ?, ?)", rows)
         connection.execute(f"COPY (SELECT * FROM solved) TO '{SERIES_URL}' (FORMAT PARQUET)")
+        if run_values is not None:
+            _write_run_values(connection, run_values)
     return SolvedFixture(handover, held)
+
+
+def _write_run_values(connection: Any, rows: list[tuple[Any, ...]]) -> None:
+    from tz_ps_duckdb_filesystem import RUN_VALUES_URL
+
+    connection.execute(
+        "CREATE TABLE run_values (kind VARCHAR, name VARCHAR, component_type VARCHAR, "
+        "component_name VARCHAR, timestep_index INTEGER, value DOUBLE)"
+    )
+    if rows:
+        connection.executemany("INSERT INTO run_values VALUES (?, ?, ?, ?, ?, ?)", rows)
+    connection.execute(f"COPY (SELECT * FROM run_values) TO '{RUN_VALUES_URL}' (FORMAT PARQUET)")
 
 
 @pytest.fixture()

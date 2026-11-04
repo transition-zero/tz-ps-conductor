@@ -11,9 +11,10 @@ import {
 } from "antlr4ng";
 import { ExpressionLexer } from "./generated/ExpressionLexer";
 import {
+	ArgumentsContext,
 	ExpressionParser,
+	FactorContext,
 	SenseContext,
-	TermContext,
 } from "./generated/ExpressionParser";
 import messages from "./generated/messages.json";
 
@@ -130,8 +131,8 @@ function first(refusals: SyntaxRefusal[]): SyntaxRefusal | undefined {
 	);
 }
 
-// What the grammar takes but a constraint refuses: a strict or single-`=` sense, and a
-// number too large to hold.
+// What the grammar takes but a constraint refuses: a strict or single-`=` sense, a
+// number too large to hold, and a second `over=` in one call.
 function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 	if (node instanceof SenseContext) {
 		const key =
@@ -139,7 +140,7 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 		if (key !== undefined && node.start !== null) {
 			yield { message: refusal(key), position: node.start.start };
 		}
-	} else if (node instanceof TermContext) {
+	} else if (node instanceof FactorContext) {
 		const number = node.NUMBER();
 		if (number !== null && !Number.isFinite(Number(number.getText()))) {
 			yield {
@@ -147,7 +148,19 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 				position: number.symbol.start,
 			};
 		}
-	} else if (!(node instanceof TerminalNode)) {
+	} else if (node instanceof ArgumentsContext) {
+		const [, second] = node
+			.argument()
+			.map((argument) => argument.OVER())
+			.filter((over) => over !== null);
+		if (second !== undefined) {
+			yield {
+				message: refusal("repeated_over"),
+				position: second.symbol.start,
+			};
+		}
+	}
+	if (!(node instanceof TerminalNode)) {
 		for (let index = 0; index < node.getChildCount(); index += 1) {
 			const child = node.getChild(index);
 			if (child !== null) {
@@ -164,20 +177,6 @@ function syntaxError(
 	const found = error.token;
 	const previous =
 		found.tokenIndex > 0 ? stream.get(found.tokenIndex - 1).type : undefined;
-	// A `)` closes a quantity or a filter's `in (…)` list; only after the list is `]` expected.
-	if (
-		found.type === ExpressionParser.STAR &&
-		previous === ExpressionParser.RPAR &&
-		!error.expected.has("RSQB")
-	) {
-		let after = stream.get(found.tokenIndex + 1).type;
-		if (after === ExpressionParser.MINUS) {
-			after = stream.get(found.tokenIndex + 2).type;
-		}
-		const key =
-			after === ExpressionParser.SUM ? "product" : "number_after_quantity";
-		return { message: refusal(key), position: found.start };
-	}
 	return {
 		message: syntaxMessage(
 			error.expected,
