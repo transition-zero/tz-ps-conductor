@@ -16,7 +16,6 @@ class Bracketed:
     opening: str
     items: tuple[Code, ...]
     closing: str
-    is_one_tuple: bool = False
 
 
 @dataclass(frozen=True)
@@ -63,7 +62,7 @@ def build_flat_text(code: Code) -> str:
     if isinstance(code, Assignment):
         return f"{code.target} = {build_flat_text(code.value)}"
     inner = ", ".join(build_flat_text(item) for item in code.items)
-    return f"{code.opening}{inner}{',' if code.is_one_tuple else ''}{code.closing}"
+    return f"{code.opening}{inner}{code.closing}"
 
 
 def build_import_lines(module: str, names: Sequence[str]) -> list[str]:

@@ -483,7 +483,7 @@ _LONG_FLAGS = (
 )
 _LONG_COST = "the_maximum_cost_of_the_system_in_euros"
 _LONG_SOLVE = "solve-with-a-long-identifier-for-layout"
-_NAMES = tuple(f"generator-with-a-long-name-{number}" for number in range(1, 4))
+_NAMES = [f"generator-with-a-long-name-{number}" for number in range(1, 4)]
 
 
 def _build_flag(number: int) -> Var:
@@ -513,28 +513,28 @@ _LONG_CONDITIONS: dict[str, Condition | Reference] = {
     "two-groups": All(Any(_build_flag(0), _build_flag(1)), Any(_build_flag(2), _build_flag(3))),
     "not-of-a-join": Not(Any(_build_flag(0), _build_flag(1), _build_flag(2))),
     "not-first": All(Not(Any(_build_flag(0), _build_flag(1))), _build_flag(2)),
-    "last-tuple": Equal(_NAMES_OUTPUT, _NAMES),
-    "first-tuple": Equal(_NAMES, _NAMES_OUTPUT),
-    "flag-and-tuple": All(_build_flag(3), Equal(_NAMES_OUTPUT, _NAMES)),
-    "long-head-and-tuple": All(_SOLVE.objective < Var(_LONG_COST), Equal(_NAMES_OUTPUT, _NAMES)),
-    "three-and-a-tuple": All(_build_flag(3), _build_flag(3), Equal(_NAMES_OUTPUT, _NAMES)),
+    "last-list": Equal(_NAMES_OUTPUT, _NAMES),
+    "first-list": Equal(_NAMES, _NAMES_OUTPUT),
+    "flag-and-list": All(_build_flag(3), Equal(_NAMES_OUTPUT, _NAMES)),
+    "long-head-and-list": All(_SOLVE.objective < Var(_LONG_COST), Equal(_NAMES_OUTPUT, _NAMES)),
+    "three-and-a-list": All(_build_flag(3), _build_flag(3), Equal(_NAMES_OUTPUT, _NAMES)),
     "long-comparison": _SOLVE.objective < Var(_LONG_COST),
-    "empty-tuple": All(Equal(_NAMES_OUTPUT, ()), _build_flag(0)),
+    "empty-list": All(Equal(_NAMES_OUTPUT, []), _build_flag(0)),
     "deep": Any(
         _build_flag(0), All(_build_flag(1), Any(_build_flag(2), _build_flag(3)), _SOLVE.is_feasible)
     ),
     "not-of-a-comparison": Not(_SOLVE.objective >= Var(_LONG_COST)),
-    "two-tuples": All(Equal(_NAMES_OUTPUT, _NAMES), Equal(_NAMES_OUTPUT, _NAMES[:2])),
+    "two-lists": All(Equal(_NAMES_OUTPUT, _NAMES), Equal(_NAMES_OUTPUT, _NAMES[:2])),
     "comparison-that-splits": All(
         _build_flag(3), _SOLVE.objective < Var(_LONG_COST), _build_flag(0)
     ),
     "long-tail-after-a-group": Any(
         All(_build_flag(3), _build_flag(3)), _SOLVE.objective < Var(_LONG_COST)
     ),
-    "long-tail-after-a-tuple": Any(
-        NotEqual(("gas", "coal"), _NAMES_OUTPUT), _SOLVE.objective < Var(_LONG_COST)
+    "long-tail-after-a-list": Any(
+        NotEqual(["gas", "coal"], _NAMES_OUTPUT), _SOLVE.objective < Var(_LONG_COST)
     ),
-    "long-tail-after-a-first-tuple": All(
+    "long-tail-after-a-first-list": All(
         NotEqual(_NAMES, _NAMES_OUTPUT), _SOLVE.objective >= Var(_LONG_COST)
     ),
 }
@@ -567,7 +567,7 @@ def test_each_long_condition_is_laid_out_as_ruff_lays_it_out(
 
 
 def _build_random_leaf(chooser: random.Random) -> Condition | Reference:
-    kind = chooser.choice(["flag", "order", "long-order", "equal", "tuple", "first-tuple"])
+    kind = chooser.choice(["flag", "order", "long-order", "equal", "list", "first-list"])
     if kind == "flag":
         flags: list[Reference] = [*map(_build_flag, range(4)), _SOLVE.is_feasible]
         return chooser.choice(flags)
@@ -577,7 +577,7 @@ def _build_random_leaf(chooser: random.Random) -> Condition | Reference:
         return _SOLVE.objective < Var(_LONG_COST)
     if kind == "equal":
         return Equal(Var("label"), chooser.choice(["x", "a label long enough to matter here"]))
-    if kind == "tuple":
+    if kind == "list":
         return Equal(_NAMES_OUTPUT, _NAMES[: chooser.randint(0, 3)])
     return NotEqual(_NAMES[: chooser.randint(1, 3)], _NAMES_OUTPUT)
 
