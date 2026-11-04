@@ -696,7 +696,7 @@ def check_network_derived_values(
     projects: ProjectsDep,
 ) -> schemas.DerivedValueCheck:
     sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
-    problems = projects.get(project).check_derived_values(name, sent)
+    problems = projects.get(project).list_derived_value_problems(name, sent)
     return schemas.DerivedValueCheck(
         derived_values=[
             schemas.CheckedDerivedValue(

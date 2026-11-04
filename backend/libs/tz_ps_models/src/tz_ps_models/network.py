@@ -745,13 +745,13 @@ class NetworkModel(NamedModel):
         registered is checked against the shared grammar alone."""
         errors = [
             problem
-            for problem in self.check_derived_values(self.derived_values)
+            for problem in self.list_derived_value_problems(self.derived_values)
             if problem.severity is ProblemSeverity.ERROR
         ]
         if errors:
             raise InvalidDerivedValuesError(errors)
 
-    def check_derived_values(
+    def list_derived_value_problems(
         self, derived_values: Sequence[DerivedValue]
     ) -> list[ConstraintProblem]:
         """Every problem of ``derived_values`` on this network, warnings included, raising
