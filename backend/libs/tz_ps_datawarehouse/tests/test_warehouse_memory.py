@@ -20,6 +20,7 @@ from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_testing.rss_growth import (
     GrowthForEachAddedValue,
     RssGrowth,
+    build_median_growth,
     calculate_growth_for_each_added_value,
     parse_rss_growth,
 )
@@ -39,7 +40,8 @@ LARGE_SERIES_COUNT = 1_142
 
 _MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 5.4
 """The highest of eighteen runs on Linux, three writes and three edits for each kind, which
-measured 0.0 to 5.4 bytes."""
+measured 0.0 to 5.4 bytes. On one Apple Silicon Mac the median of three runs measured 9.1 and
+9.2 bytes for a write and 6.7 and 8.9 for an edit, on the git and non-versioned kinds."""
 
 _WRITE_BYTES_FOR_EACH_ADDED_VALUE = 16
 """Raise it only with a new measurement in ``_MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
@@ -54,7 +56,7 @@ _READ_BYTES_FOR_EACH_ADDED_VALUE = 16
 
 _MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 18.8
 """The higher of two runs on one Apple Silicon Mac, one for each kind, which measured 18.5 and
-18.8 bytes."""
+18.8 bytes. The median of three runs on the same Mac measured 18.7 and 18.9."""
 
 _MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 24
 """Raise it only with a new measurement in ``_MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE``."""
@@ -63,6 +65,10 @@ _BYTES_PER_PYTHON_FLOAT = 32
 """24 for the float object and 8 for the reference to it."""
 
 _CHILD_SECONDS = 600
+
+_REPEATS = 3
+"""Each limit holds the median of this many runs, never one: a single write on a macOS runner
+measured 16.3 bytes against a limit of 16, and passed when run again."""
 
 _KINDS = [WarehouseKind.NON_VERSIONED, WarehouseKind.GIT, WarehouseKind.POSTGRESQL]
 
@@ -74,8 +80,9 @@ class _Storage(NamedTuple):
 
 class _Storages(NamedTuple):
     kind: WarehouseKind
-    small: _Storage
-    large: _Storage
+    pairs: tuple[tuple[_Storage, _Storage], ...]
+    """A small and a large storage for each repeat, because a repeat on the same storage
+    would find the network already there."""
 
 
 @pytest.fixture(params=_KINDS, ids=[kind.value for kind in _KINDS])
@@ -83,20 +90,23 @@ def storages(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[_Storag
     """A PostgreSQL warehouse holds each network in a database of its own, as each other kind
     holds it under a root of its own."""
     kind: WarehouseKind = request.param
+    roots = [(tmp_path / f"small-{run}", tmp_path / f"large-{run}") for run in range(_REPEATS)]
     if kind is not WarehouseKind.POSTGRESQL:
         yield _Storages(
-            kind, _Storage(tmp_path / "small", None), _Storage(tmp_path / "large", None)
+            kind, tuple((_Storage(small, None), _Storage(large, None)) for small, large in roots)
         )
         return
     from tz_ps_testing.postgresql import create_test_database
 
     server = request.getfixturevalue("postgresql_server")
     with ExitStack() as databases:
-        small, large = (
-            databases.enter_context(contextmanager(create_test_database)(server)) for _ in range(2)
-        )
+
+        def create() -> str:
+            return databases.enter_context(contextmanager(create_test_database)(server))
+
         yield _Storages(
-            kind, _Storage(tmp_path / "small", small), _Storage(tmp_path / "large", large)
+            kind,
+            tuple((_Storage(small, create()), _Storage(large, create())) for small, large in roots),
         )
 
 
@@ -131,11 +141,14 @@ def _measure_the_last_call(
 
 
 def _measure_each_added_value(storages: _Storages, calls: Sequence[str]) -> GrowthForEachAddedValue:
-    small = _measure_the_last_call(storages.small, storages.kind, SMALL_SERIES_COUNT, calls)
-    large = _measure_the_last_call(storages.large, storages.kind, LARGE_SERIES_COUNT, calls)
-    assert small.values_held == SMALL_SERIES_COUNT * TIMESTEP_COUNT
-    assert large.values_held == LARGE_SERIES_COUNT * TIMESTEP_COUNT
-    return calculate_growth_for_each_added_value(calls[-1], small, large)
+    growths = []
+    for small_storage, large_storage in storages.pairs:
+        small = _measure_the_last_call(small_storage, storages.kind, SMALL_SERIES_COUNT, calls)
+        large = _measure_the_last_call(large_storage, storages.kind, LARGE_SERIES_COUNT, calls)
+        assert small.values_held == SMALL_SERIES_COUNT * TIMESTEP_COUNT
+        assert large.values_held == LARGE_SERIES_COUNT * TIMESTEP_COUNT
+        growths.append(calculate_growth_for_each_added_value(calls[-1], small, large))
+    return build_median_growth(growths)
 
 
 def test_each_value_a_write_adds_holds_a_few_bytes(storages: _Storages) -> None:

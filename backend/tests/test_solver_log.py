@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
-from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,9 +16,9 @@ from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer.network import Network
 
-_TIMEOUT_SECONDS = 60.0
 _EXAMPLE_3 = Path(__file__).parent / "fixtures" / "example_3.nc"
 _CONCURRENT_SOLVES = DurableConfig().worker_concurrency
 
@@ -34,17 +32,8 @@ def _texts(runner: Runner, run_id: str) -> list[str]:
 
 
 def _settled(run: SolveRun) -> SolveRun:
-    run.runner.build_attempt_completion(run.run_id).future.result(timeout=_TIMEOUT_SECONDS)
+    run.runner.build_attempt_completion(run.run_id).future.result(timeout=TIMEOUT_SECONDS)
     return run
-
-
-def _wait_until(holds: Callable[[], bool]) -> bool:
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if holds():
-            return True
-        time.sleep(0.05)
-    return False
 
 
 def _registry_of(solver: object) -> SolverRegistry:
@@ -64,7 +53,7 @@ class _BlockingSolver:
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         request.log.write([_line("Running HiGHS")])
-        self._release.wait(_TIMEOUT_SECONDS)
+        self._release.wait(TIMEOUT_SECONDS)
         return write_solved_handover(request.output_handover)
 
 
@@ -80,7 +69,7 @@ def test_lines_are_stored_before_the_solve_finishes(
 
     # Assert
     try:
-        assert _wait_until(lambda: _texts(runner, run.run_id) == ["Running HiGHS"])
+        wait_until(lambda: _texts(runner, run.run_id) == ["Running HiGHS"])
         assert run.get_status() is JobStatus.RUNNING
     finally:
         release.set()
@@ -94,7 +83,7 @@ class _InterleavingSolver:
     framework = tz_ps_pypsa.FRAMEWORK_NAME
 
     def __init__(self) -> None:
-        self._barrier = threading.Barrier(_CONCURRENT_SOLVES, timeout=_TIMEOUT_SECONDS)
+        self._barrier = threading.Barrier(_CONCURRENT_SOLVES, timeout=TIMEOUT_SECONDS)
 
     def is_provisioned(self) -> bool:
         return True
