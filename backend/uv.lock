@@ -3973,6 +3973,11 @@ dependencies = [
     { name = "tz-ps-sienna" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-testing" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "h5py", specifier = "==3.15.1" },
@@ -3983,6 +3988,9 @@ requires-dist = [
     { name = "tz-ps-reader-support", editable = "libs/tz_ps_reader_support" },
     { name = "tz-ps-sienna", editable = "libs/tz_ps_sienna" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "tz-ps-testing", editable = "libs/tz_ps_testing" }]
 
 [[package]]
 name = "tz-ps-reader-support"
