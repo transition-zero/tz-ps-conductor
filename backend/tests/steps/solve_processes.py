@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,12 +25,11 @@ from tests.steps.solve_preflight import (
     save_and_count,
     start_composer_with,
 )
+from tests.support.waits import TIMEOUT_SECONDS, stops_growing, wait_until
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 # Below every limit these scenarios set, so the start-up check passes.
 _QUERY_LIMIT_BYTES = 67_108_864
-_TIMEOUT_SECONDS = 60.0
-_QUIET_SECONDS = 1.0
 
 
 @dataclass
@@ -142,20 +140,7 @@ def orphan_context(tmp_path: Path) -> Iterator[OrphanContext]:
     yield context
     if context.parent is not None:
         context.parent.kill()
-        context.parent.wait(timeout=_TIMEOUT_SECONDS)
-
-
-def _wait_until(condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
-    while not condition():
-        assert time.monotonic() < deadline, "the condition never held"
-        time.sleep(0.05)
-
-
-def _stops_growing(path: Path) -> bool:
-    before = path.stat().st_size
-    time.sleep(_QUIET_SECONDS)
-    return path.stat().st_size == before
+        context.parent.wait(timeout=TIMEOUT_SECONDS)
 
 
 @given("a solve process that has started a child process of its own")
@@ -169,21 +154,21 @@ def _(orphan_context: OrphanContext) -> None:
             solve_process_parent.WITH_A_CHILD,
         ]
     )
-    _wait_until((orphan_context.state / solve_process_parent.HEARTBEAT).exists)
-    _wait_until((orphan_context.state / stand_ins.CHILD_HEARTBEAT).exists)
+    wait_until((orphan_context.state / solve_process_parent.HEARTBEAT).exists)
+    wait_until((orphan_context.state / stand_ins.CHILD_HEARTBEAT).exists)
 
 
 @when("the process that started the solve process is killed with SIGKILL")
 def _(orphan_context: OrphanContext) -> None:
     assert orphan_context.parent is not None
     orphan_context.parent.kill()
-    orphan_context.parent.wait(timeout=_TIMEOUT_SECONDS)
+    orphan_context.parent.wait(timeout=TIMEOUT_SECONDS)
 
 
 @then("the solve process and its child are no longer running")
 def _(orphan_context: OrphanContext) -> None:
-    _wait_until(lambda: _stops_growing(orphan_context.state / solve_process_parent.HEARTBEAT))
-    _wait_until(lambda: _stops_growing(orphan_context.state / stand_ins.CHILD_HEARTBEAT))
+    wait_until(lambda: stops_growing(orphan_context.state / solve_process_parent.HEARTBEAT))
+    wait_until(lambda: stops_growing(orphan_context.state / stand_ins.CHILD_HEARTBEAT))
 
 
 class _UnprovisionedStub:
