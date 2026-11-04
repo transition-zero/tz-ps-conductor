@@ -1593,10 +1593,31 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> None:
         """``write`` takes the version's run values file and writes its successor."""
         commit_sha = self._get_commit_sha(key, version_id)
+        expected = _git.find_run_values_ref_sha(self._root, commit_sha)
         with TemporaryDirectory() as scratch:
             fresh = Path(scratch) / "fresh.parquet"
             write(_git.find_run_values(self._root, commit_sha, Path(scratch)), fresh)
-            _git.write_run_values_ref(self._root, commit_sha, fresh)
+            self._write_after_any_pending_rename(
+                lambda: self._write_run_values_ref(key, commit_sha, fresh, expected)
+            )
+
+    def _write_run_values_ref(
+        self, key: NetworkKey, commit_sha: str, run_values: Path, expected: str
+    ) -> None:
+        """Under the lock a delete holds, so no ref outlives its version, and a merge
+        that read the run values another write has since replaced raises."""
+        with self._mirror.hold(key):
+            refs = self._read_refs_of(key, commit_sha)
+            if self._is_a_rename_pending(key, refs):
+                raise _PendingRenameError(key.project)
+            current_sha = self._find_current_sha(key, refs)
+            if current_sha is None:
+                raise_logged(logger, NetworkNotFoundError(key))
+            if not self._has_version(key, VersionId(commit_sha), refs):
+                raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
+            _git.write_run_values_ref(self._root, commit_sha, run_values, expected=expected)
+            if current_sha == commit_sha:
+                self._publish_version(key, *_build_segments(key), commit_sha)
 
     def list_versions(
         self,

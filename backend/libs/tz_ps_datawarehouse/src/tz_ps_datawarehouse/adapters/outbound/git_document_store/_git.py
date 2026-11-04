@@ -1007,11 +1007,17 @@ def list_tree_entries_with_run_values(root: Path, commit_sha: str) -> list[TreeE
     return entries
 
 
-def write_run_values_ref(root: Path, commit_sha: str, run_values: Path) -> None:
+def find_run_values_ref_sha(root: Path, commit_sha: str) -> str:
+    """The version's run values ref's sha, or UNBORN when none were added after its
+    commit."""
+    return find_ref_sha(root, build_run_values_ref(commit_sha)) or UNBORN
+
+
+def write_run_values_ref(root: Path, commit_sha: str, run_values: Path, *, expected: str) -> None:
     """Points the version's run values ref at ``run_values``' bytes. Raises GitCommandError
-    when another write moved the ref since ``find_run_values_sha`` read it."""
+    when the ref no longer holds ``expected``, which the caller reads before it reads the
+    run values ``run_values`` was built from."""
     ref = build_run_values_ref(commit_sha)
-    expected = find_ref_sha(root, ref) or UNBORN
     (blob_sha,) = write_objects_from_files(root, [run_values])
     update_refs(root, [RefUpdate(ref, blob_sha, expected)])
 
