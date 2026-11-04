@@ -32,6 +32,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.conftest import StubFramework
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -41,7 +42,6 @@ _NETWORK = "n"
 _FRAMEWORK = "stub"
 _ATTACHMENT = "stub/blob.bin"
 _PAYLOAD = b"opaque carried bytes, kept beside the document " * 4
-_TIMEOUT_SECONDS = 60.0
 
 _KINDS = {"git": WarehouseKind.GIT, "JSON": WarehouseKind.NON_VERSIONED}
 
@@ -391,7 +391,7 @@ def _(attachments_context: AttachmentsContext, build_durable_runner: BuildDurabl
     solvers.add_solver(_OutcomeSolver(attachments_context.outcome))
     runner = build_durable_runner(solvers)
     run = _load_current().solve(runner=runner)
-    runner.build_attempt_completion(run.run_id).future.result(timeout=_TIMEOUT_SECONDS)
+    runner.build_attempt_completion(run.run_id).future.result(timeout=TIMEOUT_SECONDS)
     output = runner.runs.get(run.run_id).output_version_id
     assert output is not None
     attachments_context.result = Project.get(_PROJECT).get_network(_NETWORK, version_id=output)
