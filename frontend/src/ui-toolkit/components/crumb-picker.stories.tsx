@@ -152,3 +152,18 @@ export const NoResults: Story = {
 		await expect(screen.queryByRole("listbox")).toBeNull();
 	},
 };
+
+export const SearchIgnoresCurrent: Story = {
+	play: async ({ canvas }) => {
+		await userEvent.click(
+			canvas.getByRole("button", { name: /switch project/ }),
+		);
+		await waitFor(() => expect(screen.getByRole("combobox")).toHaveFocus());
+		await userEvent.keyboard("cur");
+
+		await waitFor(() => expect(screen.getByText("No projects.")).toBeVisible());
+		await expect(
+			screen.queryByRole("option", { name: "Aurelia demo current" }),
+		).toBeNull();
+	},
+};

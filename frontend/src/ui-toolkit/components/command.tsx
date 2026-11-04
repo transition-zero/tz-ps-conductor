@@ -156,9 +156,12 @@ function CommandSeparator({
 	);
 }
 
+// cmdk matches on the item's text, which would take in the hidden "current"; an item
+// whose children are not a plain string passes its own `value`.
 function CommandItem({
 	className,
 	children,
+	value = typeof children === "string" ? children : undefined,
 	...props
 }: React.ComponentProps<typeof CommandPrimitive.Item> & {
 	"data-checked"?: boolean;
@@ -166,6 +169,7 @@ function CommandItem({
 	return (
 		<CommandPrimitive.Item
 			data-slot="command-item"
+			value={value}
 			className={cn(
 				"group/command-item relative flex h-10 cursor-default items-center gap-3 rounded-xl px-3 text-sm font-medium outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-accent data-selected:text-foreground group-data-[size=md]/command:text-[15px] group-data-[size=md]/command:font-normal [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5 group-data-[size=md]/command:[&_svg:not([class*='size-'])]:size-[17px] data-selected:**:[svg]:text-foreground",
 				className,
