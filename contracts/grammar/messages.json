@@ -50,6 +50,7 @@
     "arguments": "`{function}` takes one value.",
     "selection": "Name an attribute after `{type}`.",
     "step": "`{name}` names no component, so nothing can follow it.",
+    "filter_input": "A filter reads inputs only, and `{name}` is a {kind}.",
     "unknown_attribute": "`{name}` is not an attribute.",
     "intersection": "The two sides share no component. Each side's components are aligned by name, so a constraint over both has no row."
   },

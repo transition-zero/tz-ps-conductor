@@ -942,6 +942,13 @@
           "position": 10,
           "message": "`Generator.p_nom` names no component, so nothing can follow it."
         }
+      },
+      {
+        "text": "Generator[bus.marginal_price > 1].p <= 5",
+        "refusal": {
+          "position": 10,
+          "message": "A filter reads inputs only, and `Bus.marginal_price` is a result."
+        }
       }
     ]
   }
