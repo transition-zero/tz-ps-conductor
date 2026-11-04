@@ -12,7 +12,9 @@ const STATUSES = ["draft", "review", "stable"];
 // It renders nothing of its own; the theme toggle's story renders it.
 const NO_STORY = ["theme-provider"];
 
-const components = join(import.meta.dirname, "components");
+const folders = ["components", "chart"].map((folder) =>
+	join(import.meta.dirname, folder),
+);
 
 const storyFiles = import.meta.glob<
 	{ default: Meta } & Record<string, StoryObj>
@@ -20,15 +22,16 @@ const storyFiles = import.meta.glob<
 
 test("every component file has a story file beside it", () => {
 	// Arrange
-	const names = readdirSync(components)
-		.filter((file) => /^[\w-]+\.tsx$/.test(file))
-		.map((file) => file.replace(/\.tsx$/, ""))
-		.filter((name) => !NO_STORY.includes(name));
+	const names = folders.flatMap((folder) =>
+		readdirSync(folder)
+			.filter((file) => /^[\w-]+\.tsx$/.test(file))
+			.map((file) => file.replace(/\.tsx$/, ""))
+			.filter((name) => !NO_STORY.includes(name))
+			.map((name) => join(folder, name)),
+	);
 
 	// Act
-	const missing = names.filter(
-		(name) => !existsSync(join(components, `${name}.stories.tsx`)),
-	);
+	const missing = names.filter((name) => !existsSync(`${name}.stories.tsx`));
 
 	// Assert
 	expect(names.length).toBeGreaterThan(0);
