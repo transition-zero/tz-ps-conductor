@@ -139,6 +139,8 @@ export const WithLevels: Story = {
 	play: async ({ canvas }) => {
 		await expect(canvas.getAllByText("warn")).toHaveLength(1);
 		await expect(canvas.getAllByText("error")).toHaveLength(1);
+		const level = canvas.getByText("error");
+		await expect(level.scrollWidth).toBeLessThanOrEqual(level.clientWidth);
 	},
 };
 

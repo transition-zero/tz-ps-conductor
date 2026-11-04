@@ -78,7 +78,7 @@ function LogLineLevel({ className, ...props }: React.ComponentProps<"span">) {
 	return (
 		<span
 			data-slot="log-line-level"
-			className={cn("w-9", LEAD, className)}
+			className={cn("w-[5ch]", LEAD, className)}
 			{...props}
 		/>
 	);
