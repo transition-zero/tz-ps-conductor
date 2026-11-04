@@ -3,12 +3,14 @@ from collections.abc import Sequence
 from functools import cache
 from typing import Any
 
+from tz_ps_expressions import ValueLookup
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ConstraintProblem,
     ConstraintVocabulary,
     CustomConstraint,
+    DerivedValue,
     NetworkModel,
     QuantityMatchCount,
     SolveOptions,
@@ -24,6 +26,8 @@ from tz_ps_calliope.constraints import (
     count_quantity_matches,
     list_constraint_problems,
 )
+from tz_ps_calliope.derived_values import ValueLookup as CalliopeValueLookup
+from tz_ps_calliope.derived_values import list_derived_problems
 from tz_ps_calliope.import_network import import_read_model
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
@@ -60,6 +64,14 @@ class CalliopeFramework(Framework):
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]
     ) -> list[ConstraintProblem]:
         return list_constraint_problems(network, constraints)
+
+    def list_derived_value_problems(
+        self, network: NetworkModel, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        return list_derived_problems(network, derived_values)
+
+    def build_value_lookup(self, network: NetworkModel) -> ValueLookup:
+        return CalliopeValueLookup(network)
 
     def count_constraint_matches(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]

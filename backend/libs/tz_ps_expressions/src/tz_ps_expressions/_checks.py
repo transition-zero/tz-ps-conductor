@@ -269,7 +269,10 @@ def _get_measure(node: Call, framework: str) -> Measure:
         raise _build_error("not_yet", node.position, function=node.function)
     if framework.strip().lower() not in measure.frameworks:
         raise _build_error(
-            "unavailable", node.position, function=node.function, framework=framework
+            "no_prices" if measure.is_priced else "unavailable",
+            node.position,
+            function=node.function,
+            framework=framework,
         )
     return measure
 

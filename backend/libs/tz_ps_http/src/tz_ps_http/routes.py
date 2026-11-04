@@ -3123,7 +3123,7 @@ def query_run_measures(
 ) -> schemas.RunMeasures:
     key, version = runner.get_authored_version(run_id)
     try:
-        status = read_measure_status(runner.networks, key, version)
+        status = read_measure_status(runner.networks, key, version, runner.solvers)
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     table = runner.read_run_values(run_id, build_run_values_query(body))
@@ -3151,7 +3151,7 @@ def get_run_derived_values(
     holder = projects.get(key.project)
     latest = holder.get_network_record(key.name).derived_values
     try:
-        status = read_measure_status(runner.networks, key, version)
+        status = read_measure_status(runner.networks, key, version, runner.solvers)
         results = holder.calculate_derived_values(
             key.name, version_id=version, derived_values=latest
         )

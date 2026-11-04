@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
 
 PYPSA = "pypsa"
+CALLIOPE = "calliope"
 
 MEGAWATT = "MW"
 MEGAWATT_HOUR = "MWh"
@@ -25,6 +26,8 @@ class Measure:
     is_over_time: bool
     frameworks: frozenset[str]
     """Each framework's name lowercased, as the framework registry keys it."""
+    is_priced: bool = False
+    """Worked out from prices, so a framework that reports none cannot provide it."""
 
     @property
     def dimensions(self) -> tuple[str, ...]:
@@ -32,13 +35,13 @@ class Measure:
 
 
 MEASURES = (
-    Measure("optimal_capacity", MEGAWATT, False, frozenset({PYPSA})),
+    Measure("optimal_capacity", MEGAWATT, False, frozenset({PYPSA, CALLIOPE})),
     Measure("installed_capacity", MEGAWATT, False, frozenset({PYPSA})),
-    Measure("supply", MEGAWATT_HOUR, True, frozenset({PYPSA})),
-    Measure("withdrawal", MEGAWATT_HOUR, True, frozenset({PYPSA})),
-    Measure("capex", CURRENCY, False, frozenset({PYPSA})),
-    Measure("opex", CURRENCY, True, frozenset({PYPSA})),
-    Measure("revenue", CURRENCY, True, frozenset({PYPSA})),
+    Measure("supply", MEGAWATT_HOUR, True, frozenset({PYPSA, CALLIOPE})),
+    Measure("withdrawal", MEGAWATT_HOUR, True, frozenset({PYPSA, CALLIOPE})),
+    Measure("capex", CURRENCY, False, frozenset({PYPSA, CALLIOPE})),
+    Measure("opex", CURRENCY, True, frozenset({PYPSA, CALLIOPE})),
+    Measure("revenue", CURRENCY, True, frozenset({PYPSA}), is_priced=True),
 )
 
 
@@ -52,9 +55,9 @@ def list_framework_measures(framework: str) -> list[Measure]:
 
 
 BUILT_INS = (
-    Measure("capacity_factor", PER_UNIT, False, frozenset({PYPSA})),
+    Measure("capacity_factor", PER_UNIT, False, frozenset({PYPSA, CALLIOPE})),
     Measure("curtailment", MEGAWATT_HOUR, True, frozenset({PYPSA})),
-    Measure("market_value", CURRENCY_PER_MEGAWATT_HOUR, False, frozenset({PYPSA})),
+    Measure("market_value", CURRENCY_PER_MEGAWATT_HOUR, False, frozenset({PYPSA}), is_priced=True),
 )
 """``capacity_factor``: supply over the horizon over optimal capacity times its hours.
 ``curtailment``: what the component, a generator or a link, could have supplied (``p_max_pu`` times

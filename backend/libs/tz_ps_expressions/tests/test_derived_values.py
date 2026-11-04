@@ -157,18 +157,18 @@ def test_a_derived_value_refuses_what_it_cannot_read(text: str, refusal: str) ->
 
 def test_a_built_in_its_framework_does_not_provide_is_refused() -> None:
     # Act
-    found = _refusal_of("2 * market_value(Generator)", "calliope")
+    found = _refusal_of("2 * curtailment(Generator)", "calliope")
 
     # Assert
-    assert found == "4: `market_value` isn't available on calliope."
+    assert found == "4: `curtailment` isn't available on calliope."
 
 
-def test_a_measure_its_framework_does_not_provide_is_refused() -> None:
+def test_a_priced_measure_on_a_framework_without_prices_is_refused_for_want_of_prices() -> None:
     # Act
-    found = _refusal_of("revenue(Generator)", "calliope")
+    found = _refusal_of("revenue(Generator) + market_value(Generator)", "calliope")
 
     # Assert
-    assert found == "0: `revenue` isn't available on calliope."
+    assert found == "0: calliope has no prices, so `revenue` isn't available."
 
 
 def test_a_measure_aligns_by_component_with_the_other_side() -> None:

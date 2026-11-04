@@ -61,6 +61,7 @@
     "intersection": "The two sides share no component. Each side's components are aligned by name, so a constraint over both has no row.",
     "measure_selection": "`{function}` takes components, or nothing for all of them.",
     "unavailable": "`{function}` isn't available on {framework}.",
+    "no_prices": "{framework} has no prices, so `{function}` isn't available.",
     "not_yet": "`{function}` can't be used in a derived value yet.",
     "condition_in_constraint": "A constraint can't hold a condition. Conditions work in derived values, inside `count`, `mean` or `where`.",
     "condition_here": "A condition can be used only inside `count`, `mean` or `where`.",
