@@ -74,17 +74,17 @@ class NetworkImports:
         if owner.has_network(name):
             raise NetworkAlreadyExistsError(NetworkKey(project=owner.name, name=name))
         staged_file = self.staging.write_staged_file(chunks, max_bytes=max_bytes)
-        request = ImportRequest(
-            project=owner.name,
-            name=name,
-            framework=framework,
-            # Splits on both separators, for a client that sends the whole path.
-            file_name=PureWindowsPath(file_name).name,
-            staged_file=staged_file,
-            title=title,
-            description=description,
-        )
         try:
+            request = ImportRequest(
+                project=owner.name,
+                name=name,
+                framework=framework,
+                # Splits on both separators, for a client that sends the whole path.
+                file_name=PureWindowsPath(file_name).name,
+                staged_file=staged_file,
+                title=title,
+                description=description,
+            )
             submitted = self.store.submit(request)
         except BaseException:
             self.staging.discard(staged_file)

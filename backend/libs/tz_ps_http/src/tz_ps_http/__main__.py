@@ -10,7 +10,10 @@ from tz_ps_http.config import HttpServerConfig
 def main() -> None:
     server = get_config(HttpServerConfig)
     uvicorn.run(
-        build_app(allowed_origins=server.allowed_origins), host=server.host, port=server.port
+        build_app(allowed_origins=server.allowed_origins),
+        host=server.host,
+        port=server.port,
+        log_config=None,
     )
 
 

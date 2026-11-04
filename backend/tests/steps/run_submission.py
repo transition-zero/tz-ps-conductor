@@ -18,10 +18,11 @@ from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
     Job,
-    NetworkRef,
     Outcome,
     Run,
+    RunInput,
     RunMeasurements,
+    RunTarget,
     RunView,
     SeriesIdentity,
     VersionId,
@@ -58,7 +59,12 @@ def run_submission_context() -> RunSubmissionContext:
 
 
 class _NoopExecutor:
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def cancel_solve(self, job_id: str) -> None:
+        return None
+
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         return None
 
 

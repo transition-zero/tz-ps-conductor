@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { createContext, useContext } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { captureDownloads } from "#/test/download";
 import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
@@ -474,22 +476,30 @@ test("a grid first shown empty reports its width once, when its rows arrive", as
 	expect(onMeasured).toHaveBeenCalledExactlyOnceWith(640);
 });
 
-describe("editing", () => {
-	function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
-		return (
-			<input
-				aria-label="New capacity"
-				onKeyDown={(event) => {
-					if (event.key === "Enter") {
-						edits.push(`${row.id}=${event.currentTarget.value}`);
-						close();
-					}
-				}}
-			/>
-		);
-	}
+const edits: string[] = [];
 
-	const edits: string[] = [];
+function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
+	return (
+		<input
+			aria-label="New capacity"
+			onKeyDown={(event) => {
+				if (event.key === "Enter") {
+					edits.push(`${row.id}=${event.currentTarget.value}`);
+					close();
+				}
+			}}
+		/>
+	);
+}
+
+const UnitContext = createContext("none");
+
+function UnitEditor({ colId }: DataGridEditorProps<Plant>) {
+	const unit = useContext(UnitContext);
+	return <output aria-label="Editing">{`${colId} in ${unit}`}</output>;
+}
+
+describe("editing", () => {
 	const EDITABLE_COLUMNS: DataGridColumn<Plant>[] = [
 		{ field: "name", headerName: "Name" },
 		{
@@ -543,6 +553,37 @@ describe("editing", () => {
 
 		// Assert
 		expect(edits).toEqual(["p2=1000"]);
+	});
+
+	test("an editor is told its column, and reads a context provided around the grid", async () => {
+		// Arrange
+		renderWithQuery(
+			<UnitContext.Provider value="MW">
+				<DataGrid
+					columns={[
+						{ field: "name", headerName: "Name" },
+						{
+							field: "capacity",
+							headerName: "Capacity",
+							editable: true,
+							editor: UnitEditor,
+						},
+					]}
+					rows={PLANTS}
+					rowId={plantId}
+				/>
+			</UnitContext.Provider>,
+		);
+
+		// Act
+		await userEvent.dblClick(
+			await screen.findByTestId(gridTestId.cell("p2", "capacity")),
+		);
+
+		// Assert
+		expect(await screen.findByLabelText("Editing")).toHaveTextContent(
+			"capacity in MW",
+		);
 	});
 
 	test("a row the column does not allow editing opens no editor", async () => {
@@ -729,5 +770,57 @@ describe("selection", () => {
 		expect(
 			screen.queryByTestId(gridTestId.selectionColumnCheckbox("p2")),
 		).not.toBeInTheDocument();
+	});
+});
+
+describe("a header's end content", () => {
+	const withEnd = (end: ReactNode): DataGridColumn<Plant>[] => [
+		{ field: "name", headerName: "Name" },
+		{ field: "technology", headerName: "Technology", headerEnd: end },
+		{ field: "capacity", headerName: "Capacity" },
+	];
+
+	test("Tab from a header whose end holds no control moves to the next header", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				columns={withEnd(<span>2 series</span>)}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
+		);
+		const user = userEvent.setup();
+		const technology = await screen.findByTestId(
+			gridTestId.headerCell("technology"),
+		);
+		technology.focus();
+
+		// Act
+		await user.tab();
+
+		// Assert
+		expect(screen.getByTestId(gridTestId.headerCell("capacity"))).toHaveFocus();
+	});
+
+	test("Shift+Tab from the control in a header's end returns to that header", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				columns={withEnd(<a href="/series">2 series</a>)}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
+		);
+		const user = userEvent.setup();
+		const technology = await screen.findByTestId(
+			gridTestId.headerCell("technology"),
+		);
+		(await screen.findByRole("link", { name: "2 series" })).focus();
+
+		// Act
+		await user.tab({ shift: true });
+
+		// Assert
+		expect(technology).toHaveFocus();
 	});
 });

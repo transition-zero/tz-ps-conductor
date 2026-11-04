@@ -1,28 +1,32 @@
 [project]
 name = "tz-ps-http"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # FastAPI/uvicorn live only here, so the composer stays usable without a web dependency.
 dependencies = [
     "tz-ps-composer-backend",
     "tz-ps-models",
     "tz-ps-datawarehouse",
+    "tz-ps-ports",
     "tz-ps-runner",
     "fastapi>=0.142.2",
     "uvicorn>=0.30",
     "python-multipart>=0.0.20",
+    "numpy>=2",
 ]
 
 [dependency-groups]
-# Only the tests import tz_ps_ports, so the wheel must not carry it. They also build a
-# Runner, which needs the job store's SQLite driver; the runtime dependency above is on
-# the bare package for the RunStore contract alone.
-dev = ["tz-ps-ports", "tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
+# The tests build a Runner, which needs the job store's SQLite driver; the runtime
+# dependency above is on the bare package for the RunStore contract alone.
+dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
 
-# The deployment surface: `uv sync --package tz-ps-http --extra pypsa --extra calliope`.
+# The deployment surface: `uv sync --package tz-ps-http --extra pypsa --extra <database>`,
+# with `--extra calliope` for Calliope.
 [project.optional-dependencies]
 pypsa = ["tz-ps-composer-backend[pypsa]"]
 calliope = ["tz-ps-composer-backend[calliope]"]
+git = ["tz-ps-composer-backend[git]"]
+postgresql = ["tz-ps-composer-backend[postgresql]"]
 
 [project.scripts]
 tz-ps-http = "tz_ps_http.__main__:main"

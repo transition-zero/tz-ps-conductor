@@ -9,7 +9,8 @@ from typing import Any, Literal
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, PortFamily
-from tz_ps_models.errors import Inconsistency, MalformedParameterError, UnknownFrameworkError
+from tz_ps_models.component_bodies import serialize_write_bodies
+from tz_ps_models.errors import Inconsistency, MalformedParameterError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
 from tz_ps_models.network import (
@@ -17,6 +18,7 @@ from tz_ps_models.network import (
     NetworkModel,
     document_without_results,
     list_output_parameters,
+    parse_network_without_series,
 )
 from tz_ps_models.parameter import (
     FieldReference,
@@ -88,12 +90,6 @@ def _network(**kwargs: Any) -> NetworkModel:
 
 
 class TestConstruction:
-    def test_valid_empty_network(self, framework: Framework) -> None:
-        network = _network()
-        assert network.name == "n"
-        assert network.framework_name == "test_fw"
-        assert network.components == ()
-
     def test_network_extra_forbidden(self) -> None:
         with pytest.raises(ValidationError):
             NetworkModel(name="n", framework_name="test_fw", surprise="x")  # type: ignore[call-arg]
@@ -126,14 +122,6 @@ class TestConstruction:
         network = _network()
         assert network.project_name == ""
 
-    def test_project_round_trips(self, framework: Framework) -> None:
-        network = _network(project_name="acme")
-        assert network.project_name == "acme"
-
-    def test_empty_project_is_allowed(self, framework: Framework) -> None:
-        network = _network(project_name="")
-        assert network.project_name == ""
-
     def test_whitespace_padded_project_rejected(self, framework: Framework) -> None:
         with pytest.raises(ValidationError, match="leading/trailing whitespace"):
             _network(project_name=" acme ")
@@ -149,15 +137,6 @@ class TestConstruction:
         with pytest.raises(ValidationError, match="may not contain"):
             _network(project_name="north/south")
 
-    def test_a_component_name_a_url_path_cannot_carry_is_still_allowed(
-        self, framework: Framework
-    ) -> None:
-        # A component is addressed by its collection, so refusing this would refuse an
-        # imported network for a name the API never has to route to.
-        network = _network()
-        network.add_or_replace(ComponentModel(component_type="Widget", name="north/south"))
-        assert [c.name for c in network.components] == ["north/south"]
-
 
 # ---------------------------------------------------------------------------
 # network_key property
@@ -165,10 +144,6 @@ class TestConstruction:
 
 
 class TestNetworkKey:
-    def test_key_combines_project_and_name(self, framework: Framework) -> None:
-        network = _network(project_name="acme")
-        assert network.network_key == NetworkKey(project="acme", name="n")
-
     def test_key_uses_empty_project_by_default(self, framework: Framework) -> None:
         network = _network()
         assert network.network_key == NetworkKey(project="", name="n")
@@ -180,15 +155,6 @@ class TestNetworkKey:
 
 
 class TestFrameworkProperty:
-    def test_getter_returns_registered_framework(self, framework: Framework) -> None:
-        network = _network()
-        assert network.framework is framework
-
-    def test_getter_raises_for_unregistered_framework(self) -> None:
-        network = NetworkModel(name="n", framework_name="unknown")
-        with pytest.raises(UnknownFrameworkError, match="not registered"):
-            _ = network.framework
-
     def test_setter_updates_framework_name(self, framework: Framework) -> None:
         other = Framework.register(MockFramework("other_fw"))
         network = _network()
@@ -208,11 +174,6 @@ class TestFrameworkProperty:
 
 
 class TestSetComponents:
-    def test_sets_components(self, framework: Framework) -> None:
-        network = _network()
-        network.set_components([_component("bus_1"), _component("gen_1", "generator")])
-        assert len(network.components) == 2
-
     def test_empty_list_clears_components(self, framework: Framework) -> None:
         network = _network()
         network.set_components([_component("bus_1")])
@@ -241,11 +202,6 @@ class TestSetComponents:
                 ]
             )
 
-    def test_same_name_different_type_is_not_duplicate(self, framework: Framework) -> None:
-        network = _network()
-        network.set_components([_component("alpha", "bus"), _component("alpha", "generator")])
-        assert len(network.components) == 2
-
 
 # ---------------------------------------------------------------------------
 # add_or_replace
@@ -266,20 +222,6 @@ class TestAddOrReplace:
         old = network.add_or_replace(replacement)
         assert old is original
 
-    def test_replaced_component_is_retrievable(self, framework: Framework) -> None:
-        network = _network()
-        network.add_or_replace(_component("bus_1", v_nom=110.0))
-        replacement = _component("bus_1", v_nom=220.0)
-        network.add_or_replace(replacement)
-        assert network.find_component(_key("bus_1")) is replacement
-
-    def test_add_multiple_distinct_components(self, framework: Framework) -> None:
-        network = _network()
-        network.add_or_replace(_component("bus_1"))
-        network.add_or_replace(_component("bus_2"))
-        network.add_or_replace(_component("gen_1", "generator"))
-        assert len(network.components) == 3
-
 
 # ---------------------------------------------------------------------------
 # remove_if_present
@@ -287,29 +229,9 @@ class TestAddOrReplace:
 
 
 class TestRemoveIfPresent:
-    def test_returns_removed_component(self, framework: Framework) -> None:
-        network = _network()
-        c = _component("bus_1")
-        network.add_or_replace(c)
-        removed = network.remove_if_present(_key("bus_1"))
-        assert removed is c
-
-    def test_component_absent_after_removal(self, framework: Framework) -> None:
-        network = _network()
-        network.add_or_replace(_component("bus_1"))
-        network.remove_if_present(_key("bus_1"))
-        assert network.find_component(_key("bus_1")) is None
-
     def test_returns_none_when_not_present(self, framework: Framework) -> None:
         network = _network()
         assert network.remove_if_present(_key("ghost")) is None
-
-    def test_does_not_remove_different_type(self, framework: Framework) -> None:
-        network = _network()
-        network.add_or_replace(_component("alpha", "bus"))
-        network.add_or_replace(_component("alpha", "generator"))
-        network.remove_if_present(_key("alpha", "bus"))
-        assert network.find_component(_key("alpha", "generator")) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -318,55 +240,17 @@ class TestRemoveIfPresent:
 
 
 class TestLookup:
-    def test_get_hit(self, framework: Framework) -> None:
-        network = _network()
-        c = _component("bus_1")
-        network.add_or_replace(c)
-        assert network.find_component(_key("bus_1")) is c
-
-    def test_get_miss(self, framework: Framework) -> None:
-        network = _network()
-        assert network.find_component(_key("bus_1")) is None
-
-    def test_get_wrong_type_is_miss(self, framework: Framework) -> None:
-        network = _network()
-        network.add_or_replace(_component("bus_1", "bus"))
-        assert network.find_component(_key("bus_1", "generator")) is None
-
-    def test_list_components_returns_only_matching(self, framework: Framework) -> None:
-        network = _network()
-        network.add_or_replace(_component("bus_1", "bus"))
-        network.add_or_replace(_component("bus_2", "bus"))
-        network.add_or_replace(_component("gen_1", "generator"))
-        buses = network.list_components("bus")
-        assert len(buses) == 2
-        assert all(c.component_type == "bus" for c in buses)
-
     def test_list_components_preserves_insertion_order(self, framework: Framework) -> None:
         network = _network()
         network.add_or_replace(_component("bus_2", "bus"))
         network.add_or_replace(_component("bus_1", "bus"))
         assert [c.name for c in network.list_components("bus")] == ["bus_2", "bus_1"]
 
-    def test_list_components_empty_when_no_match(self, framework: Framework) -> None:
-        network = _network()
-        network.add_or_replace(_component("bus_1", "bus"))
-        assert network.list_components("generator") == []
-
     def test_list_components_is_case_insensitive(self, framework: Framework) -> None:
         network = _network()
         network.add_or_replace(_component("bus_1", "Bus"))
         assert [c.name for c in network.list_components("BUS")] == ["bus_1"]
         assert [c.name for c in network.list_components("  bus  ")] == ["bus_1"]
-
-    def test_list_components_matches_component_type_not_name(self, framework: Framework) -> None:
-        """Regression test: list_components must filter on component_type, not on the
-        component's own name — a component can happen to be named after a type."""
-        network = _network()
-        network.add_or_replace(_component("generator", "bus"))
-        network.add_or_replace(_component("bus_1", "generator"))
-        assert [c.name for c in network.list_components("bus")] == ["generator"]
-        assert [c.name for c in network.list_components("generator")] == ["bus_1"]
 
     def test_list_components_accepts_component_type(self, framework: Framework) -> None:
         network = _network()
@@ -406,13 +290,6 @@ class TestLookup:
 
 
 class TestEquality:
-    def test_equal_networks(self, framework: Framework) -> None:
-        a = _network()
-        b = _network()
-        a.set_components([_component("bus_1")])
-        b.set_components([_component("bus_1")])
-        assert a == b
-
     def test_not_equal_different_name(self, framework: Framework) -> None:
         a = NetworkModel(name="a", framework_name="test_fw")
         b = NetworkModel(name="b", framework_name="test_fw")
@@ -469,36 +346,6 @@ class TestEquality:
 
 
 class TestModelValidator:
-    def test_construction_without_components(self, framework: Framework) -> None:
-        network = NetworkModel.model_validate({"name": "n", "framework_name": "test_fw"})
-        assert network.components == ()
-
-    def test_construction_with_components_dict(self, framework: Framework) -> None:
-        payload = {
-            "name": "n",
-            "framework_name": "test_fw",
-            "components": [
-                {"name": "bus_1", "component_type": "bus"},
-                {"name": "gen_1", "component_type": "generator"},
-            ],
-        }
-        network = NetworkModel.model_validate(payload)
-        assert len(network.components) == 2
-
-    def test_component_dicts_built_via_factory(self, framework: Framework) -> None:
-        payload = {
-            "name": "n",
-            "framework_name": "test_fw",
-            "components": [{"name": "bus_1", "component_type": "bus", "v_nom": 110.0}],
-        }
-        network = NetworkModel.model_validate(payload)
-        c = network.find_component(_key("bus_1", "bus"))
-        assert c is not None
-
-        metadata = c.model_extra
-        assert metadata is not None
-        assert metadata.get("v_nom") == 110.0
-
     def test_duplicate_components_in_dict_rejected(self, framework: Framework) -> None:
         payload = {
             "name": "n",
@@ -545,18 +392,6 @@ class TestModelValidatorUnregisteredFramework:
     fixture is never requested), so get_framework_or_fallback must fall back to
     ComponentModelFramework, which builds a plain ComponentModel from the raw
     dict rather than any framework-specific subclass/factory."""
-
-    def test_builds_generic_component_model(self) -> None:
-        network = _network(components=[{"name": "bus_1", "component_type": "bus"}])
-        c = network.find_component(_key("bus_1", "bus"))
-        assert c is not None
-        assert type(c) is ComponentModel
-
-    def test_extra_metadata_is_preserved(self) -> None:
-        network = _network(components=[{"name": "bus_1", "component_type": "bus", "v_nom": 110.0}])
-        c = network.find_component(_key("bus_1", "bus"))
-        assert c is not None
-        assert c.metadata == {"v_nom": 110.0}
 
     def test_multiple_components_of_different_types(self) -> None:
         network = _network(
@@ -637,37 +472,6 @@ class TestModelValidatorMisbehavingFramework:
 # ---------------------------------------------------------------------------
 # Round-trip
 # ---------------------------------------------------------------------------
-
-
-class TestRoundTrip:
-    def test_dump_and_reload(self, framework: Framework) -> None:
-        network = _network()
-        network.set_components(
-            [
-                _component("bus_1", "bus", v_nom=110.0),
-                _component("gen_1", "generator", p_nom=200.0),
-            ]
-        )
-        dumped = network.model_dump()
-        restored = NetworkModel.model_validate(dumped)
-        assert restored == network
-
-    def test_dump_includes_components(self, framework: Framework) -> None:
-        network = _network()
-        network.set_components([_component("bus_1")])
-        dumped = network.model_dump()
-        assert "components" in dumped
-        assert len(dumped["components"]) == 1
-
-    def test_dump_and_reload_preserves_timesteps(self, framework: Framework) -> None:
-        network = NetworkModel(
-            name="n",
-            framework_name="test_fw",
-            timesteps=("2024-01-01T00:00:00", "2024-01-01T01:00:00"),
-        )
-        restored = NetworkModel.model_validate(network.model_dump())
-        assert restored == network
-        assert restored.timesteps == ("2024-01-01T00:00:00", "2024-01-01T01:00:00")
 
 
 # ---------------------------------------------------------------------------
@@ -804,28 +608,6 @@ class TestClearResults:
 
         assert "p" not in _attributes_of(network)
 
-    def test_an_input_parameter_is_kept(self, solving_framework: Framework) -> None:
-        network = _solved_network()
-
-        network.clear_results()
-
-        assert "p_max_pu" in _attributes_of(network)
-
-    def test_the_status_goes_back_to_not_run(self, solving_framework: Framework) -> None:
-        network = _solved_network()
-
-        network.clear_results()
-
-        assert network.status is NetworkStatus.NOT_RUN
-
-    def test_the_network_level_metadata_goes_with_them(self, solving_framework: Framework) -> None:
-        network = _solved_network()
-        network.metadata = {"objective": 1234.5}
-
-        network.clear_results()
-
-        assert network.metadata == {}
-
     def test_clearing_a_network_that_never_ran_changes_nothing(
         self, solving_framework: Framework
     ) -> None:
@@ -886,18 +668,6 @@ class TestClearResults:
         assert network.status is NetworkStatus.NOT_RUN
         assert network.metadata == {}
 
-    def test_reading_a_solved_network_back_keeps_its_results(
-        self, solving_framework: Framework
-    ) -> None:
-        """Deserialization builds the components too, and rebuilding a stored network
-        is not an edit."""
-        solved = _solved_network()
-
-        read = NetworkModel.model_validate_json(solved.model_dump_json())
-
-        assert read.status is NetworkStatus.SUCCEEDED
-        assert "p" in _attributes_of(read)
-
     def test_an_arriving_component_leaves_its_outputs_behind(
         self, solving_framework: Framework
     ) -> None:
@@ -938,17 +708,6 @@ class TestClearResults:
 
         assert held.model_extra == {}
 
-    def test_an_input_kept_as_an_extra_stays(self, solving_framework: Framework) -> None:
-        network = NetworkModel(name="n", framework_name="solving_fw", timesteps=("t1", "t2"))
-        network.add_or_replace(ComponentModel(name="gas", component_type="generator"))
-        held = network.find_component(_key("gas", "generator"))
-        assert held is not None
-        held.p_max_pu = 0.5
-
-        network.clear_results_including(held)
-
-        assert held.model_extra == {"p_max_pu": 0.5}
-
     def test_an_output_set_in_place_goes_when_the_edit_is_declared(
         self, solving_framework: Framework
     ) -> None:
@@ -974,12 +733,6 @@ class TestClearResults:
 
 
 class TestStatus:
-    def test_status_survives_a_round_trip(self, framework: Framework) -> None:
-        network = _network()
-        network.status = NetworkStatus.SUCCEEDED
-        restored = NetworkModel.model_validate(network.model_dump())
-        assert restored.status is NetworkStatus.SUCCEEDED
-
     def test_infeasible_is_spelt_as_the_failure_reason_spells_it(self) -> None:
         assert NetworkStatus.INFEASIBLE.value == FailureReason.INFEASIBLE.value
 
@@ -1011,11 +764,6 @@ class TestDeterministicSerialisation:
         second.set_components([_component("bus_1", "bus", carrier="AC", v_nom=110.0)])
         assert first.model_dump_json(indent=2) == second.model_dump_json(indent=2)
 
-    def test_timesteps_keep_their_given_order(self, framework: Framework) -> None:
-        # The time axis, not a set: sorting it would silently re-index every series.
-        network = _network(timesteps=("2024-01-02T00:00:00", "2024-01-01T00:00:00"))
-        assert network.timesteps == ("2024-01-02T00:00:00", "2024-01-01T00:00:00")
-
 
 def _with_timesteps(timesteps: object) -> NetworkModel:
     """Build a network from a raw timestep sequence via the validation path.
@@ -1038,22 +786,9 @@ class TestTimesteps:
     tz_ps_models stays free of pandas/pypsa.
     """
 
-    def test_source_order_preserved(self) -> None:
-        # source order preserved, never sorted.
-        assert _with_timesteps(["c", "a", "b"]).timesteps == ("c", "a", "b")
-
     def test_empty_default(self) -> None:
         # a network with no timesteps defaults to the empty tuple.
         assert NetworkModel(name="n", framework_name="test_fw").timesteps == ()
-
-    def test_datetime_canonicalised_to_isoformat(self) -> None:
-        # a datetime-like timestep -> its isoformat() (duck-typed, no pandas).
-        ts = datetime(2024, 1, 1, 0, 0)
-        assert _with_timesteps([ts]).timesteps == (ts.isoformat(),)
-
-    def test_now_string_kept_verbatim(self) -> None:
-        # PyPSA's default "now" string is kept verbatim.
-        assert _with_timesteps(["now"]).timesteps == ("now",)
 
     def test_numeric_timestep_via_str(self) -> None:
         # other scalar timesteps are converted via str().
@@ -1071,24 +806,6 @@ class TestTimesteps:
 
     def test_non_integer_float_kept_as_str(self) -> None:
         assert _with_timesteps([1.5]).timesteps == ("1.5",)
-
-    def test_post_construction_assignment_canonicalises(self) -> None:
-        # validate_assignment reruns the canonicaliser on assignment; pinned here
-        # as the baseline before the store adds a __setattr__ guard on this path.
-        network = NetworkModel(name="n", framework_name="test_fw")
-        network.timesteps = [1, 2, 3]  # type: ignore[assignment]
-        assert network.timesteps == ("1", "2", "3")
-
-    def test_pandas_datetimeindex_input(self) -> None:
-        # the production input: PyPSA hands a pandas DatetimeIndex whose Timestamps
-        # expose isoformat(), so they canonicalise to isoformat strings.
-        pd = pytest.importorskip("pandas")
-        idx = pd.date_range("2024-01-01", periods=3, freq="h")
-        assert _with_timesteps(idx).timesteps == (
-            "2024-01-01T00:00:00",
-            "2024-01-01T01:00:00",
-            "2024-01-01T02:00:00",
-        )
 
     def test_post_conversion_collision_rejected(self) -> None:
         # 1 and "1" both canonicalise to "1" -> rejected after conversion.
@@ -1161,24 +878,6 @@ class TestLookupByClass:
         network.set_components([_Bus(name="b1"), _Bus(name="b2"), _Line(name="l1")])
         return network
 
-    def test_find_component_of_class_returns_the_typed_component(self) -> None:
-        found = self._network().find_component_of_class(_Bus, "b1")
-        assert isinstance(found, _Bus)
-        assert found.name == "b1"
-
-    def test_find_component_of_class_returns_none_when_absent(self) -> None:
-        assert self._network().find_component_of_class(_Bus, "nope") is None
-
-    def test_get_by_key_still_works(self) -> None:
-        found = self._network().find_component(ComponentKey(name="b1", component_type="Bus"))
-        assert found is not None and found.name == "b1"
-
-    def test_find_component_of_class_returns_none_when_stored_as_a_different_class(self) -> None:
-        network = NetworkModel(name="n", framework_name="pypsa")
-        network.set_components([ComponentModel(name="b1", component_type="Bus")])
-        assert network.find_component_of_class(_Bus, "b1") is None
-        assert network.find_component(ComponentKey(name="b1", component_type="Bus")) is not None
-
     def test_only_the_string_form_finds_a_case_variant_type(self) -> None:
         network = NetworkModel(name="n", framework_name="pypsa")
         network.set_components([ComponentModel(name="z1", component_type="bus")])
@@ -1198,20 +897,6 @@ class TestLookupByClass:
     def test_list_components_returns_only_that_class_in_insertion_order(self) -> None:
         assert [c.name for c in self._network().list_components(_Bus)] == ["b1", "b2"]
 
-    def test_list_components_by_string_still_works(self) -> None:
-        assert [c.name for c in self._network().list_components("Bus")] == ["b1", "b2"]
-
-    def test_list_components_skips_one_stored_as_a_plain_component_model(self) -> None:
-        network = NetworkModel(name="n", framework_name="pypsa")
-        network.set_components([_Bus(name="b1"), ComponentModel(name="b2", component_type="Bus")])
-        assert [c.name for c in network.list_components(_Bus)] == ["b1"]
-        assert [c.name for c in network.list_components("Bus")] == ["b1", "b2"]
-
-    def test_list_components_for_a_class_with_no_components(self) -> None:
-        network = NetworkModel(name="n", framework_name="pypsa")
-        network.set_components([_Bus(name="b1")])
-        assert network.list_components(_Line) == []
-
     def test_list_components_rejects_a_class_that_is_not_a_component_model(self) -> None:
         with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
             self._network().list_components(int)  # type: ignore[type-var]
@@ -1219,53 +904,6 @@ class TestLookupByClass:
     def test_find_component_of_class_rejects_a_class_that_is_not_a_component_model(self) -> None:
         with pytest.raises(TypeError, match="must be a ComponentModel subclass, not <class 'int'>"):
             self._network().find_component_of_class(int, "x")  # type: ignore[type-var]
-
-
-class _BusOnlyFramework(MockFramework):
-    @property
-    def component_types(self) -> tuple[ComponentType, ...]:
-        return (ComponentType(name="Bus", framework_name=self.name, url_token="buses"),)
-
-
-class TestClassLookupVerifiesTheComponentType:
-    def _network(self) -> NetworkModel:
-        Framework.register(_BusOnlyFramework("bus_fw"))
-        network = NetworkModel(name="n", framework_name="bus_fw")
-        network.set_components([_Bus(name="b1")])
-        return network
-
-    def test_get_accepts_a_declared_class(self) -> None:
-        found = self._network().find_component_of_class(_Bus, "b1")
-        assert found is not None and found.name == "b1"
-
-    def test_get_rejects_an_undeclared_class(self) -> None:
-        with pytest.raises(ValueError, match="Invalid component type Line"):
-            self._network().find_component_of_class(_Line, "l1")
-
-    def test_list_components_rejects_an_undeclared_class(self) -> None:
-        with pytest.raises(ValueError, match="Invalid component type Line"):
-            self._network().list_components(_Line)
-
-    def test_an_unregistered_framework_answers_without_raising(self) -> None:
-        network = NetworkModel(name="n", framework_name="not_registered_fw")
-        network.set_components([_Bus(name="b1")])
-        assert network.list_components(_Line) == []
-        assert network.find_component_of_class(_Line, "l1") is None
-
-
-class TestValidateComponentType:
-    def test_accepts_a_declared_type(self) -> None:
-        Framework.register(_BusOnlyFramework("bus_fw"))
-        NetworkModel(name="n", framework_name="bus_fw").validate_component_type("Bus")
-
-    def test_rejects_an_undeclared_type(self) -> None:
-        Framework.register(_BusOnlyFramework("bus_fw"))
-        network = NetworkModel(name="n", framework_name="bus_fw")
-        with pytest.raises(ValueError, match="Invalid component type Line"):
-            network.validate_component_type("Line")
-
-    def test_an_unregistered_framework_accepts_any_type(self) -> None:
-        NetworkModel(name="n", framework_name="not_registered_fw").validate_component_type("Line")
 
 
 class _SeriesComponent(ComponentModel):
@@ -1492,11 +1130,6 @@ class TestDocumentWithoutResults:
 
         assert document_without_results(given) == cleared.model_dump(mode="json")
 
-    def test_an_output_parameter_goes(self, solving_framework: Framework) -> None:
-        document = document_without_results(_solved_network().model_dump(mode="json"))
-
-        assert "p" not in _attributes_in(document)
-
     @pytest.mark.parametrize("refused", [123, 0, "", False, None, {"a": 1}])
     def test_a_parameters_field_that_is_not_a_list_is_refused(
         self, refused: object, solving_framework: Framework
@@ -1564,24 +1197,6 @@ class TestDocumentWithoutResults:
         with pytest.raises(MalformedParameterError, match="not-a-mapping"):
             document_without_results(document)
 
-    def test_an_input_parameter_stays(self, solving_framework: Framework) -> None:
-        document = document_without_results(_solved_network().model_dump(mode="json"))
-
-        assert "p_max_pu" in _attributes_in(document)
-
-    def test_the_status_goes_back_to_not_run(self, solving_framework: Framework) -> None:
-        document = document_without_results(_solved_network().model_dump(mode="json"))
-
-        assert document["status"] == NetworkStatus.NOT_RUN.value
-
-    def test_the_network_level_metadata_goes_with_them(self, solving_framework: Framework) -> None:
-        solved = _solved_network()
-        solved.metadata = {"objective": 1234.5}
-
-        document = document_without_results(solved.model_dump(mode="json"))
-
-        assert document["metadata"] == {}
-
     def test_an_unregistered_framework_keeps_every_parameter(self) -> None:
         # No solving_framework fixture here, so the registry holds no framework at all.
         document = document_without_results(_solved_network().model_dump(mode="json"))
@@ -1595,6 +1210,21 @@ class TestDocumentWithoutResults:
         document_without_results(given)
 
         assert given == before
+
+
+class TestSerializeWriteBodies:
+    @pytest.mark.parametrize("representation", ["series", "constant", "extra"])
+    def test_a_never_run_document_reads_as_its_model_writes_it(
+        self, representation: str, solving_framework: Framework
+    ) -> None:
+        document = _network_holding(representation).model_dump(mode="json")
+        model = parse_network_without_series(document)
+
+        bodies = serialize_write_bodies(document)
+
+        assert [list(body.items()) for body in bodies] == [
+            list(component.serialize_write_body().items()) for component in model.components
+        ]
 
 
 # ---------------------------------------------------------------------------

@@ -9,11 +9,13 @@ sent the wrong file, and writing part of it would leave them guessing which part
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models import (
+    FloatArray,
     NetworkKey,
     NulCharacterError,
     SeriesIdentity,
@@ -23,10 +25,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import StoredObject
 
-from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    MisindexedSeriesError,
-    ParquetSeriesReader,
-)
+from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
+from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
 from tz_ps_datawarehouse.errors import RefusedSeries, SeriesChangeRefusedError
 
 _FRAMEWORK_NAME = "framework_name"
@@ -86,9 +86,14 @@ class ValidatedSeriesReader:
     def read_lengths(self) -> dict[SeriesIdentity, int]:
         return self.lengths
 
-    def read_values(
-        self, identities: Sequence[SeriesIdentity]
-    ) -> dict[SeriesIdentity, list[float]]:
+    def build_narrowed(self, kept: AbstractSet[SeriesIdentity]) -> ValidatedSeriesReader:
+        """The series outside ``kept`` stay in the parquet, and no write copies them."""
+        return ValidatedSeriesReader(
+            self.reader,
+            {identity: length for identity, length in self.lengths.items() if identity in kept},
+        )
+
+    def read_values(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, FloatArray]:
         return self.reader.read_values(identities)
 
 
@@ -101,10 +106,61 @@ def _read_validated_lengths(
     try:
         lengths = reader.read_lengths()
     except MisindexedSeriesError as misindexed:
-        raise SeriesChangeRefusedError(
-            key,
-            [RefusedSeries(series.identity, series.reason) for series in misindexed.misindexed],
-        ) from misindexed
+        raise build_misindexed_refusal(key, misindexed) from misindexed
+    _validate_lengths(key, facts, lengths, removed_series)
+    return lengths
+
+
+def build_misindexed_refusal(
+    key: NetworkKey, misindexed: MisindexedSeriesError
+) -> SeriesChangeRefusedError:
+    return SeriesChangeRefusedError(
+        key, [RefusedSeries(series.identity, series.reason) for series in misindexed.misindexed]
+    )
+
+
+class UnstorableSeriesError(ValueError):
+    """Series whose identity holds the NUL character, found before a PostgreSQL backend
+    stages a row, because the database refuses the row itself."""
+
+    def __init__(self, unstorable: Sequence[RefusedSeries]) -> None:
+        super().__init__(f"{len(unstorable)} series hold the NUL character")
+        self.unstorable = tuple(unstorable)
+
+
+def validate_storable_series(identities: Iterable[SeriesIdentity]) -> None:
+    unstorable = [
+        refusal
+        for identity in sorted(identities)
+        if (refusal := _find_unstorable_refusal(identity)) is not None
+    ]
+    if unstorable:
+        raise UnstorableSeriesError(unstorable)
+
+
+def build_unstorable_refusal(
+    key: NetworkKey, unstorable: UnstorableSeriesError
+) -> SeriesChangeRefusedError:
+    return SeriesChangeRefusedError(key, list(unstorable.unstorable))
+
+
+def validate_series_lengths(
+    key: NetworkKey,
+    document: Mapping[str, Any],
+    lengths: Mapping[SeriesIdentity, int],
+    removed_series: frozenset[SeriesIdentity],
+) -> None:
+    """For lengths already read, and found indexed 0 to n-1. Raises
+    SeriesChangeRefusedError, naming every refused write and removal."""
+    _validate_lengths(key, _NetworkFacts.build_from_document(document), lengths, removed_series)
+
+
+def _validate_lengths(
+    key: NetworkKey,
+    facts: _NetworkFacts,
+    lengths: Mapping[SeriesIdentity, int],
+    removed_series: frozenset[SeriesIdentity],
+) -> None:
     refused = [
         refusal
         for identity in sorted(lengths)
@@ -114,7 +170,6 @@ def _read_validated_lengths(
     refused.extend(_list_written_and_removed_refusals(lengths, removed_series))
     if refused:
         raise SeriesChangeRefusedError(key, refused)
-    return lengths
 
 
 def _list_written_and_removed_refusals(
@@ -151,7 +206,7 @@ def _build_refusal(
     component_type, component_name, attribute = identity
     if (component_type, component_name) not in facts.components:
         return _build_absent_component_refusal(identity)
-    if (unstorable := _find_unstorable_attribute_refusal(identity)) is not None:
+    if (unstorable := _find_unstorable_refusal(identity)) is not None:
         return unstorable
     if not is_writable_outside_a_solve(component_type, attribute, facts.framework_name):
         return RefusedSeries(
@@ -166,9 +221,10 @@ def _build_refusal(
     return None
 
 
-def _find_unstorable_attribute_refusal(identity: SeriesIdentity) -> RefusedSeries | None:
+def _find_unstorable_refusal(identity: SeriesIdentity) -> RefusedSeries | None:
     try:
-        validate_storable_text(identity.attribute)
+        for text in identity:
+            validate_storable_text(text)
     except NulCharacterError as refusal:
         return RefusedSeries(identity, str(refusal))
     return None

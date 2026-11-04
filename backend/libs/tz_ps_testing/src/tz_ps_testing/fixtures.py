@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -20,17 +21,36 @@ if TYPE_CHECKING:
 BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
 
 
+@pytest.fixture(scope="session")
+def duckdb_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One ``~/.duckdb`` for each test process, which every test's home links to: DuckDB
+    installs its 42 MB ``postgres`` extension under the home, and one copy for each test
+    fills a CI runner's disk."""
+    return tmp_path_factory.mktemp("duckdb")
+
+
 @pytest.fixture(autouse=True)
-def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, duckdb_folder: Path) -> Path:
     """Config defaults resolve through expanduser, so a test that builds the real
     dependencies without a `storage` section would otherwise read and write the
     developer's real ~/tz-ps-composer.
     """
     home = tmp_path / "home"
     home.mkdir()
+    _create_folder_link(home / ".duckdb", duckdb_folder)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))  # the Windows leg of the CI matrix
     return home
+
+
+def _create_folder_link(link: Path, target: Path) -> None:
+    if sys.platform != "win32":
+        link.symlink_to(target, target_is_directory=True)
+        return
+    import _winapi
+
+    # A junction, because a symbolic link needs a privilege a Windows runner may lack.
+    _winapi.CreateJunction(str(target), str(link))
 
 
 @pytest.fixture(autouse=True)
@@ -71,6 +91,27 @@ def postgresql_url(postgresql_server: URL) -> Iterator[str]:
     from tz_ps_testing.postgresql import create_test_database
 
     yield from create_test_database(postgresql_server)
+
+
+@pytest.fixture()
+def answered_numbers() -> Iterator[list[str]]:
+    """Every statement whose answer held series numbers: the column ``values``, or its binary
+    form, which the PostgreSQL warehouse labels ``series_bytes``."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    statements: list[str] = []
+    watched = {"values", "series_bytes"}
+
+    def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
+        if watched.intersection(column[0] for column in cursor.description or ()):
+            statements.append(statement)
+
+    event.listen(Engine, "after_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(Engine, "after_cursor_execute", record)
 
 
 @pytest.fixture

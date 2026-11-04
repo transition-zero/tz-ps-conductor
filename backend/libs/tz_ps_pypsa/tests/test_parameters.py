@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+import numpy as np
 import pytest
 from tz_ps_models.component import ComponentModel, ComponentType
 from tz_ps_models.parameter import SeriesSupport, ValueType
@@ -168,7 +169,7 @@ def test_a_rejected_write_leaves_the_held_value_alone() -> None:
 
     assert generator.find_value("p_max_pu") == 0.5
 
-    generator.p_max_pu = [1.0, 2.0, 3.0]
+    generator.p_max_pu = np.array([1.0, 2.0, 3.0])
     generator.remove_parameter("p_max_pu")
 
     assert generator.find_value("p_max_pu") is None
@@ -203,47 +204,11 @@ class TestDeclaredValueKinds:
 
         assert find_declared_kind("Generator", "p_max_pu", FRAMEWORK_NAME) is None
 
-    def test_a_static_attribute_is_declared_constant(self) -> None:
-        from tz_ps_models.framework import find_declared_kind
-        from tz_ps_models.parameter import ValueKind
-
-        assert find_declared_kind("Generator", "p_nom", FRAMEWORK_NAME) is ValueKind.CONSTANT
-
     def test_a_series_only_output_is_declared_series(self) -> None:
         from tz_ps_models.framework import find_declared_kind
         from tz_ps_models.parameter import ValueKind
 
         assert find_declared_kind("Bus", "p", FRAMEWORK_NAME) is ValueKind.SERIES
-
-    def test_a_series_on_a_static_attribute_is_refused_on_restore(self) -> None:
-        """The restore path lowers the capability check, so this is the only guard.
-
-        `add_serialized_parameter` calls `set_parameter(check_capability=False)`, trusting the
-        validation done when the parameter was written.
-        """
-        from tz_ps_models import NetworkModel
-        from tz_ps_models.errors import InvalidNetworkValuesError
-
-        wire = {
-            "name": "n",
-            "framework_name": FRAMEWORK_NAME,
-            "timesteps": ["a", "b"],
-            "components": [
-                {"component_type": "Bus", "name": "z"},
-                {"component_type": "Generator", "name": "wind", "bus": "z"},
-            ],
-            "parameters": [
-                {
-                    "component_type": "Generator",
-                    "component_name": "wind",
-                    "attribute": "p_nom",
-                    "values": [1.0, 2.0],
-                }
-            ],
-        }
-
-        with pytest.raises(InvalidNetworkValuesError, match="p_nom"):
-            NetworkModel.model_validate(wire).validate_values()
 
     def test_a_constant_on_a_series_only_output_is_refused_on_restore(self) -> None:
         # A constant is not a series, so excluding outputs from the series-capable

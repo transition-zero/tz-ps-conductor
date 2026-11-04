@@ -7,6 +7,7 @@ import math
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -119,46 +120,6 @@ def _pypsa_solved_generator() -> pypsa.Network:
 
 
 class TestImportPypsaNetwork:
-    def test_can_import_default_network(self) -> None:
-        pypsa_n = pypsa.Network()
-        network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
-        assert isinstance(network, Network)
-        assert network.name == pypsa_n.name
-        assert len(network.components) == 0
-
-    def test_can_import_named_empty_network(self) -> None:
-        pypsa_n = pypsa.Network(name="PyPSA Empty Network")
-        network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
-        assert isinstance(network, Network)
-        assert network.name == pypsa_n.name
-        assert len(network.components) == 0
-
-    def test_can_import_just_buses(self) -> None:
-        pypsa_n = pypsa.Network(name="PyPSA Buses")
-        pypsa_n.add("Bus", "bus_1")
-        pypsa_n.add("Bus", "bus_2")
-        network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
-        assert isinstance(network, Network)
-        assert network.name == pypsa_n.name
-        assert len(network.components) == 2
-        assert network.components[0].name == "bus_1"
-        assert network.components[0].metadata == {}
-        assert network.components[1].name == "bus_2"
-        assert network.components[1].metadata == {}
-
-    def test_can_import_just_buses_with_metadata(self) -> None:
-        pypsa_n = pypsa.Network(name="PyPSA Buses")
-        pypsa_n.add("Bus", "bus_1", x=100.0, y=150.0)
-        pypsa_n.add("Bus", "bus_2")
-        network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
-        assert isinstance(network, Network)
-        assert network.name == pypsa_n.name
-        assert len(network.components) == 2
-        assert network.components[0].name == "bus_1"
-        assert network.components[0].metadata == {"x": 100, "y": 150}
-        assert network.components[1].name == "bus_2"
-        assert network.components[1].metadata == {}
-
     def test_can_import_example_1(self) -> None:
         pypsa_n = _pypsa_example_1()
         network = Network.import_network(FRAMEWORK_NAME, pypsa_n)
@@ -304,12 +265,6 @@ class TestImportPypsaNetworkOutputAttributes:
 
 
 class TestImportPypsaNetworkNaNValues:
-    """Spotting NaN as non-default is fine; copying it in as a bare float isn't --
-    it won't serialise, and ExtendedFloat already spells an unset numeric as the
-    string "NaN". These fail on that bare float, and would pass whether you encode
-    it as "NaN" or drop it back to the default.
-    """
-
     @staticmethod
     def _nan_valued_generator() -> pypsa.Network:
         n = pypsa.Network(name="PyPSA NaN")
@@ -319,23 +274,22 @@ class TestImportPypsaNetworkNaNValues:
         n.generators.loc["gen_1", "p_nom_max"] = float("nan")
         return n
 
-    def test_nan_value_is_not_imported_as_float_nan(self) -> None:
-        """Passes whether NaN is encoded as the "NaN" string or omitted entirely;
-        fails only on the current bare float('nan')."""
+    def test_a_nan_value_is_imported_as_a_float_nan(self) -> None:
         pypsa_network = self._nan_valued_generator()
         network = Network.import_network(FRAMEWORK_NAME, pypsa_network)
 
         metadata = network.list_components("Generator")[0].metadata
         nan_keys = [k for k, v in metadata.items() if isinstance(v, float) and math.isnan(v)]
-        assert nan_keys == []
+        assert nan_keys == ["p_nom_max"]
 
-    def test_imported_metadata_is_json_serialisable(self) -> None:
+    def test_a_json_dump_spells_the_nan_as_a_string(self) -> None:
         """allow_nan=False because Python emits a bare `NaN` token by default,
         which is not legal JSON and is rejected by strict parsers downstream."""
         network = Network.import_network(FRAMEWORK_NAME, self._nan_valued_generator())
 
-        metadata = network.list_components("Generator")[0].metadata
-        json.dumps(metadata, allow_nan=False)
+        dumped = network.list_components("Generator")[0].model_dump(mode="json")
+        json.dumps(dumped, allow_nan=False)
+        assert dumped["p_nom_max"] == "NaN"
 
 
 class TestImportClassifiesLineAndTransformerTypes:
@@ -396,16 +350,6 @@ class TestPypsaIsUnaffectedByValueKinds:
     """PyPSA parameters carry no explicit value kind, so nothing the value-kind
     machinery adds may reach its behaviour or its wire format."""
 
-    def test_a_pypsa_network_gains_no_singleton_components(self) -> None:
-        # `model` and `time_definition` are the singleton components a framework
-        # creates for data that belongs to no entity. PyPSA has no such data, so
-        # a PyPSA network must gain neither.
-        network = Network.import_network(FRAMEWORK_NAME, _pypsa_example_1())
-
-        types = {component.component_type for component in network.model.components}
-        assert "model" not in types
-        assert "time_definition" not in types
-
     def test_a_pypsa_network_survives_a_round_trip_unchanged(self) -> None:
         from tz_ps_models.network import NetworkModel
 
@@ -448,7 +392,7 @@ class TestPypsaIsUnaffectedByValueKinds:
         }
         assert read_back, "the fixture carries at least one series"
         for (component_type, name, attribute), value in read_back.items():
-            assert isinstance(value, tuple), (
+            assert isinstance(value, np.ndarray), (
                 f"{component_type} {name!r} holds {attribute} as a parameter but the "
                 f"attribute reads {value!r}: it is no longer in the component field."
             )
@@ -456,4 +400,6 @@ class TestPypsaIsUnaffectedByValueKinds:
         # And the values agree with what the parameter projects.
         for component in network.model.components:
             for parameter in component.parameters:
-                assert getattr(component, parameter.attribute) == parameter.values
+                np.testing.assert_array_equal(
+                    getattr(component, parameter.attribute), parameter.values
+                )

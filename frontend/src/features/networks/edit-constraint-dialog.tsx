@@ -9,6 +9,7 @@ import { nameInUse, nameRefusal } from "#/features/forms/names";
 import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { ifMatch, settle } from "#/features/series/series-write";
+import { syntaxRefusal } from "#/lib/expressions/syntax";
 import type { Constraint } from "#/sdk/generated/model/constraint";
 import type { Network } from "#/sdk/generated/model/network";
 import {
@@ -248,9 +249,21 @@ function ConstraintForm({
 		() => (at < 0 ? [] : draftList(base.constraints, at, checking)),
 		[base.constraints, at, checking],
 	);
+	const settledRefusal = useMemo(
+		() =>
+			checking.expression.trim() === ""
+				? undefined
+				: syntaxRefusal(checking.expression),
+		[checking.expression],
+	);
+	const syntax =
+		checking.expression === expression ? settledRefusal : undefined;
 	const check = useQuery({
 		...constraintCheckQueryOptions(network, sent),
-		enabled: at >= 0 && checking.expression.trim() !== "",
+		enabled:
+			at >= 0 &&
+			checking.expression.trim() !== "" &&
+			settledRefusal === undefined,
 	});
 	const checked =
 		checking.expression === expression &&
@@ -259,7 +272,8 @@ function ConstraintForm({
 			? check.data.constraints[at]
 			: undefined;
 	const checkError =
-		checked === undefined ? undefined : errorsOf(checked.problems)[0];
+		syntax ??
+		(checked === undefined ? undefined : errorsOf(checked.problems)[0]);
 	const warnings = checked === undefined ? [] : warningsOf(checked.problems);
 	const underlineAt =
 		refused !== undefined && refused.expression === expression
@@ -384,7 +398,7 @@ function ConstraintForm({
 										>
 											<WarningIcon
 												aria-hidden
-												className="mt-0.5 size-4 shrink-0"
+												className="mt-0.5 size-4 shrink-0 text-warning-accent"
 											/>
 											{warning.message}
 										</li>

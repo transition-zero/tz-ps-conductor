@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -52,6 +53,14 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * A field left out keeps its stored value.
+ */
 export interface NetworkUpdate {
-  description: string;
+  /**
+     * The network's new name within its project, under the rules `NetworkCreate.name` follows. The current name changes nothing.
+     * @minLength 1
+     */
+  name?: string;
+  description?: string;
 }

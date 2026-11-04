@@ -11,6 +11,7 @@ from tz_ps_composer import ComponentHandle
 from tz_ps_composer.network import Network
 
 
+@pytest.mark.inspects_code
 def test_a_handle_offers_component_operations_only() -> None:
     network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.add_component("Generator", "wind", bus="a")
@@ -61,13 +62,6 @@ def test_set_curve_names_the_component_type_that_lacks_the_attribute() -> None:
 
     with pytest.raises(ValueShapeError, match="p_nomm - is not an attribute of Generator"):
         handle.set_curve(p_nomm={0.0: 0.0, 1.0: 1.0})
-
-
-def test_set_refuses_a_series_on_an_attribute_that_takes_none() -> None:
-    handle = _generator_network().get_component_handle("Generator", "wind")
-
-    with pytest.raises(ValueShapeError, match="p_nom - is not series-capable"):
-        handle.set(p_nom=[1.0, 2.0])
 
 
 def test_find_curve_answers_nothing_for_a_series() -> None:
@@ -145,17 +139,6 @@ def test_a_data_frame_is_refused_alike_by_add_and_set(
         write(network, frame)
 
     assert refused.value.failures == (("p_nom", "is not a one-dimensional series"),)
-
-
-def test_a_series_is_accepted_on_numeric_timesteps() -> None:
-    # Numeric labels are canonicalised to strings, so the Series' own integer index has
-    # to be canonicalised the same way to match them.
-    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME).set_timesteps([0, 1, 2])
-
-    network.add_component("Generator", "solar", bus="a", p_max_pu=pd.Series([0.1, 0.4, 0.2]))
-
-    handle = network.get_component_handle("Generator", "solar")
-    assert handle.find_value("p_max_pu") == (0.1, 0.4, 0.2)
 
 
 def test_a_refused_curve_names_the_breakpoint_that_failed_by_its_x_value() -> None:

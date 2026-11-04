@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -79,6 +80,10 @@ export const getListRunsResponseMock = (overrideResponse: Partial<Extract<RunPag
 export const getGetRunResponseRunNetworkMock = (overrideResponse: Partial<RunNetwork> = {}): RunNetwork => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}, ...overrideResponse});
 
 export const getGetRunResponseMock = (overrideResponse: Partial<Extract<Run, object>> = {}): Run => ({id: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['queued','running','succeeded','failed','cancelled'] as const), error: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), failure_reason: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(FailureReason)),null,]), submitted_at: faker.date.past().toISOString().slice(0, 19) + 'Z', started_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), finished_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), objective: faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]), solve_seconds: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), network: faker.helpers.arrayElement([{...getGetRunResponseRunNetworkMock()},null,]), solve_params: {}, output_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
+
+export const getCancelRunResponseRunNetworkMock = (overrideResponse: Partial<RunNetwork> = {}): RunNetwork => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}, ...overrideResponse});
+
+export const getCancelRunResponseMock = (overrideResponse: Partial<Extract<Run, object>> = {}): Run => ({id: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['queued','running','succeeded','failed','cancelled'] as const), error: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), failure_reason: faker.helpers.arrayElement([faker.helpers.arrayElement(Object.values(FailureReason)),null,]), submitted_at: faker.date.past().toISOString().slice(0, 19) + 'Z', started_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), finished_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), objective: faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]), solve_seconds: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), network: faker.helpers.arrayElement([{...getCancelRunResponseRunNetworkMock()},null,]), solve_params: {}, output_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
 
 export const getGetRunLogResponseRunLogAttemptMock = (overrideResponse: Partial<RunLogAttempt> = {}): RunLogAttempt => ({...{job_id: faker.string.alpha({length: {min: 10, max: 20}}), attempt: faker.number.int(), restart: faker.number.int()}, ...overrideResponse});
 

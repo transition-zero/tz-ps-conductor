@@ -1,4 +1,5 @@
 import { createPart, themeQuartz } from "ag-grid-community";
+import { CELL_RANGE_CLASS } from "./cell-range";
 
 // No literal colours and no second theme for dark: the tokens already switch on the
 // root's `dark` class.
@@ -10,7 +11,14 @@ const rightAlignedHeaders = createPart({
 .ag-right-aligned-header .ag-header-cell-filter-button { margin-inline-start: 6px; }`,
 });
 
-export const gridTheme = themeQuartz.withPart(rightAlignedHeaders).withParams({
+const cellRange = createPart({
+	feature: "cellRange",
+	css: `.ag-cell.${CELL_RANGE_CLASS} { background-color: var(--grid-range); }`,
+});
+
+const quartz = themeQuartz.withPart(rightAlignedHeaders).withPart(cellRange);
+
+export const gridTheme = quartz.withParams({
 	fontFamily: "var(--font-sans)",
 	fontSize: 13,
 	backgroundColor: "var(--background)",

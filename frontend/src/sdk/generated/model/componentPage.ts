@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -60,6 +61,10 @@ export interface ComponentPage {
   items: ComponentBody[];
   /** How many components the list holds after `name_prefix`, across every page. */
   total: number;
-  limit: number;
+  /**
+     * The `limit` the request sent, or null when it sent none.
+     * @nullable
+     */
+  limit: number | null;
   offset: number;
 }
