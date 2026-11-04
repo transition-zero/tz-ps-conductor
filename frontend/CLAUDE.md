@@ -73,7 +73,8 @@ at their locked versions during the add, so the lockfile changes only by it.
 - A new directory under `src/` is not a layer until `scripts/check-boundaries.ts` lists
   it. Change a rule there and in this table together.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/` and
-  `src/ui-toolkit/`; tests import `gridTestId` from `#/lib/data-grid/testing`.
+  `src/ui-toolkit/`; tests import `gridTestId` from the `testing` file of the grid they
+  render: `#/lib/data-grid/testing` or `@transitionzero/ui/data-grid/testing`.
 - `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.
 
 ## The SDK
@@ -271,8 +272,8 @@ them is a review finding. Paths are under `src/`.
 | The series draft's bar and its save, and its save dialog for another caller | `SeriesDraftBar`, `SaveSeriesDraftDialog`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |
-| A rectangle of grid cells a person selects and copies, as its row and column ids in display order; given to the editor of a cell it holds; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items built from it; the rectangle reported to a page's own toolbar | `DataGrid`'s `cellRange`, `CellRange`, `DataGridEditorProps.range`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem`, `onCellRangeChange` | `lib/data-grid` |
-| A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted in a toast; a range's cells, each given its text | `DataGrid`'s `onPaste`, `PastedCell`, `cellsOf` | `lib/data-grid` |
+| A rectangle of grid cells a person selects and copies, as its row and column ids in display order; given to the editor of a cell it holds; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items built from it; the rectangle reported to a page's own toolbar | `DataGrid`'s `cellRange`, `CellRange`, `DataGridEditorProps.range`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem`, `onCellRangeChange` | `lib/data-grid` (old screens), `@transitionzero/ui/data-grid` (redesigned) |
+| A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted in a toast; a range's cells, each given its text | `DataGrid`'s `onPaste`, `PastedCell`, `cellsOf` | `lib/data-grid` (old screens), `@transitionzero/ui/data-grid` (redesigned) |
 | Text set, cleared or pasted into component cells, skipping and listing what cannot take it, as one draft change | `planCells`, `toastSkipped`, `draftEdits().editCells` | `features/components/grid/bulk-edit`, `draft-edits` |
 | A dialog that sets every selected cell to one typed value | `SetCellsDialog` | `features/components/grid/set-cells-dialog` |
 | A draft's Undo, 20 whole drafts deep, and its button in the draft bar; a change made around it, another network or an emptied draft clears it | `useUndoHistory`, `UndoHistory`, `UndoButton` | `features/components/undo-history` |
@@ -287,8 +288,12 @@ them is a review finding. Paths are under `src/`.
 
 ## Grids
 
-Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrapper into
-`src/ui`.
+There are two grids for the life of the redesign. `src/lib/data-grid` is the old
+screens' grid, frozen to bug fixes and deleted with `src/ui`; never move it into `src/ui`.
+A redesigned screen uses `DataGrid<TRow>` from `@transitionzero/ui/data-grid`, the
+toolkit's copy on its own components, tokens and toast. A fix to one grid is checked
+against the other. Each has its own `edition.ts`, and until the old grid is deleted a
+licensed build replaces both. The rules below hold for both.
 
 - Columns take edition-neutral options. Never pass an enterprise option through.
 - **A control inside a cell opens that cell's editor with `startEditing(props)`.** Do

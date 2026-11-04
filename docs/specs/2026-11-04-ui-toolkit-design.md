@@ -293,6 +293,12 @@ The focus ring is `--ring`.
 
 **Decided:** B, by @Adam-Mould ([decision record](https://github.com/transition-zero/tz-ps-composer/issues/1461#issuecomment-6629437746), item 6).
 
+**Revised** by @Adam-Mould in decisions [13](#13-how-the-grid-moves-into-the-toolkit--decided)
+and [14](#14-how-the-grid-reaches-ag-grid-enterprise--decided): the toolkit's grid is a
+copy of Composer's, rebuilt on the toolkit's components, tokens and toast, beside the old
+one rather than in its place, and it reaches the enterprise modules through its own
+`edition.ts`, which a licensed build replaces, not through the app's `register` call.
+
 ### 7. Enforcement — **Decided**
 
 - **Option A: imports and Tailwind classes, by directory.** `noRestrictedImports` makes
@@ -387,6 +393,25 @@ a later npm package comes from the folder's own `package.json`.
 - **Option B: one accent hue in both modes.**
 
 **Decided:** A, by @Adam-Mould ([decision record](https://github.com/transition-zero/tz-ps-composer/issues/1461#issuecomment-6629437746), item 3).
+
+### 13. How the grid moves into the toolkit — **Decided**
+
+Raised by rung 9 (#1471). Decision 6 says the grid is "Composer's current wrapper moved in", and its call sites change their import path. Decision 11 says the old screens stay as they are. The grid cannot satisfy both. `src/lib/data-grid` imports the old `src/ui` `Button`, `Input`, `DropdownMenu` and `ContextMenu`, three `src/lib` helpers (`save-file`, `formula-guard`, `format-number`), `sonner` and Phosphor. The app loads only `src/ui/styles.css`, so none of the toolkit's tokens exist there. It also mounts only sonner's `Toaster`.
+
+- **Option A: the old app adopts the toolkit grid whole.** The app loads the toolkit's tokens, scoped so they do not restyle the old screens, and mounts the toolkit's toaster beside sonner's. One grid, but the old screens' grids take the toolkit's look and menus before their screens are redesigned, and the scoping is new work.
+- **Option B: two grids for the life of the redesign.** `src/lib/data-grid` stays as it is for the old screens, frozen to bug fixes, and is deleted with `src/ui`. The toolkit gets a copy built on its own atoms, tokens and toast. Redesigned screens use the toolkit's. This follows the `src/ui` and toolkit split, but a grid bug may need fixing twice until the old one goes.
+- **Option C: move it whole, with theme fallbacks** such as `var(--brand, var(--primary))`. The old screens get the toolkit's menus and buttons inside their grids, which is decision 11's rejected "two looks".
+
+**Decided:** B, by @Adam-Mould ([decision record](https://github.com/transition-zero/tz-ps-composer/issues/1461#issuecomment-6643122167)).
+
+### 14. How the grid reaches AG Grid Enterprise — **Decided**
+
+Raised by rung 9 (#1471). Decision 6 says the app registers the enterprise modules and licence. Nothing in the app imports `ag-grid-enterprise` today: the enterprise seam is `src/lib/data-grid/edition.ts`, a file a licensed build replaces. The `grid-import` rule forbids `ag-grid-*` outside the toolkit.
+
+- **Option A: keep the seam as it is.** `edition.ts` moves into the toolkit, a licensed build replaces it there, and `grid-import` stays strict. Decision 6's wording changes to match.
+- **Option B: the app passes the modules and key into `register`.** One app file is excepted from `grid-import`, so it can import `ag-grid-enterprise`.
+
+**Decided:** A, by @Adam-Mould ([decision record](https://github.com/transition-zero/tz-ps-composer/issues/1461#issuecomment-6643122167)).
 
 ## What the toolkit holds
 
@@ -487,7 +512,7 @@ screens" page, and by counting layer names across all 119 (`Table Cell` 9,825, `
 
 | Piece | How | From the design |
 | --- | --- | --- |
-| `data-grid`: AG Grid Community, our theme, cell range, clipboard, editors, menu, `register` | moved | every grid |
+| `data-grid`: AG Grid Community, our theme, cell range, clipboard, editors, menu, `register` | copied and rebuilt | every grid |
 | `chart`: AG Charts Community, `options` in, themed | hand-written | one story, a line and a bar series |
 
 Stays in Composer: the network canvas and map, `VersionGraph`, `ConstraintsCard`,
@@ -548,4 +573,6 @@ Stays in Composer: the network canvas and map, `VersionGraph`, `ConstraintsCard`
   CONTRIBUTING, changesets.
 - **The toolkit's tests import the app's `src/test/render`,** as `frontend/CLAUDE.md`
   requires. The toolkit takes a render helper of its own when it becomes a package.
+- **Deleting `src/lib/data-grid` with `src/ui`.** The old screens' grid stays, frozen to
+  bug fixes, until the last of them is redesigned (decision 13).
 - **The epic skill** sizes sub-issues but not epics; this one was sized by hand (`size:XL`).
