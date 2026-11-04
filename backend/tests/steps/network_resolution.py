@@ -20,13 +20,13 @@ from tests.steps.attachments import AttachmentsContext, _start_composer
 from tests.steps.solve_preflight import (
     NETWORK,
     STUB_FRAMEWORK,
-    TIMEOUT_SECONDS,
     StubRunContext,
     build_stub_network,
     register,
     save_and_count,
     start_composer_with,
 )
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import errors
 from tz_ps_composer.dependencies import clear_dependencies, get_runner
 from tz_ps_composer.network import Network
