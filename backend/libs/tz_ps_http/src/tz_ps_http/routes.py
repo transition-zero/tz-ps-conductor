@@ -26,6 +26,7 @@ from tz_ps_datawarehouse import (
     VersionNotFoundError,
     Warehouse,
 )
+from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
@@ -37,6 +38,7 @@ from tz_ps_models import (
     CurveSupport,
     CustomConstraint,
     DerivedValue,
+    Dimension,
     FailureReason,
     FieldReference,
     Framework,
@@ -672,6 +674,45 @@ def _build_checked_constraint(
             for count in check.quantities
             if count.index == index
         ],
+    )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/derived-values:check",
+    operation_id="check_network_derived_values",
+    response_model=schemas.DerivedValueCheck,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Check a list of derived values against the network's current version, as a save "
+        "would, and write nothing. Each derived value answers its errors and warnings with "
+        "their positions."
+    ),
+)
+def check_network_derived_values(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDerivedValues,
+    projects: ProjectsDep,
+) -> schemas.DerivedValueCheck:
+    sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
+    problems = projects.get(project).check_derived_values(name, sent)
+    return schemas.DerivedValueCheck(
+        derived_values=[
+            schemas.CheckedDerivedValue(
+                name=held.name,
+                problems=[
+                    schemas.ConstraintCheckProblem(
+                        severity=problem.severity,
+                        message=problem.message,
+                        position=problem.position,
+                    )
+                    for problem in problems
+                    if problem.index == index
+                ],
+            )
+            for index, held in enumerate(sent)
+        ]
     )
 
 
@@ -2570,6 +2611,39 @@ def get_framework_constraint_vocabulary(
         }
     )
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+@router.get(
+    "/frameworks/{framework}/measures",
+    operation_id="get_framework_measures",
+    response_model=schemas.FrameworkMeasures,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The measures and built-ins a derived value on a network of this framework may "
+        "call, each with the base unit its values are in and its dimensions."
+    ),
+)
+def get_framework_measures(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.FrameworkMeasures | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.FrameworkMeasures(
+        measures=[_build_measure_description(held) for held in list_framework_measures(found.name)],
+        built_ins=[
+            _build_measure_description(held) for held in list_framework_built_ins(found.name)
+        ],
+    )
+    etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+def _build_measure_description(measure: Measure) -> schemas.MeasureDescription:
+    return schemas.MeasureDescription(
+        name=measure.name,
+        unit=measure.unit,
+        dimensions=[Dimension(held) for held in measure.dimensions],
+    )
 
 
 def _build_component_type_summary(

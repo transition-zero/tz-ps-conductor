@@ -743,15 +743,24 @@ class NetworkModel(NamedModel):
         """Raise InvalidDerivedValuesError listing every error the framework's
         ``list_derived_value_problems`` finds, warnings left out. A network whose framework is not
         registered is checked against the shared grammar alone."""
-        if not self.derived_values:
-            return
-        if Framework.is_registered(self.framework_name):
-            found = self.framework.list_derived_value_problems(self, self.derived_values)
-        else:
-            found = list_derived_syntax_problems(self.derived_values, self.framework_name)
-        errors = [problem for problem in found if problem.severity is ProblemSeverity.ERROR]
+        errors = [
+            problem
+            for problem in self.check_derived_values(self.derived_values)
+            if problem.severity is ProblemSeverity.ERROR
+        ]
         if errors:
             raise InvalidDerivedValuesError(errors)
+
+    def check_derived_values(
+        self, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        """Every problem of ``derived_values`` on this network, warnings included, raising
+        nothing for a problem."""
+        if not derived_values:
+            return []
+        if Framework.is_registered(self.framework_name):
+            return self.framework.list_derived_value_problems(self, derived_values)
+        return list_derived_syntax_problems(derived_values, self.framework_name)
 
     def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
         """Every problem of ``constraints`` on this network, warnings included, and how
