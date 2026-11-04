@@ -1,4 +1,4 @@
-# Install and deploy: one package, one process, previews on demand
+# Install and deploy: one package, one process
 
 Date: 2026-09-28
 
@@ -21,9 +21,7 @@ This design gives three things:
    GitHub release puts the backend, the PyPSA framework and solver, and the built
    frontend on a machine, and `tz-ps-composer serve` runs them as one process on one
    port, with defaults that need no config file.
-2. **One preview.** A member of `software-team` comments `/preview` on a pull request
-   and it gets its own instance on Cloud Run, seeded with sample data, with the URL
-   posted on the PR.
+2. **One preview.** Previews moved to a private repository (#815).
 3. **One image for a live release later.** The same image that serves a preview can
    serve a live backend with a persistent git warehouse, with the frontend served by it
    or from GitHub Pages. The knobs both need are built here; the hosting is #458's.
@@ -32,7 +30,7 @@ This design gives three things:
 
 In: the published distribution and how it is assembled; the `tz-ps-composer` command
 and its defaults; serving the SPA and the API from one origin with the API under
-`/api`; the release workflow; the preview workflow and image; the two build-time knobs
+`/api`; the release workflow; the image; the two build-time knobs
 and one config key that keep the live shape a workflow away; the tests.
 
 Out, and where it goes:
@@ -61,9 +59,7 @@ Ruled by the owner during design, in order.
 3. **The API moves under `/api`.** The SPA and the API share an origin, and the browser
    route `/projects/{project}` and the API path `/projects/{project}` are the same
    string today, which only works because in-app navigation never requests a page URL.
-4. **Previews run on Cloud Run, one per PR, only when a `software-team` member comments
-   `/preview`**, ephemeral and seeded on start. A preview is private: IAP on the Cloud Run
-   service lets in only the organisation's Google accounts (owner, 2026-10-03).
+4. **Previews.** Previews moved to a private repository (#815). See **Previews**.
 5. **No git means the non-versioned warehouse**, chosen automatically and announced at
    start, not a hard error.
 6. **Releases are a dispatched workflow with a chosen bump** (`major`, `minor`,
@@ -74,8 +70,9 @@ Ruled by the owner during design, in order.
 
 ## What ships
 
-One distribution, `tz-ps-composer`, one wheel, one sdist, no extras, attached to a
-GitHub release. The wheel
+One distribution, `tz-ps-composer`, one wheel, one sdist, attached to a GitHub release.
+Its one extra, `postgresql`, adds the PostgreSQL driver; the wheel installs the git
+database without it. The wheel
 holds every shipped import package from the workspace: `tz_ps_composer`,
 `tz_ps_models`, `tz_ps_ports`, `tz_ps_datawarehouse`, `tz_ps_duckdb_filesystem`,
 `tz_ps_local_objectstore`, `tz_ps_runner`, `tz_ps_durable_runner`, `tz_ps_http`,
@@ -308,198 +305,9 @@ gh release download vX.Y.Z-nightly.YYYYMMDD --repo transition-zero/tz-ps-compose
 uv tool install ./tz_ps_composer-X.Y.Z+nightly.YYYYMMDD-py3-none-any.whl
 ```
 
-## Previews on Cloud Run
+## Previews
 
-A member of the team `software-team` deploys any open pull request, draft or not, by
-commenting exactly `/preview` on it, and removes its preview by commenting exactly
-`/preview stop`. Closing or merging a PR removes its preview while the PR carries the
-`preview` label. `.github/workflows/preview.yml` triggers on `issue_comment` (type
-`created`) and `pull_request_target` (type `closed`) only, so a push, a label added by
-hand and a draft marked ready start nothing. Both events run the copy of the file on
-`main`, never the PR's own.
-
-The workflow has four jobs. `plan` runs `backend/ci_scripts/preview_plan.py` from `main`
-with no secret. It reads the PR through the API for its head commit, state and head
-repository, because an `issue_comment` payload carries none of them. It maps the comment,
-which must be exactly `/preview` or `/preview stop` after trimming ASCII whitespace, or the
-close, to `deploy`, `teardown` or `none`, and derives every name below from the PR number
-and the head commit. `authorise` is the only job in the environment `preview`, whose
-deployment branch policy allows only `main`. It mints a token from an organisation-owned
-GitHub App that holds only Members: read, looks up the commenter's membership of
-`software-team`, and reacts to the comment with eyes when accepted or thumbs-down when
-refused, naming the reason in the run's summary: not a member, not an active member, PR
-closed, or PR from a fork. `deploy` and `teardown` hold the Google credentials and add a
-rocket reaction when they finish. A deploy that finds its PR closed after adding the label
-builds nothing and removes the preview as `teardown` does. It then adds a confused
-reaction in place of the rocket, and posts one plain comment: "The preview was not
-deployed: this PR closed before the deploy started, so its preview has been removed."
-This covers a waiting teardown that a later deploy replaced, because GitHub keeps one
-waiting job per queue. If `authorise`, `deploy` or `teardown` fails, its last step posts a
-PR comment linking to the run, because a failure in `authorise` leaves the command comment
-with no reaction at all. A PR from a fork is never deployed.
-
-The `preview` label is a status the workflow sets: a preview is up or being deployed.
-`deploy` adds it before it builds and reads the PR's state again afterwards, so a PR
-closed in between deploys nothing. A deploy that fails before the image push begins
-removes a label it added. A teardown removes the label after it deletes the service and
-images. A close tears down only a PR that carries the label, and a member's
-`/preview stop` clears a preview whose label was removed by hand.
-
-**A preview is private** (Ruling 4). The service is deployed with
-`--no-allow-unauthenticated --iap`: IAP sits on the Cloud Run service itself, with no
-load balancer, and the IAP service agent
-`service-PROJECT_NUMBER@gcp-sa-iap.iam.gserviceaccount.com` is the only invoker,
-granted `roles/run.invoker` on the service. `roles/iap.httpsResourceAccessor` on the
-service goes to `domain:` the repository variable `PREVIEW_ACCESS_DOMAIN`
-(`transitionzero.org`), so a reviewer opens the URL in a browser and signs in with a TZ
-Google account. The SPA and the API share that one origin, so nothing else is needed.
-IAP uses a Google-managed OAuth client, which serves only accounts inside the project's
-organisation, so the project must be in it. There is no public opt-in. The plan script
-reads the project number from `GCP_WORKLOAD_IDENTITY_PROVIDER`, whose resource name
-starts `projects/PROJECT_NUMBER/`, to name the service agent, and refuses a provider
-that does not.
-
-**Where previews run.** Previews run in the shared project `model-builder-dev`, in
-`europe-west4`, until #648 moves them to a project of their own. The deployer's
-project-level `roles/run.admin` and `roles/iap.admin` also reach every other Cloud Run
-service and IAP setting in `model-builder-dev`. Only `preview.yml` on
-`main` can get those roles, because the provider below admits no other file or ref, and
-`.github/CODEOWNERS` gives `preview.yml` and `preview_plan.py` to `@transition-zero/software-team`,
-whose review a ruleset on `main` requires. The first step of `deploy` and of `teardown`,
-before any PR code runs in that job, rebuilds the action and every name the job acts on
-from the event, the command, the PR number and the repository variables, and fails when a
-plan output differs.
-The project's Terraform, in `transition-zero/scenario-builder-infra`, owns a shared
-Workload Identity pool named `github`. Previews use a pool of their own, `tz-ps-composer`,
-made by the header's commands and outside that Terraform, whose provider admits only
-`preview.yml` on `refs/heads/main`. The setup commands keep their placeholders, so the
-move repeats them with the new project and deletes the pool with no change to that
-repository.
-
-**Dormant until set up.** The workflow reads five repository variables:
-`GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`,
-`GCP_SERVICE_ACCOUNT` and `PREVIEW_ACCESS_DOMAIN`. While any is unset, `plan` names the missing ones in its job
-summary and succeeds, and no job reaches Google Cloud. The App's client id
-(`PREVIEW_APP_CLIENT_ID`) and private key (`PREVIEW_APP_PRIVATE_KEY`) are an
-environment variable and secret of `preview`, not repository ones, so a workflow on
-another branch cannot read them. Until they are stored, a command fails at the token step
-and deploys nothing.
-
-**The image.** A multi-stage `Dockerfile` at the repository root replaces
-`backend/Dockerfile`:
-
-1. a Node stage runs `make -C frontend install` and `make -C frontend build`;
-2. a uv stage assembles the wheel exactly as the release does, with the version
-   `0.0.0+pr<number>.<sha>`;
-3. a slim runtime stage installs that wheel and nothing else but `git`, without which a
-   config that leaves `warehouse_kind` unset falls back to the non-versioned warehouse
-   with only a warning.
-
-`deploy/config.json`, moved from `backend/deploy/`, sets host `0.0.0.0`, root `/data`
-and `warehouse_kind: GIT`, and the Dockerfile declares `VOLUME ["/data"]`, so one image
-is hosted anywhere by mounting storage at `/data` (owner, 2026-10-03). Everything the
-app keeps is under that root: the warehouse, the run store, the object store and the
-logs. The server runs as an unprivileged user with a fixed UID and GID, `10001:10001`
-(owner, 2026-10-03, strict from the start), which owns `/data` in the image, so a named
-volume works as it is. A host folder must be owned by, or writable for, UID 10001, or the
-container is run with `--user` matching the folder's owner; otherwise start-up stops
-with a permission error naming the folder. git trusts `/data` and the directories below
-it whoever owns them, and nothing else. It logs to the console at INFO and to
-`/data/logs/tz-ps-composer.log`. A preview on Cloud Run runs the same config: git works
-on the instance's own disk, and the console log is what Cloud Run collects. The
-entrypoint runs `tz-ps-composer seed` before `serve` when `TZ_PS_COMPOSER_SEED` is set;
-seeding is safe to repeat, so a scale-to-zero restart, which wipes the disk, comes back
-seeded too. Another config, such as the non-versioned warehouse, is a whole document in
-`TZ_PS_COMPOSER_CONFIG`. `TZ_PS_COMPOSER_MODE` chooses what the container serves
-(owner, 2026-10-03): `app`, the default, runs `tz-ps-composer serve` for the frontend
-and its API; `api` runs `tz-ps-http` for the API alone, under the same `/api` paths. The
-entrypoint checks the value before it seeds, so a mistyped mode changes nothing.
-
-**On an accepted `/preview`,** for an open PR from a branch in this repository, draft or
-not (no pull request event starts the workflow, so there is no draft guard):
-
-1. build the image from the head commit `plan` read at the repository root, with
-   `--build-arg VERSION=0.0.0+pr<number>.<short sha>`. The build runs before the job
-   authenticates, so no credentials file is in the build context;
-2. authenticate through Workload Identity Federation, so GitHub holds no
-   service-account key, and push the image to
-   `REGION-docker.pkg.dev/PROJECT/tz-ps-composer/tz-ps-composer-pr-<number>`, tagged
-   `pr-<number>` and the head commit's SHA. Each PR has its own image name, so a
-   teardown deletes every image the PR pushed, including those of earlier commits;
-3. deploy the Cloud Run service `tz-ps-composer-pr-<number>` from the SHA tag, running
-   as the service account `tz-ps-composer-preview`, which holds no role: maximum one
-   instance because the job store and the DBOS database are SQLite, minimum zero,
-   4 GiB memory and 1 vCPU, `TZ_PS_COMPOSER_SEED=1`, `--no-allow-unauthenticated
-   --iap`, and `--no-cpu-throttling`, which is instance-based billing. A solve runs
-   in-process after its `POST` returns, and request-based billing throttles the CPU
-   outside requests (#458, R7). The instance still scales to zero when idle;
-4. grant the IAP service agent `roles/run.invoker` on the service, and
-   `domain:PREVIEW_ACCESS_DOMAIN` `roles/iap.httpsResourceAccessor` on it through
-   `gcloud iap web add-iam-policy-binding --resource-type cloud-run`. Both are
-   idempotent, so a redeploy repeats them harmlessly;
-5. post or update one sticky comment on the PR (`marocchino/sticky-pull-request-comment`,
-   header `preview`) with the URL, the SHA it was built from, the domain to sign in
-   with, and that data is lost when the instance shuts down.
-
-**Memory, lifetime and cost** (owner, 2026-10-03). Cloud Run's filesystem is in memory,
-so everything under `/data` counts against the instance's memory; 4 GiB is the most
-1 vCPU allows. Nothing is persistent: the data lives as long as the instance. An
-instance with no requests shuts down after up to 15 minutes, which also ends any solve
-still running, and the next request starts a fresh, seeded one. At 4 GiB and 1 vCPU
-with instance-based billing, a running preview costs roughly $0.09 to $0.12 an hour,
-and nothing while scaled to zero.
-
-**On an accepted `/preview stop`, or a close of a PR that carries the label:** delete the
-service, delete the PR's image package from the registry, delete the sticky comment and
-remove the label. A service or package that does not exist is skipped, and so is a label
-the PR does not carry.
-
-The `deploy` and `teardown` jobs of one PR share one concurrency group, so they run one
-at a time and a teardown never races a deploy. A running job is never cancelled. Only one
-job waits behind it, and a newer one replaces a waiting one. A run that skips both jobs
-never joins the group, so it cannot replace a waiting teardown.
-
-**One-off setup in Google Cloud**, recorded command by command in the workflow's header.
-PROJECT is the project id, PROJECT_NUMBER its number, REGION the region, and DOMAIN the
-Google Workspace domain whose accounts open previews:
-
-1. Enable `run`, `artifactregistry`, `iamcredentials`, `sts` and `iap` on the project,
-   and create the IAP service agent (`gcloud beta services identity create --service
-   iap.googleapis.com`).
-2. Create the Docker repository `tz-ps-composer` in Artifact Registry, in REGION, with
-   a cleanup policy: keep each `tz-ps-composer-pr-` package's newest version, which its
-   service starts from, and delete other versions older than 7 days. A teardown
-   already deletes a closed PR's images; the policy bounds what open PRs accumulate,
-   since an image of about 460 MB passes the 0.5 GB free tier.
-3. Create the Workload Identity pool `tz-ps-composer` and its OIDC provider
-   `tz-ps-composer` for `https://token.actions.githubusercontent.com`, mapping
-   `attribute.repository` and accepting only `assertion.repository ==
-   'transition-zero/tz-ps-composer'` with an `assertion.job_workflow_ref` that equals
-   `transition-zero/tz-ps-composer/.github/workflows/preview.yml@refs/heads/main`.
-4. Create two service accounts: `tz-ps-composer-deployer`, which the workflow
-   impersonates, and `tz-ps-composer-preview`, which the service runs as and which
-   holds no role.
-5. Grant the deployer:
-   - `roles/iam.workloadIdentityUser` on itself, to the pool's principal set for this
-     repository;
-   - `roles/run.admin` on the project, which also lets it grant the IAP service agent
-     `roles/run.invoker` on each service;
-   - `roles/iap.admin` on the project, to set each service's IAP policy. Each deploy
-     sets it on a service that did not exist before, so there is no narrower resource
-     to grant it on;
-   - `roles/artifactregistry.repoAdmin` on the `tz-ps-composer` repository. Writer is
-     not enough, because a teardown deletes images;
-   - `roles/iam.serviceAccountUser` on `tz-ps-composer-preview`.
-6. Set the five repository variables with `gh variable set`, `PREVIEW_ACCESS_DOMAIN`
-   to DOMAIN.
-7. Create a GitHub App owned by `transition-zero` with no webhook and the one
-   organisation permission Members: read, install it on the organisation, create the
-   environment `preview` with a deployment branch policy that allows only `main`, and
-   store the App's client id as the environment variable `PREVIEW_APP_CLIENT_ID` and its
-   private key as the environment secret `PREVIEW_APP_PRIVATE_KEY`.
-
-The `preview` label is in `.claude/skills/nightly/labels.tsv`; `labels.sh ensure`, which
-the nightly and the PR steward run, creates it.
+Previews moved to a private repository (#815).
 
 ## A live release
 
@@ -588,16 +396,6 @@ Pages calling the backend cross-origin. Which one, and where the backend runs, i
   `deploy-pages` follows a published release, never a nightly, builds under
   `/tz-ps-composer/` with `404.html`, and deploys nothing while `PAGES_API_BASE_URL`
   is unset. The deploy itself is exercised by a dispatch once it is on `main`.
-- **The preview:** `backend/tests/test_preview_plan.py` runs the plan script over events,
-  PR numbers, SHAs and unset variables, and `test_release_workflow.py` checks
-  `preview.yml`'s structure: the two triggers, the comment filter, the membership check,
-  nothing reaching Google Cloud while unconfigured, no draft guard, the label added before
-  the build, credentials only through Workload Identity Federation and only after the
-  build, the deploy flags, sign-in through IAP
-  with only the IAP service agent as invoker and only the access domain let through, no
-  public access anywhere, one sticky comment posted and deleted, and the teardown. The live
-  behaviour is exercised by the first `/preview` comment from a member once the setup is
-  done.
 
 ## The work, in order
 
@@ -612,7 +410,7 @@ Pages calling the backend cross-origin. Which one, and where the backend runs, i
 6. **The release manifest** generator, the committed manifest and its drift test.
 7. **The release workflow** with `bump` and `dry_run`, releasing to GitHub.
 8. **The image:** the root Dockerfile, `deploy/config.json`, the seeding entrypoint.
-9. **The preview workflow** and the Google Cloud setup.
+9. **The preview workflow.** Previews moved to a private repository (#815).
 10. **Live-release preparation:** `VITE_BASE_PATH`, `allowed_origins`, and the dormant
     `deploy-pages` job.
 11. **Docs:** the README's getting-started for the installed package, the backend

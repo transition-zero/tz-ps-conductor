@@ -1,13 +1,15 @@
 # /// script
 # requires-python = ">=3.13"
 # ///
-"""Emit the one Python version CI runs on, derived from ``requires-python``.
+"""Emit the Python versions CI runs on, derived from ``requires-python``.
 
-Writes a ``version=3.x`` line for ``$GITHUB_OUTPUT``.
+Writes ``version=3.x``, the floor that pull requests and the shipped builds use, and
+``all=["3.x", ...]``, every version the nightly tests, for ``$GITHUB_OUTPUT``.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import tomllib
@@ -21,7 +23,9 @@ _CLAUSE = re.compile(r"(?P<operator>>=|<)3\.(?P<minor>\d+)")
 
 
 def main() -> int:
-    print(f"version={supported_version(read_requires_python())}")
+    supported = list_supported_versions(read_requires_python())
+    print(f"version={supported[0]}")
+    print(f"all={json.dumps(supported, separators=(',', ':'))}")
     return 0
 
 
@@ -31,11 +35,11 @@ def read_requires_python() -> str:
     return requires_python
 
 
-def supported_version(requires_python: str) -> str:
+def list_supported_versions(requires_python: str) -> list[str]:
     oldest, beyond_newest = _bounds(requires_python)
-    if beyond_newest - oldest != 1:
-        raise ValueError(f"requires-python {requires_python!r} must admit exactly one 3.x")
-    return f"3.{oldest}"
+    if beyond_newest <= oldest:
+        raise ValueError(f"requires-python {requires_python!r} admits no 3.x")
+    return [f"3.{minor}" for minor in range(oldest, beyond_newest)]
 
 
 def _bounds(requires_python: str) -> tuple[int, int]:

@@ -17,6 +17,7 @@ export type Rule =
 	| "ui-layout"
 	| "ui-data-fetching"
 	| "grid-import"
+	| "chart-import"
 	| "styles-import"
 	| "msw-unhandled"
 	| "react-is";
@@ -45,8 +46,21 @@ const UI_CLI_DIRECTORIES = ["components", "hooks", "lib"];
 
 const UI_DATA_FETCHING_PACKAGES = ["@tanstack/react-query"];
 
-const GRID_PACKAGE = /^ag-(grid|charts)-/;
-const GRID_WRAPPER = "lib/data-grid";
+// A package imported only under its wrapper's directory.
+const CONFINED = [
+	{
+		rule: "grid-import",
+		names: "ag-grid-* and ag-charts-*",
+		package: /^ag-(grid|charts)-/,
+		wrapper: "lib/data-grid",
+	},
+	{
+		rule: "chart-import",
+		names: "uplot",
+		package: /^uplot(\/|$)/,
+		wrapper: "lib/chart",
+	},
+] as const;
 
 const UI_REQUEST_GLOBALS = ["fetch", "XMLHttpRequest"];
 const GLOBAL_OBJECTS = ["window", "globalThis", "self"];
@@ -126,18 +140,21 @@ export function checkBoundaries(root: string): Violation[] {
 			);
 		}
 
-		const inGridWrapper = toPosix(relative(src, file)).startsWith(
-			`${GRID_WRAPPER}/`,
+		const inside = toPosix(relative(src, file));
+		const confinedHere = CONFINED.filter(
+			({ wrapper }) => !inside.startsWith(`${wrapper}/`),
 		);
 
 		if (STYLESHEET.test(file)) {
 			for (const { specifier, line } of cssImports(file)) {
-				if (GRID_PACKAGE.test(specifier) && !inGridWrapper) {
-					report(
-						"grid-import",
-						file,
-						`ag-grid-* and ag-charts-* are imported only in src/${GRID_WRAPPER}: ${specifier} (line ${line})`,
-					);
+				for (const { rule, names, package: pattern, wrapper } of confinedHere) {
+					if (pattern.test(specifier)) {
+						report(
+							rule,
+							file,
+							`${names} are imported only in src/${wrapper}: ${specifier} (line ${line})`,
+						);
+					}
 				}
 			}
 			continue;
@@ -158,12 +175,14 @@ export function checkBoundaries(root: string): Violation[] {
 				if (layer === "ui" && isPackage(specifier, UI_DATA_FETCHING_PACKAGES)) {
 					report("ui-data-fetching", file, `ui fetches no data: ${where}`);
 				}
-				if (GRID_PACKAGE.test(specifier) && !inGridWrapper) {
-					report(
-						"grid-import",
-						file,
-						`ag-grid-* and ag-charts-* are imported only in src/${GRID_WRAPPER}: ${where}`,
-					);
+				for (const { rule, names, package: pattern, wrapper } of confinedHere) {
+					if (pattern.test(specifier)) {
+						report(
+							rule,
+							file,
+							`${names} are imported only in src/${wrapper}: ${where}`,
+						);
+					}
 				}
 				continue;
 			}

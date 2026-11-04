@@ -11,8 +11,8 @@ Rules applied mechanically (see issue #25):
   - registry defaults are documentation (``json_schema_extra``), never
     Pydantic defaults -- optional fields are ``<type> | None = None`` and
     sparse wire bodies come from ``ComponentModel.serialize_write_body``
-  - numeric fields with a non-finite registry default use ``ExtendedFloat``
-    (number | "Infinity" / "-Infinity" / "NaN")
+  - a numeric field is a ``float``, and one that may vary over time is
+    ``float | FloatArray``; a non-finite number is a float in memory
   - a field is a required model field only when its registry status is
     required AND it has no default (``Attribute.is_required_input``);
     required-with-default fields (Line.r, Transformer.model) are filled by
@@ -43,7 +43,6 @@ from typing import Any
 
 from tz_ps_models import ComponentModel, FieldReference, ReferenceKind, ReferenceStrength
 from tz_ps_pypsa.registry.vocabulary import (
-    NON_FINITE,
     SERIES_CAPABLE_TYPES,
     UNSET,
     Attribute,
@@ -83,17 +82,16 @@ def _snake(stem: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", stem).lower()
 
 
-def _python_type(attr: Attribute, default: object) -> str:
+def _python_type(attr: Attribute) -> str:
     """The annotation for one field. Exhaustive over FieldType, no catch-all."""
     match attr.type:
         case FieldType.FLOAT | FieldType.STATIC:
-            return "ExtendedFloat" if default in NON_FINITE else "float"
+            return "float"
         case FieldType.STATIC_OR_SERIES | FieldType.STATIC_OR_PIECEWISE_OR_SERIES:
             # A static-or-series field holds a scalar or a per-timestep sequence,
             # so the annotation admits both; the network stores an assigned
             # sequence and projects it as a Parameter.
-            base = "ExtendedFloat" if default in NON_FINITE else "float"
-            return f"{base} | Sequence[ExtendedFloat]"
+            return "float | FloatArray"
         case FieldType.INT:
             return "int"
         case FieldType.BOOLEAN:
@@ -144,7 +142,7 @@ def _description_lines(text: str) -> list[str]:
 
 
 def _field_annotation(attr: Attribute, *, takes_a_curve: bool) -> str:
-    annotation = _python_type(attr, parse_default(attr.default))
+    annotation = _python_type(attr)
     if takes_a_curve:
         # A mapping of x to y is how a caller writes a curve. It is an input
         # form only: ``ComponentModel`` lifts it into a curve ``Parameter`` and
@@ -621,17 +619,9 @@ def _model_module(
 ) -> str:
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
-    uses_extended = any(
-        _python_type(a, parse_default(a.default)) == "ExtendedFloat" for a in inputs
-    )
     series = _series_fields(inputs)
     curve_fields = sorted(curves or ())
-    # A static-or-series field is annotated ``... | Sequence[ExtendedFloat]``, so a
-    # module with any series field imports both Sequence and ExtendedFloat.
-    needs_extended = uses_extended or bool(series)
-    types_import = "from tz_ps_models import ComponentModel" + (
-        ", ExtendedFloat" if needs_extended else ""
-    )
+    types_import = "from tz_ps_models import ComponentModel" + (", FloatArray" if series else "")
     typing_import = "from typing import ClassVar, Literal"
     lines = [
         header,
@@ -644,12 +634,7 @@ def _model_module(
     # One import line: emitting two makes ruff's isort merge them, and the file
     # then no longer matches what the generator produces.
     abstract = [
-        name
-        for name, needed in (
-            ("Mapping", expansion is not None or bool(scaled_by)),
-            ("Sequence", bool(series)),
-        )
-        if needed
+        name for name, needed in (("Mapping", expansion is not None or bool(scaled_by)),) if needed
     ]
     if abstract:
         lines.append(f"from collections.abc import {', '.join(abstract)}")

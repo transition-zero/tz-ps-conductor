@@ -23,7 +23,7 @@ def write_solved_handover(
     metadata: dict[str, Any] | None = None,
     timesteps: tuple[str, ...] = (),
     statics: list[dict[str, Any]] | None = None,
-    series: Mapping[SeriesIdentity, Sequence[float]] | None = None,
+    series: Mapping[SeriesIdentity, Sequence[float | None]] | None = None,
 ) -> NetworkHandover:
     """Write both objects of ``handover`` and answer it, the way ``Solver.solve`` does."""
     _write_topology(handover, status, metadata or {}, timesteps, statics or [])

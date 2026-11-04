@@ -11,29 +11,35 @@ build-backend = "hatchling.build"
 [project]
 name = "tz-ps-composer"
 description = "The TZ Power System Composer: the app, its API, and the PyPSA framework and solver."
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 dependencies = [
     "alembic>=1.19.1",
+    "antlr4-python3-runtime==4.13.2",
     "dbos>=3,<4",
-    "duckdb>=1.1",
+    "duckdb>=1.1,<2",
     "fastapi>=0.142.2",
     "filelock>=3.13",
     "fsspec>=2024.6",
-    "lark>=1.3",
     "netcdf4>=1.6",
     "numpy>=2",
     "opentelemetry-api>=1.44,<1.45",
     "opentelemetry-exporter-otlp-proto-http>=1.44,<1.45",
     "opentelemetry-sdk>=1.44,<1.45",
     "pandas>=3.0.5",
-    "pydantic>=2.10",
-    "pydantic>=2.7",
+    "pydantic>=2.12",
     "pypsa==1.4.0",
     "python-multipart>=0.0.20",
     "sqlalchemy>=2",
     "uvicorn>=0.30",
     "validators>=0.20",
     "xarray>=2023.1",
+]
+
+[project.optional-dependencies]
+postgresql = [
+    "alembic>=1.19.1",
+    "asyncpg>=0.30",
+    "sqlalchemy[asyncio]>=2",
 ]
 
 [project.scripts]
@@ -52,6 +58,10 @@ pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 [project.entry-points."tz_ps_composer.solve_runtimes"]
 pypsa = "tz_ps_solver_pypsa.solve"
 
+[project.entry-points."tz_ps_composer.library_loggers"]
+pypsa = "pypsa"
+linopy = "linopy"
+
 [tool.hatch.build]
 artifacts = [
     "libs/tz_ps_app/src/tz_ps_app/static",
@@ -61,10 +71,10 @@ artifacts = [
 packages = [
     "src/tz_ps_composer",
     "libs/tz_ps_app/src/tz_ps_app",
-    "libs/tz_ps_constraints/src/tz_ps_constraints",
     "libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse",
     "libs/tz_ps_duckdb_filesystem/src/tz_ps_duckdb_filesystem",
     "libs/tz_ps_durable_runner/src/tz_ps_durable_runner",
+    "libs/tz_ps_expressions/src/tz_ps_expressions",
     "libs/tz_ps_http/src/tz_ps_http",
     "libs/tz_ps_local_objectstore/src/tz_ps_local_objectstore",
     "libs/tz_ps_models/src/tz_ps_models",

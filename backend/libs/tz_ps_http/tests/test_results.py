@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import json
 import logging
+import math
 from typing import Any
 
 import pytest
-from tz_ps_http.results import build_outputs
+from tz_ps_http.errors import UnreportableObjectiveError
+from tz_ps_http.results import build_outputs, get_objective
 from tz_ps_models import (
+    OBJECTIVE,
     ComponentKey,
     ComponentModel,
     ComponentType,
@@ -17,6 +21,7 @@ from tz_ps_models import (
     ValueType,
 )
 from tz_ps_models.parameter import ValueKind
+from tz_ps_models.run_result import RunAttribute
 
 FRAMEWORK_NAME = "stub-fw"
 _WIDGET = ComponentKey(name="w1", component_type="Widget")
@@ -83,12 +88,6 @@ def test_a_result_on_an_unregistered_framework_reports_no_outputs(
     assert build_outputs(result) == {}
 
 
-def test_a_whole_horizon_output_is_reported_as_one_number(widget_framework: None) -> None:
-    result = _widget_ran(_constant("capacity_opt", 7.0))
-
-    assert build_outputs(result) == {"widgets": {"capacity_opt": {"w1": 7.0}}}
-
-
 def test_non_finite_outputs_are_logged_once_per_read_with_a_count(
     widget_framework: None, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -104,3 +103,45 @@ def test_non_finite_outputs_are_logged_once_per_read_with_a_count(
     assert [record.getMessage() for record in caplog.records] == [
         "dropped 3 non-finite outputs, first widgets.capacity_opt of 'w1'"
     ]
+
+
+def test_a_series_output_is_reported_as_one_number_for_each_timestep(
+    widget_framework: None,
+) -> None:
+    result = _widget_ran(Parameter(attribute="capacity_opt", values=[1.5, 2.0]))
+
+    outputs = build_outputs(result)
+
+    assert (
+        json.dumps(outputs, allow_nan=False) == '{"widgets": {"capacity_opt": {"w1": [1.5, 2.0]}}}'
+    )
+
+
+def test_a_series_output_holding_one_non_finite_number_is_left_out(
+    widget_framework: None,
+) -> None:
+    result = _widget_ran(Parameter(attribute="capacity_opt", values=[1.5, math.nan]))
+
+    assert build_outputs(result) == {}
+
+
+@pytest.mark.parametrize("objective", [math.nan, math.inf, -math.inf])
+def test_an_objective_no_number_can_hold_is_not_reported(objective: float) -> None:
+    result = RunResult(
+        framework_name=FRAMEWORK_NAME,
+        timesteps=("now",),
+        attributes=(RunAttribute(name=OBJECTIVE, value=objective),),
+    )
+
+    with pytest.raises(UnreportableObjectiveError, match="no number can hold"):
+        get_objective(result, "run r1")
+
+
+def test_a_finite_objective_is_reported_as_a_python_float() -> None:
+    result = RunResult(
+        framework_name=FRAMEWORK_NAME,
+        timesteps=("now",),
+        attributes=(RunAttribute(name=OBJECTIVE, value=5000.0),),
+    )
+
+    assert get_objective(result, "run r1") == 5000.0

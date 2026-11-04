@@ -15,6 +15,7 @@ from tz_ps_models import NetworkStatus, Parameter
 from tz_ps_models.parameter import ValueKind
 from tz_ps_pypsa import models
 
+from tests.support.held_values import normalise_held_value
 from tz_ps_composer.errors import ComponentNotFoundError
 from tz_ps_composer.network import Network
 
@@ -193,7 +194,8 @@ def handle_then_find_value_answers(
     handle_context: HandleContext, attribute: str, value: str
 ) -> None:
     assert handle_context.errors == [] or len(handle_context.errors) == 1
-    assert _handle_of(handle_context).find_value(attribute) == ast.literal_eval(value)
+    held = _handle_of(handle_context).find_value(attribute)
+    assert normalise_held_value(held) == ast.literal_eval(value)
 
 
 @then(

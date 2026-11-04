@@ -3,12 +3,18 @@ from __future__ import annotations
 import errno
 import json
 import logging
+import re
+import threading
+import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, cast
 
+import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from filelock import FileLock
 from httpx import Response
@@ -20,6 +26,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     Warehouse,
 )
+from tz_ps_http.app import build_app
 from tz_ps_http.routes import get_warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
@@ -39,6 +46,7 @@ from tests.steps.api_client import (
     PROJECT,
     build_client,
     build_client_on,
+    build_config,
     components_url,
     create_network,
     create_project,
@@ -54,10 +62,13 @@ from tests.steps.api_client import (
     store_dispatch_network,
 )
 from tz_ps_composer import get_runner, get_warehouse
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
 _UNMAPPED = "an unmapped failure"
+_TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"
+_SERVER_TIMEOUT_SECONDS = 60.0
 
 
 @dataclass
@@ -66,6 +77,23 @@ class ProblemContext:
     client: TestClient | None = None
     response: Response | None = None
     versions_before: int | None = None
+    log_file: Path | None = None
+    server: _ServedApi | None = None
+
+
+@dataclass(frozen=True)
+class _ServedApi:
+    server: uvicorn.Server
+    thread: threading.Thread
+
+    @property
+    def url(self) -> str:
+        host, port = self.server.servers[0].sockets[0].getsockname()[:2]
+        return f"http://{host}:{port}"
+
+    def stop(self) -> None:
+        self.server.should_exit = True
+        self.thread.join(timeout=_SERVER_TIMEOUT_SECONDS)
 
 
 @pytest.fixture
@@ -325,27 +353,6 @@ def _a_version_saved_not_solved(client: TestClient) -> Response:
     return get(client, f"{network_url()}/results?version={version_id}")
 
 
-def _delete_a_version(client: TestClient, version_id: str) -> Response:
-    return delete(client, f"{network_url()}/versions/{version_id}")
-
-
-def _a_delete_of_the_only_version(client: TestClient) -> Response:
-    create_project(client)
-    create_network(client)
-    return _delete_a_version(client, get(client, network_url()).json()["version_id"])
-
-
-def _a_delete_of_the_current_version(client: TestClient) -> Response:
-    store_dispatch_network(client)
-    return _delete_a_version(client, get(client, network_url()).json()["version_id"])
-
-
-def _a_delete_of_a_version_others_derive_from(client: TestClient) -> Response:
-    store_dispatch_network(client)
-    first = get(client, f"{network_url()}/versions").json()["items"][0]["version_id"]
-    return _delete_a_version(client, first)
-
-
 def _unparseable_body(client: TestClient) -> Response:
     return post(client, "/api/projects", {"description": "no name here"})
 
@@ -374,6 +381,28 @@ def _no_such_route(client: TestClient) -> Response:
 
 def _wrong_method(client: TestClient) -> Response:
     return put(client, network_url(PROJECT, NETWORK), {})
+
+
+def _read_one_component(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    return get(client, components_url("generators/gas"))
+
+
+def _merge_patch_one_component(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    url = components_url("generators/gas")
+    return patch_bytes(client, url, b'{"marginal_cost": 40.0}', "application/merge-patch+json")
+
+
+def _read_every_component(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    return get(client, f"{network_url()}/components")
+
+
+def _delete_one_version(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    first = get(client, f"{network_url()}/versions").json()["items"][0]["version_id"]
+    return delete(client, f"{network_url()}/versions/{first}")
 
 
 def _storage_refusing_its_lock_file(client: TestClient) -> Response:
@@ -548,11 +577,12 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a framework name of only spaces": _blank_framework,
     "a path with no route": _no_such_route,
     "a method the path does not serve": _wrong_method,
+    "a read of one component": _read_one_component,
+    "a merge patch of one component": _merge_patch_one_component,
+    "a read of every component": _read_every_component,
+    "a delete of one version": _delete_one_version,
     "storage that refuses its lock file": _storage_refusing_its_lock_file,
     "a version that was saved, not solved": _a_version_saved_not_solved,
-    "a delete of the only version": _a_delete_of_the_only_version,
-    "a delete of the current version": _a_delete_of_the_current_version,
-    "a delete of a version others derive from": _a_delete_of_a_version_others_derive_from,
     "a project description holding NUL": _create_project_described_with_nul,
     "a project change holding NUL": _describe_project_with_nul,
     "a network description holding NUL": _create_network_described_with_nul,
@@ -603,6 +633,32 @@ def _(problem_context: ProblemContext) -> None:
     )
 
 
+@given("an API served by uvicorn whose warehouse raises an error nobody mapped")
+def _(problem_context: ProblemContext) -> None:
+    app = build_app()
+    app.dependency_overrides[get_warehouse_dependency] = _BrokenWarehouse
+    # log_config=None, as tz_ps_app serves it, so uvicorn's records reach our handlers.
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None))
+    served = _ServedApi(server, threading.Thread(target=server.run, daemon=True))
+    served.thread.start()
+    problem_context.stack.callback(served.stop)
+    deadline = time.monotonic() + _SERVER_TIMEOUT_SECONDS
+    while not server.started:
+        assert served.thread.is_alive() and time.monotonic() < deadline, "uvicorn did not start"
+        time.sleep(0.01)
+    problem_context.server = served
+
+
+@when(parsers.parse("the request that provokes {case} is sent to uvicorn, which then stops"))
+def _(problem_context: ProblemContext, case: str) -> None:
+    served = problem_context.server
+    assert served is not None, "no API is served by uvicorn"
+    with httpx.Client(base_url=served.url) as client:
+        problem_context.response = _REQUEST_BY_CASE[case](cast(TestClient, client))
+    # uvicorn logs an escaped exception after it has answered, and stops once it has.
+    served.stop()
+
+
 @when(parsers.parse("the request that provokes {case} is sent"))
 def _(problem_context: ProblemContext, case: str) -> None:
     problem_context.response = _REQUEST_BY_CASE[case](_client(problem_context))
@@ -633,9 +689,7 @@ def _(
 
 @when("the components of the network holding the undeclared part are read")
 def _(problem_context: ProblemContext) -> None:
-    problem_context.response = get(
-        _client(problem_context), f"{network_url(PROJECT, NETWORK)}/components"
-    )
+    problem_context.response = get(_client(problem_context), components_url("buses"))
 
 
 @then(parsers.parse("the read of the stored network answers {status:d}"))
@@ -731,6 +785,16 @@ def _(problem_context: ProblemContext, text: str) -> None:
 
 def _count_versions(client: TestClient) -> int:
     return len(get(client, f"{network_url(PROJECT, NETWORK)}/versions").json()["items"])
+
+
+@given("a stored project holding no network")
+def _(problem_context: ProblemContext) -> None:
+    create_project(_client(problem_context))
+
+
+@when("a network that is not stored is read")
+def _(problem_context: ProblemContext) -> None:
+    problem_context.response = get(_client(problem_context), network_url(PROJECT, "ghost"))
 
 
 @given(parsers.parse('a stored network holding bus "{bus}"'))
@@ -853,9 +917,113 @@ def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
     request.addfinalizer(restore)
 
 
+@given("the server log is captured at DEBUG")
+def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
+    # See the INFO step above: the packages' loggers do not propagate to caplog's.
+    loggers = [logging.getLogger(name) for name in ("tz_ps_http", "tz_ps_datawarehouse")]
+    levels = [logger.level for logger in loggers]
+    for logger in loggers:
+        logger.addHandler(caplog.handler)
+        logger.setLevel(logging.DEBUG)
+
+    def restore() -> None:
+        for logger, level in zip(loggers, levels, strict=True):
+            logger.removeHandler(caplog.handler)
+            logger.setLevel(level)
+
+    request.addfinalizer(restore)
+
+
+@then(parsers.parse('the server log holds one record above DEBUG, an INFO from "{name}"'))
+def _(caplog: pytest.LogCaptureFixture, name: str) -> None:
+    above = [
+        record
+        for record in caplog.records
+        if record.levelno > logging.DEBUG and record.name.startswith("tz_ps_")
+    ]
+    assert [(record.name, record.levelno) for record in above] == [(name, logging.INFO)]
+
+
+@then(parsers.parse('the server log holds a DEBUG record from "{name}"'))
+def _(caplog: pytest.LogCaptureFixture, name: str) -> None:
+    assert any(
+        record.levelno == logging.DEBUG and record.name.startswith(name)
+        for record in caplog.records
+    )
+
+
 @then(parsers.parse('the server log names "{text}"'))
 def _(caplog: pytest.LogCaptureFixture, text: str) -> None:
     assert any(text in record.getMessage() for record in caplog.records)
+
+
+@given("the server log is written to a file at DEBUG")
+def _(
+    problem_context: ProblemContext,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    default_storage: dict[str, str],
+) -> None:
+    log_file = tmp_path / "server.log"
+    logging_section = {"file": {"path": str(log_file), "level": "DEBUG"}}
+    monkeypatch.setenv(
+        ENV_VAR, json.dumps(build_config(default_storage, {"logging": logging_section}))
+    )
+    clear_dependencies()
+    problem_context.log_file = log_file
+
+
+_SERVER_LOG_LINE = re.compile(
+    rf"{_TIMESTAMP} (?P<level>[A-Z]+) (?P<name>\S+)(?: \[(?P<context>[^\]]*)\])? (?P<message>.*)"
+)
+
+
+def _list_server_log_lines(context: ProblemContext) -> list[str]:
+    assert context.log_file is not None, "the server log is not written to a file"
+    return context.log_file.read_text(encoding="utf-8").splitlines()
+
+
+@then(
+    parsers.parse(
+        'the server log file holds {article} {level} from "{name}" naming the failure\'s request'
+    )
+)
+def _(problem_context: ProblemContext, article: str, level: str, name: str) -> None:
+    request_id = _body(problem_context)["instance"].removeprefix("urn:uuid:")
+    contexts = [
+        match["context"]
+        for match in map(_SERVER_LOG_LINE.fullmatch, _list_server_log_lines(problem_context))
+        if match is not None and match["level"] == level and match["name"].startswith(name)
+    ]
+    assert any(f"request={request_id}" in (context or "").split() for context in contexts)
+
+
+@then(
+    parsers.parse(
+        'the only ERROR in the server log file is from "{name}" and names the failure\'s request'
+    )
+)
+def _(problem_context: ProblemContext, name: str) -> None:
+    request_id = _body(problem_context)["instance"].removeprefix("urn:uuid:")
+    errors = [
+        (match["name"], (match["context"] or "").split())
+        for match in map(_SERVER_LOG_LINE.fullmatch, _list_server_log_lines(problem_context))
+        if match is not None and match["level"] == "ERROR"
+    ]
+    assert errors == [(name, [f"request={request_id}"])]
+
+
+@then(parsers.parse('the server log file holds {article} {level} from "{name}"'))
+def _(problem_context: ProblemContext, article: str, level: str, name: str) -> None:
+    assert any(
+        match is not None and match["level"] == level and match["name"] == name
+        for match in map(_SERVER_LOG_LINE.fullmatch, _list_server_log_lines(problem_context))
+    )
+
+
+@then(parsers.parse('no server log line holds "{text}"'))
+def _(problem_context: ProblemContext, text: str) -> None:
+    assert [line for line in _list_server_log_lines(problem_context) if text in line] == []
 
 
 @then(parsers.parse('the failure message for "{location}" names "{text}"'))

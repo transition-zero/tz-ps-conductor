@@ -48,6 +48,14 @@ fetches a supported Python when the machine has none. Installing a later wheel t
 way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.whl`
 into a virtualenv works too.
 
+The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
+`postgresql` extra, which adds the driver, and follow
+[A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse):
+
+```bash
+uv tool install './tz_ps_composer-X.Y.Z-py3-none-any.whl[postgresql]'
+```
+
 `tz-ps-composer serve` serves http://127.0.0.1:8080/ and opens it in the browser.
 `--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
 OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
@@ -162,9 +170,8 @@ fail: **Help → Releases Page** opens the releases for a manual download.
 **Help → Update Channel → Nightly**. Choose **Stable** to go back: the app then offers the
 newest stable release, even when it is older than the nightly you run. A nightly build
 starts on the Nightly channel. The choice is kept by the app, not in the Composer config.
-Nightlies for Windows and Linux are built each night that `main` has moved, and for macOS
-on Tuesdays only, so most nightlies have no `.dmg`; a Mac on Nightly is offered the newest
-release that has one.
+A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
+backend's tests pass on all three.
 
 Only one Composer can use `~/tz-ps-composer` at a time. If `tz-ps-composer serve` is
 running on it, the app says so and quits; close the other one and open the app again. Logs
@@ -193,8 +200,9 @@ TruffleHog, the HiGHS solver) is fetched by `make install` or on first use.
   (for example `winget install ezwinports.make`) and run `make` from Git Bash, or work
   in WSL.
 - [**uv**](https://docs.astral.sh/uv/) — manages the backend's Python version, virtual
-  environment, and dependencies. It installs a suitable Python itself (3.13),
-  so no separate Python is needed. Install it via uv's
+  environment, and dependencies. It installs a suitable Python itself (3.13,
+  named in `backend/.python-version`; the backend also runs on 3.14), so no separate
+  Python is needed. Install it via uv's
   [installation instructions](https://docs.astral.sh/uv/getting-started/installation/).
 - [**Node.js**](https://nodejs.org/) 22.18 or later (23.6 or later on the 23 line; CI
   uses 22) and [**pnpm**](https://pnpm.io/) 12 — the frontend's runtime and package
@@ -284,7 +292,7 @@ It builds the frontend, assembles the release wheel as `make -C backend release`
 (versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
 that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
 anything non-empty runs `tz-ps-composer seed` before `serve`; seeding is safe to repeat
-on the same storage. The image ships its own config, `deploy/config.json`: storage under
+on the same storage. The image ships its own config, `deploy/config.git.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
 console and to `/data/logs/tz-ps-composer.log`. The solver's output also reaches the
 console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
@@ -292,6 +300,20 @@ change the config, for example to the
 non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
+
+**A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
+with the PostgreSQL driver and DuckDB's `postgres` extension. Its config,
+`deploy/config.postgresql.json`, names no database, so the container stops at start until
+you pass a config that names `storage.warehouse_url`, and the password in `PGPASSWORD`
+(`-e PGPASSWORD=…`). [A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse)
+lists what the database needs. Any other value of `DATABASE` stops the build.
+
+To try that image on your machine, run `make docker-postgresql`. It starts PostgreSQL 18
+in a container named `composer-db`, builds the image and serves it on
+http://localhost:8080/. `POSTGRES_DATA` sets the host folder for the database's files
+(default `.context/postgres`), and `POSTGRES_PASSWORD` sets the password (default
+`composer`). Ctrl-C stops the app; the database keeps running.
+`make docker-postgresql-stop` removes the database container and keeps its folder.
 
 ### Import a network file
 
@@ -332,29 +354,14 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 `network-file-unreadable` with the reader's `error`. When the import succeeds,
 `network` holds the new network and `warnings` holds the reader's warnings.
 
-## Previews
+## Continuous integration
 
-A member of the `software-team` team comments exactly `/preview` on a pull request to
-deploy it to its own Cloud Run service. The PR gets one comment with the preview's URL and
-the commit it was built from. A push does not redeploy it: comment `/preview` again.
-Comment `/preview stop` to delete the preview. Closing or merging the PR also deletes it
-while the PR carries the `preview` label, which the workflow sets when a deploy starts.
-The workflow reacts to the comment: eyes when it accepts the command, a rocket when it
-finishes, and a thumbs-down when it refuses, with the reason in the run's summary. If the
-PR closes before the deploy starts, nothing is deployed, the comment gets a confused
-reaction, and the workflow posts a comment saying so. If a run fails, the workflow posts a
-comment linking to it. A draft is deployed like any other open PR, and a PR from a fork is
-not.
-
-Open the URL in a browser and sign in with your TZ Google account. No other account can
-open a preview.
-
-A preview starts with the sample project and keeps nothing. When it has no requests for
-up to 15 minutes, the instance shuts down: its data is lost, and a solve still running
-stops. The next visit starts a fresh, seeded instance.
-
-The one-off Google Cloud setup and the repository variables are in the header of
-`.github/workflows/preview.yml`.
+A pull request, and a push to `main`, runs the backend's tests on Linux with the oldest
+Python the backend supports (3.13), only when it touches `backend/` or `contracts/`. The
+Calliope tests run in a shard of their own on that leg alone; every other leg installs no
+Calliope. Windows, macOS and the newer Python (3.14) run in the nightly, and gate the
+nightly release. A PR from this repository labelled `windows` or `macos` also runs the
+backend's tests on Windows or on the self-hosted Mac, with 3.13 and without Calliope.
 
 ## Releases
 
@@ -367,8 +374,12 @@ leaves no tag. The release then calls the Pages deploy.
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
-since the last nightly. It builds Windows and Linux every night and macOS on Tuesdays (UTC)
-only, because a macOS runner minute costs ten times a Linux one. It publishes a
+since the last nightly. It then runs the backend's tests on Linux with every Python the
+backend supports (3.13 and 3.14), and on Windows and the self-hosted Mac with 3.13; see
+[Continuous integration](#continuous-integration). Only when every one passes does it build
+the wheel and the desktop app for Windows, Linux and macOS. A failure, or a Mac that is
+offline as the nightly starts, releases nothing that night and opens or updates the issue
+labelled `nightly-tests`, which the next passing night closes. A passing night publishes a
 pre-release `vX.Y.(Z+1)-nightly.YYYYMMDD`, posts the notes to Slack when
 `SLACK_NIGHTLY_WEBHOOK_URL` is set, then deletes the nightlies older than the newest 7,
 with their tags.
@@ -390,8 +401,9 @@ pre-releases. `desktop.yml` fails a build whose metadata is missing or names ano
 version.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
-builds and smoke-tests the wheel and every desktop target (a dispatched nightly always
-includes macOS), and creates no release, tag, Slack post or prune. The installers and
+builds and smoke-tests the wheel and every desktop target, and creates no release, tag,
+Slack post or prune. A nightly dry run runs the backend's tests first and builds only if
+they pass, as a scheduled night does, and never touches the `nightly-tests` issue. The installers and
 metadata stay as workflow artifacts for 14 days.
 
 ```bash

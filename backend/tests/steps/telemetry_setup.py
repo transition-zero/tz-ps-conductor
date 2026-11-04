@@ -493,7 +493,8 @@ def _(
     # Membership, not equality: a counter is cumulative for the life of the process,
     # so an earlier scenario's counter is reported again on every later collection.
     assert metrics_path in {point.path for point in receiver.data_points}
-    assert [record.path for record in receiver.log_records] == [logs_path]
+    # A set: the service's own log records are exported beside the one the scenario emits.
+    assert {record.path for record in receiver.log_records} == {logs_path}
 
 
 @then("the service does not start")

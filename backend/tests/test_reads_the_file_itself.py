@@ -111,7 +111,7 @@ def test_the_timesteps_are_the_same(from_the_file: Any, through_the_framework: A
 def test_the_series_are_the_same(from_the_file: Any, through_the_framework: Any) -> None:
     def series(model: Any) -> dict[tuple[str, str, str], tuple[float, ...]]:
         return {
-            (c.component_type, c.name, p.attribute): p.values
+            (c.component_type, c.name, p.attribute): tuple(p.values.tolist())
             for c in model.components
             for p in c.parameters
         }

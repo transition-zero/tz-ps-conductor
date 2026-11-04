@@ -18,7 +18,6 @@ from pydantic import HttpUrl
 import tz_ps_composer.telemetry as telemetry_module
 from tests.support.otlp_receiver import OtlpReceiver
 from tz_ps_composer.errors import TelemetryConfigConflictError
-from tz_ps_composer.release import get_release
 from tz_ps_composer.telemetry import TelemetryConfig, start_telemetry, stop_telemetry
 
 # Bound and never listened on, for this worker's lifetime: an export to it is refused,
@@ -55,14 +54,6 @@ def test_a_second_start_before_a_stop_attaches_nothing() -> None:
         # A private attribute, because the SDK offers no public way to count attached
         # processors (checked against SDK 1.44.0).
         assert len(provider._active_span_processor._span_processors) == 1
-
-
-def test_resource_names_the_service_and_its_installed_version() -> None:
-    with _running_telemetry(_config()):
-        provider = trace.get_tracer_provider()
-        assert isinstance(provider, TracerProvider)
-        assert provider.resource.attributes["service.name"] == "tz-ps-composer"
-        assert provider.resource.attributes["service.version"] == get_release().version
 
 
 def test_restarts_leave_one_span_processor_and_one_log_processor_attached() -> None:

@@ -34,7 +34,9 @@ def test_an_edited_component_equals_its_reloaded_copy() -> None:
     live = _network_holding(_edited_component())
     reloaded = NetworkModel.model_validate(live.model_dump())
 
-    assert live.components[0].model_dump() == reloaded.components[0].model_dump()
+    assert live.components[0].model_dump(mode="json") == reloaded.components[0].model_dump(
+        mode="json"
+    )
     assert live.components[0].parameters == reloaded.components[0].parameters
     assert live.components[0] == reloaded.components[0]
 
@@ -43,5 +45,5 @@ def test_an_edited_network_equals_its_reloaded_copy() -> None:
     live = _network_holding(_edited_component())
     reloaded = NetworkModel.model_validate(live.model_dump())
 
-    assert live.model_dump() == reloaded.model_dump()
+    assert live.model_dump(mode="json") == reloaded.model_dump(mode="json")
     assert live == reloaded
