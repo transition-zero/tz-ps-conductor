@@ -6,7 +6,7 @@ from pathlib import Path
 
 # A guard against a hang, not how long a solve should take: on a busy machine a solve in
 # a worker process has run past a minute. Do not lower it to make a test fail faster.
-TIMEOUT_SECONDS = 600.0
+TIMEOUT_SECONDS = 180.0
 _QUIET_SECONDS = 1.0
 _POLL_SECONDS = 0.05
 
