@@ -11,6 +11,7 @@ from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import (
     Fuel,
     build_estimate,
+    find_component_id,
     get_fuel,
     list_component_names,
     set_fuel_cost,
@@ -19,7 +20,7 @@ from tz_ps_testing.workflow_steps import (
 from tz_ps_workflow import All, Any, Branch, Equal, Not, NotEqual, Output, Var, Workflow
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._references import Reference
-from tz_ps_workflow.steps import load, solve
+from tz_ps_workflow.steps import ComponentId, load, solve
 
 _RunRuff = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -484,6 +485,9 @@ _LONG_FLAGS = (
 _LONG_COST = "the_maximum_cost_of_the_system_in_euros"
 _LONG_SOLVE = "solve-with-a-long-identifier-for-layout"
 _NAMES = [f"generator-with-a-long-name-{number}" for number in range(1, 4)]
+_COMPONENT = ComponentId(
+    component_type="generator-with-a-long-type-name", name="generator-with-a-long-name-1"
+)
 
 
 def _build_flag(number: int) -> Var:
@@ -499,12 +503,14 @@ def _build_layout_workflow(name: str) -> Workflow:
         .add_variable("label", str, default="low")
         .add_step("load", load, Var("base"))
         .add_step("names", list_component_names, component_type="Generator")
+        .add_step("component", find_component_id, Output("load"), "Generator", "gas")
         .add_step(_LONG_SOLVE, build_estimate, Output("load"))
     )
 
 
 _SOLVE = Output(_LONG_SOLVE)
 _NAMES_OUTPUT = Output("names")
+_COMPONENT_OUTPUT = Output("component")
 
 _LONG_CONDITIONS: dict[str, Condition | Reference] = {
     "three-flags": All(_build_flag(0), _build_flag(1), _build_flag(2)),
@@ -537,6 +543,13 @@ _LONG_CONDITIONS: dict[str, Condition | Reference] = {
     "long-tail-after-a-first-list": All(
         NotEqual(_NAMES, _NAMES_OUTPUT), _SOLVE.objective >= Var(_LONG_COST)
     ),
+    "last-model": Equal(_COMPONENT_OUTPUT, _COMPONENT),
+    "first-model": Equal(_COMPONENT, _COMPONENT_OUTPUT),
+    "flag-and-model": All(_build_flag(3), Equal(_COMPONENT_OUTPUT, _COMPONENT)),
+    "first-model-and-flag": All(NotEqual(_COMPONENT, _COMPONENT_OUTPUT), _build_flag(0)),
+    "first-model-and-last-list": All(
+        NotEqual(_COMPONENT, _COMPONENT_OUTPUT), Equal(_NAMES_OUTPUT, _NAMES)
+    ),
 }
 
 
@@ -567,7 +580,9 @@ def test_each_long_condition_is_laid_out_as_ruff_lays_it_out(
 
 
 def _build_random_leaf(chooser: random.Random) -> Condition | Reference:
-    kind = chooser.choice(["flag", "order", "long-order", "equal", "list", "first-list"])
+    kind = chooser.choice(
+        ["flag", "order", "long-order", "equal", "list", "first-list", "model", "first-model"]
+    )
     if kind == "flag":
         flags: list[Reference] = [*map(_build_flag, range(4)), _SOLVE.is_feasible]
         return chooser.choice(flags)
@@ -579,6 +594,10 @@ def _build_random_leaf(chooser: random.Random) -> Condition | Reference:
         return Equal(Var("label"), chooser.choice(["x", "a label long enough to matter here"]))
     if kind == "list":
         return Equal(_NAMES_OUTPUT, _NAMES[: chooser.randint(0, 3)])
+    if kind == "model":
+        return Equal(_COMPONENT_OUTPUT, _COMPONENT)
+    if kind == "first-model":
+        return NotEqual(_COMPONENT, _COMPONENT_OUTPUT)
     return NotEqual(_NAMES[: chooser.randint(1, 3)], _NAMES_OUTPUT)
 
 

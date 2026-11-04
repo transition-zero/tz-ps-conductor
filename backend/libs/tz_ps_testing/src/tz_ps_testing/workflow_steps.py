@@ -63,6 +63,13 @@ def list_component_names(net: Network, component_type: str) -> list[str]:
     return [component.name for component in net.list_components(component_type)]
 
 
+@step(name="testing.find_component_id", version=1, recovery=Recovery.RECOMPUTE)
+def find_component_id(net: Network, component_type: str, name: str) -> ComponentId | None:
+    if net.find_component(component_type, name) is None:
+        return None
+    return ComponentId(component_type=component_type, name=name)
+
+
 @step(name="testing.get_fuel", version=1, recovery=Recovery.RECOMPUTE)
 def get_fuel(net: Network, generator: str) -> Fuel:
     return Fuel(str(getattr(net.find_component("Generator", generator), "carrier", None)))
