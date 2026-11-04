@@ -129,6 +129,12 @@ def _iterate_refusals(node: Any) -> Iterator[ConstraintSyntaxError]:
             yield ConstraintSyntaxError(
                 build_refusal_message("number_too_large"), number.symbol.start
             )
+    elif isinstance(node, ExpressionParser.ArgumentsContext):
+        overs = [argument.OVER() for argument in node.argument() if argument.OVER() is not None]
+        if len(overs) > 1:
+            yield ConstraintSyntaxError(
+                build_refusal_message("repeated_over"), overs[1].symbol.start
+            )
     if not isinstance(node, TerminalNode):
         for child in node.getChildren():
             yield from _iterate_refusals(child)

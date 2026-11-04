@@ -540,6 +540,13 @@
       }
     },
     {
+      "text": "sum(Generator.p, over=components, over=time) <= 5",
+      "refusal": {
+        "position": 34,
+        "message": "Give `over=` once. Leave it out to work over both components and time."
+      }
+    },
+    {
       "text": "Generator.bus.carrier.x >= 1",
       "refusal": {
         "position": 21,
