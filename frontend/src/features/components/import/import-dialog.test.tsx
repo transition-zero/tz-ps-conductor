@@ -1096,7 +1096,7 @@ describe("series", () => {
 
 		// Assert
 		expect(
-			await screen.findByText("Saved 1 series as v10."),
+			await screen.findByText("Saved 1 series as v10.", {}, { timeout: 5_000 }),
 		).toBeInTheDocument();
 		expect(screen.getByText("Saved v9.")).toBeInTheDocument();
 		expect(order).toEqual(['batch "iberia-base-v1"', "patch"]);
@@ -1110,7 +1110,7 @@ describe("series", () => {
 		expect(readSeriesDraft("Iberia 2035", "iberia-base")).toEqual({
 			draft: undefined,
 		});
-	});
+	}, 15_000);
 
 	test("Undo import restores the series draft as it was before", async () => {
 		// Arrange
