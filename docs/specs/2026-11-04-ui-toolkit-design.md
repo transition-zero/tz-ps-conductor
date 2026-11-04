@@ -349,9 +349,9 @@ The focus ring is `--ring`.
 **Revised** by @Adam-Mould in the review of #1477: while the designer is on leave, the
 owner signs components off, from a local Storybook (`make -C frontend storybook`). The
 Pages publish stays as built: it runs with the app's deploy, on a release or by hand, and
-deploys nothing until `PAGES_API_BASE_URL` is set. A colour the Figma does not design,
-such as the destructive button's, keeps its story's a11y check at `todo`, so that
-component cannot reach `stable` until it is designed.
+deploys nothing until `PAGES_API_BASE_URL` is set. A colour that fails contrast, such
+as the destructive button's in light mode, keeps its story's a11y check at `todo` until
+it passes, so that component cannot reach `stable` before then.
 
 ### 10. Distribution and theming for a second product — **Decided**
 
