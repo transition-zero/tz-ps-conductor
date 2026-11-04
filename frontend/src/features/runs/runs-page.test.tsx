@@ -1,0 +1,100 @@
+import { HttpResponse, http } from "msw";
+import { describe, expect, test } from "vitest";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
+import type { RunComparison } from "#/sdk/generated/model/runComparison";
+import type { RunComparisonQuery } from "#/sdk/generated/model/runComparisonQuery";
+import { getGetFrameworkConstraintVocabularyMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
+import {
+	capabilities,
+	pypsaConstraintVocabulary,
+	run,
+	runPage,
+} from "#/test/fixtures";
+import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import { server } from "#/test/server";
+
+const FIRST = "11111111-aaaa-4bbb-8ccc-000000000001";
+const SECOND = "22222222-aaaa-4bbb-8ccc-000000000002";
+const QUEUED = "33333333-aaaa-4bbb-8ccc-000000000003";
+
+function succeeded(id: string, project: string, name: string) {
+	return run(id, {
+		status: "succeeded",
+		network: { project, name, version_id: "v-1" },
+		finished_at: "2026-10-07T14:06:40Z",
+	});
+}
+
+const RUNS = [
+	run(QUEUED, { network: { project: "Iberia 2035", name: "iberia-base" } }),
+	succeeded(SECOND, "Nordics", "nordic-wind"),
+	succeeded(FIRST, "Iberia 2035", "iberia-base"),
+];
+
+describe("Runs page", () => {
+	test("lists every run with its network", async () => {
+		// Arrange
+		server.use(getListRunsMockHandler(runPage(RUNS)));
+
+		// Act
+		await renderWithRouter({ initialLocation: "/runs" });
+
+		// Assert
+		const table = await screen.findByRole("table", { name: "Runs" });
+		expect(within(table).getAllByRole("row")).toHaveLength(RUNS.length + 1);
+		expect(within(table).getByText("nordic-wind")).toBeVisible();
+	});
+
+	test("two finished runs chosen open their comparison, in the order chosen", async () => {
+		// Arrange
+		const asked: RunComparisonQuery[] = [];
+		server.use(
+			getListRunsMockHandler(runPage(RUNS)),
+			getGetCapabilitiesMockHandler(capabilities()),
+			getGetFrameworkConstraintVocabularyMockHandler(
+				pypsaConstraintVocabulary(),
+			),
+			http.post("*/runs\\:compare", async ({ request }) => {
+				const query = (await request.json()) as RunComparisonQuery;
+				asked.push(query);
+				const body: RunComparison = {
+					runs: [],
+					timesteps: [],
+					group_by: [],
+					measures: [],
+					derived_values: [],
+				};
+				return HttpResponse.json(body);
+			}),
+		);
+		await renderWithRouter({ initialLocation: "/runs" });
+		const table = await screen.findByRole("table", { name: "Runs" });
+		const compare = screen.getByRole("button", { name: "Compare" });
+		expect(compare).toBeDisabled();
+		expect(
+			within(table).queryByRole("checkbox", {
+				name: `Choose run ${QUEUED.slice(0, 8)}`,
+			}),
+		).toBeNull();
+
+		// Act
+		await userEvent.click(
+			within(table).getByRole("checkbox", {
+				name: `Choose run ${FIRST.slice(0, 8)}`,
+			}),
+		);
+		await userEvent.click(
+			within(table).getByRole("checkbox", {
+				name: `Choose run ${SECOND.slice(0, 8)}`,
+			}),
+		);
+		await userEvent.click(compare);
+
+		// Assert
+		expect(
+			await screen.findByRole("heading", { name: "Compare runs" }),
+		).toBeVisible();
+		expect(asked[0]?.runs).toEqual([FIRST, SECOND]);
+	});
+});
