@@ -3,18 +3,28 @@ each step's answer stands in for DBOS, so a second run of the same request is a 
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import pickle
+import time
 import types
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
 import pytest
-from tz_ps_models import ObjectKey, WorkflowRunRequest, WorkflowRunStatus
-from tz_ps_ports import InProcessStepRecorder
-from tz_ps_testing.workflow_runs import get_finished_run
+from tz_ps_datawarehouse import WorkflowRunStore
+from tz_ps_models import (
+    ObjectKey,
+    StepStatus,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
+from tz_ps_ports import InProcessStepRecorder, StepNotRecordedError
+from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
 from tz_ps_workflow import (
     NotGeneratedCodeError,
     StoredModuleNotFoundError,
@@ -28,10 +38,18 @@ from tz_ps_workflow._run_ends import build_run_end
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._stored_code import hash_module_text, write_module_text
 
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_composer.dependencies import (
+    get_object_store,
+    get_runner,
+    get_workflow_run_store,
+    stop_runner,
+)
+
+_WAIT_SECONDS = 30.0
 
 _COUNTED_STEPS = """\
 import threading
+import time
 from pathlib import Path
 
 from tz_ps_workflow import Recovery, step
@@ -69,6 +87,16 @@ def fail_holding_a_lock(value: float) -> float:
 @step(name="counted.fail_with_two_arguments", version=1)
 def fail_with_two_arguments(value: float) -> float:
     raise CostTableError(2030, "the cost table is missing")
+
+
+@step(name="counted.wait_for_release", version=1)
+def wait_for_release(value: float, path: str) -> float:
+    Path(path + ".started").touch()
+    deadline = time.monotonic() + 30.0
+    while not Path(path + ".released").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    _count(path, "wait_for_release")
+    return value
 
 
 @step(name="counted.halve_later", version=1)
@@ -472,3 +500,151 @@ def test_a_run_with_an_async_step_leaves_the_durable_runtime_able_to_run_the_nex
 
     # Assert
     assert second.get_status().status is WorkflowRunStatus.SUCCEEDED
+
+
+def _wait_until(predicate: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + _WAIT_SECONDS
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not met within the time limit")
+        time.sleep(0.01)
+
+
+def test_a_run_that_the_runtime_stops_in_a_recorded_step_continues_after_the_runtime_starts(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
+    workflow.add_step("wait", counted.wait_for_release, Var("start"), path=Var("path"))
+    run = workflow.run(start=1.0, path=str(calls))
+    _wait_until(Path(f"{calls}.started").exists)
+    stop_runner()
+    Path(f"{calls}.released").touch()
+
+    # Act
+    get_runner()
+
+    # Assert
+    finished = get_finished_run(run)
+    assert finished.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert list_step_keys_and_statuses(finished) == [("wait", StepStatus.SUCCEEDED)]
+
+
+class _NotRecordingRecorder(InProcessStepRecorder):
+    """Runs each step, and then cannot record it, as DBOS cannot once its runtime stops."""
+
+    def run_step[**P, R](
+        self, step_key: str, function: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs
+    ) -> R:
+        try:
+            function(*args, **kwargs)
+        finally:
+            raise StepNotRecordedError(step_key)
+
+
+@pytest.mark.parametrize("step_name", ["double", "fail_with_two_arguments"])
+def test_a_step_that_the_recorder_does_not_record_ends_neither_the_step_nor_the_run(
+    counted: types.ModuleType, tmp_path: Path, step_name: str
+) -> None:
+    # Arrange
+    workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
+    step_function = getattr(counted, step_name)
+    path = {"path": Var("path")} if step_name == "double" else {}
+    workflow.add_step("unrecorded", step_function, Var("start"), **path)
+    text = build_module_text(workflow._graph, "counted.py")
+    run_id = _create_run(
+        text, {"start": 1.0, "path": str(tmp_path / "calls.txt")}, _store_code(text)
+    )
+    ended = build_run_end(run_id)
+
+    # Act
+    with pytest.raises(StepNotRecordedError):
+        WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+            run_id, _NotRecordingRecorder()
+        )
+
+    # Assert
+    assert get_workflow_run_store().get(run_id).status is WorkflowRunStatus.RUNNING
+    steps = get_workflow_run_store().list_steps(run_id)
+    assert [(record.step_key, record.status) for record in steps] == [
+        ("unrecorded", StepStatus.RUNNING)
+    ]
+    assert not ended.done()
+
+
+class _PoolTakingRecorder(_NotRecordingRecorder):
+    """Makes its own pool the loop's default in an async step, as DBOS does."""
+
+    def __init__(self) -> None:
+        self.pool = ThreadPoolExecutor()
+
+    async def run_async_step[**P, R](
+        self,
+        step_key: str,
+        function: Callable[P, Awaitable[R]],
+        /,
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> R:
+        asyncio.get_running_loop().set_default_executor(self.pool)
+        return await function(*args, **kwargs)
+
+
+def test_a_step_that_the_recorder_does_not_record_leaves_the_pool_of_the_recorder_open(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
+    workflow.add_step("halve", counted.halve_later, Var("start"), path=Var("path"))
+    workflow.add_step("double", counted.double, path=Var("path"))
+    text = build_module_text(workflow._graph, "counted.py")
+    run_id = _create_run(
+        text, {"start": 1.0, "path": str(tmp_path / "calls.txt")}, _store_code(text)
+    )
+    recorder = _PoolTakingRecorder()
+
+    # Act
+    with pytest.raises(StepNotRecordedError):
+        WorkflowEngine(get_workflow_run_store(), get_object_store()).run(run_id, recorder)
+
+    # Assert
+    assert recorder.pool.submit(lambda: "open").result() == "open"
+    recorder.pool.shutdown()
+
+
+class _FirstReadFailingStore:
+    """Raises on the first read of a run, as a locked database does, and passes on the rest."""
+
+    def __init__(self, store: WorkflowRunStore) -> None:
+        self._store = store
+        self._has_failed = False
+
+    def get(self, run_id: str) -> WorkflowRunRecord:
+        if not self._has_failed:
+            self._has_failed = True
+            raise RuntimeError("database is locked")
+        return self._store.get(run_id)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._store, name)
+
+
+def test_a_run_whose_first_read_fails_ends_in_this_process_with_the_error_of_the_read(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    text = build_module_text(_build_counted(counted)._graph, "counted.py")
+    _store_code(text)
+    run_id = _create_run(text, {"start": 1.0, "path": str(tmp_path / "calls.txt")})
+    ended = build_run_end(run_id)
+    store = cast(WorkflowRunStore, _FirstReadFailingStore(get_workflow_run_store()))
+
+    # Act
+    with pytest.raises(RuntimeError, match="database is locked"):
+        WorkflowEngine(store, get_object_store()).run(run_id, InProcessStepRecorder())
+
+    # Assert
+    assert ended.done()
+    with pytest.raises(RuntimeError, match="database is locked"):
+        ended.result()

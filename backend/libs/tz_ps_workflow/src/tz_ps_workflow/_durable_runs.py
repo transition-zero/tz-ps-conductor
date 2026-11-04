@@ -5,7 +5,7 @@ from typing import Final
 
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import WorkflowRunRecord, WorkflowRunStatus
-from tz_ps_ports import ObjectStore, StepRecorder
+from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
 
 from tz_ps_workflow._engine import EngineRun, run_to_end
 from tz_ps_workflow._run_ends import set_run_end
@@ -36,15 +36,26 @@ class WorkflowEngine:
 
     def run(self, run_id: str, recorder: StepRecorder) -> None:
         store = self._store
-        record = store.get(run_id)
+        record = _read_record(store, run_id)
         if record.status.is_terminal:
             return
         try:
             stored = load_stored_run(record, self._object_store)
             _run_stored(stored, store, self._object_store, recorder)
+        except StepNotRecordedError:
+            raise
         except Exception as fault:
             # An escape would leave the run queued or running for good.
             _record_fault(store, record, fault)
+
+
+def _read_record(store: WorkflowRunStore, run_id: str) -> WorkflowRunRecord:
+    """Raises the store's error, and a handle in this process then raises it too."""
+    try:
+        return store.get(run_id)
+    except Exception as fault:
+        set_run_end(run_id, fault)
+        raise
 
 
 def _run_stored(
