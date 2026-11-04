@@ -8,6 +8,8 @@ from typing import Final
 
 from tz_ps_models import NetworkRef
 
+from tz_ps_composer import Network
+from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._registry import (
     STEP_ENTRY_POINT_GROUP,
     StepRegistry,
@@ -24,9 +26,22 @@ class ImportedName:
     value: object
 
 
+FINISHED: Final = ImportedName("tz_ps_workflow", "Finished", Finished)
+NEXT_PASS: Final = ImportedName("tz_ps_workflow", "NextPass", NextPass)
+# The parser reads a loop_until call by its name alone, so it needs no object.
+LOOP_UNTIL: Final = ImportedName("tz_ps_workflow", "loop_until", None)
+
 # Each name that the generator imports from a package of the workflow itself.
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
+    "tz_ps_composer": {"Network": ImportedName("tz_ps_composer", "Network", Network)},
     "tz_ps_models": {"NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef)},
+    "tz_ps_workflow": {
+        "Finished": FINISHED,
+        "LoopResult": ImportedName("tz_ps_workflow", "LoopResult", LoopResult),
+        "NextPass": NEXT_PASS,
+        "OnLimit": ImportedName("tz_ps_workflow", "OnLimit", OnLimit),
+        "loop_until": LOOP_UNTIL,
+    },
 }
 
 
