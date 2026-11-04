@@ -26,6 +26,10 @@ from tz_ps_models.constraints import (
 )
 from tz_ps_models.derived_values import (
     DerivedValue,
+    DerivedValueResult,
+    DerivedValueResults,
+    ExpressionMode,
+    ReferencePreview,
     build_document_with_derived_values,
 )
 from tz_ps_models.errors import (
@@ -242,6 +246,10 @@ __all__ = [
     "ConstraintsNotSupportedError",
     "CustomConstraint",
     "DerivedValue",
+    "DerivedValueResult",
+    "DerivedValueResults",
+    "ExpressionMode",
+    "ReferencePreview",
     "ProblemSeverity",
     "QuantityMatchCount",
     "ComponentType",

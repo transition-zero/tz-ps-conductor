@@ -57,10 +57,14 @@ import {
 } from '@faker-js/faker';
 
 import {
-  FailureReason
+  FailureReason,
+  ProblemSeverity
 } from '../model';
 import type {
   CellValues,
+  ConstraintCheckProblem,
+  DerivedValueCells,
+  DerivedValueResults,
   Run,
   RunLogAttempt,
   RunLogPage,
@@ -100,6 +104,12 @@ export const getGetRunResultsResponseMock = (overrideResponse: Partial<Extract<R
       }
       }
       }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),{...getGetRunResultsResponseCellValuesMock()},null,]), binding: faker.helpers.arrayElement([faker.datatype.boolean(),{...getGetRunResultsResponseCellValuesMock()},])})), undefined]), ...overrideResponse})
+
+export const getGetRunDerivedValuesResponseDerivedValueCellsMock = (overrideResponse: Partial<DerivedValueCells> = {}): DerivedValueCells => ({...{dimensions: faker.helpers.arrayElements(['components','time'] as const), rows: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), component: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), total: faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]), values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]))),null,])}))}, ...overrideResponse});
+
+export const getGetRunDerivedValuesResponseConstraintCheckProblemMock = (overrideResponse: Partial<ConstraintCheckProblem> = {}): ConstraintCheckProblem => ({...{severity: faker.helpers.arrayElement(Object.values(ProblemSeverity)), message: faker.string.alpha({length: {min: 10, max: 20}}), position: faker.helpers.arrayElement([faker.number.int(), null])}, ...overrideResponse});
+
+export const getGetRunDerivedValuesResponseMock = (overrideResponse: Partial<Extract<DerivedValueResults, object>> = {}): DerivedValueResults => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), derived_values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), expression: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), value: faker.helpers.arrayElement([{...getGetRunDerivedValuesResponseDerivedValueCellsMock()},null,]), problem: faker.helpers.arrayElement([{...getGetRunDerivedValuesResponseConstraintCheckProblemMock()},null,])})), ...overrideResponse})
 
 export const getQueryRunMeasuresResponseMock = (overrideResponse: Partial<Extract<RunMeasures, object>> = {}): RunMeasures => ({run_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), group_by: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), measures: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.string.alpha({length: {min: 10, max: 20}}), dimensions: faker.helpers.arrayElements(['components','time'] as const), rows: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({group: {
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,])

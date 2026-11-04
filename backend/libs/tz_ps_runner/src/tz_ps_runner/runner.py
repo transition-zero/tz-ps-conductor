@@ -227,7 +227,7 @@ class Runner:
         return self.runs.get(self.runs.get_job(job_id).run_id)
 
     def get_result(self, run_id: str) -> RunResult:
-        key, version = self._get_authored_version(run_id)
+        key, version = self.get_authored_version(run_id)
         try:
             authored = self.networks.get_version(key, version_id=version)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
@@ -243,13 +243,17 @@ class Runner:
         Raises as ``get_result`` does, and RunValuesNotKeptError where the warehouse keeps
         none.
         """
-        key, version = self._get_authored_version(run_id)
+        key, version = self.get_authored_version(run_id)
         try:
             return self.networks.read_run_values(key, query, version_id=version)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run_id) from gone
 
-    def _get_authored_version(self, run_id: str) -> tuple[NetworkKey, VersionId]:
+    def get_authored_version(self, run_id: str) -> tuple[NetworkKey, VersionId]:
+        """The network, under its current name, and the version the run wrote. Raises
+        RunNotFoundError, ResultNotStoredError for a run that writes no version,
+        RunHasNoResultsError for a run not finished or cancelled, and UnknownResultError
+        where its version is gone."""
         run = self.get_run(run_id)
         network = find_versioned_network(run.input, run.target)
         if network is None:

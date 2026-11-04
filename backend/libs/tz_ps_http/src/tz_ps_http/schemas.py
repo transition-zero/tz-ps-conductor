@@ -23,6 +23,7 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     Dimension,
+    ExpressionMode,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
@@ -941,6 +942,65 @@ class RunResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+
+
+class DerivedValueCellRow(BaseModel):
+    """As a constraint's ``CellRow``, where a cell holding no value, such as a
+    component the version lacks, is null."""
+
+    component_type: str | None
+    component: str | None
+    total: ExtendedFloat | None
+    values: list[ExtendedFloat | None] | None
+
+
+class DerivedValueCells(BaseModel):
+    dimensions: list[Dimension]
+    rows: list[DerivedValueCellRow]
+
+
+class DerivedValueResult(BaseModel):
+    name: str
+    expression: str
+    unit: str
+    description: str
+    value: DerivedValueCells | None
+    """Null where ``problem`` says why the value could not be worked out."""
+    problem: ConstraintCheckProblem | None
+
+
+class DerivedValueResults(BaseModel):
+    version_id: str
+    """The version whose results were read."""
+    authoring_run_id: str | None
+    timesteps: list[str]
+    derived_values: list[DerivedValueResult]
+
+
+class ExpressionPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: ExpressionMode
+    reference: Annotated[StorableText, Field(min_length=1)]
+    limit: Annotated[int, Field(ge=1, le=100)] = 5
+
+
+class PreviewedComponent(BaseModel):
+    component_type: str
+    component: str
+
+
+class ExpressionPreview(BaseModel):
+    version_id: str
+    """The version read: in the derived mode, the one holding the latest results where
+    there is one."""
+    timesteps: list[str]
+    matched: int
+    components: list[PreviewedComponent]
+    value: DerivedValueCells | None
+    """Null for a selection, and for a variable or a result in a constraint or before a
+    solve."""
+    problem: ConstraintCheckProblem | None
 
 
 class MeasureQuery(BaseModel):
