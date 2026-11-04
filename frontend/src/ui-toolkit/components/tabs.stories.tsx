@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { LayoutGridIcon, MapIcon } from "lucide-react";
 import { expect, userEvent } from "storybook/test";
+import { resolvedColour } from "../lib/resolved-colour";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
 
 const meta = {
@@ -39,6 +40,16 @@ export const Default: Story = {
 		await expect(active.getBoundingClientRect().height).toBe(40);
 		await expect(getComputedStyle(active).fontWeight).toBe("500");
 		await expect(getComputedStyle(inactive).fontWeight).toBe("400");
+	},
+};
+
+export const ActiveUnderline: Story = {
+	play: async ({ canvas }) => {
+		const active = canvas.getByRole("tab", { name: "Overview" });
+
+		await expect(getComputedStyle(active, "::after").backgroundColor).toBe(
+			resolvedColour("--brand"),
+		);
 	},
 };
 
