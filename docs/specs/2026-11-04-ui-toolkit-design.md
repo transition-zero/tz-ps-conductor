@@ -346,6 +346,13 @@ The focus ring is `--ring`.
 
 **Decided:** A, by @Adam-Mould ([decision record](https://github.com/transition-zero/tz-ps-composer/issues/1461#issuecomment-6629437746), item 9).
 
+**Revised** by @Adam-Mould in the review of #1477: while the designer is on leave, the
+owner signs components off, from a local Storybook (`make -C frontend storybook`). The
+Pages publish stays as built: it runs with the app's deploy, on a release or by hand, and
+deploys nothing until `PAGES_API_BASE_URL` is set. A colour the Figma does not design,
+such as the destructive button's, keeps its story's a11y check at `todo`, so that
+component cannot reach `stable` until it is designed.
+
 ### 10. Distribution and theming for a second product — **Decided**
 
 - **Option A: nothing published; the registry route kept alive.** `registry.json` lists
@@ -500,9 +507,9 @@ Stays in Composer: the network canvas and map, `VersionGraph`, `ConstraintsCard`
   confined to `ui-toolkit`; `uplot` still to `lib/chart`.
 - `frontend/biome.json`: `noRestrictedImports` by directory (decision 7); the three
   Tailwind rules as errors with the toolkit override; the `tailwind` config block.
-- `frontend/.storybook/`: `main.ts`, `preview.tsx` (theme toolbar), `vitest.setup.ts`, its
-  own `vite.config.ts`. `frontend/vite.config.ts`: Vitest `projects` `unit` and
-  `storybook`. `frontend/package.json`: Storybook, the add-ons, `@fontsource-variable/figtree`,
+- `frontend/.storybook/`: `main.ts`, `preview.tsx` (theme toolbar; Storybook 10's Vitest plugin applies it, so there is no `vitest.setup.ts`), its
+  own `vite.config.ts`. `frontend/vite.config.ts`: Vitest `projects` `unit`,
+  `storybook-light` and `storybook-dark`. `frontend/package.json`: Storybook, the add-ons, `@fontsource-variable/figtree`,
   `lucide-react`, `ag-charts-community`, `ag-charts-react`.
 - `frontend/Makefile`: `storybook`, `storybook-build`; `test` runs both projects.
 - `frontend/CLAUDE.md`: the `ui-toolkit` row in the layer table, the import and Tailwind
