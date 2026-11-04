@@ -36,6 +36,7 @@ class HandoverKeys(BaseModel):
 
     topology: ObjectKey
     series: ObjectKey
+    run_values: ObjectKey | None = None
 
 
 class StoredVersionInput(BaseModel):

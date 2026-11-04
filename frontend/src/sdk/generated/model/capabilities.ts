@@ -60,4 +60,6 @@ import type { Capability } from './capability.ts';
 export interface Capabilities {
   /** Whether the server keeps every version of a network. When it does not, a write replaces the one version it keeps, so an earlier version, and a run's results on it, cannot be read once a later write lands. */
   network_history: Capability;
+  /** Whether the server keeps the measures each run computes, such as a component's supply or capex. When it does not, a solve still succeeds, and its measures and per-cell constraint duals cannot be read. */
+  run_measures: Capability;
 }

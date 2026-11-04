@@ -57,7 +57,8 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # 9: NetworkFileWarning, held in ImportOutcome.warnings, gains value_left_out.
 # 10: Outcome, held in SolveAttempt and Published, replaces is_success with status.
 # 11: solve_durably takes the run's input and target in place of its network.
-APPLICATION_VERSION = "11"
+# 12: HandoverKeys, held in the solve request, gains run_values.
+APPLICATION_VERSION = "12"
 
 _SUFFIX_LENGTH = 8
 

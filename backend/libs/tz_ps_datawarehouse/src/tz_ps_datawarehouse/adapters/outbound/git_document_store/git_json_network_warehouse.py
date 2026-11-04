@@ -54,6 +54,7 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunAttempt,
+    RunValueName,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -78,6 +79,11 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     write_both_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound._run_values import (
+    RUN_VALUES_FILE,
+    copy_run_values,
+    read_run_value_names,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
@@ -246,6 +252,10 @@ class _Save:
 
     authoring_import_id: str | None = None
 
+    run_values: Path | None = None
+    """The version's run values file, unpacked from the handover, or None when it holds
+    none."""
+
     @property
     def status(self) -> str:
         return str(self.document[_STATUS])
@@ -376,6 +386,14 @@ def _find_step_the_mirror_keeps(
     return step if parent_sha is None else None
 
 
+def _find_run_values(write_request: _WriteRequest, scratch: Path) -> Path | None:
+    content = write_request.content
+    if not isinstance(content, SolveResult) or content.handover is None:
+        return None
+    unpacked = scratch / RUN_VALUES_FILE
+    return unpacked if copy_run_values(content.handover.run_values, unpacked) else None
+
+
 def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetadata) -> VersionInfo:
     return VersionInfo(
         version_id=VersionId(commit_sha),
@@ -396,6 +414,10 @@ def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetada
 class GitJsonNetworkWarehouse(NetworkWarehouse):
     @property
     def keeps_history(self) -> bool:
+        return True
+
+    @property
+    def keeps_run_values(self) -> bool:
         return True
 
     @property
@@ -523,6 +545,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     self._root, commit_sha, Path(scratch), self._limits
                 ),
                 authoring_import_id=metadata.authoring_import_id,
+                run_values=_git.find_run_values(self._root, commit_sha, Path(scratch)),
                 authoring_step=_find_step_the_mirror_keeps(
                     metadata.authoring_step, metadata.parent_sha
                 ),
@@ -609,6 +632,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             committed.partitions,
             created_at=self._reads.read_root_commit_date(committed.commit_sha),
             authoring_import_id=save.authoring_import_id,
+            run_values=save.run_values,
             authoring_step=_find_step_the_mirror_keeps(save.authoring_step, save.parent_sha),
         )
         _git.record_mirror_publish(
@@ -801,6 +825,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             save.carried_from,
             save.kept_timesteps,
             save.series_sources,
+            save.run_values,
         )
         return tree_sha, version_to_write.document
 
@@ -1101,6 +1126,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 kept_timesteps=write_request.kept_timesteps,
                 series_sources=write_request.series_sources,
                 keeps_parent_partitions=keeps_parent_partitions,
+                run_values=_find_run_values(write_request, Path(scratch)),
             )
             return self._write_version(write_request.key, save)
 
@@ -1473,6 +1499,17 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         content = self._reads.read_blob_at_path(commit_sha, f"{name_segment}.json")
         document: dict[str, Any] = json.loads(content)
         return document
+
+    def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        commit_sha = self._get_commit_sha(key, version_id)
+        with TemporaryDirectory() as scratch:
+            names = read_run_value_names(
+                _git.find_run_values(self._root, commit_sha, Path(scratch)), self._limits
+            )
+        logger.debug("listed the run values of network %r (project %r)", key.name, key.project)
+        return names
 
     def list_versions(
         self,

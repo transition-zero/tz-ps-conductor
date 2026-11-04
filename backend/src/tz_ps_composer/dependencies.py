@@ -38,7 +38,12 @@ from tz_ps_runner import (
     discard_left_solve_directories,
 )
 
-from tz_ps_composer.capabilities import Capabilities, CapabilityReason, build_network_history
+from tz_ps_composer.capabilities import (
+    Capabilities,
+    CapabilityReason,
+    build_network_history,
+    build_run_measures,
+)
 from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
 from tz_ps_composer.durability import (
     DurableRunnerDependencies,
@@ -435,8 +440,10 @@ def build_capabilities() -> Capabilities:
         if _is_git_fallback(get_config(StorageConfig))
         else CapabilityReason.CONFIGURED
     )
+    networks = get_warehouse().networks
     return Capabilities(
-        network_history=build_network_history(get_warehouse().networks.keeps_history, reason)
+        network_history=build_network_history(networks.keeps_history, reason),
+        run_measures=build_run_measures(networks.keeps_run_values),
     )
 
 

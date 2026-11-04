@@ -185,8 +185,8 @@ class Solver(Protocol):
     def solve(self, request: SolveRequest) -> NetworkHandover:
         """Compute, write the output handover, and return it.
 
-        Read the input handover through the two streams it answers. Write the two streams
-        of ``request.output_handover`` and return it.
+        Read the input handover through the two streams it answers. Write the streams of
+        ``request.output_handover`` and return it.
 
         A write through a handover commits when its stream closes, so a solve that then
         raises must call ``discard()`` on the output handover itself.
@@ -198,6 +198,9 @@ class Solver(Protocol):
 
         Values covering the whole horizon are constants and stay in the document: they
         have no snapshot axis.
+
+        When the output handover has a run values object, write it, in
+        ``tz_ps_models.RUN_VALUES_COLUMNS``, with no rows for a solve that computed none.
 
         Raise ``SolveError(reason, detail)`` for a domain failure. ``detail`` is
         optional except for ``FailureReason.UNKNOWN``, which requires one.
