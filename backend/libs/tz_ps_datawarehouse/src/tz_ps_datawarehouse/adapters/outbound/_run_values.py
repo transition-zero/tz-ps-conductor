@@ -32,6 +32,8 @@ _COMPONENTS = "components"
 
 _IDENTITY_FIELDS = {COMPONENT_TYPE_KEY: "component_type", COMPONENT_KEY: "name"}
 
+_BRANCH_TYPES = frozenset({"Line", "Link", "Transformer"})
+
 
 def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bool:
     """Whether ``source`` held run values, which are then at ``destination``. A handover
@@ -125,6 +127,8 @@ def _create_component_table(
 
 
 def _read_key_text(component: Mapping[str, Any], key: str) -> str | None:
+    if key == "bus" and component.get("component_type") in _BRANCH_TYPES:
+        key = "bus0"
     held = component.get(_IDENTITY_FIELDS.get(key, key))
     if isinstance(held, bool) or not isinstance(held, (str, int, float)):
         return None

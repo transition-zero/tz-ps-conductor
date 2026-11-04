@@ -223,7 +223,11 @@ def _measured_network() -> NetworkModel:
                 {"component_type": "Generator", "name": name, "carrier": carrier, "bus": bus}
             )
         )
-    network.add_or_replace(ComponentModel(component_type="Link", name="north_south"))
+    network.add_or_replace(
+        ComponentModel.model_validate(
+            {"component_type": "Link", "name": "north_south", "bus0": "north", "bus1": "south"}
+        )
+    )
     return network
 
 
@@ -263,11 +267,24 @@ class TestAReadOfTheRunValues:
         table = stored.read_run_values(KEY, query, version_id=measured.version_id)
 
         assert table.groups == (
-            RunValueGroup("supply", (None, None), 1.0, (0.5, 0.5)),
+            RunValueGroup("supply", (None, "north"), 1.0, (0.5, 0.5)),
             RunValueGroup("supply", ("gas", "north"), 40.0, (15.0, 25.0)),
             RunValueGroup("supply", ("gas", "south"), 6.0, (2.0, 4.0)),
             RunValueGroup("supply", ("wind", "north"), 10.0, (7.0, 3.0)),
         )
+
+    def test_a_branch_is_grouped_and_filtered_by_its_first_bus(
+        self, stored: NetworkWarehouse, measured: VersionInfo
+    ) -> None:
+        query = RunValuesQuery(
+            names=frozenset({"supply"}),
+            filters={"bus": frozenset({"north"}), "component_type": frozenset({"Link"})},
+            group_by=("bus",),
+        )
+
+        table = stored.read_run_values(KEY, query, version_id=measured.version_id)
+
+        assert table.groups == (RunValueGroup("supply", ("north",), 1.0, None),)
 
     def test_a_filter_keeps_the_components_holding_one_of_its_values(
         self, stored: NetworkWarehouse, measured: VersionInfo

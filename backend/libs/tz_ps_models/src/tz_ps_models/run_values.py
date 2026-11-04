@@ -47,8 +47,9 @@ class RunValuesQuery:
 
     A key in ``filters`` or ``group_by`` is ``COMPONENT_TYPE_KEY``, ``COMPONENT_KEY`` or
     an attribute the components hold as one value, such as ``carrier`` or ``bus``, read
-    as text. A component that does not hold it groups under None, and no filter keeps
-    it. ``filters`` keeps the components holding one of the values given under every key.
+    as text; a Line, Link or Transformer holds ``bus`` as its ``bus0``. A component that
+    does not hold it groups under None, and no filter keeps it. ``filters`` keeps the
+    components holding one of the values given under every key.
     An empty ``names`` keeps every name.
     """
 
