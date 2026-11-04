@@ -60,6 +60,6 @@ export interface CellRow {
   component: string | null;
   /** The sum of `values`, or the value itself when it does not vary over time. */
   total: number;
-  /** Per timestep, aligned to the results' `snapshots`, when the value varies over time; otherwise null. */
-  values: number[] | null;
+  /** Per timestep, aligned to the results' `snapshots`, when the value varies over time; otherwise null. A cell the solve held no row for, as one a fixed component leaves, is null in its timestep's place. */
+  values: (number | null)[] | null;
 }

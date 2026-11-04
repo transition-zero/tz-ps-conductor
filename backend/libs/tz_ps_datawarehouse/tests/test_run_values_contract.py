@@ -210,6 +210,17 @@ MEASURED_ROWS = [
 ]
 
 
+SPARSE_CELL_ROWS = [
+    ("binding", "cap", "Generator", "gas_north", None, 1.0),
+    ("binding", "cap", "Generator", "gas_north", 1, 1.0),
+    ("binding", "cap", "Generator", "gas_south", None, 1.0),
+    ("binding", "cap", "Generator", "gas_south", 0, 1.0),
+    ("binding", "cap", "Generator", "gas_south", 1, 0.0),
+    ("binding", "cap", "Generator", "wind_north", None, 1.0),
+    ("binding", "cap", "Generator", "wind_north", 1, 1.0),
+]
+
+
 def _measured_network() -> NetworkModel:
     network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
     network.timesteps = ("t0", "t1")
@@ -308,6 +319,38 @@ class TestAReadOfTheRunValues:
 
     def test_a_version_holding_none_answers_no_groups(self, stored: NetworkWarehouse) -> None:
         assert stored.read_run_values(KEY, RunValuesQuery()).groups == ()
+
+    @pytest.fixture()
+    def sparse(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> VersionInfo:
+        stored.update(KEY, _measured_network(), "the input the solve read")
+        return _solve(stored, build_solved_handover, SPARSE_CELL_ROWS)
+
+    def test_a_timestep_a_component_holds_no_row_for_is_a_gap_in_its_place(
+        self, stored: NetworkWarehouse, sparse: VersionInfo
+    ) -> None:
+        query = RunValuesQuery(kind=RunValueKind.BINDING, is_over_time=True)
+
+        table = stored.read_run_values(KEY, query, version_id=sparse.version_id)
+
+        assert table.groups == (
+            RunValueGroup("cap", ("Generator", "gas_north"), 1.0, (None, 1.0)),
+            RunValueGroup("cap", ("Generator", "gas_south"), 1.0, (1.0, 0.0)),
+            RunValueGroup("cap", ("Generator", "wind_north"), 1.0, (None, 1.0)),
+        )
+
+    def test_a_group_sums_the_rows_its_components_hold_at_each_timestep(
+        self, stored: NetworkWarehouse, sparse: VersionInfo
+    ) -> None:
+        query = RunValuesQuery(kind=RunValueKind.BINDING, group_by=("bus",), is_over_time=True)
+
+        table = stored.read_run_values(KEY, query, version_id=sparse.version_id)
+
+        assert table.groups == (
+            RunValueGroup("cap", ("north",), 2.0, (None, 2.0)),
+            RunValueGroup("cap", ("south",), 1.0, (1.0, 0.0)),
+        )
 
 
 class TestAReadWhereNoneAreKept:

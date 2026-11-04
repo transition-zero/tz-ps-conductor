@@ -357,7 +357,7 @@ class CellRow(BaseModel):
     component_type: str | None
     component: str | None
     total: float
-    values: list[float] | None
+    values: list[float | None] | None
 
 
 class CellValues(BaseModel):

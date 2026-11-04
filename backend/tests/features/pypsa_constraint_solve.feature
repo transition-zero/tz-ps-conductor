@@ -69,6 +69,23 @@ Feature: Solving a PyPSA network with custom constraints
     Then the API answers 200
     And the results report the constraints [{"name": "spare", "dual": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 0.0, "values": [0.0, 0.0]}]}, "binding": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 0.0, "values": [0.0, 0.0]}]}}]
 
+  # The wind farm's p_max_pu of 0 at "noon" leaves its row there no variable, so the solve
+  # holds no cell for it; its cap of 20 binds at "dawn" and not at "dusk".
+  Scenario: A cell a component leaves at one timestep is a gap in that timestep's place
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework with timesteps "dawn, noon, dusk"
+    And the expansion components are added to "acme"/"baseline"
+    And {"component_type": "Generator", "name": "wind", "bus": "zone_1", "p_nom": 100.0} is posted to "generators" of "acme"/"baseline"
+    And the series item "generators/p_max_pu/wind" is put as [1.0, 0.0, 0.5]
+    And the constraints of the network are replaced with [{"name": "wind_cap", "expression": "Generator[name in (wind)].p_max_pu * Generator[name in (wind)].p <= 20"}]
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the results report the constraints [{"name": "wind_cap", "dual": {"dimensions": ["components", "time"], "rows": [{"component_type": "Generator", "component": "wind", "total": -50.0, "values": [-50.0, null, 0.0]}]}, "binding": {"dimensions": ["components", "time"], "rows": [{"component_type": "Generator", "component": "wind", "total": 1.0, "values": [1.0, null, 0.0]}]}}]
+
   Scenario: A solved network's results report its custom constraints
     Given a running API against an empty warehouse
     When project "acme" is created

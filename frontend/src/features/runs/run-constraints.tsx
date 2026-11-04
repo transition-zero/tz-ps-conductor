@@ -73,5 +73,9 @@ function sumTotals({ rows }: CellValues) {
 }
 
 function countCells({ rows }: CellValues) {
-	return rows.reduce((sum, row) => sum + (row.values?.length ?? 1), 0);
+	return rows.reduce(
+		(sum, row) =>
+			sum + (row.values?.filter((value) => value !== null).length ?? 1),
+		0,
+	);
 }

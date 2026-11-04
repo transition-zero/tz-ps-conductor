@@ -74,9 +74,10 @@ class RunValueGroup:
     group: tuple[str | None, ...]
     """One value per key of the query's ``group_by``, in its order."""
     total: float
-    values: tuple[float, ...] | None
-    """Per timestep, or None when the query asked for none or the value does not vary
-    over time."""
+    values: tuple[float | None, ...] | None
+    """Per timestep, one for each of the run's, with None where no component of the group
+    holds a row; or None when the query asked for none or the value does not vary over
+    time."""
 
 
 @dataclass(frozen=True)

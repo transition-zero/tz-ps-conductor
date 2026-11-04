@@ -883,11 +883,12 @@ components:
         values:
           oneOf:
             - type: array
-              items: {type: number}
+              items: {type: [number, 'null']}
             - type: 'null'
           description: >-
             Per timestep, aligned to the results' `snapshots`, when the value
-            varies over time; otherwise null.
+            varies over time; otherwise null. A cell the solve held no row for,
+            as one a fixed component leaves, is null in its timestep's place.
 
     SeriesPatch:
       type: object

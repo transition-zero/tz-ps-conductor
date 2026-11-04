@@ -993,6 +993,36 @@ describe("Constraints", () => {
 		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
 	});
 
+	test("a gap where a component holds no cell is not counted as a cell", async () => {
+		// Arrange
+		const wind = (values: (number | null)[]) => ({
+			dimensions: ["components" as const, "time" as const],
+			rows: [
+				{
+					component_type: "Generator",
+					component: "wind",
+					total: values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
+					values,
+				},
+			],
+		});
+		arrangeConstraints([
+			{
+				name: "Wind cap",
+				dual: wind([-50, null, 0]),
+				binding: wind([1, null, 0]),
+			},
+		]);
+
+		// Act
+		await renderRun();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const row = within(table).getByRole("row", { name: /Wind cap/ });
+		expect(within(row).getByText("Binding in 1 of 2")).toBeInTheDocument();
+	});
+
 	test("a run with no constraints shows no table", async () => {
 		// Arrange
 		arrangeConstraints([]);

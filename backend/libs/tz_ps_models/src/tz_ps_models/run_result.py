@@ -62,15 +62,16 @@ class Dimension(StrEnum):
 
 class CellRow(BaseModel):
     """One component's cells, or the only row of a value with no components. ``values``
-    are per timestep, aligned to the run's, where the value varies over time; ``total``
-    is their sum, or the value itself where it does not."""
+    are per timestep, aligned to the run's, where the value varies over time, with None
+    for a cell the solve held no row for; ``total`` is their sum, or the value itself
+    where it does not."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     component_type: str | None
     component: str | None
     total: float
-    values: tuple[float, ...] | None
+    values: tuple[float | None, ...] | None
 
 
 class CellValues(BaseModel):
