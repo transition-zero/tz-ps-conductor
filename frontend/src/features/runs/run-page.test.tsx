@@ -1103,6 +1103,53 @@ describe("Constraints", () => {
 		]);
 	});
 
+	test("a cell a component holds no row for is a gap in the cells and an empty CSV cell", async () => {
+		// Arrange
+		const wind = (values: (number | null)[]) => ({
+			dimensions: ["components" as const, "time" as const],
+			rows: [
+				{
+					component_type: "Generator",
+					component: "wind",
+					total: values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
+					values,
+				},
+			],
+		});
+		arrangeConstraints([
+			{
+				name: "Wind cap",
+				dual: wind([-50, null, 0]),
+				binding: wind([1, null, 0]),
+			},
+		]);
+		await renderConstraints();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+		await userEvent.click(within(table).getByRole("button", { name: "Cells" }));
+
+		// Act
+		const cells = await screen.findByRole("table", { name: "Wind cap" });
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Download CSV" }),
+		);
+
+		// Assert
+		expect(rowsOf(cells)).toEqual([
+			["t1", "-50", "Binding"],
+			["t2", "—", "—"],
+			["t3", "0", ""],
+		]);
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(await downloads[0]?.text).toBe(
+			[
+				"component,timestep,dual,binding",
+				"wind,t1,-50,1",
+				"wind,t2,,",
+				"wind,t3,0,0",
+			].join("\r\n"),
+		);
+	});
+
 	test("a per-cell constraint's Download CSV holds every cell", async () => {
 		// Arrange
 		arrangeConstraints([

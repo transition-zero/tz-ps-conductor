@@ -151,7 +151,12 @@ function BindingSummary({ binding }: Pick<ConstraintResult, "binding">) {
 	);
 }
 
-const formatBinding = (cell: unknown) => (cell === 1 ? "Binding" : "");
+const formatBinding = (cell: unknown) =>
+	cell === null || cell === undefined
+		? formatCell(cell)
+		: cell === 1
+			? "Binding"
+			: "";
 
 function ConstraintCells({
 	runId,
