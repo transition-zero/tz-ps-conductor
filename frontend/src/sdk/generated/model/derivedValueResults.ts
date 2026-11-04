@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { DerivedValueResult } from './derivedValueResult.ts';
+import type { UnavailableMeasure } from './unavailableMeasure.ts';
 
 export interface DerivedValueResults {
   /** The version whose results were read. */
@@ -65,4 +66,6 @@ export interface DerivedValueResults {
   derived_values: DerivedValueResult[];
   /** Read for a run, the measures its framework declares that its version does not hold yet, which the measures backfill is still to compute; a derived value reading one finds no rows of it until then. Empty when read for a network's version. */
   measures_computing: string[];
+  /** Read for a run, as `RunMeasures.measures_unavailable` says. Empty when read for a network's version. */
+  measures_unavailable: UnavailableMeasure[];
 }

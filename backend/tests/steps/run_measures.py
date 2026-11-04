@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_ports import NetworkHandover
-from tz_ps_runner import HandoverSpace
+from tz_ps_runner import HandoverSpace, LocalProcessSolver
 
 from tests.steps.api_client import (
     add_components,
@@ -20,6 +20,8 @@ from tests.steps.api_client import (
     post,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tz_ps_composer.dependencies import get_object_store, get_runner
+from tz_ps_composer.measures_backfill import MeasuresBackfill
 
 TWO_BUS_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Bus", "name": "north"},
@@ -124,6 +126,19 @@ def _(
     with monkeypatch.context() as patched:
         patched.setattr(HandoverSpace, "build_output_handover", build_without_run_values)
         _run_two_bus_network(lifecycle_context, project, network)
+
+
+@given("a backfill that could not work out the run's measures")
+def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(solver: LocalProcessSolver, request: object) -> None:
+        raise RuntimeError("the solve process ran out of memory")
+
+    runner = get_runner()
+    backfill = MeasuresBackfill(runner, runner.solvers, HandoverSpace(get_object_store()))
+    with monkeypatch.context() as patched:
+        patched.setattr(LocalProcessSolver, "write_measures", fail)
+        written = backfill.write_missing_measures(lifecycle_context.run_id)
+    assert written.failure is not None, written
 
 
 def _run_two_bus_network(
@@ -299,3 +314,16 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then(parsers.parse('the "{measure}" has no rows'))
 def _(lifecycle_context: LifecycleContext, measure: str) -> None:
     assert _find_measure(lifecycle_context, measure)["rows"] == []
+
+
+@then(
+    parsers.parse(
+        'the measures unavailable are "{measures}", each for the reason "{reason}" saying '
+        '"{detail}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, measures: str, reason: str, detail: str) -> None:
+    unavailable = _body(lifecycle_context)["measures_unavailable"]
+    assert [held["name"] for held in unavailable] == _parse_names(measures)
+    assert {held["reason"] for held in unavailable} == {reason}
+    assert all(detail in held["detail"] for held in unavailable), unavailable

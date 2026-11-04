@@ -1212,7 +1212,8 @@ export const getQueryRunMeasuresUrl = (id: string,) => {
  * the body names, keeping the components its filters match, and answers
  * each measure with its unit. A run whose solve computed no measures
  * answers each measure with no rows, and `measures_computing` names each
- * one the measures backfill is still to compute. Writes nothing.
+ * one the measures backfill is still to compute, or `measures_unavailable`
+ * each one it could not work out, with why. Writes nothing.
  * @summary Query the measures a completed run computed, grouped and filtered.
  */
 export const queryRunMeasures = async (id: string,

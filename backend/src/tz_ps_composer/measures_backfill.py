@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
+from enum import StrEnum
 
 from tz_ps_datawarehouse import NetworkWarehouse
 from tz_ps_durable_runner import APPLICATION_VERSION
@@ -24,6 +25,13 @@ from tz_ps_composer.errors import MeasuresNotWorkedOutError
 logger = logging.getLogger(__name__)
 
 _PAGE = 200
+
+
+class UnavailableMeasureReason(StrEnum):
+    """Why a run holds no values of a measure it lacks and no backfill is still to add.
+    A client matches on the value, so a member's value never changes."""
+
+    BACKFILL_FAILED = "backfill-failed"
 
 
 def list_missing_measures(
