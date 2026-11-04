@@ -44,20 +44,21 @@ def _run_on_a_connection(url: str, work: Callable[[AsyncConnection], Any]) -> No
     asyncio.run(run())
 
 
-def _migrate_to_the_revision_before_the_project(
-    revise: Callable[..., None],
-) -> Callable[[Connection], None]:
-    def migrate(connection: Connection) -> None:
-        configuration = build_migration_config()
-        configuration.attributes["connection"] = connection
-        revise(configuration, _REVISION_BEFORE_THE_PROJECT)
+def _upgrade_to_the_revision_before_the_project(connection: Connection) -> None:
+    configuration = build_migration_config()
+    configuration.attributes["connection"] = connection
+    command.upgrade(configuration, _REVISION_BEFORE_THE_PROJECT)
 
-    return migrate
+
+def _downgrade_to_the_revision_before_the_project(connection: Connection) -> None:
+    configuration = build_migration_config()
+    configuration.attributes["connection"] = connection
+    command.downgrade(configuration, _REVISION_BEFORE_THE_PROJECT)
 
 
 def _insert_workflow_run_at_0004(url: str) -> None:
     async def insert(connection: AsyncConnection) -> None:
-        await connection.run_sync(_migrate_to_the_revision_before_the_project(command.upgrade))
+        await connection.run_sync(_upgrade_to_the_revision_before_the_project)
         await connection.execute(text(_INSERT_WORKFLOW_RUN), {"run_id": _RUN})
 
     _run_on_a_connection(url, insert)
@@ -96,9 +97,7 @@ def test_the_downgrade_removes_the_project_and_keeps_the_workflow_runs(
     # Act
     _run_on_a_connection(
         postgresql_url,
-        lambda connection: connection.run_sync(
-            _migrate_to_the_revision_before_the_project(command.downgrade)
-        ),
+        lambda connection: connection.run_sync(_downgrade_to_the_revision_before_the_project),
     )
 
     # Assert

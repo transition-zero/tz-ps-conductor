@@ -15,6 +15,8 @@ _REVISION_BEFORE_THE_PROJECT = "0015"
 
 _RUN = "workflow-run-before"
 
+_NAMED = "workflow-run-named"
+
 _NAMED_COLUMNS = {"project", "workflow_name"}
 
 
@@ -58,7 +60,7 @@ def test_the_downgrade_removes_the_project_and_keeps_the_workflow_runs(
     named = WorkflowRunRequest(
         code_hash="abc", values={}, project="Demo", workflow_name="raise-gas"
     )
-    SqliteWorkflowRunStore(database_url).create("workflow-run-named", named, executor_id="e-1")
+    SqliteWorkflowRunStore(database_url).create(_NAMED, named, executor_id="e-1")
 
     # Act
     command.downgrade(_configuration(database_url), _REVISION_BEFORE_THE_PROJECT)
@@ -68,4 +70,4 @@ def test_the_downgrade_removes_the_project_and_keeps_the_workflow_runs(
     assert not _NAMED_COLUMNS & {column["name"] for column in columns}
     with create_engine(database_url).connect() as connection:
         run_ids = connection.execute(text("SELECT run_id FROM workflow_runs")).scalars().all()
-    assert sorted(run_ids) == [_RUN, "workflow-run-named"]
+    assert sorted(run_ids) == [_RUN, _NAMED]
