@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Trash2Icon } from "@transitionzero/ui/icons";
 import { useState } from "react";
 import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
+import { overlayColour } from "../lib/resolved-colour";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -84,6 +85,13 @@ export const Open: Story = {
 		await waitFor(() =>
 			expect(screen.getByRole("button", { name: "Close" })).toBeVisible(),
 		);
+		await expect(
+			getComputedStyle(
+				document.querySelector(
+					"[data-slot=alert-dialog-overlay]",
+				) as HTMLElement,
+			).backgroundColor,
+		).toBe(overlayColour());
 	},
 };
 

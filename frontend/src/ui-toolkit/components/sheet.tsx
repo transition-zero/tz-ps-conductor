@@ -25,7 +25,7 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
 		<SheetPrimitive.Backdrop
 			data-slot="sheet-overlay"
 			className={cn(
-				"fixed inset-0 z-50 bg-foreground/45 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:bg-black/60",
+				"fixed inset-0 z-50 bg-foreground/45 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 dark:bg-black/10 dark:supports-backdrop-filter:backdrop-blur-xs",
 				className,
 			)}
 			{...props}
@@ -45,7 +45,8 @@ function SheetContent({
 }) {
 	return (
 		<SheetPortal>
-			<SheetOverlay />
+			{/* A bottom sheet has no overlay; its Sheet takes modal={false} so the page stays usable. */}
+			{side !== "bottom" && <SheetOverlay />}
 			<SheetPrimitive.Popup
 				data-slot="sheet-content"
 				data-side={side}

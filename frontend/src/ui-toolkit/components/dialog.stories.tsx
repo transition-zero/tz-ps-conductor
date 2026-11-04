@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
+import { overlayColour } from "../lib/resolved-colour";
 import { Button } from "./button";
 import {
 	Dialog,
@@ -81,6 +82,11 @@ export const Open: Story = {
 		await expect(
 			screen.getByRole("button", { name: "Close" }).offsetHeight,
 		).toBe(26);
+		await expect(
+			getComputedStyle(
+				document.querySelector("[data-slot=dialog-overlay]") as HTMLElement,
+			).backgroundColor,
+		).toBe(overlayColour());
 	},
 };
 

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, waitFor } from "storybook/test";
+import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
+import { overlayColour } from "../lib/resolved-colour";
 import { Button } from "./button";
 import {
 	Sheet,
@@ -14,13 +15,18 @@ import {
 function QuickLook({
 	side,
 	defaultOpen,
+	onBehind,
 }: {
 	side: "right" | "bottom";
 	defaultOpen?: boolean;
+	onBehind?: () => void;
 }) {
 	const title = side === "right" ? "Quick look" : "Solver logs";
 	return (
-		<Sheet defaultOpen={defaultOpen}>
+		<Sheet defaultOpen={defaultOpen} modal={side !== "bottom"}>
+			<Button variant="ghost" onClick={onBehind}>
+				Behind
+			</Button>
 			<SheetTrigger render={<Button variant="outline" />}>
 				Open {title.toLowerCase()}
 			</SheetTrigger>
@@ -44,7 +50,7 @@ function QuickLook({
 const meta = {
 	component: QuickLook,
 	tags: ["draft"],
-	args: { side: "right" },
+	args: { side: "right", onBehind: fn() },
 } satisfies Meta<typeof QuickLook>;
 
 export default meta;
@@ -73,12 +79,41 @@ export const RightOpen: Story = {
 		await expect(
 			screen.getByRole("button", { name: "Close" }).offsetHeight,
 		).toBe(26);
+		await expect(
+			getComputedStyle(
+				document.querySelector("[data-slot=sheet-overlay]") as HTMLElement,
+			).backgroundColor,
+		).toBe(overlayColour());
+
+		await waitFor(() =>
+			expect(sheet).toContainElement(document.activeElement as HTMLElement),
+		);
+		await userEvent.tab();
+		await userEvent.tab();
+		await userEvent.tab();
+		await waitFor(() =>
+			expect(sheet).toContainElement(document.activeElement as HTMLElement),
+		);
 	},
 };
 
+// A non-modal popup's focus guards are aria-hidden and focusable by design: they hand
+// focus on to the page. Axe still checks every other aria-hidden element.
 export const BottomOpen: Story = {
 	args: { side: "bottom", defaultOpen: true },
-	play: async () => {
+	parameters: {
+		a11y: {
+			config: {
+				rules: [
+					{
+						id: "aria-hidden-focus",
+						selector: '[aria-hidden="true"]:not([data-base-ui-focus-guard])',
+					},
+				],
+			},
+		},
+	},
+	play: async ({ args }) => {
 		const sheet = await screen.findByRole("dialog");
 		const header = screen
 			.getByText("Solver logs")
@@ -91,6 +126,15 @@ export const BottomOpen: Story = {
 		await expect(
 			screen.getByRole("button", { name: "Close" }).offsetHeight,
 		).toBe(30);
+		await expect(
+			document.querySelector("[data-slot=sheet-overlay]"),
+		).toBeNull();
+
+		const behind = screen.getByRole("button", { name: "Behind" });
+		await userEvent.click(behind);
+		await expect(args.onBehind).toHaveBeenCalledOnce();
+		behind.focus();
+		await expect(behind).toHaveFocus();
 	},
 };
 
@@ -101,6 +145,8 @@ function keyboard(side: "right" | "bottom"): Story {
 			const trigger = canvas.getByRole("button", { name: /^Open / });
 
 			await userEvent.tab();
+			await userEvent.tab();
+			await expect(trigger).toHaveFocus();
 			await userEvent.keyboard("{Enter}");
 			const sheet = await screen.findByRole("dialog");
 			await waitFor(() => expect(sheet).toBeVisible());

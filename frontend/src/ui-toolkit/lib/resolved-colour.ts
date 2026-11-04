@@ -9,3 +9,9 @@ export function resolvedColour(variable: string, percent?: number) {
 	probe.remove();
 	return colour;
 }
+
+export function overlayColour() {
+	return document.documentElement.classList.contains("dark")
+		? "oklab(0 0 0 / 0.1)"
+		: resolvedColour("--foreground", 45);
+}
