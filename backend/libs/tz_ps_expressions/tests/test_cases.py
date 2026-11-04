@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,8 +13,9 @@ from tz_ps_expressions import (
     build_constraint_shape,
     parse_constraint,
 )
+from tz_ps_testing.paths import REPOSITORY
 
-CASES = Path(__file__).resolve().parents[4] / "contracts" / "grammar" / "cases.json"
+CASES = REPOSITORY / "contracts" / "grammar" / "cases.json"
 
 
 def _load_constraint_cases() -> list[Any]:
