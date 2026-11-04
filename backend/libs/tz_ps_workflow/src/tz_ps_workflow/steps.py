@@ -124,7 +124,9 @@ def check_predicate(net: Network, has_component: ComponentId) -> Network:
     recovery=Recovery.RECOMPUTE,
     label="Change",
     group="Model",
-    description="Sets, adds to or multiplies a value of one component, but not a time series.",
+    description=(
+        "Sets, adds to or multiplies one or more values of one component, but not a time series."
+    ),
 )
 def update_component(
     net: Network, component_type: str, name: str, **attributes: Set | Add | Scale
@@ -148,8 +150,8 @@ def update_component(
     label="Solve",
     group="Model",
     description=(
-        "Solves the network, and gives the solved network and its objective, or the reason "
-        "that it is infeasible."
+        "Solves the network and gives the solved network and its objective, but an infeasible "
+        "solve stops the run unless on_infeasible is CONTINUE."
     ),
 )
 async def solve(
