@@ -598,3 +598,16 @@ def test_the_sienna_image_reaches_the_solving_phase_within_the_cold_start_bound(
     exit_seconds = report["exit_seconds"]
     assert isinstance(exit_seconds, float)
     assert exit_seconds < _EXIT_BOUND_SECONDS, report
+
+
+def test_the_sienna_image_solves_c_sys5_under_the_memory_limit_julia_inherits() -> None:
+    # Arrange
+    image = _require_image(_SIENNA_IMAGE_VARIABLE)
+
+    # Act
+    report = _probe(image, "limited-solve", "/fixtures/c_sys5.json", "/tmp/run")
+
+    # Assert
+    print(f"solve under the inherited memory limit in the -sienna image: {report}")
+    assert report["exit_code"] == 0, report
+    assert report["status"] == "OPTIMAL", report
