@@ -358,6 +358,10 @@ The focus ring is `--ring`.
 
 **Decided:** A, by @Adam-Mould ([decision record](https://github.com/transition-zero/tz-ps-composer/issues/1461#issuecomment-6629437746), item 10).
 
+**Revised** by @Adam-Mould in the review of #1512, 5 Nov 2026: no `registry.json` and no
+`shadcn build`. Nothing publishes a shadcn registry, and an npm package would not use one;
+a later npm package comes from the folder's own `package.json`.
+
 ### 11. How Composer adopts it — **Decided**
 
 - **Option A: the toolkit feeds the redesigned screens only.** Old `src/ui` and old screens
@@ -488,7 +492,7 @@ Stays in Composer: the network canvas and map, `VersionGraph`, `ConstraintsCard`
 - `frontend/src/ui-toolkit` (new): `CLAUDE.md` (the preset code, the rule that `add
   --overwrite` never runs on an existing component, one story per component, no import from outside the folder, the `stable`
   tag, the engines' pass-through rule), `styles.css`, `components/*`, `hooks/*`, `lib/*`,
-  `icons/*`, `data-grid/*`, `chart/*`, `*.stories.tsx` beside each file, `registry.json`.
+  `icons/*`, `data-grid/*`, `chart/*`, `*.stories.tsx` beside each file.
 - `frontend/tsconfig.json`: `@transitionzero/ui/*` in `paths`. `frontend/components.json`:
   rewritten by `init --preset`, aliases at the folder.
 - `frontend/scripts/check-boundaries.ts` and its test: the `ui-toolkit` layer, self-only;
@@ -500,13 +504,12 @@ Stays in Composer: the network canvas and map, `VersionGraph`, `ConstraintsCard`
   own `vite.config.ts`. `frontend/vite.config.ts`: Vitest `projects` `unit` and
   `storybook`. `frontend/package.json`: Storybook, the add-ons, `@fontsource-variable/figtree`,
   `lucide-react`, `ag-charts-community`, `ag-charts-react`.
-- `frontend/Makefile`: `storybook`, `storybook-build`; `test` runs both projects; `lint`
-  runs `shadcn build` into an ignored directory.
+- `frontend/Makefile`: `storybook`, `storybook-build`; `test` runs both projects.
 - `frontend/CLAUDE.md`: the `ui-toolkit` row in the layer table, the import and Tailwind
   rules, the grid section moved to the toolkit's `CLAUDE.md`.
 - `.github/workflows/frontend.yml`: the Storybook test step with Chromium;
   `deploy-pages.yml`: the Storybook build under `/storybook/`.
-- `.gitignore`: `storybook-static/` and the registry build directory.
+- `.gitignore`: `storybook-static/`.
 - `docs/specs/2026-11-04-ui-toolkit-design.md`: this design, in sub-issue 1.
 
 ## Test plan
@@ -520,7 +523,6 @@ Stays in Composer: the network canvas and map, `VersionGraph`, `ConstraintsCard`
 | Keyboard paths of menus, dialogs, the segmented control and the palette work | `play` functions: open with the keyboard, move, choose, escape |
 | The glyphs are Lucide icons at the call site | a type test that each glyph accepts `LucideProps`; a story rendering them beside Lucide icons at 16px |
 | The grid moved without a behaviour change | its existing tests pass from the new path; `gridEdition()`-conditional tests unchanged |
-| A registry can be generated from the folder | CI runs `shadcn build` from `registry.json` and fails on an item with a missing file |
 | The old UI is untouched | `src/ui` has no diff in any rung; the visual baselines are unchanged |
 
 ## What this epic leaves to later

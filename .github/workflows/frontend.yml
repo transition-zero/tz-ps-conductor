@@ -102,10 +102,6 @@ jobs:
       - name: Typecheck
         run: make typecheck
 
-      # The toolkit's registry.json is built so that the shadcn registry form never rots.
-      - name: Build the toolkit registry
-        run: make registry
-
       - name: Test
         run: make test
 

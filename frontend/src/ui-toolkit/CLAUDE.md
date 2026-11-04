@@ -15,4 +15,3 @@
 - This folder imports only itself and its npm packages. The primitives (`@base-ui/react`,
   `lucide-react`, `cmdk`, `react-resizable-panels`) are imported here only, and Biome's
   Tailwind rules are off here only.
-- `registry.json` lists every component; `make registry` builds it.
