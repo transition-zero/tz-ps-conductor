@@ -1,0 +1,669 @@
+import {
+	ArrowLineDownIcon,
+	CaretDownIcon,
+	CopyIcon,
+	DownloadSimpleIcon,
+	EraserIcon,
+} from "@phosphor-icons/react";
+import type {
+	CellFocusedEvent,
+	GetRowIdParams,
+	GridApi,
+	IRowNode,
+	PostSortRowsParams,
+	ProcessCellForExportParams,
+	RowClassParams,
+	RowClickedEvent,
+	RowSelectionOptions,
+	SelectionChangedEvent,
+} from "ag-grid-community";
+import { AgGridReact } from "ag-grid-react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { toast } from "sonner";
+import { plural } from "#/lib/format-number";
+import { guardFormula } from "#/lib/formula-guard";
+import { saveFile } from "#/lib/save-file";
+import { Button } from "#/ui/components/button";
+import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuSeparator,
+	ContextMenuShortcut,
+	ContextMenuTrigger,
+} from "#/ui/components/context-menu";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "#/ui/components/dropdown-menu";
+import { Input } from "#/ui/components/input";
+import { columnId, type DataGridColumn, toColDef } from "./columns";
+import type { EditorContext } from "./editor";
+import { type GridCell, type PastedCell, pastedCells } from "./paste";
+import { gridEdition } from "./register";
+import { gridTheme } from "./theme";
+import { type CellRange, useCellRange } from "./use-cell-range";
+
+export type { CellRange, GridCell };
+
+export interface DataGridMenuItem {
+	label: string;
+	icon?: ReactNode;
+	shortcut?: string;
+	variant?: "destructive";
+	disabled?: boolean;
+	onSelect: () => void;
+}
+
+const COMMAND =
+	typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform)
+		? "⌘"
+		: "Ctrl+";
+
+interface DataGridProps<TRow> {
+	columns: DataGridColumn<TRow>[];
+	rows: TRow[];
+	rowId: (row: TRow) => string;
+	empty?: ReactNode;
+	filterPlaceholder?: string;
+	summary?: ReactNode;
+	actions?: ReactNode;
+	// After the Export menu, at the toolbar's end.
+	end?: ReactNode;
+	// The file name, without its extension, of the Export menu's downloads.
+	exportName?: string;
+	// What JSON export writes for each row shown; the row itself by default.
+	exportJson?: (row: TRow) => unknown;
+	// Adds a "JSON (columnar)" item, writing what this makes of the rows shown.
+	exportColumnar?: (rows: TRow[]) => unknown;
+	// False leaves a row the grid shows out of every export.
+	exportRow?: (row: TRow) => boolean;
+	fitRows?: boolean;
+	// Class name -> whether a row has it, checked again whenever the row changes.
+	rowClasses?: Record<string, (row: TRow) => boolean>;
+	// Scrolled to and focused when it is set or changes, and once the rows render. A
+	// quick filter that hides its row is cleared first.
+	focusCell?: { rowId: string; colId: string };
+	// Adds a checkbox column. The grid's checks follow `selected`, by row id.
+	selection?: DataGridSelection;
+	// Rows it holds for stay above the rest under any sort, in the sort's order.
+	first?: (row: TRow) => boolean;
+	// A click on a row, other than on a control inside it, opens the row.
+	onRowOpen?: (row: TRow) => void;
+	onCellFocused?: (cell: GridCell | undefined) => void;
+	// The cells of a paste made while a cell has focus and no editor is open, laid out
+	// from the range's top-left or the focused cell. The wrapper counts the cells past
+	// the grid's edge in a toast.
+	onPaste?: (cells: PastedCell[]) => void;
+	// The grid's width in pixels, once, when it first renders.
+	onMeasured?: (width: number) => void;
+	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
+	// Ctrl/Cmd+A, and copy it. Columns that are not navigable, or hold no value, are
+	// never in it. Escape, a sort and a filter clear it.
+	cellRange?: boolean;
+	// A page's items in the range's right-click menu, built from the range they act on
+	// when the menu opens. They follow the wrapper's own Copy, Copy with headers, and
+	// Clear and Fill down where their handlers are given.
+	menuItems?: (range: CellRange) => DataGridMenuItem[];
+	// Delete or Backspace on the range, or on the focused cell when there is none.
+	onCellRangeClear?: (range: CellRange) => void;
+	// Ctrl/Cmd+D on a range of two or more rows. The grid then keeps the key from the
+	// browser, whose own use of it is to bookmark the page.
+	onCellRangeFillDown?: (range: CellRange) => void;
+	// Ctrl/Cmd+Z in a cell that is not being edited; an editor keeps the key for its
+	// own text.
+	onUndo?: () => void;
+	// The selected rectangle, or else the focused cell, after each change to either:
+	// the cells the menu, Delete and Ctrl/Cmd+C act on. Undefined only when no cell
+	// that takes a range is focused.
+	onCellRangeChange?: (range: CellRange | undefined) => void;
+}
+
+function focusedCell(api: GridApi | undefined): GridCell | undefined {
+	const focused = api?.getFocusedCell();
+	const rowId =
+		focused == null
+			? undefined
+			: api?.getDisplayedRowAtIndex(focused.rowIndex)?.id;
+	return focused == null || rowId === undefined
+		? undefined
+		: { rowId, colId: focused.column.getColId() };
+}
+
+interface DataGridSelection {
+	selected: readonly string[];
+	onChange: (rowIds: string[]) => void;
+}
+
+const ROW_SELECTION: RowSelectionOptions = {
+	mode: "multiRow",
+	enableClickSelection: false,
+	selectAll: "filtered",
+};
+
+const SELECTION_COLUMN = { pinned: "left", width: 44, minWidth: 44 } as const;
+
+function selectOnly(api: GridApi | undefined, selected: readonly string[]) {
+	if (api === undefined) {
+		return;
+	}
+	const wanted = new Set(selected);
+	const changed: { select: boolean; node: IRowNode }[] = [];
+	api.forEachNode((node) => {
+		const select = node.id !== undefined && wanted.has(node.id);
+		if (node.isSelected() !== select) {
+			changed.push({ select, node });
+		}
+	});
+	for (const select of [true, false]) {
+		const nodes = changed
+			.filter((change) => change.select === select)
+			.map((change) => change.node);
+		if (nodes.length > 0) {
+			api.setNodesSelected({ nodes, newValue: select, source: "api" });
+		}
+	}
+}
+
+function focusOn(
+	api: GridApi | undefined,
+	target: { rowId: string; colId: string } | undefined,
+) {
+	const node = target === undefined ? undefined : api?.getRowNode(target.rowId);
+	if (api === undefined || target === undefined || node?.rowIndex == null) {
+		return;
+	}
+	api.ensureNodeVisible(node);
+	api.ensureColumnVisible(target.colId);
+	api.setFocusedCell(node.rowIndex, target.colId);
+}
+
+const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
+
+// A click on one of these does its own thing, and does not open the row.
+const OWN_CLICK = "a, button, input, label, [role=menuitem], [role=checkbox]";
+
+// A processCellCallback replaces the export's own use of a column's valueFormatter.
+function exportCell<TRow>(
+	{ value, column, node, formatValue }: ProcessCellForExportParams<TRow>,
+	own: DataGridColumn<TRow> | undefined,
+) {
+	if (own?.exportValue !== undefined) {
+		const exported =
+			node?.data === undefined ? null : own.exportValue(node.data);
+		return typeof exported === "string"
+			? guardFormula(exported)
+			: String(exported ?? "");
+	}
+	const text =
+		column.getColDef().valueFormatter === undefined
+			? value
+			: formatValue(value);
+	return typeof value === "string" ? guardFormula(text) : text;
+}
+
+function exportCsv<TRow>(
+	api: GridApi<TRow>,
+	columns: DataGridColumn<TRow>[],
+	fileName: string,
+	allColumns: boolean,
+	exportRow: ((row: TRow) => boolean) | undefined,
+) {
+	const byId = new Map(columns.map((column) => [columnId(column), column]));
+	const columnKeys = (
+		allColumns ? api.getColumns() : api.getAllDisplayedColumns()
+	)
+		?.filter((column) => byId.get(column.getColId())?.exported !== false)
+		.map((column) => column.getColId());
+	api.exportDataAsCsv({
+		fileName,
+		columnKeys,
+		shouldRowBeSkipped: ({ node }) =>
+			node.data !== undefined &&
+			exportRow !== undefined &&
+			!exportRow(node.data),
+		processHeaderCallback: ({ column }) =>
+			byId.get(column.getColId())?.exportHeader ??
+			api.getDisplayNameForColumn(column, "csv"),
+		processCellCallback: (params) =>
+			exportCell(params, byId.get(params.column.getColId())),
+	});
+}
+
+function exportJsonOf<TRow>(
+	api: GridApi<TRow>,
+	fileName: string,
+	toJson: (rows: TRow[]) => unknown,
+	exportRow: ((row: TRow) => boolean) | undefined,
+) {
+	const shown: TRow[] = [];
+	api.forEachNodeAfterFilterAndSort((node) => {
+		if (
+			node.data !== undefined &&
+			(exportRow === undefined || exportRow(node.data))
+		) {
+			shown.push(node.data);
+		}
+	});
+	saveFile(
+		fileName,
+		new Blob([JSON.stringify(toJson(shown), null, 2)], {
+			type: "application/json",
+		}),
+	);
+}
+
+// Pass `columns` as a module constant or a memoised array: a new array on every
+// render re-applies the column definitions and resets sort and width.
+// `fitRows` renders every row with no scroll of its own, so keep it to short lists.
+export function DataGrid<TRow>({
+	columns,
+	rows,
+	rowId,
+	empty,
+	filterPlaceholder,
+	summary,
+	actions,
+	end,
+	exportName,
+	exportJson = (row) => row,
+	exportColumnar,
+	exportRow,
+	fitRows = false,
+	rowClasses,
+	first,
+	focusCell,
+	selection,
+	onRowOpen,
+	onCellFocused,
+	onPaste,
+	onMeasured,
+	cellRange = false,
+	menuItems,
+	onCellRangeClear,
+	onCellRangeFillDown,
+	onUndo,
+	onCellRangeChange,
+}: DataGridProps<TRow>) {
+	const grid = useRef<AgGridReact<TRow>>(null);
+	const gridApi = useCallback(() => grid.current?.api, []);
+	const range = useCellRange({
+		api: gridApi,
+		enabled: cellRange,
+		columns,
+		onClear: onCellRangeClear,
+		onFillDown: onCellRangeFillDown,
+		onUndo,
+		onChange: onCellRangeChange,
+	});
+	const [menuRange, setMenuRange] = useState<CellRange>();
+	const pageItems =
+		menuItems === undefined || menuRange === undefined
+			? []
+			: menuItems(menuRange);
+	const editorContext = useMemo(
+		(): EditorContext => ({ shownRange: range.shown }),
+		[range.shown],
+	);
+	const defaultColDef = useMemo(
+		() =>
+			range.cellClassRules === undefined
+				? DEFAULT_COLUMN
+				: { ...DEFAULT_COLUMN, cellClassRules: range.cellClassRules },
+		[range.cellClassRules],
+	);
+	const box = useRef<HTMLDivElement>(null);
+	const measured = useRef(onMeasured);
+	const reported = useRef(false);
+	useLayoutEffect(() => {
+		if (!reported.current && box.current !== null) {
+			reported.current = true;
+			measured.current?.(box.current.clientWidth);
+		}
+	});
+	const [quickFilter, setQuickFilter] = useState("");
+	const edition = gridEdition();
+	const columnDefs = useMemo(
+		() => columns.map((column) => toColDef(column, edition)),
+		[columns, edition],
+	);
+	const getRowId = useCallback(
+		({ data }: GetRowIdParams<TRow>) => rowId(data),
+		[rowId],
+	);
+	const postSortRows = useMemo(
+		() =>
+			first === undefined
+				? undefined
+				: ({ nodes }: PostSortRowsParams<TRow>) => {
+						const sorted = [
+							...nodes.filter((node) => node.data && first(node.data)),
+							...nodes.filter((node) => !(node.data && first(node.data))),
+						];
+						nodes.splice(0, nodes.length, ...sorted);
+					},
+		[first],
+	);
+	// Not getRowClass: the grid never removes a class that callback stops returning.
+	const rowClassRules = useMemo(
+		() =>
+			rowClasses === undefined
+				? undefined
+				: Object.fromEntries(
+						Object.entries(rowClasses).map(([name, applies]) => [
+							name,
+							({ data }: RowClassParams<TRow>) =>
+								data !== undefined && applies(data),
+						]),
+					),
+		[rowClasses],
+	);
+
+	// A filtered-out row has no index until the grid has refiltered.
+	const focusAfterFilter = useRef<GridCell>(undefined);
+	useEffect(() => {
+		const api = grid.current?.api;
+		const node =
+			focusCell === undefined ? undefined : api?.getRowNode(focusCell.rowId);
+		if (node != null && node.rowIndex == null && api?.isQuickFilterPresent()) {
+			focusAfterFilter.current = focusCell;
+			setQuickFilter("");
+			return;
+		}
+		focusOn(api, focusCell);
+	}, [focusCell]);
+
+	const selected = selection?.selected;
+	useEffect(() => {
+		if (selected !== undefined) {
+			selectOnly(grid.current?.api, selected);
+		}
+	}, [selected]);
+
+	const onSelectionChange = selection?.onChange;
+	const onSelectionChanged = useMemo(
+		() =>
+			onSelectionChange === undefined
+				? undefined
+				: ({ api, source }: SelectionChangedEvent<TRow>) => {
+						if (source !== "api") {
+							onSelectionChange(
+								api
+									.getSelectedNodes()
+									.flatMap((node) => (node.id === undefined ? [] : [node.id])),
+							);
+						}
+					},
+		[onSelectionChange],
+	);
+
+	if (rows.length === 0 && empty !== undefined) {
+		return <>{empty}</>;
+	}
+
+	const toolbar =
+		filterPlaceholder !== undefined ||
+		summary !== undefined ||
+		actions !== undefined ||
+		end !== undefined ||
+		exportName !== undefined;
+
+	const area = (
+		<div
+			className={fitRows ? undefined : "min-h-0 flex-1"}
+			ref={range.attach}
+			onPaste={
+				onPaste &&
+				((event) => {
+					const target = range.pasteTarget();
+					const typing =
+						event.target instanceof HTMLInputElement ||
+						event.target instanceof HTMLTextAreaElement;
+					if (target !== undefined && !typing) {
+						event.preventDefault();
+						const { cells, dropped } = pastedCells(
+							event.clipboardData.getData("text/plain"),
+							target,
+						);
+						onPaste(cells);
+						if (dropped > 0) {
+							toast(
+								`${plural(dropped, "pasted cell")} past the grid's edge left out.`,
+							);
+						}
+					}
+				})
+			}
+		>
+			<AgGridReact<TRow>
+				ref={grid}
+				theme={gridTheme}
+				columnDefs={columnDefs}
+				defaultColDef={defaultColDef}
+				rowData={rows}
+				getRowId={getRowId}
+				rowClassRules={rowClassRules}
+				postSortRows={postSortRows}
+				stopEditingWhenCellsLoseFocus
+				onFirstDataRendered={({ api }) => {
+					focusOn(api, focusCell);
+					if (selected !== undefined) {
+						selectOnly(api, selected);
+					}
+				}}
+				rowSelection={selection === undefined ? undefined : ROW_SELECTION}
+				selectionColumnDef={
+					selection === undefined ? undefined : SELECTION_COLUMN
+				}
+				onSelectionChanged={onSelectionChanged}
+				rowClass={onRowOpen === undefined ? undefined : "cursor-pointer"}
+				onRowClicked={
+					onRowOpen &&
+					(({ data, event }: RowClickedEvent<TRow>) => {
+						const target = event?.target;
+						if (
+							data !== undefined &&
+							!(target instanceof Element && target.closest(OWN_CLICK) !== null)
+						) {
+							onRowOpen(data);
+						}
+					})
+				}
+				onModelUpdated={({ api }) => {
+					if (focusAfterFilter.current !== undefined) {
+						focusOn(api, focusAfterFilter.current);
+						focusAfterFilter.current = undefined;
+					}
+					range.rowsMoved();
+				}}
+				onSortChanged={range.clear}
+				onFilterChanged={range.clear}
+				onCellFocused={({ api }: CellFocusedEvent<TRow>) => {
+					range.focusMoved();
+					onCellFocused?.(focusedCell(api));
+				}}
+				context={editorContext}
+				quickFilterText={quickFilter}
+				domLayout={fitRows ? "autoHeight" : "normal"}
+			/>
+		</div>
+	);
+
+	return (
+		<div
+			ref={box}
+			data-grid=""
+			className={
+				fitRows
+					? "flex flex-col overflow-hidden rounded-md border bg-background"
+					: "flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border bg-background"
+			}
+		>
+			{toolbar && (
+				<div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
+					{filterPlaceholder !== undefined && (
+						<Input
+							value={quickFilter}
+							onChange={(event) => setQuickFilter(event.target.value)}
+							placeholder={filterPlaceholder}
+							aria-label={filterPlaceholder}
+							className="h-7 w-56 text-xs"
+						/>
+					)}
+					<div className="ms-auto flex items-center gap-2">
+						{summary !== undefined && (
+							<span className="text-muted-foreground text-xs">{summary}</span>
+						)}
+						{actions}
+						{exportName !== undefined && (
+							<DropdownMenu>
+								<DropdownMenuTrigger
+									render={<Button variant="outline" size="sm" />}
+								>
+									<DownloadSimpleIcon data-icon="inline-start" />
+									Export
+									<CaretDownIcon data-icon="inline-end" />
+								</DropdownMenuTrigger>
+								<DropdownMenuContent align="end" className="min-w-48">
+									<DropdownMenuItem
+										onClick={() => {
+											const api = grid.current?.api;
+											if (api !== undefined) {
+												exportJsonOf(
+													api,
+													`${exportName}.json`,
+													(rows) => rows.map(exportJson),
+													exportRow,
+												);
+											}
+										}}
+									>
+										JSON
+									</DropdownMenuItem>
+									{exportColumnar !== undefined && (
+										<DropdownMenuItem
+											onClick={() => {
+												const api = grid.current?.api;
+												if (api !== undefined) {
+													exportJsonOf(
+														api,
+														`${exportName}.json`,
+														exportColumnar,
+														exportRow,
+													);
+												}
+											}}
+										>
+											JSON (columnar)
+										</DropdownMenuItem>
+									)}
+									<DropdownMenuItem
+										onClick={() => {
+											const api = grid.current?.api;
+											if (api !== undefined) {
+												exportCsv(
+													api,
+													columns,
+													`${exportName}.csv`,
+													false,
+													exportRow,
+												);
+											}
+										}}
+									>
+										CSV (selected columns)
+									</DropdownMenuItem>
+									<DropdownMenuItem
+										onClick={() => {
+											const api = grid.current?.api;
+											if (api !== undefined) {
+												exportCsv(
+													api,
+													columns,
+													`${exportName}.csv`,
+													true,
+													exportRow,
+												);
+											}
+										}}
+									>
+										CSV (all columns)
+									</DropdownMenuItem>
+								</DropdownMenuContent>
+							</DropdownMenu>
+						)}
+						{end}
+					</div>
+				</div>
+			)}
+			{cellRange ? (
+				<ContextMenu
+					onOpenChange={(open) => {
+						if (open) {
+							setMenuRange(range.current());
+						}
+					}}
+				>
+					<ContextMenuTrigger render={area} />
+					<ContextMenuContent className="min-w-56">
+						<ContextMenuItem onClick={() => range.copy(false)}>
+							<CopyIcon />
+							Copy
+							<ContextMenuShortcut>{COMMAND}C</ContextMenuShortcut>
+						</ContextMenuItem>
+						<ContextMenuItem onClick={() => range.copy(true)}>
+							<CopyIcon />
+							Copy with headers
+							<ContextMenuShortcut>{COMMAND}Shift+C</ContextMenuShortcut>
+						</ContextMenuItem>
+						{onCellRangeClear !== undefined && (
+							<ContextMenuItem
+								onClick={() => menuRange && onCellRangeClear(menuRange)}
+							>
+								<EraserIcon />
+								Clear
+								<ContextMenuShortcut>Delete</ContextMenuShortcut>
+							</ContextMenuItem>
+						)}
+						{onCellRangeFillDown !== undefined && (
+							<ContextMenuItem
+								onClick={() => menuRange && onCellRangeFillDown(menuRange)}
+							>
+								<ArrowLineDownIcon />
+								Fill down
+								<ContextMenuShortcut>{COMMAND}D</ContextMenuShortcut>
+							</ContextMenuItem>
+						)}
+						{pageItems.length > 0 && <ContextMenuSeparator />}
+						{pageItems.map((item) => (
+							<ContextMenuItem
+								key={item.label}
+								variant={item.variant}
+								disabled={item.disabled}
+								onClick={item.onSelect}
+							>
+								{item.icon}
+								{item.label}
+								{item.shortcut !== undefined && (
+									<ContextMenuShortcut>{item.shortcut}</ContextMenuShortcut>
+								)}
+							</ContextMenuItem>
+						))}
+					</ContextMenuContent>
+				</ContextMenu>
+			) : (
+				area
+			)}
+		</div>
+	);
+}
