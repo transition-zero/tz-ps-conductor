@@ -299,7 +299,9 @@ function AddComponentForm({
 		);
 	const isUsual = (field: FieldDescription) =>
 		field.default_rank !== null || shownColumns.has(field.name);
-	const [initial] = useState<Texts>(() => sourceTexts(inputs, source));
+	const [initial, setInitial] = useState<Texts>(() =>
+		sourceTexts(inputs, source),
+	);
 	const [texts, setTexts] = useState<Texts>(initial);
 	const [separate, setSeparate] = useState<PerName>({});
 	const [showAll, setShowAll] = useState(() =>
@@ -606,6 +608,13 @@ function AddComponentForm({
 
 	const setText = (field: string, text: string) =>
 		setTexts((current) => ({ ...current, [field]: text }));
+	// The filled name counts as the form's starting value, so closing asks nothing.
+	const fillOnly = (field: string, name: string) => {
+		setInitial((current) => ({ ...current, [field]: name }));
+		setTexts((current) =>
+			(current[field] ?? "") === "" ? { ...current, [field]: name } : current,
+		);
+	};
 	const setCell = (field: string, id: number, text: string) =>
 		setSeparate((current) => ({
 			...current,
@@ -646,6 +655,10 @@ function AddComponentForm({
 					setWarnings((current) => withMessage(current, field.name, warning)),
 				onListedError: (error) =>
 					setListedErrors((current) => withMessage(current, field.name, error)),
+				onOnlyName:
+					editing === undefined && field.required === true
+						? (name) => fillOnly(field.name, name)
+						: undefined,
 			}}
 			perName={isSeparate(field) ? cells(field) : undefined}
 			helpers={helpersFor(helpers, field, type)}

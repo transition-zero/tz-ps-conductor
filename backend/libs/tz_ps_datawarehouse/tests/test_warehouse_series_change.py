@@ -23,6 +23,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -68,6 +69,7 @@ def _parameter_type(name: str, *, is_output: bool, support: SeriesSupport) -> Pa
         series_support=support,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 import pytest
 import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, WarehouseKind, build_run_store
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
@@ -442,6 +443,7 @@ class StubFramework(Framework):
             series_support=SeriesSupport.OPTIONAL,
             display_name="p_max_pu",
             is_output_field=False,
+            kind=AttributeKind.INPUT,
         )
         return (
             ComponentType(name="Bus", framework_name=self._name, url_token="buses"),

@@ -24,6 +24,7 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
+from tz_ps_expressions import AttributeKind
 
 from tz_ps_models.errors import (
     BreakpointOrderError,
@@ -173,6 +174,8 @@ class ParameterType(NamedModel):
     description: str = Field(default_factory=str, description="Description of the parameter type")
 
     is_output_field: bool = Field(description="Is the field the result of solving the model")
+
+    kind: AttributeKind = Field(description="How an expression reads the field")
 
     unit: str | None = Field(default=None, description="The unit, or None where none is stated")
 

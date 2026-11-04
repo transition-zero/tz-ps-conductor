@@ -4,6 +4,9 @@
 # The expansion network is one bus with a 30 MW load and a gas generator whose capacity
 # costs 10 per MW. Holding that capacity at 40 MW or more costs 10 for each further MW,
 # which is the floor's dual; a cap of 1000 MW never binds.
+#
+# The two-generator network is one bus with a 50 MW load and generators "g" and "h" of
+# 100 MW each.
 
 Feature: Solving a PyPSA network with custom constraints
 
@@ -56,3 +59,15 @@ Feature: Solving a PyPSA network with custom constraints
     Then the run failed as "invalid" naming "demand_floor"
     When the version the run authored of network "baseline" of "acme" is fetched
     Then the network reports status "invalid" and no metadata
+
+  Scenario: A custom constraint reading an input with no value at a timestep fails the run, naming both
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework with timesteps "t0, t1"
+    And the two-generator components are added to "acme"/"baseline"
+    And a p_set of 10 then NaN is uploaded for generator "h"
+    And the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator[\"g\"].p) <= 10 + sum(Generator[\"h\"].p_set)"}]
+    Then the API answers 200
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run failed as "invalid" naming "Custom constraint `cap` cannot be held: Generator `h` has no p_set at timestep `t1`."

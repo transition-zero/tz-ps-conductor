@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { AttributeKind } from './attributeKind.ts';
 import type { CurveSupport } from './curveSupport.ts';
 import type { FieldReference } from './fieldReference.ts';
 import type { SeriesSupport } from './seriesSupport.ts';
@@ -82,6 +83,7 @@ export interface FieldDescription {
   series_support: SeriesSupport;
   /** Whether a solve writes the field, rather than a client. */
   is_output: boolean;
+  kind: AttributeKind;
   /** The piecewise curve the field can hold in place of a value, or null where it holds none. */
   curve: CurveSupport | null;
   /** What the field's value names, or null where it names nothing. For a `component` reference the value is the target component's `name`; for an `attribute` reference it is an attribute's name, e.g. `co2_emissions`. */
