@@ -511,7 +511,7 @@ def _wait_until(predicate: Callable[[], bool]) -> None:
 
 
 def test_a_run_that_the_runtime_stops_in_a_recorded_step_continues_after_the_runtime_starts(
-    counted: types.ModuleType, tmp_path: Path
+    counted: types.ModuleType, quick_take_over: float, tmp_path: Path
 ) -> None:
     # Arrange
     calls = tmp_path / "calls.txt"
