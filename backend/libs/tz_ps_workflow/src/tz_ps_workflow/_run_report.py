@@ -43,6 +43,11 @@ class RunReport:
     def record_step_succeeded(self, step_key: str) -> None:
         self._update_step(step_key, status=StepStatus.SUCCEEDED, finished_at=_build_now())
 
+    def record_step_infeasible(self, step_key: str, detail: str | None) -> None:
+        self._update_step(
+            step_key, status=StepStatus.INFEASIBLE, finished_at=_build_now(), detail=detail
+        )
+
     def record_step_cancelled(self, step_key: str) -> None:
         self._update_step(step_key, status=StepStatus.CANCELLED, finished_at=_build_now())
 

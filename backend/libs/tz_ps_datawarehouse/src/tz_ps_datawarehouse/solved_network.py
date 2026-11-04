@@ -1,16 +1,18 @@
 """A solve written into a handover in place of a version, by the rules the warehouse
-authors a run's version by. The target is in the format of an input handover, so a later
-solve can read it."""
+authors a run's version by, and a network held in memory written into a handover and read
+back. Each handover is in the format of an input handover, so a later solve can read it."""
 
 from __future__ import annotations
 
-from tz_ps_models import NetworkStatus, document_without_results
+from tz_ps_models import NetworkModel, NetworkStatus, document_without_results
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     HANDOVER_INLINE_LIMIT,
+    read_network_from_handover,
     read_topology,
+    write_network_into_handover,
     write_version_into_handover,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -51,3 +53,14 @@ class SolvedNetworkWriter:
 
 def read_handover_metadata(handover: NetworkHandover) -> dict[str, MetadataValue]:
     return dict(read_topology(handover).get(_METADATA) or {})
+
+
+def write_network_handover(
+    model: NetworkModel, handover: NetworkHandover, limits: DuckdbLimits
+) -> None:
+    write_network_into_handover(model, handover, limits)
+
+
+def read_network_handover(handover: NetworkHandover, limits: DuckdbLimits) -> NetworkModel:
+    """Loads on whatever framework the handover names, as a warehouse read does."""
+    return read_network_from_handover(handover, limits)

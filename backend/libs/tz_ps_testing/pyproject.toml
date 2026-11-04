@@ -11,8 +11,8 @@ dependencies = [
     # The memory tests read the RSS of their child processes.
     "psutil>=7",
     "pytest>=8",
-    # A generated workflow module imports its steps by name, so the stand-in steps the
-    # workflow tests use live in an installed package, this one.
+    # A generated workflow module imports its steps by name, so the steps the workflow
+    # tests use live in an installed package, this one.
     "tz-ps-composer-backend",
     "tz-ps-workflow",
     # The fixtures build a run store (sqlite), a warehouse, which reaches duckdb once a

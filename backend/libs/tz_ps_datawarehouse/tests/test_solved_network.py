@@ -1,5 +1,6 @@
 """A solve written into a handover rather than into a version: the parent network, read
-from one handover, and what the solve wrote to another, merged into a third."""
+from one handover, and what the solve wrote to another, merged into a third. And a network
+held in memory, written into a handover and read back."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import numpy as np
 import pytest
 from tz_ps_datawarehouse import DuckdbLimits, SolveResult
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
@@ -16,10 +18,16 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter, read_handover_metadata
+from tz_ps_datawarehouse.solved_network import (
+    SolvedNetworkWriter,
+    read_handover_metadata,
+    read_network_handover,
+    write_network_handover,
+)
 from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
+    ComponentKey,
     ComponentModel,
     ComponentType,
     Framework,
@@ -53,6 +61,8 @@ _GAS_P = SeriesIdentity("generator", "gas", "p")
 _GAS_P_MAX_PU = SeriesIdentity("generator", "gas", "p_max_pu")
 
 _GHOST_P = SeriesIdentity("generator", "ghost", "p")
+
+_COAL_P_MAX_PU = SeriesIdentity("generator", "coal", "p_max_pu")
 
 
 def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
@@ -101,6 +111,11 @@ def framework() -> Framework:
 @pytest.fixture()
 def store() -> InMemoryObjectStore:
     return InMemoryObjectStore()
+
+
+@pytest.fixture()
+def limits(tmp_path: Path) -> DuckdbLimits:
+    return DuckdbLimits.build_default(tmp_path)
 
 
 @pytest.fixture()
@@ -342,3 +357,79 @@ def test_the_metadata_of_a_handover_is_read_from_its_topology(
     solved = _solved(store, {_GAS_P: (30.0, 40.0)})
 
     assert read_handover_metadata(solved) == {OBJECTIVE: 1500.0}
+
+
+def _network_in_memory() -> NetworkModel:
+    """Two components, each with a series, so a read that loses one cannot pass."""
+    network = _input_network()
+    coal = ComponentModel(name="coal", component_type="generator")
+    network.add_or_replace(coal)
+    coal.set_parameter(Parameter(attribute="p_max_pu", values=(0.7, 0.8)), capable=CAPABLE)
+    return network
+
+
+class TestWritingANetworkHeldInMemory:
+    def test_the_network_reads_back_as_it_was_written(
+        self, target: NetworkHandover, limits: DuckdbLimits
+    ) -> None:
+        write_network_handover(_network_in_memory(), target, limits)
+
+        assert read_network_handover(target, limits) == _network_in_memory()
+
+    def test_every_series_leaves_the_document_as_in_an_input_handover(
+        self, target: NetworkHandover, limits: DuckdbLimits
+    ) -> None:
+        write_network_handover(_network_in_memory(), target, limits)
+
+        assert _read_rows(target) == {_GAS_P_MAX_PU: [0.1, 0.2], _COAL_P_MAX_PU: [0.7, 0.8]}
+        assert {
+            (parameter["component_name"], parameter.get("form"), "values" in parameter)
+            for parameter in read_topology(target)["parameters"]
+        } == {("gas", "parquet", False), ("coal", "parquet", False)}
+
+    def test_the_handover_is_a_parent_a_solve_can_read(
+        self,
+        target: NetworkHandover,
+        store: InMemoryObjectStore,
+        limits: DuckdbLimits,
+        writer: SolvedNetworkWriter,
+    ) -> None:
+        written = _handover(store, "workflow-run/run-7/raise-loop/1/solve/input")
+        write_network_handover(_network_in_memory(), written, limits)
+
+        writer.write_solved_network(written, _solved(store, {_GAS_P: (30.0, 40.0)}), target)
+
+        assert _read_rows(target) == {
+            _GAS_P: [30.0, 40.0],
+            _GAS_P_MAX_PU: [0.1, 0.2],
+            _COAL_P_MAX_PU: [0.7, 0.8],
+        }
+
+    def test_a_write_that_fails_leaves_no_objects(
+        self, target: NetworkHandover, store: InMemoryObjectStore, tmp_path: Path
+    ) -> None:
+        # The series write fails once the topology is written: DuckDB cannot make its
+        # temporary folder where a file stands.
+        blocked = tmp_path / "blocked"
+        blocked.write_text("", encoding="utf-8")
+
+        with pytest.raises(OSError):
+            write_network_handover(_network_in_memory(), target, DuckdbLimits(2**30, blocked))
+
+        assert not store.exists(ObjectKey("workflow-run/run-7/solve/topology.json"))
+
+
+def test_a_solved_target_reads_back_with_its_status_metadata_and_results(
+    parent: NetworkHandover,
+    target: NetworkHandover,
+    store: InMemoryObjectStore,
+    limits: DuckdbLimits,
+    writer: SolvedNetworkWriter,
+) -> None:
+    writer.write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target)
+
+    solved = read_network_handover(target, limits)
+
+    assert (solved.status, solved.metadata) == (NetworkStatus.SUCCEEDED, {OBJECTIVE: 1500.0})
+    gas = ComponentKey(component_type="generator", name="gas")
+    np.testing.assert_array_equal(solved.find_value(gas, "p"), (30.0, 40.0))

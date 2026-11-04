@@ -556,6 +556,21 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   when it failed. `await run` waits for the end whatever the outcome. The step key of a
   step is its id, and a run refuses a condition or a loop (`UnsupportedWorkflowError`).
   `InProcessStepRecorder` (`tz_ps_ports`) keeps nothing, so a run stops with its process.
+- **`solve` is a handover run of the runner, and writes no version.** It calls
+  `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
+  does, before it writes the input. The input and the target are under
+  `workflow-run/<run_id>/<step key>/input/` and `.../output/`, and the idempotency key is
+  `workflow:<run_id>:<step key>`, so a replay writes the same objects and gets the same run.
+  It answers a `SolveResult`: `is_feasible`, `detail`, `objective`, `run_id` and `network`.
+  With `OnInfeasible.CONTINUE`, an `INFEASIBLE` outcome is a result whose `network` is the
+  input network with the status `infeasible`. Every other failed solve raises
+  `SolveFailedError`. `objective` is `float | None`, because a solve that is not feasible has
+  none, so the builder refuses an order on it. An option that `params` leaves unchosen takes
+  the run's `solve_params` for the network's framework (decision 32 of the design). The run
+  keys them by the registered framework name, because a stored network can spell it in
+  another case (`pypsa` for `PyPSA`).
+- **A step whose output is a `FeasibilityReport` with `is_feasible` False is `infeasible`,**
+  and its `StepRecord.detail` holds the reason. `SolveResult` is the one such output.
 - **A change is a plain value of a step argument, and a `NetworkRef` is a plain value.**
   A change holds one plain value that is not a collection, or a reference, which the
   generated module writes as `Add(step_mw)`. `StepCall.list_values` gives a change's value
@@ -691,6 +706,9 @@ DuckDB binds that solver alone.
   `_series_codec.build_version_to_write` does it.
 - **A solve into a handover writes its target at `HANDOVER_INLINE_LIMIT`,** in the format
   of an input handover, so a later solve can read it.
+- **A network held in memory goes into a handover through `write_network_handover`, and
+  back through `read_network_handover`,** both through `_handover_codec`, so the format has
+  one implementation.
 
 #### The warehouse write
 

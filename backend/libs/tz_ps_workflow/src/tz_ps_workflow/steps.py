@@ -1,17 +1,31 @@
 from __future__ import annotations
 
+import asyncio
 import math
 import operator
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import ClassVar, Final
 
-from tz_ps_models import AuthoringStep, ComponentModel, NetworkRef, UnpinnedNetworkError
+from pydantic import JsonValue
+from tz_ps_models import (
+    AuthoringStep,
+    ComponentModel,
+    FailureReason,
+    HandoverKeys,
+    NetworkRef,
+    Outcome,
+    UnpinnedNetworkError,
+)
 from tz_ps_models.values import is_series_value
 
 from tz_ps_composer import ComponentHandle, Network, Project
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._engine import get_current_step
+from tz_ps_workflow._feasibility import FeasibilityReport
+from tz_ps_workflow._run_solve_params import build_step_solve_params
+from tz_ps_workflow._solve_handovers import build_solve_handovers
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow.errors import (
@@ -20,6 +34,7 @@ from tz_ps_workflow.errors import (
     InvalidOperandError,
     MissingArgumentError,
     SaveTargetError,
+    SolveFailedError,
     UnsetAttributeError,
 )
 
@@ -47,6 +62,20 @@ _OPERATIONS: Final[dict[type[AttributeChange], Callable[[float, float], float]]]
     Add: operator.add,
     Scale: operator.mul,
 }
+
+
+class OnInfeasible(StrEnum):
+    FAIL = "fail"
+    CONTINUE = "continue"
+
+
+class SolveResult(FeasibilityReport):
+    """``network`` is the solved network, or the input network with the status
+    ``infeasible``. The solver log stays in the run store, under ``run_id``."""
+
+    objective: float | None
+    run_id: str
+    network: Network
 
 
 @step(name="workflow.load", version=1, label="Load", group="Storage")
@@ -86,6 +115,35 @@ def update_component(
     return net
 
 
+@step(name="workflow.solve", version=1, label="Solve", group="Model")
+async def solve(
+    net: Network,
+    on_infeasible: OnInfeasible = OnInfeasible.FAIL,
+    params: dict[str, JsonValue] | None = None,
+) -> SolveResult:
+    """``OnInfeasible.CONTINUE`` answers an infeasible solve as a result. Every other failed
+    solve fails the step, whatever ``on_infeasible`` says. An option ``params`` leaves
+    unchosen takes the run's solve params for the network's framework."""
+    current = get_current_step()
+    handovers = build_solve_handovers(current)
+    solve_params = await asyncio.to_thread(
+        build_step_solve_params, current.solve_params, net.framework_name, params or {}
+    )
+    run = await asyncio.to_thread(
+        net.solve_into_handover,
+        input=handovers.input,
+        target=handovers.target,
+        params=solve_params,
+        idempotency_key=handovers.idempotency_key,
+    )
+    outcome = (await run).find_outcome()
+    # Awaiting a run returns once it has an outcome.
+    assert outcome is not None
+    return await asyncio.to_thread(
+        _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
+    )
+
+
 @step(name="workflow.save", version=1, label="Save", group="Storage")
 def save(
     net: Network,
@@ -103,6 +161,36 @@ def save(
     if as_new_network is not None and as_new_version_of is None:
         return _save_as_new_network(net, as_new_network, title, authored_by)
     raise SaveTargetError("save takes exactly one of as_new_version_of and as_new_network")
+
+
+def _build_solve_result(
+    run_id: str, outcome: Outcome, target: HandoverKeys, on_infeasible: OnInfeasible
+) -> SolveResult:
+    if outcome.is_success:
+        solved = Network.load_handover(target)
+        objective = _find_objective(solved)
+        return SolveResult(
+            is_feasible=True, detail=None, objective=objective, run_id=run_id, network=solved
+        )
+    if (
+        outcome.failure_reason is FailureReason.INFEASIBLE
+        and on_infeasible is OnInfeasible.CONTINUE
+    ):
+        unsolved = Network.load_handover(target)
+        return SolveResult(
+            is_feasible=False,
+            detail=outcome.detail,
+            objective=None,
+            run_id=run_id,
+            network=unsolved,
+        )
+    reason = outcome.failure_reason or FailureReason.UNKNOWN
+    raise SolveFailedError(f"the solve run {run_id!r} failed as {reason.value}: {outcome.detail}")
+
+
+def _find_objective(solved: Network) -> float | None:
+    objective = float(solved.objective)
+    return objective if math.isfinite(objective) else None
 
 
 def _build_changed_value(
