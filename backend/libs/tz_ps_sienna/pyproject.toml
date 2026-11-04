@@ -1,12 +1,12 @@
 [project]
 name = "tz-ps-sienna"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # power-openapi-models is pinned exactly: a document at another schema version is refused,
 # and the registry check compares the artefact with this pin's schema version.
 dependencies = [
     "power-openapi-models==0.2.0",
-    "pydantic>=2.7",
+    "pydantic>=2.12",
     "tz-ps-models",
 ]
 

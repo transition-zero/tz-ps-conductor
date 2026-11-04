@@ -10,18 +10,34 @@ from typing import Any, NamedTuple
 import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
+    RunFilter,
     RunRequest,
+    RunSubmission,
     StorageConfig,
     UnknownResultError,
     Warehouse,
     WarehouseKind,
     build_warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _json_network_rename,
+    _json_rename,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
+    NetworkRenameIntent,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     list_network_record_paths,
 )
-from tz_ps_models import OBJECTIVE, NetworkKey, NetworkModel, NetworkRef, ProjectModel
+from tz_ps_models import (
+    OBJECTIVE,
+    NetworkKey,
+    NetworkModel,
+    NetworkRef,
+    NewVersionTarget,
+    ProjectModel,
+    StoredVersionInput,
+)
 from tz_ps_ports import (
     Executor,
     NetworkHandover,
@@ -35,6 +51,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
 RENAMED = NetworkKey(project="zenith", name="baseline")
+NETWORK_RENAMED = NetworkKey(project="acme", name="central")
 
 
 class _CountingSolver:
@@ -95,6 +112,9 @@ class _Solved(NamedTuple):
     attempt: SolveAttempt
 
 
+OLD_KEY = NetworkKey(project="acme", name="baseline")
+
+
 def _store_the_baseline(warehouse: Warehouse, project: str = "acme") -> NetworkRef:
     warehouse.projects.create(ProjectModel(name=project))
     version = warehouse.networks.add(
@@ -105,8 +125,12 @@ def _store_the_baseline(warehouse: Warehouse, project: str = "acme") -> NetworkR
 
 
 def _solve(runner: Runner, network: NetworkRef) -> _Solved:
-    submission = runner.runs.submit(RunRequest(network=network))
-    attempt = runner.worker.solve(SolveTask(submission.job_id, network, {}, 1))
+    submission = runner.runs.submit(
+        RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+    )
+    attempt = runner.worker.solve(
+        SolveTask(submission.job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1)
+    )
     assert attempt.outcome.is_success
     return _Solved(submission.run_id, submission.job_id, attempt)
 
@@ -128,19 +152,6 @@ def _read_objective(runner: Runner, run_id: str) -> Any:
 
 
 class TestAResultReadAfterARename:
-    def test_a_run_solved_before_the_rename_answers(
-        self, runner: Runner, backend: _Backend
-    ) -> None:
-        # Arrange
-        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
-        backend.warehouse.projects.rename("acme", "zenith")
-
-        # Act
-        objective = _read_objective(runner, run_id)
-
-        # Assert
-        assert objective == 1
-
     def test_a_run_naming_no_version_finds_the_one_it_authored_under_the_new_name(
         self, runner: Runner, backend: _Backend
     ) -> None:
@@ -183,6 +194,219 @@ class TestAResultReadAfterARename:
 
         # Assert
         assert objectives == (1, 2)
+
+
+class TestAResultReadAfterANetworkRename:
+    def test_a_run_solved_before_the_rename_answers(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        objective = _read_objective(runner, run_id)
+
+        # Assert
+        assert objective == 1
+
+    def test_a_network_rename_then_a_project_rename_answer_from_both_new_names(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        backend.warehouse.projects.rename("acme", "zenith")
+
+        # Act
+        objective = _read_objective(runner, run_id)
+
+        # Assert
+        assert objective == 1
+
+    def test_a_reused_name_keeps_each_run_on_the_network_it_was_solved_in(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        old_run = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        reused = backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+            "create network",
+        )
+        new_run = _solve_and_publish(
+            runner, NetworkRef(project="acme", name="baseline", version_id=reused.version_id)
+        )
+
+        # Act
+        objectives = (_read_objective(runner, old_run), _read_objective(runner, new_run))
+
+        # Assert
+        assert objectives == (1, 2)
+
+
+class TestASolveAcrossANetworkRename:
+    def test_a_publish_after_the_rename_lands_under_the_new_name(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        solved = _solve(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        _publish(runner, solved)
+
+        # Assert
+        authored = runner.get_run(solved.run_id).output_version_id
+        assert authored is not None
+        read = backend.warehouse.networks.get_version(NETWORK_RENAMED, version_id=authored)
+        assert read.network.metadata[OBJECTIVE] == 1
+
+    def test_a_solve_that_starts_after_the_rename_reads_the_renamed_network(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        network = _store_the_baseline(backend.warehouse)
+        submission = runner.runs.submit(
+            RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+        )
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        attempt = runner.worker.solve(
+            SolveTask(
+                submission.job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1
+            )
+        )
+
+        # Assert
+        assert attempt.outcome.is_success
+
+
+def _list_run_ids(runner: Runner, project: str, network: str | None = None) -> list[str]:
+    listed = runner.list_runs(RunFilter(project=project, network=network))
+    assert runner.read_run_count(RunFilter(project=project, network=network)) == len(listed)
+    return [view.run.run_id for view in listed]
+
+
+class TestAListingAfterARename:
+    def test_a_network_s_earlier_runs_are_listed_under_its_new_name(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+
+        # Act
+        listed = _list_run_ids(runner, "acme", "central")
+
+        # Assert
+        assert listed == [run_id]
+        assert _list_run_ids(runner, "acme", "baseline") == []
+
+    def test_a_project_s_earlier_runs_are_listed_under_its_new_name(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.projects.rename("acme", "zenith")
+
+        # Act
+        by_network = _list_run_ids(runner, "zenith", "baseline")
+        by_project = _list_run_ids(runner, "zenith")
+
+        # Assert
+        assert by_network == [run_id]
+        assert by_project == [run_id]
+        assert _list_run_ids(runner, "acme") == []
+
+    def test_a_project_rename_after_a_network_rename_lists_under_both_new_names(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        backend.warehouse.projects.rename("acme", "zenith")
+
+        # Act
+        listed = _list_run_ids(runner, "zenith", "central")
+
+        # Assert
+        assert listed == [run_id]
+
+    def test_a_network_rename_after_a_project_rename_lists_under_both_new_names(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.projects.rename("acme", "zenith")
+        backend.warehouse.networks.rename(RENAMED, "central")
+
+        # Act
+        listed = _list_run_ids(runner, "zenith", "central")
+
+        # Assert
+        assert listed == [run_id]
+
+    def test_chained_network_renames_list_under_the_last_name(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        backend.warehouse.networks.rename(NETWORK_RENAMED, "apex")
+
+        # Act
+        listed = _list_run_ids(runner, "acme", "apex")
+
+        # Assert
+        assert listed == [run_id]
+        assert _list_run_ids(runner, "acme", "central") == []
+
+    def test_a_network_that_reuses_the_old_name_does_not_claim_the_earlier_runs(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        old_run = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        reused = backend.warehouse.networks.add(
+            NetworkModel(project_name="acme", name="baseline", framework_name="faux"),
+            "create network",
+        )
+        new_run = _solve_and_publish(
+            runner, NetworkRef(project="acme", name="baseline", version_id=reused.version_id)
+        )
+
+        # Act
+        listed = (
+            _list_run_ids(runner, "acme", "central"),
+            _list_run_ids(runner, "acme", "baseline"),
+        )
+
+        # Assert
+        assert listed == ([old_run], [new_run])
+
+    def test_a_rename_and_its_reverse_list_every_run_under_the_first_name(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        first = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
+        backend.warehouse.networks.rename(OLD_KEY, "central")
+        backend.warehouse.networks.rename(NETWORK_RENAMED, "baseline")
+        second = _solve_and_publish(
+            runner,
+            NetworkRef(
+                project="acme",
+                name="baseline",
+                version_id=backend.warehouse.networks.get_record(OLD_KEY).version.version_id,
+            ),
+        )
+
+        # Act
+        listed = _list_run_ids(runner, "acme", "baseline")
+
+        # Assert
+        assert listed == [second, first]
 
 
 def _redeliver_without_its_version(runner: Runner, solved: _Solved) -> None:
@@ -350,6 +574,48 @@ class TestARunSubmittedWhileARenameIsUnderWay:
         # Assert
         assert runner.get_run(solved.run_id).output_version_id is not None
         assert _read_objective(runner, solved.run_id) == 1
+
+
+class TestARunSubmittedWhileAGitNetworkRenameIsUnderWay:
+    """Submitted after the rename took its locks, on a key read before it: a git read
+    takes no lock, so that read could equally have come during the rename."""
+
+    def test_its_solve_reads_the_renamed_network(
+        self,
+        tmp_path: Path,
+        run_store: DurableRunStore,
+        runner_executor: Executor,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        config = StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.GIT)
+        warehouse = build_warehouse(config)
+        runner = _build_runner(warehouse, run_store, runner_executor)
+        network = _store_the_baseline(warehouse)
+        write_intent = _json_network_rename.write_intent
+        submitted: list[RunSubmission] = []
+
+        def submit_then_write_intent(root: Path, intent: NetworkRenameIntent) -> None:
+            submitted.append(
+                runner.runs.submit(
+                    RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+                )
+            )
+            write_intent(root, intent)
+
+        monkeypatch.setattr(_json_network_rename, "write_intent", submit_then_write_intent)
+        warehouse.networks.rename(OLD_KEY, "central")
+        [submission] = submitted
+
+        # Act
+        attempt = runner.worker.solve(
+            SolveTask(
+                submission.job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1
+            )
+        )
+
+        # Assert
+        assert attempt.outcome.is_success
 
 
 def _refuse(*args: object, **kwargs: object) -> None:

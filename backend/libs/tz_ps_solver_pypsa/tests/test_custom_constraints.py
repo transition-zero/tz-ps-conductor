@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
 from tz_ps_models import (
+    OBJECTIVE,
     FailureReason,
     NetworkModel,
     ObjectKey,
@@ -33,11 +35,11 @@ _VIC_LOAD = (50.0, 80.0, 60.0)
 _SA_LOAD = (30.0, 40.0, 20.0)
 
 _BATTERY_RATIO = (
-    'sum(Link.p_nom[carrier="battery charger", bus="VIC"]) == '
-    '0.95 * sum(Link.p_nom[carrier="battery discharger", bus="VIC battery"])'
+    'sum(Link[carrier="battery charger", bus="VIC"].p_nom) == '
+    '0.95 * sum(Link[carrier="battery discharger", bus="VIC battery"].p_nom)'
 )
 
-_WIND_SHARE = 'sum(Generator.p[carrier="wind"]) >= 0.3 * sum(Load.p_set)'
+_WIND_SHARE = 'sum(Generator[carrier="wind"].p) >= 0.3 * sum(Load.p_set)'
 
 
 def _three_node_components() -> list[dict[str, Any]]:
@@ -250,6 +252,33 @@ def test_a_binding_constraint_reports_its_dual_and_that_it_binds() -> None:
 
 
 @requires_pypsa
+def test_the_objective_and_duals_are_those_an_lp_file_solve_gives() -> None:
+    # Arrange
+    model = _three_node_network(("battery_ratio", _BATTERY_RATIO), ("wind_share", _WIND_SHARE))
+    network = build_pypsa_network(model)
+    compiled = compile_constraints(network, model.constraints)
+    network.optimize(
+        include_objective_constant=False,
+        io_api="lp",
+        extra_functionality=lambda solved, snapshots: add_compiled_constraints(
+            solved, snapshots, compiled
+        ),
+    )
+    expected = {
+        build_constraint_dual_key(constraint.name): float(
+            network.model.constraints[constraint.model_name].dual.item()
+        )
+        for constraint in compiled
+    } | {OBJECTIVE: network.objective}
+
+    # Act
+    metadata = _metadata(_solve(model))
+
+    # Assert
+    assert {key: metadata[key] for key in expected} == pytest.approx(expected, rel=1e-9)
+
+
+@requires_pypsa
 def test_a_slack_constraint_reports_a_zero_dual_and_that_it_does_not_bind() -> None:
     # Arrange
     loose = ("loose", "sum(Generator.p_nom) <= 100000")
@@ -282,7 +311,7 @@ def test_every_constraint_is_reported_by_its_own_name() -> None:
 def test_a_fixed_capacity_counts_as_a_constant() -> None:
     """sa_gas is fixed at 200, so the gas capacity built at VIC is pushed to 50."""
     # Arrange
-    gas = ("gas", 'sum(Generator.p_nom[carrier="gas"]) >= 250')
+    gas = ("gas", 'sum(Generator[carrier="gas"].p_nom) >= 250')
 
     # Act
     written = _solve(_three_node_network(gas))
@@ -298,7 +327,7 @@ def test_a_links_far_end_counts_its_flow_after_the_efficiency() -> None:
     """The discharger delivers 0.9 of what it draws, so delivering at most 18 draws at most
     20, which the cheap wind at t0 makes it draw."""
     # Arrange
-    delivered = ("delivered", 'sum(Link.p1[name="vic_discharger"]) >= -18')
+    delivered = ("delivered", 'sum(Link[name="vic_discharger"].p1) >= -18')
 
     # Act
     written = _solve(_three_node_network(delivered))
@@ -319,7 +348,7 @@ def test_an_inactive_component_is_left_out() -> None:
         "active": False,
     }
     model = _three_node_network(
-        ("wind_floor", 'sum(Generator.p_nom[carrier="wind"]) >= 10'), extra=(idle_wind,)
+        ("wind_floor", 'sum(Generator[carrier="wind"].p_nom) >= 10'), extra=(idle_wind,)
     )
 
     # Act
@@ -334,7 +363,7 @@ def test_an_inactive_component_is_left_out() -> None:
 @requires_pypsa
 def test_a_constraint_of_constants_alone_fails_the_run_as_invalid_naming_it() -> None:
     # Arrange
-    fixed = ("fixed_only", 'sum(Load.p_set) + sum(Generator.p_nom[name="sa_gas"]) >= 10')
+    fixed = ("fixed_only", 'sum(Load.p_set) + sum(Generator[name="sa_gas"].p_nom) >= 10')
 
     # Act
     with pytest.raises(SolveError) as raised:
@@ -350,7 +379,7 @@ def test_a_quantity_that_matches_nothing_counts_as_zero() -> None:
     # Arrange
     with_nothing = (
         "with_nothing",
-        'sum(Generator.p_nom[carrier="wind"]) + sum(Generator.p_nom[carrier="nuclear"]) >= 10',
+        'sum(Generator[carrier="wind"].p_nom) + sum(Generator[carrier="nuclear"].p_nom) >= 10',
     )
 
     # Act
@@ -369,7 +398,7 @@ def test_dispatch_and_input_sums_are_weighted_by_the_snapshot_weightings() -> No
     model = _three_node_network(("wind_share", _WIND_SHARE))
     network = build_pypsa_network(model)
     weights = [1.0, 3.0, 1.0]
-    network.snapshot_weightings.loc[:, "generators"] = weights
+    network.snapshot_weightings["generators"] = weights
     compiled = compile_constraints(network, model.constraints)
 
     # Act
@@ -450,7 +479,7 @@ def test_terms_on_the_same_variables_combine() -> None:
     # Arrange
     doubled_less_one = (
         "solar_cap",
-        '2 * sum(Generator.p_nom[name="sa_solar"]) - sum(Generator.p_nom[name="sa_solar"]) <= 5',
+        '2 * sum(Generator[name="sa_solar"].p_nom) - sum(Generator[name="sa_solar"].p_nom) <= 5',
     )
 
     # Act
@@ -465,7 +494,7 @@ def test_terms_on_the_same_variables_combine() -> None:
 @requires_pypsa
 def test_a_binding_upper_cap_reports_a_negative_dual() -> None:
     # Arrange
-    cap = ("solar_cap", 'sum(Generator.p_nom[name="sa_solar"]) <= 5')
+    cap = ("solar_cap", 'sum(Generator[name="sa_solar"].p_nom) <= 5')
 
     # Act
     metadata = _metadata(_solve(_three_node_network(cap)))
@@ -473,3 +502,21 @@ def test_a_binding_upper_cap_reports_a_negative_dual() -> None:
     # Assert
     assert metadata[build_constraint_binding_key("solar_cap")] is True
     assert metadata[build_constraint_dual_key("solar_cap")] < 0.0
+
+
+@requires_pypsa
+def test_a_custom_constraint_is_still_held_and_reported_with_limits_as_bounds() -> None:
+    # Arrange
+    model = _three_node_network(("wind_share", _WIND_SHARE))
+    request = replace(_request_for(model), params={"limits_as_bounds": True})
+    plain = _metadata(_solve(model))
+
+    # Act
+    written = PyPSASolver(SolverDependencies(object_store=InMemoryObjectStore())).solve(request)
+
+    # Assert
+    assert _wind_share(written) == pytest.approx(0.3, abs=1e-6)
+    assert _metadata(written)[build_constraint_binding_key("wind_share")] is True
+    assert _metadata(written)[build_constraint_dual_key("wind_share")] == pytest.approx(
+        plain[build_constraint_dual_key("wind_share")], rel=1e-6
+    )

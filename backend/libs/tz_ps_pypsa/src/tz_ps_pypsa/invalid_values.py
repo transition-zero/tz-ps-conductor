@@ -6,6 +6,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import numpy.typing as npt
 from pydantic import ValidationError
 from tz_ps_models import NetworkFileWarning
 
@@ -72,7 +73,7 @@ def log_series_left_out(
     component_type: str,
     name: str,
     attribute: str,
-    values: Sequence[Any],
+    values: npt.NDArray[Any],
     timesteps: Sequence[Any],
     refused: ValidationError,
 ) -> None:

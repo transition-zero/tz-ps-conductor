@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -9,8 +8,9 @@ import pytest
 import yaml
 from pytest_bdd import given, then
 from tz_ps_http.app import build_app
+from tz_ps_testing.paths import REPOSITORY
 
-CONTRACT = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "core-api.yaml"
+CONTRACT = REPOSITORY / "contracts" / "openapi" / "core-api.yaml"
 _METHODS = ("get", "post", "put", "patch", "delete")
 _SUCCESS = ("200", "201", "202")
 _JSON = "application/json"

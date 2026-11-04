@@ -26,6 +26,7 @@ from tz_ps_testing.solve_process_stand_ins import (
 HEARTBEAT = "heartbeat"
 GRACE_SECONDS = 2.0
 WITH_A_CHILD = "with-a-child"
+_POLL_SECONDS = 0.05
 
 
 class _Unused:
@@ -53,7 +54,11 @@ def main(state_directory: Path, *, with_a_child: bool = False) -> None:
         else functools.partial(beat_into, state_directory / HEARTBEAT)
     )
     settings = SolveProcessSettings(
-        target, state_directory / "work", ROOMY_MEMORY_LIMIT_BYTES, grace_seconds=GRACE_SECONDS
+        target,
+        state_directory / "work",
+        ROOMY_MEMORY_LIMIT_BYTES,
+        _POLL_SECONDS,
+        grace_seconds=GRACE_SECONDS,
     )
     store = InMemoryObjectStore()
     LocalProcessSolver(_Unused(), settings).solve(

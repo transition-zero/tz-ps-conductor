@@ -1,22 +1,26 @@
 from __future__ import annotations
 
 import logging
+import math
 import multiprocessing
 import multiprocessing.connection
 import os
 import shutil
 import threading
+import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import override
+from typing import Protocol
 
 from tz_ps_models import FailureReason, LogLine, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
     ProvisioningGuide,
+    SolveCancellation,
+    SolveCancelledError,
     SolvedResponse,
     SolveError,
     SolveErrorResponse,
@@ -29,9 +33,11 @@ from tz_ps_ports import (
     StoppableSolver,
     TransientSolveError,
     TransientSolveErrorResponse,
+    build_log_context,
+    set_log_context,
 )
 
-from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory
+from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory, read_footprint
 from tz_ps_runner.solve_process_group import (
     SolveProcessGroup,
     end_process_groups,
@@ -43,20 +49,18 @@ logger = logging.getLogger(__name__)
 
 PARENT_GONE_EXIT_CODE = 3
 
-_CANCELLED_DETAIL = "the run was cancelled"
-_CANCELLED = SolveErrorResponse(reason=FailureReason.CANCELLED, detail=_CANCELLED_DETAIL)
-
-# How often a solve waiting for its response looks at the request's cancelled event.
-_CANCEL_POLL_SECONDS = 0.1
-
 # How multiprocessing reports a child that signal 9, SIGKILL, ended.
 _KILLED_EXIT_CODE = -9
 
-# How long a child that has sent its response may take to exit before it is killed.
+# How long a child that has sent its response may take to exit before its group is ended.
 _EXIT_GRACE_SECONDS = 5.0
 
 # Not fork: the API process runs DBOS's threads, and a forked child keeps any lock they held.
 _CONTEXT = multiprocessing.get_context("spawn")
+
+# At the few GiB a second a solve can write, it passes its limit by well under a GiB
+# before it is killed.
+_FOOTPRINT_POLL_SECONDS = 0.1
 
 _BYTES_PER_MIB = 1024**2
 _BYTES_PER_GIB = 1024**3
@@ -72,7 +76,15 @@ class PreparedSolve:
     request: SolveRequest
 
 
-PreparedSolveFactory = Callable[[SolveRequestRecord, Path, SolverLog], PreparedSolve]
+class SolveProcessLog(SolverLog, Protocol):
+    def write_log_record(self, record: logging.LogRecord) -> None:
+        """Hand ``record`` to the process that started this one, which handles it on the
+        logger it names without checking that logger's level, so the level a record is
+        made at here is the only level filter it passes. Raises when the pipe is closed."""
+        ...
+
+
+PreparedSolveFactory = Callable[[SolveRequestRecord, Path, SolveProcessLog], PreparedSolve]
 """Builds the solver and the request in the solve process, and loads every library the
 solve needs, because a library loaded under the memory limit can fail to reserve its
 memory. The solve process imports it by name, so it must be a module-level function or a
@@ -87,8 +99,11 @@ class SolveProcessSettings:
     work_directory: Path
     """Holds one directory for each solve that runs now, and nothing else."""
 
-    memory_limit_bytes: int
-    """Applies to the solve process once the solve is prepared."""
+    memory_limit_bytes: int | None
+    """Applies to the solve process once the solve is prepared. ``None`` applies none."""
+
+    poll_seconds: float
+    """How often a running solve asks ``SolveRequest.cancellation``."""
 
     grace_seconds: float
     """How long a cancel or a stop waits after SIGTERM before it sends SIGKILL."""
@@ -116,8 +131,6 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, Stoppab
         return None
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        if request.cancelled.is_set():
-            raise SolveError(FailureReason.CANCELLED, _CANCELLED_DETAIL)
         directory = self._settings.work_directory / uuid.uuid4().hex
         directory.mkdir(parents=True)
         try:
@@ -150,11 +163,12 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, Stoppab
                 raise
             try:
                 with self._hold_running(group):
-                    response = _receive_the_response(receiver, request.log, request.cancelled)
-                    if response is _CANCELLED:
-                        end_process_groups([group], self._settings.grace_seconds)
+                    response = self._read_the_response(receiver, request, process, group)
+            except SolveCancelledError:
+                end_process_groups([group], self._settings.grace_seconds)
+                raise
             finally:
-                _stop(process, group)
+                _stop(process, group, self._settings.grace_seconds)
         return process.exitcode, response
 
     @contextmanager
@@ -177,6 +191,51 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, Stoppab
         process.start()
         return process
 
+    def _read_the_response(
+        self,
+        receiver: multiprocessing.connection.Connection,
+        request: SolveRequest,
+        process: multiprocessing.process.BaseProcess,
+        group: SolveProcessGroup,
+    ) -> SolveResponse | None:
+        """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
+        and its end of the pipe, open after it has answered."""
+        checks = _CancelChecks(request.cancellation, self._settings.poll_seconds)
+        watch = _FootprintWatch(process)
+        while True:
+            try:
+                # On Windows, poll raises rather than answers once the child's end has closed.
+                is_ready = receiver.poll(
+                    min(checks.calculate_seconds_to_next(), watch.calculate_seconds_to_next())
+                )
+                message = receiver.recv() if is_ready else None
+            except (EOFError, OSError):
+                return None
+            if isinstance(message, _LogLines | _LogRecordFields):
+                _write_to_the_log(message, request.log)
+            elif isinstance(message, _FootprintCeiling):
+                watch.set_ceiling(message.ceiling_bytes)
+            elif message is not None:
+                response: SolveResponse = message
+                return response
+            if watch.is_over_the_ceiling():
+                return self._stop_over_the_ceiling(process, group, receiver, request)
+            checks.validate_not_cancelled()
+
+    def _stop_over_the_ceiling(
+        self,
+        process: multiprocessing.process.BaseProcess,
+        group: SolveProcessGroup,
+        receiver: multiprocessing.connection.Connection,
+        request: SolveRequest,
+    ) -> SolveErrorResponse:
+        # No grace: a solve past its memory ceiling would keep allocating.
+        group.kill()
+        process.join()
+        _read_the_rest_of_the_log(receiver, request.log)
+        logger.warning("solve %r ran out of memory", request.solve_id)
+        return _build_out_of_memory(self._settings.memory_limit_bytes)
+
 
 @dataclass(frozen=True)
 class _LogLines:
@@ -192,37 +251,92 @@ class _LogRecordFields:
         logging.getLogger(record.name).handle(record)
 
 
-def _receive_the_response(
-    receiver: multiprocessing.connection.Connection, log: SolverLog, cancelled: threading.Event
-) -> SolveResponse | None:
-    """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
-    and its end of the pipe, open after it has answered. A message read before the cancel
-    is seen is taken, so a response that came first wins."""
+def _write_to_the_log(message: _LogLines | _LogRecordFields, log: SolverLog) -> None:
+    if isinstance(message, _LogLines):
+        log.write(message.lines)
+    else:
+        message.write()
+
+
+def _read_the_rest_of_the_log(
+    receiver: multiprocessing.connection.Connection, log: SolverLog
+) -> None:
+    """Reads only what the pipe already holds: a descendant the child forked may still hold
+    its end open, so waiting for the pipe's end could wait for that descendant."""
     while True:
-        if not receiver.poll(_CANCEL_POLL_SECONDS):
-            if cancelled.is_set():
-                return _CANCELLED
-            continue
         try:
+            if not receiver.poll():
+                return
             message = receiver.recv()
         except (EOFError, OSError):
-            return None
-        if isinstance(message, _LogLines):
-            log.write(message.lines)
-        elif isinstance(message, _LogRecordFields):
-            message.write()
-        else:
-            response: SolveResponse = message
-            return response
-        if cancelled.is_set():
-            return _CANCELLED
+            return
+        if isinstance(message, _LogLines | _LogRecordFields):
+            _write_to_the_log(message, log)
 
 
-def _stop(process: multiprocessing.process.BaseProcess, group: SolveProcessGroup) -> None:
+@dataclass(frozen=True)
+class _FootprintCeiling:
+    ceiling_bytes: int
+
+
+class _FootprintWatch:
+    """Watches from this process, not from a thread in the solve process: a native call
+    that holds the GIL there would stall the watch while it allocates."""
+
+    def __init__(self, process: multiprocessing.process.BaseProcess) -> None:
+        self._process = process
+        self._ceiling_bytes: int | None = None
+        self._next = math.inf
+
+    def set_ceiling(self, ceiling_bytes: int) -> None:
+        self._ceiling_bytes = ceiling_bytes
+        self._next = time.monotonic()
+
+    def calculate_seconds_to_next(self) -> float:
+        return max(0.0, self._next - time.monotonic())
+
+    def is_over_the_ceiling(self) -> bool:
+        if self._ceiling_bytes is None or time.monotonic() < self._next:
+            return False
+        self._next = time.monotonic() + _FOOTPRINT_POLL_SECONDS
+        pid = self._process.pid
+        if pid is None:
+            return False
+        try:
+            footprint = read_footprint(pid)
+        except OSError:
+            # The process has ended, and the pipe says how.
+            return False
+        return footprint > self._ceiling_bytes
+
+
+class _CancelChecks:
+    """Asks at least every ``poll_seconds``, so a child that logs without a pause is still
+    stopped."""
+
+    def __init__(self, cancellation: SolveCancellation, poll_seconds: float) -> None:
+        self._cancellation = cancellation
+        self._poll_seconds = poll_seconds
+        self._next = time.monotonic() + poll_seconds
+
+    def calculate_seconds_to_next(self) -> float:
+        return max(0.0, self._next - time.monotonic())
+
+    def validate_not_cancelled(self) -> None:
+        if time.monotonic() < self._next:
+            return
+        if self._cancellation.is_cancelled():
+            raise SolveCancelledError
+        self._next = time.monotonic() + self._poll_seconds
+
+
+def _stop(
+    process: multiprocessing.process.BaseProcess, group: SolveProcessGroup, grace_seconds: float
+) -> None:
     """Waits on the sentinel, which does not reap the process, so the group's id is not free
-    for reuse when what the solve left running is killed."""
+    for reuse when what the solve left running is ended."""
     multiprocessing.connection.wait([process.sentinel], _EXIT_GRACE_SECONDS)
-    group.kill()
+    end_process_groups([group], grace_seconds)
     process.join()
     group.close()
 
@@ -266,18 +380,25 @@ def _serve_one_solve(
     start_a_process_group()
     _exit_when_the_parent_ends()
     channel = _PipeChannel(sender)
-    logging.getLogger().addHandler(_RecordSender(channel))
-    channel.send(_answer_one_solve(settings, request, directory, channel))
+    with set_log_context(**request.log_context):
+        channel.send(_answer_one_solve(settings, request, directory, channel))
+
+
+class _SolveProcessChannel(SolveProcessLog, Protocol):
+    def write_footprint_ceiling(self, ceiling_bytes: int) -> None: ...
 
 
 def _answer_one_solve(
-    settings: SolveProcessSettings, request: SolveRequestRecord, directory: Path, log: SolverLog
+    settings: SolveProcessSettings,
+    request: SolveRequestRecord,
+    directory: Path,
+    log: _SolveProcessChannel,
 ) -> SolveResponse:
     """Do not narrow the guard: an escape sends no response, and the starting process
     then reports a fault with no cause."""
     try:
         prepared = settings.build_prepared_solve(request, directory, log)
-        return _solve_under_the_limit(prepared, settings.memory_limit_bytes)
+        return _solve_under_the_limit(prepared, settings.memory_limit_bytes, log)
     except TransientSolveError as failure:
         return TransientSolveErrorResponse(detail=failure.detail)
     except SolveError as failure:
@@ -289,8 +410,13 @@ def _answer_one_solve(
         )
 
 
-def _solve_under_the_limit(prepared: PreparedSolve, limit_bytes: int) -> SolveResponse:
-    limit_memory(limit_bytes)
+def _solve_under_the_limit(
+    prepared: PreparedSolve, limit_bytes: int | None, channel: _SolveProcessChannel
+) -> SolveResponse:
+    if limit_bytes is not None:
+        footprint_ceiling = limit_memory(limit_bytes)
+        if footprint_ceiling is not None:
+            channel.write_footprint_ceiling(footprint_ceiling)
     try:
         prepared.solver.solve(prepared.request)
     except Exception as failure:
@@ -311,7 +437,12 @@ def _is_a_failure_to_get_memory(failure: Exception) -> bool:
     return is_near_the_memory_limit()
 
 
-def _build_out_of_memory(limit_bytes: int) -> SolveErrorResponse:
+def _build_out_of_memory(limit_bytes: int | None) -> SolveErrorResponse:
+    if limit_bytes is None:
+        return SolveErrorResponse(
+            reason=FailureReason.OUT_OF_MEMORY,
+            detail="the solve ran out of memory, with no memory limit set",
+        )
     return SolveErrorResponse(
         reason=FailureReason.OUT_OF_MEMORY,
         detail=f"the solve went over its memory limit of {_describe_bytes(limit_bytes)}",
@@ -340,7 +471,7 @@ def _exit_once_ended(sentinel: int) -> None:
     os._exit(PARENT_GONE_EXIT_CODE)
 
 
-class _PipeChannel(SolverLog):
+class _PipeChannel(_SolveProcessChannel):
     def __init__(self, sender: multiprocessing.connection.Connection) -> None:
         self._sender = sender
         # A solver may write its log from a thread of its own while the solve runs.
@@ -354,25 +485,17 @@ class _PipeChannel(SolverLog):
                 "could not pass %d log lines to the process that started this one", len(lines)
             )
 
-    def send(self, message: _LogLines | _LogRecordFields | SolveResponse) -> None:
+    def write_log_record(self, record: logging.LogRecord) -> None:
+        self.send(_LogRecordFields(_build_record_fields(record)))
+
+    def write_footprint_ceiling(self, ceiling_bytes: int) -> None:
+        self.send(_FootprintCeiling(ceiling_bytes))
+
+    def send(
+        self, message: _LogLines | _LogRecordFields | _FootprintCeiling | SolveResponse
+    ) -> None:
         with self._lock:
             self._sender.send(message)
-
-
-class _RecordSender(logging.Handler):
-    """Sends each record to the process that started this one, whose handlers write it to
-    the console and the log file."""
-
-    def __init__(self, channel: _PipeChannel) -> None:
-        super().__init__()
-        self._channel = channel
-
-    @override
-    def emit(self, record: logging.LogRecord) -> None:
-        try:
-            self._channel.send(_LogRecordFields(_build_record_fields(record)))
-        except Exception:
-            self.handleError(record)
 
 
 _SENT_RECORD_FIELDS = (
@@ -398,7 +521,12 @@ _MESSAGE_AND_TRACEBACK = logging.Formatter()
 
 def _build_record_fields(record: logging.LogRecord) -> dict[str, object]:
     """Plain values only: an ``extra`` or the arguments may not pickle, so the message
-    goes as text with its traceback in it."""
+    goes as text with its traceback in it.
+
+    ``context`` and ``log_context`` always go, empty when this process holds no ids, so
+    the process that started this one never puts its own ids on this process's record."""
     fields = {name: getattr(record, name) for name in _SENT_RECORD_FIELDS}
     fields["msg"] = _MESSAGE_AND_TRACEBACK.format(record)
+    fields["context"] = getattr(record, "context", "")
+    fields["log_context"] = build_log_context()
     return fields

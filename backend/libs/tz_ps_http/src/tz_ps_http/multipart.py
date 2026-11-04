@@ -90,6 +90,7 @@ def open_file_part(body: Iterator[bytes], content_type: str, field_name: str) ->
                 ("body", field_name), f"a file part named {field_name!r} is required"
             )
         _write(parser, chunk)
+    _validate_storable_file_name(reader.file_name, field_name)
     return FilePart(reader.file_name, _iterate_file_bytes(reader, parser, body))
 
 
@@ -108,10 +109,7 @@ class SeriesForm:
             return
         if following.name != SERIES_FILE_PART or following.file_name is None:
             _raise_unexpected_part(following.name)
-        try:
-            validate_storable_text(following.file_name)
-        except NulCharacterError as refused:
-            _raise_invalid_body(("body", SERIES_FILE_PART), str(refused))
+        _validate_storable_file_name(following.file_name, SERIES_FILE_PART)
         yield FilePart(following.file_name, self.stream.iterate_part_bytes())
         after = self.stream.find_next_part()
         if after is not None:
@@ -132,6 +130,7 @@ def open_series_form(body: Iterator[bytes], content_type: str, file_field: str) 
                     f"the file part {file_field!r} must come first, before the "
                     f"{SERIES_FILE_PART!r} part",
                 )
+            _validate_storable_file_name(part.file_name, file_field)
             return SeriesForm(FilePart(part.file_name, stream.iterate_part_bytes()), stream)
         if part.name != SERIES_FILE_PART:
             _raise_unexpected_part(part.name)
@@ -231,6 +230,13 @@ def _raise_unexpected_part(name: str) -> NoReturn:
         f"the form holds a part named {name!r}; an import with a series file takes only "
         f"the parts 'file' and {SERIES_FILE_PART!r}, in that order",
     )
+
+
+def _validate_storable_file_name(file_name: str, field_name: str) -> None:
+    try:
+        validate_storable_text(file_name)
+    except NulCharacterError as refusal:
+        _raise_invalid_body(("body", field_name), str(refusal))
 
 
 def _iterate_file_bytes(

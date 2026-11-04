@@ -19,7 +19,6 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/ui/components/popover";
-import { useKeyboardFocusWithin } from "#/ui/hooks/use-keyboard-focus";
 import { BoolToggle } from "../bool-toggle";
 import {
 	type FieldHelper,
@@ -38,16 +37,10 @@ import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular } from "../type-label";
 import { useDraft } from "../use-draft";
 
-// A field's help shows while its name is hovered or the row has keyboard focus, and is
-// otherwise left to screen readers, through the input's aria-describedby. It floats
-// over the rows below and lets clicks through: in the flow, its collapse on blur would
-// move the next row between mousedown and mouseup, and a click on a checkbox there
-// would be lost.
 export function SheetRow({
 	label,
 	htmlFor,
 	hint,
-	help,
 	invalid,
 	after,
 	children,
@@ -55,52 +48,25 @@ export function SheetRow({
 	label: string;
 	htmlFor: string;
 	hint?: string;
-	help?: string;
 	invalid: boolean;
 	after?: ReactNode;
-	children: (describedBy: string | undefined) => ReactNode;
+	children: ReactNode;
 }) {
-	const [hovered, setHovered] = useState(false);
-	const keyboard = useKeyboardFocusWithin();
-	const helpId = useId();
-	const helped = help !== undefined && help !== "";
-	const describedBy = helped ? helpId : undefined;
 	return (
 		<Field
 			data-invalid={invalid}
-			{...keyboard.handlers}
 			className="gap-1 @sm:grid @sm:grid-cols-[9rem_minmax(0,1fr)] @sm:items-start @sm:gap-x-3"
 		>
-			<div className="relative flex min-w-0 flex-col @sm:min-h-7 @sm:justify-center">
-				<FieldLabel
-					htmlFor={htmlFor}
-					className={cn(
-						"break-words leading-tight",
-						helped && "cursor-help decoration-dotted hover:underline",
-					)}
-					onMouseEnter={() => setHovered(true)}
-					onMouseLeave={() => setHovered(false)}
-				>
+			<div className="flex min-w-0 flex-col @sm:min-h-7 @sm:justify-center">
+				<FieldLabel htmlFor={htmlFor} className="break-words leading-tight">
 					{label}
 				</FieldLabel>
 				{hint !== undefined && (
 					<span className="text-muted-foreground text-xs">{hint}</span>
 				)}
-				{helped && (
-					<p
-						id={helpId}
-						className={
-							hovered || keyboard.focused
-								? "pointer-events-none absolute start-0 top-full z-10 mt-1 w-72 max-w-[80vw] rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md"
-								: "sr-only"
-						}
-					>
-						{help}
-					</p>
-				)}
 			</div>
 			<div className="flex min-w-0 flex-col gap-1">
-				{children(describedBy)}
+				{children}
 				{after}
 			</div>
 		</Field>
@@ -265,7 +231,14 @@ function CellControl({
 			/>
 			{(field.unit !== null || helpers.length > 0) && (
 				<InputGroupAddon align="inline-end">
-					{field.unit !== null && <InputGroupText>{field.unit}</InputGroupText>}
+					{field.unit !== null && (
+						<InputGroupText
+							title={field.unit}
+							className="block max-w-20 truncate text-[11px]"
+						>
+							{field.unit}
+						</InputGroupText>
+					)}
 					{helpers.map((helper) => (
 						<FieldHelperButton
 							key={helper.label}
@@ -323,65 +296,60 @@ export function SheetField({
 			label={field.display_name}
 			htmlFor={first === undefined ? id : cellId(first)}
 			hint={hintOf(field, targets)}
-			help={field.description}
 			// A separate field marks only the names with a problem.
 			invalid={!separate && shared.error !== undefined}
 			after={toggle}
 		>
-			{(describedBy) =>
-				perName === undefined ? (
-					<FieldControl error={shared.error} warning={shared.warning}>
-						<CellControl
-							id={id}
-							scope={scope}
-							field={field}
-							targets={targets}
-							cell={shared}
-							aria-describedby={describedBy}
-							helpers={helpers}
-							helperContext={helperContext}
-						/>
-					</FieldControl>
-				) : (
-					<div className="flex flex-col gap-1">
-						{perName.map((cell) => (
-							<div
-								key={cell.id}
-								className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2"
+			{perName === undefined ? (
+				<FieldControl error={shared.error} warning={shared.warning}>
+					<CellControl
+						id={id}
+						scope={scope}
+						field={field}
+						targets={targets}
+						cell={shared}
+						helpers={helpers}
+						helperContext={helperContext}
+					/>
+				</FieldControl>
+			) : (
+				<div className="flex flex-col gap-1">
+					{perName.map((cell) => (
+						<div
+							key={cell.id}
+							className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2"
+						>
+							<label
+								htmlFor={cellId(cell)}
+								className="truncate text-muted-foreground text-xs"
 							>
-								<label
-									htmlFor={cellId(cell)}
-									className="truncate text-muted-foreground text-xs"
-								>
-									{cell.name}
-								</label>
-								<FieldControl
-									error={cell.error}
-									warning={cell.warning ?? shared.warning}
-								>
-									<CellControl
-										id={cellId(cell)}
-										label={`${field.display_name} for ${cell.name}`}
-										scope={scope}
-										field={field}
-										targets={targets}
-										cell={cell}
-										aria-describedby={describedBy}
-										helpers={[]}
-										helperContext={helperContext}
-										onPaste={(event) => {
-											const lines = pastedColumn(event);
-											if (lines !== undefined && lines.length > 0) {
-												cell.onPaste(lines);
-											}
-										}}
-									/>
-								</FieldControl>
-							</div>
-						))}
-					</div>
-				)
-			}
+								{cell.name}
+							</label>
+							<FieldControl
+								error={cell.error}
+								warning={cell.warning ?? shared.warning}
+							>
+								<CellControl
+									id={cellId(cell)}
+									label={`${field.display_name} for ${cell.name}`}
+									scope={scope}
+									field={field}
+									targets={targets}
+									cell={cell}
+									helpers={[]}
+									helperContext={helperContext}
+									onPaste={(event) => {
+										const lines = pastedColumn(event);
+										if (lines !== undefined && lines.length > 0) {
+											cell.onPaste(lines);
+										}
+									}}
+								/>
+							</FieldControl>
+						</div>
+					))}
+				</div>
+			)}
 		</SheetRow>
 	);
 }

@@ -489,9 +489,18 @@ export function readGhToken(env: NodeJS.ProcessEnv): string | undefined {
 	return token === "" ? undefined : token;
 }
 
-/** Whether the backend at `origin` has a run queued or running. `GET /api/runs` has no
- * status filter, so every page is read. */
 export async function isRunInProgress(origin: string): Promise<boolean> {
+	return (await countRunsInProgress(origin, 1)) > 0;
+}
+
+/** The runs queued or running on the backend at `origin`, stopping at the page where the
+ * count reaches `atLeast`. `GET /api/runs` has no status filter, so otherwise every page
+ * is read. */
+export async function countRunsInProgress(
+	origin: string,
+	atLeast = Number.POSITIVE_INFINITY,
+): Promise<number> {
+	let count = 0;
 	for (let offset = 0; ; offset += RUNS_PAGE) {
 		const response = await fetch(
 			`${origin}/api/runs?limit=${RUNS_PAGE}&offset=${offset}`,
@@ -504,11 +513,13 @@ export async function isRunInProgress(origin: string): Promise<boolean> {
 			items: readonly { status: string }[];
 			total: number;
 		};
-		if (page.items.some((run) => IN_PROGRESS.has(run.status))) {
-			return true;
-		}
-		if (page.items.length === 0 || offset + page.items.length >= page.total) {
-			return false;
+		count += page.items.filter((run) => IN_PROGRESS.has(run.status)).length;
+		if (
+			count >= atLeast ||
+			page.items.length === 0 ||
+			offset + page.items.length >= page.total
+		) {
+			return count;
 		}
 	}
 }

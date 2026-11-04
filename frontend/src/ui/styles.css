@@ -21,7 +21,8 @@
   --accent: oklch(0.4877 0.2191 267.97);
   --accent-foreground: oklch(1 0 0);
   --success: oklch(0.5234 0.1347 144.17);
-  --warning: oklch(0.485 0.163 48.998);
+  --warning: oklch(0.46 0.115 60);
+  --warning-accent: oklch(0.666 0.179 58.318);
   --destructive: oklch(0.465 0.213 27.518);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
@@ -31,6 +32,14 @@
   --chart-3: oklch(0.546 0.245 262.881);
   --chart-4: oklch(0.488 0.243 264.376);
   --chart-5: oklch(0.424 0.199 265.638);
+  --chart-series-1: #1e2a78;
+  --chart-series-2: #4c63c9;
+  --chart-series-3: #7384d8;
+  --chart-series-4: #7c2d12;
+  --chart-series-5: #ea580c;
+  --chart-series-6: #0f766e;
+  --chart-series-7: #1d9c88;
+  --chart-series-8: #a21caf;
   --radius: 0.45rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
@@ -40,6 +49,7 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  --grid-range: oklch(0.4877 0.2191 267.97 / 12%);
 
   --tz-yellow: #ffb405;
 }
@@ -60,6 +70,7 @@
   --accent: oklch(0.4877 0.2191 267.97);
   --accent-foreground: oklch(0.985 0 0);
   --warning: oklch(0.962 0.059 95.617);
+  --warning-accent: oklch(0.962 0.059 95.617);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
@@ -69,6 +80,14 @@
   --chart-3: oklch(0.546 0.245 262.881);
   --chart-4: oklch(0.488 0.243 264.376);
   --chart-5: oklch(0.424 0.199 265.638);
+  --chart-series-1: #8fa0f0;
+  --chart-series-2: #5d76e0;
+  --chart-series-3: #c3ccf3;
+  --chart-series-4: #f0a27a;
+  --chart-series-5: #fb923c;
+  --chart-series-6: #2dd4bf;
+  --chart-series-7: #99f6e4;
+  --chart-series-8: #e879f9;
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.623 0.214 259.815);
@@ -77,6 +96,7 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  --grid-range: oklch(0.623 0.214 259.815 / 24%);
 }
 
 
@@ -101,6 +121,7 @@
   --color-border: var(--border);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-warning-accent: var(--warning-accent);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);

@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import ObjectKey
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import LocalProcessSolver, SolveProcessSettings
@@ -15,7 +16,7 @@ from tz_ps_solver_sienna.runtime import MINIMUM_SOLVE_MEMORY_LIMIT_BYTES
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer.compute_config import ComputeConfig
+from tz_ps_composer.compute_config import SOLVE_LIMIT_FLOOR_BYTES, ComputeConfig
 
 _BACKEND = Path(__file__).resolve().parents[1]
 _README = _BACKEND / "README.md"
@@ -77,13 +78,15 @@ def test_the_runtime_solves_c_sys5_under_the_solve_memory_limit_it_inherits(
     runtime = SiennaSolver(SolverDependencies(InMemoryObjectStore())).find_runtime()
     if runtime is None:
         pytest.skip(_NOT_PROVISIONED)
-    compute = ComputeConfig()
+    compute = ComputeConfig(solve_memory_limit_bytes=SOLVE_LIMIT_FLOOR_BYTES)
+    limits = compute.calculate_memory_limits(1, SOLVE_LIMIT_FLOOR_BYTES)
     run_directory = _build_c_sys5_run_directory(tmp_path / "run")
-    command = runtime.build_command(run_directory, heap_size_hint_bytes=compute.memory_limit_bytes)
+    command = runtime.build_command(run_directory, heap_size_hint_bytes=limits.memory_limit_bytes)
     settings = SolveProcessSettings(
         functools.partial(stand_ins.run_a_command, command, dict(os.environ)),
         tmp_path / "work",
-        compute.solve_memory_limit_bytes,
+        limits.solve_memory_limit_bytes,
+        DurableConfig().cancel_poll_seconds,
         grace_seconds=compute.solve_grace_seconds,
     )
     request = SolveRequest("run-1", {}, _handover("input"), _handover("output"))

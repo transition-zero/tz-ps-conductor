@@ -34,6 +34,10 @@ storage rules other packages can break.
 
 - **A version's parquet stays on local disk** (`StoredSeries.location: Path`). The
   object store is the wire between warehouse and solver, not where a version lives.
+- **A write that keeps the parent's partitions must leave no row in them that its
+  document does not name,** because `write_handover` copies every row of every partition
+  file. A change of components keeps them only when `is_kept_in_place` says so: it
+  renames no series held in parquet, and drops none from a partition it still names.
 - **Do not add an `ORDER BY` to make stored parquet byte-stable:** it costs the write its
   parallel speed.
 - **The record lock guards one call, never two.** `_paths.record_lock` makes one call's
@@ -61,13 +65,67 @@ storage rules other packages can break.
 
 The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
 
-- **Every read of a version's rows goes through `postgresql._lineage.build_live_rows_query`,**
+- **One Alembic environment holds the warehouse's tables, the run store's and the import
+  store's,** under one `alembic_version`. Every factory of any of them migrates to head
+  before it answers.
+- **A PostgreSQL test that saves a run's version records the run first.** The foreign key
+  refuses a run the database does not hold. The contract suites call `record_run`, which
+  does nothing on git and JSON; a PostgreSQL-only module calls `record_postgresql_run`.
+  Both write the row with SQL, so a test keeps the run id it names.
+- **Every read of a version's rows goes through `postgresql._lineage.build_rows_in_version_query`,**
   a record's component counts included (`VERSION_ROW_LINEAGE`). Do not write a second
-  query for the live rows, or the counts and the rows can disagree.
+  query for the rows in a version, or the counts and the rows can disagree.
 - **An integer is stored in `integer_value` as well as `number_value`,** because a float
   rounds past 2**53.
 - **The PostgreSQL warehouse stores no attachments and does not refuse them:** a save
   drops them. A network that needs them, such as a Sienna network, cannot be kept there.
+- **Only `get_version` and a whole `NetworkModel` save read a series' numbers,** as the
+  bytes `array_send` gives (`postgresql._array_series`), and never as `values`, which
+  asyncpg would answer as a Python float for each number. Any other read takes
+  `build_values_in_version_without_series_query` or `read_version_keys`, and the
+  `answered_numbers` fixture fails a test whose statement answers either form.
+- **A handover crosses through DuckDB, never through Python** (design section 8).
+  `postgresql._crossings` opens one DuckDB session that holds the parquet object and the
+  database, attached through DuckDB's `postgres` extension. That session writes through a
+  connection of its own, so a solve's or a person's parquet goes to `staging_value` first,
+  and the save's transaction moves the rows beside the version row. The save's `finally`
+  deletes what a failed save left. A solve stages under its network and attempt, so a
+  replay clears what a killed process left, and calls that publish one attempt hold an
+  advisory lock on that key for the whole call, so they never replace or delete each other's
+  rows. A person's change stages under a fresh key, and
+  a killed process leaves its rows until a sweep exists. `write_handover` and
+  `write_input_series` copy rows out by row id through `postgres_query`.
+- **DuckDB downloads the `postgres` extension the first time a machine runs `INSTALL`,**
+  into `~/.duckdb/extensions`, and a later `INSTALL` reads nothing from the network. The CI
+  runners download it; the release image installs it at build time for the serving user.
+  The session connects with the warehouse URL less its driver (`PostgresqlAttachment`), so
+  a query option only asyncpg reads would fail the attach.
+- **A version takes a keyframe when its save brings `changes_since_keyframe` to
+  `StorageConfig.keyframe_interval` (N, 50 by default) or more,** whether or not it
+  becomes current, so a run's version that lost its race gets one too. The count is the
+  rows added and removed since the nearest keyframe on its ancestor list, so a read of
+  any version applies at most N changes past its keyframe. The keyframe is the version's
+  lineage read (`postgresql._keyframes.write_keyframe`), written in the save's
+  transaction. `keyframe_interval` is refused for every other kind, as `warehouse_url` is.
+- **`delete_version` locks the network row,** so no save adds a child while it checks. It
+  refuses, in this order, an unknown version, the last version, the current version and a
+  version that either parent column names. Deleting the version row removes, through the
+  foreign keys, the rows it added and the removals it made; the code then deletes the
+  keyframe that is exact for it. **A version number is never given twice:** a save takes
+  `network.last_version_number` plus one, so a run that stored a deleted version's id
+  never reads another version through it.
+- **A copy out to parquet checks that its version is still there after the copy**
+  (`_validate_still_held`). `write_handover` and `write_input_series` read the row ids in
+  one transaction and copy them through DuckDB after it ends, so a delete in between would
+  leave a short parquet. A version deleted meanwhile raises `VersionNotFoundError`, and
+  the objects are discarded.
+- **One version per attempt within a network.** `(network_id, authoring_attempt_id)` is
+  unique, because a replay is looked up within one network.
+- **`test_concurrent_writes.py` holds a PostgreSQL write once it has run**
+  (`_the_first_sql_write_held`), and its races run on git and PostgreSQL through the
+  `racing` fixture. A writer there names the version it read as `expected_version_id`:
+  PostgreSQL reads the current version under the network lock, so a save with no guard
+  never conflicts, where git can.
 
 ## The SQL adapters
 
@@ -76,3 +134,28 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   SQLite a SELECT inside `engine.begin()` runs outside the transaction.
 - **`run_log_lines.seq` is one sequence over the whole table, never one per attempt,** so
   the `after` cursor of `GET /runs/{id}/log` runs on across a restart and a new attempt.
+- **The warehouse kind chooses the run store.** `build_run_store` answers a
+  `PostgresqlRunStore` in the warehouse's own database for a `POSTGRESQL` warehouse, and a
+  `SqliteRunStore` under the storage root for every other kind. Both read their statements
+  from `_run_statements.RunStatements` and the solver log's from
+  `_run_log_statements.RunLogStatements`, and build their models in `_run_records`, so the
+  two cannot answer differently. Only the time columns differ: text on SQLite, `timestamptz`
+  on PostgreSQL.
+- **The PostgreSQL run store stops with the persistence that built it.** In
+  `build_persistence` it runs on the warehouse's engine and loop thread, and
+  `Persistence.stop` ends both. `build_run_store` alone starts an engine of its own, which
+  ends with the process, because the `DurableRunStore` port has no `stop`. A test that
+  must close its connections builds `PostgresqlRunStore` on a loop it owns, as the
+  contract suite does.
+- **The warehouse kind chooses the import store as it does the run store:**
+  `PostgresqlImportStore` in a `POSTGRESQL` warehouse's database, and `SqliteImportStore`
+  in `jobs.sqlite` for every other kind. Both read their statements from
+  `_import_statements.ImportStatements` and build their models in `_import_records`. On
+  PostgreSQL its `warnings` column is JSON text, as on SQLite.
+- **A job names its run with no foreign key, on either database,** and the contract suite
+  creates a job for a run no store holds.
+- **On PostgreSQL, `run_log_lines.seq` is `GENERATED BY DEFAULT`, not `ALWAYS`,** because
+  the drop marker is written with the `seq` of the first line it drops. `append_log` and
+  `restart_log` lock the job row `FOR UPDATE`, so two writes to one attempt run one after
+  the other, and `append_log` reads the job's status under that lock; SQLite's single
+  writer gives that with no lock.

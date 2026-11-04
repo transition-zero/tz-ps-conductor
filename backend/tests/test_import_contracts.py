@@ -369,8 +369,11 @@ def _imports_module(path: Path, module: str) -> bool:
 # linopy loggers by name and reads the HiGHS log file linopy writes. _optimize_call.py
 # builds the optimize arguments from tz_ps_pypsa.solve_options, which names the options
 # without importing pypsa. solver.py is the entry point, which must load where pypsa is
-# not installed; the solve that imports pypsa is in _solve.py.
-_PYPSA_ONLY_WITHOUT_THE_IMPORT = frozenset({"_solve_log.py", "_optimize_call.py", "solver.py"})
+# not installed; the solve that imports pypsa is in _solve.py. _limits_as_bounds.py reads
+# PyPSA's row names off the linopy model it is given.
+_PYPSA_ONLY_WITHOUT_THE_IMPORT = frozenset(
+    {"_limits_as_bounds.py", "_solve_log.py", "_optimize_call.py", "solver.py"}
+)
 
 
 def test_every_pypsa_solver_module_imports_pypsa() -> None:
@@ -522,8 +525,9 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
     with (models / "pyproject.toml").open("rb") as handle:
         dependencies = tomllib.load(handle)["project"]["dependencies"]
     assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == [
+        "numpy",
         "pydantic",
-        "tz-ps-constraints",
+        "tz-ps-expressions",
     ]
     for module in (models / "src").rglob("*.py"):
         for node in ast.walk(ast.parse(module.read_text())):

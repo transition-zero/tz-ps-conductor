@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
-from tz_ps_models import FailureReason, LogLine, SolveOptions
+from tz_ps_models import FailureReason, HandoverKeys, LogLine, SolveOptions
 
-from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
+from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
 
 
@@ -26,6 +25,13 @@ class SolveLimits:
 
     memory_limit_bytes: int
     spill_directory: Path
+    solve_memory_limit_bytes: int | None = None
+    """What the whole solve process may use, ``None`` for no limit. A solver compares its
+    size estimate with it."""
+
+    visible_memory_bytes: int | None = None
+    """The memory of the machine, or of its container. A solver with no limit compares its
+    size estimate with it."""
 
 
 DEFAULT_LOG_POLL_SECONDS = 1.0
@@ -77,6 +83,19 @@ class _DiscardedLog:
         pass
 
 
+class SolveCancellation(Protocol):
+    def is_cancelled(self) -> bool:
+        """An implementer may read storage, so a solver asks at most once per poll. It
+        must not raise: a solve does not fail because the answer could not be read.
+        """
+        ...
+
+
+class _NeverCancelled:
+    def is_cancelled(self) -> bool:
+        return False
+
+
 @dataclass(frozen=True)
 class SolveRequest:
     solve_id: str
@@ -97,10 +116,14 @@ class SolveRequest:
     """Where the solver writes its output while it solves, for this attempt alone. A
     solver may ignore it."""
 
-    cancelled: threading.Event = field(default_factory=threading.Event)
-    """Set when the run is cancelled. A solver may ignore it, or stop and raise
-    ``SolveError(FailureReason.CANCELLED)``. It lives in this process alone and never
-    travels in a ``SolveRequestRecord``."""
+    log_context: Mapping[str, str] = field(default_factory=dict)
+    """The ids each log record of this solve names, as ``set_log_context`` takes them. A
+    solver that solves in another process sets them there."""
+
+    cancellation: SolveCancellation = _NeverCancelled()
+    """A solver that can stop part way may ask it while it solves. When it answers
+    True, the solver stops, writes no output handover and raises
+    ``SolveCancelledError``. A solver may ignore it."""
 
     def build_record(self, framework: str) -> SolveRequestRecord:
         return SolveRequestRecord(
@@ -109,6 +132,7 @@ class SolveRequest:
             params=dict(self.params),
             input_handover=self.input_handover.as_record(),
             output_handover=self.output_handover.as_record(),
+            log_context=dict(self.log_context),
         )
 
     @classmethod
@@ -121,6 +145,7 @@ class SolveRequest:
             input_handover=NetworkHandover.build_from_record(record.input_handover, object_store),
             output_handover=NetworkHandover.build_from_record(record.output_handover, object_store),
             log=log,
+            log_context=record.log_context,
         )
 
 
@@ -133,8 +158,9 @@ class SolveRequestRecord:
     framework: str
     solve_id: str
     params: dict[str, object]
-    input_handover: NetworkHandoverRecord
-    output_handover: NetworkHandoverRecord
+    input_handover: HandoverKeys
+    output_handover: HandoverKeys
+    log_context: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

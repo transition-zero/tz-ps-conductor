@@ -70,7 +70,9 @@ def test_a_series_family_member_is_held_beside_its_constant() -> None:
     )
 
     assert load.find_value("max_active_power") == 100.0
-    assert load.find_value("series[name=max_active_power]") == (0.5, 0.6)
+    series = load.find_value("series[name=max_active_power]")
+    assert not isinstance(series, float | None)
+    assert series.tolist() == [0.5, 0.6]
 
 
 def test_a_structured_value_is_flattened_at_import() -> None:

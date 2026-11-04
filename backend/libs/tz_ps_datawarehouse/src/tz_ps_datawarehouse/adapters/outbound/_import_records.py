@@ -1,0 +1,84 @@
+"""The models an import store builds from its rows, whichever database holds them."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from typing import Any
+
+from pydantic import TypeAdapter
+from sqlalchemy import Row
+from tz_ps_models import (
+    ImportFailureReason,
+    ImportOutcome,
+    ImportRequest,
+    ImportStatus,
+    NetworkFileWarning,
+    NetworkImport,
+    RecordResult,
+    VersionId,
+)
+
+from tz_ps_datawarehouse.adapters.outbound._run_records import parse_time, parse_timestamp
+
+logger = logging.getLogger(__name__)
+
+_WARNINGS = TypeAdapter(tuple[NetworkFileWarning, ...])
+
+
+def serialize_warnings(warnings: Sequence[NetworkFileWarning]) -> str:
+    return _WARNINGS.dump_json(tuple(warnings)).decode()
+
+
+def build_import(row: Row[Any]) -> NetworkImport:
+    status = ImportStatus(row.status)
+    return NetworkImport(
+        import_id=row.import_id,
+        request=_build_request(row),
+        status=status,
+        created_at=parse_time(row.created_at),
+        workflow_id=row.workflow_id,
+        started_at=parse_timestamp(row.started_at),
+        finished_at=parse_timestamp(row.finished_at),
+        outcome=_build_outcome(row, status),
+    )
+
+
+def report_refused_outcome(recorded: NetworkImport, outcome: ImportOutcome) -> RecordResult:
+    if outcome.status is recorded.status:
+        return RecordResult.DUPLICATE
+    logger.error(
+        "conflicting outcome for import %r: recorded %s, refused %s",
+        recorded.import_id,
+        recorded.status.value,
+        outcome.status.value,
+    )
+    return RecordResult.CONFLICT
+
+
+def _build_request(row: Row[Any]) -> ImportRequest:
+    return ImportRequest(
+        project=row.project,
+        name=row.network_name,
+        framework=row.framework,
+        file_name=row.file_name,
+        staged_file=row.staged_file,
+        title=row.title,
+        description=row.description,
+        staged_series_file=row.staged_series_file,
+        series_file_name=row.series_file_name,
+    )
+
+
+def _build_outcome(row: Row[Any], status: ImportStatus) -> ImportOutcome | None:
+    warnings = _WARNINGS.validate_json(row.warnings) if row.warnings else ()
+    if status is ImportStatus.SUCCEEDED:
+        return ImportOutcome.build_success(VersionId(row.version_id), warnings=warnings)
+    if status is ImportStatus.FAILED:
+        return ImportOutcome.build_failure(
+            ImportFailureReason(row.failure_reason),
+            row.failure_detail or "",
+            load_failure_reason=row.load_failure_reason,
+            warnings=warnings,
+        )
+    return None

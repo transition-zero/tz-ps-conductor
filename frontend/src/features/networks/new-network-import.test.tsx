@@ -145,28 +145,28 @@ async function openLoadDialog(listed = networkPage([])) {
 		)[0] as HTMLElement,
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "New network in Sandbox",
+		name: "New network",
 	});
 	await userEvent.click(
-		within(dialog).getByRole("tab", { name: "Load a model" }),
+		within(dialog).getByRole("tab", { name: "Load a network" }),
 	);
 	return dialog;
 }
 
 async function chooseFile(dialog: HTMLElement, file = ncFile()) {
 	await userEvent.upload(
-		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		within(dialog).getByLabelText("Network file", { selector: "input" }),
 		file,
 	);
 }
 
 async function submitImport(dialog: HTMLElement) {
 	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Import model" }),
+		within(dialog).getByRole("button", { name: "Import network" }),
 	);
 }
 
-test("loading a model swaps the time axis for a file and suggests the file's stem as the name", async () => {
+test("loading a network file swaps the time axis for a file and suggests the file's stem as the name", async () => {
 	// Arrange
 	const dialog = await openLoadDialog(
 		networkPage([network("Sandbox", "Example_3")]),
@@ -333,7 +333,7 @@ test.each([
 		status: 413,
 		slug: "file-too-large",
 		detail: "The file is larger than the server takes.",
-		field: "Model file",
+		field: "Network file",
 	},
 ])(
 	"a $status $slug refusal is shown on the $field field",
@@ -362,7 +362,7 @@ test.each([
 
 test.each([
 	{ location: "query.name", field: "Name" },
-	{ location: "body.file", field: "Model file" },
+	{ location: "body.file", field: "Network file" },
 ])(
 	"a validation refusal at $location is shown on the $field field",
 	async ({ location, field }) => {
@@ -416,7 +416,7 @@ test("a file that is not .nc, chosen past the picker's filter, is refused before
 	const sent = arrangeImport(QUEUED);
 	const dialog = await openLoadDialog();
 	await user.upload(
-		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		within(dialog).getByLabelText("Network file", { selector: "input" }),
 		ncFile("notes.csv"),
 	);
 
@@ -441,7 +441,7 @@ test("a .NC file in capitals is sent", async () => {
 	);
 	const dialog = await openLoadDialog();
 	await user.upload(
-		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		within(dialog).getByLabelText("Network file", { selector: "input" }),
 		ncFile("MODEL.NC"),
 	);
 
@@ -501,9 +501,7 @@ test("a failed import is shown in the dialog in plain words, and can be tried ag
 		"The file is not a network PyPSA can read.",
 	);
 	expect(failure).toHaveTextContent("NetCDF: Unknown file format");
-	expect(screen.getByRole("dialog", { name: "New network in Sandbox" })).toBe(
-		dialog,
-	);
+	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
 
 	// Act
 	await submitImport(dialog);
@@ -872,7 +870,7 @@ test("an import that lands while the dialog is open leaves no Importing toast be
 	expect(screen.queryByText("Importing example_3.nc.")).not.toBeInTheDocument();
 });
 
-test("switching back from Load a model with no file chosen still creates an empty network", async () => {
+test("switching back from Load a network with no file chosen still creates an empty network", async () => {
 	// Arrange
 	server.use(
 		getCreateNetworkMockHandler(network("Sandbox", "scratch")),
@@ -882,7 +880,7 @@ test("switching back from Load a model with no file chosen still creates an empt
 	await submitImport(dialog);
 	await within(dialog).findByText("Choose a .nc file");
 	await userEvent.click(
-		within(dialog).getByRole("tab", { name: "New empty model" }),
+		within(dialog).getByRole("tab", { name: "New empty network" }),
 	);
 
 	// Act

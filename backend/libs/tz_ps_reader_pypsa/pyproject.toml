@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-reader-pypsa"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # No pypsa. The file is read through xarray and described by the vendored registry in
 # tz-ps-pypsa, so a host that only accepts and validates an upload installs neither the
 # framework runtime nor its solver stack. tz-ps-reader-support opens the file.

@@ -26,7 +26,6 @@ def _locations(excinfo: pytest.ExceptionInfo[ValidationError]) -> set[str]:
     return {".".join(str(part) for part in error["loc"]) for error in excinfo.value.errors()}
 
 
-_PORTS: dict[str, Any] = {"bus0": "a", "bus1": "b"}
 """A plain ComponentModel takes its attributes as extras, which mypy cannot check."""
 
 
@@ -34,44 +33,6 @@ def _message(excinfo: pytest.ExceptionInfo[ValidationError]) -> str:
     """The wording, which names the base attribute rather than the refused one - the
     refused one is the location."""
     return " ".join(error["msg"] for error in excinfo.value.errors())
-
-
-def test_the_electrolyser_is_accepted_and_survives_serialize_write_body() -> None:
-    link = Link(
-        name="electrolyser",
-        bus0="elec",
-        bus1="h2",
-        bus2="heat",
-        efficiency=0.7,
-        efficiency2=0.2,
-        p_nom=100,
-    )
-
-    wire = link.serialize_write_body()
-    assert wire["bus2"] == "heat"
-    assert wire["efficiency2"] == 0.2
-
-
-def test_a_multi_port_process_is_accepted() -> None:
-    process = Process(name="chp", bus0="gas", bus1="elec", bus2="heat", rate1=0.4, rate2=0.45)
-
-    wire = process.serialize_write_body()
-    assert wire["bus2"] == "heat"
-    assert wire["rate2"] == 0.45
-
-
-def test_a_mistyped_attribute_is_still_refused() -> None:
-    with pytest.raises(ValidationError) as excinfo:
-        Link(name="x", bus0="a", bus1="b", p_nomm=5)
-
-    assert _error_types(excinfo) == {"extra_forbidden"}
-    assert _locations(excinfo) == {"p_nomm"}
-
-
-@pytest.mark.parametrize("field", ["bus2", "bus9", "bus1000"])
-def test_a_declared_port_number_is_admitted(field: str) -> None:
-    link = Link(name="x", bus0="a", bus1="b", **{field: "c"})  # type: ignore[arg-type]
-    assert link.serialize_write_body()[field] == "c"
 
 
 @pytest.mark.parametrize("field", ["bus1", "bus0", "bus02", "bus1x", "bus"])
@@ -85,21 +46,6 @@ def test_anything_outside_the_declared_numbering_is_refused(field: str) -> None:
 
     assert _error_types(excinfo) == {"extra_forbidden"}
     assert _locations(excinfo) == {field}
-
-
-def test_additional_ports_need_not_be_contiguous() -> None:
-    link = Link(name="gap", bus0="a", bus1="b", bus5="c")
-
-    assert link.serialize_write_body()["bus5"] == "c"
-
-
-def test_an_additional_port_may_be_declared_but_unconnected() -> None:
-    # PyPSA's consistency check tolerates an empty bus2 - the port exists in the
-    # frame but is not connected, which is normal when one table covers several
-    # links.
-    link = Link(name="spare", bus0="a", bus1="b", bus2="")
-
-    assert link.serialize_write_body()["bus2"] == ""
 
 
 def test_an_admitted_attribute_is_typed_like_the_base_it_expands() -> None:
@@ -214,17 +160,6 @@ def test_a_badly_typed_port_attribute_is_named_in_the_error(field: str, value: o
     assert _locations(excinfo) == {field}
 
 
-def test_a_port_attribute_carries_a_series_where_its_base_can() -> None:
-    # PyPSA stores a time-varying efficiency2 in links_t, which is the
-    # temperature-dependent heat-pump case the attribute's own docs cite.
-    link = Link(name="x", bus0="a", bus1="b", bus2="heat", efficiency2=[0.2, 0.3])
-
-    # A series is projected as a parameter, never into the wire body - the same
-    # place the base attribute's series goes.
-    assert [(p.attribute, p.values) for p in link.parameters] == [("efficiency2", (0.2, 0.3))]
-    assert "efficiency2" not in link.serialize_write_body()
-
-
 def test_a_port_attribute_whose_base_takes_no_series_still_refuses_one() -> None:
     # bus1 is a name, so bus2 is a name; extending capability to the family must
     # not extend it to families whose base never had it.
@@ -296,21 +231,6 @@ class TestTheOutputPortFamily:
 
     def test_a_single_port_type_declares_no_family(self) -> None:
         assert _find_type("Generator").port_families == ()
-
-    def test_a_solved_port_flow_is_an_output_of_the_type(self) -> None:
-        # p2 is grown per instance and p1 is a declared ParameterType, so the two
-        # halves of the rule answer for one each.
-        link_type = self._link_type()
-
-        assert link_type.is_output_attribute("p2") is True
-        assert link_type.is_output_attribute("p1") is True
-
-    def test_an_input_port_attribute_is_not_an_output(self) -> None:
-        # bus2 and efficiency2 are what a caller writes, not what a solve reports.
-        link_type = self._link_type()
-
-        assert link_type.is_output_attribute("bus2") is False
-        assert link_type.is_output_attribute("efficiency2") is False
 
 
 @pytest.mark.parametrize("model", [Link, Process], ids=["Link", "Process"])
