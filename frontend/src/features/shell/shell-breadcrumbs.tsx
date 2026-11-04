@@ -49,7 +49,11 @@ export function ShellBreadcrumbs() {
 					{pathname === "/runs" ? (
 						<CrumbPage>Runs</CrumbPage>
 					) : id !== undefined || comparingRuns ? (
-						<BreadcrumbLink render={<Link to="/runs" />}>Runs</BreadcrumbLink>
+						<BreadcrumbLink
+							render={<Link to="/runs" activeOptions={{ exact: true }} />}
+						>
+							Runs
+						</BreadcrumbLink>
 					) : pathname === "/projects" ? (
 						<CrumbPage>Projects</CrumbPage>
 					) : (
