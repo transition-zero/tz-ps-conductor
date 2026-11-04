@@ -1,8 +1,9 @@
-"""The live rows of one version (design section 5): a snapshot's rows, plus the rows the
+"""The rows in one version (design section 5): a keyframe's rows, plus the rows the
 versions of a segment added, less the rows they removed."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence, Set
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
@@ -11,17 +12,22 @@ from sqlalchemy import (
     Integer,
     Row,
     Select,
+    Subquery,
     Table,
+    Text,
     and_,
     any_,
+    case,
     exists,
     func,
     literal,
     select,
     union_all,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.selectable import TableValuedAlias
+from tz_ps_models import ComponentKey
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
     COMPONENT_COUNT,
@@ -31,42 +37,43 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     COMPONENT,
     COMPONENT_REMOVAL,
+    KEYFRAME,
+    KEYFRAME_COMPONENT,
+    KEYFRAME_VALUE,
     NETWORK,
-    SNAPSHOT,
-    SNAPSHOT_COMPONENT,
-    SNAPSHOT_VALUE,
     VALUE,
     VALUE_REMOVAL,
     VERSION,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql._values import SCALAR, SERIES
 
 
 class Lineage(NamedTuple):
     """The bound values of one version, or the columns of a correlated ``version`` row."""
 
     network_id: ColumnElement[int]
-    snapshot_id: ColumnElement[int]
+    keyframe_id: ColumnElement[int]
     ancestors: ColumnElement[list[int]]
     keyframe_number: ColumnElement[int]
 
 
 class LineageTable(NamedTuple):
-    """A lineage table with its removals and its snapshot rows."""
+    """A lineage table with its removals and its keyframe rows."""
 
     rows: Table
     removals: Table
-    snapshot_rows: Table
+    keyframe_rows: Table
 
 
-COMPONENTS = LineageTable(COMPONENT, COMPONENT_REMOVAL, SNAPSHOT_COMPONENT)
-VALUES = LineageTable(VALUE, VALUE_REMOVAL, SNAPSHOT_VALUE)
+COMPONENTS = LineageTable(COMPONENT, COMPONENT_REMOVAL, KEYFRAME_COMPONENT)
+VALUES = LineageTable(VALUE, VALUE_REMOVAL, KEYFRAME_VALUE)
 
 VERSION_ROW_LINEAGE = Lineage(
     VERSION.c.network_id,
-    VERSION.c.keyframe_snapshot_id,
+    VERSION.c.keyframe_id,
     VERSION.c.ancestors,
-    select(SNAPSHOT.c.version_number)
-    .where(SNAPSHOT.c.snapshot_id == VERSION.c.keyframe_snapshot_id)
+    select(KEYFRAME.c.version_number)
+    .where(KEYFRAME.c.keyframe_id == VERSION.c.keyframe_id)
     .correlate(VERSION)
     .scalar_subquery(),
 )
@@ -97,16 +104,21 @@ async def find_version(
 def _bind_lineage(version: Row[Any]) -> Lineage:
     return Lineage(
         literal(version.network_id, BigInteger()),
-        literal(version.keyframe_snapshot_id, BigInteger()),
+        literal(version.keyframe_id, BigInteger()),
         literal(version.ancestors, ARRAY(Integer)),
         literal(version._mapping[KEYFRAME_NUMBER], Integer()),
     )
 
 
-def build_live_rows_query(table: LineageTable, lineage: Lineage) -> Select[Any]:
-    """The two halves never share a row: a snapshot row was added on or before the
+def build_child_lineage(parent: Lineage, child: Row[Any]) -> Lineage:
+    """``child`` holds its parent's keyframe."""
+    return parent._replace(ancestors=literal(child.ancestors, ARRAY(Integer)))
+
+
+def build_rows_in_version_query(table: LineageTable, lineage: Lineage) -> Select[Any]:
+    """The two halves never share a row: a keyframe row was added on or before the
     keyframe's version, which the segment leaves out."""
-    own_tables = (table.rows, table.removals, table.snapshot_rows)
+    own_tables = (table.rows, table.removals, table.keyframe_rows)
     removed = (
         exists()
         .where(
@@ -117,8 +129,8 @@ def build_live_rows_query(table: LineageTable, lineage: Lineage) -> Select[Any]:
     )
     listed = (
         select(table.rows)
-        .join(table.snapshot_rows, table.snapshot_rows.c.row_id == table.rows.c.row_id)
-        .where(table.snapshot_rows.c.snapshot_id == lineage.snapshot_id, ~removed)
+        .join(table.keyframe_rows, table.keyframe_rows.c.row_id == table.rows.c.row_id)
+        .where(table.keyframe_rows.c.keyframe_id == lineage.keyframe_id, ~removed)
         .correlate_except(*own_tables)
     )
     added = (
@@ -127,7 +139,7 @@ def build_live_rows_query(table: LineageTable, lineage: Lineage) -> Select[Any]:
         .where(_is_in_segment(table.rows.c.added_in, lineage), ~removed)
         .correlate_except(*own_tables)
     )
-    return select(union_all(listed, added).subquery("live"))
+    return select(union_all(listed, added).subquery("in_version"))
 
 
 def _is_in_segment(number: ColumnElement[int], lineage: Lineage) -> ColumnElement[bool]:
@@ -136,10 +148,149 @@ def _is_in_segment(number: ColumnElement[int], lineage: Lineage) -> ColumnElemen
     return and_(number == any_(lineage.ancestors), number > lineage.keyframe_number)
 
 
-def build_component_count_query(lineage: Lineage) -> Select[Any]:
-    live = build_live_rows_query(COMPONENTS, lineage).subquery("live_components")
+VALUE_KEY_COLUMNS = (
+    "row_id",
+    "component_type",
+    "component_name",
+    "attribute",
+    "is_unmapped",
+    "is_output",
+    "value_kind",
+)
+
+
+def build_value_keys_in_version_query(lineage: Lineage) -> Select[Any]:
+    """Names each value row in the version and answers none of its numbers."""
+    in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
+    return select(*(in_version.c[name] for name in VALUE_KEY_COLUMNS))
+
+
+def build_values_in_version_without_series_query(lineage: Lineage) -> Select[Any]:
+    """Every value row in the version, a series with its ``length`` in place of its numbers and a
+    curve's numbers as ``curve_values``."""
+    in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
+    return _build_values_without_series_query(in_version)
+
+
+def build_component_values_without_series_query(
+    lineage: Lineage, components: Sequence[ComponentKey]
+) -> Select[Any]:
+    """As ``build_values_in_version_without_series_query``, for the rows of ``components``
+    alone."""
+    in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
+    requested = _build_component_table(components)
+    return _build_values_without_series_query(in_version).join(
+        requested,
+        and_(
+            requested.c.component_type == in_version.c.component_type,
+            requested.c.component_name == in_version.c.component_name,
+        ),
+    )
+
+
+class ValueSelection(NamedTuple):
+    """The value rows of the components of ``component_types``, of ``components`` among them,
+    or of every component when either is None."""
+
+    component_types: Set[str] | None = None
+    components: Sequence[ComponentKey] | None = None
+
+
+SCALAR_COLUMNS = (
+    "attribute",
+    "is_unmapped",
+    "number_value",
+    "integer_value",
+    "text_value",
+    "boolean_value",
+)
+
+
+def build_scalars_by_component_query(lineage: Lineage, selection: ValueSelection) -> Select[Any]:
+    """One row per component, each of ``SCALAR_COLUMNS`` an array holding one entry per
+    scalar value of the component."""
+    values = _build_selected_values(lineage, selection)
+    # Ordered by one unique key, because PostgreSQL does not promise that two unordered
+    # aggregates of one group see its rows in the same order.
     return (
-        select(live.c.component_type, func.count().label(COMPONENT_COUNT))
-        .where(live.c.component_type != "")
-        .group_by(live.c.component_type)
+        select(
+            values.c.component_type,
+            values.c.component_name,
+            *(
+                func.array_agg(aggregate_order_by(values.c[name], values.c.row_id)).label(name)
+                for name in SCALAR_COLUMNS
+            ),
+        )
+        .where(values.c.value_kind == SCALAR)
+        .group_by(values.c.component_type, values.c.component_name)
+    )
+
+
+def build_parameter_values_query(lineage: Lineage, selection: ValueSelection) -> Select[Any]:
+    """As ``build_values_in_version_without_series_query``, for the selection's rows that are
+    not a scalar."""
+    values = _build_selected_values(lineage, selection)
+    return _build_values_without_series_query(values).where(values.c.value_kind != SCALAR)
+
+
+def _build_selected_values(lineage: Lineage, selection: ValueSelection) -> Subquery:
+    in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
+    selected = select(in_version)
+    if selection.component_types is not None:
+        selected = selected.where(
+            in_version.c.component_type == any_(_build_text_array(selection.component_types))
+        )
+    if selection.components is not None:
+        requested = _build_component_table(selection.components)
+        selected = selected.join(
+            requested,
+            and_(
+                requested.c.component_type == in_version.c.component_type,
+                requested.c.component_name == in_version.c.component_name,
+            ),
+        )
+    return selected.subquery("selected_values")
+
+
+def _build_component_table(components: Sequence[ComponentKey]) -> TableValuedAlias:
+    """Two aligned array parameters, not a pair of parameters per component: asyncpg takes
+    at most 32,767, and a whole type can hold more."""
+    return (
+        func.unnest(
+            literal([component.component_type for component in components], ARRAY(Text)),
+            literal([component.name for component in components], ARRAY(Text)),
+        )
+        .table_valued("component_type", "component_name")
+        .render_derived(name="requested_components")
+    )
+
+
+def _build_values_without_series_query(in_version: Subquery) -> Select[Any]:
+    is_series = in_version.c.value_kind == SERIES
+    return select(
+        *(column for column in in_version.c if column.name != "values"),
+        case((is_series, None), else_=in_version.c["values"]).label("curve_values"),
+    )
+
+
+def build_components_of_types_query(lineage: Lineage, component_types: Set[str]) -> Select[Any]:
+    """The type and name of each component in the version whose type, as stored, is one of
+    ``component_types``."""
+    in_version = build_rows_in_version_query(COMPONENTS, lineage).subquery("components_in_version")
+    return select(in_version.c.component_type, in_version.c.name).where(
+        in_version.c.component_type == any_(_build_text_array(component_types))
+    )
+
+
+def _build_text_array(texts: Set[str]) -> ColumnElement[list[str]]:
+    """One array parameter: asyncpg takes at most 32,767, and a whole type can hold more."""
+    return literal(sorted(texts), ARRAY(Text))
+
+
+def build_component_count_query(lineage: Lineage) -> Select[Any]:
+    in_version = build_rows_in_version_query(COMPONENTS, lineage).subquery("components_in_version")
+    return (
+        select(in_version.c.component_type, func.count().label(COMPONENT_COUNT))
+        .where(in_version.c.component_type != "")
+        .group_by(in_version.c.component_type)
     )

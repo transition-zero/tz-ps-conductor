@@ -35,7 +35,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = resolve(HERE, "../../backend/tests/fixtures/example_3.nc");
 const ROUTE_TREE = resolve(HERE, "../src/routeTree.gen.ts");
 
-const START_PATHS = ["/projects", "/frameworks"];
+const START_PATHS = ["/projects"];
 
 const { values: options } = parseArgs({
 	options: {
@@ -146,7 +146,7 @@ async function crawl(page: Page): Promise<string[]> {
 	return pages;
 }
 
-// next-themes reads the `theme` key; Lighthouse would clear it between pages, hence
+// The theme provider reads the `theme` key; Lighthouse would clear it between pages, hence
 // `disableStorageReset` below.
 async function applyTheme(page: Page, theme: Theme): Promise<void> {
 	await page.goto(base.href, { waitUntil: "load" });

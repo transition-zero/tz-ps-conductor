@@ -25,7 +25,7 @@ from tz_ps_models.errors import (
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
-from tz_ps_models.values import is_series_value, normalise_series
+from tz_ps_models.values import is_series_value
 
 if TYPE_CHECKING:
     from tz_ps_models.network import NetworkModel
@@ -373,7 +373,7 @@ class UnsupportedFramework(ComponentModelFramework):
         component = super().build_component({k: v for k, v in data.items() if k not in series})
         for attribute, values in series.items():
             component.set_parameter(
-                Parameter(attribute=attribute, values=normalise_series(values)),
+                Parameter(attribute=attribute, values=values),
                 capable=_EVERY_ATTRIBUTE,
             )
         return component

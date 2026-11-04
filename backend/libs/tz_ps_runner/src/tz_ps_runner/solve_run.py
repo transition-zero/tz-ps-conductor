@@ -37,7 +37,7 @@ class SolveRun:
         return self.runner.get_result(self.run_id)
 
     def cancel(self) -> None:
-        """Returns before the run has stopped; await the run to wait for its outcome."""
+        """See ``Runner.cancel``. Awaiting the run then returns."""
         self.runner.cancel(self.run_id)
 
     def __await__(self) -> Generator[Any, None, SolveRun]:

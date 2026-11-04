@@ -84,13 +84,14 @@ class TestANameWithWhitespaceAtItsEnd:
     def test_its_series_follows_it(self, model: NetworkModel) -> None:
         series = _find_parameter(model, "Generator", "g", "p_max_pu")
 
-        assert series.values == (0.1, 0.2, 0.3)
+        assert series.values.tolist() == [0.1, 0.2, 0.3]
 
     def test_its_curve_follows_it(self, model: NetworkModel) -> None:
         curve = _find_parameter(model, "Generator", "g", "marginal_cost")
 
         assert curve.value_kind is ValueKind.CURVE
-        assert (curve.x_values, curve.values) == ((0.0, 1.0), (0.0, 30.0))
+        assert curve.x_values.tolist() == [0.0, 1.0]
+        assert curve.values.tolist() == [0.0, 30.0]
 
 
 def test_each_changed_name_is_reported_at_its_new_name(
@@ -132,7 +133,7 @@ class TestTwoNamesThatAreTheSameOnceStripped:
         model = _import(clashing, tmp_path)
 
         assert _read_value(model, "Generator", "g", "p_nom") == 20.0
-        assert _find_parameter(model, "Generator", "g", "p_max_pu").values == (0.3, 0.4)
+        assert _find_parameter(model, "Generator", "g", "p_max_pu").values.tolist() == [0.3, 0.4]
 
     def test_with_no_clean_name_the_first_in_the_file_is_kept(
         self, clashing: Any, tmp_path: Path

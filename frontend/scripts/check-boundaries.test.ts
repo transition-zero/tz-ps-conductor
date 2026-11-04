@@ -50,6 +50,7 @@ const CLEAN: Tree = {
 	].join("\n"),
 	"src/lib/format.ts": `import { cn } from "#/ui/lib/utils";\nimport { customFetch } from "../sdk/client";`,
 	"src/lib/data-grid/data-grid.tsx": `import { AgGridReact } from "ag-grid-react";\nimport type { ColDef } from "ag-grid-community";`,
+	"src/lib/chart/line-chart.tsx": `import uPlot from "uplot";\nimport "uplot/dist/uPlot.min.css";`,
 	"src/ui/styles.css": `@import "tailwindcss";\n@import "shadcn/tailwind.css";`,
 	"src/ui/lib/utils.ts": `export { cn } from "cn";`,
 	"src/ui/components/button.tsx": `import { Button as B } from "@base-ui/react/button";\nimport { cn } from "../lib/utils";`,
@@ -548,6 +549,20 @@ describe.each<[string, Rule, string, Tree]>([
 		"src/features/shared/row.tsx",
 		{
 			"src/features/shared/row.tsx": `import { AgCharts } from "ag-charts-react";`,
+		},
+	],
+	[
+		"a feature importing uplot",
+		"chart-import",
+		"src/features/shared/row.tsx",
+		{ "src/features/shared/row.tsx": `import uPlot from "uplot";` },
+	],
+	[
+		"a feature importing an uplot stylesheet",
+		"chart-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import "uplot/dist/uPlot.min.css";`,
 		},
 	],
 	[

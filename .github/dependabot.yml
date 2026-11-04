@@ -31,6 +31,9 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
           - "version-update:semver-patch"
+      # Held off DuckDB 2 until it has had a patch or two: 2.0.2 is offered when it lands.
+      - dependency-name: "duckdb"
+        versions: [">=2.0.0, <2.0.2"]
     groups:
       # Group dev tooling into a single PR to cut review noise.
       dev-dependencies:

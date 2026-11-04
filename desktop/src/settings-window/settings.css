@@ -1,0 +1,377 @@
+/* The colour tokens and radius are copied from frontend/src/ui/styles.css; a change there
+reaches this window only when it is copied here too. */
+:root {
+	color-scheme: light dark;
+	--background: oklch(1 0 0);
+	--foreground: oklch(0.145 0 0);
+	--card: oklch(1 0 0);
+	--primary: oklch(0.339 0.0425 267.66);
+	--primary-foreground: oklch(0.97 0.014 254.604);
+	--secondary: oklch(92.3% 0.003 48.717);
+	--muted: oklch(0.97 0 0);
+	--muted-foreground: oklch(0.51 0 0);
+	--accent: oklch(0.4877 0.2191 267.97);
+	--warning: oklch(0.46 0.115 60);
+	--warning-accent: oklch(0.666 0.179 58.318);
+	--destructive: oklch(0.465 0.213 27.518);
+	--border: oklch(0.922 0 0);
+	--input: oklch(0.922 0 0);
+	--ring: oklch(0.708 0 0);
+	--radius: 0.45rem;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--background: oklch(0.145 0 0);
+		--foreground: oklch(0.985 0 0);
+		--card: oklch(0.205 0 0);
+		--primary: oklch(0.424 0.199 265.638);
+		--primary-foreground: oklch(0.97 0.014 254.604);
+		--secondary: oklch(37.4% 0.01 67.558);
+		--muted: oklch(0.269 0 0);
+		--muted-foreground: oklch(0.708 0 0);
+		--accent: oklch(0.4877 0.2191 267.97);
+		--warning: oklch(0.962 0.059 95.617);
+		--warning-accent: oklch(0.962 0.059 95.617);
+		--destructive: oklch(0.704 0.191 22.216);
+		--border: oklch(1 0 0 / 10%);
+		--input: oklch(1 0 0 / 15%);
+		--ring: oklch(0.556 0 0);
+	}
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	height: 100%;
+}
+
+body {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	background: var(--background);
+	color: var(--foreground);
+	font:
+		13px / 1.4 system-ui,
+		sans-serif;
+}
+
+.row[hidden],
+.banner[hidden] {
+	display: none;
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.tabs {
+	display: flex;
+	gap: 4px;
+	padding: 8px 14px 0;
+	border-bottom: 1px solid var(--border);
+}
+
+[role="tab"] {
+	padding: 6px 10px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	border-radius: 0;
+	background: none;
+	color: var(--muted-foreground);
+	font: inherit;
+}
+
+[role="tab"][aria-selected="true"] {
+	border-bottom-color: var(--accent);
+	color: var(--foreground);
+	font-weight: 600;
+}
+
+main {
+	flex: 1;
+	overflow: auto;
+	padding: 16px 24px;
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 8px 0;
+}
+
+.row > label,
+.row > .label {
+	flex: none;
+	width: 150px;
+	color: var(--muted-foreground);
+}
+
+fieldset {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+legend {
+	margin: 20px 0 4px;
+	padding: 0;
+	font-weight: 600;
+}
+
+.hint {
+	margin: 4px 0 0 160px;
+	color: var(--muted-foreground);
+}
+
+.hint[hidden],
+.muted[hidden] {
+	display: none;
+}
+
+.control {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+}
+
+input,
+select {
+	height: 30px;
+	padding: 0 8px;
+	border: 1px solid var(--input);
+	border-radius: var(--radius);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+
+input:focus-visible,
+select:focus-visible,
+button:focus-visible {
+	outline: 2px solid color-mix(in oklch, var(--ring) 50%, transparent);
+	outline-offset: 1px;
+}
+
+input:disabled,
+select:disabled,
+button:disabled {
+	opacity: 0.5;
+}
+
+.stepper {
+	display: inline-flex;
+}
+
+.stepper input {
+	width: 52px;
+	border-radius: 0;
+	text-align: center;
+	appearance: textfield;
+}
+
+.stepper button:first-child {
+	border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.stepper button:last-child {
+	border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+input::-webkit-inner-spin-button {
+	appearance: none;
+}
+
+.percent,
+.short {
+	width: 72px;
+	appearance: textfield;
+}
+
+select {
+	padding-right: 4px;
+	background: var(--background);
+}
+
+.fixed {
+	padding: 4px 8px;
+	border: 1px solid transparent;
+	border-radius: var(--radius);
+}
+
+.control[data-state="error"] input,
+.control[data-state="error"] select,
+.control[data-state="error"] .fixed {
+	border-color: var(--destructive);
+	padding-right: 28px;
+}
+
+.control[data-state="warning"] input,
+.control[data-state="warning"] select,
+.control[data-state="warning"] .fixed {
+	border-color: var(--warning-accent);
+	padding-right: 28px;
+}
+
+.message {
+	position: absolute;
+	right: 8px;
+	display: flex;
+}
+
+.stepper + .message {
+	right: 38px;
+}
+
+.icon {
+	width: 14px;
+	height: 14px;
+	fill: currentColor;
+	stroke: var(--background);
+	stroke-width: 1.8;
+	stroke-linecap: round;
+}
+
+.control[data-state="error"] .message {
+	color: var(--destructive);
+}
+
+.control[data-state="warning"] .message {
+	color: var(--warning-accent);
+}
+
+.row.indented {
+	margin-left: 160px;
+	flex-wrap: wrap;
+}
+
+.control.wide {
+	flex: 1;
+	min-width: 0;
+}
+
+.control.wide input {
+	width: 100%;
+	text-overflow: ellipsis;
+}
+
+input[type="checkbox"] {
+	width: 16px;
+	height: 16px;
+	margin: 7px 0;
+	padding: 0;
+	accent-color: var(--accent);
+}
+
+.control[data-state] input[type="checkbox"] {
+	padding: 0;
+}
+
+.control:has(input[type="checkbox"]) .message {
+	position: static;
+	margin-left: 8px;
+}
+
+.control:has(input[type="checkbox"]) .tooltip {
+	right: auto;
+	left: 0;
+}
+
+.muted {
+	color: var(--muted-foreground);
+}
+
+.tooltip {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: -8px;
+	z-index: 1;
+	width: max-content;
+	max-width: 16rem;
+	padding: 4px 8px;
+	border-radius: var(--radius);
+	background: var(--foreground);
+	color: var(--background);
+	visibility: hidden;
+}
+
+.control:hover .tooltip,
+.control:focus-within .tooltip {
+	visibility: visible;
+}
+
+button {
+	height: 30px;
+	padding: 0 12px;
+	border: 1px solid var(--input);
+	border-radius: var(--radius);
+	background: var(--background);
+	color: inherit;
+	font: inherit;
+}
+
+button:not(:disabled):hover {
+	background: var(--muted);
+}
+
+button.primary {
+	border-color: var(--primary);
+	background: var(--primary);
+	color: var(--primary-foreground);
+}
+
+button.primary:not(:disabled):hover {
+	background: color-mix(in oklch, var(--primary) 85%, var(--foreground));
+}
+
+.banner {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 0 0 12px;
+	padding: 8px 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--muted);
+}
+
+.banner p {
+	flex: 1;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.banner.destructive {
+	border-color: color-mix(in oklch, var(--destructive) 40%, transparent);
+	color: var(--destructive);
+	background: color-mix(in oklch, var(--destructive) 8%, var(--background));
+}
+
+.banner.warning {
+	margin: 0 24px 12px;
+	border-color: var(--warning-accent);
+	background: color-mix(in oklch, var(--warning-accent) 12%, var(--background));
+}
+
+.actions {
+	display: flex;
+	gap: 8px;
+}
+
+footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 12px 24px;
+	border-top: 1px solid var(--border);
+}

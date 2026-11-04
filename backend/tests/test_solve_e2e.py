@@ -4,8 +4,6 @@ returned SolveRun is read back un-awaited (polling) or awaited (event-driven).""
 from __future__ import annotations
 
 import asyncio
-import time
-from collections.abc import Callable
 
 import pytest
 import tz_ps_pypsa
@@ -13,9 +11,8 @@ from tz_ps_models import OBJECTIVE, ComponentKey, RunResult
 from tz_ps_runner import JobStatus, SolveRun
 
 from tests.support.solved_values import values_of
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer.network import Network
-
-_SOLVE_TIMEOUT_SECONDS = 120.0
 
 
 @pytest.fixture
@@ -37,15 +34,6 @@ def dispatch_network() -> Network:
     return network
 
 
-def _wait_until(predicate: Callable[[], bool], timeout: float = _SOLVE_TIMEOUT_SECONDS) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        time.sleep(0.01)
-    raise AssertionError("condition not met within timeout")
-
-
 def _assert_gen_1_dispatches_500(result: object) -> None:
     assert isinstance(result, RunResult)
     dispatch = result.result_parameters[ComponentKey(name="gen_1", component_type="Generator")]
@@ -57,7 +45,7 @@ def _assert_gen_1_dispatches_500(result: object) -> None:
 def test_unawaited_solve_is_a_passive_job_polled_to_completion(dispatch_network: Network) -> None:
     job = dispatch_network.solve()  # solve is already dispatched; the job is a passive view we poll
 
-    _wait_until(lambda: job.find_outcome() is not None)  # runs on a real thread
+    wait_until(lambda: job.find_outcome() is not None)  # runs on a real thread
     assert job.get_status() is JobStatus.SUCCEEDED, job.find_outcome()
 
     _assert_gen_1_dispatches_500(job.get_result())
@@ -67,7 +55,7 @@ def test_awaited_solve_suspends_until_the_outcome_is_recorded(dispatch_network: 
     async def solve_and_await() -> SolveRun:
         return await dispatch_network.solve()
 
-    job = asyncio.run(asyncio.wait_for(solve_and_await(), timeout=_SOLVE_TIMEOUT_SECONDS))
+    job = asyncio.run(asyncio.wait_for(solve_and_await(), timeout=TIMEOUT_SECONDS))
 
     assert job.get_status() is JobStatus.SUCCEEDED, job.find_outcome()
     _assert_gen_1_dispatches_500(job.get_result())
@@ -75,7 +63,7 @@ def test_awaited_solve_suspends_until_the_outcome_is_recorded(dispatch_network: 
 
 def test_a_solve_reads_back_as_a_frame_and_an_objective(dispatch_network: Network) -> None:
     job = dispatch_network.solve()
-    _wait_until(lambda: job.find_outcome() is not None)
+    wait_until(lambda: job.find_outcome() is not None)
     assert job.get_status() is JobStatus.SUCCEEDED, job.find_outcome()
 
     results = dispatch_network.get_results()

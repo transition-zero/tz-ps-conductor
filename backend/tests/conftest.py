@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 import pytest
 import tz_ps_models.framework as framework_registry
-from tz_ps_datawarehouse import WarehouseKind
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig, WarehouseKind, build_run_store
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
@@ -21,7 +21,7 @@ from tests.support.expected_failures import (
     read_expected_failures,
 )
 from tz_ps_composer import logging_config, update_check
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_persistence
 
 if TYPE_CHECKING:
     from tz_ps_models import VersionInfo
@@ -41,6 +41,7 @@ class TwiceSolvedNetwork(NamedTuple):
 
 
 VERSIONED_WAREHOUSE_OPTION = "--versioned-warehouse"
+PYPSA_COVERAGE_OPTION = "--pypsa-coverage"
 POSTGRESQL = "postgresql"
 POSTGRESQL_EXPECTED_FAILURES = Path(__file__).parent / "postgresql_expected_failures.txt"
 SCENARIOS_MODULE = "test_features.py"
@@ -58,6 +59,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default="git",
         help="the warehouse a test gets by default and when it asks for a versioned one",
     )
+    parser.addoption(
+        PYPSA_COVERAGE_OPTION,
+        action="store_true",
+        help="run the PyPSA coverage ports under docs/examples/pypsa/, which CI leaves out",
+    )
 
 
 def pytest_collection_modifyitems(
@@ -65,7 +71,18 @@ def pytest_collection_modifyitems(
 ) -> None:
     if _is_on_postgresql(config):
         _mark_postgresql_expected_failures(session, items)
+    if not config.getoption(PYPSA_COVERAGE_OPTION):
+        _skip_the_pypsa_coverage_ports(items)
     _keep_the_shard(config, items)
+
+
+def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
+    """The ports are a point-in-time assessment of what the composer covers, run on
+    demand with ``make pypsa-coverage``. In CI they added about 40 minutes to each test job."""
+    skip = pytest.mark.skip(reason=f"a PyPSA coverage port: pass {PYPSA_COVERAGE_OPTION}")
+    for item in items:
+        if item.get_closest_marker("pypsa_coverage"):
+            item.add_marker(skip)
 
 
 def _is_on_postgresql(config: pytest.Config) -> bool:
@@ -138,6 +155,15 @@ def default_storage(request: pytest.FixtureRequest) -> dict[str, str]:
         storage: dict[str, str] = request.getfixturevalue("versioned_storage")
         return storage
     return {}
+
+
+@pytest.fixture
+def run_store(request: pytest.FixtureRequest, tmp_path: Path) -> DurableRunStore:
+    """On PostgreSQL, the warehouse's own run store, because a version a run authors
+    there must name a run that database holds."""
+    if _is_on_postgresql(request.config):
+        return get_persistence().run_store
+    return build_run_store(StorageConfig(root_path=str(tmp_path)))
 
 
 @pytest.fixture

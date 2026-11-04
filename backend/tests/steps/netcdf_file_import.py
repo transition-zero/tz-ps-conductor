@@ -329,5 +329,5 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert generator is not None
     curve = next(p for p in generator.parameters if p.attribute == "marginal_cost")
     assert curve.value_kind is ValueKind.CURVE
-    assert curve.x_values == (0.0, 0.5, 1.0)
-    assert curve.values == (0.0, 30.0, 75.0)
+    assert curve.x_values.tolist() == [0.0, 0.5, 1.0]
+    assert curve.values.tolist() == [0.0, 30.0, 75.0]

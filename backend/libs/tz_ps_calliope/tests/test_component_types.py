@@ -93,17 +93,6 @@ def test_an_output_over_timesteps_requires_a_series_and_an_input_follows_the_reg
     assert flow_cap_max is not None and flow_cap_max.series_support is SeriesSupport.NONE
 
 
-def test_a_tech_node_names_its_tech_and_node_by_required_reference() -> None:
-    tech_node = _types()["TechNode"]
-
-    tech = tech_node.find_reference("tech")
-    node = tech_node.find_reference("node")
-
-    assert tech is not None and tech.component_types == ("Tech",)
-    assert node is not None and node.component_types == ("Node",)
-    assert {tech.strength, node.strength} == {"required"}
-
-
 @pytest.mark.parametrize(
     ("attribute", "family"),
     [

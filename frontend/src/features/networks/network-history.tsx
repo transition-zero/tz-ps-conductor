@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
+import type { ReactNode } from "react";
 import {
 	capabilitiesQueryOptions,
 	keepsHistory,
@@ -8,7 +9,6 @@ import {
 import { formatObjective } from "#/features/runs/run-format";
 import { RunDot } from "#/features/runs/run-status";
 import { compareLink } from "#/features/versions/compare-sections";
-import { findVersion } from "#/features/versions/version-label";
 import { VersionLink } from "#/features/versions/version-link";
 import { VersionName } from "#/features/versions/version-name";
 import { formatDate } from "#/lib/format-date";
@@ -16,14 +16,18 @@ import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
+import { Badge } from "#/ui/components/badge";
+import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import {
-	RunLink,
-	runFacts,
-	runHistoryQueryOptions,
-	SHOWN_IN_HISTORY,
-} from "./latest-run";
+	entryKey,
+	type HistoryRow,
+	type Lane,
+	layoutHistory,
+	shortRunId,
+} from "./history-lanes";
+import { RunLink, runFacts, runHistoryQueryOptions } from "./latest-run";
 import { NetworkLineage } from "./network-lineage";
 
 const RUN_WORDS: Record<Run["status"], string> = {
@@ -33,26 +37,6 @@ const RUN_WORDS: Record<Run["status"], string> = {
 	failed: "Run failed",
 	cancelled: "Run cancelled",
 };
-
-type Entry =
-	| { kind: "run"; at: string; run: Run }
-	| { kind: "version"; at: string; version: NetworkVersion };
-
-function nearestEarlier(
-	versions: readonly NetworkVersion[],
-	current: NetworkVersion,
-): string | undefined {
-	let nearest: NetworkVersion | undefined;
-	for (const version of versions) {
-		if (
-			version.version_number < current.version_number &&
-			(nearest === undefined || version.version_number > nearest.version_number)
-		) {
-			nearest = version;
-		}
-	}
-	return nearest?.version_id;
-}
 
 export function NetworkHistory({
 	network,
@@ -66,148 +50,282 @@ export function NetworkHistory({
 	);
 	const runs = useQuery(runHistoryQueryOptions(network.project, network.name));
 	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
-	const current = findVersion(versions.data?.items, network.version_id);
-	const before =
-		current?.parent_version_id ??
-		(current === undefined
-			? undefined
-			: nearestEarlier(versions.data?.items ?? [], current));
-	const entries: Entry[] = [
-		...(runs.data?.items ?? []).map(
-			(run): Entry => ({ kind: "run", at: run.submitted_at, run }),
-		),
-		...(versions.data?.items ?? [])
-			.filter((version) => version.version_id !== network.version_id)
-			.map(
-				(version): Entry => ({
-					kind: "version",
-					at: version.created_at,
-					version,
-				}),
-			),
-	]
-		.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-		.slice(0, SHOWN_IN_HISTORY);
+	const layout = layoutHistory(
+		versions.data?.items ?? [],
+		runs.data?.items ?? [],
+		network.version_id,
+	);
+	const isPending = versions.isPending || runs.isPending;
+	const currentId = layout.current?.version_id;
 
 	return (
 		<PageSection
 			title="History"
 			className={cn("rounded-xl border p-4", className)}
+			actions={
+				<div className="ml-auto flex gap-2">
+					{isHistoryKept &&
+						currentId !== undefined &&
+						layout.parent !== undefined && (
+							<Button
+								variant="outline"
+								size="xs"
+								nativeButton={false}
+								render={
+									<Link
+										{...compareLink(network.project, network.name, {
+											from: layout.parent,
+											to: currentId,
+										})}
+									/>
+								}
+							>
+								Compare
+							</Button>
+						)}
+					<Button
+						variant="outline"
+						size="xs"
+						nativeButton={false}
+						render={
+							<Link
+								to="/projects/$project/networks/$name/versions"
+								params={{ project: network.project, name: network.name }}
+							/>
+						}
+					>
+						Version history
+					</Button>
+				</div>
+			}
 		>
-			<section
-				aria-label="Current version"
-				className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3 text-sm"
+			{(versions.isError || runs.isError) && (
+				<p className="text-muted-foreground text-sm">
+					The history could not be read.
+				</p>
+			)}
+			<ol data-lanes={layout.laneCount} className="flex flex-col text-sm">
+				{(isPending ? layout.rows.slice(0, 1) : layout.rows).map((row) => (
+					<Entry
+						key={entryKey(row.entry)}
+						row={row}
+						laneCount={layout.laneCount}
+					>
+						{row.entry.kind === "current" ? (
+							<CurrentEntry
+								network={network}
+								version={row.entry.version}
+								run={row.entry.run}
+								from={row.from}
+								isHistoryKept={isHistoryKept}
+							/>
+						) : row.entry.kind === "run" ? (
+							<RunEntry run={row.entry.run} />
+						) : (
+							<VersionEntry
+								network={network}
+								version={row.entry.version}
+								from={row.from}
+							/>
+						)}
+					</Entry>
+				))}
+			</ol>
+			{isPending && <Skeleton className="h-24 w-full" />}
+		</PageSection>
+	);
+}
+
+function Entry({
+	row,
+	laneCount,
+	children,
+}: {
+	row: HistoryRow;
+	laneCount: 1 | 2;
+	children: ReactNode;
+}) {
+	const isSide = row.lane === 1;
+	return (
+		<li data-lane={row.lane} className="group flex gap-2">
+			<Gutter row={row} laneCount={laneCount} />
+			<div
+				className={cn(
+					"flex min-w-0 flex-1 flex-col gap-0.5 pb-3 [overflow-wrap:anywhere] group-last:pb-0",
+					isSide && "opacity-60",
+				)}
 			>
-				<div className="font-medium">
-					<VersionName network={network} link="versions" />
-				</div>
-				{current !== undefined && (
-					<p className="text-muted-foreground">
-						Saved {formatDate(current.created_at)}
-					</p>
+				{children}
+				{isSide && (
+					<span className="sr-only">
+						{row.branchFrom === undefined
+							? "On a side branch."
+							: `On a side branch from ${row.branchFrom}.`}
+					</span>
 				)}
-				{current?.description && (
-					<p className="text-muted-foreground">{current.description}</p>
+			</div>
+		</li>
+	);
+}
+
+// Lanes are 12px apart and the dot sits on the first text line, 10px down.
+const laneX = (lane: Lane) => 6 + lane * 12;
+const DOT_Y = 10;
+
+function Gutter({ row, laneCount }: { row: HistoryRow; laneCount: 1 | 2 }) {
+	const lanes: Lane[] = laneCount === 2 ? [0, 1] : [0];
+	const stroke = (lane: Lane) =>
+		lane === 1 ? { strokeDasharray: "3 3", opacity: 0.6 } : {};
+	return (
+		<span
+			aria-hidden
+			className={cn(
+				"relative shrink-0 self-stretch",
+				laneCount === 2 ? "w-6" : "w-3",
+			)}
+		>
+			<svg
+				aria-hidden
+				className="absolute inset-0 size-full text-muted-foreground/50"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth={1.5}
+			>
+				{lanes.map((lane) => (
+					<g key={lane} {...stroke(lane)}>
+						{row.above.includes(lane) && (
+							<line x1={laneX(lane)} y1={0} x2={laneX(lane)} y2={DOT_Y} />
+						)}
+						{row.below.includes(lane) && (
+							<line x1={laneX(lane)} y1={DOT_Y} x2={laneX(lane)} y2="100%" />
+						)}
+					</g>
+				))}
+				{row.joins && (
+					<path
+						d={`M${laneX(1)} 0 Q${laneX(1)} ${DOT_Y} ${laneX(0)} ${DOT_Y}`}
+						{...stroke(1)}
+					/>
 				)}
-				<div className="text-muted-foreground">
-					<NetworkLineage network={network} />
-				</div>
-				<div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+			</svg>
+			<Dot row={row} />
+		</span>
+	);
+}
+
+function Dot({ row }: { row: HistoryRow }) {
+	const place = cn(
+		"absolute top-[5px] size-2.5",
+		row.lane === 1 ? "left-[13px] opacity-60" : "left-px",
+	);
+	if (row.entry.kind === "run") {
+		return <RunDot run={row.entry.run} className={place} />;
+	}
+	return (
+		<span
+			className={cn(
+				place,
+				"rounded-full border-2",
+				row.entry.kind === "current"
+					? "border-primary bg-primary"
+					: "border-muted-foreground bg-background",
+			)}
+		/>
+	);
+}
+
+function dateFrom(createdAt: string, from: string | undefined): string {
+	return from === undefined
+		? formatDate(createdAt)
+		: `${formatDate(createdAt)} · from ${from}`;
+}
+
+function CurrentEntry({
+	network,
+	version,
+	run,
+	from,
+	isHistoryKept,
+}: {
+	network: Network;
+	version: NetworkVersion | undefined;
+	run: Run | undefined;
+	from: string | undefined;
+	isHistoryKept: boolean;
+}) {
+	const authoringRun = version?.authoring_run_id;
+	return (
+		<>
+			<div className="flex items-center gap-2 font-medium">
+				{isHistoryKept && version !== undefined && authoringRun != null ? (
 					<Link
 						to="/projects/$project/networks/$name/versions"
 						params={{ project: network.project, name: network.name }}
-						className="font-medium text-link"
+						className="text-link"
 					>
-						Version history
+						v{version.version_number} Results of run {shortRunId(authoringRun)}
 					</Link>
-					{isHistoryKept && current !== undefined && before !== undefined && (
-						<Link
-							{...compareLink(network.project, network.name, {
-								from: before,
-								to: current.version_id,
-							})}
-							className="font-medium text-link"
-						>
-							Compare versions
-						</Link>
-					)}
-				</div>
-			</section>
-			{versions.isPending || runs.isPending ? (
-				<Skeleton className="h-24 w-full" />
-			) : (
-				<>
-					{(versions.isError || runs.isError) && (
-						<p className="text-muted-foreground text-sm">
-							The history could not be read.
-						</p>
-					)}
-					{entries.length > 0 && (
-						<ol aria-label="Earlier" className="flex flex-col gap-3 text-sm">
-							{entries.map((entry) =>
-								entry.kind === "run" ? (
-									<RunEntry key={`run-${entry.run.id}`} run={entry.run} />
-								) : (
-									<VersionEntry
-										key={`version-${entry.version.version_id}`}
-										network={network}
-										version={entry.version}
-									/>
-								),
-							)}
-						</ol>
-					)}
-				</>
+				) : (
+					<VersionName network={network} link="versions" />
+				)}
+				{isHistoryKept && version !== undefined && (
+					<Badge variant="outline">current</Badge>
+				)}
+			</div>
+			{version !== undefined && (
+				<span className="text-muted-foreground">
+					{dateFrom(version.created_at, from)}
+				</span>
 			)}
-		</PageSection>
+			{run !== undefined && <RunLink run={run} />}
+			{version?.description && (
+				<span className="text-muted-foreground">{version.description}</span>
+			)}
+			<NetworkLineage network={network} />
+		</>
 	);
 }
 
 function RunEntry({ run }: { run: Run }) {
 	return (
-		<li className="grid grid-cols-[0.75rem_minmax(0,1fr)] gap-2">
-			<RunDot aria-hidden run={run} className="mt-1.5 size-2.5" />
-			<div className="flex flex-col gap-0.5 rounded-lg border p-2.5">
+		<>
+			<div className="flex flex-wrap items-center gap-x-3">
 				<span className="font-medium">{RUN_WORDS[run.status]}</span>
-				<span className="text-muted-foreground">
-					{run.status === "succeeded" && run.objective != null
-						? `Objective ${formatObjective(run.objective)} · ${runFacts(run)}`
-						: runFacts(run)}
-				</span>
 				<RunLink run={run} />
 			</div>
-		</li>
+			<span className="text-muted-foreground">
+				{run.status === "succeeded" && run.objective != null
+					? `Objective ${formatObjective(run.objective)} · ${runFacts(run)}`
+					: runFacts(run)}
+			</span>
+		</>
 	);
 }
 
 function VersionEntry({
 	network,
 	version,
+	from,
 }: {
 	network: Network;
 	version: NetworkVersion;
+	from: string | undefined;
 }) {
 	return (
-		<li className="grid grid-cols-[0.75rem_minmax(0,1fr)] gap-2">
-			<span
-				aria-hidden
-				className="mt-1.5 size-2.5 rounded-full border-2 border-muted-foreground"
-			/>
-			<div className="flex flex-col gap-0.5">
-				<VersionLink
-					version={{
-						project: network.project,
-						network: network.name,
-						version: version.version_id,
-					}}
-				>
-					<span className="font-medium">v{version.version_number}</span>{" "}
-					{version.title}
-				</VersionLink>
-				<span className="text-muted-foreground">
-					{formatDate(version.created_at)}
-				</span>
-			</div>
-		</li>
+		<>
+			<VersionLink
+				version={{
+					project: network.project,
+					network: network.name,
+					version: version.version_id,
+				}}
+			>
+				<span className="font-medium">v{version.version_number}</span>{" "}
+				{version.title}
+			</VersionLink>
+			<span className="text-muted-foreground">
+				{dateFrom(version.created_at, from)}
+			</span>
+		</>
 	);
 }

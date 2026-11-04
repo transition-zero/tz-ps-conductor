@@ -106,7 +106,9 @@ export function RunNetworkButton({
 	const capabilities = useQuery(capabilitiesQueryOptions());
 	const isHistoryKept = keepsHistory(capabilities.data);
 	const solveOptions = useQuery({
-		...getListFrameworkSolveOptionsQueryOptions(network.framework),
+		...getListFrameworkSolveOptionsQueryOptions(network.framework, {
+			descriptions: true,
+		}),
 		enabled: open !== undefined,
 	});
 	const options = solveOptions.data?.items;
@@ -295,7 +297,7 @@ export function RunNetworkButton({
 		<>
 			<RunTrigger
 				network={network}
-				inFlight={isInFlight(latest) ? latest?.status : undefined}
+				inFlight={isInFlight(latest) ? latest : undefined}
 				next={next}
 				typesLoaded={types.data !== undefined}
 				compact={compact}

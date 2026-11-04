@@ -1,6 +1,8 @@
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "#/sdk/generated/model/fieldReference";
+import type { ReferenceTarget } from "../reference-command";
 
 // attribute -> component name -> number of timesteps
 export type TypeSeries = Readonly<
@@ -8,6 +10,19 @@ export type TypeSeries = Readonly<
 >;
 
 export const NO_SERIES: TypeSeries = {};
+
+export function referenceTargets(
+	reference: FieldReference | null,
+	tokens: ReadonlyMap<string, string>,
+): ReferenceTarget[] {
+	if (reference?.kind !== "component") {
+		return [];
+	}
+	return reference.component_types.flatMap((componentType) => {
+		const token = tokens.get(componentType);
+		return token === undefined ? [] : [{ componentType, token }];
+	});
+}
 
 export const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";

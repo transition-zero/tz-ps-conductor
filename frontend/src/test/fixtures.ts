@@ -203,7 +203,7 @@ export function componentPage(
 		versionId = "v-1",
 	}: { total?: number; offset?: number; versionId?: string } = {},
 ): ComponentPage {
-	return { version_id: versionId, items, total, limit: 200, offset };
+	return { version_id: versionId, items, total, limit: null, offset };
 }
 
 export function run(id: string, overrides: Partial<Run> = {}): Run {

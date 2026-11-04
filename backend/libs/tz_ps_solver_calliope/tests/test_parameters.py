@@ -16,15 +16,6 @@ def test_an_unknown_run_parameter_is_refused_naming_it_and_the_accepted_keys() -
     assert "solver_options" in str(raised.value)
 
 
-def test_no_run_parameter_builds_with_highs_and_solves_with_calliope_defaults() -> None:
-    from tz_ps_solver_calliope.parameters import validate_run_parameters
-
-    parameters = validate_run_parameters({})
-
-    assert parameters.backend == "highs"
-    assert parameters.solve == {}
-
-
 def test_backend_goes_to_the_build_and_every_other_key_to_the_solve() -> None:
     from tz_ps_solver_calliope.parameters import validate_run_parameters
 

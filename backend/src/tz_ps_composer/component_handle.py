@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from tz_ps_models import (
     AttributeFailure,
     ComponentModel,
-    ExtendedFloat,
+    FloatArray,
     Parameter,
     ValueShapeError,
     get_series_fields,
@@ -24,7 +24,6 @@ from tz_ps_models.values import (
     is_indexed_series,
     is_series_value,
     normalise_curve,
-    normalise_series,
     validate_written_breakpoints,
 )
 
@@ -169,7 +168,7 @@ class ComponentHandle(Generic[_ComponentT_co]):
         self._network.model.clear_results_including(self._held)
         return self
 
-    def find_value(self, attribute: str) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
+    def find_value(self, attribute: str) -> float | FloatArray | None:
         self._validate_component_is_held()
         return self._held.find_value(attribute)
 
@@ -178,9 +177,7 @@ class ComponentHandle(Generic[_ComponentT_co]):
         parameter = self._held.find_parameter(attribute)
         if parameter is None or parameter.value_kind is not ValueKind.CURVE:
             return None
-        # A curve refuses a non-finite number, so each value is a plain float. Typed as one
-        # so that a curve read here can be written back through set_curve.
-        return {x: float(y) for x, y in zip(parameter.x_values, parameter.values, strict=True)}
+        return dict(zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True))
 
     def _validate_component_is_held(self) -> None:
         found = self._network.find_component(self._held.component_type, self._held.name)
@@ -223,7 +220,7 @@ class ComponentHandle(Generic[_ComponentT_co]):
         if held is not None and held.value_kind is ValueKind.CURVE:
             target.remove_parameter(attribute)
         if is_series_value(value):
-            self._store(target, Parameter(attribute=attribute, values=normalise_series(value)))
+            self._store(target, Parameter(attribute=attribute, values=value))
         else:
             setattr(target, attribute, value)
 

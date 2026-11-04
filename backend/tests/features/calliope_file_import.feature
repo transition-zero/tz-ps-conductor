@@ -1,6 +1,7 @@
 # Bound to tests/steps/calliope_file_import.py and run by tests/test_features.py. The
 # fixtures under tests/fixtures/calliope/ are written by ci_scripts/build_calliope_fixtures.py.
 
+@calliope
 Feature: Importing a Calliope model from a NetCDF file or a model.yaml
 
   A Calliope model written with to_netcdf() becomes a Composer Network through
