@@ -4,8 +4,8 @@ from enum import Enum
 from typing import Final, TypeAlias
 
 from tz_ps_workflow._layout import Bracketed, Code, Entry, ValueCode
-from tz_ps_workflow._names import build_output_name
-from tz_ps_workflow._references import Output, Var
+from tz_ps_workflow._names import LOOP_INPUT_NAME, build_output_name
+from tz_ps_workflow._references import LoopInput, Output, Var
 
 _Collection: TypeAlias = tuple[object, ...] | list[object] | dict[object, object]
 
@@ -17,6 +17,8 @@ def build_value_code(value: object, prefix: str = "") -> ValueCode:
         return f"{prefix}{value.name}"
     if isinstance(value, Output):
         return f"{prefix}{build_output_name(value.step_id)}{_build_attribute_text(value)}"
+    if isinstance(value, LoopInput):
+        return f"{prefix}{LOOP_INPUT_NAME}"
     if isinstance(value, Enum):
         return f"{prefix}{type(value).__name__}.{value.name}"
     if isinstance(value, tuple | list | dict) and value:

@@ -11,8 +11,9 @@ ORDER_OPERATORS: Final = frozenset({"<", "<=", ">", ">="})
 
 
 _NO_TRUTH_VALUE: Final = (
-    "a condition has no truth value in Python: give it to add_condition, and join two "
-    "conditions with All(...) or Any(...) rather than with and, or or a chained comparison"
+    "a condition has no truth value in Python: give it to add_condition or set_finished_when, "
+    "and join two conditions with All(...) or Any(...) rather than with and, or or a chained "
+    "comparison"
 )
 
 

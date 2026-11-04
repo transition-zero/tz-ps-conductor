@@ -6,7 +6,9 @@ from inspect import Parameter
 from typing import TypeAlias
 
 from tz_ps_workflow._comparisons import Condition
-from tz_ps_workflow._references import Reference
+from tz_ps_workflow._conditions import iterate_condition_sides
+from tz_ps_workflow._loops import OnLimit
+from tz_ps_workflow._references import Reference, Var
 from tz_ps_workflow.errors import VariableNotFoundError
 
 
@@ -46,7 +48,33 @@ class ConditionStep:
     otherwise: tuple[Step, ...]
 
 
-Step: TypeAlias = StepCall | ConditionStep
+@dataclass(frozen=True)
+class FinishCheck:
+    condition: Condition | Reference
+    value: object
+
+
+@dataclass(frozen=True)
+class LoopStep:
+    """``max_passes`` is an int or a reference. ``body`` holds one ``FinishCheck`` among its
+    steps, at the place where the pass tests it."""
+
+    step_id: str
+    start: Reference
+    max_passes: object
+    on_limit: OnLimit
+    body: tuple[Step | FinishCheck, ...]
+
+    @property
+    def steps(self) -> tuple[Step, ...]:
+        return tuple(item for item in self.body if not isinstance(item, FinishCheck))
+
+    @property
+    def finish_checks(self) -> tuple[FinishCheck, ...]:
+        return tuple(item for item in self.body if isinstance(item, FinishCheck))
+
+
+Step: TypeAlias = StepCall | ConditionStep | LoopStep
 
 
 @dataclass(frozen=True)
@@ -64,6 +92,16 @@ class WorkflowGraph:
             raise VariableNotFoundError(f"the workflow {self.name!r} has no variable {name!r}")
         return variable
 
+    def list_loop_variables(self, loop: LoopStep) -> list[Variable]:
+        """The variables that the loop's pass reads, also through a loop inside it, in the order
+        of ``add_variable``."""
+        values = (
+            *iterate_finish_check_values(loop),
+            *(value for step in iterate_steps(loop.steps) for value in iterate_step_values(step)),
+        )
+        names = {value.name for value in values if isinstance(value, Var)}
+        return [variable for variable in self.variables if variable.name in names]
+
 
 def iterate_steps(steps: Iterable[Step]) -> Iterator[Step]:
     """Every step at every level, each before the steps inside it."""
@@ -71,3 +109,24 @@ def iterate_steps(steps: Iterable[Step]) -> Iterator[Step]:
         yield step
         if isinstance(step, ConditionStep):
             yield from iterate_steps((*step.then, *step.otherwise))
+        elif isinstance(step, LoopStep):
+            yield from iterate_steps(step.steps)
+
+
+def iterate_loops(steps: Iterable[Step]) -> Iterator[LoopStep]:
+    return (step for step in iterate_steps(steps) if isinstance(step, LoopStep))
+
+
+def iterate_step_values(step: Step) -> Iterator[object]:
+    """Each reference and plain value that the step names at its own level."""
+    if isinstance(step, StepCall):
+        yield from step.list_values()
+    elif isinstance(step, ConditionStep):
+        yield from iterate_condition_sides(step.condition)
+    else:
+        yield from (step.start, step.max_passes, *iterate_finish_check_values(step))
+
+
+def iterate_finish_check_values(loop: LoopStep) -> Iterator[object]:
+    for check in loop.finish_checks:
+        yield from (*iterate_condition_sides(check.condition), check.value)

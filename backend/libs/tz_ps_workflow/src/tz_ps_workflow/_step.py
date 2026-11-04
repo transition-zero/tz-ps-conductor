@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import Final
 
-from tz_ps_workflow._imports import is_importable, is_module_attribute
+from tz_ps_workflow._modules import is_importable, is_module_attribute
 from tz_ps_workflow.errors import (
     MissingAnnotationError,
     NotAStepError,

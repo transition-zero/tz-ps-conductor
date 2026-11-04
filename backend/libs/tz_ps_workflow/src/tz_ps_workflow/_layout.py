@@ -66,14 +66,6 @@ def build_flat_text(code: Code) -> str:
     return f"{code.opening}{inner}{',' if code.is_one_tuple else ''}{code.closing}"
 
 
-def build_signature_lines(name: str, parameters: tuple[Code, ...]) -> list[str]:
-    flat = f"def {name}() -> None:"
-    if parameters or len(flat) <= LINE_LENGTH:
-        return build_lines(Bracketed(f"def {name}(", parameters, ") -> None:"), 0)
-    # With no parameter to split, ruff wraps the return type.
-    return [f"def {name}() -> (", f"{INDENT}None", "):"]
-
-
 def build_import_lines(module: str, names: Sequence[str]) -> list[str]:
     flat = f"from {module} import {', '.join(names)}"
     if len(flat) <= LINE_LENGTH:

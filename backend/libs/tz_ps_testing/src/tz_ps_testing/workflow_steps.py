@@ -6,7 +6,7 @@ from __future__ import annotations
 from enum import StrEnum
 
 from tz_ps_models import NetworkRef
-from tz_ps_workflow import Recovery, step
+from tz_ps_workflow import LoopResult, Recovery, step
 
 from tz_ps_composer import Network, Project
 
@@ -44,6 +44,11 @@ def list_component_names(net: Network, component_type: str) -> tuple[str, ...]:
 @step(name="testing.get_fuel", version=1, recovery=Recovery.RECOMPUTE)
 def get_fuel(net: Network, generator: str) -> Fuel:
     return Fuel(str(getattr(net.find_component("Generator", generator), "carrier", None)))
+
+
+@step(name="testing.is_converged", version=1, recovery=Recovery.RECOMPUTE)
+def is_converged(result: LoopResult[Network]) -> bool:
+    return result.is_converged
 
 
 @step(name="testing.set_carrier", version=1, recovery=Recovery.RECOMPUTE)

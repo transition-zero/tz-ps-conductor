@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 from tz_ps_workflow._comparisons import Comparison, Condition
-from tz_ps_workflow._condition_layout import ConditionCode, Grouped, Operation
 from tz_ps_workflow._conditions import All, Any, Not
+from tz_ps_workflow._operation_layout import ConditionCode, Grouped, Operation
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow._value_code import build_value_code
 

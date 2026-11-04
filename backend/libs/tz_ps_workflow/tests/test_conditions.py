@@ -7,6 +7,7 @@ from tz_ps_workflow import (
     All,
     Any,
     Equal,
+    LoopInput,
     Not,
     NotEqual,
     Output,
@@ -38,7 +39,9 @@ def test_a_chained_comparison_has_no_truth_value() -> None:
 
 
 @pytest.mark.parametrize(
-    "reference", [Var("is_strict"), Output("solve").is_feasible], ids=["variable", "output"]
+    "reference",
+    [Var("is_strict"), Output("solve").is_feasible, LoopInput()],
+    ids=["variable", "output", "loop-input"],
 )
 def test_a_reference_has_no_truth_value(reference: object) -> None:
     with pytest.raises(UnsupportedConditionError, match="All"):

@@ -1,4 +1,5 @@
-"""An ``if`` header, laid out as ruff lays one out, which is not the layout of a call."""
+"""Operator chains, an ``if`` header and a return type, laid out as ruff lays them out, which is
+not the layout of a call."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from tz_ps_workflow._layout import (
     INDENT,
     LINE_LENGTH,
     Bracketed,
+    Code,
     build_flat_text,
     build_item_lines,
     build_lines,
@@ -51,6 +53,20 @@ def build_if_lines(code: ConditionCode, depth: int) -> list[str]:
     if isinstance(code, Grouped) or _can_hug(code, depth):
         return _build_hugged_lines(_list_segments(code), depth)
     return [f"{indent}if (", *_build_operation_lines(code, depth + 1, "", ""), f"{indent}):"]
+
+
+def build_signature_lines(
+    name: str, parameters: tuple[Code, ...], returns: ConditionCode = "None"
+) -> list[str]:
+    """When the return type does not fit after the parameters split, ruff wraps the return
+    type, and with no parameter to split, it wraps the return type at once."""
+    returns_text = build_condition_text(returns)
+    lines = build_lines(Bracketed(f"def {name}(", parameters, f") -> {returns_text}:"), 0)
+    if len(lines[-1]) <= LINE_LENGTH:
+        return lines
+    head = lines[:-1] if parameters else []
+    closing = ") -> (" if parameters else f"def {name}() -> ("
+    return [*head, closing, *_build_operation_lines(returns, 1, "", ""), "):"]
 
 
 def build_condition_text(code: ConditionCode) -> str:

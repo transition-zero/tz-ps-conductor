@@ -6,6 +6,8 @@ from typing import Final
 
 from tz_ps_workflow.errors import MalformedNameError, ReservedNameError
 
+LOOP_INPUT_NAME: Final = "loop_input"
+
 _HYPHENATED: Final = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
 _UNDERSCORED: Final = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 
@@ -52,3 +54,7 @@ def _validate_pattern(kind: str, name: str, pattern: re.Pattern[str], example: s
 def _validate_not_keyword(kind: str, name: str, python_name: str) -> None:
     if keyword.iskeyword(python_name):
         raise ReservedNameError(f"the {kind} {name!r} becomes the Python keyword {python_name!r}")
+
+
+def build_pass_name(loop_id: str) -> str:
+    return f"{build_python_name(loop_id)}_pass"
