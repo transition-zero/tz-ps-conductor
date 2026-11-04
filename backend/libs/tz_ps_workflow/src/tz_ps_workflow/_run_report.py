@@ -48,6 +48,9 @@ class RunReport:
             step_key, status=StepStatus.INFEASIBLE, finished_at=_build_now(), detail=detail
         )
 
+    def record_step_not_converged(self, step_key: str) -> None:
+        self._update_step(step_key, status=StepStatus.NOT_CONVERGED, finished_at=_build_now())
+
     def record_step_cancelled(self, step_key: str) -> None:
         self._update_step(step_key, status=StepStatus.CANCELLED, finished_at=_build_now())
 

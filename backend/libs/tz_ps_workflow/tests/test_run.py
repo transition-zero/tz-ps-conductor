@@ -13,20 +13,22 @@ from tz_ps_testing.workflow_runs import RUN_SECONDS, get_finished_run, list_step
 from tz_ps_workflow import (
     Branch,
     DuplicateStepNameError,
+    Finished,
     LoopBody,
     LoopInput,
     MissingArgumentError,
+    OnLimit,
     Output,
     StepOutsideRunError,
     StepPackageBrokenError,
     TypeMismatchError,
     UnknownStepError,
-    UnsupportedWorkflowError,
     Var,
     VariableNotFoundError,
     Workflow,
     WorkflowRun,
     list_steps,
+    loop_until,
 )
 
 _ARITHMETIC_STEPS = """\
@@ -375,37 +377,235 @@ def test_a_step_that_no_entry_point_announces_is_refused(
         workflow.run(start=1.0, path="out.txt")
 
 
-def test_a_workflow_with_a_condition_is_refused(steps: types.ModuleType) -> None:
+def _start_counting_workflow(steps: types.ModuleType) -> Workflow:
+    return (
+        _start_workflow().add_variable("goal", float).add_step("first", steps.add_one, Var("start"))
+    )
+
+
+def _build_counting_body(steps: types.ModuleType) -> LoopBody:
+    return (
+        LoopBody()
+        .add_step("add", steps.add_one, LoopInput())
+        .set_finished_when(Output("add") > Var("goal"), value=Output("add"))
+    )
+
+
+def test_a_loop_runs_its_passes_from_1_until_its_stop_condition_holds(
+    steps: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    written = tmp_path / "out.txt"
     workflow = (
-        _start_workflow()
-        .add_step("add", steps.add_one, Var("start"))
+        _start_counting_workflow(steps)
+        .add_loop_until("count", body=_build_counting_body(steps), max_passes=5)
+        .add_step("write", steps.write, path=Var("path"))
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=str(written), goal=4.5))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert list_step_keys_and_statuses(run) == [
+        ("first", StepStatus.SUCCEEDED),
+        ("count", StepStatus.SUCCEEDED),
+        ("count/1/add", StepStatus.SUCCEEDED),
+        ("count/2/add", StepStatus.SUCCEEDED),
+        ("count/3/add", StepStatus.SUCCEEDED),
+        ("write", StepStatus.SUCCEEDED),
+    ]
+    assert written.read_text(encoding="utf-8") == "5.0"
+
+
+def test_a_loop_at_its_pass_limit_ends_the_run_as_not_converged_and_keeps_its_last_pass(
+    steps: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    written = tmp_path / "out.txt"
+    workflow = (
+        _start_counting_workflow(steps)
+        .add_loop_until("count", body=_build_counting_body(steps), max_passes=2)
+        .add_step("write", steps.write, path=Var("path"))
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=str(written), goal=10.0))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.NOT_CONVERGED
+    assert list_step_keys_and_statuses(run) == [
+        ("first", StepStatus.SUCCEEDED),
+        ("count", StepStatus.NOT_CONVERGED),
+        ("count/1/add", StepStatus.SUCCEEDED),
+        ("count/2/add", StepStatus.SUCCEEDED),
+    ]
+    assert not written.exists()
+
+
+@pytest.mark.parametrize(
+    ("goal", "loop_status", "branch", "skipped", "value"),
+    [
+        (10.0, StepStatus.NOT_CONVERGED, "apart", "kept", "4.0"),
+        (2.5, StepStatus.SUCCEEDED, "kept", "apart", "3.0"),
+    ],
+    ids=["at-the-limit", "converged"],
+)
+def test_a_loop_that_continues_at_its_limit_gives_its_value_and_whether_it_converged(
+    steps: types.ModuleType,
+    tmp_path: Path,
+    goal: float,
+    loop_status: StepStatus,
+    branch: str,
+    skipped: str,
+    value: str,
+) -> None:
+    # Arrange
+    written = tmp_path / "out.txt"
+    result = Output("count")
+    workflow = (
+        _start_counting_workflow(steps)
+        .add_loop_until(
+            "count", body=_build_counting_body(steps), max_passes=2, on_limit=OnLimit.CONTINUE
+        )
         .add_condition(
-            "if-positive",
-            Var("start") > 0.0,
-            then=Branch().add_step("double", steps.double_later),
-            otherwise=Branch(),
+            "if-converged",
+            result.is_converged,
+            then=Branch().add_step("kept", steps.write, result.value, path=Var("path")),
+            otherwise=Branch().add_step("apart", steps.write, result.value, path=Var("path")),
         )
     )
 
-    with pytest.raises(UnsupportedWorkflowError, match="'if-positive'"):
-        workflow.run(start=1.0, path="out.txt")
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=str(written), goal=goal))
+
+    # Assert
+    statuses = dict(list_step_keys_and_statuses(run))
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert (statuses["count"], statuses[branch]) == (loop_status, StepStatus.SUCCEEDED)
+    assert skipped not in statuses
+    assert written.read_text(encoding="utf-8") == value
 
 
-def test_a_workflow_with_a_loop_is_refused(steps: types.ModuleType) -> None:
-    body = (
+def test_a_loop_inside_a_loop_keys_each_step_with_the_pass_of_each_loop(
+    steps: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    written = tmp_path / "out.txt"
+    outer = (
         LoopBody()
-        .add_step("positive", steps.is_positive)
-        .set_finished_when(Output("positive"), value=LoopInput())
-        .add_step("add", steps.add_one, LoopInput())
+        .add_loop_until("inner", body=_build_counting_body(steps), max_passes=3)
+        .add_step("double", steps.double_later)
+        .set_finished_when(Output("double") > Var("limit"), value=Output("double"))
     )
     workflow = (
-        _start_workflow()
-        .add_step("start-value", steps.add_one, Var("start"))
-        .add_loop_until("count-loop", body=body, max_passes=3)
+        _start_counting_workflow(steps)
+        .add_variable("limit", float)
+        .add_loop_until("outer", body=outer, max_passes=3)
+        .add_step("write", steps.write, path=Var("path"))
     )
 
-    with pytest.raises(UnsupportedWorkflowError, match="'count-loop'"):
-        workflow.run(start=1.0, path="out.txt")
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=str(written), goal=3.5, limit=20.0))
+
+    # Assert
+    assert [key for key, _ in list_step_keys_and_statuses(run)] == [
+        "first",
+        "outer",
+        "outer/1/inner",
+        "outer/1/inner/1/add",
+        "outer/1/inner/2/add",
+        "outer/1/double",
+        "outer/2/inner",
+        "outer/2/inner/1/add",
+        "outer/2/double",
+        "outer/3/inner",
+        "outer/3/inner/1/add",
+        "outer/3/double",
+        "write",
+    ]
+    assert written.read_text(encoding="utf-8") == "38.0"
+
+
+def test_a_pass_limit_below_1_fails_the_loop_before_its_first_pass(
+    steps: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    workflow = (
+        _start_counting_workflow(steps)
+        .add_variable("limit", int)
+        .add_loop_until("count", body=_build_counting_body(steps), max_passes=Var("limit"))
+    )
+
+    # Act
+    run = get_finished_run(
+        workflow.run(start=1.0, path=str(tmp_path / "out.txt"), goal=4.5, limit=0)
+    )
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert list_step_keys_and_statuses(run) == [
+        ("first", StepStatus.SUCCEEDED),
+        ("count", StepStatus.FAILED),
+    ]
+    assert run.list_step_statuses()[-1].error_type == "InvalidPassLimitError"
+
+
+def test_a_step_that_fails_in_a_pass_fails_its_loop_and_the_run(
+    steps: types.ModuleType, tmp_path: Path
+) -> None:
+    body = (
+        LoopBody()
+        .add_step("fail", steps.fail, LoopInput())
+        .set_finished_when(Output("fail") > Var("goal"), value=Output("fail"))
+    )
+    workflow = _start_counting_workflow(steps).add_loop_until("count", body=body, max_passes=3)
+
+    run = get_finished_run(workflow.run(start=1.0, path=str(tmp_path / "out.txt"), goal=4.5))
+
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert list_step_keys_and_statuses(run) == [
+        ("first", StepStatus.SUCCEEDED),
+        ("count", StepStatus.FAILED),
+        ("count/1/fail", StepStatus.FAILED),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("start", "branch", "value"), [(1.0, "plus", "2.0"), (-5.0, "double", "-10.0")]
+)
+def test_a_condition_runs_one_branch_and_the_other_branch_has_no_rows(
+    steps: types.ModuleType, tmp_path: Path, start: float, branch: str, value: str
+) -> None:
+    # Arrange
+    written = tmp_path / "out.txt"
+    workflow = (
+        _start_workflow()
+        .add_step("first", steps.add_one, Var("start"))
+        .add_condition(
+            "if-positive",
+            Var("start") > 0.0,
+            then=Branch().add_step("plus", steps.add_one, Var("start")),
+            otherwise=Branch().add_step("double", steps.double_later, Var("start")),
+        )
+        .add_step("write", steps.write, path=Var("path"))
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(start=start, path=str(written)))
+
+    # Assert
+    assert list_step_keys_and_statuses(run) == [
+        ("first", StepStatus.SUCCEEDED),
+        (branch, StepStatus.SUCCEEDED),
+        ("write", StepStatus.SUCCEEDED),
+    ]
+    assert written.read_text(encoding="utf-8") == value
+
+
+def test_a_loop_called_outside_a_run_is_refused() -> None:
+    with pytest.raises(StepOutsideRunError, match="'count'"):
+        loop_until(lambda value: Finished(value), start=1.0, max_passes=1, id="count")
 
 
 def test_a_step_called_with_no_id_is_a_plain_call(steps: types.ModuleType) -> None:
@@ -525,3 +725,22 @@ def test_run_answers_while_its_first_step_still_runs(waiting: types.ModuleType) 
     finally:
         waiting.released.set()
     assert get_finished_run(run).get_status() is WorkflowRunStatus.SUCCEEDED
+
+
+def test_a_step_inside_a_branch_that_no_entry_point_announces_is_refused(
+    steps: types.ModuleType, build_step_module: Callable[[str, str], types.ModuleType]
+) -> None:
+    loose = build_step_module("loose_steps", _LOOSE_STEPS)
+    workflow = (
+        _start_workflow()
+        .add_step("first", steps.add_one, Var("start"))
+        .add_condition(
+            "if-positive",
+            Var("start") > 0.0,
+            then=Branch().add_step("plus", loose.add_two),
+            otherwise=Branch(),
+        )
+    )
+
+    with pytest.raises(UnknownStepError, match="'loose_steps'"):
+        workflow.run(start=1.0, path="out.txt")
