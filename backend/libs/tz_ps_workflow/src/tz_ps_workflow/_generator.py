@@ -1,26 +1,31 @@
 from __future__ import annotations
 
-from enum import Enum
-from typing import Final, TypeAlias
+from collections.abc import Iterable, Sequence
 
-from tz_ps_workflow._graph import StepCall, Variable, WorkflowGraph
+from tz_ps_workflow._condition_code import build_condition_code
+from tz_ps_workflow._condition_layout import build_if_lines
+from tz_ps_workflow._conditions import iterate_condition_sides
+from tz_ps_workflow._graph import (
+    ConditionStep,
+    Step,
+    StepCall,
+    Variable,
+    WorkflowGraph,
+    iterate_steps,
+)
 from tz_ps_workflow._imports import list_imports
 from tz_ps_workflow._layout import (
     Assignment,
     Bracketed,
     Code,
-    Entry,
     ValueCode,
     build_import_lines,
     build_lines,
     build_signature_lines,
 )
 from tz_ps_workflow._names import build_output_name, build_python_name
-from tz_ps_workflow._references import Output, Var
-
-_Collection: TypeAlias = tuple[object, ...] | list[object] | dict[object, object]
-
-_BRACKETS: Final = {tuple: ("(", ")"), list: ("[", "]"), dict: ("{", "}")}
+from tz_ps_workflow._references import Output
+from tz_ps_workflow._value_code import build_string_literal, build_value_code
 
 
 def build_module_text(graph: WorkflowGraph, file_name: str) -> str:
@@ -42,78 +47,71 @@ def _build_import_block(graph: WorkflowGraph) -> list[str]:
 def _build_entry_function_lines(graph: WorkflowGraph) -> list[str]:
     parameters = tuple(_build_parameter_code(variable) for variable in graph.variables)
     signature = build_signature_lines(build_python_name(graph.name), parameters)
-    read = _list_read_step_ids(graph)
-    statements = [_build_step_statement(call, read) for call in graph.steps] or ["pass"]
-    body = [line for statement in statements for line in build_lines(statement, 1)]
-    return [*signature, *body]
+    body = _build_block_lines(graph.steps, 1, _list_read_step_ids(graph))
+    return [*signature, *(body or build_lines("pass", 1))]
 
 
 def _list_read_step_ids(graph: WorkflowGraph) -> set[str]:
-    values = (value for call in graph.steps for value in call.list_values())
+    values = (value for step in iterate_steps(graph.steps) for value in _list_read_values(step))
     return {value.step_id for value in values if isinstance(value, Output)}
+
+
+def _list_read_values(step: Step) -> Iterable[object]:
+    if isinstance(step, StepCall):
+        return step.list_values()
+    given = (step.branch_input,) if not (step.then and step.otherwise) else ()
+    return (*iterate_condition_sides(step.condition), *given)
 
 
 def _build_parameter_code(variable: Variable) -> ValueCode:
     annotation = f"{variable.name}: {variable.value_type.__name__}"
     if not variable.has_default:
         return annotation
-    return _build_value_code(variable.default, f"{annotation} = ")
+    return build_value_code(variable.default, f"{annotation} = ")
 
 
-def _build_step_statement(call: StepCall, read: set[str]) -> Code:
+def _build_block_lines(steps: Sequence[Step], depth: int, read: set[str]) -> list[str]:
+    return [line for step in steps for line in _build_step_lines(step, depth, read)]
+
+
+def _build_step_lines(step: Step, depth: int, read: set[str]) -> list[str]:
+    if isinstance(step, ConditionStep):
+        return _build_condition_lines(step, depth, read)
+    target = build_output_name(step.step_id) if step.step_id in read else None
+    return build_lines(_build_call_code(step, target), depth)
+
+
+def _build_call_code(call: StepCall, target: str | None) -> Code:
     items = (
-        *(_build_value_code(value) for value in call.arguments),
-        *(_build_value_code(value, f"{name}=") for name, value in call.keywords),
-        f"id={_build_string_literal(call.step_id)}",
+        *(build_value_code(value) for value in call.arguments),
+        *(build_value_code(value, f"{name}=") for name, value in call.keywords),
+        f"id={build_string_literal(call.step_id)}",
     )
     code = Bracketed(f"{call.function.__name__}(", items, ")")
-    if call.step_id not in read:
+    if target is None:
         return code
-    return Assignment(build_output_name(call.step_id), code)
+    return Assignment(target, code)
 
 
-def _build_value_code(value: object, prefix: str = "") -> ValueCode:
-    if isinstance(value, Var):
-        return f"{prefix}{value.name}"
-    if isinstance(value, Output):
-        return f"{prefix}{build_output_name(value.step_id)}"
-    if isinstance(value, Enum):
-        return f"{prefix}{type(value).__name__}.{value.name}"
-    if isinstance(value, tuple | list | dict) and value:
-        return _build_collection_code(value, prefix)
-    return f"{prefix}{_build_literal(value)}"
+def _build_condition_lines(step: ConditionStep, depth: int, read: set[str]) -> list[str]:
+    return [
+        *build_if_lines(build_condition_code(step.condition), depth),
+        *_build_branch_lines(step, step.then, depth + 1, read),
+        *build_lines("else:", depth),
+        *_build_branch_lines(step, step.otherwise, depth + 1, read),
+    ]
 
 
-def _build_collection_code(value: _Collection, prefix: str) -> Bracketed:
-    opening, closing = _BRACKETS[type(value)]
-    is_one_tuple = isinstance(value, tuple) and len(value) == 1
-    return Bracketed(f"{prefix}{opening}", _build_item_codes(value), closing, is_one_tuple)
-
-
-def _build_item_codes(value: _Collection) -> tuple[Code, ...]:
-    if isinstance(value, dict):
-        return tuple(
-            Entry(_build_value_code(key), _build_value_code(item)) for key, item in value.items()
-        )
-    return tuple(_build_value_code(item) for item in value)
-
-
-def _build_literal(value: object) -> str:
-    if isinstance(value, str):
-        return _build_string_literal(value)
-    if isinstance(value, float):
-        # ruff writes an exponent with no plus sign.
-        return repr(value).replace("e+", "e")
-    return repr(value)
-
-
-def _build_string_literal(text: str) -> str:
-    """Double quotes unless the text holds more of them than single quotes, as ruff formats."""
-    quote = "'" if text.count('"') > text.count("'") else '"'
-    return quote + "".join(_encode_character(character, quote) for character in text) + quote
-
-
-def _encode_character(character: str, quote: str) -> str:
-    if character in ("\\", quote):
-        return f"\\{character}"
-    return character if character.isprintable() else repr(character)[1:-1]
+def _build_branch_lines(
+    step: ConditionStep, steps: Sequence[Step], depth: int, read: set[str]
+) -> list[str]:
+    """Each branch ends by giving the condition's output, so a step after it reads one name."""
+    output = build_output_name(step.step_id)
+    if not steps:
+        return build_lines(Assignment(output, build_value_code(step.branch_input)), depth)
+    *leading, last = steps
+    lines = _build_block_lines(leading, depth, read)
+    if isinstance(last, StepCall):
+        return [*lines, *build_lines(_build_call_code(last, output), depth)]
+    given = Assignment(output, build_output_name(last.step_id))
+    return [*lines, *_build_condition_lines(last, depth, read), *build_lines(given, depth)]

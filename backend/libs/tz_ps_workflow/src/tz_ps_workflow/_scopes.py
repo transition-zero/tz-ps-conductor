@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from tz_ps_workflow._graph import WorkflowGraph
+from tz_ps_workflow._references import Output, Reference, Var
+from tz_ps_workflow._types import build_type_text, find_field_type
+from tz_ps_workflow.errors import StepNotFoundError, UnknownOutputAttributeError
+
+
+@dataclass(frozen=True)
+class Scope:
+    """What a step at one place in a workflow can read: the variables, and the outputs of the
+    steps before it in its own branch and in each block that holds it."""
+
+    graph: WorkflowGraph
+    outputs: Mapping[str, object] = field(default_factory=dict)
+
+    def build_with_output(self, step_id: str, output_type: object) -> Scope:
+        return Scope(self.graph, {**self.outputs, step_id: output_type})
+
+    def get_reference_type(self, reference: Reference, place: str) -> object:
+        if isinstance(reference, Var):
+            return self.graph.get_variable(reference.name).value_type
+        return self._get_output_type(reference, place)
+
+    def _get_output_type(self, output: Output, place: str) -> object:
+        if output.step_id not in self.outputs:
+            raise StepNotFoundError(
+                f"{place} reads the output of {output.step_id!r}, but no step before it has that "
+                "id at its level or a level that holds it"
+            )
+        output_type = self.outputs[output.step_id]
+        for index in range(len(output.attributes)):
+            output_type = _get_field_type(output, index, output_type, place)
+        return output_type
+
+
+def _get_field_type(output: Output, index: int, owner: object, place: str) -> object:
+    field_type = find_field_type(owner, output.attributes[index])
+    if field_type is None:
+        read = "".join(f".{name}" for name in output.attributes[:index])
+        raise UnknownOutputAttributeError(
+            f"{place} reads Output({output.step_id!r}){read}, which is {build_type_text(owner)} "
+            f"and has no field {output.attributes[index]!r}"
+        )
+    return field_type

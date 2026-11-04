@@ -6,6 +6,7 @@ import types
 from collections.abc import Callable
 from typing import Annotated, Any, Final, Union, get_args, get_origin, get_type_hints
 
+from pydantic import BaseModel
 from tz_ps_models import NetworkRef
 
 from tz_ps_workflow._step import is_step_enum
@@ -35,6 +36,13 @@ def is_assignable(source: object, target: object) -> bool:
     if not (isinstance(source, type) and isinstance(target, type)):
         return False
     return issubclass(source, target) or (target is float and issubclass(source, int))
+
+
+def find_field_type(owner: object, name: str) -> object | None:
+    if not (isinstance(owner, type) and issubclass(owner, BaseModel)):
+        return None
+    field = owner.model_fields.get(name)
+    return None if field is None else field.annotation
 
 
 def get_return_type(function: Callable[..., object]) -> object:

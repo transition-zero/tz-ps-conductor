@@ -1,21 +1,23 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
 from dataclasses import replace
 from inspect import Parameter
 from pathlib import Path
+from typing import ClassVar
 
-from tz_ps_workflow._arguments import StepArguments, build_step_call
+from tz_ps_workflow._blocks import StepBlock, validate_new_ids
 from tz_ps_workflow._generator import build_module_text
-from tz_ps_workflow._graph import Variable, WorkflowGraph
+from tz_ps_workflow._graph import Step, Variable, WorkflowGraph
 from tz_ps_workflow._module_names import validate_module_names
 from tz_ps_workflow._names import validate_workflow_name
+from tz_ps_workflow._references import Reference
+from tz_ps_workflow._validation import validate_graph
 from tz_ps_workflow._variables import build_variable
 
 
-class Workflow:
-    """Each call changes this workflow in place and answers it, so the calls chain."""
+class Workflow(StepBlock):
+    _first_input: ClassVar[Reference | None] = None
 
     def __init__(self, name: str) -> None:
         self._graph = WorkflowGraph(validate_workflow_name(name))
@@ -27,15 +29,6 @@ class Workflow:
         self._set_graph(replace(self._graph, variables=(*self._graph.variables, variable)))
         return self
 
-    def add_step(
-        self, step_id: str, function: Callable[..., object], /, *args: object, **kwargs: object
-    ) -> Workflow:
-        """A step that names no input reads the output of the step before it."""
-        arguments = StepArguments(args, kwargs)
-        call = build_step_call(self._graph, step_id, function, arguments)
-        self._set_graph(replace(self._graph, steps=(*self._graph.steps, call)))
-        return self
-
     def write(self, path: str | os.PathLike[str]) -> Workflow:
         target = Path(path)
         module = build_module_text(self._graph, target.name)
@@ -44,10 +37,18 @@ class Workflow:
 
     def copy(self) -> Workflow:
         copied = Workflow(self._graph.name)
-        # Safe to share: the graph is frozen, and add_step and add_variable copy every value.
+        # Safe to share: the graph is frozen, and every builder call copies the values it takes.
         copied._graph = self._graph
         return copied
 
+    def _list_steps(self) -> tuple[Step, ...]:
+        return self._graph.steps
+
+    def _add_built_step(self, step: Step) -> None:
+        validate_new_ids(f"the workflow {self._graph.name!r}", self._graph.steps, step)
+        self._set_graph(replace(self._graph, steps=(*self._graph.steps, step)))
+
     def _set_graph(self, graph: WorkflowGraph) -> None:
+        validate_graph(graph)
         validate_module_names(graph)
         self._graph = graph

@@ -39,6 +39,7 @@ from tz_ps_workflow import (
     Workflow,
     step,
 )
+from tz_ps_workflow._graph import StepCall
 
 from tz_ps_composer import Network
 
@@ -492,8 +493,14 @@ def test_add_step_keeps_its_own_copy_of_a_list_argument() -> None:
     descriptions.append(object())
 
     # Assert
-    assert workflow._graph.steps[-1].keywords == (("description", ["gas", 1]),)
-    assert copied._graph.steps[-1].keywords == (("description", ["gas", 1]),)
+    assert _get_last_keywords(workflow) == (("description", ["gas", 1]),)
+    assert _get_last_keywords(copied) == (("description", ["gas", 1]),)
+
+
+def _get_last_keywords(workflow: Workflow) -> tuple[tuple[str, object], ...]:
+    last = workflow._graph.steps[-1]
+    assert isinstance(last, StepCall)
+    return last.keywords
 
 
 class _CopiesToAnInt:

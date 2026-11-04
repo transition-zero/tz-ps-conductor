@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import subprocess
 import sys
 import types
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -46,3 +48,16 @@ def build_step_module(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str], t
         return module
 
     return build
+
+
+@pytest.fixture
+def run_ruff() -> Callable[..., subprocess.CompletedProcess[str]]:
+    def run(folder: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+        # The working directory and --isolated keep the backend's own ruff settings away.
+        command = [sys.executable, "-m", "ruff", *arguments]
+        options = ["--isolated", "--line-length", "100", "--target-version", "py313"]
+        return subprocess.run(
+            [*command, *options, "."], cwd=folder, capture_output=True, text=True, check=False
+        )
+
+    return run

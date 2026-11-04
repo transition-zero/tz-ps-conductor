@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from enum import Enum
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TypeAlias
 
-if TYPE_CHECKING:
-    from tz_ps_workflow._graph import WorkflowGraph
+from tz_ps_workflow._conditions import iterate_condition_sides
+from tz_ps_workflow._graph import Step, StepCall, WorkflowGraph, iterate_steps
 
 Importable: TypeAlias = type | Callable[..., object]
 _NaturalKey: TypeAlias = tuple[tuple[int, int], ...]
@@ -44,10 +44,18 @@ def iterate_imported_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     for variable in graph.variables:
         yield from _iterate_type_import(variable.value_type)
         yield from _iterate_value_imports(variable.default)
-    for call in graph.steps:
-        yield call.function.__module__, call.function.__name__
-        for value in call.list_values():
-            yield from _iterate_value_imports(value)
+    for step in iterate_steps(graph.steps):
+        yield from _iterate_step_imports(step)
+
+
+def _iterate_step_imports(step: Step) -> Iterator[tuple[str, str]]:
+    if isinstance(step, StepCall):
+        yield step.function.__module__, step.function.__name__
+        values: Iterable[object] = step.list_values()
+    else:
+        values = iterate_condition_sides(step.condition)
+    for value in values:
+        yield from _iterate_value_imports(value)
 
 
 def _iterate_type_import(value_type: type) -> Iterator[tuple[str, str]]:

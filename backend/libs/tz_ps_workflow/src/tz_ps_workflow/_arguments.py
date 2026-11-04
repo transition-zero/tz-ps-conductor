@@ -6,23 +6,13 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, Final
 
-from tz_ps_workflow._graph import StepCall, WorkflowGraph
+from tz_ps_workflow._graph import StepCall
 from tz_ps_workflow._names import validate_keyword_name, validate_step_id
-from tz_ps_workflow._references import Output, Var
+from tz_ps_workflow._references import Reference
 from tz_ps_workflow._step import get_step_definition, validate_importable_step
-from tz_ps_workflow._types import (
-    build_type_text,
-    get_annotations,
-    get_return_type,
-    is_assignable,
-)
+from tz_ps_workflow._types import get_annotations
 from tz_ps_workflow._values import validate_plain_value, validate_value_type
-from tz_ps_workflow.errors import (
-    DuplicateStepError,
-    MissingArgumentError,
-    TypeMismatchError,
-    UnknownArgumentError,
-)
+from tz_ps_workflow.errors import MissingArgumentError, UnknownArgumentError
 
 _POSITIONAL: Final = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
 
@@ -33,35 +23,55 @@ class StepArguments:
     keywords: dict[str, object]
 
 
+@dataclass(frozen=True)
+class BoundArgument:
+    name: str
+    value: object
+    annotation: Any
+
+    def build_place(self, call: StepCall) -> str:
+        return f"step {call.step_id!r}, argument {self.name!r},"
+
+
 def build_step_call(
-    graph: WorkflowGraph, step_id: str, function: Callable[..., object], arguments: StepArguments
+    previous: Reference | None,
+    step_id: str,
+    function: Callable[..., object],
+    arguments: StepArguments,
 ) -> StepCall:
-    _validate_new_step(graph, step_id, function)
+    """``previous`` is what the step reads when it names no input. A reference's type is
+    checked when the step joins its workflow."""
+    _validate_step(step_id, function)
     call = StepCall(
         step_id,
         function,
-        _build_arguments_with_input(graph, function, arguments),
+        _build_arguments_with_input(previous, function, arguments),
         tuple(arguments.keywords.items()),
     )
-    _validate_arguments(graph, call)
+    _validate_plain_arguments(call)
     # A copy, because the caller can still change a list or dict it passed after the check.
     return copy.deepcopy(call)
 
 
-def _validate_new_step(graph: WorkflowGraph, step_id: str, function: Callable[..., object]) -> None:
+def iterate_bound_arguments(call: StepCall) -> Iterator[BoundArgument]:
+    signature = inspect.signature(call.function)
+    annotations = get_annotations(call.function)
+    for name, value in _iterate_bound_values(signature, _build_bound_arguments(signature, call)):
+        yield BoundArgument(name, value, annotations[name])
+
+
+def _validate_step(step_id: str, function: Callable[..., object]) -> None:
     validate_step_id(step_id)
-    if graph.find_step(step_id) is not None:
-        raise DuplicateStepError(f"the workflow {graph.name!r} already has a step {step_id!r}")
     get_step_definition(function)
     validate_importable_step(function)
 
 
 def _build_arguments_with_input(
-    graph: WorkflowGraph, function: Callable[..., object], arguments: StepArguments
+    previous: Reference | None, function: Callable[..., object], arguments: StepArguments
 ) -> tuple[object, ...]:
     """A step whose arguments leave its first parameter unbound reads the step before it."""
-    if graph.steps and _is_first_parameter_unbound(function, arguments):
-        return (Output(graph.steps[-1].step_id), *arguments.positional)
+    if previous is not None and _is_first_parameter_unbound(function, arguments):
+        return (previous, *arguments.positional)
     return arguments.positional
 
 
@@ -72,12 +82,12 @@ def _is_first_parameter_unbound(function: Callable[..., object], arguments: Step
     return not arguments.positional and first.name not in arguments.keywords
 
 
-def _validate_arguments(graph: WorkflowGraph, call: StepCall) -> None:
-    signature = inspect.signature(call.function)
-    annotations = get_annotations(call.function)
-    for name, value in _iterate_bound_values(signature, _build_bound_arguments(signature, call)):
-        place = f"step {call.step_id!r}, argument {name!r},"
-        _validate_argument(graph, value, annotations[name], place)
+def _validate_plain_arguments(call: StepCall) -> None:
+    for argument in iterate_bound_arguments(call):
+        if not isinstance(argument.value, Reference):
+            place = argument.build_place(call)
+            validate_plain_value(argument.value, place)
+            validate_value_type(argument.value, argument.annotation, place)
 
 
 def _build_bound_arguments(signature: inspect.Signature, call: StepCall) -> inspect.BoundArguments:
@@ -105,24 +115,3 @@ def _iterate_bound_values(
             yield from ((name, entry) for entry in value.values())
         else:
             yield name, value
-
-
-def _validate_argument(graph: WorkflowGraph, value: object, annotation: Any, place: str) -> None:
-    if isinstance(value, Var | Output):
-        _validate_reference_type(_get_reference_type(graph, value), annotation, place)
-    else:
-        validate_plain_value(value, place)
-        validate_value_type(value, annotation, place)
-
-
-def _get_reference_type(graph: WorkflowGraph, reference: Var | Output) -> object:
-    if isinstance(reference, Var):
-        return graph.get_variable(reference.name).value_type
-    return get_return_type(graph.get_step(reference.step_id).function)
-
-
-def _validate_reference_type(source: object, target: object, place: str) -> None:
-    if not is_assignable(source, target):
-        raise TypeMismatchError(
-            f"{place} reads {build_type_text(source)}, which is not {build_type_text(target)}"
-        )

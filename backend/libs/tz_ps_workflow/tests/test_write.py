@@ -254,15 +254,6 @@ def _list_first_arguments(module: Path) -> dict[str, str]:
     }
 
 
-def _run_ruff(tmp_path: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
-    # The working directory and --isolated keep the backend's own ruff settings away.
-    command = [sys.executable, "-m", "ruff", *arguments]
-    options = ["--isolated", "--line-length", "100", "--target-version", "py313"]
-    return subprocess.run(
-        [*command, *options, "."], cwd=tmp_path, capture_output=True, text=True, check=False
-    )
-
-
 @pytest.mark.parametrize(
     ("build", "file_name", "expected"),
     [
@@ -325,12 +316,12 @@ def test_two_processes_with_different_hash_seeds_generate_an_equal_module(tmp_pa
 
 @pytest.mark.parametrize("file_name", sorted(_SAMPLES))
 def test_each_generated_module_passes_ruff_format_and_the_import_order_check(
-    tmp_path: Path, file_name: str
+    tmp_path: Path, file_name: str, run_ruff: Callable[..., subprocess.CompletedProcess[str]]
 ) -> None:
     _SAMPLES[file_name]().write(tmp_path / file_name)
 
-    formatted = _run_ruff(tmp_path, "format", "--check", "--diff")
-    imports = _run_ruff(tmp_path, "check", "--select", "I")
+    formatted = run_ruff(tmp_path, "format", "--check", "--diff")
+    imports = run_ruff(tmp_path, "check", "--select", "I")
 
     assert (formatted.returncode, formatted.stdout) == (0, "")
     assert imports.returncode == 0, imports.stdout
@@ -444,7 +435,9 @@ def scale10(net: Network) -> Network:
 
 
 def test_the_imports_are_sorted_as_ruff_sorts_them(
-    tmp_path: Path, build_step_module: Callable[[str, str], types.ModuleType]
+    tmp_path: Path,
+    build_step_module: Callable[[str, str], types.ModuleType],
+    run_ruff: Callable[..., subprocess.CompletedProcess[str]],
 ) -> None:
     alpha = build_step_module("alpha_steps", _SORTING_STEPS)
     (
@@ -463,7 +456,7 @@ def test_the_imports_are_sorted_as_ruff_sorts_them(
         "from tz_ps_models import NetworkRef",
         "from tz_ps_testing.workflow_steps import load",
     ]
-    assert _run_ruff(tmp_path, "check", "--select", "I").returncode == 0
+    assert run_ruff(tmp_path, "check", "--select", "I").returncode == 0
 
 
 def test_a_dict_entry_splits_its_value_when_its_key_fits(tmp_path: Path) -> None:

@@ -28,6 +28,24 @@ def set_marginal_cost(net: Network, generator: str, cost_per_mwh: float) -> Netw
     return net
 
 
+@step(name="testing.set_fuel_cost", version=1, recovery=Recovery.RECOMPUTE)
+def set_fuel_cost(net: Network, carrier: str, cost_per_mwh: float) -> Network:
+    for generator in net.list_components("Generator"):
+        if getattr(generator, "carrier", None) == carrier:
+            net.update_component("Generator", generator.name, set={"marginal_cost": cost_per_mwh})
+    return net
+
+
+@step(name="testing.list_component_names", version=1, recovery=Recovery.RECOMPUTE)
+def list_component_names(net: Network, component_type: str) -> tuple[str, ...]:
+    return tuple(component.name for component in net.list_components(component_type))
+
+
+@step(name="testing.get_fuel", version=1, recovery=Recovery.RECOMPUTE)
+def get_fuel(net: Network, generator: str) -> Fuel:
+    return Fuel(str(getattr(net.find_component("Generator", generator), "carrier", None)))
+
+
 @step(name="testing.set_carrier", version=1, recovery=Recovery.RECOMPUTE)
 def set_carrier(net: Network, generators: tuple[str, ...], carrier: Fuel) -> Network:
     for generator in generators:
