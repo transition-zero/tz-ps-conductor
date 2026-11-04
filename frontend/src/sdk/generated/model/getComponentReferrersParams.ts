@@ -54,18 +54,16 @@
  */
 
 export type GetComponentReferrersParams = {
-/**
- * The component type's url token, as in an item path (`buses`). A token the framework does not declare is refused with 422 `unknown-component-type`.
- * @minLength 1
- */
-type: string;
-/**
- * The component's name.
- * @minLength 1
- */
-name: string;
-/**
- * Read this version rather than the latest.
- */
-version?: string;
+  /**
+   * The component type's url token, as in an item path (`buses`). A token the framework does not declare is refused with 422 `unknown-component-type`.
+   * @minLength 1
+   */
+  type: string;
+  /**
+   * The component's name.
+   * @minLength 1
+   */
+  name: string;
+  /** Read this version rather than the latest. */
+  version?: string;
 };
