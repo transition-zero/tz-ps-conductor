@@ -19,14 +19,17 @@ class MeasuresSteps(Protocol):
     declares and its version lacks."""
 
     def list_runs_missing_measures(self) -> list[str]:
-        """Each succeeded run whose version lacks a measure its framework declares."""
+        """Each succeeded run whose version lacks a measure its framework declares that no
+        backfill under this application version failed to work out."""
         ...
 
     def write_missing_measures(self, run_id: str) -> MeasuresWritten:
         """Work out only the measures the run's version lacks, and add them to it.
 
         Report a failure in ``MeasuresWritten.failure`` rather than raising it, so one run
-        does not stop the backfill of the next. A repeat after it succeeded finds nothing
-        missing and writes nothing.
+        does not stop the backfill of the next, and record it on the run's version for each
+        measure, so ``list_runs_missing_measures`` leaves the run out until the application
+        version changes. A repeat after it succeeded finds nothing missing and writes
+        nothing.
         """
         ...

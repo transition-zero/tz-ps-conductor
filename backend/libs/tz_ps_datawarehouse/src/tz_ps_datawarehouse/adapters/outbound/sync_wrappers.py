@@ -14,6 +14,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
+    MeasureFailure,
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
@@ -285,6 +286,20 @@ class SyncNetworkWarehouse:
     ) -> None:
         self._loop_thread.run_until_complete(
             self._networks.update_run_values(key, run_values, version_id=version_id)
+        )
+
+    def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.record_measure_failures(key, failures, version_id=version_id)
+        )
+
+    def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_measure_failures(key, version_id=version_id)
         )
 
     def list_versions(

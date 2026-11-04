@@ -1151,3 +1151,84 @@ def _plant_a_second_entry_of_each_series_held_apart(root: Path) -> None:
     tree = _git.write_network_tree_over_partitions(root, name_segment, stored, parent)
     commit = _git.commit_tree(root, tree, parent, "planted", "", 2)
     _git.update_refs(root, [_git.RefUpdate(ref, commit, parent)])
+
+
+class TestRunValuesAddedToAVersionGoWithIt:
+    """Run values added after a version's commit sit under a ref of their own, which
+    nothing reaches once the version is gone."""
+
+    @staticmethod
+    def _add_run_values(
+        warehouse: GitJsonNetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        version_id: VersionId,
+    ) -> None:
+        added = build_solved_handover(
+            run_values=[("measure", "revenue", "Generator", "gas", None, 70.0)],
+            computed_measures=("revenue",),
+            prefix="measures/run-1",
+        ).handover.run_values
+        warehouse.update_run_values(KEY, added, version_id=version_id)
+
+    @staticmethod
+    def _list_run_values_refs(root: Path) -> list[str]:
+        return [ref for ref, _ in _git.list_refs(root, _git.RUN_VALUES_REFS_PREFIX)]
+
+    def test_deleting_the_network_deletes_them(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(_network(), "v1")
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+
+        # Act
+        warehouse.delete(KEY)
+
+        # Assert
+        assert self._list_run_values_refs(tmp_path) == []
+
+    def test_deleting_a_version_deletes_its_own_and_keeps_another_s(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(_network(), "v1")
+        second = warehouse.update(KEY, _network(), "v2", parent_version_id=first.version_id)
+        third = warehouse.update(KEY, _network(), "v3", parent_version_id=first.version_id)
+        self._add_run_values(warehouse, build_solved_handover, second.version_id)
+        self._add_run_values(warehouse, build_solved_handover, third.version_id)
+        kept = self._list_run_values_refs(tmp_path)
+        kept.remove(_git.build_run_values_ref(str(second.version_id)))
+
+        # Act
+        warehouse.delete_version(KEY, second.version_id)
+
+        # Assert
+        assert self._list_run_values_refs(tmp_path) == kept
+
+    def test_deleting_the_project_with_its_networks_deletes_them(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(_network(), "v1")
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+
+        # Act
+        project_warehouse.delete("acme", cascade=True)
+
+        # Assert
+        assert self._list_run_values_refs(tmp_path) == []

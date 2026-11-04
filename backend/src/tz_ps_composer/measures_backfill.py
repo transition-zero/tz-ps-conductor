@@ -7,8 +7,9 @@ import logging
 from collections.abc import Iterator
 
 from tz_ps_datawarehouse import NetworkWarehouse
+from tz_ps_durable_runner import APPLICATION_VERSION
 from tz_ps_expressions import list_framework_measures
-from tz_ps_models import JobStatus, NetworkKey, RunValueKind, VersionId
+from tz_ps_models import JobStatus, MeasureFailure, NetworkKey, RunValueKind, VersionId
 from tz_ps_ports import (
     MeasuresRequest,
     MeasuresWriter,
@@ -18,6 +19,8 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
+from tz_ps_composer.errors import MeasuresNotWorkedOutError
+
 logger = logging.getLogger(__name__)
 
 _PAGE = 200
@@ -26,19 +29,42 @@ _PAGE = 200
 def list_missing_measures(
     networks: NetworkWarehouse, key: NetworkKey, version: VersionId
 ) -> list[str]:
-    """The measures the version's framework declares that the version does not hold; none
-    on a warehouse that keeps no run values, where no measure can be added."""
+    """The measures the version's framework declares that the version does not hold, but
+    for those ``list_failed_measures`` answers; none on a warehouse that keeps no run
+    values, where no measure can be added."""
+    unheld, failed = _read_unheld_measures(networks, key, version)
+    return [measure for measure in unheld if measure not in failed]
+
+
+def list_failed_measures(
+    networks: NetworkWarehouse, key: NetworkKey, version: VersionId
+) -> list[MeasureFailure]:
+    """The measures the version does not hold that a backfill under this
+    ``APPLICATION_VERSION`` could not work out. A backfill under another tries them again."""
+    unheld, failed = _read_unheld_measures(networks, key, version)
+    return [failed[measure] for measure in sorted(unheld) if measure in failed]
+
+
+def _read_unheld_measures(
+    networks: NetworkWarehouse, key: NetworkKey, version: VersionId
+) -> tuple[list[str], dict[str, MeasureFailure]]:
     if not networks.keeps_run_values:
-        return []
+        return [], {}
     framework = networks.get_record(key, version_id=version).framework_name
     held = {
         held.name
         for held in networks.list_run_value_names(key, version_id=version)
         if held.kind is RunValueKind.MEASURE
     }
-    return [
+    failed = {
+        failure.measure: failure
+        for failure in networks.list_measure_failures(key, version_id=version)
+        if failure.application_version == APPLICATION_VERSION
+    }
+    unheld = [
         measure.name for measure in list_framework_measures(framework) if measure.name not in held
     ]
+    return unheld, failed
 
 
 class MeasuresBackfill:
@@ -68,12 +94,27 @@ class MeasuresBackfill:
         missing = list_missing_measures(self._networks, key, version)
         if not missing:
             return MeasuresWritten(run_id, ())
+        try:
+            self._write_measures(run_id, key, version, missing)
+        except Exception as failure:
+            logger.exception("could not work out the measures %s of run %r", missing, run_id)
+            reason = f"{type(failure).__name__}: {failure}"
+            self._networks.record_measure_failures(
+                key,
+                [MeasureFailure(measure, reason, APPLICATION_VERSION) for measure in missing],
+                version_id=version,
+            )
+            return MeasuresWritten(run_id, (), reason)
+        logger.info("run %r gained the measures %s", run_id, ", ".join(missing))
+        return MeasuresWritten(run_id, tuple(missing))
+
+    def _write_measures(
+        self, run_id: str, key: NetworkKey, version: VersionId, missing: list[str]
+    ) -> None:
         framework = self._networks.get_record(key, version_id=version).framework_name
         solver = self._solvers.get_solver(framework)
         if not isinstance(solver, MeasuresWriter):
-            return MeasuresWritten(
-                run_id, (), f"the {framework} solver cannot work out the measures of a run"
-            )
+            raise MeasuresNotWorkedOutError(framework)
         handover = self._handovers.build_measures_handover(run_id)
         written = handover.run_values
         if written is None:
@@ -88,8 +129,6 @@ class MeasuresBackfill:
             self._networks.update_run_values(key, written, version_id=version)
         finally:
             handover.discard()
-        logger.info("run %r gained the measures %s", run_id, ", ".join(missing))
-        return MeasuresWritten(run_id, tuple(missing))
 
     def _iterate_succeeded_runs(self) -> Iterator[str]:
         offset = 0

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -41,6 +41,7 @@ from tz_ps_models import (
     ComponentSelection,
     CopiedFrom,
     FloatArray,
+    MeasureFailure,
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
@@ -80,8 +81,10 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     copy_run_values,
+    read_measure_failures,
     read_run_value_names,
     read_run_value_table,
+    write_measure_failures,
     write_merged_run_values,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
@@ -978,16 +981,56 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
+        self._write_run_values_successor(
+            key,
+            version_id,
+            lambda held, fresh: write_merged_run_values(held, run_values, fresh, self._limits),
+        )
+        logger.info(
+            "added run values to version %s of network %r (project %r)",
+            version_id,
+            key.name,
+            key.project,
+        )
+
+    def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        self._write_run_values_successor(
+            key,
+            version_id,
+            lambda held, fresh: write_measure_failures(held, failures, fresh, self._limits),
+        )
+        logger.info(
+            "recorded %d measure failure(s) on version %s of network %r (project %r)",
+            len(failures),
+            version_id,
+            key.name,
+            key.project,
+        )
+
+    def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        with self._hold_existing_record(key) as path:
+            if version_id is not None:
+                self._validate_version(path, key, version_id)
+            name = find_run_values_name(StoredNetwork.payload_in(path))
+            held = None if name is None else build_run_values_path(path, name)
+            return read_measure_failures(held, self._limits)
+
+    def _write_run_values_successor(
+        self, key: NetworkKey, version_id: VersionId, write: Callable[[Path | None, Path], None]
+    ) -> None:
+        """``write`` takes the version's run values file and writes its successor."""
         with self._hold_existing_record(key) as path:
             self._validate_version(path, key, version_id)
             payload = StoredNetwork.payload_in(path)
             held = find_run_values_name(payload)
             fresh = build_fresh_run_values_name()
-            write_merged_run_values(
+            write(
                 None if held is None else build_run_values_path(path, held),
-                run_values,
                 build_run_values_path(path, fresh),
-                self._limits,
             )
             # Written out: a record from before version tokens reads its id off the mtime
             # this write moves.
@@ -995,12 +1038,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             updated = {**payload, VERSION_KEY: str(version), RUN_VALUES_KEY: fresh}
             write_atomically(path, json.dumps(updated, indent=2) + "\n")
             discard_run_values_except(path, keep=fresh)
-        logger.info(
-            "added run values to version %s of network %r (project %r)",
-            version_id,
-            key.name,
-            key.project,
-        )
 
     def list_versions(
         self,

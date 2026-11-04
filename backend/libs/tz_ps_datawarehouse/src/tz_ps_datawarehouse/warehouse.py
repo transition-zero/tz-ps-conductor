@@ -35,6 +35,7 @@ from tz_ps_models import (
     CopiedFrom,
     CustomConstraint,
     DerivedValue,
+    MeasureFailure,
     NamedModel,
     NetworkAlias,
     NetworkDiff,
@@ -830,6 +831,23 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        """Record that the measures of ``failures`` could not be added to version
+        ``version_id``, each in place of a failure recorded before for its measure. The
+        version keeps every value it holds and its id, and a measure ``update_run_values``
+        adds later is no longer failed. Raises as ``update_run_values`` does.
+        """
+        ...
+
+    def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        """The failures recorded on the version, by measure. Raises as
+        ``list_run_value_names`` does."""
+        ...
+
     def list_versions(
         self,
         key: NetworkKey,
@@ -1068,6 +1086,14 @@ class AsyncNetworkWarehouse(Protocol):
     async def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None: ...
+
+    async def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None: ...
+
+    async def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]: ...
 
     async def list_versions(
         self,

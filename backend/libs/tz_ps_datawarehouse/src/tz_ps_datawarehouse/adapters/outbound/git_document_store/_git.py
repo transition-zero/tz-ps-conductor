@@ -30,7 +30,7 @@ import subprocess
 import tempfile
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -963,6 +963,20 @@ def build_run_values_ref(commit_sha: str) -> str:
     return f"{RUN_VALUES_REFS_PREFIX}{commit_sha}"
 
 
+def list_run_values_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """The (ref, blob sha) pairs of ``refs`` holding run values added to one of
+    ``commit_shas``. A delete of those versions takes them, since no read reaches them
+    after it."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(RUN_VALUES_REFS_PREFIX)
+        and ref.removeprefix(RUN_VALUES_REFS_PREFIX) in commit_shas
+    ]
+
+
 def find_run_values_sha(root: Path, commit_sha: str) -> str | None:
     """The blob of the version's run values: the ref's when any were added after its
     commit, otherwise the commit's own file, or None when it holds neither."""
@@ -1553,7 +1567,8 @@ def _list_refs_a_recreated_network_replaces(
     versions = list_refs(root, f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/")
     shas = {sha for _, sha in versions}
     attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
-    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts]]
+    added = list_run_values_refs_naming(list_refs(root, RUN_VALUES_REFS_PREFIX), shas)
+    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added]]
 
 
 def _is_network_at_git_tip(

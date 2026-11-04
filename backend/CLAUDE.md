@@ -500,6 +500,9 @@ The run and job contracts are the `RunStore` docstrings
   process or the log capture in `_solve_once`, needs none. Start-up fails the solves a
   bump strands and runs the stranded imports again from the staged file (owner,
   2026-10-10).
+- **Bump `APPLICATION_VERSION` too when a framework's measures, or how they are worked
+  out, change.** The measures backfill records each measure it could not work out under
+  that version and does not try it again until the version moves (owner, 2026-11-04).
 - **The run store logs its submit and replay lines inside its own `set_log_context`,**
   because `Runner.solve` and the routes hold only the request id, so the run and job ids
   are not yet set where those lines are made.

@@ -15,6 +15,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
+    MeasureFailure,
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
@@ -256,6 +257,18 @@ class ThreadedNetworkWarehouse:
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
         await to_thread(self._networks.update_run_values, key, run_values, version_id=version_id)
+
+    async def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        await to_thread(
+            self._networks.record_measure_failures, key, failures, version_id=version_id
+        )
+
+    async def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        return await to_thread(self._networks.list_measure_failures, key, version_id=version_id)
 
     async def list_versions(
         self,

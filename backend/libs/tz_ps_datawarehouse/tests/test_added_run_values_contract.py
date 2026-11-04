@@ -16,6 +16,7 @@ from tz_ps_datawarehouse import (
     VersionNotFoundError,
 )
 from tz_ps_models import (
+    MeasureFailure,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -90,6 +91,9 @@ def _added(
     return held
 
 
+OPEX_FAILED = MeasureFailure("opex", "SolveFailedError: out of memory", "12")
+
+
 def _read_totals(stored: NetworkWarehouse, version_id: VersionId) -> dict[str, float]:
     table = stored.read_run_values(KEY, RunValuesQuery(), version_id=version_id)
     return {group.name: group.total for group in table.groups}
@@ -108,6 +112,12 @@ class TestABackendThatKeepsNone:
 
         with pytest.raises(RunValuesNotKeptError):
             stored.update_run_values(KEY, _added(build_solved_handover), version_id=version_id)
+
+    def test_recording_a_failure_is_refused(self, stored: NetworkWarehouse) -> None:
+        version_id = stored.get_record(KEY).version.version_id
+
+        with pytest.raises(RunValuesNotKeptError):
+            stored.record_measure_failures(KEY, [OPEX_FAILED], version_id=version_id)
 
 
 @pytest.mark.usefixtures("needs_series")
@@ -233,6 +243,81 @@ class TestABackendThatKeepsThem:
 
         renamed = NetworkKey(project="acme-renamed", name=KEY.name)
         assert stored.list_run_value_names(renamed) == _measures("revenue", "supply")
+
+    def test_a_recorded_failure_is_listed_and_the_version_keeps_its_values_and_id(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        info = _solve(stored, build_solved_handover)
+
+        # Act
+        stored.record_measure_failures(KEY, [OPEX_FAILED], version_id=info.version_id)
+
+        # Assert
+        assert stored.list_measure_failures(KEY, version_id=info.version_id) == [OPEX_FAILED]
+        assert _read_totals(stored, info.version_id) == {"supply": 900.0}
+        assert stored.list_run_value_names(KEY, version_id=info.version_id) == _measures("supply")
+        assert stored.get_record(KEY).version.version_id == info.version_id
+
+    def test_a_version_whose_solve_handed_over_none_records_a_failure(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        info = _solve(stored, build_solved_handover, run_values=None)
+
+        stored.record_measure_failures(KEY, [OPEX_FAILED], version_id=info.version_id)
+
+        assert stored.list_measure_failures(KEY, version_id=info.version_id) == [OPEX_FAILED]
+        assert stored.list_run_value_names(KEY, version_id=info.version_id) == []
+
+    def test_a_failure_recorded_again_replaces_its_measure_s_and_keeps_the_others(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        info = _solve(stored, build_solved_handover)
+        capex = MeasureFailure("capex", "SolveFailedError: out of memory", "12")
+        stored.record_measure_failures(KEY, [OPEX_FAILED, capex], version_id=info.version_id)
+        again = MeasureFailure("opex", "KeyError: 'marginal_cost'", "13")
+
+        # Act
+        stored.record_measure_failures(KEY, [again], version_id=info.version_id)
+
+        # Assert
+        assert stored.list_measure_failures(KEY, version_id=info.version_id) == [capex, again]
+
+    def test_a_measure_added_after_its_failure_is_no_longer_failed(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        info = _solve(stored, build_solved_handover)
+        revenue = MeasureFailure("revenue", "SolveFailedError: out of memory", "12")
+        stored.record_measure_failures(KEY, [OPEX_FAILED, revenue], version_id=info.version_id)
+
+        # Act
+        stored.update_run_values(KEY, _added(build_solved_handover), version_id=info.version_id)
+
+        # Assert
+        assert stored.list_measure_failures(KEY, version_id=info.version_id) == [OPEX_FAILED]
+        assert _read_totals(stored, info.version_id) == {"revenue": 70.0, "supply": 900.0}
+
+    def test_recorded_failures_follow_the_network_through_its_project_s_rename(
+        self,
+        stored: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        info = _solve(stored, build_solved_handover)
+        stored.record_measure_failures(KEY, [OPEX_FAILED], version_id=info.version_id)
+
+        projects.rename(KEY.project, "acme-renamed")
+
+        renamed = NetworkKey(project="acme-renamed", name=KEY.name)
+        assert stored.list_measure_failures(renamed) == [OPEX_FAILED]
+
+    def test_recording_a_failure_on_an_unknown_version_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        with pytest.raises(VersionNotFoundError):
+            stored.record_measure_failures(KEY, [OPEX_FAILED], version_id=VersionId("0" * 40))
 
 
 class TestAVersionHistory:

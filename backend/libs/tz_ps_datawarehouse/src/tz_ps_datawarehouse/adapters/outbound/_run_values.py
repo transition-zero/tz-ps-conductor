@@ -3,8 +3,9 @@ warehouses keep beside the version's series and copy across without reading."""
 
 from __future__ import annotations
 
+import json
 import shutil
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -12,7 +13,9 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     COMPUTED_MEASURES_KEY,
+    FAILED_MEASURES_KEY,
     RUN_VALUES_COLUMNS,
+    MeasureFailure,
     RunValueGroup,
     RunValueKind,
     RunValueName,
@@ -31,6 +34,16 @@ if TYPE_CHECKING:
 RUN_VALUES_FILE = "run_values.parquet"
 
 _COMPONENTS = "components"
+
+_RUN_VALUE_TYPES = {
+    "kind": "VARCHAR",
+    "name": "VARCHAR",
+    "component_type": "VARCHAR",
+    "component_name": "VARCHAR",
+    "timestep_index": "INTEGER",
+    "value": "DOUBLE",
+}
+"""As a solver writes them, for a file recording only failures."""
 
 _IDENTITY_FIELDS = {COMPONENT_TYPE_KEY: "component_type", COMPONENT_KEY: "name"}
 
@@ -94,41 +107,111 @@ def _write_merged_file(
     incoming_source = f"read_parquet({encode_sql_literal(incoming.as_posix())})"
     if held is None or not held.is_file():
         kept_measures: set[str] = set()
+        failures: dict[str, MeasureFailure] = {}
         query = f"SELECT * FROM {incoming_source}"
+        parameters: list[Any] = []
     else:
         held_source = f"read_parquet({encode_sql_literal(held.as_posix())})"
-        kept_measures = _read_computed_measures(connection, held) | {
-            str(row[0])
-            for row in connection.execute(
-                f"SELECT DISTINCT name FROM {held_source} WHERE kind = ?",
-                [RunValueKind.MEASURE.value],
-            ).fetchall()
-        }
+        kept_measures = _read_held_measures(connection, held)
+        failures = _read_failures(connection, held)
         query = (
             f"SELECT * FROM {held_source} UNION ALL BY NAME SELECT * FROM {incoming_source} "
             "WHERE NOT (kind = ? AND list_contains(?, name))"
         )
+        parameters = [RunValueKind.MEASURE.value, sorted(kept_measures)]
     computed = kept_measures | _read_computed_measures(connection, incoming)
-    parameters: list[Any] = (
-        []
-        if held is None or not held.is_file()
-        else [RunValueKind.MEASURE.value, sorted(kept_measures)]
-    )
+    _copy_with_metadata(connection, query, parameters, destination, computed, failures)
+
+
+def write_measure_failures(
+    held: Path | None, failures: Iterable[MeasureFailure], destination: Path, limits: DuckdbLimits
+) -> None:
+    """Writes ``held``'s rows to ``destination`` with ``failures`` recorded, each in place
+    of one recorded before for its measure."""
+    with _open_connection(limits) as connection:
+        if held is None or not held.is_file():
+            computed: set[str] = set()
+            recorded: dict[str, MeasureFailure] = {}
+            projection = ", ".join(
+                f"NULL::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
+            )
+            query = f"SELECT {projection} WHERE false"
+        else:
+            computed = _read_held_measures(connection, held)
+            recorded = _read_failures(connection, held)
+            query = f"SELECT * FROM read_parquet({encode_sql_literal(held.as_posix())})"
+        recorded.update((failure.measure, failure) for failure in failures)
+        _copy_with_metadata(connection, query, [], destination, computed, recorded)
+
+
+def read_measure_failures(path: Path | None, limits: DuckdbLimits) -> list[MeasureFailure]:
+    if path is None or not path.is_file():
+        return []
+    with _open_connection(limits) as connection:
+        failures = _read_failures(connection, path)
+    return [failures[measure] for measure in sorted(failures)]
+
+
+def _copy_with_metadata(
+    connection: duckdb.DuckDBPyConnection,
+    query: str,
+    parameters: list[Any],
+    destination: Path,
+    computed: set[str],
+    failures: Mapping[str, MeasureFailure],
+) -> None:
+    """A measure computed is no longer failed, so its failure is dropped."""
     columns = ", ".join(RUN_VALUES_COLUMNS)
-    metadata = encode_sql_literal(",".join(sorted(computed)))
+    failed = {
+        measure: {"reason": failure.reason, "application_version": failure.application_version}
+        for measure, failure in sorted(failures.items())
+        if measure not in computed
+    }
+    metadata = (
+        f"{COMPUTED_MEASURES_KEY}: {encode_sql_literal(','.join(sorted(computed)))}, "
+        f"{FAILED_MEASURES_KEY}: {encode_sql_literal(json.dumps(failed))}"
+    )
     connection.execute(
         f"COPY (SELECT {columns} FROM ({query})) TO {encode_sql_literal(destination.as_posix())} "
-        f"(FORMAT PARQUET, KV_METADATA {{{COMPUTED_MEASURES_KEY}: {metadata}}})",
+        f"(FORMAT PARQUET, KV_METADATA {{{metadata}}})",
         parameters,
     )
 
 
-def _read_computed_measures(connection: duckdb.DuckDBPyConnection, path: Path) -> set[str]:
+def _read_held_measures(connection: duckdb.DuckDBPyConnection, path: Path) -> set[str]:
+    return _read_computed_measures(connection, path) | {
+        str(row[0])
+        for row in connection.execute(
+            f"SELECT DISTINCT name FROM read_parquet({encode_sql_literal(path.as_posix())}) "
+            "WHERE kind = ?",
+            [RunValueKind.MEASURE.value],
+        ).fetchall()
+    }
+
+
+def _read_metadata(connection: duckdb.DuckDBPyConnection, path: Path, key: str) -> list[str]:
     rows = connection.execute(
         "SELECT decode(value) FROM parquet_kv_metadata(?) WHERE decode(key) = ?",
-        [path.as_posix(), COMPUTED_MEASURES_KEY],
+        [path.as_posix(), key],
     ).fetchall()
-    return {name for row in rows for name in str(row[0]).split(",") if name}
+    return [str(row[0]) for row in rows]
+
+
+def _read_computed_measures(connection: duckdb.DuckDBPyConnection, path: Path) -> set[str]:
+    return {
+        name
+        for value in _read_metadata(connection, path, COMPUTED_MEASURES_KEY)
+        for name in value.split(",")
+        if name
+    }
+
+
+def _read_failures(connection: duckdb.DuckDBPyConnection, path: Path) -> dict[str, MeasureFailure]:
+    return {
+        measure: MeasureFailure(measure, str(held["reason"]), str(held["application_version"]))
+        for value in _read_metadata(connection, path, FAILED_MEASURES_KEY)
+        for measure, held in json.loads(value).items()
+    }
 
 
 def read_run_value_table(
