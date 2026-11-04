@@ -20,8 +20,12 @@ from sqlalchemy import (
     or_,
     select,
 )
-from tz_ps_models import JobStatus, NetworkRef, Outcome, RunMeasurements, VersionId
+from tz_ps_models import JobStatus, Outcome, RunMeasurements, VersionId
 
+from tz_ps_datawarehouse.adapters.outbound._run_kinds import (
+    serialize_run_input,
+    serialize_run_target,
+)
 from tz_ps_datawarehouse.run_store import RunFilter, RunNameSpan, RunRequest
 
 LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
@@ -58,7 +62,8 @@ class RunStatements:
     def build_run_insert(self, run: NewRun) -> Insert:
         return self._runs.insert().values(
             run_id=run.run_id,
-            **_parse_network_columns(run.request.network),
+            **serialize_run_input(run.request.input),
+            **serialize_run_target(run.request.target),
             solve_params_json=json.dumps(dict(run.request.solve_params)),
             created_at=self._build_now(),
             finished_at=None,
@@ -224,7 +229,7 @@ class RunStatements:
 
     def _build_columns_naming(self, filter: RunFilter | None) -> list[ColumnElement[bool]]:
         """A field left None is skipped rather than compared: a predicate for None renders
-        as IS NULL, which would match only the runs of a model never saved."""
+        as IS NULL, which would match only the runs that read a handover."""
         if filter is None:
             return []
         runs = self._runs
@@ -258,14 +263,4 @@ def _serialize_measurements(measurements: RunMeasurements | None) -> dict[str, A
     return {
         "objective": None if objective is None else str(objective),
         "solve_seconds": measurements.solve_seconds,
-    }
-
-
-def _parse_network_columns(network: NetworkRef | None) -> dict[str, str | None]:
-    if network is None:
-        return {"network_project": None, "network_name": None, "network_version_id": None}
-    return {
-        "network_project": network.project,
-        "network_name": network.name,
-        "network_version_id": network.version_id,
     }

@@ -422,6 +422,7 @@ def open_series_connection(
     limits: DuckdbLimits,
     series_values: Mapping[SeriesIdentity, FloatArray],
     parquet: StoredObject | None = None,
+    named: Mapping[str, StoredObject] | None = None,
 ) -> Iterator[duckdb.DuckDBPyConnection]:
     """A connection whose ``SERIES_VIEW`` holds ``series_values``. Its scratch folder is
     removed after the connection closes, because Windows cannot remove a file that is
@@ -429,17 +430,19 @@ def open_series_connection(
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
     with (
         TemporaryDirectory(dir=limits.temp_directory) as scratch,
-        _open_connection(limits, parquet) as connection,
+        _open_connection(limits, parquet, named) as connection,
     ):
         create_series_view(connection, series_values, Path(scratch))
         yield connection
 
 
 def _open_connection(
-    limits: DuckdbLimits, parquet: StoredObject | None = None
+    limits: DuckdbLimits,
+    parquet: StoredObject | None = None,
+    named: Mapping[str, StoredObject] | None = None,
 ) -> duckdb.DuckDBPyConnection:
-    """``parquet`` registers the filesystem that resolves ``SERIES_URL``, so a statement
-    can name it without holding its key."""
+    """``parquet`` registers the filesystem that resolves ``SERIES_URL``, and each of
+    ``named`` beside it, so a statement can name an object without holding its key."""
     import duckdb
 
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
@@ -447,7 +450,7 @@ def _open_connection(
     for setting, value in limits.settings:
         connection.execute(f"SET {setting}={encode_sql_literal(value)}")
     if parquet is not None:
-        connection.register_filesystem(StoredObjectFileSystem(series=parquet))
+        connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
     return connection
 
 
@@ -532,10 +535,10 @@ def _create_wanted_sources_table(
     )
 
 
-def _build_update_rows_query(table: str) -> str:
+def _build_update_rows_query(table: str, url: str = SERIES_URL) -> str:
     return (
         f"SELECT {', '.join(SERIES_COLUMNS)} "
-        f"FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
+        f"FROM read_parquet({encode_sql_literal(url)}) "
         f"SEMI JOIN {table} USING ({', '.join(_IDENTITY_COLUMNS)})"
     )
 

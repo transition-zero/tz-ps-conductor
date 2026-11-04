@@ -8,7 +8,19 @@ import pytest
 from dbos import DBOS
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import DbosExecutor, RetryPolicy
-from tz_ps_models import NetworkRef, RecordResult
+from tz_ps_models import (
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
+    RecordResult,
+    RunInput,
+    RunTarget,
+    StoredVersionInput,
+    VersionId,
+)
 from tz_ps_ports import SolveSteps
 
 _TIMEOUT_SECONDS = 30.0
@@ -32,7 +44,7 @@ class RecordingDispatches(SqliteRunStore):
 
 def test_an_enqueued_solve_reaches_the_worker(
     start_durable: LaunchDurable,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
@@ -40,7 +52,7 @@ def test_an_enqueued_solve_reaches_the_worker(
     start_durable(work)
 
     DbosExecutor(RecordingDispatches(jobs_url), _RETRIES, _RETRIES).submit_solve(
-        "job-1", network, {"solver_name": "highs"}
+        "job-1", stored_version, NewVersionTarget(), {"solver_name": "highs"}
     )
 
     assert work.called.wait(timeout=_TIMEOUT_SECONDS)
@@ -51,7 +63,7 @@ def test_an_enqueued_solve_reaches_the_worker(
 
 def test_solve_returns_before_the_worker_finishes(
     start_durable: LaunchDurable,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     blocking_work: WorkFactory,
     jobs_url: str,
 ) -> None:
@@ -59,7 +71,7 @@ def test_solve_returns_before_the_worker_finishes(
     start_durable(work)
 
     DbosExecutor(RecordingDispatches(jobs_url), _RETRIES, _RETRIES).submit_solve(
-        "job-2", network, {}
+        "job-2", stored_version, NewVersionTarget(), {}
     )
     try:
         assert work.started.wait(timeout=_TIMEOUT_SECONDS)
@@ -69,7 +81,7 @@ def test_solve_returns_before_the_worker_finishes(
 
 def test_the_workflow_id_is_recorded_and_distinct_from_the_job_id(
     start_durable: LaunchDurable,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
@@ -77,7 +89,9 @@ def test_the_workflow_id_is_recorded_and_distinct_from_the_job_id(
     start_durable(work)
     dispatches = RecordingDispatches(jobs_url)
 
-    DbosExecutor(dispatches, _RETRIES, _RETRIES).submit_solve("job-3", network, {})
+    DbosExecutor(dispatches, _RETRIES, _RETRIES).submit_solve(
+        "job-3", stored_version, NewVersionTarget(), {}
+    )
     assert work.called.wait(timeout=_TIMEOUT_SECONDS)
 
     (job_id, workflow_id) = dispatches.calls[0]
@@ -89,7 +103,7 @@ def test_the_workflow_id_is_recorded_and_distinct_from_the_job_id(
 
 def test_the_dispatch_is_recorded_before_the_workflow_is_enqueued(
     start_durable: LaunchDurable,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
@@ -101,14 +115,14 @@ def test_the_dispatch_is_recorded_before_the_workflow_is_enqueued(
 
     with pytest.raises(RuntimeError):
         DbosExecutor(FailingDispatches(jobs_url), _RETRIES, _RETRIES).submit_solve(
-            "job-order", network, {}
+            "job-order", stored_version, NewVersionTarget(), {}
         )
     assert DBOS.get_workflow_status("job-order") is None
 
 
 def test_a_job_another_dispatch_already_holds_is_not_enqueued(
     start_durable: LaunchDurable,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
@@ -120,37 +134,58 @@ def test_a_job_another_dispatch_already_holds_is_not_enqueued(
             return RecordResult.DUPLICATE
 
     dispatches = ClaimedDispatches(jobs_url)
-    DbosExecutor(dispatches, _RETRIES, _RETRIES).submit_solve("job-claimed", network, {})
+    DbosExecutor(dispatches, _RETRIES, _RETRIES).submit_solve(
+        "job-claimed", stored_version, NewVersionTarget(), {}
+    )
 
     (_, workflow_id) = dispatches.calls[0]
     assert DBOS.get_workflow_status(workflow_id) is None
 
 
-def test_the_network_reference_survives_dbos_serialization(
+def _build_keys(prefix: str) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
+
+
+_HANDOVER_INPUT = HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/run-7/load"))
+
+_HANDOVER_TARGET = HandoverTarget(keys=_build_keys("workflow-run/run-7/solve"))
+
+_STORED_VERSION = StoredVersionInput(
+    network=NetworkRef(project="acme", name="example-1", version_id=VersionId("v1"))
+)
+
+
+@pytest.mark.parametrize(
+    ("asked_input", "asked_target"),
+    [(_STORED_VERSION, NewVersionTarget()), (_HANDOVER_INPUT, _HANDOVER_TARGET)],
+    ids=["stored version into a new version", "handover into a handover"],
+)
+def test_the_input_and_the_target_survive_dbos_serialization(
     start_durable: LaunchDurable,
-    network: NetworkRef,
     recording_work: WorkFactory,
     jobs_url: str,
+    asked_input: RunInput,
+    asked_target: RunTarget,
 ) -> None:
     work = recording_work()
     start_durable(work)
 
     DbosExecutor(RecordingDispatches(jobs_url), _RETRIES, _RETRIES).submit_solve(
-        "job-4", network, {}
+        "job-4", asked_input, asked_target, {}
     )
     assert work.called.wait(timeout=_TIMEOUT_SECONDS)
 
     # DBOS pickles workflow inputs into its system database, and that round trip is
     # what an interrupted solve is re-run from.
-    delivered = work.calls[0].network
-    assert delivered == network
-    assert delivered.name == "example-1"
-    assert delivered.project == "acme"
+    delivered = work.calls[0]
+    assert (delivered.input, delivered.target) == (asked_input, asked_target)
 
 
 def test_the_retry_policy_is_stored_with_the_workflow(
     start_durable: LaunchDurable,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     recording_work: WorkFactory,
     jobs_url: str,
 ) -> None:
@@ -158,7 +193,9 @@ def test_the_retry_policy_is_stored_with_the_workflow(
     start_durable(work)
     dispatches = RecordingDispatches(jobs_url)
 
-    DbosExecutor(dispatches, _RETRIES, _RETRIES).submit_solve("job-5", network, {})
+    DbosExecutor(dispatches, _RETRIES, _RETRIES).submit_solve(
+        "job-5", stored_version, NewVersionTarget(), {}
+    )
     assert work.called.wait(timeout=_TIMEOUT_SECONDS)
 
     (_, workflow_id) = dispatches.calls[0]

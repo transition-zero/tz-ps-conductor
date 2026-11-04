@@ -55,8 +55,8 @@
 
 /**
  * A custom constraint: a linear expression a solve holds, such as
- * `sum(Link.p_nom[carrier="battery charger"]) == 0.95 * sum(Link.p_nom[carrier="battery discharger"])`.
- * The quantity names and filter keys are the network's framework's own.
+ * `sum(Link[carrier="battery charger"].p_nom) == 0.95 * sum(Link[carrier="battery discharger"].p_nom)`.
+ * The component types, attributes and filter keys are the network's framework's own.
  */
 export interface Constraint {
   /**

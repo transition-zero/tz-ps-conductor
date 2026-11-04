@@ -54,8 +54,11 @@ from tz_ps_models import (
     ProjectRecord,
     ReferenceStrength,
     Run,
+    RunInput,
+    SeriesIndex,
     SolveOption,
     StorableText,
+    StoredVersionInput,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueKind,
@@ -98,6 +101,8 @@ from tz_ps_composer.dependencies import build_capabilities
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
+from tz_ps_composer.series_csv import WideSeriesCsv
+from tz_ps_composer.series_read import NetworkSeriesRead
 from tz_ps_composer.update_check import UpdatesConfig, find_newer_release
 from tz_ps_composer.version_comparison import (
     ComparedComponent,
@@ -746,14 +751,27 @@ def get_network_series(
         limit=limit,
         staging_id=get_correlation_id(request),
     )
-    body = read.iterate_json()
+    return _build_series_json_response(read, read.iterate_json())
+
+
+_IMMUTABLE = "private, max-age=31536000, immutable"
+
+
+def _is_cacheable_for_good(holder: Project, version: VersionId | None) -> bool:
+    return holder.has_unique_version_ids and version not in (None, VersionId.LATEST)
+
+
+def _build_series_json_response(
+    read: NetworkSeriesRead, body: Iterator[bytes], *, immutable: bool = False
+) -> StreamingResponse:
     # Taken here, while a failing query can still answer its problem status: once the
     # StreamingResponse starts, it has sent 200.
     first_chunk = next(body)
     return StreamingResponse(
         itertools.chain((first_chunk,), body),
         media_type=JSON_MEDIA_TYPE,
-        headers={"ETag": f'"{read.version_id}"'},
+        headers={"ETag": f'"{read.version_id}"'}
+        | ({"Cache-Control": _IMMUTABLE} if immutable else {}),
         # A response that never starts never runs the iterator's own discard.
         background=BackgroundTask(read.discard),
     )
@@ -788,8 +806,16 @@ def get_network_series_index(
         attributes=attribute or (),
         component_names=component or (),
     )
+    return _build_series_index_resource(index, response)
+
+
+def _build_series_index_resource(
+    index: SeriesIndex, response: Response, *, immutable: bool = False
+) -> schemas.NetworkSeriesIndex:
     version_id = index.record.version.version_id
     _set_etag(response, version_id)
+    if immutable:
+        response.headers["Cache-Control"] = _IMMUTABLE
     return schemas.NetworkSeriesIndex(
         version_id=version_id,
         series=_build_lengths_by_token(
@@ -833,6 +859,12 @@ def get_network_series_csv(
         version_id=VersionId(body.version),
         staging_id=get_correlation_id(request),
     )
+    return _build_series_csv_response(written, body)
+
+
+def _build_series_csv_response(
+    written: WideSeriesCsv, body: schemas.SeriesCsvSelection
+) -> StreamingResponse:
     chunks = written.iterate_csv()
     # Taken here, while a failing query can still answer its problem status: once the
     # StreamingResponse starts, it has sent 200.
@@ -986,15 +1018,7 @@ def get_network_series_item(
             limit=limit,
             staging_id=get_correlation_id(request),
         )
-        body = read.iterate_item_json()
-        # Taken here, as get_network_series does, so a failing query answers its problem.
-        first_chunk = next(body)
-    return StreamingResponse(
-        itertools.chain((first_chunk,), body),
-        media_type=JSON_MEDIA_TYPE,
-        headers={"ETag": f'"{read.version_id}"'},
-        background=BackgroundTask(read.discard),
-    )
+        return _build_series_json_response(read, read.iterate_item_json())
 
 
 @router.put(
@@ -1919,36 +1943,201 @@ def list_components(
     response_model=schemas.NetworkResults,
     responses=schemas.build_problem_responses(404, 409),
     tags=["networks"],
-    description="What the solve that wrote this version produced.",
+    description=(
+        "What the solve that wrote this version produced. With `series=false` an output "
+        "series of more than one value is left out and none is read: the outputs are the "
+        "constants, the curves and each series of one value as a constant."
+    ),
 )
 def get_network_results(
     project: ProjectSegment,
     name: NetworkNameSegment,
     projects: ProjectsDep,
     version: VersionQuery = None,
+    series: Annotated[bool, Query()] = True,
 ) -> schemas.NetworkResults:
     """With no ``version`` this reports the most recently solved version, which is the
     current one when nothing was saved after the solve, and nothing once the axis has
     changed since it (``Project.get_results``).
     """
     holder = projects.get(project)
-    if version is None:
-        network = holder.get_results(name)
+    if series:
+        network = (
+            holder.get_results(name)
+            if version is None
+            else holder.get_network(name, version_id=version)
+        )
+        info, model = network.version_info, network.model
+        assert info is not None  # loaded from storage, so it was read at a version
     else:
-        network = holder.get_network(name, version_id=version)
-    info = network.version_info
-    assert info is not None  # loaded from storage, so it was read at a version
+        slim = holder.get_results_no_series(name, version_id=version)
+        info, model = slim.record.version, slim.results_model
     if info.status is not NetworkStatus.SUCCEEDED:
         raise NetworkNotSolvedError(holder.name, name, info.status.value)
-    result = build_run_result(network.model)
+    result = build_run_result(model)
+    outputs = build_outputs(result)
+    if not series:
+        for token, by_attribute in holder.read_single_value_outputs(
+            name, version_id=info.version_id
+        ).items():
+            for attribute, by_component in by_attribute.items():
+                outputs.setdefault(token, {}).setdefault(attribute, {}).update(by_component)
     return schemas.NetworkResults(
         version_id=info.version_id,
         authoring_run_id=info.authoring_run_id,
         objective=get_objective(result, f"network {name!r} in project {holder.name!r}"),
         snapshots=list(result.timesteps),
-        outputs=build_outputs(result),
+        outputs=outputs,
         constraints=build_constraint_results(result),
     )
+
+
+OUTPUT_SERIES_PATH = "/projects/{project}/networks/{name}/results/series"
+
+
+@router.get(
+    OUTPUT_SERIES_PATH,
+    operation_id="get_network_output_series",
+    response_model=schemas.NetworkSeries,
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "The output series a solve wrote, read as `GET …/series` reads the input series. "
+        "With no `version` this reads the current version, which answers 409 "
+        "`network-not-solved` once an edit follows the solve."
+    ),
+)
+def get_network_output_series(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    request: Request,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+    component_type: Annotated[list[str] | None, Query(alias="type")] = None,
+    attribute: Annotated[list[str] | None, Query()] = None,
+    component: Annotated[list[str] | None, Query()] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int | None, Query(ge=1)] = None,
+) -> Response:
+    holder = projects.get(project)
+    read = holder.read_output_series(
+        name,
+        version_id=version,
+        url_tokens=component_type or (),
+        attributes=attribute or (),
+        component_names=component or (),
+        offset=offset,
+        limit=limit,
+        staging_id=get_correlation_id(request),
+    )
+    return _build_series_json_response(
+        read, read.iterate_json(), immutable=_is_cacheable_for_good(holder, version)
+    )
+
+
+@router.get(
+    f"{OUTPUT_SERIES_PATH}:index",
+    operation_id="get_network_output_series_index",
+    response_model=schemas.NetworkSeriesIndex,
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Which output series the version holds and how long each is, without reading any "
+        "value, narrowed as the output read narrows."
+    ),
+)
+def get_network_output_series_index(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+    component_type: Annotated[list[str] | None, Query(alias="type")] = None,
+    attribute: Annotated[list[str] | None, Query()] = None,
+    component: Annotated[list[str] | None, Query()] = None,
+) -> schemas.NetworkSeriesIndex:
+    holder = projects.get(project)
+    index = holder.get_output_series_index(
+        name,
+        version_id=version,
+        url_tokens=component_type or (),
+        attributes=attribute or (),
+        component_names=component or (),
+    )
+    return _build_series_index_resource(
+        index, response, immutable=_is_cacheable_for_good(holder, version)
+    )
+
+
+@router.post(
+    f"{OUTPUT_SERIES_PATH}:csv",
+    operation_id="get_network_output_series_csv",
+    responses={
+        200: {"content": {CSV_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}}},
+        **schemas.build_problem_responses(404, 409, 422, 500, 503),
+    },
+    response_class=StreamingResponse,
+    tags=["networks"],
+    description=(
+        "One attribute's output series across the components named, at the version named, "
+        "as `POST …/series:csv` writes the input series."
+    ),
+)
+def get_network_output_series_csv(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.SeriesCsvSelection,
+    request: Request,
+    projects: ProjectsDep,
+) -> StreamingResponse:
+    written = projects.get(project).read_output_series_csv(
+        name,
+        url_token=body.type,
+        attribute=body.attribute,
+        component_names=body.components,
+        version_id=VersionId(body.version),
+        staging_id=get_correlation_id(request),
+    )
+    return _build_series_csv_response(written, body)
+
+
+@router.get(
+    f"{OUTPUT_SERIES_PATH}/{{type}}/{{attribute}}/{{component_name:name_path}}",
+    operation_id="get_network_output_series_item",
+    response_model=schemas.NetworkSeriesItem,
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "One output series, by the url token of its component's type, its attribute and "
+        "its component's name, read as `GET …/series/{type}/{attribute}/{component_name}` "
+        "reads an input series."
+    ),
+)
+def get_network_output_series_item(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    component_type: ComponentTypeSegment,
+    attribute: SeriesAttributeSegment,
+    component_name: ComponentNameSegment,
+    request: Request,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int | None, Query(ge=1)] = None,
+) -> Response:
+    holder = projects.get(project)
+    with _name_a_missing_path_type():
+        read = holder.read_output_series_item(
+            name,
+            SeriesItem(component_type, attribute, component_name),
+            version_id=version,
+            offset=offset,
+            limit=limit,
+            staging_id=get_correlation_id(request),
+        )
+        return _build_series_json_response(
+            read, read.iterate_item_json(), immutable=_is_cacheable_for_good(holder, version)
+        )
 
 
 IfNoneMatch = Annotated[str | None, Header()]
@@ -2795,7 +2984,7 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
         failure_reason=_find_failure_reason(attempt),
-        network=_build_run_network(run.network),
+        network=_build_run_network(run.input),
         output_version_id=run.output_version_id,
         submitted_at=run.created_at,
         started_at=attempt.started_at,
@@ -2806,9 +2995,10 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
     )
 
 
-def _build_run_network(network: NetworkRef | None) -> NetworkRef | None:
-    if network is None:
+def _build_run_network(input: RunInput) -> NetworkRef | None:
+    if not isinstance(input, StoredVersionInput):
         return None
+    network = input.network
     return network.model_copy(update={"project": serialize_project_name(network.project)})
 
 

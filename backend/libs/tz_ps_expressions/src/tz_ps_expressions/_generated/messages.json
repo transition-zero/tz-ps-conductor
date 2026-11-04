@@ -1,0 +1,39 @@
+{
+  "syntax": {
+    "message": "Expected {expected}, but found {found}.",
+    "found": "`{text}`",
+    "end": "the end",
+    "expected": [
+      { "includes": ["EQ"], "text": "`==`, `<=` or `>=`" },
+      { "includes": ["EOF"], "after": "NUMBER", "text": "`*`, `+`, `-` or the end of the constraint" },
+      { "includes": ["EOF"], "text": "`+`, `-` or the end of the constraint" },
+      { "tokens": ["MINUS", "NUMBER", "SUM"], "text": "a number or `sum(`" },
+      { "tokens": ["NUMBER", "SUM"], "text": "a number or `sum(` after `-`" },
+      { "tokens": ["SUM"], "text": "`sum(` after `*`" },
+      { "tokens": ["DOT", "LSQB"], "text": "`[` or `.`" },
+      { "tokens": ["DOT"], "text": "`.` and an attribute after `]`" },
+      { "tokens": ["ASSIGN", "IN"], "text": "`=` or `in` after the filter key" },
+      { "tokens": ["IN", "NUMBER", "STRING", "SUM", "WORD"], "text": "a value" },
+      { "tokens": ["COMMA", "RSQB"], "text": "`,` or `]`" },
+      { "tokens": ["COMMA", "RPAR"], "text": "`,` or `)`" },
+      { "tokens": ["RPAR"], "text": "`)`" },
+      { "after": "SUM", "text": "`(` after `sum`" },
+      { "after": "IN", "text": "`(` after `in`" },
+      { "after": "LPAR", "text": "a component type" },
+      { "after": "DOT", "text": "an attribute" },
+      { "after": "LSQB", "text": "a filter key" },
+      { "after": "COMMA", "text": "a filter key" },
+      { "text": "something else" }
+    ]
+  },
+  "refusals": {
+    "unreadable": "`{text}` can't appear in a constraint.",
+    "open_string": "This value has no closing {quote}.",
+    "strict_greater": "Use `>=`. An optimiser can't hold a strict inequality, so the value at the boundary is allowed.",
+    "strict_less": "Use `<=`. An optimiser can't hold a strict inequality, so the value at the boundary is allowed.",
+    "single_equals": "Use `==` to make the two sides equal.",
+    "product": "Two quantities can't be multiplied: a constraint must be linear, so a quantity can only be multiplied by a number.",
+    "number_after_quantity": "Write the number before the quantity, as in `2 * sum(…)`.",
+    "number_too_large": "This number is too large."
+  }
+}

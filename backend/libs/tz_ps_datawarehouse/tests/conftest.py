@@ -113,8 +113,10 @@ def _record_run(url: str, run_id: str) -> None:
 
 
 _RECORD_RUN = (
-    "INSERT INTO runs (run_id, solve_params_json, created_at) VALUES (:run_id, '{}', now()) "
-    "ON CONFLICT (run_id) DO NOTHING"
+    "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
+    "input_series_key, target_kind, solve_params_json, created_at) "
+    "VALUES (:run_id, 'handover', 'pypsa', 'load/topology.json', 'load/series.parquet', "
+    "'new-version', '{}', now()) ON CONFLICT (run_id) DO NOTHING"
 )
 
 

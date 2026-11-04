@@ -8,6 +8,7 @@ from tz_ps_duckdb_filesystem.stored_object_filesystem import (
     SERIES_URL,
     TOPOLOGY_URL,
     StoredObjectFileSystem,
+    build_url,
 )
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
@@ -18,4 +19,5 @@ __all__ = [
     "TOPOLOGY_URL",
     "SERIES_URL",
     "PARQUET_COPY_OPTIONS",
+    "build_url",
 ]

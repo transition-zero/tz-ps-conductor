@@ -55,9 +55,25 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
 )
-from tz_ps_models import NetworkKey, NetworkModel, Outcome, ProjectModel
+from tz_ps_models import (
+    NetworkKey,
+    NetworkModel,
+    NetworkRef,
+    NewVersionTarget,
+    Outcome,
+    ProjectModel,
+    StoredVersionInput,
+    VersionId,
+)
 
 KEY = NetworkKey(project="acme", name="baseline")
+
+_REQUEST = RunRequest(
+    input=StoredVersionInput(
+        network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+    ),
+    target=NewVersionTarget(),
+)
 
 
 @pytest.fixture(autouse=True)
@@ -120,7 +136,7 @@ class TestEachBackendAnswersThroughItsAsyncForm:
         store = build_async_run_store(_build_storage(tmp_path, kind, request))
 
         async def submit_then_finish() -> bool:
-            submission = await store.submit(RunRequest())
+            submission = await store.submit(_REQUEST)
             await store.mark_running(submission.job_id)
             await store.record_outcome(submission.job_id, Outcome.build_success())
             return (await store.get(submission.run_id)).finished_at is not None

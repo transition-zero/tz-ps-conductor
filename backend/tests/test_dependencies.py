@@ -25,7 +25,15 @@ from tz_ps_datawarehouse import build_persistence as build_real_persistence
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
-from tz_ps_models import Config, ObjectKey, ProjectModel
+from tz_ps_models import (
+    Config,
+    NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
+    ProjectModel,
+    StoredVersionInput,
+    VersionId,
+)
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 from tz_ps_runner import Runner
 from tz_ps_testing.paths import BACKEND
@@ -503,7 +511,14 @@ class TestGetRunner:
 
     def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
         before = get_runner()
-        job_id = before.runs.submit(RunRequest()).job_id
+        job_id = before.runs.submit(
+            RunRequest(
+                input=StoredVersionInput(
+                    network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+                ),
+                target=NewVersionTarget(),
+            )
+        ).job_id
 
         clear_dependencies()
 

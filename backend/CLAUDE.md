@@ -71,6 +71,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype, or takes series capability away (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
+| `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
+| `make grammar-check` | Verify the committed parser matches the grammar (CI drift check). |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
@@ -118,6 +120,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. Update
   `COVERAGE.md` only when a run shows that a gap closed or changed. Do not record the date
   or commit of a run in it.
+- **A test in `tests/` that waits on a solve, an import or a child process waits through
+  `tests/support/waits.py`** (`wait_until`, `TIMEOUT_SECONDS`), never a deadline of its
+  own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
+  something did not happen by waiting it out.
 - **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
   never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
   folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
@@ -269,11 +275,15 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `updates.check_releases`. The OpenTelemetry SDK's own `OTEL_*` variables stay live, so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values
-  down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
-  `SolverDependencies`. The solver log's settings in `durable` reach the run store as one
-  `LogCap` and the solver as `SolverDependencies.log_poll_seconds`, never through
-  `StorageConfig`, `SolveRequest` or the sink. `durable.cancel_poll_seconds` reaches the
-  solve process as `SolveProcessSettings.poll_seconds`, apart from the log poll.
+  down: `DuckdbLimits` to each warehouse adapter and to `SolvedNetworkWriter`,
+  `SolveLimits` inside `SolverDependencies`. The solver log's settings in `durable` reach
+  the run store as one `LogCap` and the solver as `SolverDependencies.log_poll_seconds`,
+  never through `StorageConfig`, `SolveRequest` or the sink. `durable.cancel_poll_seconds`
+  reaches the solve process as `SolveProcessSettings.poll_seconds`, apart from the log poll.
+- **A config value stays inside the package whose code reads it.** A caller in another
+  package holds an object built at the root with the value inside, never the value
+  itself: `HandoverSpace` takes a `SolvedNetworkWriter`, not `DuckdbLimits` (owner,
+  2026-11-02).
 - **The frontend's `MAX_IMPORT_BYTES` repeats the default of
   `http_server.max_import_bytes`,** so a raised limit reaches only an API client. Change
   both together.
@@ -583,6 +593,11 @@ DuckDB binds that solver alone.
     again after the solver returns or raises. A solve can write its output handover
     after the cancel's delete.
   - The start-up sweep (`discard_orphan_handovers`), for each job that is gone or ended.
+- **A run's `HandoverInput` and `HandoverTarget` belong to their caller, and no action
+  deletes them.** `Runner.solve` refuses a key whose first segment is `handover` in any
+  case, because a disk that ignores case puts `Handover/` in the folder the sweep empties.
+- **A handover run writes its target and no version, in the publish, not the solve
+  step,** so a storage failure retries the write and a replay does not solve again.
 - **A handover is a copy of the numbers, never a reference to where a version keeps
   them:** git holds series as blobs, and a remote solve cannot reach the warehouse's disk.
 - **No `.nc` file passes between packages.** A reader opens one only through
@@ -597,9 +612,10 @@ DuckDB binds that solver alone.
   PyPSA's `_optimize_call.py` reads only declared names, and Calliope fails the run naming
   the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
   the other.
-- **Add no memory bound for the results response:** a results route answers JSON, so it
-  makes a Python object per number by design. Below it, a version's load holds its series
-  as arrays, with no Python object per number.
+- **Add no memory bound for the whole results response:** a results route answers JSON, so
+  it makes a Python object per number by design. `GET …/results?series=false` leaves out
+  each series of more than one value and reads none of them, and `tests/test_series_read_memory.py` bounds it. Below the
+  whole form, a version's load holds its series as arrays, with no Python object per number.
   `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` bounds the load, and
   `tests/test_series_read_memory.py` bounds the input series read.
 
@@ -607,6 +623,8 @@ DuckDB binds that solver alone.
 
 - **Write no new code that splits a series between document and parquet:**
   `_series_codec.build_version_to_write` does it.
+- **A solve into a handover writes its target at `HANDOVER_INLINE_LIMIT`,** in the format
+  of an input handover, so a later solve can read it.
 
 #### The warehouse write
 
@@ -630,8 +648,8 @@ DuckDB binds that solver alone.
 - **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write, a read and an
   edit to a cost for each value, on every warehouse kind.** A child process writes about one
   million and about ten million values through `NetworkWarehouse.add`, and the test limits
-  the growth of its RSS for each added value. RSS, because `tracemalloc` does not see what
-  numpy and DuckDB hold. A read, and an edit that saves the whole network, are each measured
+  the median, over three such pairs, of the growth of its RSS for each added value (owner,
+  2026-11-03). RSS, because `tracemalloc` does not see what numpy and DuckDB hold. A read, and an edit that saves the whole network, are each measured
   in a child of their own, after the write's child, because a call in the writing process
   reuses the memory the write released and measures too low.
 
@@ -719,6 +737,10 @@ test skips it (owner, 2026-10-23).
 
 **Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
 of the domain, so it takes no row.
+
+**Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
+of a function that has the `@step` decorator, and of no other function. A step that leads
+with a verb of the table keeps the meaning of that row.
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
 there is nothing that can be absent. The column answers one question only: what the call
@@ -961,6 +983,13 @@ above and stand as they are.
   `NotFound` by the rule above. Known deviation.
 - **`pt` and `ct` survive as comprehension variables** in `tz_ps_models/framework.py`
   and `component.py`. Do not copy them.
+- **`Var` keeps its short name.** It names a variable of a workflow in the fluent API of
+  `tz_ps_workflow`, as in `Var("base")`. Decision 25 of
+  `docs/specs/2026-10-22-workflow-fluent-api-design.md` records it. Do not read it as
+  licence for a second abbreviation.
+- **`step` keeps its noun name.** It is the decorator that makes a function a workflow step,
+  as in `@step(name="workflow.load", version=1)`. `tests/test_function_verbs.py` names it in
+  `_EXCEPTIONS`.
 
 ## Coding practices
 

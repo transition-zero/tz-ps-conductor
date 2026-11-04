@@ -39,6 +39,12 @@ class NetworkNoSeries:
         """Built on first use, so a caller that reads ``bodies`` alone builds no model."""
         return parse_network_without_series(self._document)
 
+    @property
+    def results_model(self) -> NetworkModel:
+        """For reading the results a solve left, never to save, solve or copy: it holds no
+        series' numbers."""
+        return self._model
+
     @cached_property
     def bodies(self) -> tuple[dict[str, Any], ...]:
         """Each component as ``ComponentModel.serialize_write_body`` writes it."""

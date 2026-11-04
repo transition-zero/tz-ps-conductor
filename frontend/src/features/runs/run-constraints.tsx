@@ -9,6 +9,7 @@ export function RunConstraints({ solved }: { solved: VersionRef }) {
 	const results = useQuery(
 		getGetNetworkResultsQueryOptions(solved.project, solved.network, {
 			version: solved.version,
+			series: false,
 		}),
 	);
 	const constraints = results.data?.constraints ?? [];

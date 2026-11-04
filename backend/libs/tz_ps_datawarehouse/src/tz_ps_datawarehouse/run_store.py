@@ -19,12 +19,13 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
-    NetworkRef,
     Outcome,
     RecordResult,
     Run,
+    RunInput,
     RunLog,
     RunMeasurements,
+    RunTarget,
     RunView,
     VersionId,
 )
@@ -36,7 +37,8 @@ class RunRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    network: NetworkRef | None = None
+    input: RunInput
+    target: RunTarget
     solve_params: Mapping[str, JsonValue] = {}
 
 
@@ -78,9 +80,9 @@ class RunStore(Protocol):
     def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
         """Record a solve, claim its idempotency key and create its first job, atomically.
 
-        Raises UnpinnedNetworkError if ``request.network`` names no ``version_id``: a
-        run's results answer for one stored version, and which one cannot be worked out
-        after the fact.
+        Raises UnpinnedNetworkError if ``request.input`` is a ``StoredVersionInput`` whose
+        network names no ``version_id``: a run's results answer for one stored version,
+        and which one cannot be worked out after the fact.
 
         ``idempotency_key`` lets a client retry a submission it never got an answer for
         without solving twice. An implementer must guarantee:
@@ -194,7 +196,7 @@ class RunStore(Protocol):
         ``output_version_id`` is the network version the caller wrote the results
         onto, recorded whether the outcome succeeded or failed: a failed run still
         authors a version, carrying its status and no outputs. It stays None for a
-        solve of a model that was never saved, which has no network to author.
+        run whose target is not a ``NewVersionTarget``, which authors no version.
 
         APPLIED when written; DUPLICATE if the same terminal status was already
         recorded (first write stands); CANCELLED if the job was cancelled first, which

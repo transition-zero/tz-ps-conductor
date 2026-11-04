@@ -11,7 +11,13 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import RunFilter, RunStore, StorageConfig
+from tz_ps_datawarehouse import (
+    RunFilter,
+    RunRequest,
+    RunStore,
+    StorageConfig,
+    build_solved_network_writer,
+)
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import (
     OBJECTIVE,
@@ -23,11 +29,15 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRef,
+    NewVersionTarget,
     Outcome,
     ParameterType,
     RecordResult,
+    RunInput,
     RunMeasurements,
+    RunTarget,
     SeriesIdentity,
+    StoredVersionInput,
     VersionId,
 )
 from tz_ps_models.parameter import SeriesSupport, ValueType
@@ -129,9 +139,11 @@ class _InlineExecutor:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         assert self._worker is not None, "no worker bound"
-        attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
+        attempt = self._worker.solve(SolveTask(job_id, input, target, params, 1))
         self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
 
 
@@ -151,7 +163,9 @@ def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(store),
+        handover=HandoverSpace(
+            store, build_solved_network_writer(StorageConfig(root_path=str(root)))
+        ),
     )
     executor.bind(runner.worker)
     return runner
@@ -209,7 +223,9 @@ def _store_the_baseline() -> NetworkRef:
 @pytest.fixture
 def solved(tmp_path: Path) -> _Solved:
     baseline = _store_the_baseline()
-    run_id = _runner(tmp_path).solve(baseline, {})
+    run_id = _runner(tmp_path).solve(
+        RunRequest(input=StoredVersionInput(network=baseline), target=NewVersionTarget())
+    )
     assert _runner(tmp_path).get_status(run_id) is JobStatus.SUCCEEDED
     return _Solved(tmp_path, baseline)
 
@@ -233,7 +249,9 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_parameters(
 
 
 def test_the_network_a_run_solved_survives_a_restart(solved: _Solved) -> None:
-    assert _runner(solved.root).list_runs(_naming(solved.network))[0].run.network == solved.network
+    run = _runner(solved.root).list_runs(_naming(solved.network))[0].run
+
+    assert run.input == StoredVersionInput(network=solved.network)
 
 
 def test_a_run_is_finished_only_once_its_results_are_readable(solved: _Solved) -> None:
@@ -249,7 +267,11 @@ def test_a_completion_that_never_recorded_is_repaired_by_a_redelivery(tmp_path: 
     record left to write, and it must write it rather than read as a duplicate."""
     store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url)
     runner = _runner_storing_in(store, tmp_path)
-    run_id = runner.solve(_store_the_baseline(), {})
+    run_id = runner.solve(
+        RunRequest(
+            input=StoredVersionInput(network=_store_the_baseline()), target=NewVersionTarget()
+        )
+    )
     assert runner.get_status(run_id) is JobStatus.RUNNING
 
     runner.record_outcome(runner.get_latest_job(run_id).job_id, Outcome.build_success())
@@ -270,7 +292,11 @@ def test_a_repaired_run_still_serves_its_results(tmp_path: Path) -> None:
     results that exist unreachable for good."""
     store = _RefusingTheFirstCompletion(StorageConfig(root_path=str(tmp_path)).jobs_url)
     runner = _runner_storing_in(store, tmp_path)
-    run_id = runner.solve(_store_the_baseline(), {})
+    run_id = runner.solve(
+        RunRequest(
+            input=StoredVersionInput(network=_store_the_baseline()), target=NewVersionTarget()
+        )
+    )
     runner.record_outcome(runner.get_latest_job(run_id).job_id, Outcome.build_success())
 
     read = _runner(tmp_path).get_result(run_id)

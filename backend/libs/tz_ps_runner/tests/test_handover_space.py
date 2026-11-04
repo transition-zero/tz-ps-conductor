@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_datawarehouse import RunStore
-from tz_ps_models import FailureReason, ObjectKey, Outcome
-from tz_ps_ports import NetworkHandoverRecord, ObjectStore
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
+from tz_ps_models import FailureReason, HandoverKeys, ObjectKey, Outcome
+from tz_ps_ports import ObjectStore
 from tz_ps_runner import HandoverSpace, discard_orphan_handovers
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -18,8 +19,8 @@ def object_store() -> ObjectStore:
 
 
 @pytest.fixture
-def space(object_store: ObjectStore) -> HandoverSpace:
-    return HandoverSpace(object_store)
+def space(object_store: ObjectStore, handover_writer: SolvedNetworkWriter) -> HandoverSpace:
+    return HandoverSpace(object_store, handover_writer)
 
 
 def _write(space: HandoverSpace, job_id: str, attempt: int) -> None:
@@ -37,7 +38,7 @@ class TestWhereTheObjectsSit:
     def test_the_input_holds_a_document_and_a_table_of_its_own(self, space: HandoverSpace) -> None:
         record = space.build_input_handover("job-7", 1).as_record()
 
-        assert record == NetworkHandoverRecord(
+        assert record == HandoverKeys(
             topology=ObjectKey("handover/job-7/1/input/topology.json"),
             series=ObjectKey("handover/job-7/1/input/series.parquet"),
         )
@@ -45,7 +46,7 @@ class TestWhereTheObjectsSit:
     def test_the_output_sits_under_its_own_segment(self, space: HandoverSpace) -> None:
         record = space.build_output_handover("job-7", 1).as_record()
 
-        assert record == NetworkHandoverRecord(
+        assert record == HandoverKeys(
             topology=ObjectKey("handover/job-7/1/output/topology.json"),
             series=ObjectKey("handover/job-7/1/output/series.parquet"),
         )
@@ -162,11 +163,11 @@ class TestJobIds:
         assert space.list_job_ids() == ["job-7", "job-8"]
 
 
-def test_an_object_at_the_prefix_itself_names_no_job() -> None:
+def test_an_object_at_the_prefix_itself_names_no_job(handover_writer: SolvedNetworkWriter) -> None:
     # iterate_keys_under answers a key at the prefix as well as under it, so a split
     # would read past the end of a one-segment key.
     store = InMemoryObjectStore()
-    space = HandoverSpace(store)
+    space = HandoverSpace(store, handover_writer)
     with store.open_for_write(ObjectKey("handover")) as stream:
         stream.write(b"not a job's object")
 

@@ -26,7 +26,15 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.errors import GitNotInstalledError, PostgresqlDriverNotInstalledError
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+from tz_ps_models import (
+    NetworkKey,
+    NetworkModel,
+    NetworkRef,
+    NewVersionTarget,
+    ProjectModel,
+    StoredVersionInput,
+    VersionId,
+)
 
 
 def _storage(root: Path, kind: WarehouseKind) -> StorageConfig:
@@ -163,12 +171,20 @@ def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> Non
     assert (tmp_path / "state" / "jobs.sqlite").is_file()
 
 
+_REQUEST = RunRequest(
+    input=StoredVersionInput(
+        network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+    ),
+    target=NewVersionTarget(),
+)
+
+
 def _submit_through_the_sync_form(storage: StorageConfig) -> str:
-    return build_run_store(storage).submit(RunRequest()).run_id
+    return build_run_store(storage).submit(_REQUEST).run_id
 
 
 def _submit_through_the_async_form(storage: StorageConfig) -> str:
-    return asyncio.run(build_async_run_store(storage).submit(RunRequest())).run_id
+    return asyncio.run(build_async_run_store(storage).submit(_REQUEST)).run_id
 
 
 @pytest.mark.parametrize(

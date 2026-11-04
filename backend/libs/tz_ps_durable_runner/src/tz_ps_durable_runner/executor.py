@@ -5,7 +5,7 @@ from collections.abc import Mapping
 
 from dbos import DBOS, SetWorkflowID
 from tz_ps_datawarehouse import DurableRunStore, ImportStore
-from tz_ps_models import NetworkRef, RecordResult
+from tz_ps_models import RecordResult, RunInput, RunTarget
 from tz_ps_ports import Executor, ImportExecutor
 
 from tz_ps_durable_runner.config import RetryPolicy
@@ -26,7 +26,9 @@ class DbosExecutor(Executor):
         self._retries = retries
         self._storage_retries = storage_retries
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         workflow_id = build_workflow_id(job_id)
         if self._dispatches.record_dispatch(job_id, workflow_id) is not RecordResult.APPLIED:
             # Another dispatch holds the job; enqueueing would run one job twice.
@@ -38,7 +40,8 @@ class DbosExecutor(Executor):
                 QUEUE_NAME,
                 solve_durably,
                 job_id,
-                network,
+                input,
+                target,
                 params,
                 self._retries,
                 self._storage_retries,

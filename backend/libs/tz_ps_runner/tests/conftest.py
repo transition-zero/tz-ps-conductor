@@ -6,22 +6,29 @@ across them picks up a different package's conftest.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
+    DuckdbLimits,
     NetworkWarehouse,
     ProjectWarehouse,
     RunRequest,
     RunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     NetworkModel,
     NetworkRef,
+    NewVersionTarget,
     Outcome,
     ProjectModel,
     RecordResult,
+    RunInput,
     RunMeasurements,
+    RunTarget,
+    StoredVersionInput,
     VersionId,
 )
 from tz_ps_ports import Executor, ObjectStore
@@ -35,7 +42,9 @@ class NullExecutor:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         return None
 
 
@@ -69,7 +78,10 @@ def stored_network(networks: NetworkWarehouse, projects: ProjectWarehouse) -> Ne
 @pytest.fixture
 def run_id(run_store: RunStore, stored_network: NetworkRef) -> str:
     """A real run: recording a success stamps the run it belongs to as finished."""
-    return run_store.submit(RunRequest(network=stored_network)).run_id
+    request = RunRequest(
+        input=StoredVersionInput(network=stored_network), target=NewVersionTarget()
+    )
+    return run_store.submit(request).run_id
 
 
 @pytest.fixture
@@ -83,17 +95,23 @@ def handover_store() -> ObjectStore:
 
 
 @pytest.fixture
+def handover_writer(tmp_path: Path) -> SolvedNetworkWriter:
+    return SolvedNetworkWriter(DuckdbLimits.build_default(tmp_path))
+
+
+@pytest.fixture
 def runner(
     run_store: RunStore,
     runner_executor: Executor,
     networks: NetworkWarehouse,
     projects: ProjectWarehouse,
     handover_store: ObjectStore,
+    handover_writer: SolvedNetworkWriter,
 ) -> Runner:
     return Runner(
         run_store=run_store,
         networks=networks,
         projects=projects,
         executor=runner_executor,
-        handover=HandoverSpace(handover_store),
+        handover=HandoverSpace(handover_store, handover_writer),
     )

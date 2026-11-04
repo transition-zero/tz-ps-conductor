@@ -236,6 +236,10 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     def keeps_history(self) -> bool:
         return True
 
+    @property
+    def has_unique_version_ids(self) -> bool:
+        return False
+
     async def add(
         self,
         network: NetworkModel,

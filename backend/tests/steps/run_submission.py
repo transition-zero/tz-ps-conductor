@@ -11,17 +11,18 @@ from typing import Any
 import pytest
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import DurableRunStore, StorageConfig
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
     Job,
-    NetworkRef,
     Outcome,
     Run,
+    RunInput,
     RunMeasurements,
+    RunTarget,
     RunView,
     SeriesIdentity,
     VersionId,
@@ -40,7 +41,7 @@ from tests.steps.api_lifecycle import (
     _stub_runner,
     _with_output,
 )
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.dependencies import get_config, get_warehouse
 
 
 @dataclass
@@ -61,7 +62,9 @@ class _NoopExecutor:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         return None
 
 
@@ -107,7 +110,9 @@ def _build_queueing_runner(run_store: DurableRunStore) -> Runner:
         networks=warehouse.networks,
         projects=warehouse.projects,
         executor=_NoopExecutor(),
-        handover=HandoverSpace(InMemoryObjectStore()),
+        handover=HandoverSpace(
+            InMemoryObjectStore(), build_solved_network_writer(get_config(StorageConfig))
+        ),
     )
 
 

@@ -201,6 +201,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def keeps_history(self) -> bool:
         return False
 
+    @property
+    def has_unique_version_ids(self) -> bool:
+        return True
+
     def __init__(
         self,
         root: Path,
