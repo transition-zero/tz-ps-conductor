@@ -1,5 +1,7 @@
 """TZ Power System Composer backend."""
 
+import logging
+
 from tz_ps_datawarehouse import (
     CurrentVersionCannotBeDeletedError,
     LastVersionError,
@@ -27,13 +29,14 @@ from tz_ps_composer.dependencies import (
     get_import_staging_space,
     get_import_store,
     get_object_store,
+    get_persistence,
     get_runner,
     get_series_staging_space,
     get_warehouse,
     start_root_lock,
+    stop_persistence,
     stop_root_lock,
     stop_runner,
-    stop_warehouse,
 )
 from tz_ps_composer.errors import (
     ComponentHasReferrersError,
@@ -59,17 +62,20 @@ from tz_ps_composer.network import Network
 from tz_ps_composer.network_imports import NetworkImports
 from tz_ps_composer.project import Project, ProjectFactory
 from tz_ps_composer.release import get_release
-from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace
+from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace, SeriesWriteSummary
 
 __version__ = get_release().version
 
 # clear_dependencies is absent on purpose: it drops the process-wide runner.
+logging.getLogger(__name__).addHandler(logging.NullHandler())
+
 __all__ = [
     "Network",
     "ComponentHandle",
     "Project",
     "ProjectFactory",
     "SeriesItem",
+    "SeriesWriteSummary",
     "SeriesStagingSpace",
     "ImportStagingSpace",
     "NetworkImports",
@@ -77,14 +83,15 @@ __all__ = [
     "get_import_staging_space",
     "get_import_store",
     "get_object_store",
+    "get_persistence",
     "get_runner",
     "get_series_staging_space",
     "get_warehouse",
     "get_config",
     "start_root_lock",
     "stop_root_lock",
+    "stop_persistence",
     "stop_runner",
-    "stop_warehouse",
     "ComponentKey",
     "ComponentModel",
     "ComponentType",

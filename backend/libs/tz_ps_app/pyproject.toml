@@ -1,9 +1,10 @@
 [project]
 name = "tz-ps-app"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 dependencies = [
-    "tz-ps-composer-backend[pypsa]",
+    # git, so the published wheel installs the default database with no extra.
+    "tz-ps-composer-backend[pypsa,git]",
     "tz-ps-http",
     "tz-ps-models",
     "tz-ps-pypsa",

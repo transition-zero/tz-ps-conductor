@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -31,11 +30,11 @@ from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.support import durable_calliope_child
 from tests.support.durable_child import ATTEMPTS, FRAMEWORK, RUN_ID, SENTINEL
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer.dependencies import build_object_store, get_warehouse
 
 _CHILD = Path(__file__).parent / "support" / "durable_child.py"
 _CALLIOPE_CHILD = Path(__file__).parent / "support" / "durable_calliope_child.py"
-_TIMEOUT_SECONDS = 60.0
 
 pytestmark = pytest.mark.slow
 
@@ -108,23 +107,18 @@ def relaunch(tmp_path: Path) -> Iterator[Relaunch]:
     stop_durable_runtime()
 
 
-def _wait_until(predicate: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        time.sleep(0.02)
-    raise AssertionError("condition not met within timeout")
-
-
 def _kill_child_mid_solve(state_dir: Path, child_script: Path = _CHILD) -> str:
     child = subprocess.Popen([sys.executable, str(child_script), str(state_dir)])
+    sentinel = state_dir / SENTINEL
     try:
-        _wait_until((state_dir / SENTINEL).exists)
+        wait_until(
+            lambda: sentinel.exists() or child.poll() is not None, "the child to start solving"
+        )
+        assert sentinel.exists(), f"the child exited with {child.returncode} before solving"
     finally:
         # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
         child.kill()
-    child.wait(timeout=_TIMEOUT_SECONDS)
+    child.wait(timeout=TIMEOUT_SECONDS)
     return (state_dir / RUN_ID).read_text()
 
 
@@ -136,7 +130,7 @@ def test_a_solve_killed_mid_flight_completes_after_a_restart(
 
     runner = relaunch()
 
-    _wait_until(lambda: runner.find_outcome(run_id) is not None)
+    wait_until(lambda: runner.find_outcome(run_id) is not None)
     assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
 
 
@@ -144,7 +138,7 @@ def test_the_recovered_solve_is_a_second_attempt(tmp_path: Path, relaunch: Relau
     run_id = _kill_child_mid_solve(tmp_path)
 
     runner = relaunch()
-    _wait_until(lambda: runner.find_outcome(run_id) is not None)
+    wait_until(lambda: runner.find_outcome(run_id) is not None)
 
     # Two entries means the solver itself ran again, not that a stale record was
     # re-read.
@@ -170,13 +164,14 @@ def _solve_uninterrupted() -> float:
     return float(model.results[model.config.build.objective])
 
 
+@pytest.mark.calliope
 def test_a_calliope_run_killed_mid_solve_resumes_and_rewrites_the_same_handover(
     tmp_path: Path, relaunch: Relaunch
 ) -> None:
     run_id = _kill_child_mid_solve(tmp_path, _CALLIOPE_CHILD)
 
     runner = relaunch(lambda dependencies: RecordingCalliopeSolver(dependencies, tmp_path))
-    _wait_until(lambda: runner.find_outcome(run_id) is not None)
+    wait_until(lambda: runner.find_outcome(run_id) is not None)
 
     assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
     killed, recovered = (tmp_path / durable_calliope_child.HANDOVERS).read_text().splitlines()

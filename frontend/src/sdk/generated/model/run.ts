@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -61,11 +62,11 @@ export interface Run {
   id: string;
   status: RunStatus;
   /**
-     * Failure detail (set when status is `failed` or `cancelled`).
+     * Failure detail (set when status is `failed`).
      * @nullable
      */
   error?: string | null;
-  /** Why the run failed, as a category a client can match on; `error` says it in words. Null unless `status` is `failed` or `cancelled`; a `cancelled` run's reason is `cancelled`. */
+  /** Why the run failed, as a category a client can match on; `error` says it in words. Null unless `status` is `failed`. */
   failure_reason?: FailureReason | null;
   /** When the run was submitted. */
   submitted_at: string;
@@ -79,19 +80,19 @@ export interface Run {
      * @nullable
      */
   finished_at?: string | null;
-  /** The objective the solve reached. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none; for a solve of a model that was never saved; and when the solved version's record could not be read. A null objective therefore does not mean an old run. */
+  /** The objective the solve reached. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none; and when the solved version's record could not be read. A null objective therefore does not mean an old run. */
   objective?: ExtendedFloat | null;
   /**
-     * How long the solver took, in seconds. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none or a time no number can hold; for a solve of a model that was never saved; and when the solved version's record could not be read.
+     * How long the solver took, in seconds. Null until the run succeeds; for a run that succeeded before runs kept it; for a solver that reported none or a time no number can hold; and when the solved version's record could not be read.
      * @nullable
      */
   solve_seconds?: number | null;
-  /** Null for a run submitted from a network that was never saved. */
+  /** Null for a run that reads a handover in place of a stored network. */
   network?: RunNetwork | null;
   /** The solve params the run was submitted with, as sent; empty for a run solved with the framework's defaults. */
   solve_params: RunSolveParams;
   /**
-     * The network version this run wrote its results onto. Follow it to read the solved model. Null until the run reaches an outcome, and for a solve of a model that was never saved.
+     * The network version this run wrote its results onto. Follow it to read the solved model. Null until the run reaches an outcome, and for a run that writes no new version, such as one that writes a handover.
      * @nullable
      */
   output_version_id?: string | null;

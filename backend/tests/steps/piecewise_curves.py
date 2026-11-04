@@ -15,6 +15,7 @@ from tz_ps_models.errors import ValueShapeError
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import is_curve_value
 
+from tests.support.held_values import normalise_held_value
 from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
 
@@ -121,8 +122,8 @@ def _(curve_context: CurveContext, attribute: str, points: str) -> None:
     parameter = component.find_parameter(attribute)
     assert parameter is not None
     x_values, values = _expected_curve(points)
-    assert parameter.x_values == x_values
-    assert tuple(parameter.values) == values
+    assert normalise_held_value(parameter.x_values) == x_values
+    assert normalise_held_value(parameter.values) == values
 
 
 @then(parsers.parse("its {attribute} holds no single value"))
@@ -235,8 +236,8 @@ def _(curve_context: CurveContext, attribute: str) -> None:
     parameter = component.find_parameter(attribute)
     assert parameter is not None
     x_values, values = curve_context.curve
-    assert parameter.x_values == x_values
-    assert tuple(parameter.values) == values
+    assert normalise_held_value(parameter.x_values) == x_values
+    assert normalise_held_value(parameter.values) == values
 
 
 def _curve_pypsa_network(curve_context: CurveContext) -> pypsa.Network:
@@ -333,8 +334,8 @@ def _(curve_context: CurveContext, name: str, attribute: str) -> None:
     parameter = component.find_parameter(attribute)
     assert parameter is not None
     x_values, values = curve_context.curve_entries[attribute][name]
-    assert parameter.x_values == x_values
-    assert tuple(parameter.values) == values
+    assert normalise_held_value(parameter.x_values) == x_values
+    assert normalise_held_value(parameter.values) == values
 
 
 @then(parsers.parse('"{name}" reports no single {attribute}'))
@@ -356,8 +357,8 @@ def _(curve_context: CurveContext, name: str, attribute: str, count: int) -> Non
     assert parameter is not None
     expected_x, expected_y = curve_context.curve_entries[attribute][name]
     assert len(expected_x) == count
-    assert parameter.x_values == expected_x
-    assert parameter.values == expected_y
+    assert normalise_held_value(parameter.x_values) == expected_x
+    assert normalise_held_value(parameter.values) == expected_y
 
 
 @given(

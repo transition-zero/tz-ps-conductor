@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Sequence
 from functools import cache
 from typing import Any
@@ -99,5 +100,7 @@ def _build_component_class(type_name: str) -> type[CalliopeComponent]:
 
 
 Framework.register(CalliopeFramework())
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = ["FRAMEWORK_NAME", "CalliopeComponent", "CalliopeFramework", "ReadModel"]

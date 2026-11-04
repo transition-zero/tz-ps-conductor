@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-writer-sienna"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # power-openapi-models checks and writes the document at the version it was read at.
 dependencies = [
     "power-openapi-models==0.2.0",

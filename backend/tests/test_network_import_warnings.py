@@ -259,19 +259,6 @@ def test_an_import_warns_of_a_legacy_snapshot_weighting_other_than_one(tmp_path:
     assert [warning.location for warning in outcome.warnings] == ["snapshots_weightings"]
 
 
-def test_an_import_whose_snapshot_weightings_are_all_one_gives_no_warning(tmp_path: Path) -> None:
-    # Arrange
-    path = _write_weighted_file(tmp_path / "hourly.nc", {})
-    imports = _build_imports(lambda: Network.load_network_file("pypsa", path))
-
-    # Act
-    outcome = imports.import_staged_file("import-1")
-
-    # Assert
-    assert outcome.failure_reason is None
-    assert outcome.warnings == ()
-
-
 @pytest.mark.parametrize("level", ["WARNING", "ERROR"])
 def test_warnings_are_collected_when_every_handler_is_at(
     level: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

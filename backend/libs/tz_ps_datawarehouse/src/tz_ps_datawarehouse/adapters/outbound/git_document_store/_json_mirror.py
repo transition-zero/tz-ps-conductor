@@ -114,6 +114,33 @@ class NetworkMirror:
             )
             return int(path.stat().st_mtime_ns)
 
+    def save_network_over_partitions(
+        self,
+        key: NetworkKey,
+        document: dict[str, Any],
+        partitions: StoredSeries,
+        *,
+        created_at: datetime,
+        authoring_import_id: str | None = None,
+        attachments_from: Path | None = None,
+    ) -> int:
+        """Call under ``hold(key)``. ``document`` and ``partitions`` are what a commit
+        holds: the mirror copies the files, so it holds the commit's bytes rather than a
+        second write of the same rows. ``attachments_from`` is as ``save_network`` takes
+        it. Returns as ``save_network`` does."""
+        path = build_network_record_path(self._root, key.project, key.name)
+        with record_lock(path):
+            held = StoredNetwork.created_at_in(path) if path.exists() else created_at
+            self._warehouse._write_document_over_partitions(
+                path,
+                document,
+                held,
+                partitions,
+                authoring_import_id,
+                copy_fresh_attachments(path, attachments_from),
+            )
+            return int(path.stat().st_mtime_ns)
+
     def save_network_onto_held_partitions(self, key: NetworkKey, document: dict[str, Any]) -> int:
         """Call under ``hold(key)``, and only while the mirror record holds the version
         ``document`` was built from, whose partitions it keeps. Returns as ``save_network``

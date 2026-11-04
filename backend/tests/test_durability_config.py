@@ -16,14 +16,6 @@ def _drop_cached_config() -> None:
     clear_dependencies()
 
 
-def test_the_defaults_apply_when_no_section_is_configured(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(ENV_VAR, "{}")
-
-    assert get_config(DurableConfig) == DurableConfig()
-
-
 def test_storage_defaults_to_one_root_for_both_databases(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

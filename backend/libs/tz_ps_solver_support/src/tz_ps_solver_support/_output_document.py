@@ -8,6 +8,7 @@ from typing import Any
 
 from pandas import DataFrame
 from tz_ps_models import NetworkStatus, Parameter
+from tz_ps_models.float_array import serialize_json_number
 from tz_ps_models.values import MetadataValue
 
 
@@ -46,13 +47,13 @@ def build_output_document(
     return {
         "framework_name": framework_name,
         "status": NetworkStatus.SUCCEEDED.value,
-        "metadata": dict(metadata),
+        "metadata": {name: serialize_json_number(value) for name, value in metadata.items()},
         "timesteps": list(timesteps),
         "parameters": [
             {
                 "component_type": solved.component_type,
                 "component_name": solved.component_name,
-                **solved.parameter.model_dump(),
+                **solved.parameter.model_dump(mode="json"),
             }
             for solved in parameters
         ],

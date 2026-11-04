@@ -84,9 +84,9 @@ Feature: Sienna components
     When the modeller replaces the generator with add_or_replace_component and saves
     Then the generator's Sienna id is still 7
 
-  Scenario: A merge patch that sets a Sienna id is refused at that attribute
+  Scenario: An update that sets a Sienna id is refused at that attribute
     Given a saved Sienna network with a ThermalStandard "gas-1" whose Sienna id is 7, served over HTTP
-    When a client sends a merge patch for "gas-1" that sets its Sienna id to 8
+    When a client sends an update for "gas-1" that sets its Sienna id to 8
     Then the response is 422 "invalid-component-attributes" with an error entry at the Sienna id
     And the Sienna description of ThermalStandard marks "id" as read-only
     And "gas-1" still has Sienna id 7

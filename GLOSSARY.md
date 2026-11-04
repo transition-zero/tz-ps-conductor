@@ -52,6 +52,10 @@ _Avoid_: Class, table, category
 One named item of one component type in a network, for example the generator `wind`.
 _Avoid_: Asset, element, object, row
 
+**Component selection**:
+The components of one component type that one read asks for, in name order. A selection can keep only the names that start with a prefix, skip a number of them, and stop after a count.
+_Avoid_: Slice, page, filter
+
 **Attribute**:
 One named property of a component type, for example `p_nom` or `bus`.
 _Avoid_: Field, column, property
@@ -121,6 +125,10 @@ _Avoid_: Index, horizon, timesteps
 **Snapshot**:
 One point in time on the time axis, usually a date and time such as `2030-01-01 00:00`. No two snapshots of one time axis are the same.
 _Avoid_: Timestep, period, hour
+
+**Slice**:
+A new version that keeps only some snapshots of the time axis, and cuts every series to them.
+_Avoid_: Cut, trim, subset
 
 ### Versions
 

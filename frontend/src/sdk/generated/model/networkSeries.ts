@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -59,10 +60,11 @@ export interface NetworkSeries {
   /** The labels the series are aligned to, one per value. */
   timesteps: string[];
   /**
-     * The network's input series, keyed as `SeriesPatch` keys them: url
-     * token, then attribute, then component name, then one value per entry of
-     * `timesteps`. No series a solve wrote is included. A non-finite value is
-     * its `ExtendedFloat` string.
+     * The series read, keyed as `SeriesPatch` keys them: url token, then
+     * attribute, then component name, then one value per entry of
+     * `timesteps`. A read of `…/series` holds the network's input series and no
+     * series a solve wrote; a read of `…/results/series` holds only those. A
+     * non-finite value is its `ExtendedFloat` string.
      */
   series: NetworkSeriesSeries;
 }

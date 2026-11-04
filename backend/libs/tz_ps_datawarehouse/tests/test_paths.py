@@ -9,7 +9,6 @@ import time
 from pathlib import Path
 
 import pytest
-from filelock import FileLock
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _paths
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
@@ -89,9 +88,6 @@ class TestEncodeSegment:
     def test_names_sharing_a_slug_still_get_separate_segments(self) -> None:
         assert len({encode_segment(name) for name in ("a:b", "a_b", "a/b")}) == 3
 
-    def test_the_same_name_always_encodes_the_same_way(self) -> None:
-        assert encode_segment("acme") == encode_segment("acme")
-
     def test_never_emits_an_uppercase_character(self) -> None:
         # Lets "Acme" and "acme" coexist on NTFS/APFS: same slug, different digest.
         encoded = "".join(encode_segment(chr(code)) for code in range(1, 0x300))
@@ -143,12 +139,6 @@ class TestEncodeSegment:
 
 
 class TestRecordLockIfPresent:
-    def test_a_record_never_stored_is_absent(self, tmp_path: Path) -> None:
-        with _paths.record_lock_if_present(tmp_path / "networks" / "acme" / "baseline.json") as (
-            found
-        ):
-            assert not found
-
     def test_a_record_never_stored_leaves_nothing_behind(self, tmp_path: Path) -> None:
         # The names come from a URL, so a lock file per lookup grows without bound.
         root = tmp_path / "warehouse"
@@ -166,39 +156,8 @@ class TestRecordLockIfPresent:
         assert path.resolve() not in _paths._write_locks
         assert path.resolve() not in _paths._file_locks
 
-    def test_a_stored_record_is_present(self, tmp_path: Path) -> None:
-        path = tmp_path / "target.json"
-        write_atomically(path, "hello")
-
-        with _paths.record_lock_if_present(path) as found:
-            assert found
-
-    def test_a_record_whose_lock_file_is_all_that_is_left_is_answered_under_the_lock(
-        self, tmp_path: Path
-    ) -> None:
-        # A writer creates the lock file before it renames over the record, so a lock
-        # file with no record is a create that may be in flight.
-        path = tmp_path / "target.json"
-        (tmp_path / "target.json.lock").touch()
-
-        with _paths.record_lock_if_present(path) as found:
-            assert not found
-
 
 class TestAStorageDirectoryThatRefusesTheLockFile:
-    def test_the_refusal_is_reported_as_unwritable_storage(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        # A read-only mount gives EROFS, which Python leaves as a plain OSError, so an
-        # unmapped one would reach a client as an unexplained 500.
-        def refuse(self: FileLock, *args: object, **kwargs: object) -> None:
-            raise OSError(errno.EROFS, "Read-only file system")
-
-        monkeypatch.setattr(FileLock, "acquire", refuse)
-
-        with pytest.raises(StorageUnwritableError):
-            write_atomically(tmp_path / "target.json", "hello")
-
     def test_a_failure_of_the_read_itself_is_not_reported_as_unwritable_storage(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

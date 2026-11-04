@@ -17,7 +17,11 @@ from pydantic import TypeAdapter, ValidationError
 from tz_ps_models import ProjectAlias, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _json_rename
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    _git_network_rename,
+    _json_rename,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename import RenameIntent
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -95,11 +99,14 @@ def _find_intent(root: Path, old: str) -> tuple[RenameIntent, str] | None:
 
 
 def finish_every_pending_rename(root: Path) -> None:
-    """Run before any mirror scan. Building the mirror finishes every JSON intent first;
-    the git intents follow."""
+    """Run before any mirror scan. The network renames go first, so a project rename
+    moves each network under the name it was renamed to. Building the mirror finishes
+    every JSON intent first; the git intents follow."""
+    _git_network_rename.rename_every_pending_network(root)
     mirror = ProjectMirror(root)
     finish_the_pending_renames_naming(root, mirror)
     _import_the_json_aliases(root)
+    _git_network_rename.import_the_json_aliases(root)
 
 
 def finish_the_pending_renames_naming(root: Path, mirror: ProjectMirror, *names: str) -> None:
