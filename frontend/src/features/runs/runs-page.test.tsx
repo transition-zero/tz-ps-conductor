@@ -97,4 +97,29 @@ describe("Runs page", () => {
 		).toBeVisible();
 		expect(asked[0]?.runs).toEqual([FIRST, SECOND]);
 	});
+
+	test("an eleventh run cannot be chosen once ten are", async () => {
+		// Arrange
+		const many = Array.from({ length: 11 }, (_, index) =>
+			succeeded(
+				`${String(index + 10).padStart(8, "0")}-aaaa-4bbb-8ccc-000000000000`,
+				"Nordics",
+				`network-${index}`,
+			),
+		);
+		server.use(getListRunsMockHandler(runPage(many)));
+		await renderWithRouter({ initialLocation: "/runs" });
+		const table = await screen.findByRole("table", { name: "Runs" });
+		const boxes = within(table).getAllByRole("checkbox");
+
+		// Act
+		for (const box of boxes.slice(0, 10)) {
+			await userEvent.click(box);
+		}
+
+		// Assert
+		expect(boxes[10]).toHaveAttribute("data-disabled");
+		expect(boxes[0]).not.toHaveAttribute("data-disabled");
+		expect(screen.getByRole("button", { name: "Compare" })).toBeEnabled();
+	});
 });

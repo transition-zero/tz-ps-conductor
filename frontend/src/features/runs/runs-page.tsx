@@ -63,7 +63,7 @@ export function RunsPage() {
 						</span>
 					)}
 					<Button
-						disabled={chosen.length < 2 || chosen.length > MAX_COMPARED}
+						disabled={chosen.length < 2}
 						onClick={() =>
 							void navigate({
 								to: "/runs/compare",
@@ -118,6 +118,9 @@ export function RunsPage() {
 													<Checkbox
 														aria-label={`Choose run ${shortId(run.id)}`}
 														checked={isChosen(run)}
+														disabled={
+															!isChosen(run) && chosen.length >= MAX_COMPARED
+														}
 														onCheckedChange={(checked) =>
 															toggle(run, checked === true)
 														}
