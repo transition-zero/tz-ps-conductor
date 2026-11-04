@@ -197,8 +197,8 @@ holds this table and fails on a value that leaves `styles.css`.
 | surface/raised | `--muted` | `#fafaf9` | `#262626` |
 | surface/hover | `--accent`, `--sidebar-accent` | `#f0efed` | `#2a2a2a` |
 | surface/press | `--secondary` | `#e7e5e4` | `#333333` |
-| border/line | `--border`, `--input`, `--sidebar-border` | `#e7e5e4` | `#2e2e2e` |
-| border/line-strong | `--border-strong` | `#d6d3d1` | `#444444` |
+| border/line | `--border`, `--sidebar-border` | `#e7e5e4` | `#2e2e2e` |
+| border/line-strong | `--border-strong`, `--input` | `#d6d3d1` | `#444444` |
 | text/fg | `--foreground`, `--card-foreground`, `--popover-foreground`, `--secondary-foreground`, `--accent-foreground`, `--sidebar-foreground`, `--sidebar-accent-foreground` | `#1c1917` | `#f7f7f7` |
 | text/fg-2 | `--foreground-secondary` | `#44403c` | `#d0d0d0` |
 | text/muted | `--muted-foreground` | `#5c5752` | `#b6b6b6` |

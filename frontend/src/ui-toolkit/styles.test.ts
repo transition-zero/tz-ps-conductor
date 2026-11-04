@@ -12,13 +12,8 @@ const COLOURS: [string, string[], string, string][] = [
 	["surface/raised", ["--muted"], "#fafaf9", "#262626"],
 	["surface/hover", ["--accent", "--sidebar-accent"], "#f0efed", "#2a2a2a"],
 	["surface/press", ["--secondary"], "#e7e5e4", "#333333"],
-	[
-		"border/line",
-		["--border", "--input", "--sidebar-border"],
-		"#e7e5e4",
-		"#2e2e2e",
-	],
-	["border/line-strong", ["--border-strong"], "#d6d3d1", "#444444"],
+	["border/line", ["--border", "--sidebar-border"], "#e7e5e4", "#2e2e2e"],
+	["border/line-strong", ["--border-strong", "--input"], "#d6d3d1", "#444444"],
 	[
 		"text/fg",
 		[
