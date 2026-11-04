@@ -1,7 +1,14 @@
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
 import { cn } from "cn";
-import { type ClipboardEvent, type ReactNode, useId, useState } from "react";
+import {
+	type ClipboardEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { FieldControl } from "#/features/forms/field-message";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
@@ -132,6 +139,9 @@ export interface SheetCell {
 	onText: (text: string) => void;
 	onWarning: (warning: string | undefined) => void;
 	onListedError: (error: string | undefined) => void;
+	// Called once, when the names have loaded, if the field is empty and exactly one
+	// name may fill it.
+	onOnlyName?: (name: string) => void;
 }
 
 export interface NameCell extends SheetCell {
@@ -197,6 +207,7 @@ function CellControl({
 				onText={onText}
 				onWarning={cell.onWarning}
 				onListedError={cell.onListedError}
+				onOnlyName={cell.onOnlyName}
 			/>
 		);
 	}
@@ -371,6 +382,7 @@ function ReferenceInput({
 	onText,
 	onWarning,
 	onListedError,
+	onOnlyName,
 }: {
 	id: string;
 	label: string | undefined;
@@ -384,6 +396,7 @@ function ReferenceInput({
 	onText: (text: string) => void;
 	onWarning: (warning: string | undefined) => void;
 	onListedError: (error: string | undefined) => void;
+	onOnlyName: ((name: string) => void) | undefined;
 }) {
 	const [open, setOpen] = useState(false);
 	const strength = field.references?.strength ?? null;
@@ -409,6 +422,18 @@ function ReferenceInput({
 		standard.map((query) => query.data),
 	);
 	const names = describeTargets(targets);
+
+	const loaded = useRef(false);
+	useEffect(() => {
+		if (listed === undefined || loaded.current) {
+			return;
+		}
+		loaded.current = true;
+		const [only, ...more] = listed;
+		if (text === "" && only !== undefined && more.length === 0) {
+			onOnlyName?.(only);
+		}
+	}, [listed, text, onOnlyName]);
 
 	const pick = (value: string | null) => {
 		const chosen = value ?? "";

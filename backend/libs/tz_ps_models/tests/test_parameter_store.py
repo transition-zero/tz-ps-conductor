@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pytest
 from pydantic import ValidationError
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentKey, ComponentModel, FloatArray, Framework, NetworkModel
 from tz_ps_models.component import ComponentType
 from tz_ps_models.errors import InvalidNetworkValuesError, ValueShapeError
@@ -57,6 +58,7 @@ class _RegisteredFramework(Framework):
                         display_name="p_max_pu",
                         series_support=SeriesSupport.OPTIONAL,
                         is_output_field=False,
+                        kind=AttributeKind.INPUT,
                     ),
                     # Declared static, so a constant on it is legal. Stated rather
                     # than left absent: the constant round-trip test needs an
@@ -68,6 +70,7 @@ class _RegisteredFramework(Framework):
                         display_name="marginal_cost",
                         series_support=SeriesSupport.NONE,
                         is_output_field=False,
+                        kind=AttributeKind.INPUT,
                     ),
                 ),
             ),

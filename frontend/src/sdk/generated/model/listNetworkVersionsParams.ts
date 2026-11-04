@@ -55,20 +55,12 @@
 import type { ListNetworkVersionsStatus } from './listNetworkVersionsStatus.ts';
 
 export type ListNetworkVersionsParams = {
-/**
- * True for the versions a run wrote, false for the versions a person saved.
- */
-solved?: boolean;
-/**
- * The versions whose solve made this of them.
- */
-status?: ListNetworkVersionsStatus;
-/**
- * The version that run authored.
- */
-run_id?: string;
-/**
- * The versions derived from this one.
- */
-parent_version_id?: string;
+  /** True for the versions a run wrote, false for the versions a person saved. */
+  solved?: boolean;
+  /** The versions whose solve made this of them. */
+  status?: ListNetworkVersionsStatus;
+  /** The version that run authored. */
+  run_id?: string;
+  /** The versions derived from this one. */
+  parent_version_id?: string;
 };

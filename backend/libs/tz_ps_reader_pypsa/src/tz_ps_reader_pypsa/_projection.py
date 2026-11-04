@@ -172,10 +172,7 @@ def _build_over_the_shipped_catalogue(
         return from_file if shipped.index.empty else shipped
     combined = pd.concat([from_file, shipped])
     combined = combined[~combined.index.duplicated(keep="first")]
-    for column in combined.columns:
-        if column in defaults.index:
-            combined[column] = combined[column].fillna(defaults.at[column, "default"])
-    return combined
+    return combined.fillna(defaults["default"])
 
 
 def _list_unregistered_groups(dataset: xr.Dataset, known: dict[str, str]) -> list[str]:

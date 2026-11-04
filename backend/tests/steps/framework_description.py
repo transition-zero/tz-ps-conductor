@@ -11,6 +11,7 @@ import yaml
 from httpx import Response
 from jsonschema import Draft202012Validator
 from pytest_bdd import given, parsers, then, when
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -226,6 +227,7 @@ def _build_parameter_type(framework: str, name: str, description: str) -> Parame
         display_name=name,
         description=description,
         is_output_field=False,
+        kind=AttributeKind.INPUT,
     )
 
 
@@ -495,6 +497,7 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
             "required": parameter_type.required,
             "series_support": parameter_type.series_support.value,
             "is_output": parameter_type.is_output_field,
+            "kind": parameter_type.kind.value,
             "curve": None if parameter_type.curve is None else parameter_type.curve.model_dump(),
             "references": None
             if parameter_type.references is None
@@ -601,6 +604,12 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, name: str, references: str) -> None:
     field = _find_field(lifecycle_context, name)
     assert field["references"] == json.loads(references), field
+
+
+@then(parsers.parse('field "{name}" has kind "{kind}"'))
+def _(lifecycle_context: LifecycleContext, name: str, kind: str) -> None:
+    field = _find_field(lifecycle_context, name)
+    assert field.get("kind") == kind, field
 
 
 @then(parsers.parse('field "{name}" has default rank {rank}'))

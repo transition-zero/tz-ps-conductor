@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import ComponentModel
 from tz_ps_models.errors import (
     BreakpointOrderError,
@@ -45,6 +46,7 @@ def _parameter_type(**overrides: object) -> ParameterType:
         "value_type": ValueType.FLOAT,
         "display_name": "Nominal Power",
         "is_output_field": False,
+        "kind": AttributeKind.INPUT,
         **overrides,
     }
     return ParameterType(**fields)  # type: ignore[arg-type]

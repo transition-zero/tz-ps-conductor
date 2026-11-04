@@ -56,25 +56,25 @@ import type { PageLimitParameter } from './pageLimitParameter.ts';
 import type { PageOffsetParameter } from './pageOffsetParameter.ts';
 
 export type ListRunsParams = {
-/**
- * Keep only the runs of this project's networks. `_unassigned` names the reserved project that holds networks filed under no project.
- * @minLength 1
- */
-project?: string;
-/**
- * Keep only the runs of this network. A network is named within its project, so `network` without `project` is a 422.
- * @minLength 1
- */
-network?: string;
-/**
- * The most items one page holds. Outside its bounds is a 422.
- * @minimum 1
- * @maximum 200
- */
-limit?: PageLimitParameter;
-/**
- * How many items to skip before the page starts. Past the end, the page holds no items and still reports `total`. Below zero is a 422.
- * @minimum 0
- */
-offset?: PageOffsetParameter;
+  /**
+   * Keep only the runs of this project's networks. `_unassigned` names the reserved project that holds networks filed under no project.
+   * @minLength 1
+   */
+  project?: string;
+  /**
+   * Keep only the runs of this network. A network is named within its project, so `network` without `project` is a 422.
+   * @minLength 1
+   */
+  network?: string;
+  /**
+   * The most items one page holds. Outside its bounds is a 422.
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: PageLimitParameter;
+  /**
+   * How many items to skip before the page starts. Past the end, the page holds no items and still reports `total`. Below zero is a 422.
+   * @minimum 0
+   */
+  offset?: PageOffsetParameter;
 };
