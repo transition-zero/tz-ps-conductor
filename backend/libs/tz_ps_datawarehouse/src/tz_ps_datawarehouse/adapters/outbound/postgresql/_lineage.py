@@ -27,6 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.selectable import TableValuedAlias
+from sqlalchemy.types import NullType
 from tz_ps_models import ComponentKey
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
@@ -217,7 +218,10 @@ def build_scalars_by_component_query(lineage: Lineage, selection: ValueSelection
             values.c.component_type,
             values.c.component_name,
             *(
-                func.array_agg(aggregate_order_by(values.c[name], values.c.row_id)).label(name)
+                # NullType keeps asyncpg's lists: ARRAY's result processor copies each one.
+                func.array_agg(
+                    aggregate_order_by(values.c[name], values.c.row_id), type_=NullType()
+                ).label(name)
                 for name in SCALAR_COLUMNS
             ),
         )
