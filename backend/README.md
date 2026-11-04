@@ -548,6 +548,12 @@ reason `retries_exhausted`.
   process does not know its old id, so its own interrupted work continues after that
   limit, 5 minutes by default, not at once. The HTTP app's lifespan builds the runner when
   the process starts, so the take-over runs without waiting for traffic.
+- **A process paused for longer than `takeover_seconds` looks stopped.** A live process
+  then takes over its workflow runs and runs the current step again. When the paused
+  process continues, it also runs that step to the end, so the side effects of the step
+  happen twice. DBOS keeps one recorded output, and the run store refuses the end that the
+  paused process reports. That process logs the run as failed with
+  `DBOSWorkflowConflictIDError`.
 - **Run a single process.** A SQLite system database is a file on one machine, so
   the process that owns it must be the only one launching DBOS — `--workers 1`.
   A `POSTGRESQL` warehouse does not lift this: every process recovers workflows as the
