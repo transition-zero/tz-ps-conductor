@@ -2,6 +2,7 @@ import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { DesktopProductTips } from "#/features/updates/desktop-bridge";
 import { renderWithRouter, waitFor } from "#/test/render";
+import { loadUserpilot } from "./userpilot";
 
 const SDK = "https://js.userpilot.io/sdk/latest.js";
 
@@ -130,6 +131,25 @@ test("a Userpilot that does not start is blocked for the session before the move
 
 	// Assert
 	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
+});
+
+test("a load after Userpilot was given up on neither identifies the visitor nor polls again", async () => {
+	// Arrange
+	vi.useFakeTimers();
+	const started = loadUserpilot("NX-test");
+	const failure = expect(started).rejects.toThrow("did not start");
+	await vi.advanceTimersByTimeAsync(5_000);
+	await failure;
+	const userpilot = { anonymous: vi.fn(), reload: vi.fn(), initialized: 1 };
+	window.userpilot = userpilot;
+
+	// Act
+	sdkScripts()[0]?.dispatchEvent(new Event("load"));
+	await vi.advanceTimersByTimeAsync(1_000);
+
+	// Assert
+	expect(userpilot.anonymous).not.toHaveBeenCalled();
+	expect(vi.getTimerCount()).toBe(0);
 });
 
 test("a move to a page with a name is refused while blocking Userpilot fails, and retries it", async () => {

@@ -26,7 +26,9 @@ export function loadUserpilot(token: string): Promise<Userpilot> {
 			auto_capture: { enabled: false },
 		};
 		let poll: ReturnType<typeof setInterval> | undefined;
+		let failed = false;
 		const fail = (error: Error) => {
+			failed = true;
 			clearInterval(poll);
 			clearTimeout(giveUp);
 			reject(error);
@@ -39,6 +41,9 @@ export function loadUserpilot(token: string): Promise<Userpilot> {
 		script.src = SDK;
 		script.async = true;
 		script.addEventListener("load", () => {
+			if (failed) {
+				return;
+			}
 			if (window.userpilot === undefined) {
 				fail(new Error("Userpilot did not start"));
 				return;
