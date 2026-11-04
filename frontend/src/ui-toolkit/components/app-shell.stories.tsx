@@ -197,8 +197,13 @@ async function expectShell(canvasElement: HTMLElement) {
 
 	await expect(shell.offsetHeight).toBe(window.innerHeight);
 	await expect(topBar.offsetHeight).toBe(48);
-	await expect(tabRow.offsetHeight).toBe(40);
-	await expect(content.offsetHeight).toBe(window.innerHeight - 88);
+	const tab = tabRow.querySelector("[role=tab]") as HTMLElement;
+	await expect(tabRow.offsetHeight).toBe(46);
+	await expect(tab.getBoundingClientRect().height).toBe(40);
+	await expect(tab.getBoundingClientRect().bottom).toBe(
+		tabRow.getBoundingClientRect().bottom,
+	);
+	await expect(content.offsetHeight).toBe(window.innerHeight - 94);
 	await expect(getComputedStyle(topBar).paddingInlineStart).toBe("12px");
 	await expect(getComputedStyle(tabRow).paddingInlineStart).toBe("16px");
 	await expect(getComputedStyle(topBar).backgroundColor).not.toBe(

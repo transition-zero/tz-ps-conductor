@@ -32,7 +32,7 @@ function AppShellTabRow({ className, ...props }: ComponentProps<"div">) {
 		<div
 			data-slot="app-shell-tab-row"
 			className={cn(
-				"flex h-10 shrink-0 items-center justify-between gap-4 bg-card px-4",
+				"flex h-tab-row shrink-0 items-center justify-between gap-4 bg-card px-4 *:data-[slot=tabs]:self-end",
 				className,
 			)}
 			{...props}
