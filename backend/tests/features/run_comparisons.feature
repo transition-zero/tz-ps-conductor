@@ -24,6 +24,19 @@ Feature: Compare runs across versions, networks and projects
     And the compared "supply" of generator "wind_north" is "40, 40"
     And the compared "optimal_capacity" of generator "coal" is "gap, 10"
 
+  Scenario: Derived values whose names differ only in case compare as one, under the first run's spelling
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    And the run is kept as "baseline"
+    And a succeeded run of the two-bus network in "beta"/"variant"
+    And the run is kept as "variant"
+    When the derived values of network "baseline" of "acme" are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And the derived values of network "variant" of "beta" are replaced with [{"name": "Total", "expression": "sum(Generator.p)"}]
+    And runs "baseline, variant" are compared
+    Then the API answers 200
+    And the comparison holds one derived value, named "total"
+    And compared derived value "total" is "80, 80"
+
   Scenario: Runs on different time axes leave per-timestep values out
     Given a running API against an empty warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"

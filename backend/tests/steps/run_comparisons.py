@@ -148,6 +148,11 @@ def _(
     assert listed == [comparison_context.run_ids[label] for label in _parse_names(labels)]
 
 
+@then(parsers.parse('the comparison holds one derived value, named "{name}"'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    assert [held["name"] for held in _body(lifecycle_context)["derived_values"]] == [name]
+
+
 @then(parsers.parse('compared derived value "{name}" is "{listed}"'))
 def _(lifecycle_context: LifecycleContext, name: str, listed: str) -> None:
     _assert_totals(_find_derived_value_rows(lifecycle_context, name), listed)
