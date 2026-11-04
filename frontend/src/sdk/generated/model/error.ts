@@ -72,8 +72,9 @@ export interface Error {
      * Located failures, present on `/problems/validation-failed`,
      * `/problems/invalid-component-attributes`,
      * `/problems/invalid-uploaded-series`,
-     * `/problems/invalid-network-values` and
-     * `/problems/invalid-constraints`. The location is a dotted body
+     * `/problems/invalid-network-values`,
+     * `/problems/invalid-constraints` and
+     * `/problems/invalid-derived-values`. The location is a dotted body
      * field path, or the `ComponentType.name.attribute` identifier of a
      * refused series or of a value that makes the network invalid.
      */

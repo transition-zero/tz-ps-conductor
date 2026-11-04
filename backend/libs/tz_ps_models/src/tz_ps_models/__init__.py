@@ -26,6 +26,10 @@ from tz_ps_models.constraints import (
 )
 from tz_ps_models.derived_values import (
     DerivedValue,
+    DerivedValueResult,
+    DerivedValueResults,
+    ExpressionMode,
+    ReferencePreview,
     build_document_with_derived_values,
 )
 from tz_ps_models.errors import (
@@ -35,6 +39,7 @@ from tz_ps_models.errors import (
     Inconsistency,
     InvalidComponentSelectionError,
     InvalidConstraintsError,
+    InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
     InvalidSolveParamsError,
@@ -241,6 +246,10 @@ __all__ = [
     "ConstraintsNotSupportedError",
     "CustomConstraint",
     "DerivedValue",
+    "DerivedValueResult",
+    "DerivedValueResults",
+    "ExpressionMode",
+    "ReferencePreview",
     "ProblemSeverity",
     "QuantityMatchCount",
     "ComponentType",
@@ -250,6 +259,7 @@ __all__ = [
     "Inconsistency",
     "InvalidComponentSelectionError",
     "InvalidConstraintsError",
+    "InvalidDerivedValuesError",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "InvalidSolveParamsError",

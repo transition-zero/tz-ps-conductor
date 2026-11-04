@@ -519,9 +519,12 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         are_outputs: bool,
     ) -> NetworkRecord:
         rows = await self._read_version_without_series(key, version_id)
+        held = rows.list_series(are_outputs=are_outputs)
+        if not are_outputs and selection is not None and selection.includes_results:
+            held = [*held, *rows.list_series(are_outputs=True)]
         selected = [
             row.row_id
-            for row in rows.list_series(are_outputs=are_outputs)
+            for row in held
             if selection is None or selection.is_selected(_build_series_identity(row))
         ]
         try:

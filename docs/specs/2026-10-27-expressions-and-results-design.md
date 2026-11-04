@@ -415,7 +415,9 @@ time axes, what compares is whatever is not per timestep.
 - **Option A: functions over a selection.** `supply(Generator[carrier="wind"])`; `capex()` for
   all components. The result has the measure's stored dimensions, and `over=` collapses it.
   The built-ins `capacity_factor()`, `curtailment()` and `market_value()` are functions too,
-  defined in code and the same on every network; they never clash with derived-value names
+  defined in code and the same on every network; `curtailment()` with no selection reads
+  every generator, link and store whose type declares the attributes it needs (a store
+  declares none of them, so it adds no row); they never clash with derived-value names
   and are not compared or restored. No references between derived values in the first cut,
   so no name lookup or cycle detection.
 - **Option B: pseudo-attributes** (`Generator.supply`), which share the field namespace.

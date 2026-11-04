@@ -53,7 +53,10 @@
     "step": "`{name}` names no component, so nothing can follow it.",
     "filter_input": "A filter reads inputs only, and `{name}` is a {kind}.",
     "unknown_attribute": "`{name}` is not an attribute.",
-    "intersection": "The two sides share no component. Each side's components are aligned by name, so a constraint over both has no row."
+    "intersection": "The two sides share no component. Each side's components are aligned by name, so a constraint over both has no row.",
+    "measure_selection": "`{function}` takes components, or nothing for all of them.",
+    "unavailable": "`{function}` isn't available on {framework}.",
+    "not_yet": "`{function}` can't be used in a derived value yet."
   },
   "functions": {
     "collapsing": ["sum", "mean", "min", "max", "count"],
