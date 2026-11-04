@@ -5,7 +5,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, cast, override
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -19,6 +19,7 @@ from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
+    NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ReservedProjectError,
@@ -40,7 +41,13 @@ from tz_ps_models import (
     ValueCountError,
     ValueShapeError,
 )
-from tz_ps_runner import RunNotFinishedError
+from tz_ps_ports import set_log_context
+from tz_ps_runner import (
+    RunCancelledError,
+    RunFinishedError,
+    RunNotFinishedError,
+    RunWritingResultsError,
+)
 
 from tz_ps_composer import (
     ComponentHasReferrersError,
@@ -66,9 +73,9 @@ from tz_ps_composer import (
     get_runner,
     get_warehouse,
     start_root_lock,
+    stop_persistence,
     stop_root_lock,
     stop_runner,
-    stop_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.release import get_release
@@ -124,11 +131,12 @@ class _NamesARecord(Protocol):
 
 
 class _CarriesRunId(Protocol):
-    """The shape of the two errors that know which run they are about.
+    """The shape of the errors that know which run they are about.
 
-    An exception handler is only ever handed a plain ``Exception``, so the two functions
-    below cannot read ``run_id`` off it without help. Both ``RunNotFoundError`` and
-    ``RunNotFinishedError`` set ``run_id`` in their ``__init__`` and are the only errors
+    An exception handler is only ever handed a plain ``Exception``, so the functions
+    below cannot read ``run_id`` off it without help. ``RunNotFoundError``,
+    ``RunNotFinishedError``, ``RunCancelledError``, ``RunFinishedError`` and
+    ``RunWritingResultsError`` set ``run_id`` in their ``__init__`` and are the only errors
     routed to those functions, so the cast below is always safe.
     """
 
@@ -149,8 +157,22 @@ def _no_such_run(exc: Exception) -> str:
     return f"no run with id {cast(_CarriesRunId, exc).run_id!r}"
 
 
-def _run_has_no_results(exc: Exception) -> str:
+def _build_run_has_no_results_detail(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has no results"
+
+
+def _build_run_was_cancelled_detail(exc: Exception) -> str:
+    return f"run {cast(_CarriesRunId, exc).run_id!r} was cancelled, so it has no results"
+
+
+def _build_run_has_finished_detail(exc: Exception) -> str:
+    return f"run {cast(_CarriesRunId, exc).run_id!r} has finished, so it cannot be cancelled"
+
+
+def _build_run_is_writing_results_detail(exc: Exception) -> str:
+    return (
+        f"run {cast(_CarriesRunId, exc).run_id!r} is writing its results, so it cannot be cancelled"
+    )
 
 
 def _results_cannot_be_read(_exc: Exception) -> str:
@@ -344,13 +366,12 @@ class Problem:
     def respond(
         self, request: Request, detail: str, *, logged: str | None = None, **members: Any
     ) -> JSONResponse:
-        correlation_id = get_correlation_id(request)
-        self.log(detail if logged is None else logged, correlation_id)
-        return self.build_document(detail, correlation_id, **members)
+        self.log(detail if logged is None else logged)
+        return self.build_document(detail, get_correlation_id(request), **members)
 
-    def log(self, detail: str, correlation_id: str) -> None:
+    def log(self, detail: str) -> None:
         level = logging.ERROR if self.status >= 500 else logging.INFO
-        logger.log(level, "%s %s: %s [urn:uuid:%s]", self.status, self.slug, detail, correlation_id)
+        logger.log(level, "%s %s: %s", self.status, self.slug, detail)
 
     def build_document(self, detail: str, correlation_id: str, **members: Any) -> JSONResponse:
         body = {
@@ -424,7 +445,21 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
-    RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
+    RunNotFinishedError: Problem(
+        409, "run-unfinished", "Run has no results", _build_run_has_no_results_detail
+    ),
+    RunCancelledError: Problem(
+        409, "run-cancelled", "Run was cancelled", _build_run_was_cancelled_detail
+    ),
+    RunFinishedError: Problem(
+        409, "run-finished", "Run has finished", _build_run_has_finished_detail
+    ),
+    RunWritingResultsError: Problem(
+        409,
+        "run-writing-results",
+        "Run is writing its results",
+        _build_run_is_writing_results_detail,
+    ),
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),
@@ -512,6 +547,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
     ),
+    NetworkRenameNotSupportedError: Problem(
+        501, "network-rename-not-supported", "This server cannot rename a network"
+    ),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")
@@ -596,10 +634,28 @@ async def _handle_http_exception(request: Request, exc: Exception) -> JSONRespon
 
 async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
     correlation_id = get_correlation_id(request)
-    # exception() rather than INTERNAL_ERROR.log(): the traceback is the only record of
-    # what actually failed, since the wire gets fixed wording.
-    logger.exception("%s [urn:uuid:%s]", INTERNAL_ERROR.slug, correlation_id)
+    # Starlette calls this from outside CorrelationIdMiddleware, which has already reset
+    # the request's id. exception() rather than INTERNAL_ERROR.log(): the traceback is
+    # the only record of what actually failed, since the wire gets fixed wording.
+    with set_log_context(request=correlation_id):
+        logger.exception("%s", INTERNAL_ERROR.slug)
     return INTERNAL_ERROR.build_document(UNMAPPED_DETAIL, correlation_id)
+
+
+# uvicorn's wording; a scenario fails when uvicorn changes it.
+_UVICORN_APP_EXCEPTION = "Exception in ASGI application"
+
+
+class _DropUvicornCopyOfAnUnexpectedError(logging.Filter):
+    """Starlette re-raises each exception _handle_unexpected has logged, and uvicorn logs it
+    again without the request's id."""
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not str(record.msg).startswith(_UVICORN_APP_EXCEPTION)
+
+
+logging.getLogger("uvicorn.error").addFilter(_DropUvicornCopyOfAnUnexpectedError())
 
 
 @asynccontextmanager
@@ -642,7 +698,7 @@ async def _stop_dependencies() -> None:
         await asyncio.to_thread(stop_runner)
     finally:
         try:
-            await asyncio.to_thread(stop_warehouse)
+            await asyncio.to_thread(stop_persistence)
         finally:
             try:
                 await asyncio.to_thread(stop_telemetry)
@@ -654,7 +710,7 @@ async def _stop_dependencies_after_a_failure() -> None:
     """Logs a failed stop rather than raising it, so it cannot replace the error that is
     the reason the lifespan is ending. The runner stops before the warehouse, because
     get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse."""
-    for stop in (stop_runner, stop_warehouse, stop_telemetry, stop_root_lock):
+    for stop in (stop_runner, stop_persistence, stop_telemetry, stop_root_lock):
         try:
             await asyncio.to_thread(stop)
         except Exception:

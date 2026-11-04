@@ -14,6 +14,9 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRef,
+    RunInput,
+    RunTarget,
+    StoredVersionInput,
 )
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
 from tz_ps_runner import (
@@ -29,10 +32,9 @@ from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.network import UNFILED_PROJECT, Network
-
-_TIMEOUT_SECONDS = 60.0
 
 
 class _Solver:
@@ -52,9 +54,11 @@ class _Solver:
 
 class _RaisingExecutor:
     def cancel_solve(self, job_id: str) -> None:
-        pass
+        return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         raise RuntimeError("broker unavailable")
 
 
@@ -82,7 +86,7 @@ def _unused_object_store() -> ObjectStore:
 
 def _settled(job: SolveRun) -> SolveRun:
     """The solve runs on the durable queue, so nothing is terminal until it does."""
-    job.runner.build_attempt_completion(job.run_id).future.result(timeout=_TIMEOUT_SECONDS)
+    job.runner.build_attempt_completion(job.run_id).future.result(timeout=TIMEOUT_SECONDS)
     return job
 
 
@@ -169,9 +173,9 @@ def test_a_replayed_idempotency_key_solves_once(
 
 
 def _solved_ref(runner: Runner, job: SolveRun) -> NetworkRef:
-    reference = runner.runs.get(job.run_id).network
-    assert reference is not None
-    return reference
+    run_input = runner.runs.get(job.run_id).input
+    assert isinstance(run_input, StoredVersionInput)
+    return run_input.network
 
 
 def test_an_edit_since_the_last_save_is_stored_before_it_is_solved(
@@ -190,6 +194,24 @@ def test_an_edit_since_the_last_save_is_stored_before_it_is_solved(
         network.model.network_key, version_id=second.version_id
     )
     assert [component.name for component in solved.network.components] == ["b1"]
+    assert first.version_id != second.version_id
+
+
+def test_an_edit_to_one_series_value_is_stored_before_it_is_solved(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    runner = _durable_runner(build_durable_runner)
+    network = (
+        _network()
+        .set_timesteps(["t0", "t1"])
+        .add_component("Bus", "b0")
+        .add_component("Generator", "wind", bus="b0", p_max_pu=[0.5, 0.5])
+    )
+    first = _solved_ref(runner, _settled(network.solve(runner=runner)))
+
+    network.get_component_handle("Generator", "wind").set(p_max_pu=[0.5, 0.25])
+    second = _solved_ref(runner, _settled(network.solve(runner=runner)))
+
     assert first.version_id != second.version_id
 
 

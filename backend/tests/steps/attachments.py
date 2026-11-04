@@ -299,8 +299,10 @@ def _set_bus_voltage_and_save(context: AttachmentsContext) -> None:
 
 def _patch_series(context: AttachmentsContext) -> None:
     body = {"generators": {"p_max_pu": {"g": [0.4, 0.5, 0.6]}}}
-    context.saved = Project.get(_PROJECT).write_series(
-        _NETWORK, [json.dumps(body).encode("utf-8")], title="patch a series"
+    context.saved = (
+        Project.get(_PROJECT)
+        .write_series(_NETWORK, [json.dumps(body).encode("utf-8")], title="patch a series")
+        .version
     )
 
 

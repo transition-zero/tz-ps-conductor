@@ -11,7 +11,10 @@ import { plural } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { Network } from "#/sdk/generated/model/network";
 import type { SeriesPatch } from "#/sdk/generated/model/seriesPatch";
-import { updateNetworkSeries } from "#/sdk/generated/networks/networks";
+import {
+	getGetNetworkSuspenseQueryOptions,
+	updateNetworkSeries,
+} from "#/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeSuspenseQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	changedSeries,
@@ -31,7 +34,7 @@ export type DraftPatch =
 	| { problems: string[] }
 	| { stale: true };
 
-// Each edited series in full, since the PATCH replaces a series whole: the values
+// Only the edited components are read. Each edited series in full, since the PATCH replaces a series whole: the values
 // held at the draft's base, or the component's fallback where it holds none, with
 // the draft's cells over them. A series the edits leave as held is not sent. The
 // held values are read afresh: a cached copy can predate the base that Keep my
@@ -46,18 +49,30 @@ export async function draftPatch(
 	const problems: string[] = [];
 	let count = 0;
 	for (const [type, attributes] of Object.entries(draft.changes)) {
-		const [description, rows] = await Promise.all([
+		const [description, rows, { timesteps = [] }] = await Promise.all([
 			queryClient.ensureQueryData(
 				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
 			),
 			queryClient.fetchQuery(componentRowsQueryOptions(project, name, type)),
+			queryClient.ensureQueryData(
+				getGetNetworkSuspenseQueryOptions(project, name),
+			),
 		]);
 		for (const [attribute, components] of Object.entries(attributes)) {
 			const field = description.fields.find((item) => item.name === attribute);
+			if (Object.keys(components).length === 0) {
+				continue;
+			}
 			const held = await queryClient.fetchQuery({
 				...attributeSeriesQueryOptions(
-					{ project, network: name, type, attribute },
-					rows.items.length,
+					{
+						project,
+						network: name,
+						type,
+						attribute,
+						components: Object.keys(components),
+					},
+					{ steps: timesteps.length },
 				),
 				staleTime: 0,
 			});
@@ -197,6 +212,9 @@ export async function saveSeriesDraftAfter(
 			{ headers: ifMatch(version) },
 		);
 		writeSeriesDraft(project, name, undefined);
+		if (!written.created) {
+			return { kind: "unchanged" };
+		}
 		await settle(queryClient, network);
 		return { kind: "saved", version: written.version_id, count: built.count };
 	} catch (error) {

@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import contextlib
 import json
-import logging
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -22,6 +22,7 @@ from tests.steps.api_client import (
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tz_ps_composer import series_read
+from tz_ps_composer.dependencies import build_logging_config
 
 SeriesByToken = dict[str, dict[str, dict[str, list[Any]]]]
 
@@ -250,27 +251,23 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @when("the series of the read network are read, and the stream breaks")
-def _(lifecycle_context: LifecycleContext, caplog: pytest.LogCaptureFixture) -> None:
-    # The app's logging config stops the package loggers propagating to caplog's root
-    # handler, so the handler goes on the package logger itself.
-    http_logger = logging.getLogger("tz_ps_http")
-    http_logger.addHandler(caplog.handler)
-    try:
-        # Whether the client re-raises a failure inside a streamed body is the test
-        # client's choice, not the app's; the log is what this asserts.
-        with contextlib.suppress(_SeriesReadBrokeError):
-            get(_client(lifecycle_context), _series_url())
-    finally:
-        http_logger.removeHandler(caplog.handler)
+def _(lifecycle_context: LifecycleContext) -> None:
+    # Whether the client re-raises a failure inside a streamed body is the test client's
+    # choice, not the app's; the log is what this asserts.
+    with contextlib.suppress(_SeriesReadBrokeError):
+        get(_client(lifecycle_context), _series_url())
 
 
 @then("the log names the broken read with the request's correlation id")
-def _(caplog: pytest.LogCaptureFixture) -> None:
+def _() -> None:
+    log_file = build_logging_config().file
+    assert log_file is not None
+    assert log_file.path is not None
+    lines = Path(log_file.path).read_text(encoding="utf-8").splitlines()
     named = [
-        record
-        for record in caplog.records
-        if record.name.startswith("tz_ps_http")
-        and f"urn:uuid:{_FIXED_CORRELATION_ID}" in record.getMessage()
-        and record.exc_info is not None
+        index
+        for index, line in enumerate(lines)
+        if " ERROR tz_ps_http" in line and f"[request={_FIXED_CORRELATION_ID}]" in line
     ]
-    assert named, [record.getMessage() for record in caplog.records]
+    assert named, lines
+    assert lines[named[0] + 1].startswith("Traceback"), lines

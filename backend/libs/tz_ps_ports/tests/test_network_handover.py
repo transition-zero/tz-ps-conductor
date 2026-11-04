@@ -8,11 +8,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 import pytest
-from tz_ps_models import ObjectKey
+from tz_ps_models import HandoverKeys, ObjectKey
 from tz_ps_ports import (
     DuplicateHandoverKeyError,
     NetworkHandover,
-    NetworkHandoverRecord,
     ObjectStore,
     SeekableBinaryStream,
     WritableBinaryStream,
@@ -90,6 +89,7 @@ def test_a_record_survives_a_checkpoint() -> None:
     assert isinstance(restored.topology, ObjectKey)
 
 
+@pytest.mark.inspects_code
 def test_a_handover_gives_out_no_key() -> None:
     handover = _handover(_Store())
 
@@ -116,7 +116,7 @@ def test_a_handover_refuses_one_key_for_both_objects() -> None:
 
 
 def test_a_record_refuses_one_key_for_both_objects() -> None:
-    record = NetworkHandoverRecord(topology=TOPOLOGY, series=TOPOLOGY)
+    record = HandoverKeys(topology=TOPOLOGY, series=TOPOLOGY)
 
     with pytest.raises(DuplicateHandoverKeyError):
         NetworkHandover.build_from_record(record, _Store())

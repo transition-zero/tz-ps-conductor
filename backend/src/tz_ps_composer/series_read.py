@@ -85,6 +85,23 @@ class NetworkSeriesRead:
         finally:
             self.discard()
 
+    def read_finite_single_values(self) -> dict[str, dict[str, dict[str, float]]]:
+        """The one value of each series, keyed url token, attribute, component name, with
+        any that is not a finite number left out. The values become Python floats, so
+        stage only series of one value."""
+        body = json.loads(b"".join(self.iterate_json()))
+        return {
+            token: {
+                attribute: {
+                    component: values[0]
+                    for component, values in by_component.items()
+                    if len(values) == 1 and not isinstance(values[0], str)
+                }
+                for attribute, by_component in by_attribute.items()
+            }
+            for token, by_attribute in body["series"].items()
+        }
+
     def iterate_item_json(self) -> Iterator[bytes]:
         """The body of a read of one series: its values beside the timesteps, never keyed.
         A read that staged no series answers its values as ``[]``."""

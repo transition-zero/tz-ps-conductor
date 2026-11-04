@@ -69,7 +69,8 @@ async def find_project_id(connection: AsyncConnection, name: str) -> int | None:
 async def share_project_row(connection: AsyncConnection, name: str) -> int | None:
     """In key-share mode: a rename or delete of the project waits for this write, and this
     write waits for one already running and then finds the project gone."""
-    statement = _select_project_id(name).with_for_update(key_share=True)
+    # read=True: key_share alone renders FOR NO KEY UPDATE, which serialises every network.
+    statement = _select_project_id(name).with_for_update(read=True, key_share=True)
     return (await connection.execute(statement)).scalar()
 
 
@@ -137,6 +138,7 @@ def build_network_record(key: NetworkKey, row: Row[Any]) -> NetworkRecord:
         metadata=row.metadata,
         version=build_version_info(row),
         timesteps=tuple(row.timesteps),
+        constraints=tuple(row.constraints),
         description=row.network_description,
         component_counts=row._mapping[COMPONENT_COUNTS] or {},
     )

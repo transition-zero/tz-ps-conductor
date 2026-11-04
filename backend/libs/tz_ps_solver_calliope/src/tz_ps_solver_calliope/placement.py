@@ -22,7 +22,7 @@ from tz_ps_calliope.component_types import NODE, TECH, TECH_NODE
 from tz_ps_calliope.registry import EntryKind, load_registry
 from tz_ps_models import NetworkModel, Parameter
 from tz_ps_models.parameter import ValueKind
-from tz_ps_models.values import MetadataValue, normalise_extended_float
+from tz_ps_models.values import MetadataValue
 from tz_ps_solver_support import SolvedFrame, SolvedParameter
 
 if TYPE_CHECKING:
@@ -140,9 +140,7 @@ def _place_metadata(
     family: str, ordered: xr.DataArray, in_name: list[str], placed: PlacedOutputs
 ) -> None:
     for labels, value in _iterate_cells(ordered, in_name):
-        placed.metadata[build_attribute_name(family, labels)] = normalise_extended_float(
-            float(value)
-        )
+        placed.metadata[build_attribute_name(family, labels)] = float(value)
 
 
 def _iterate_cells(
@@ -163,11 +161,10 @@ def _iterate_cells(
 
 
 def _build_constant(target: _Target, attribute: str, value: NDArray[np.float64]) -> SolvedParameter:
-    number = normalise_extended_float(float(value))
     return SolvedParameter(
         target.component_type,
         target.name,
-        Parameter(attribute=attribute, value_kind=ValueKind.CONSTANT, values=(number,)),
+        Parameter(attribute=attribute, value_kind=ValueKind.CONSTANT, values=[float(value)]),
     )
 
 

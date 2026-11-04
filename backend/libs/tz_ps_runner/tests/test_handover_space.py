@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_models import ObjectKey
-from tz_ps_ports import NetworkHandoverRecord, ObjectStore
-from tz_ps_runner import HandoverSpace
+from tz_ps_datawarehouse import RunStore
+from tz_ps_models import FailureReason, HandoverKeys, ObjectKey, Outcome
+from tz_ps_ports import ObjectStore
+from tz_ps_runner import HandoverSpace, discard_orphan_handovers
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 HANDOVER = ObjectKey("handover")
@@ -36,7 +37,7 @@ class TestWhereTheObjectsSit:
     def test_the_input_holds_a_document_and_a_table_of_its_own(self, space: HandoverSpace) -> None:
         record = space.build_input_handover("job-7", 1).as_record()
 
-        assert record == NetworkHandoverRecord(
+        assert record == HandoverKeys(
             topology=ObjectKey("handover/job-7/1/input/topology.json"),
             series=ObjectKey("handover/job-7/1/input/series.parquet"),
         )
@@ -44,7 +45,7 @@ class TestWhereTheObjectsSit:
     def test_the_output_sits_under_its_own_segment(self, space: HandoverSpace) -> None:
         record = space.build_output_handover("job-7", 1).as_record()
 
-        assert record == NetworkHandoverRecord(
+        assert record == HandoverKeys(
             topology=ObjectKey("handover/job-7/1/output/topology.json"),
             series=ObjectKey("handover/job-7/1/output/series.parquet"),
         )
@@ -61,18 +62,6 @@ class TestWhereTheObjectsSit:
             space.build_output_handover("job-7", 1).as_record()
             == space.build_output_handover("job-7", 1).as_record()
         )
-
-
-class TestLiveHandoverFor:
-    def test_a_record_reads_the_object_its_key_names(self, space: HandoverSpace) -> None:
-        written = space.build_output_handover("job-7", 1)
-        with written.open_topology_for_write() as stream:
-            stream.write(b'{"status": "succeeded"}')
-
-        live = space.build_handover_from_record(written.as_record())
-
-        with live.open_topology_for_read() as stream:
-            assert stream.read() == b'{"status": "succeeded"}'
 
 
 class TestDiscard:
@@ -114,6 +103,46 @@ class TestDiscard:
         space.discard_handovers("job-2")
 
         assert space.list_job_ids() == ["job-21"]
+
+
+class TestDiscardOrphanHandovers:
+    def test_a_handover_whose_job_is_gone_is_discarded(
+        self, space: HandoverSpace, run_store: RunStore
+    ) -> None:
+        _write(space, "job-7", 1)
+
+        discard_orphan_handovers(space, run_store)
+
+        assert space.list_job_ids() == []
+
+    @pytest.mark.parametrize(
+        "outcome",
+        [
+            Outcome.build_success(),
+            Outcome.build_failure(FailureReason.INFEASIBLE),
+            Outcome.build_cancelled(),
+        ],
+    )
+    def test_a_handover_whose_job_ended_is_discarded(
+        self, space: HandoverSpace, run_store: RunStore, outcome: Outcome
+    ) -> None:
+        job_id = run_store.create_job("run-1")
+        run_store.record_outcome(job_id, outcome)
+        _write(space, job_id, 1)
+
+        discard_orphan_handovers(space, run_store)
+
+        assert space.list_job_ids() == []
+
+    def test_a_handover_whose_job_is_live_is_kept(
+        self, space: HandoverSpace, run_store: RunStore
+    ) -> None:
+        job_id = run_store.create_job("run-1")
+        _write(space, job_id, 1)
+
+        discard_orphan_handovers(space, run_store)
+
+        assert space.list_job_ids() == [job_id]
 
 
 class TestJobIds:

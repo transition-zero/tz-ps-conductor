@@ -22,6 +22,31 @@ import {
 } from "#/test/render";
 import { server } from "#/test/server";
 
+test.each([
+	"/projects",
+	"/frameworks",
+	"/frameworks/PyPSA/component-types/generators",
+])(
+	"on %s the rail is the projects tree, and no frameworks tree",
+	async (location) => {
+		// Arrange
+		server.use(
+			getListProjectsMockHandler(projectPage([project("Iberia 2035")])),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: location });
+
+		// Assert
+		expect(
+			await tree().findByRole("link", { name: "Iberia 2035" }),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("navigation", { name: "Frameworks" }),
+		).not.toBeInTheDocument();
+	},
+);
+
 async function projectItem(name: string) {
 	const item = (await tree().findByRole("link", { name })).closest("li");
 	if (item === null) {
@@ -369,9 +394,9 @@ test("expanding a project with no networks offers New network, which opens its d
 	);
 
 	// Assert
-	expect(
-		await screen.findByRole("dialog", { name: "New network in Sandbox" }),
-	).toBeVisible();
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	expect(dialog).toBeVisible();
+	expect(within(dialog).getByLabelText("Project")).toHaveTextContent("Sandbox");
 });
 
 test("expanding a project whose networks cannot be listed says so", async () => {
@@ -496,7 +521,7 @@ test("a project's node menu offers New network, Import network and Delete, <No P
 	expect(reservedItems).toEqual(["New network", "Import network"]);
 });
 
-test("Import network in a project's node menu opens New network on Load a model", async () => {
+test("Import network in a project's node menu opens New network on Load a network", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
@@ -515,7 +540,7 @@ test("Import network in a project's node menu opens New network on Load a model"
 
 	// Assert
 	const dialog = within(await screen.findByRole("dialog"));
-	expect(dialog.getByRole("tab", { name: "Load a model" })).toHaveAttribute(
+	expect(dialog.getByRole("tab", { name: "Load a network" })).toHaveAttribute(
 		"aria-selected",
 		"true",
 	);

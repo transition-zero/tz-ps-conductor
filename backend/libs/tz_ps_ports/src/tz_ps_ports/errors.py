@@ -95,6 +95,11 @@ class TransientSolveError(Exception):
         self.detail = detail
 
 
+class SolveCancelledError(Exception):
+    """A solver raises it when it stopped because ``SolveRequest.cancellation`` answered
+    True. The run already holds its cancelled outcome."""
+
+
 class ObjectNotFoundError(Exception):
     """No object sits at the key an ``ObjectStore`` was asked to read.
 

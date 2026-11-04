@@ -6,9 +6,9 @@ import io
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+import pytest
 from tz_ps_models import ObjectKey
 from tz_ps_ports import (
-    NetworkHandover,
     ObjectStore,
     SeekableBinaryStream,
     StoredObject,
@@ -47,44 +47,7 @@ def _build_stored_object(store: ObjectStore) -> StoredObject:
     return StoredObject(store, SERIES_KEY)
 
 
-def test_what_is_written_is_what_is_read() -> None:
-    store = _Store()
-    stored = _build_stored_object(store)
-
-    with stored.open_for_write() as stream:
-        stream.write(b"PAR1")
-
-    with stored.open_for_read() as stream:
-        assert stream.read() == b"PAR1"
-
-
-def test_discard_removes_the_object() -> None:
-    store = _Store()
-    stored = _build_stored_object(store)
-    with stored.open_for_write() as stream:
-        stream.write(b"PAR1")
-
-    stored.discard()
-
-    assert not store.exists(SERIES_KEY)
-
-
-def test_discard_raises_nothing_when_the_object_is_already_absent() -> None:
-    _build_stored_object(_Store()).discard()
-
-
-def test_a_handover_s_series_is_the_stored_object_under_its_series_key() -> None:
-    store = _Store()
-    handover = NetworkHandover(
-        store, topology=ObjectKey("handover/a/topology.json"), series=SERIES_KEY
-    )
-    with handover.series.open_for_write() as stream:
-        stream.write(b"PAR1")
-
-    with _build_stored_object(store).open_for_read() as stream:
-        assert stream.read() == b"PAR1"
-
-
+@pytest.mark.inspects_code
 def test_a_stored_object_gives_out_no_key() -> None:
     stored = _build_stored_object(_Store())
 
