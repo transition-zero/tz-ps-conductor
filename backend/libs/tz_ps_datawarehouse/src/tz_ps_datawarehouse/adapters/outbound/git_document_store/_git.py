@@ -61,6 +61,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_run_values_path,
     encode_project_segment,
     encode_segment,
     list_network_record_paths,
@@ -72,6 +73,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     StoredNetwork,
+    find_run_values_name,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
@@ -1375,6 +1377,12 @@ def _migrate_network_file(
 
         stored = StoredNetwork.load(path, DuckdbLimits.build_default(root))
         import_id = payload.get(AUTHORING_IMPORT_KEY)
+        run_values_name = find_run_values_name(payload)
+        run_values = (
+            build_run_values_path(path, run_values_name) if run_values_name is not None else None
+        )
+        if run_values is not None and not run_values.is_file():
+            run_values = None
         replaced = (
             _list_refs_a_recreated_network_replaces(root, project, name)
             if current_sha is not None and _is_recreated(root, current_sha, import_id)
@@ -1407,6 +1415,7 @@ def _migrate_network_file(
                 version_number=_MIGRATED_VERSION_NUMBER,
                 author_date=stored.created_at,
                 authoring_import_id=import_id,
+                run_values=run_values,
             )
             logger.info("imported network %r (project %r)", key.name, key.project)
         else:
@@ -1418,6 +1427,7 @@ def _migrate_network_file(
                 parent_sha=current_sha,
                 title=_RECONCILED_TITLE,
                 version_number=version_number,
+                run_values=run_values,
             )
             logger.info(
                 "imported an update made outside git to network %r (project %r) as version %d",
@@ -1482,6 +1492,7 @@ def _commit_network(
     version_number: int,
     author_date: datetime | None = None,
     authoring_import_id: str | None = None,
+    run_values: Path | None = None,
 ) -> str:
     """A fresh import (``parent_sha=None``) carries fixed, empty title/description:
     the pre-migration JSON file stores neither, so there is nothing to recover. A
@@ -1499,6 +1510,7 @@ def _commit_network(
             name_segment,
             version_to_write,
             StoredSeries(Path(scratch) / SERIES_DIRECTORY, DuckdbLimits.build_default(root)),
+            run_values=run_values,
         )
     return _commit_tree(
         root,
