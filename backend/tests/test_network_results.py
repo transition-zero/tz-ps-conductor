@@ -236,7 +236,7 @@ def test_a_frame_puts_inputs_beside_outputs(solved_generators: SolvedGenerators)
     assert frame.loc["gas", "bus"] == "b0"
     assert frame.loc["wind", "bus"] == "b0"
     assert frame.loc["wind", "p_nom_extendable"] is True
-    assert pd.isna(frame.loc["wind", "marginal_cost"])
+    assert frame.isna().at["wind", "marginal_cost"]
 
 
 @pytest.mark.parametrize("component_type", ["generator", " Generator ", Generator])
@@ -312,7 +312,7 @@ def test_a_component_holding_no_attributes_keeps_its_row() -> None:
     frame = network.build_frame("Bus")
 
     assert list(frame.index) == ["b0", "b1"]
-    assert pd.isna(frame.loc["b0", "v_nom"])
+    assert frame.isna().at["b0", "v_nom"]
 
 
 def test_a_curve_sits_in_its_cell() -> None:
@@ -326,7 +326,7 @@ def test_a_curve_sits_in_its_cell() -> None:
     frame = network.build_frame("Generator")
 
     assert frame.loc["wind", "capital_cost"] == {0.0: 0.0, 500.0: 400.0}
-    assert pd.isna(frame.loc["gas", "capital_cost"])
+    assert frame.isna().at["gas", "capital_cost"]
 
 
 def test_an_unmapped_value_appears_as_a_column() -> None:
@@ -337,7 +337,7 @@ def test_an_unmapped_value_appears_as_a_column() -> None:
     frame = network.build_frame("Generator")
 
     assert frame.loc["gas", "planning_zone"] == "north"
-    assert pd.isna(frame.loc["wind", "planning_zone"])
+    assert frame.isna().at["wind", "planning_zone"]
     assert "unmapped" not in frame.columns
 
 

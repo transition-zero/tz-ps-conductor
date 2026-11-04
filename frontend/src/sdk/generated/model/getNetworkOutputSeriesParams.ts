@@ -54,30 +54,22 @@
  */
 
 export type GetNetworkOutputSeriesParams = {
-/**
- * Read this version rather than the latest.
- */
-version?: string;
-/**
- * Keep the series of the component types this url token addresses. A token the framework does not declare is refused with 422 `unknown-component-type`.
- */
-type?: string[];
-/**
- * Keep the series of these attributes.
- */
-attribute?: string[];
-/**
- * Keep the series of the components with these names.
- */
-component?: string[];
-/**
- * The index of the first timestep to read. Below zero is a 422.
- * @minimum 0
- */
-offset?: number;
-/**
- * The most timesteps to read. Left out, the window runs to the last one. Below one is a 422.
- * @minimum 1
- */
-limit?: number;
+  /** Read this version rather than the latest. */
+  version?: string;
+  /** Keep the series of the component types this url token addresses. A token the framework does not declare is refused with 422 `unknown-component-type`. */
+  type?: string[];
+  /** Keep the series of these attributes. */
+  attribute?: string[];
+  /** Keep the series of the components with these names. */
+  component?: string[];
+  /**
+   * The index of the first timestep to read. Below zero is a 422.
+   * @minimum 0
+   */
+  offset?: number;
+  /**
+   * The most timesteps to read. Left out, the window runs to the last one. Below one is a 422.
+   * @minimum 1
+   */
+  limit?: number;
 };

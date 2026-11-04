@@ -17,6 +17,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter, read_handover_metadata
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     ComponentModel,
@@ -62,6 +63,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         series_support=SeriesSupport.OPTIONAL,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
