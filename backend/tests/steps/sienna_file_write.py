@@ -34,6 +34,7 @@ from tests.support.sienna_files import (
     read_c_sys5,
 )
 from tests.support.sienna_julia import compare_systems
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import InvalidNetworkValuesError, Network, Project
 from tz_ps_composer.dependencies import clear_dependencies
 
@@ -69,7 +70,6 @@ _EDITED = json.dumps(
     sort_keys=True,
     separators=(",", ":"),
 )
-_SOLVE_TIMEOUT_SECONDS = 60.0
 
 
 class _DispatchSolver:
@@ -688,7 +688,7 @@ def _(sienna_write_context: SiennaWriteContext, build_durable_runner: BuildDurab
     solvers.add_solver(solver)
     runner = build_durable_runner(solvers)
     run = network.solve(runner=runner)
-    runner.build_attempt_completion(run.run_id).future.result(timeout=_SOLVE_TIMEOUT_SECONDS)
+    runner.build_attempt_completion(run.run_id).future.result(timeout=TIMEOUT_SECONDS)
     output = runner.runs.get(run.run_id).output_version_id
     assert output is not None
     solved = Project.get(PROJECT).get_network(NETWORK, version_id=output)
