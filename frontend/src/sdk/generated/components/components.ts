@@ -493,7 +493,7 @@ export const getListComponentsQueryKey = (project: string,
     }
 
 
-export const getListComponentsQueryOptions = <TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(project: string,
+export const getListComponentsQueryOptions = <TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -515,10 +515,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListComponentsQueryResult = NonNullable<Awaited<ReturnType<typeof listComponents>>>
-export type ListComponentsQueryError = ErrorType<Error>
+export type ListComponentsQueryError = ErrorType<void | Error>
 
 
-export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -531,7 +531,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -544,7 +544,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -555,7 +555,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
  * @summary List components of one type.
  */
 
-export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -575,7 +575,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
 
 
 
-export const getListComponentsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(project: string,
+export const getListComponentsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -597,24 +597,24 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListComponentsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listComponents>>>
-export type ListComponentsSuspenseQueryError = ErrorType<Error>
+export type ListComponentsSuspenseQueryError = ErrorType<void | Error>
 
 
-export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
     params: undefined |  ListComponentsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -625,7 +625,7 @@ export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof list
  * @summary List components of one type.
  */
 
-export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<Error>>(
+export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
