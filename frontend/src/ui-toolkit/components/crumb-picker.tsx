@@ -49,12 +49,10 @@ function CrumbPickerContent({
 			)}
 			{...props}
 		>
-			<Command label={placeholder} className="bg-transparent">
+			<Command label={placeholder} size="sm" className="bg-transparent">
 				<CommandInput placeholder={placeholder} />
-				<CommandList>
-					<CommandEmpty>{empty}</CommandEmpty>
-					{children}
-				</CommandList>
+				<CommandEmpty>{empty}</CommandEmpty>
+				<CommandList>{children}</CommandList>
 			</Command>
 		</PopoverContent>
 	);

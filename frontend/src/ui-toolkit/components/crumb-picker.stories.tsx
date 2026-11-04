@@ -83,9 +83,17 @@ export const Open: Story = {
 			canvas.getByRole("button", { name: /switch project/ }),
 		);
 		const popup = (await screen.findByRole("dialog")) as HTMLElement;
-		const current = screen.getByRole("option", { name: "Aurelia demo" });
+		const current = screen.getByRole("option", {
+			name: "Aurelia demo current",
+		});
+		const input = screen.getByRole("combobox");
 
 		await expect(popup.offsetWidth).toBe(320);
+		await expect(
+			(input.closest("[data-slot=command-input-box]") as HTMLElement)
+				.offsetHeight,
+		).toBe(40);
+		await expect(getComputedStyle(input).fontSize).toBe("14px");
 		await expect(getComputedStyle(popup).borderRadius).toBe("16px");
 		await expect(current.offsetHeight).toBe(40);
 		await expect(getComputedStyle(current).fontWeight).toBe("500");
@@ -131,9 +139,7 @@ export const Escape: Story = {
 	},
 };
 
-// cmdk leaves an empty listbox when nothing matches, which axe refuses.
 export const NoResults: Story = {
-	parameters: { a11y: { test: "todo" } },
 	play: async ({ canvas }) => {
 		await userEvent.click(
 			canvas.getByRole("button", { name: /switch project/ }),
@@ -143,5 +149,6 @@ export const NoResults: Story = {
 
 		const empty = await screen.findByText("No projects.");
 		await waitFor(() => expect(empty).toBeVisible());
+		await expect(screen.queryByRole("listbox")).toBeNull();
 	},
 };

@@ -44,12 +44,12 @@ function Search({
 				Search
 			</Button>
 			<CommandDialog open={open} onOpenChange={setOpen}>
-				<Command>
+				<Command size="md">
 					<CommandInput placeholder="Search…">
 						<Kbd>Esc</Kbd>
 					</CommandInput>
+					<CommandEmpty>No results found.</CommandEmpty>
 					<CommandList>
-						<CommandEmpty>No results found.</CommandEmpty>
 						<CommandGroup heading="Networks">
 							{NETWORKS.map((network) => (
 								<CommandItem
@@ -166,10 +166,8 @@ export const Keyboard: Story = {
 	},
 };
 
-// cmdk leaves an empty listbox when nothing matches, which axe refuses.
 export const NoResults: Story = {
 	args: { defaultOpen: true },
-	parameters: { a11y: { test: "todo" } },
 	play: async () => {
 		await waitFor(() => expect(screen.getByRole("combobox")).toHaveFocus());
 		await userEvent.keyboard("qqq");
@@ -177,6 +175,43 @@ export const NoResults: Story = {
 		const empty = await screen.findByText("No results found.");
 		await waitFor(() => expect(empty).toBeVisible());
 		await expect(screen.queryAllByRole("option")).toHaveLength(0);
+		await expect(screen.queryByRole("listbox")).toBeNull();
+
+		await userEvent.clear(screen.getByRole("combobox"));
+		await waitFor(() => expect(screen.getByRole("listbox")).toBeVisible());
+	},
+};
+
+export const Sizes: Story = {
+	render: () => (
+		<div className="flex flex-col gap-6">
+			{(["sm", "md"] as const).map((size) => (
+				<Command key={size} size={size} label={`Size ${size}`}>
+					<CommandInput placeholder={`Search ${size}`} />
+					<CommandList>
+						<CommandItem>Cheap solar</CommandItem>
+					</CommandList>
+				</Command>
+			))}
+		</div>
+	),
+	play: async ({ canvas }) => {
+		for (const [size, box, font, item] of [
+			["sm", 40, "14px", "14px"],
+			["md", 48, "17px", "15px"],
+		] as const) {
+			const input = canvas.getByPlaceholderText(`Search ${size}`);
+			const option = input
+				.closest("[data-slot=command]")
+				?.querySelector("[data-slot=command-item]") as HTMLElement;
+
+			await expect(
+				(input.closest("[data-slot=command-input-box]") as HTMLElement)
+					.offsetHeight,
+			).toBe(box);
+			await expect(getComputedStyle(input).fontSize).toBe(font);
+			await expect(getComputedStyle(option).fontSize).toBe(item);
+		}
 	},
 };
 
