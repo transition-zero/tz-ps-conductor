@@ -24,6 +24,7 @@ class StepDefinition:
     recovery: Recovery
     label: str | None
     group: str | None
+    description: str | None
     is_async: bool
 
 
