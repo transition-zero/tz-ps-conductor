@@ -54,7 +54,7 @@ function FileDropZone({
 			data-over={over || undefined}
 			data-disabled={disabled || undefined}
 			className={cn(
-				"flex items-center gap-4 rounded-panel border border-dashed border-border-strong bg-muted p-4 text-sm transition-colors aria-invalid:border-destructive data-disabled:opacity-50 data-over:border-solid data-over:border-ring data-over:bg-brand-soft",
+				"flex items-center gap-4 rounded-panel border border-dashed border-input bg-muted p-4 text-sm transition-colors aria-invalid:border-destructive data-disabled:opacity-60 data-over:border-solid data-over:border-ring data-over:bg-brand-soft",
 				className,
 			)}
 			aria-invalid={ariaInvalid}

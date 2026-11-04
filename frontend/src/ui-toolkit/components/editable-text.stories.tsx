@@ -48,7 +48,14 @@ export const Editing: Story = {
 	},
 };
 
-export const Disabled: Story = { args: { disabled: true } };
+export const Disabled: Story = {
+	args: { disabled: true },
+	play: async ({ canvas }) => {
+		await expect(getComputedStyle(canvas.getByRole("button")).opacity).toBe(
+			"0.6",
+		);
+	},
+};
 
 export const ErrorState: Story = {
 	name: "Error",

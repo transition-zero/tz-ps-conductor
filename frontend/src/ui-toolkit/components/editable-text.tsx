@@ -68,7 +68,7 @@ function EditableText({
 			aria-invalid={ariaInvalid}
 			onClick={() => setDraft(value)}
 			className={cn(
-				"-mx-1 max-w-full truncate rounded-md border border-transparent px-1 text-start [font:inherit] outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive",
+				"-mx-1 max-w-full truncate rounded-md border border-transparent px-1 text-start [font:inherit] outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-60 aria-invalid:border-destructive",
 				className,
 			)}
 		>

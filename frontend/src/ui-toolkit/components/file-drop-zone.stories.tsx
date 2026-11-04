@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor } from "storybook/test";
+import { resolvedColour } from "../lib/resolved-colour";
 import { FileDropZone } from "./file-drop-zone";
 
 const meta = {
@@ -36,7 +37,11 @@ const drag = (zone: Element, type: string, ...files: File[]) => {
 };
 
 export const Default: Story = {
-	play: async ({ canvas }) => {
+	play: async ({ canvas, canvasElement }) => {
+		const zone = canvasElement.querySelector("[data-slot=file-drop-zone]");
+		await expect(zone && getComputedStyle(zone).borderColor).toBe(
+			resolvedColour("--border-strong"),
+		);
 		await expect(
 			canvas.getByRole("button", { name: "Choose file" }),
 		).toHaveAccessibleDescription(
@@ -54,7 +59,13 @@ export const Focus: Story = {
 	},
 };
 
-export const Disabled: Story = { args: { disabled: true } };
+export const Disabled: Story = {
+	args: { disabled: true },
+	play: async ({ canvasElement }) => {
+		const zone = canvasElement.querySelector("[data-slot=file-drop-zone]");
+		await expect(zone && getComputedStyle(zone).opacity).toBe("0.6");
+	},
+};
 
 export const ErrorState: Story = {
 	name: "Error",
