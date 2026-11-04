@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, screen, userEvent, waitFor } from "storybook/test";
+import { resolvedColour } from "../lib/resolved-colour";
 import { Field, FieldError, FieldLabel } from "./field";
 import {
 	Select,
@@ -67,10 +68,21 @@ export const Default: Story = {
 		await expect(
 			canvas.getByRole("combobox", { name: "Carrier" }),
 		).toHaveTextContent("Onshore wind");
+		await expect(
+			getComputedStyle(canvas.getByRole("combobox", { name: "Carrier" }))
+				.borderColor,
+		).toBe(resolvedColour("--border-strong"));
 	},
 };
 
-export const Placeholder: Story = { args: { defaultValue: null } };
+export const Placeholder: Story = {
+	args: { defaultValue: null },
+	play: async ({ canvas }) => {
+		await expect(
+			getComputedStyle(canvas.getByRole("combobox", { name: "Carrier" })).color,
+		).toBe(resolvedColour("--foreground-faint"));
+	},
+};
 
 export const Focus: Story = {
 	play: async ({ canvas }) => {
@@ -79,7 +91,15 @@ export const Focus: Story = {
 	},
 };
 
-export const Disabled: Story = { args: { disabled: true } };
+export const Disabled: Story = {
+	args: { disabled: true },
+	play: async ({ canvas }) => {
+		await expect(
+			getComputedStyle(canvas.getByRole("combobox", { name: "Carrier" }))
+				.opacity,
+		).toBe("0.6");
+	},
+};
 
 export const ErrorState: Story = {
 	name: "Error",

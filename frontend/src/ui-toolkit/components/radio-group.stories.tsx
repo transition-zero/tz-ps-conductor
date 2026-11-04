@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent } from "storybook/test";
+import { resolvedColour } from "../lib/resolved-colour";
 import { Field, FieldLabel, FieldLegend, FieldSet } from "./field";
 import { RadioGroup, RadioGroupItem } from "./radio-group";
 
@@ -32,7 +33,14 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+export const Default: Story = {
+	play: async ({ canvas }) => {
+		await expect(
+			getComputedStyle(canvas.getByRole("radio", { name: "Hourly" }))
+				.backgroundColor,
+		).toBe(resolvedColour("--brand"));
+	},
+};
 
 export const Focus: Story = {
 	play: async ({ canvas }) => {
@@ -41,7 +49,14 @@ export const Focus: Story = {
 	},
 };
 
-export const Disabled: Story = { args: { disabled: true } };
+export const Disabled: Story = {
+	args: { disabled: true },
+	play: async ({ canvas }) => {
+		await expect(
+			getComputedStyle(canvas.getByRole("radio", { name: "Daily" })).opacity,
+		).toBe("0.6");
+	},
+};
 
 export const ErrorState: Story = { name: "Error", args: { invalid: true } };
 

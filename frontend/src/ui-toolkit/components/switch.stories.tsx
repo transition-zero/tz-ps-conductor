@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent } from "storybook/test";
+import { resolvedColour } from "../lib/resolved-colour";
 import { Field, FieldLabel } from "./field";
 import { Switch } from "./switch";
 
@@ -22,7 +23,14 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
-export const Checked: Story = { args: { defaultChecked: true } };
+export const Checked: Story = {
+	args: { defaultChecked: true },
+	play: async ({ canvas }) => {
+		await expect(
+			getComputedStyle(canvas.getByRole("switch")).backgroundColor,
+		).toBe(resolvedColour("--brand"));
+	},
+};
 
 export const Focus: Story = {
 	play: async ({ canvas }) => {
@@ -31,7 +39,14 @@ export const Focus: Story = {
 	},
 };
 
-export const Disabled: Story = { args: { disabled: true } };
+export const Disabled: Story = {
+	args: { disabled: true },
+	play: async ({ canvas }) => {
+		await expect(getComputedStyle(canvas.getByRole("switch")).opacity).toBe(
+			"0.6",
+		);
+	},
+};
 
 export const ErrorState: Story = {
 	name: "Error",

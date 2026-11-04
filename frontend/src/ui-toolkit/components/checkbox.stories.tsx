@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent } from "storybook/test";
+import { resolvedColour } from "../lib/resolved-colour";
 import { Checkbox } from "./checkbox";
 import { Field, FieldLabel } from "./field";
 
@@ -21,7 +22,13 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Unchecked: Story = {};
+export const Unchecked: Story = {
+	play: async ({ canvas }) => {
+		await expect(
+			getComputedStyle(canvas.getByRole("checkbox")).borderColor,
+		).toBe(resolvedColour("--border-strong"));
+	},
+};
 
 export const Checked: Story = { args: { defaultChecked: true } };
 
@@ -49,6 +56,11 @@ export const Focus: Story = {
 
 export const Disabled: Story = {
 	args: { disabled: true, defaultChecked: true },
+	play: async ({ canvas }) => {
+		await expect(getComputedStyle(canvas.getByRole("checkbox")).opacity).toBe(
+			"0.6",
+		);
+	},
 };
 
 export const ErrorState: Story = {
