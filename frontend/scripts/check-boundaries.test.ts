@@ -366,6 +366,12 @@ describe.each<[string, Rule, string, Tree]>([
 		{ "src/lib/format.ts": `import { Panel } from "react-resizable-panels";` },
 	],
 	[
+		"an excepted run file importing cmdk",
+		"primitive-import",
+		"src/features/runs/run-status.tsx",
+		{ "src/features/runs/run-status.tsx": `import { Command } from "cmdk";` },
+	],
+	[
 		"a new feature importing sonner",
 		"toast-import",
 		"src/features/shared/row.tsx",

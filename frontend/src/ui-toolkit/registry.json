@@ -14,6 +14,29 @@
 					"type": "registry:ui"
 				}
 			]
+		},
+		{
+			"name": "theme-provider",
+			"type": "registry:component",
+			"title": "Theme provider",
+			"files": [
+				{
+					"path": "src/ui-toolkit/components/theme-provider.tsx",
+					"type": "registry:component"
+				}
+			]
+		},
+		{
+			"name": "theme-toggle",
+			"type": "registry:component",
+			"title": "Theme toggle",
+			"dependencies": ["lucide-react"],
+			"files": [
+				{
+					"path": "src/ui-toolkit/components/theme-toggle.tsx",
+					"type": "registry:component"
+				}
+			]
 		}
 	]
 }

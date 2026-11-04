@@ -74,9 +74,9 @@
 	--shadow-float:
 		0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
-	--duration-fast: 120ms;
-	--duration-base: 200ms;
-	--z-overlay: 50;
+	--transition-duration-fast: 120ms;
+	--transition-duration-base: 200ms;
+	--z-index-overlay: 50;
 }
 
 /* TODO: enable once src/ui is deleted. It removes Tailwind's raw colour, radius, text

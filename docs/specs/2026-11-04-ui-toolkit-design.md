@@ -236,8 +236,10 @@ The same in both modes, in `@theme` so Tailwind exposes them as utilities (`h-co
 
 The Figma is silent on elevation, motion, layering and breakpoints, so these are
 shadcn's and Tailwind's defaults given a name: `--shadow-panel` and `--shadow-float`
-(Tailwind's `sm` and `lg`), `--ease-standard`, `--duration-fast` (120ms) and
-`--duration-base` (200ms), `--z-overlay` (shadcn's `z-50`); breakpoints stay Tailwind's.
+(Tailwind's `sm` and `lg`), `--ease-standard`, `--transition-duration-fast` (120ms) and
+`--transition-duration-base` (200ms), `--z-index-overlay` (shadcn's `z-50`), each in the
+namespace Tailwind reads, so `duration-fast` and `z-overlay` exist; breakpoints stay
+Tailwind's.
 The focus ring is `--ring`.
 
 ### 4. Typeface and icons — **Decided**

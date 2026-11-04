@@ -96,13 +96,20 @@ const CONFINED = [
 	},
 	{
 		rule: "primitive-import",
-		names: "@base-ui/react, cmdk and react-resizable-panels",
-		package: /^(@base-ui\/react|cmdk|react-resizable-panels)(\/|$)/,
+		names: "@base-ui/react",
+		package: /^@base-ui\/react(\/|$)/,
 		wrappers: ["ui-toolkit", "ui"],
 		except: [
 			"features/runs/run-log-preview.tsx",
 			"features/runs/run-status.tsx",
 		],
+	},
+	{
+		rule: "primitive-import",
+		names: "cmdk and react-resizable-panels",
+		package: /^(cmdk|react-resizable-panels)(\/|$)/,
+		wrappers: ["ui-toolkit", "ui"],
+		except: [],
 	},
 	{
 		rule: "primitive-import",

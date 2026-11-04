@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { compile } from "tailwindcss";
 import { expect, test } from "vitest";
 
 const css = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
@@ -158,3 +159,40 @@ test.each(SIZES)("%s is declared", (_token, variable, value) => {
 	// Assert
 	expect(found).toContain(value);
 });
+
+const NAMED_UTILITIES = [
+	"z-overlay",
+	"duration-fast",
+	"duration-base",
+	"ease-standard",
+	"shadow-panel",
+	"shadow-float",
+	"h-control",
+	"h-control-sm",
+	"h-row",
+	"h-header",
+	"h-shell-top",
+	"rounded-panel",
+	"rounded-float",
+	"rounded-badge",
+];
+
+test.each(NAMED_UTILITIES)(
+	"the token behind %s is in a namespace Tailwind reads",
+	async (utility) => {
+		// Arrange
+		const themes =
+			css
+				.replace(/\/\*[\s\S]*?\*\//g, "")
+				.match(/^@theme(?: inline)? \{[^}]*\}/gm) ?? [];
+		const compiler = await compile(
+			`${themes.join("\n")}\n@tailwind utilities;`,
+		);
+
+		// Act
+		const output = compiler.build([utility]);
+
+		// Assert
+		expect(output).toContain(`.${utility} {`);
+	},
+);
