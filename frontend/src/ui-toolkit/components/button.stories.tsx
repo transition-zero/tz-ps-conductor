@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { PlusIcon } from "lucide-react";
 import { expect, fn, userEvent } from "storybook/test";
+import { resolvedColour } from "../lib/resolved-colour";
 import { Button } from "./button";
 
 const meta = {
@@ -97,7 +98,7 @@ export const Variants: Story = {
 	),
 };
 
-// Its text is under 4.5:1 on its tint in both modes; the fix is the designer's.
+// Its text is 4.15:1 on its tint in light mode, under 4.5:1; the fix is the designer's.
 export const Destructive: Story = {
 	render: (args) => (
 		<div className="flex items-center gap-4">
@@ -105,6 +106,16 @@ export const Destructive: Story = {
 			<Button {...args} variant="destructive" size="sm" />
 		</div>
 	),
+	play: async ({ canvas }) => {
+		for (const button of canvas.getAllByRole("button")) {
+			await expect(getComputedStyle(button).backgroundColor).toBe(
+				resolvedColour("--destructive", 12),
+			);
+			await expect(getComputedStyle(button).borderColor).toBe(
+				resolvedColour("--destructive", 30),
+			);
+		}
+	},
 	parameters: { a11y: { test: "todo" } },
 };
 
