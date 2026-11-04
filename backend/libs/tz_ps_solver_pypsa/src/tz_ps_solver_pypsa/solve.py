@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gc
+import logging
 import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -9,8 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from tz_ps_models import FailureReason, LogLine, LogSource
-from tz_ps_ports import SolveError, SolveLimits, SolveRequest
-from tz_ps_pypsa.solve_options import HIGHS
+from tz_ps_ports import SolveError, SolveLimits, SolveRequest, SolverLog
+from tz_ps_pypsa.solve_options import HIGHS, LIMITS_AS_BOUNDS, SPARSE_KIRCHHOFF
 from tz_ps_solver_support import write_output_handover
 
 from tz_ps_solver_pypsa._custom_constraints import (
@@ -19,8 +21,15 @@ from tz_ps_solver_pypsa._custom_constraints import (
     compile_constraints,
 )
 from tz_ps_solver_pypsa._input_handover import read_input_handover
-from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, describe_optimize_call
+from tz_ps_solver_pypsa._limits_as_bounds import update_limits_as_bounds
+from tz_ps_solver_pypsa._optimize_call import (
+    build_optimize_arguments,
+    build_solver_banner,
+    describe_optimize_call,
+)
+from tz_ps_solver_pypsa._size_estimate import build_memory_warning
 from tz_ps_solver_pypsa._solve_log import collect_solve_output
+from tz_ps_solver_pypsa._sparse_kirchhoff import SPARSE_KIRCHHOFF as SPARSE_KIRCHHOFF_CHOSEN
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
 
 if TYPE_CHECKING:
@@ -29,6 +38,8 @@ if TYPE_CHECKING:
     import pypsa
 
     from tz_ps_solver_pypsa._custom_constraints import CompiledConstraint
+
+logger = logging.getLogger(__name__)
 
 _OPTIMAL_STATUS = "ok"
 
@@ -41,22 +52,47 @@ def solve_handover(
     arguments = build_optimize_arguments(request.params)
     request.log.write(
         [
-            LogLine(
-                at=datetime.now(UTC),
-                source=LogSource.COMPOSER,
-                text=describe_optimize_call(arguments),
-            )
+            LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=text)
+            for text in (describe_optimize_call(arguments), build_solver_banner(arguments))
+            if text is not None
         ]
     )
+    # Both are declared for HiGHS only, which validate_params holds at submission.
+    is_highs = arguments["solver_name"] == HIGHS
+    limits_as_bounds = is_highs and request.params.get(LIMITS_AS_BOUNDS) is True
+    sparse_kirchhoff = is_highs and request.params.get(SPARSE_KIRCHHOFF) is not False
+    # The estimate is fitted to PyPSA's own build. It overstates limits_as_bounds' peak, so
+    # that run is not warned; with sparse_kirchhoff it overstates only a meshed AC network's.
+    if not limits_as_bounds:
+        warning = (
+            build_memory_warning(
+                read.network, limits.solve_memory_limit_bytes, limits.visible_memory_bytes
+            )
+            if limits is not None
+            else None
+        )
+        if warning is not None:
+            request.log.write([warning])
+    limits_log = request.log if limits_as_bounds else None
     scratch = limits.spill_directory if limits is not None else None
     with collect_solve_output(request.log, scratch, log_poll_seconds) as log_file:
         seconds = _optimize(
-            read.network, log_file, {**arguments, **_build_extra_functionality(compiled)}
+            read.network,
+            log_file,
+            {**arguments, **_build_extra_functionality(compiled, limits_log)},
+            sparse_kirchhoff=sparse_kirchhoff,
         )
     outcome = SolveMeasurements(
         _get_objective(read.network),
         seconds,
         build_constraint_metadata(read.network, compiled),
+    )
+    _clear_model(read.network)
+    logger.info(
+        "run %r solved: objective %s in %.3f seconds",
+        request.solve_id,
+        outcome.objective,
+        outcome.seconds,
     )
     write_output_handover(
         request.output_handover,
@@ -75,16 +111,34 @@ def _get_objective(pypsa_network: pypsa.Network) -> float:
     return float(objective)
 
 
-def _optimize(pypsa_network: pypsa.Network, log_file: Path, arguments: Mapping[str, Any]) -> float:
+def _clear_model(pypsa_network: pypsa.Network) -> None:
+    """Frees the linopy model and the solver instance it keeps, which together hold most of
+    the solve's peak, before the output handover is built. PyPSA has already copied the
+    solution and the duals it assigns onto the network's frames, so nothing later reads
+    ``n.model``. The model's own reference cycles hold its arrays until a collection."""
+    pypsa_network.model.solver = None
+    del pypsa_network.model
+    gc.collect()
+
+
+def _optimize(
+    pypsa_network: pypsa.Network,
+    log_file: Path,
+    arguments: Mapping[str, Any],
+    *,
+    sparse_kirchhoff: bool,
+) -> float:
     """Returns the wall-clock seconds the solve took, which nothing else reports.
 
     ``log_to_console`` stays at its default: the server's console keeps the solver's
     output as well as ``log_fn``.
     """
     started = time.monotonic()
+    chosen = SPARSE_KIRCHHOFF_CHOSEN.set(sparse_kirchhoff)
     try:
         status, condition = pypsa_network.optimize(**arguments, log_fn=str(log_file))
     finally:
+        SPARSE_KIRCHHOFF_CHOSEN.reset(chosen)
         _clear_highs_log_file(pypsa_network.model, arguments.get("solver_name", HIGHS))
     if status != _OPTIMAL_STATUS:
         raise SolveError(_as_failure_reason(condition), detail=f"pypsa solve {status}: {condition}")
@@ -112,12 +166,21 @@ def _clear_highs_log_file(linopy_model: linopy.Model | None, solver_name: object
         highs.setOptionValue("log_file", "")
 
 
-def _build_extra_functionality(compiled: Sequence[CompiledConstraint]) -> dict[str, Any]:
-    """Nothing for a network holding no constraint, so its call is the one it always was."""
-    if not compiled:
+def _build_extra_functionality(
+    compiled: Sequence[CompiledConstraint], limits_log: SolverLog | None
+) -> dict[str, Any]:
+    """Nothing for a network holding no constraint and keeping its limit rows, so its call
+    is the one it always was. ``limits_log`` is given when the run chose
+    ``limits_as_bounds``, which must follow every other row."""
+    if not compiled and limits_log is None:
         return {}
 
     def add_to_model(network: pypsa.Network, snapshots: pd.Index) -> None:
         add_compiled_constraints(network, snapshots, compiled)
+        if limits_log is not None:
+            summary = update_limits_as_bounds(network.model).summary
+            limits_log.write(
+                [LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=summary)]
+            )
 
     return {"extra_functionality": add_to_model}

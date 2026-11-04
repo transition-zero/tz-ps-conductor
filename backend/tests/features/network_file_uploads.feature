@@ -97,6 +97,15 @@ Feature: Uploading a network file as an import
     And the refusal names the field "body.file"
     And no file is staged
 
+  Scenario: A file named with the NUL character is refused
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When a file named with the NUL character is uploaded to project "acme" as network "seville"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal names the field "body.file"
+    And no file is staged
+
   Scenario Outline: A name a URL cannot carry is refused before the upload
     Given a running API against an empty warehouse
     And project "acme" exists for uploads

@@ -4,8 +4,8 @@ import logging
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import RunStore
-from tz_ps_models import ObjectKey
-from tz_ps_ports import NetworkHandover, NetworkHandoverRecord, ObjectStore
+from tz_ps_models import HandoverKeys, ObjectKey
+from tz_ps_ports import NetworkHandover, ObjectStore
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ class HandoverSpace:
     def build_output_handover(self, job_id: str, attempt: int) -> NetworkHandover:
         return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/output")
 
-    def build_handover_from_record(self, record: NetworkHandoverRecord) -> NetworkHandover:
+    def build_handover_from_record(self, record: HandoverKeys) -> NetworkHandover:
         return NetworkHandover.build_from_record(record, self.object_store)
 
     def discard_handovers(self, job_id: str) -> None:
@@ -69,9 +69,13 @@ def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]
     """Do not add an age to this test: what survives a crash is a handover whose
     workflow is still to be recovered, and a timer would delete it out from under the
     replay."""
-    orphans = [job_id for job_id in space.list_job_ids() if not store.has_job(job_id)]
+    orphans = [
+        job_id
+        for job_id in space.list_job_ids()
+        if not store.has_job(job_id) or store.get_job(job_id).status.is_terminal
+    ]
     for job_id in orphans:
         space.discard_handovers(job_id)
     if orphans:
-        logger.info("deleted %d handover(s) whose job is gone", len(orphans))
+        logger.info("deleted %d handover(s) whose job is gone or ended", len(orphans))
     return orphans

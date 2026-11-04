@@ -7,7 +7,7 @@ like `git commit`/`git checkout`.
 
 Two narrow exceptions read/write repository setup rather than content:
  -`git init` (create_repository_if_absent, to create the repository)
- - `git config` (to read the committer identity, and to set `core.longpaths`).
+ - `git config` (to read the committer identity, and to write `_REPOSITORY_SETTINGS`).
 
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
 Every git invocation here is scoped to that repository.
@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -43,6 +44,7 @@ from tz_ps_models import (
     NetworkModel,
     ProjectModel,
     ProjectRecord,
+    SeriesIdentity,
     VersionId,
 )
 
@@ -51,11 +53,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
     VersionToWrite,
-    build_restored_document,
     build_version_to_write,
     holds_a_partition,
     parse_partition_pair,
     parse_partition_pairs,
+    parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
@@ -168,20 +170,37 @@ def create_repository_if_absent(
         logger.info("initializing git repository at %s", root)
         _run_git(["init", "--quiet"], cwd=root)
 
-    """A ref nests two encoded segments and a 40-character commit id, which
-    passes Windows' 260-character limit on names well short of the length
-    the models allow; git enforces that limit itself unless told not to."""
-    held = _run_git(
-        ["config", "--local", "--get", "core.longpaths"], cwd=root, on_error_raise=False
-    )
-    if held.strip() != b"true":
-        _run_git(["config", "--local", "core.longpaths", "true"], cwd=root)
+    _write_repository_settings(root)
 
     if before_the_scan is not None:
         before_the_scan(root)
     _migrate_if_needed(root)
 
     return not git_existed
+
+
+_REPOSITORY_SETTINGS = {
+    "core.longpaths": "true",
+}
+"""``core.longpaths``: a ref nests two encoded segments and a 40-character commit id,
+which passes Windows' 260-character limit on names well short of the length the models
+allow; git enforces that limit itself unless told not to.
+
+Each key is in lower case, as git answers it, or it is written again on every start."""
+
+
+def _write_repository_settings(root: Path) -> None:
+    pattern = "^(" + "|".join(re.escape(key) for key in _REPOSITORY_SETTINGS) + ")$"
+    output = _run_git(
+        ["config", "--local", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False
+    ).decode("utf-8")
+    held: dict[str, str] = {}
+    for entry in output.split("\0"):
+        key, _, value = entry.partition("\n")
+        held[key] = value
+    for key, value in _REPOSITORY_SETTINGS.items():
+        if held.get(key, "").strip() != value:
+            _run_git(["config", "--local", key, value], cwd=root)
 
 
 def commit_tree(
@@ -415,13 +434,31 @@ def write_object(root: Path, data: bytes) -> str:
 
 def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
     """One ``hash-object`` for every path, answering in the order given. ``--no-filters``
-    stores each file's own bytes whatever ``core.autocrlf`` says."""
+    stores each file's own bytes whatever ``core.autocrlf`` says.
+
+    Each object is stored uncompressed, loose or, above ``core.bigFileThreshold``,
+    streamed into a pack: a series read extracts a whole partition, which
+    can be over 100 MB, and inflating it costs about three times what copying it does.
+    Only a partition goes through here, so the network document and every other object
+    keep git's default compression. Git packs and repacks at its own level, which
+    nothing in the warehouse sets or triggers."""
+    if not paths:
+        return []
     for path in paths:
         if not path.is_absolute() or any(character in str(path) for character in "\n\r"):
             raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
     listing = "".join(f"{path}\n" for path in paths)
     output = _run_git(
-        ["hash-object", "-w", "--no-filters", "--stdin-paths"],
+        [
+            "-c",
+            "core.loosecompression=0",
+            "-c",
+            "pack.compression=0",
+            "hash-object",
+            "-w",
+            "--no-filters",
+            "--stdin-paths",
+        ],
         cwd=root,
         input_bytes=listing.encode("utf-8"),
     )
@@ -443,11 +480,13 @@ def write_network_tree(
     root: Path,
     name_segment: str,
     version_to_write: VersionToWrite,
-    limits: DuckdbLimits,
+    dataset: StoredSeries,
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
+    sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
 ) -> str:
-    """A version's document and every partition it names, as one tree.
+    """A version's document and every partition it names, as one tree. The partitions
+    are written to ``dataset`` and left there for the caller.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -457,26 +496,23 @@ def write_network_tree(
     change as a small diff when the text moves as little as the content did. That is
     why `NetworkModel` orders its components and `indent=2` stays.
     """
-    with tempfile.TemporaryDirectory() as scratch:
-        document = Path(scratch) / f"{name_segment}.json"
-        document.write_bytes(_serialize_document(version_to_write.document))
-        dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
-        dataset.write(
-            version_to_write.rows,
-            version_to_write.series_to_copy_from_update,
-            SeriesToCopy.build_if_any(
-                carried_from,
-                version_to_write.series_to_copy_from_previous_version,
-                kept_timesteps,
-            ),
-        )
-        partitions = dataset.list_files()
-        names = [
-            f"{name_segment}.json",
-            *(f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions),
-        ]
-        blobs = write_objects_from_files(root, [document, *partitions])
-        return write_tree(root, dict(zip(names, blobs, strict=True)))
+    dataset.write(
+        version_to_write.series_values,
+        version_to_write.series_to_copy_from_update,
+        SeriesToCopy.build_if_any(
+            carried_from,
+            version_to_write.series_to_copy_from_previous_version,
+            kept_timesteps,
+            sources,
+        ),
+    )
+    partitions = dataset.list_files()
+    entries = {
+        f"{name_segment}.json": write_object(root, _serialize_document(version_to_write.document))
+    }
+    names = [f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions]
+    entries.update(zip(names, write_objects_from_files(root, partitions), strict=True))
+    return write_tree(root, entries)
 
 
 def write_network_tree_over_partitions(
@@ -825,10 +861,10 @@ def load_network_from_commit(
     """The segments in a ref are one-way, so names come from the stored network."""
     document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
     if not holds_a_partition(document):
-        return NetworkModel.model_validate(build_restored_document(document, ()))
+        return parse_stored_network(document, {})
     with tempfile.TemporaryDirectory() as scratch:
         dataset = extract_series(reads.root, commit_sha, Path(scratch), limits)
-        return NetworkModel.model_validate(build_restored_document(document, dataset.read()))
+        return parse_stored_network(document, dataset.read())
 
 
 def extract_series(
@@ -863,6 +899,24 @@ def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
 
 def read_blob(root: Path, sha: str) -> bytes:
     return _run_git(["cat-file", "-p", sha], cwd=root)
+
+
+def _read_document_blob(root: Path, commit_sha: str, entry_name: str) -> bytes:
+    """A version written before its network was renamed holds its document under the name
+    it had then, so a missing entry reads the commit's one top-level document instead."""
+    try:
+        return read_blob_at_path(root, commit_sha, entry_name)
+    except GitCommandError:
+        if not entry_name.endswith(".json"):
+            raise
+    documents = [
+        entry.name
+        for entry in list_tree_entries(root, commit_sha)
+        if entry.kind == "blob" and entry.name.endswith(".json")
+    ]
+    if len(documents) != 1:
+        raise_logged(logger, CorruptRecordError(f"{root}@{commit_sha}:{entry_name}"))
+    return read_blob_at_path(root, commit_sha, documents[0])
 
 
 _CACHED_COMMITS = 1024
@@ -932,7 +986,7 @@ class CachedReads:
             lambda commit_sha: _read_root_commit(root, commit_sha)
         )
         self._blobs_at_path = _DocumentCache(
-            lambda commit_sha, entry_name: read_blob_at_path(root, commit_sha, entry_name),
+            lambda commit_sha, entry_name: _read_document_blob(root, commit_sha, entry_name),
             _CACHED_DOCUMENT_BYTES,
             _LARGEST_CACHED_DOCUMENT,
         )
@@ -1393,8 +1447,8 @@ def _is_network_at_git_tip(
     at_tip = load_network_from_commit(
         CachedReads(root), name_segment, commit_sha, DuckdbLimits.build_default(root)
     )
-    # Serialised rather than compared with ==, which ignores the status and metadata.
-    return at_tip.model_dump_json() == network.model_dump_json()
+    # Hashed rather than compared with ==, which ignores the status and metadata.
+    return at_tip.hash_content() == network.hash_content()
 
 
 def _commit_network(
@@ -1414,10 +1468,17 @@ def _commit_network(
     no pinned `author_date` - it is dated now, when the reconciliation happened, not
     whenever the file on disk was last touched.
     """
-    version_to_write = build_version_to_write(network.model_dump(mode="json"))
-    tree_sha = write_network_tree(
-        root, name_segment, version_to_write, DuckdbLimits.build_default(root)
+    version_to_write = build_version_to_write(
+        network.serialize_with_series_lengths(),
+        series_values=dict(network.iterate_series_values()),
     )
+    with tempfile.TemporaryDirectory() as scratch:
+        tree_sha = write_network_tree(
+            root,
+            name_segment,
+            version_to_write,
+            StoredSeries(Path(scratch) / SERIES_DIRECTORY, DuckdbLimits.build_default(root)),
+        )
     return _commit_tree(
         root,
         tree_sha,

@@ -12,7 +12,7 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore
 from tz_ps_http.routes import get_runner_dependency
-from tz_ps_models import FailureReason, LogLine, LogSource, NetworkRef
+from tz_ps_models import FailureReason, LogLine, LogSource, RunInput, RunTarget
 from tz_ps_ports import (
     NetworkHandover,
     SolveAttempt,
@@ -85,8 +85,13 @@ class _ThreadedExecutor:
     def bind(self, worker: LocalSolveWorker) -> None:
         self._worker = worker
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
-        task = SolveTask(job_id, network, params, 1)
+    def cancel_solve(self, job_id: str) -> None:
+        return None
+
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
+        task = SolveTask(job_id, input, target, params, 1)
         thread = threading.Thread(target=self._run, args=(task,), daemon=True)
         self._threads.append(thread)
         thread.start()

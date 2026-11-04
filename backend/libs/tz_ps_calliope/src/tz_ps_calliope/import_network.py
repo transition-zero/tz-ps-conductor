@@ -13,11 +13,14 @@ from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+import numpy as np
+import numpy.typing as npt
 import pandas as pd
 import yaml
 from tz_ps_models import ComponentModel, NetworkFileWarning, NetworkModel
+from tz_ps_models.float_array import is_same_value
 from tz_ps_models.network import normalise_timesteps
-from tz_ps_models.values import MetadataValue, normalise_extended_float
+from tz_ps_models.values import MetadataValue, normalise_series
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.attribute_names import build_attribute_name
@@ -39,7 +42,7 @@ _UNSET: Final = object()
 
 logger = logging.getLogger(__name__)
 
-_Value = MetadataValue | tuple[MetadataValue, ...]
+_Value = MetadataValue | npt.NDArray[np.float64]
 _Key = tuple[str, str]
 
 
@@ -124,7 +127,7 @@ def _place_input(
 def _iterate_values(
     values: pd.Series, timesteps: pd.DatetimeIndex
 ) -> Iterator[tuple[dict[str, str], _Value]]:
-    """Each value with its coordinates; a value over timesteps is one tuple per
+    """Each value with its coordinates; a value over timesteps is one array per
     combination of its other labels, with NaN where a timestep holds nothing."""
     dimensions = list_dimensions(values)
     if not dimensions:
@@ -147,8 +150,8 @@ def _label(dimensions: Sequence[Hashable], index: Any) -> dict[str, str]:
     return {str(d): str(label) for d, label in zip(dimensions, labels, strict=True)}
 
 
-def _build_series(values: pd.Series, timesteps: pd.DatetimeIndex) -> tuple[MetadataValue, ...]:
-    return tuple(_normalise(value) for value in values.reindex(timesteps))
+def _build_series(values: pd.Series, timesteps: pd.DatetimeIndex) -> npt.NDArray[np.float64]:
+    return normalise_series(values.reindex(timesteps).to_numpy())
 
 
 def _normalise(value: Any) -> MetadataValue:
@@ -156,7 +159,7 @@ def _normalise(value: Any) -> MetadataValue:
     plain = value.item() if hasattr(value, "item") else value
     if isinstance(plain, bool | str):
         return plain
-    return normalise_extended_float(float(plain))  # type: ignore[no-any-return]
+    return float(plain)
 
 
 def list_tech_level_conflicts(read: ReadModel) -> list[str]:
@@ -219,7 +222,7 @@ def _is_tech_level_only(placed: _PerNode, transmission: frozenset[str]) -> bool:
 
 def _is_uniform(by_node: Mapping[str, _Value], nodes: Sequence[str]) -> bool:
     found = [by_node.get(node, _UNSET) for node in nodes]
-    return all(value is not _UNSET and value == found[0] for value in found)
+    return all(value is not _UNSET and is_same_value(value, found[0]) for value in found)
 
 
 def _describe_conflict(placed: _PerNode) -> str:
@@ -303,7 +306,7 @@ def _list_labels(read: ReadModel, dimension: str) -> set[str]:
         str(label)
         for values in read.inputs.values()
         if dimension in list_dimensions(values)
-        for label in values.index.get_level_values(dimension)
+        for label in values.index.unique(level=dimension)
     }
 
 

@@ -251,7 +251,7 @@ test("deleting a carrier only advisory references name asks a plain confirm", as
 	await expect(cell(page, "es-coal", "carrier")).toContainText("coal");
 });
 
-test("Delete removes the rows selected in the grid", async ({
+test("Delete in the right-click menu removes the rows selected in the grid", async ({
 	page,
 	request,
 }, testInfo) => {
@@ -271,7 +271,14 @@ test("Delete removes the rows selected in the grid", async ({
 	}
 
 	// Act
-	await main.getByRole("button", { name: "Delete", exact: true }).click();
+	await main
+		.locator('[row-id="es-coal"] [col-id="name"]')
+		.first()
+		.click({ button: "right" });
+	await page
+		.getByRole("menu")
+		.getByRole("menuitem", { name: "Delete 2 components" })
+		.click();
 	await page
 		.getByRole("dialog")
 		.getByRole("button", { name: "Delete 2 components" })

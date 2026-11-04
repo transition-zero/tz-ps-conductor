@@ -4,12 +4,64 @@ future driver-backed backend cannot leak into a contract import."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
-from tz_ps_datawarehouse.import_store import ImportStore
+from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
+from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+
+if TYPE_CHECKING:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import LoopBoundEngine
+
+
+def build_persistence(storage: StorageConfig, log_cap: LogCap | None = None) -> Persistence:
+    """The stores of a ``POSTGRESQL`` warehouse share one engine, so one pool."""
+    cap = log_cap if log_cap is not None else LogCap()
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_postgresql_persistence(storage, cap)
+    warehouse = build_warehouse(storage)
+    return Persistence(
+        warehouse=warehouse,
+        run_store=build_run_store(storage, cap),
+        import_store=build_import_store(storage),
+        stop=warehouse.stop,
+    )
+
+
+def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Persistence:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import (
+        build_postgresql_import_store,
+    )
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import (
+        build_postgresql_run_store,
+    )
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
+        build_postgresql_warehouse,
+    )
+
+    started = _start_postgresql_engine(storage)
+    try:
+        return Persistence(
+            warehouse=build_postgresql_warehouse(
+                started, storage.duckdb_limits, storage.keyframe_interval
+            ),
+            run_store=build_postgresql_run_store(started, log_cap),
+            import_store=build_postgresql_import_store(started),
+            stop=started.stop,
+        )
+    except BaseException:
+        started.stop()
+        raise
+
+
+def _start_postgresql_engine(storage: StorageConfig) -> LoopBoundEngine:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import start_migrated_engine
+
+    return start_migrated_engine(_get_warehouse_url(storage), storage.postgresql_limits)
 
 
 def build_warehouse(storage: StorageConfig) -> Warehouse:
@@ -36,23 +88,80 @@ def _build_threaded_warehouse(storage: StorageConfig) -> AsyncWarehouse:
 
 
 def build_run_store(storage: StorageConfig, log_cap: LogCap | None = None) -> DurableRunStore:
+    """A ``POSTGRESQL`` warehouse keeps its runs in its own database; every other kind keeps
+    them in SQLite under the storage root."""
+    cap = log_cap if log_cap is not None else LogCap()
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_postgresql_run_store(storage, cap)
     from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 
-    return SqliteRunStore(storage.jobs_url, log_cap if log_cap is not None else LogCap())
+    return SqliteRunStore(storage.jobs_url, cap)
 
 
 def build_import_store(storage: StorageConfig) -> ImportStore:
+    """A ``POSTGRESQL`` warehouse keeps its imports in its own database, as it keeps its runs."""
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_postgresql_import_store(storage)
     from tz_ps_datawarehouse.adapters.outbound.sqlite.import_store import SqliteImportStore
 
     return SqliteImportStore(storage.jobs_url)
 
 
+def build_async_import_store(storage: StorageConfig) -> AsyncImportStore:
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_async_postgresql_import_store(storage)
+    from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedImportStore
+
+    return ThreadedImportStore(build_import_store(storage))
+
+
 def build_async_run_store(
     storage: StorageConfig, log_cap: LogCap | None = None
 ) -> AsyncDurableRunStore:
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        cap = log_cap if log_cap is not None else LogCap()
+        return _build_async_postgresql_run_store(storage, cap)
     from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedDurableRunStore
 
     return ThreadedDurableRunStore(build_run_store(storage, log_cap))
+
+
+def _build_postgresql_run_store(storage: StorageConfig, log_cap: LogCap) -> DurableRunStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import (
+        build_postgresql_run_store,
+    )
+
+    return build_postgresql_run_store(_start_postgresql_engine(storage), log_cap)
+
+
+def _build_async_postgresql_run_store(
+    storage: StorageConfig, log_cap: LogCap
+) -> AsyncDurableRunStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import (
+        build_async_postgresql_run_store,
+    )
+
+    return build_async_postgresql_run_store(
+        _get_warehouse_url(storage), storage.postgresql_limits, log_cap
+    )
+
+
+def _build_postgresql_import_store(storage: StorageConfig) -> ImportStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import (
+        build_postgresql_import_store,
+    )
+
+    return build_postgresql_import_store(_start_postgresql_engine(storage))
+
+
+def _build_async_postgresql_import_store(storage: StorageConfig) -> AsyncImportStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import (
+        build_async_postgresql_import_store,
+    )
+
+    return build_async_postgresql_import_store(
+        _get_warehouse_url(storage), storage.postgresql_limits
+    )
 
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
@@ -89,7 +198,11 @@ def _build_postgresql_warehouse(storage: StorageConfig) -> Warehouse:
         build_postgresql_warehouse,
     )
 
-    return build_postgresql_warehouse(_get_warehouse_url(storage), storage.postgresql_limits)
+    started = _start_postgresql_engine(storage)
+    warehouse = build_postgresql_warehouse(
+        started, storage.duckdb_limits, storage.keyframe_interval
+    )
+    return replace(warehouse, stop=started.stop)
 
 
 def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
@@ -97,7 +210,12 @@ def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
         build_async_postgresql_warehouse,
     )
 
-    return build_async_postgresql_warehouse(_get_warehouse_url(storage), storage.postgresql_limits)
+    return build_async_postgresql_warehouse(
+        _get_warehouse_url(storage),
+        storage.duckdb_limits,
+        storage.keyframe_interval,
+        storage.postgresql_limits,
+    )
 
 
 def _get_warehouse_url(storage: StorageConfig) -> str:

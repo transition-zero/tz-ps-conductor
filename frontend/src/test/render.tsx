@@ -13,16 +13,27 @@ function createTestQueryClient() {
 	});
 }
 
+function QueryWrapper({
+	client,
+	children,
+}: {
+	client: QueryClient;
+	children: ReactNode;
+}) {
+	return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
 export function renderWithQuery(ui: ReactElement) {
 	const queryClient = createTestQueryClient();
-
-	function Wrapper({ children }: { children: ReactNode }) {
-		return (
-			<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-		);
-	}
-
-	return { queryClient, ...rtlRender(ui, { wrapper: Wrapper }) };
+	const wrap = (element: ReactElement) => (
+		<QueryWrapper client={queryClient}>{element}</QueryWrapper>
+	);
+	const result = rtlRender(wrap(ui));
+	return {
+		queryClient,
+		...result,
+		rerender: (next: ReactElement) => result.rerender(wrap(next)),
+	};
 }
 
 // The app's own router, so a screen test runs its route's loader, layout and error

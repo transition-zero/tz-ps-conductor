@@ -1,3 +1,4 @@
+@calliope
 Feature: Solving a Calliope network with HiGHS
   A Calliope network solves through the same run endpoints as a PyPSA network, and its
   results read back on the components and in the solved version's metadata.

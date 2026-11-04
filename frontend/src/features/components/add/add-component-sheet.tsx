@@ -1,7 +1,16 @@
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { formatCount } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
 import { FieldGroup } from "#/ui/components/field";
 import {
@@ -14,19 +23,13 @@ import {
 } from "#/ui/components/sheet";
 import {
 	createComponent,
-	type Draft,
 	type DraftRow,
 	editField,
 	type IncomingField,
 	renameComponent,
 	sameValue,
 } from "../draft/draft";
-import {
-	draftRevision,
-	readDraft,
-	updateDraft,
-	writeDraft,
-} from "../draft/store";
+import { updateDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import { type FieldHelper, helpersFor } from "../field-helper";
 import {
@@ -184,12 +187,42 @@ export function AddComponentSheet({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const { source } = props;
+	const [unsaved, setUnsaved] = useState(false);
+	const [asking, setAsking] = useState(false);
 	const title =
 		source === undefined
 			? `Add ${singular(props.componentType)}`
 			: `${source.mode === "edit" ? "Edit" : "Duplicate"} ${source.row.body.name}`;
 	return (
-		<Sheet open={open} onOpenChange={onOpenChange}>
+		<Sheet
+			open={open}
+			onOpenChange={(next) => {
+				if (!next && unsaved) {
+					setAsking(true);
+				} else {
+					onOpenChange(next);
+				}
+			}}
+		>
+			<AlertDialog open={asking} onOpenChange={setAsking}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>Discard your input?</AlertDialogTitle>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>Keep editing</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							onClick={() => {
+								setAsking(false);
+								onOpenChange(false);
+							}}
+						>
+							Discard
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 			<SheetContent className="gap-0 data-[side=right]:sm:max-w-md">
 				<SheetHeader className="border-b">
 					<SheetTitle>{title}</SheetTitle>
@@ -199,7 +232,11 @@ export function AddComponentSheet({
 					</SheetDescription>
 				</SheetHeader>
 				{open && (
-					<AddComponentForm {...props} onDone={() => onOpenChange(false)} />
+					<AddComponentForm
+						{...props}
+						onDone={() => onOpenChange(false)}
+						onUnsaved={setUnsaved}
+					/>
 				)}
 			</SheetContent>
 		</Sheet>
@@ -219,23 +256,26 @@ function AddComponentForm({
 	helpers,
 	source,
 	onDone,
-}: AddComponentProps & { onDone: () => void }) {
+	onUnsaved,
+}: AddComponentProps & {
+	onDone: () => void;
+	onUnsaved: (unsaved: boolean) => void;
+}) {
 	const editing = source?.mode === "edit" ? source.row : undefined;
-	const { clearRefusal } = useComponentsEditor();
+	const { clearRefusal, undoable } = useComponentsEditor();
 	const inUse = namesInUse(
 		editing === undefined
 			? rows
 			: rows.filter((row) => row.key !== editing.key),
 	);
 	const newBase = `New ${singular(componentType)}`;
+	const [initialName] = useState(() =>
+		editing !== undefined
+			? editing.body.name
+			: nextFreeName(source?.row.body.name ?? newBase, inUse),
+	);
 	const [names, setNames] = useState<readonly NameEntry[]>(() => [
-		{
-			id: 0,
-			text:
-				editing !== undefined
-					? editing.body.name
-					: nextFreeName(source?.row.body.name ?? newBase, inUse),
-		},
+		{ id: 0, text: initialName },
 	]);
 	const nextNameId = useRef(1);
 	const [touchedNames, setTouchedNames] = useState<ReadonlySet<number>>(
@@ -271,6 +311,20 @@ function AddComponentForm({
 	const [attempted, setAttempted] = useState(false);
 	const [warnings, setWarnings] = useState<Messages>({});
 	const [listedErrors, setListedErrors] = useState<Messages>({});
+
+	const unsaved =
+		names.length !== 1 ||
+		names[0]?.text !== initialName ||
+		Object.values(separate).some((byId) =>
+			Object.values(byId).some((text) => text !== ""),
+		) ||
+		Object.keys({ ...initial, ...texts }).some(
+			(field) => (texts[field] ?? "") !== (initial[field] ?? ""),
+		);
+	useEffect(() => {
+		onUnsaved(unsaved);
+		return () => onUnsaved(false);
+	}, [unsaved, onUnsaved]);
 
 	const required = inputs.filter((field) => field.required === true);
 	const usual = inputs.filter(
@@ -508,35 +562,19 @@ function AddComponentForm({
 			),
 			name: String(record.name),
 		}));
-		const before = readDraft(scope.project, scope.network);
-		updateDraft(scope.project, scope.network, baseVersion, (draft) =>
-			bodies.reduce((next, body) => createComponent(next, type, body), draft),
-		);
+		const add = () =>
+			updateDraft(scope.project, scope.network, baseVersion, (draft) =>
+				bodies.reduce((next, body) => createComponent(next, type, body), draft),
+			);
 		if (bodies.length > 1) {
-			toastUndo(bodies.length, before);
+			undoable(add);
+			toast.success(
+				`Added ${formatCount(bodies.length)} ${typeLabel(type)} to your draft.`,
+			);
+		} else {
+			add();
 		}
 		onDone();
-	};
-
-	const toastUndo = (count: number, before: Draft | undefined) => {
-		const after = draftRevision(scope.project, scope.network);
-		toast.success(
-			`Added ${formatCount(count)} ${typeLabel(type)} to your draft.`,
-			{
-				action: {
-					label: "Undo",
-					onClick: () => {
-						if (draftRevision(scope.project, scope.network) !== after) {
-							toast.error(
-								"Your draft changed after the add, so it was not undone.",
-							);
-							return;
-						}
-						writeDraft(scope.project, scope.network, before);
-					},
-				},
-			},
-		);
 	};
 
 	const advisories: Messages = Object.assign(

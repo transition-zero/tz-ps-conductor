@@ -264,7 +264,7 @@ test("a capital cost held as a series has no calculator", async () => {
 	arrange();
 	await renderComponentGrid();
 	await within(await cell("ES1-hydro", "capital_cost")).findByText(
-		/series · 3/,
+		/Series · 3/,
 	);
 
 	// Act

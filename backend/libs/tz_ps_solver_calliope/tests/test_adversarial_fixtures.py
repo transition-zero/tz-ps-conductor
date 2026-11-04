@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -14,10 +13,11 @@ from tz_ps_models import OBJECTIVE, NetworkModel
 from tz_ps_ports import SolverDependencies
 from tz_ps_solver_calliope import CalliopeSolver
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.paths import BACKEND
 
 from tz_ps_composer.network import Network
 
-FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "calliope"
+FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"

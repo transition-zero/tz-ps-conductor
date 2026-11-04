@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import ClassVar, Literal, Self
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from tz_ps_models import Config
 
 from tz_ps_datawarehouse.duckdb_limits import (
@@ -28,6 +28,8 @@ STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
 POSTGRESQL_SCHEME = "postgresql+asyncpg"
+LIBPQ_SCHEME = "postgresql"
+DEFAULT_KEYFRAME_INTERVAL = 50
 
 
 class WarehouseKind(StrEnum):
@@ -49,6 +51,11 @@ class StorageConfig(Config):
     It must carry no password: the driver reads ``PGPASSWORD`` or a password file."""
 
     postgresql_limits: PostgresqlLimits = PostgresqlLimits()
+
+    keyframe_interval: int = Field(default=DEFAULT_KEYFRAME_INTERVAL, ge=1)
+    """How many changed rows a ``POSTGRESQL`` warehouse lets a version's read apply past
+    its nearest keyframe. Lower, and an old version reads faster and each keyframe costs
+    another copy of the rows in a version."""
 
     root_path: str = DEFAULT_ROOT_PATH
 
@@ -79,6 +86,13 @@ class StorageConfig(Config):
         return self
 
     @model_validator(mode="after")
+    def _validate_keyframe_interval(self) -> Self:
+        is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
+        if not is_postgresql and "keyframe_interval" in self.model_fields_set:
+            raise ValueError("keyframe_interval is read only when warehouse_kind is POSTGRESQL")
+        return self
+
+    @model_validator(mode="after")
     def _validate_postgresql_limits(self) -> Self:
         is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
         if not is_postgresql and "postgresql_limits" in self.model_fields_set:
@@ -97,6 +111,15 @@ class StorageConfig(Config):
         if self.warehouse_url is None:
             return str(self.resolved_root_path)
         return urlunsplit(urlsplit(self.warehouse_url)._replace(query=""))
+
+    @property
+    def warehouse_libpq_url(self) -> str | None:
+        """``warehouse_url`` without asyncpg's driver name, as libpq and psycopg read it."""
+        if self.warehouse_url is None:
+            return None
+        # Not urlunsplit, which drops the "//" of a Unix socket URL that names no host.
+        _, _, rest = self.warehouse_url.partition(":")
+        return f"{LIBPQ_SCHEME}:{rest}"
 
     @property
     def duckdb_limits(self) -> DuckdbLimits:
@@ -131,3 +154,7 @@ def _validate_postgresql_url(url: str) -> None:
         raise ValueError(f"warehouse_url must start {POSTGRESQL_SCHEME}://, not {parts.scheme}://")
     if parts.password:
         raise ValueError("warehouse_url must carry no password; set PGPASSWORD instead")
+    if not parts.path.lstrip("/"):
+        raise ValueError(
+            f"warehouse_url must name its database, as {POSTGRESQL_SCHEME}://host/name"
+        )

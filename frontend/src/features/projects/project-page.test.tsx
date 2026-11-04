@@ -518,7 +518,7 @@ test("the networks grid shows each network's framework, version and status", asy
 	);
 });
 
-test("Import network beside the breadcrumbs opens New network on Load a model", async () => {
+test("Import network beside the breadcrumbs opens New network on Load a network", async () => {
 	// Arrange
 	projectWith("Iberia 2035", []);
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
@@ -530,9 +530,9 @@ test("Import network beside the breadcrumbs opens New network on Load a model", 
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "New network in Iberia 2035" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
-	expect(dialog.getByRole("tab", { name: "Load a model" })).toHaveAttribute(
+	expect(dialog.getByRole("tab", { name: "Load a network" })).toHaveAttribute(
 		"aria-selected",
 		"true",
 	);

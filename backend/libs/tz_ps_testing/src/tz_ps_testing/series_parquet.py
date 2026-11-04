@@ -14,7 +14,7 @@ from tz_ps_ports import StoredObject
 
 
 def write_series_parquet(
-    parquet: StoredObject, series: Mapping[SeriesIdentity, Sequence[float]]
+    parquet: StoredObject, series: Mapping[SeriesIdentity, Sequence[float | None]]
 ) -> None:
     # Imported inside the body: this package is a pytest11 plugin and loads for every
     # suite in the workspace, including ones with no duckdb dependency at all.
@@ -34,7 +34,7 @@ def write_series_parquet(
         connection.execute(f"COPY (SELECT * FROM held) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})")
 
 
-def _build_rows(series: Mapping[SeriesIdentity, Sequence[float]]) -> list[tuple[Any, ...]]:
+def _build_rows(series: Mapping[SeriesIdentity, Sequence[float | None]]) -> list[tuple[Any, ...]]:
     return [
         (*identity, index, value)
         for identity, values in series.items()

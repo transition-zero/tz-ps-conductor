@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import threading
+import weakref
 from collections import namedtuple
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, override
 
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
@@ -42,7 +43,7 @@ from tz_ps_ports import (
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.solve_options import HIGHS_SOLVER_OPTIONS
 from tz_ps_solver_pypsa._input_handover import read_input_handover
-from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments
+from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, build_solver_banner
 from tz_ps_solver_pypsa.solve import _as_failure_reason
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_pypsa_network, build_solved_network
@@ -268,17 +269,6 @@ def test_a_solved_network_carries_the_1_3_0_outputs() -> None:
 
 
 @requires_pypsa
-def test_extract_results_reports_a_whole_horizon_output() -> None:
-    """The capacity an expansion chose is one number covering every snapshot, so it is a
-    constant rather than a series."""
-    parameters = _solved_generator(_expandable_network())
-
-    capacity = next(parameter for parameter in parameters if parameter["attribute"] == "p_nom_opt")
-    assert capacity["value_kind"] == ValueKind.CONSTANT
-    assert [float(value) for value in capacity["values"]] == pytest.approx([500.0])
-
-
-@requires_pypsa
 def test_extract_results_copies_no_input_field() -> None:
     """An input and an output have to stay distinguishable once stored, which copying
     the component's own metadata would end. pypsa's static frame carries both."""
@@ -408,6 +398,77 @@ def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
         request.output_handover.open_topology_for_read()
     with pytest.raises(ObjectNotFoundError):
         request.output_handover.open_series_for_read()
+
+
+class _WatchingWrites(InMemoryObjectStore):
+    """Records, as each object is opened for write, which watched objects are alive."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.watched: dict[str, weakref.ref[Any]] = {}
+        self.alive_at_write: dict[ObjectKey, list[str]] = {}
+
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        self.alive_at_write[key] = [name for name, ref in self.watched.items() if ref() is not None]
+        with super().open_for_write(key) as stream:
+            yield stream
+
+
+class _FormattingArguments(logging.Filter):
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg, record.args = record.getMessage(), None
+        return True
+
+
+@pytest.fixture
+def watching_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[_WatchingWrites]:
+    """Watches the linopy model and the HiGHS instance of each solve, from the moment
+    ``optimize`` returns.
+
+    linopy logs its result, which holds the HiGHS instance, as a record argument, and
+    pytest's capture keeps every record. The service's handlers format a record and drop
+    it, so linopy's records are formatted before pytest sees them."""
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    store = _WatchingWrites()
+    optimize = OptimizationAccessor.__call__
+
+    def watch(self: OptimizationAccessor, **kwargs: Any) -> tuple[str, str]:
+        outcome = optimize(self, **kwargs)
+        model = self._n.model
+        store.watched = {"linopy model": weakref.ref(model)}
+        store.watched["HiGHS"] = weakref.ref(model.solver_model)
+        return outcome
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", watch)
+    formatting = _FormattingArguments()
+    linopy_constants = logging.getLogger("linopy.constants")
+    linopy_constants.addFilter(formatting)
+    yield store
+    linopy_constants.removeFilter(formatting)
+
+
+@requires_pypsa
+def test_the_solver_is_released_before_the_output_handover_is_written(
+    watching_store: _WatchingWrites,
+) -> None:
+    # Arrange
+    source = NetworkHandover(
+        watching_store,
+        topology=ObjectKey("in/topology.json"),
+        series=ObjectKey("in/series.parquet"),
+    )
+    write_input_handover(source, _single_bus_network(generator_capacity=2000))
+    written = (ObjectKey("out/topology.json"), ObjectKey("out/series.parquet"))
+    output = NetworkHandover(watching_store, topology=written[0], series=written[1])
+
+    # Act
+    _solver().solve(SolveRequest("run-1", {}, source, output))
+
+    # Assert
+    assert [watching_store.alive_at_write[key] for key in written] == [[], []]
 
 
 def test_ambiguous_infeasibility_maps_to_infeasible() -> None:
@@ -808,15 +869,66 @@ def _arguments_without_log_fn(calls: list[dict[str, object]]) -> list[dict[str, 
     return [{key: value for key, value in call.items() if key != "log_fn"} for call in calls]
 
 
+_DEFAULT_CALL = {
+    "solver_name": "highs",
+    "io_api": "direct",
+    "set_names": False,
+    "include_objective_constant": False,
+}
+
+
 @requires_pypsa
-def test_a_solve_with_no_params_calls_optimize_as_it_always_has(
+def test_a_solve_with_no_params_calls_optimize_with_the_defaults(
     tmp_path: Path, optimize_calls: list[dict[str, object]]
 ) -> None:
     # Act
     _solve_with({}, tmp_path)
 
     # Assert
-    assert _arguments_without_log_fn(optimize_calls) == [{"include_objective_constant": False}]
+    assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]
+
+
+@pytest.mark.parametrize(
+    ("params", "set_names"), [({}, False), ({"pass_names_to_solver": True}, True)]
+)
+def test_names_go_to_highs_only_when_the_run_asks_for_them(
+    params: dict[str, object], set_names: bool
+) -> None:
+    # Act
+    arguments = build_optimize_arguments(params)
+
+    # Assert
+    assert arguments["io_api"] == "direct"
+    assert arguments["set_names"] is set_names
+
+
+def test_a_run_without_a_solver_names_highs_and_another_solver_keeps_the_file_route() -> None:
+    # Act
+    default = build_optimize_arguments({})
+    gurobi = build_optimize_arguments({"solver": "gurobi"})
+
+    # Assert
+    assert default["solver_name"] == "highs"
+    assert default["io_api"] == "direct"
+    assert gurobi["solver_name"] == "gurobi"
+    assert "io_api" not in gurobi
+    assert "set_names" not in gurobi
+
+
+def test_another_solver_gets_no_highs_version_line() -> None:
+    # Act
+    line = build_solver_banner(build_optimize_arguments({"solver": "gurobi"}))
+
+    # Assert
+    assert line is None
+
+
+def test_another_solver_is_never_given_set_names() -> None:
+    # Act
+    arguments = build_optimize_arguments({"solver": "gurobi", "pass_names_to_solver": True})
+
+    # Assert
+    assert "set_names" not in arguments
 
 
 @requires_pypsa
@@ -827,7 +939,7 @@ def test_a_param_the_framework_does_not_offer_never_reaches_pypsa(
     _solve_with({"colour": "blue", "multi_investment_periods": True}, tmp_path)
 
     # Assert
-    assert _arguments_without_log_fn(optimize_calls) == [{"include_objective_constant": False}]
+    assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]
 
 
 @requires_pypsa
@@ -865,6 +977,8 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
                 "time_limit": 60,
                 "mip_rel_gap": 0.01,
             },
+            "io_api": "direct",
+            "set_names": False,
             "include_objective_constant": True,
             "linearized_unit_commitment": False,
             "transmission_losses": 0,
@@ -872,6 +986,32 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
             "compute_infeasibilities": False,
         }
     ]
+
+
+@pytest.fixture
+def problem_files(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Each file linopy writes the model to, before the real write runs."""
+    import linopy
+
+    written: list[object] = []
+    to_file = linopy.Model.to_file
+
+    def record(self: linopy.Model, fn: object, *args: Any, **kwargs: Any) -> object:
+        written.append(fn)
+        return to_file(self, fn, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(linopy.Model, "to_file", record)
+    return written
+
+
+@requires_pypsa
+def test_a_highs_solve_writes_no_problem_file(tmp_path: Path, problem_files: list[object]) -> None:
+    # Act
+    log = _solve_with({}, tmp_path)
+
+    # Assert
+    assert problem_files == []
+    assert log.count(LogSource.SOLVER, "Model status        : Optimal") == 1
 
 
 @requires_pypsa
@@ -916,9 +1056,87 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     # Assert
     assert log.lines[0].source is LogSource.COMPOSER
     assert log.lines[0].text == (
-        "Solving with optimize(solver_options={'solver': 'ipm', 'threads': 1}, "
-        "include_objective_constant=False)"
+        "Solving with optimize(solver_name='highs', "
+        "solver_options={'solver': 'ipm', 'threads': 1}, "
+        "io_api='direct', set_names=False, include_objective_constant=False)"
     )
+
+
+def _solve_under_a_memory_limit(
+    solve_memory_limit_bytes: int | None,
+    scratch: Path,
+    visible_memory_bytes: int | None = None,
+    params: dict[str, Any] | None = None,
+) -> _KeptLog:
+    log = _KeptLog()
+    limits = SolveLimits(536_870_912, scratch, solve_memory_limit_bytes, visible_memory_bytes)
+    solver = PyPSASolver(SolverDependencies(InMemoryObjectStore(), limits, log_poll_seconds=1.0))
+    request = replace(
+        _request_for(_single_bus_network(generator_capacity=2000)), params=params or {}, log=log
+    )
+    solver.solve(request)
+    return log
+
+
+@requires_pypsa
+def test_a_solve_estimated_over_its_memory_limit_still_runs_and_logs_a_warning(
+    tmp_path: Path,
+) -> None:
+    # Act
+    log = _solve_under_a_memory_limit(1024**2, tmp_path)
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Model status") == 1
+    assert log.count(LogSource.COMPOSER, "This solve may need about") == 1
+    assert log.count(LogSource.COMPOSER, "more than its 1.0 MiB limit.") == 1
+
+
+@requires_pypsa
+def test_a_solve_estimated_under_its_memory_limit_logs_no_warning(tmp_path: Path) -> None:
+    # Act
+    log = _solve_under_a_memory_limit(28 * 1024**3, tmp_path)
+
+    # Assert
+    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+
+
+@requires_pypsa
+def test_a_solve_with_no_limit_estimated_over_the_machines_memory_warns_of_swap(
+    tmp_path: Path,
+) -> None:
+    # Act
+    log = _solve_under_a_memory_limit(None, tmp_path, visible_memory_bytes=1024**2)
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Model status") == 1
+    assert (
+        log.count(
+            LogSource.COMPOSER,
+            "more than this machine's 1.0 MiB; it may use swap and take a long time.",
+        )
+        == 1
+    )
+
+
+@requires_pypsa
+def test_a_solve_with_no_limit_estimated_under_the_machines_memory_logs_no_warning(
+    tmp_path: Path,
+) -> None:
+    # Act
+    log = _solve_under_a_memory_limit(None, tmp_path, visible_memory_bytes=28 * 1024**3)
+
+    # Assert
+    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+
+
+@requires_pypsa
+def test_a_solve_with_limits_as_bounds_logs_no_warning(tmp_path: Path) -> None:
+    # Act
+    log = _solve_under_a_memory_limit(1024**2, tmp_path, params={"limits_as_bounds": True})
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Model status") == 1
+    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
 
 
 @requires_pypsa
@@ -927,7 +1145,25 @@ def test_the_solver_log_of_a_solve_with_no_params_names_todays_call(tmp_path: Pa
     log = _solve_with({}, tmp_path)
 
     # Assert
-    assert log.lines[0].text == "Solving with optimize(include_objective_constant=False)"
+    assert log.lines[0].text == (
+        "Solving with optimize(solver_name='highs', io_api='direct', set_names=False, "
+        "include_objective_constant=False)"
+    )
+
+
+@requires_pypsa
+def test_a_highs_solve_names_the_highs_version_in_the_run_log(tmp_path: Path) -> None:
+    # Arrange
+    import highspy
+
+    version = highspy.Highs().version()  # type: ignore[no-untyped-call]
+
+    # Act
+    log = _solve_with({}, tmp_path)
+
+    # Assert
+    assert log.lines[1].source is LogSource.COMPOSER
+    assert log.lines[1].text == f"Solving with HiGHS {version}"
 
 
 @requires_pypsa

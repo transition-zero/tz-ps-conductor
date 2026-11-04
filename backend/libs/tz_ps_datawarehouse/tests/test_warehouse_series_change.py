@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
@@ -25,7 +26,6 @@ from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
-    ExtendedFloat,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -156,15 +156,15 @@ def _build_series_change(
 def _update_with_series(
     warehouse: NetworkWarehouse, series: dict[SeriesIdentity, tuple[float, ...]]
 ) -> VersionInfo:
-    return warehouse.update(KEY, _build_series_change(series), "update series")
+    return warehouse.write_series(KEY, _build_series_change(series), "update series").version
 
 
-def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...] | None:
+def _series_of(network: NetworkModel, attribute: str) -> tuple[float, ...] | None:
     held = network.find_component(
         ComponentModel(name="gas", component_type="Generator").component_key
     )
     assert held is not None
-    found = {parameter.attribute: parameter.values for parameter in held.parameters}
+    found = {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}
     return found.get(attribute)
 
 
@@ -306,7 +306,7 @@ class TestASeriesChangeTheNetworkCannotTake:
         change = _build_series_change({}, removed_series=frozenset({ghost}))
 
         with pytest.raises(SeriesChangeRefusedError) as raised:
-            warehouse_with_solved_network.update(KEY, change, "remove a series")
+            warehouse_with_solved_network.write_series(KEY, change, "remove a series")
 
         assert [refused.identity for refused in raised.value.refused] == [ghost]
 
@@ -318,13 +318,15 @@ class TestASeriesChangeTheNetworkCannotTake:
         )
 
         with pytest.raises(SeriesChangeRefusedError) as raised:
-            warehouse_with_solved_network.update(KEY, change, "update series")
+            warehouse_with_solved_network.write_series(KEY, change, "update series")
 
         assert [refused.identity for refused in raised.value.refused] == [GAS_MAX]
 
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
-            networks.update(KEY, _build_series_change({GAS_MAX: (0.4, 0.5, 0.6)}), "update series")
+            networks.write_series(
+                KEY, _build_series_change({GAS_MAX: (0.4, 0.5, 0.6)}), "update series"
+            )
 
 
 class TestARemovedSeriesIsGone:
@@ -333,18 +335,24 @@ class TestARemovedSeriesIsGone:
     ) -> None:
         change = _build_series_change({}, removed_series=frozenset({GAS_MIN}))
 
-        info = warehouse_with_solved_network.update(KEY, change, "remove a series")
+        info = warehouse_with_solved_network.write_series(KEY, change, "remove a series").version
 
         assert _series_of(_read(warehouse_with_solved_network, info), "p_min_pu") is None
 
     def test_the_removal_reaches_where_non_versioned_reads_the_network(
-        self, warehouse_with_solved_network: NetworkWarehouse, tmp_path: Path
+        self,
+        warehouse_with_solved_network: NetworkWarehouse,
+        tmp_path: Path,
+        writes_json_records: bool,
     ) -> None:
         """The git adapter publishes each version as a JSON mirror at the same root."""
         change = _build_series_change({}, removed_series=frozenset({GAS_MIN}))
 
-        warehouse_with_solved_network.update(KEY, change, "remove a series")
+        warehouse_with_solved_network.write_series(KEY, change, "remove a series")
 
+        if not writes_json_records:
+            assert not JsonNetworkWarehouse(tmp_path).exists(KEY)
+            return
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert _series_of(mirrored, "p_min_pu") is None
 
@@ -371,6 +379,7 @@ class TestNoWrittenNumberBecomesAPythonObject:
         self,
         warehouse_with_long_network: NetworkWarehouse,
         monkeypatch: pytest.MonkeyPatch,
+        writes_json_records: bool,
     ) -> None:
         """The rows a version is written from are the numbers that passed through
         Python. A written series over the inline limit contributes none of them."""
@@ -390,13 +399,16 @@ class TestNoWrittenNumberBecomesAPythonObject:
         monkeypatch.setattr(StoredSeries, "write", _capture)
         values = tuple(float(index) for index in range(self.LENGTH))
 
-        info = warehouse_with_long_network.update(
+        info = warehouse_with_long_network.write_series(
             KEY, _build_series_change({GAS_MAX: values}), "update series"
-        )
+        ).version
 
+        assert _series_of(_read(warehouse_with_long_network, info), "p_max_pu") == values
+        if not writes_json_records:
+            assert written == {}
+            return
         assert written["rows"] == []
         assert written["copy_from_update"].series == [GAS_MAX]
-        assert _series_of(_read(warehouse_with_long_network, info), "p_max_pu") == values
 
 
 class TestAMisindexedSeriesIsRefused:
@@ -407,7 +419,7 @@ class TestAMisindexedSeriesIsRefused:
         _write_gapped_indexes(parquet)
 
         with pytest.raises(SeriesChangeRefusedError) as raised:
-            warehouse_with_solved_network.update(KEY, SeriesChange(parquet), "update series")
+            warehouse_with_solved_network.write_series(KEY, SeriesChange(parquet), "update series")
 
         assert raised.value.refused[0].identity == GAS_MAX
 
@@ -418,7 +430,7 @@ class TestAMisindexedSeriesIsRefused:
         _write_gapped_indexes(parquet, "p_max_pu", "p_min_pu")
 
         with pytest.raises(SeriesChangeRefusedError) as raised:
-            warehouse_with_solved_network.update(KEY, SeriesChange(parquet), "update series")
+            warehouse_with_solved_network.write_series(KEY, SeriesChange(parquet), "update series")
 
         assert [refused.identity for refused in raised.value.refused] == [GAS_MAX, GAS_MIN]
 
@@ -436,7 +448,7 @@ class TestAMisindexedSeriesIsRefused:
         _write_fractional_indexes(parquet)
 
         with pytest.raises(SeriesChangeRefusedError) as raised:
-            warehouse_with_solved_network.update(KEY, SeriesChange(parquet), "update series")
+            warehouse_with_solved_network.write_series(KEY, SeriesChange(parquet), "update series")
 
         assert "once each" in raised.value.refused[0].reason
 
@@ -476,3 +488,184 @@ def _write_gapped_indexes(parquet: StoredObject, *attributes: str) -> None:
         )
         connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?)", rows)
         connection.execute(f"COPY (SELECT * FROM held) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})")
+
+
+@pytest.fixture(params=[3, DEFAULT_MAX_INLINE_SERIES_LENGTH + 1], ids=["inline", "apart"])
+def series_length(request: pytest.FixtureRequest) -> int:
+    """Short enough to stay in the document, or long enough to be held apart in parquet."""
+    length: int = request.param
+    return length
+
+
+def _build_values(length: int, *head: float) -> tuple[float, ...]:
+    return (*head, *(float(index) / 7 for index in range(len(head), length)))
+
+
+@pytest.fixture()
+def warehouse_holding_two_series(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, series_length: int
+) -> NetworkWarehouse:
+    projects.create(ProjectModel(name=KEY.project))
+    network = NetworkModel(
+        project_name=KEY.project,
+        name=KEY.name,
+        framework_name=FRAMEWORK,
+        timesteps=tuple(f"t{index}" for index in range(series_length)),
+    )
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    held = _build_values(series_length, float("nan"), float("inf"), float("-inf"))
+    generator.set_parameter(Parameter(attribute="p_max_pu", values=held), capable=CAPABLE)
+    generator.set_parameter(
+        Parameter(attribute="p_min_pu", values=_build_values(series_length, 0.3)),
+        capable=CAPABLE,
+    )
+    networks.add(network, "create network")
+    return networks
+
+
+def _current_version(networks: NetworkWarehouse) -> VersionInfo:
+    return networks.get_record(KEY).version
+
+
+class TestASeriesChangeComparedWithWhatIsHeld:
+    def test_the_values_held_make_no_version_and_are_each_unchanged(
+        self, warehouse_holding_two_series: NetworkWarehouse, series_length: int
+    ) -> None:
+        # Arrange
+        networks = warehouse_holding_two_series
+        before = _current_version(networks)
+        change = _build_series_change(
+            {
+                GAS_MAX: _build_values(series_length, float("nan"), float("inf"), float("-inf")),
+                GAS_MIN: _build_values(series_length, 0.3),
+            }
+        )
+
+        # Act
+        written = networks.write_series(KEY, change, "write series")
+
+        # Assert
+        assert (written.created, written.version, written.changed, written.unchanged) == (
+            False,
+            before,
+            frozenset(),
+            frozenset({GAS_MAX, GAS_MIN}),
+        )
+        assert _current_version(networks) == before
+
+    def test_a_value_differing_in_its_last_bit_is_changed(
+        self, warehouse_holding_two_series: NetworkWarehouse, series_length: int
+    ) -> None:
+        # Arrange
+        change = _build_series_change(
+            {GAS_MIN: _build_values(series_length, float(np.nextafter(0.3, 1.0)))}
+        )
+
+        # Act
+        written = warehouse_holding_two_series.write_series(KEY, change, "write series")
+
+        # Assert
+        assert (written.created, written.changed) == (True, frozenset({GAS_MIN}))
+
+    def test_one_changed_series_of_two_makes_one_version_holding_both(
+        self, warehouse_holding_two_series: NetworkWarehouse, series_length: int
+    ) -> None:
+        # Arrange
+        networks = warehouse_holding_two_series
+        before = _current_version(networks)
+        changed = _build_values(series_length, 0.9)
+        change = _build_series_change(
+            {
+                GAS_MAX: _build_values(series_length, float("nan"), float("inf"), float("-inf")),
+                GAS_MIN: changed,
+            }
+        )
+
+        # Act
+        written = networks.write_series(KEY, change, "write series")
+
+        # Assert
+        assert (written.created, written.changed, written.unchanged) == (
+            True,
+            frozenset({GAS_MIN}),
+            frozenset({GAS_MAX}),
+        )
+        assert written.version.parent_version_id in (before.version_id, None)
+        network = _read(networks, written.version)
+        assert _series_of(network, "p_min_pu") == changed
+        carried = _series_of(network, "p_max_pu") or ()
+        assert carried[3:] == _build_values(series_length, 0.0, 0.0, 0.0)[3:]
+
+    def test_the_version_copies_in_only_the_changed_series(
+        self,
+        warehouse_holding_two_series: NetworkWarehouse,
+        series_length: int,
+        monkeypatch: pytest.MonkeyPatch,
+        writes_json_records: bool,
+    ) -> None:
+        # Arrange
+        if not writes_json_records:
+            pytest.skip("the database moves only the changed rows, which no read can tell apart")
+        copied: list[Any] = []
+        original = StoredSeries.write
+
+        def _capture(
+            dataset: StoredSeries,
+            rows: Any,
+            copy_from_update: Any = None,
+            copy_from_previous_version: Any = None,
+        ) -> None:
+            copied.append(copy_from_update.series if copy_from_update else [])
+            original(dataset, rows, copy_from_update, copy_from_previous_version)
+
+        monkeypatch.setattr(StoredSeries, "write", _capture)
+        change = _build_series_change(
+            {
+                GAS_MAX: _build_values(series_length, float("nan"), float("inf"), float("-inf")),
+                GAS_MIN: _build_values(series_length, 0.9),
+            }
+        )
+
+        # Act
+        warehouse_holding_two_series.write_series(KEY, change, "write series")
+
+        # Assert
+        expected = [GAS_MIN] if series_length > DEFAULT_MAX_INLINE_SERIES_LENGTH else []
+        assert copied[-1] == expected
+
+    def test_removing_a_series_the_component_does_not_hold_is_unchanged(
+        self, warehouse_holding_two_series: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        networks = warehouse_holding_two_series
+        before = _current_version(networks)
+        change = _build_series_change({}, removed_series=frozenset({GAS_NOM}))
+
+        # Act
+        written = networks.write_series(KEY, change, "remove a series")
+
+        # Assert
+        assert (written.created, written.version, written.unchanged) == (
+            False,
+            before,
+            frozenset({GAS_NOM}),
+        )
+
+    def test_removing_an_output_attribute_is_unchanged(
+        self, warehouse_with_solved_network: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        networks = warehouse_with_solved_network
+        before = _current_version(networks)
+        change = _build_series_change({}, removed_series=frozenset({GAS_P}))
+
+        # Act
+        written = networks.write_series(KEY, change, "remove a series")
+
+        # Assert
+        assert (written.created, written.version, written.unchanged) == (
+            False,
+            before,
+            frozenset({GAS_P}),
+        )

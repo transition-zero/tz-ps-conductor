@@ -74,6 +74,13 @@ class AttributeCollisionError(ModelsError): ...
 class UnpinnedNetworkError(ModelsError): ...
 
 
+class PartialNetworkError(ModelsError):
+    """A question about the whole network was asked of a page of its components."""
+
+
+class InvalidComponentSelectionError(ModelsError): ...
+
+
 class UnknownAttributeError(ModelsError): ...
 
 
@@ -84,6 +91,9 @@ class NulCharacterError(ModelsError): ...
 
 
 class MalformedParameterError(ModelsError): ...
+
+
+class SeriesLengthMismatchError(ModelsError): ...
 
 
 class Inconsistency(NamedTuple):

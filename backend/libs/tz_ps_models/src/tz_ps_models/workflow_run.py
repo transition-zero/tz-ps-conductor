@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime
+from enum import StrEnum
+from typing import Annotated, Final
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, JsonValue
+
+from tz_ps_models.types import StorableText, validate_storable_text
+
+CANCEL_REQUESTED_NOTE: Final = "cancel requested"
+
+
+class WorkflowRunStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    NOT_CONVERGED = "not_converged"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+    @property
+    def is_terminal(self) -> bool:
+        return self not in {WorkflowRunStatus.QUEUED, WorkflowRunStatus.RUNNING}
+
+
+class StepStatus(StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    INFEASIBLE = "infeasible"
+    NOT_CONVERGED = "not_converged"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class StepRecord(BaseModel):
+    """``error_type`` and ``error_message`` are set on a failed step alone, and ``detail``,
+    the reason a solve was not feasible, on an infeasible step alone."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    step_key: StorableText
+    status: StepStatus
+    started_at: datetime
+    finished_at: datetime | None = None
+    error_type: StorableText | None = None
+    error_message: StorableText | None = None
+    detail: StorableText | None = None
+
+
+def _validate_storable_values(values: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
+    _validate_storable_json(dict(values))
+    return values
+
+
+def _validate_storable_json(value: JsonValue) -> None:
+    if isinstance(value, str):
+        validate_storable_text(value)
+    elif isinstance(value, list):
+        for element in value:
+            _validate_storable_json(element)
+    elif isinstance(value, dict):
+        for key, element in value.items():
+            validate_storable_text(key)
+            _validate_storable_json(element)
+
+
+class RequiredStep(BaseModel):
+    """A step that a run calls, as the process that started the run had it: ``package`` is
+    the distribution whose entry point announced ``module``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: StorableText
+    version: int
+    module: StorableText
+    package: StorableText
+
+
+class WorkflowRunRequest(BaseModel):
+    """``code_hash`` is the SHA-256 of the generated module's text, in hex, and ``values``
+    holds the value of each variable as JSON. ``steps`` holds the version of each step, which
+    the stored module does not."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    code_hash: StorableText
+    values: Annotated[Mapping[str, JsonValue], AfterValidator(_validate_storable_values)]
+    steps: tuple[RequiredStep, ...] = ()
+
+
+class WorkflowRunState(BaseModel):
+    """``note`` says why a run failed before any step could, for example because its stored
+    code is not generated code, or what a live run waits for."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    status: WorkflowRunStatus
+    note: str | None = None
+
+    def __str__(self) -> str:
+        return self.status.value if self.note is None else f"{self.status.value}, {self.note}"
+
+
+class WorkflowRunRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run_id: StorableText
+    request: WorkflowRunRequest
+    status: WorkflowRunStatus
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    note: StorableText | None = None
+    executor_id: StorableText | None = None
+    """The durable executor that runs the run, one for each process."""
+    is_cancel_requested: bool = False
+
+    @property
+    def state(self) -> WorkflowRunState:
+        """A live run that a cancel waits on notes it, as ``running, cancel requested``."""
+        if self.is_cancel_requested and not self.status.is_terminal:
+            return WorkflowRunState(status=self.status, note=CANCEL_REQUESTED_NOTE)
+        return WorkflowRunState(status=self.status, note=self.note)

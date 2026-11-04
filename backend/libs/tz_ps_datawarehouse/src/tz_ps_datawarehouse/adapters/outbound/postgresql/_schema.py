@@ -1,5 +1,5 @@
-"""The PostgreSQL warehouse's tables, as the adapters query them. Only the revisions in
-``postgresql/_migrations`` create or change them."""
+"""The tables of the PostgreSQL warehouse and its run store, as the adapters query them.
+Only the revisions in ``postgresql/_migrations`` create or change them."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
@@ -32,6 +33,8 @@ METADATA = MetaData(
     }
 )
 
+
+AUTHORING_RUN_FOREIGN_KEY = "fk_version_authoring_run_id"
 
 PROJECT = Table(
     "project",
@@ -60,6 +63,8 @@ NETWORK = Table(
     Column("name", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("current_version_number", Integer, nullable=False),
+    # The number the last save took; a save takes the next, so a deleted number stays unused.
+    Column("last_version_number", Integer, nullable=False),
     UniqueConstraint("project_id", "name"),
 )
 
@@ -79,8 +84,13 @@ VERSION = Table(
     Column("description", Text, nullable=False, server_default=""),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("last_accessed_at", DateTime(timezone=True), nullable=False),
-    Column("authoring_run_id", Text, nullable=True),
-    Column("authoring_attempt_id", Text, nullable=True, unique=True),
+    Column(
+        "authoring_run_id",
+        Text,
+        ForeignKey("runs.run_id", name=AUTHORING_RUN_FOREIGN_KEY),
+        nullable=True,
+    ),
+    Column("authoring_attempt_id", Text, nullable=True),
     Column("restored_from", Text, nullable=True),
     Column("copied_from_project", Text, nullable=True),
     Column("copied_from_network", Text, nullable=True),
@@ -91,21 +101,23 @@ VERSION = Table(
     Column("network_description", Text, nullable=False),
     Column("metadata", JSONB, nullable=False),
     Column("timesteps", ARRAY(Text), nullable=False),
-    Column("keyframe_snapshot_id", BigInteger, nullable=False),
+    Column("constraints", JSONB, nullable=False),
+    Column("keyframe_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(
         ["network_id", "parent_version_number"],
         ["version.network_id", "version.version_number"],
         ondelete="RESTRICT",
     ),
-    # Checked at commit: a network delete drops a snapshot and its pointer together.
+    # Checked at commit: a network delete drops a keyframe and its pointer together.
     ForeignKeyConstraint(
-        ["keyframe_snapshot_id", "network_id"],
-        ["snapshot.snapshot_id", "snapshot.network_id"],
+        ["keyframe_id", "network_id"],
+        ["keyframe.keyframe_id", "keyframe.network_id"],
         deferrable=True,
         initially="DEFERRED",
         use_alter=True,
     ),
+    UniqueConstraint("network_id", "authoring_attempt_id"),
     Index(None, "ancestors", postgresql_using="gin"),
 )
 
@@ -176,6 +188,10 @@ _VALUE_KIND_FILLS_ITS_COLUMNS = (
     " ELSE false END"
 )
 
+_SERIES_HOLDS_ITS_LENGTH = (
+    "length IS NOT DISTINCT FROM CASE value_kind WHEN 'series' THEN cardinality(\"values\") END"
+)
+
 VALUE = Table(
     "value",
     METADATA,
@@ -195,20 +211,23 @@ VALUE = Table(
     Column("boolean_value", Boolean, nullable=True),
     Column("curve_x", ARRAY(Double), nullable=True),
     Column("values", ARRAY(Double), nullable=True),
+    # Read in place of ``cardinality("values")``, which loads the whole series from TOAST.
+    Column("length", Integer, nullable=True),
     *_added_in_a_version(),
     UniqueConstraint("row_id", "network_id"),
     Index(None, "network_id", "component_type", "component_name", "attribute"),
     Index(None, "attribute", "number_value"),
     Index(None, "attribute", "text_value"),
     CheckConstraint(_VALUE_KIND_FILLS_ITS_COLUMNS, name="value_kind"),
+    CheckConstraint(_SERIES_HOLDS_ITS_LENGTH, name="length"),
 )
 
 VALUE_REMOVAL = _removal("value_removal", "value")
 
-SNAPSHOT = Table(
-    "snapshot",
+KEYFRAME = Table(
+    "keyframe",
     METADATA,
-    Column("snapshot_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("keyframe_id", BigInteger, Identity(always=True), primary_key=True),
     Column(
         "network_id",
         BigInteger,
@@ -216,7 +235,7 @@ SNAPSHOT = Table(
         nullable=False,
     ),
     Column("version_number", Integer, nullable=False),
-    UniqueConstraint("snapshot_id", "network_id"),
+    UniqueConstraint("keyframe_id", "network_id"),
     UniqueConstraint("network_id", "version_number"),
     # Checked at commit: the first version's keyframe is written before its version row.
     ForeignKeyConstraint(
@@ -229,22 +248,129 @@ SNAPSHOT = Table(
 )
 
 
-def _snapshot_rows(name: str, listed: str) -> Table:
+def _build_keyframe_rows(name: str, listed: str) -> Table:
     return Table(
         name,
         METADATA,
-        Column("snapshot_id", BigInteger, primary_key=True),
+        Column("keyframe_id", BigInteger, primary_key=True),
         Column("row_id", BigInteger, primary_key=True, index=True),
         Column("network_id", BigInteger, nullable=False),
         ForeignKeyConstraint(
-            ["snapshot_id", "network_id"],
-            ["snapshot.snapshot_id", "snapshot.network_id"],
+            ["keyframe_id", "network_id"],
+            ["keyframe.keyframe_id", "keyframe.network_id"],
             ondelete="CASCADE",
         ),
         _build_same_network_row_key(listed),
     )
 
 
-SNAPSHOT_COMPONENT = _snapshot_rows("snapshot_component", "component")
+KEYFRAME_COMPONENT = _build_keyframe_rows("keyframe_component", "component")
 
-SNAPSHOT_VALUE = _snapshot_rows("snapshot_value", "value")
+KEYFRAME_VALUE = _build_keyframe_rows("keyframe_value", "value")
+
+# Rows a DuckDB session wrote through its own connection, for the application's
+# transaction to move into ``value``; a killed process can leave its rows here.
+STAGING_VALUE = Table(
+    "staging_value",
+    METADATA,
+    Column("staging_key", Text, primary_key=True),
+    Column("component_type", Text, primary_key=True),
+    Column("component_name", Text, primary_key=True),
+    Column("attribute", Text, primary_key=True),
+    Column("values", ARRAY(Double), nullable=False),
+    Column("staged_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+RUNS = Table(
+    "runs",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("run_id", Text, nullable=False, unique=True),
+    # A kind's columns are null for every other kind.
+    Column("input_kind", Text, nullable=False),
+    Column("network_project", Text, nullable=True),
+    Column("network_name", Text, nullable=True),
+    Column("network_version_id", Text, nullable=True),
+    Column("input_framework", Text, nullable=True),
+    Column("input_topology_key", Text, nullable=True),
+    Column("input_series_key", Text, nullable=True),
+    Column("target_kind", Text, nullable=False),
+    Column("target_topology_key", Text, nullable=True),
+    Column("target_series_key", Text, nullable=True),
+    Column("solve_params_json", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("output_version_id", Text, nullable=True),
+    # Text, so an objective no float can hold keeps its ExtendedFloat sentinel.
+    Column("objective", Text, nullable=True),
+    Column("solve_seconds", Double, nullable=True),
+    Column("idempotency_key", Text, nullable=True, unique=True),
+    Index(None, "network_project", "network_name"),
+)
+
+JOBS = Table(
+    "jobs",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("job_id", Text, nullable=False, unique=True),
+    # No foreign key: `create_job` does not check that its run exists, on either database.
+    Column("run_id", Text, nullable=False, index=True),
+    Column("status", Text, nullable=False),
+    Column("outcome_json", Text, nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("workflow_id", Text, nullable=True),
+    # A cancel is refused once this is set.
+    Column("version_write_started_at", DateTime(timezone=True), nullable=True),
+)
+
+RUN_LOG_LINES = Table(
+    "run_log_lines",
+    METADATA,
+    # BY DEFAULT, not ALWAYS: a drop marker takes the seq of the first line it drops.
+    Column("seq", BigInteger, Identity(always=False), primary_key=True),
+    Column("run_id", Text, nullable=False),
+    Column("job_id", Text, nullable=False),
+    Column("attempt", Integer, nullable=False),
+    Column("at", DateTime(timezone=True), nullable=False),
+    Column("source", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    # Set on the one line that stands for what the cap dropped, and counts them.
+    Column("dropped", Integer, nullable=True),
+    Index(None, "run_id", "seq"),
+    Index(None, "job_id", "attempt", "seq"),
+)
+
+RUN_LOG_RESTARTS = Table(
+    "run_log_restarts",
+    METADATA,
+    Column("job_id", Text, primary_key=True),
+    Column("attempt", Integer, primary_key=True),
+    Column("restart", Integer, nullable=False),
+)
+
+IMPORTS = Table(
+    "imports",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("import_id", Text, nullable=False, unique=True),
+    Column("project", Text, nullable=False),
+    Column("network_name", Text, nullable=False),
+    Column("framework", Text, nullable=False),
+    Column("file_name", Text, nullable=False),
+    Column("staged_file", Text, nullable=False),
+    Column("title", Text, nullable=True),
+    Column("description", Text, nullable=True),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("workflow_id", Text, nullable=True),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("version_id", Text, nullable=True),
+    Column("failure_reason", Text, nullable=True),
+    Column("failure_detail", Text, nullable=True),
+    Column("load_failure_reason", Text, nullable=True),
+    # JSON text, as on SQLite, so both read it with one codec.
+    Column("warnings", Text, nullable=True),
+)

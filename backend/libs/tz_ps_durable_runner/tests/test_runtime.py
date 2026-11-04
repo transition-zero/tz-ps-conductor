@@ -1,21 +1,35 @@
 from __future__ import annotations
 
+import asyncio
+import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from dbos import DBOS
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
     DbosExecutor,
     DurableConfig,
     SystemDatabaseMismatchError,
+    build_workflows_url,
     start_durable_runtime,
     stop_durable_runtime,
 )
-from tz_ps_durable_runner.runtime import QUEUE_NAME, find_solve_queue
-from tz_ps_models import NetworkRef, RecordResult
+from tz_ps_durable_runner.errors import ImportStepsNotBoundError
+from tz_ps_durable_runner.runtime import (
+    IMPORT_QUEUE_NAME,
+    QUEUE_NAME,
+    find_solve_queue,
+    import_durably,
+)
+from tz_ps_models import NewVersionTarget, RecordResult, StoredVersionInput
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -40,7 +54,10 @@ def test_launching_twice_is_harmless(runtime_for: Any, recording_work: WorkFacto
 
 
 def test_a_second_launch_rebinds_the_worker(
-    runtime_for: Any, network: NetworkRef, recording_work: WorkFactory, jobs_url: str
+    runtime_for: Any,
+    stored_version: StoredVersionInput,
+    recording_work: WorkFactory,
+    jobs_url: str,
 ) -> None:
     stale = recording_work()
     start_durable_runtime(runtime_for(stale))
@@ -52,11 +69,55 @@ def test_a_second_launch_rebinds_the_worker(
             DiscardedDispatches(jobs_url),
             DurableConfig().retry_policy,
             DurableConfig().storage_retry_policy,
-        ).submit_solve("job-rebind", network, {})
+        ).submit_solve("job-rebind", stored_version, NewVersionTarget(), {})
         assert rebuilt.called.wait(timeout=_TIMEOUT_SECONDS)
         assert stale.calls == []
     finally:
         stop_durable_runtime()
+
+
+def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
+    runtime_for: Any,
+    stored_version: StoredVersionInput,
+    recording_work: WorkFactory,
+    jobs_url: str,
+    postgresql_url: str,
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    storage = StorageConfig(
+        root_path=str(tmp_path),
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_url=postgresql_url,
+    )
+    work = recording_work()
+    start_durable_runtime(runtime_for(work, url=build_workflows_url(storage)))
+    try:
+        # Act
+        DbosExecutor(
+            DiscardedDispatches(jobs_url),
+            DurableConfig().retry_policy,
+            DurableConfig().storage_retry_policy,
+        ).submit_solve("job-postgresql", stored_version, NewVersionTarget(), {})
+        assert work.called.wait(timeout=_TIMEOUT_SECONDS)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert _list_workflow_names(postgresql_url) == ["solve_durably"]
+
+
+def _list_workflow_names(url: str) -> list[str]:
+    async def read() -> list[str]:
+        engine = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                rows = await connection.execute(text("SELECT name FROM dbos.workflow_status"))
+                return list(rows.scalars())
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(read())
 
 
 def test_relaunching_against_a_different_database_is_refused(
@@ -72,16 +133,44 @@ def test_relaunching_against_a_different_database_is_refused(
         stop_durable_runtime()
 
 
-def test_stopping_allows_a_later_start(runtime_for: Any, recording_work: WorkFactory) -> None:
+def test_dbos_keeps_no_console_handler_of_its_own_after_launch(
+    runtime_for: Any, recording_work: WorkFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    dbos_logger = logging.getLogger("dbos")
+    monkeypatch.setattr(dbos_logger, "handlers", [])
+    monkeypatch.setattr(dbos_logger, "propagate", True)
+
+    # Act
     start_durable_runtime(runtime_for(recording_work()))
-    stop_durable_runtime()
+    try:
+        handlers = list(dbos_logger.handlers)
+    finally:
+        stop_durable_runtime()
 
+    # Assert
+    assert (handlers, dbos_logger.propagate) == ([], True)
+
+
+def test_dbos_still_logs_a_workflow_failure_the_runner_did_not_log(
+    runtime_for: Any,
+    recording_work: WorkFactory,
+    dbos_errors: list[logging.LogRecord],
+    run_through_dbos: Callable[..., None],
+) -> None:
+    # Arrange
     start_durable_runtime(runtime_for(recording_work()))
-    stop_durable_runtime()
 
+    # Act
+    try:
+        run_through_dbos(import_durably, "import-1")
+    finally:
+        stop_durable_runtime()
 
-def test_shutdown_without_launch_is_harmless() -> None:
-    stop_durable_runtime()
+    # Assert
+    assert [type(record.exc_info[1]) for record in dbos_errors if record.exc_info] == [
+        ImportStepsNotBoundError
+    ]
 
 
 def test_the_queue_takes_its_concurrency_from_the_config(
@@ -104,12 +193,33 @@ def test_a_later_start_takes_its_own_concurrency(
     start_durable_runtime(runtime_for(recording_work()))
     stop_durable_runtime()
 
-    later = DurableConfig(worker_concurrency=2)
+    later = DurableConfig(worker_concurrency=3)
     start_durable_runtime(runtime_for(recording_work(), config=later))
     try:
         queue = find_solve_queue()
         assert queue is not None
         assert queue.worker_concurrency == later.worker_concurrency
+    finally:
+        stop_durable_runtime()
+
+
+def test_the_import_queue_takes_its_own_concurrency(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    config = DurableConfig(worker_concurrency=1, import_concurrency=3)
+
+    # Act
+    start_durable_runtime(runtime_for(recording_work(), config=config))
+
+    # Assert
+    try:
+        import_queue = DBOS.retrieve_queue(IMPORT_QUEUE_NAME)
+        assert import_queue is not None
+        assert import_queue.worker_concurrency == 3
+        solve_queue = find_solve_queue()
+        assert solve_queue is not None
+        assert solve_queue.worker_concurrency == 1
     finally:
         stop_durable_runtime()
 

@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-solver-calliope"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # The only package that runs Calliope, so it pins the runtime. The registry artefact in
 # tz-ps-calliope is generated from one exact version, and
 # ci_scripts/generate_calliope_registry.py checks this pin against it.
@@ -28,6 +28,9 @@ calliope = "tz_ps_solver_calliope:CalliopeSolver"
 # Imported before a solve process applies its memory limit.
 [project.entry-points."tz_ps_composer.solve_runtimes"]
 calliope = "tz_ps_solver_calliope.solve"
+
+[project.entry-points."tz_ps_composer.library_loggers"]
+calliope = "calliope"
 
 [dependency-groups]
 # The in-memory object store and the input handover writer the tests build requests with.

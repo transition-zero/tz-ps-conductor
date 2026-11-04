@@ -7,14 +7,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple, Protocol
 
-from tz_ps_models import FailureReason, NetworkRef, Outcome, VersionId
-
-from tz_ps_ports.network_handover import NetworkHandoverRecord
+from tz_ps_models import FailureReason, HandoverKeys, Outcome, RunInput, RunTarget, VersionId
 
 
 class SolveTask(NamedTuple):
     job_id: str
-    network: NetworkRef
+    input: RunInput
+    target: RunTarget
     params: Mapping[str, object]
     attempt: int
 
@@ -22,7 +21,7 @@ class SolveTask(NamedTuple):
 class SolveAttempt(NamedTuple):
     outcome: Outcome
 
-    handover: NetworkHandoverRecord | None = None
+    handover: HandoverKeys | None = None
     """Where the solve wrote its work, as keys and never as a live store: an adapter
     writes this down and reads it back. ``None`` when a solve failed before it wrote
     anything. A publish that runs again rebuilds the handover with ``build_from_record``."""

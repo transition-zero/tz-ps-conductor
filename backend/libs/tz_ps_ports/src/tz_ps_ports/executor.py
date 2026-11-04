@@ -11,15 +11,27 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Protocol
 
-from tz_ps_models import NetworkRef
+from tz_ps_models import RunInput, RunTarget
 
 
 class Executor(Protocol):
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         """Schedule the solve for this job off the caller's thread and return.
 
-        The implementer reads the version ``network`` names; a whole network must not
+        The implementer reads the network that ``input`` names; a whole network must not
         be written into a durable queue per job.
+        """
+        ...
+
+    def cancel_solve(self, job_id: str) -> None:
+        """Stop scheduling work for this job: take it off its queue, end a wait between
+        two attempts, and start no further attempt or publish.
+
+        The caller records the job's cancelled outcome first. A job the executor never
+        accepted, or one already ended, is not an error. A solve already running need
+        not stop here: the solver sees the cancel through ``SolveRequest.cancellation``.
         """
         ...
 
@@ -31,4 +43,16 @@ class ImportExecutor(Protocol):
     def submit_import(self, import_id: str) -> None:
         """Schedule the import off the caller's thread and return. The implementer reads
         the request from the import's record, never from a queue payload."""
+        ...
+
+
+class WorkflowRunExecutor(Protocol):
+    @property
+    def executor_id(self) -> str:
+        """The executor of this process, which runs each run that it submits."""
+        ...
+
+    def submit_workflow_run(self, run_id: str) -> None:
+        """Schedule the run off the caller's thread and return. The implementer reads the run
+        and its code from storage, never from a queue payload."""
         ...

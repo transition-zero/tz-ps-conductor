@@ -70,6 +70,20 @@ test("the series chip opens a sheet with the series' statistics, read in windows
 	]);
 });
 
+test("the sheet's description reads the unit and the timestep sentence only", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+
+	// Act
+	await openSheet("Open the p_max_pu series of ES1-solar");
+
+	// Assert
+	expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+		/^Unit: per unit\. One value per timestep of [^.]+\.$/,
+	);
+});
+
 test("an input series on the current version opens the editable panel, read at the latest version and not marked read-only", async () => {
 	// Arrange
 	arrangeSeries();
@@ -83,21 +97,35 @@ test("an input series on the current version opens the editable panel, read at t
 	expect(reads.map(({ version }) => version)).toEqual([null]);
 	expect(sheet.queryByText("Read-only")).toBeNull();
 	for (const name of [
-		"Upload CSV…",
-		"Copy from…",
+		"Load from CSV",
+		"Copy from another series",
 		"Remove series",
-		"Download CSV",
-		"Download template",
-		"Upload for all generators…",
-		"Download all generators",
+		"Done",
 	]) {
 		expect(sheet.getByRole("button", { name })).toBeEnabled();
 	}
-	expect(sheet.getByRole("link", { name: "Edit in grid" })).toHaveAttribute(
-		"href",
-		"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu",
-	);
-	expect(sheet.queryByRole("link", { name: "Open in grid" })).toBeNull();
+	for (const name of [
+		/^Download template/,
+		/^Upload for all/,
+		/^Download all/,
+	]) {
+		expect(sheet.queryByRole("button", { name })).toBeNull();
+	}
+	expect(sheet.queryByRole("link", { name: /in grid$/ })).toBeNull();
+});
+
+test("a held series is drawn as a chart in the sheet", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+
+	// Act
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+
+	// Assert
+	expect(
+		await sheet.findByRole("img", { name: "p_max_pu of ES1-solar over time" }),
+	).toBeInTheDocument();
 });
 
 test("an optional field with no series opens the sheet from + Series, saying none is held and what it falls back to", async () => {
@@ -105,7 +133,7 @@ test("an optional field with no series opens the sheet from + Series, saying non
 	arrangeSeries();
 
 	// Act
-	const sheet = await openSheet("Add a p_max_pu series for ES1-ccgt");
+	const sheet = await openSheet("Add series for p_max_pu of ES1-ccgt");
 
 	// Assert
 	expect(sheet.getByText("No series held.")).toBeInTheDocument();
@@ -127,7 +155,7 @@ test("the static value a component sets is the one its series falls back to", as
 	arrangeSeries();
 
 	// Act
-	const sheet = await openSheet("Add a p_set series for ES1-ccgt");
+	const sheet = await openSheet("Add series for p_set of ES1-ccgt");
 
 	// Assert
 	expect(
@@ -147,7 +175,7 @@ test("a field that takes no series offers no way into the sheet", async () => {
 	expect(
 		within(
 			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu")),
-		).getByRole("button", { name: "Add a p_max_pu series for ES1-ccgt" }),
+		).getByRole("button", { name: "Add series for p_max_pu of ES1-ccgt" }),
 	).toBeInTheDocument();
 	expect(
 		within(screen.getByTestId(gridTestId.cell("ES1-ccgt", "bus"))).queryByRole(
@@ -162,7 +190,7 @@ test("a field that takes no series offers no way into the sheet", async () => {
 	).not.toBeInTheDocument();
 });
 
-test("a component the draft creates or deletes offers no way into the sheet", async () => {
+test("a component the draft deletes offers no way into the sheet", async () => {
 	// Arrange
 	arrangeSeries();
 	localStorage.setItem(
@@ -170,12 +198,6 @@ test("a component the draft creates or deletes offers no way into the sheet", as
 		JSON.stringify({
 			baseVersion: "v-7",
 			entries: [
-				{
-					op: "create",
-					type: "generators",
-					name: "ES1-new",
-					body: { bus: "ES1" },
-				},
 				{
 					op: "delete",
 					type: "generators",
@@ -195,16 +217,14 @@ test("a component the draft creates or deletes offers no way into the sheet", as
 	expect(
 		within(screen.getByTestId(gridTestId.cell("ES1-solar", "p_set"))).getByRole(
 			"button",
-			{ name: "Add a p_set series for ES1-solar" },
+			{ name: "Add series for p_set of ES1-solar" },
 		),
 	).toBeInTheDocument();
-	for (const row of ["ES1-new", "ES1-ccgt"]) {
-		expect(
-			within(
-				await screen.findByTestId(gridTestId.cell(row, "p_set")),
-			).queryByRole("button", { name: /series/ }),
-		).not.toBeInTheDocument();
-	}
+	expect(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_set")),
+		).queryByRole("button", { name: /series/ }),
+	).not.toBeInTheDocument();
 });
 
 test("Download CSV saves the series under a header naming the attribute and its unit", async () => {
@@ -215,7 +235,10 @@ test("Download CSV saves the series under a header naming the attribute and its 
 	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
 
 	// Act
-	await userEvent.click(sheet.getByRole("button", { name: "Download CSV" }));
+	await userEvent.click(sheet.getByRole("button", { name: "More" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Download CSV" }),
+	);
 
 	// Assert
 	expect(downloads.map(({ fileName }) => fileName)).toEqual([
@@ -227,33 +250,6 @@ test("Download CSV saves the series under a header naming the attribute and its 
 			"2030-01-01T00:00,0.5",
 			"2030-01-01T01:00,NaN",
 			"2030-01-01T02:00,1",
-		].join("\r\n"),
-	);
-});
-
-test("the template holds every axis label with an empty value, under the same header", async () => {
-	// Arrange
-	arrangeSeries();
-	const sheet = await openSheet("Add a p_max_pu series for ES1-ccgt");
-
-	// Act
-	await userEvent.click(
-		sheet.getByRole("button", { name: "Download template" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /p_max_pu on ES1-ccgt/ }),
-	);
-
-	// Assert
-	expect(downloads.map(({ fileName }) => fileName)).toEqual([
-		"ES1-ccgt-p_max_pu-template.csv",
-	]);
-	expect(await downloads[0]?.text).toBe(
-		[
-			"timestep,p_max_pu [per unit]",
-			"2030-01-01T00:00,",
-			"2030-01-01T01:00,",
-			"2030-01-01T02:00,",
 		].join("\r\n"),
 	);
 });

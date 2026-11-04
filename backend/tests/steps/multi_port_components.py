@@ -8,6 +8,7 @@ import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, Parameter
 
+from tests.support.held_values import normalise_held_value
 from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
 
@@ -163,7 +164,7 @@ def _(multi_port_context: MultiPortContext, attribute: str) -> None:
     assert component is not None and network is not None
     parameter = component.find_parameter(attribute)
     assert parameter is not None
-    assert parameter.values == multi_port_context.series_values
+    assert normalise_held_value(parameter.values) == multi_port_context.series_values
     assert len(parameter.values) == len(network.timesteps)
     # A series lives in the parameter, not the field, so the two cannot disagree.
     assert component.serialize_write_body().get(attribute) is None

@@ -21,6 +21,14 @@ class NetworkAlreadyExistsError(KeyError):
         self.key = key
 
 
+class NetworkRenameNotSupportedError(RuntimeError):
+    def __init__(self, key: NetworkKey) -> None:
+        super().__init__(
+            f"this warehouse cannot rename network {key.name!r} in project {key.project!r}"
+        )
+        self.key = key
+
+
 class VersionNotFoundError(KeyError):
     def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
         super().__init__(
@@ -205,6 +213,18 @@ class ImportNotFoundError(KeyError):
         self.import_id = import_id
 
 
+class WorkflowRunNotFoundError(KeyError):
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"no workflow run with id {run_id!r}")
+        self.run_id = run_id
+
+
+class WorkflowRunAlreadyExistsError(KeyError):
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"a workflow run with id {run_id!r} exists")
+        self.run_id = run_id
+
+
 class IdempotencyConflictError(RuntimeError):
     """Deliberately not a KeyError: the key is known and present — the operation is
     refused by a state precondition, not a missing or duplicate key.
@@ -246,6 +266,16 @@ class GitNotInstalledError(RuntimeError):
         )
 
 
+class PostgresqlDriverNotInstalledError(RuntimeError):
+    def __init__(self) -> None:
+        super().__init__(
+            "asyncpg is not installed, and the POSTGRESQL warehouse needs it. Install the "
+            "postgresql extra: tz-ps-composer[postgresql] from a release, DATABASE=postgresql "
+            "for the image or `make serve`. To use the default instead, set "
+            "storage.warehouse_kind to GIT."
+        )
+
+
 class GitCommandError(RuntimeError):
     """Raised when a git subprocess invocation exits non-zero unexpectedly -
     i.e. not one of the specific, anticipated failure modes that map to a
@@ -281,3 +311,16 @@ class SeriesChangeRefusedError(ValueError):
         )
         self.key = key
         self.refused = tuple(refused)
+
+
+class ComponentsChangeRefusedError(ValueError):
+    """A ``ComponentsChange`` that does not fit the version it is written onto. Each reason
+    is carried, not only the first."""
+
+    def __init__(self, key: NetworkKey, reasons: Sequence[str]) -> None:
+        super().__init__(
+            f"the change of components of project {key.project!r}, name {key.name!r} "
+            f"does not fit its parent: {'; '.join(reasons)}"
+        )
+        self.key = key
+        self.reasons = tuple(reasons)

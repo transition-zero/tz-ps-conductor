@@ -74,6 +74,16 @@ def test_a_database_url_naming_another_driver_is_refused(url: str) -> None:
         StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
 
 
+@pytest.mark.parametrize(
+    "url",
+    ["postgresql+asyncpg://composer@db.internal", "postgresql+asyncpg://composer@db.internal/"],
+)
+def test_a_database_url_naming_no_database_is_refused(url: str) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="must name its database"):
+        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+
+
 def test_the_warehouse_location_of_a_postgresql_kind_is_its_database_url() -> None:
     # Arrange
     storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=_DATABASE_URL)
@@ -108,6 +118,42 @@ def test_the_warehouse_location_of_a_file_kind_is_its_root(tmp_path: Path) -> No
 
     # Assert
     assert location == str(tmp_path)
+
+
+def test_a_postgresql_kind_writes_a_keyframe_every_fifty_changes_by_default() -> None:
+    # Act
+    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=_DATABASE_URL)
+
+    # Assert
+    assert storage.keyframe_interval == 50
+
+
+def test_the_postgresql_kind_reads_its_keyframe_interval() -> None:
+    # Act
+    storage = StorageConfig.model_validate(
+        {"warehouse_kind": "POSTGRESQL", "warehouse_url": _DATABASE_URL, "keyframe_interval": 7}
+    )
+
+    # Assert
+    assert storage.keyframe_interval == 7
+
+
+@pytest.mark.parametrize("interval", [0, -1])
+def test_a_keyframe_interval_below_one_is_refused(interval: int) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="keyframe_interval"):
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_url=_DATABASE_URL,
+            keyframe_interval=interval,
+        )
+
+
+@pytest.mark.parametrize("kind", [WarehouseKind.GIT, WarehouseKind.NON_VERSIONED])
+def test_a_keyframe_interval_for_a_kind_that_reads_none_is_refused(kind: WarehouseKind) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="keyframe_interval is read only"):
+        StorageConfig(warehouse_kind=kind, keyframe_interval=50)
 
 
 def test_postgresql_limits_left_out_take_their_defaults() -> None:
