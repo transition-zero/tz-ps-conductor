@@ -1,7 +1,7 @@
 import type { CellClassParams, ColDef } from "ag-grid-community";
 import type { CustomCellRendererProps } from "ag-grid-react";
 import { cn } from "cn";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { GridEditionName } from "./edition";
 import { type DataGridEditorProps, PopupEditor } from "./editor";
 import { SubtitledHeader } from "./header";
@@ -45,6 +45,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	numeric?: boolean;
 	cellClass?: string | ((row: TRow | undefined) => string | undefined);
 	headerSubtitle?: string;
+	// Shown at the far end of the header, and does not sort the column when clicked.
+	headerEnd?: ReactNode;
 	editable?: boolean | ((row: TRow) => boolean);
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
 	// Answers whether it took the key; if not, the grid handles Space as usual.
@@ -56,6 +58,9 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	// The column's CSV cell, in place of its valueFormatter's or valueGetter's.
 	exportValue?: (row: TRow) => string | number | boolean | null;
 };
+
+export const columnId = <TRow>(column: DataGridColumn<TRow>) =>
+	column.colId ?? String(column.field);
 
 const FILTERS: Record<DataGridFilter, Record<GridEditionName, string>> = {
 	text: { community: "agTextColumnFilter", enterprise: "agTextColumnFilter" },
@@ -74,6 +79,7 @@ export function toColDef<TRow>(
 		numeric,
 		cellClass,
 		headerSubtitle,
+		headerEnd,
 		editable,
 		editor,
 		onSpace,
@@ -135,12 +141,41 @@ export function toColDef<TRow>(
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),
 		...(groupBy && edition === "enterprise" ? { rowGroup: true } : {}),
-		...(headerSubtitle === undefined
+		...(headerSubtitle === undefined && headerEnd === undefined
 			? {}
 			: {
 					headerComponentParams: {
 						innerHeaderComponent: SubtitledHeader,
-						innerHeaderComponentParams: { subtitle: headerSubtitle },
+						innerHeaderComponentParams: {
+							subtitle: headerSubtitle,
+							end: headerEnd,
+						},
+					},
+				}),
+		...(headerEnd === undefined
+			? {}
+			: {
+					// The grid's own Tab and Enter would skip the control and sort the column.
+					suppressHeaderKeyboardEvent: ({ event }) => {
+						const target = event.target;
+						if (!(target instanceof Element)) {
+							return false;
+						}
+						const isInControl = target.closest("a, button") !== null;
+						if (!isInControl && target.querySelector("a, button") === null) {
+							return false;
+						}
+						if (event.key === "Enter") {
+							return isInControl;
+						}
+						if (event.key !== "Tab" || isInControl !== event.shiftKey) {
+							return false;
+						}
+						if (isInControl) {
+							target.closest<HTMLElement>(".ag-header-cell")?.focus();
+							event.preventDefault();
+						}
+						return true;
 					},
 				}),
 		...(numeric

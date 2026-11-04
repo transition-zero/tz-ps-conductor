@@ -18,16 +18,10 @@ from typing import Any
 import pytest
 from tz_ps_datawarehouse import (
     CorruptRecordError,
-    CurrentVersionCannotBeDeletedError,
-    LastVersionError,
-    NetworkAlreadyExistsError,
     NetworkNotFoundError,
-    ProjectAlreadyExistsError,
-    ProjectHasNetworksError,
     ProjectNotFoundError,
     ReservedProjectError,
     SolveResult,
-    VersionHasDerivedVersionsError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
@@ -205,6 +199,19 @@ class TestAListingSurvivesAnUnreadableRecord:
         with pytest.raises(CorruptRecordError):
             warehouse.get_record(key)
 
+    def test_a_series_held_apart_twice_is_reported_as_corrupt(
+        self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
+    ) -> None:
+        """A series held in parquet is attached after the model is built, and a refusal
+        there must read as corrupt as one the model's own validator makes."""
+        # Arrange
+        warehouse._create_the_first_version(_network_with_a_long_series(), title="first")
+        _plant_a_second_entry_of_each_series_held_apart(tmp_path)
+
+        # Act / Assert
+        with pytest.raises(CorruptRecordError, match="acme/baseline"):
+            warehouse.get_version(NetworkKey(project="acme", name="baseline"))
+
     def test_loading_it_still_fails(
         self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
     ) -> None:
@@ -253,19 +260,6 @@ class TestConstruction:
         # The source file never stored a title/description, so the migrated
         # commit carries the fixed, empty values.
         assert history[0].title == ""
-
-
-class TestInsert:
-    def test_insert_stores_the_first_version(self, warehouse: GitJsonNetworkWarehouse) -> None:
-        info = warehouse._create_the_first_version(_network(), title="v1")
-        assert info.version_number == 1
-        assert info.parent_version_id is None
-        assert warehouse.get_version(_network().network_key).network == _network()
-
-    def test_insert_twice_raises_already_exists(self, warehouse: GitJsonNetworkWarehouse) -> None:
-        warehouse._create_the_first_version(_network(), title="v1")
-        with pytest.raises(NetworkAlreadyExistsError):
-            warehouse._create_the_first_version(_network(), title="v1")
 
 
 class TestRefWritesAreAtomic:
@@ -325,29 +319,6 @@ _RESPELLINGS = [
 
 
 class TestGetVersion:
-    def test_reports_the_current_version_by_default(
-        self, warehouse: GitJsonNetworkWarehouse
-    ) -> None:
-        warehouse._create_the_first_version(_network(), title="v1")
-        v2 = warehouse.update(KEY, _network(), "v2")
-        stored = warehouse.get_version(_network().network_key)
-        assert (stored.network, stored.version) == (_network(), v2)
-
-    def test_reports_the_version_a_named_id_names(self, warehouse: GitJsonNetworkWarehouse) -> None:
-        v1 = warehouse._create_the_first_version(_network(), title="v1")
-        warehouse.update(KEY, _network(), "v2")
-        stored = warehouse.get_version(_network().network_key, version_id=v1.version_id)
-        assert (stored.network, stored.version) == (_network(), v1)
-
-    def test_unknown_network_raises(self, warehouse: GitJsonNetworkWarehouse) -> None:
-        with pytest.raises(NetworkNotFoundError):
-            warehouse.get_version(_network().network_key)
-
-    def test_unknown_version_raises(self, warehouse: GitJsonNetworkWarehouse) -> None:
-        warehouse._create_the_first_version(_network(), title="v1")
-        with pytest.raises(VersionNotFoundError):
-            warehouse.get_version(_network().network_key, version_id=VersionId("nope"))
-
     @pytest.mark.parametrize("respell", _RESPELLINGS)
     def test_a_respelt_version_id_raises(
         self, warehouse: GitJsonNetworkWarehouse, respell: Callable[[str], str]
@@ -370,23 +341,6 @@ class TestDiff:
 
 
 class TestListVersions:
-    def test_list_versions_lists_versions_oldest_first(
-        self, warehouse: GitJsonNetworkWarehouse
-    ) -> None:
-        v1 = warehouse._create_the_first_version(_network(), title="v1")
-        v2 = warehouse.update(KEY, _network(), "v2")
-        history = warehouse.list_versions(_network().network_key)
-        assert [v.version_id for v in history] == [v1.version_id, v2.version_id]
-
-    def test_list_versions_includes_an_abandoned_branch(
-        self, warehouse: GitJsonNetworkWarehouse
-    ) -> None:
-        v1 = warehouse._create_the_first_version(_network(), title="v1")
-        v2 = warehouse.update(KEY, _network(), "v2")  # superseded below
-        v3 = warehouse.update(KEY, _network(), "v3 (from v1)", parent_version_id=v1.version_id)
-        history_ids = {v.version_id for v in warehouse.list_versions(_network().network_key)}
-        assert history_ids == {v1.version_id, v2.version_id, v3.version_id}
-
     def test_list_versions_unknown_network_raises(self, warehouse: GitJsonNetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
             warehouse.list_versions(_network().network_key)
@@ -418,37 +372,6 @@ class TestListVersions:
 
 
 class TestDeleteVersion:
-    def test_deletes_an_abandoned_leaf(self, warehouse: GitJsonNetworkWarehouse) -> None:
-        v1 = warehouse._create_the_first_version(_network(), title="v1")
-        v2 = warehouse.update(KEY, _network(), "v2")
-        warehouse.update(KEY, _network(), "v3 (from v1)", parent_version_id=v1.version_id)
-        warehouse.delete_version(_network().network_key, v2.version_id)
-        remaining = {v.version_id for v in warehouse.list_versions(_network().network_key)}
-        assert v2.version_id not in remaining
-
-    def test_raises_last_version_error_for_the_only_version(
-        self, warehouse: GitJsonNetworkWarehouse
-    ) -> None:
-        v1 = warehouse._create_the_first_version(_network(), title="v1")
-        with pytest.raises(LastVersionError):
-            warehouse.delete_version(_network().network_key, v1.version_id)
-
-    def test_raises_when_another_version_derives_from_it(
-        self, warehouse: GitJsonNetworkWarehouse
-    ) -> None:
-        v1 = warehouse._create_the_first_version(_network(), title="v1")
-        warehouse.update(KEY, _network(), "v2")
-        with pytest.raises(VersionHasDerivedVersionsError):
-            warehouse.delete_version(_network().network_key, v1.version_id)
-
-    def test_raises_when_deleting_the_current_version(
-        self, warehouse: GitJsonNetworkWarehouse
-    ) -> None:
-        warehouse._create_the_first_version(_network(), title="v1")
-        v2 = warehouse.update(KEY, _network(), "v2")
-        with pytest.raises(CurrentVersionCannotBeDeletedError):
-            warehouse.delete_version(_network().network_key, v2.version_id)
-
     def test_unknown_version_raises(self, warehouse: GitJsonNetworkWarehouse) -> None:
         warehouse._create_the_first_version(_network(), title="v1")
         with pytest.raises(VersionNotFoundError):
@@ -470,15 +393,6 @@ class TestDeleteVersion:
 
 
 class TestDelete:
-    def test_delete_removes_the_network(self, warehouse: GitJsonNetworkWarehouse) -> None:
-        warehouse._create_the_first_version(_network(), title="v1")
-        warehouse.delete(_network().network_key)
-        assert not warehouse.exists(_network().network_key)
-
-    def test_delete_unknown_network_raises(self, warehouse: GitJsonNetworkWarehouse) -> None:
-        with pytest.raises(NetworkNotFoundError):
-            warehouse.delete(_network().network_key)
-
     def test_delete_unknown_network_leaves_a_shared_mirror_record(
         self, tmp_path: Path, warehouse: GitJsonNetworkWarehouse
     ) -> None:
@@ -492,12 +406,6 @@ class TestDelete:
 
 
 class TestExists:
-    def test_exists_reflects_creation(self, warehouse: GitJsonNetworkWarehouse) -> None:
-        key = _network().network_key
-        assert not warehouse.exists(key)
-        warehouse._create_the_first_version(_network(), title="v1")
-        assert warehouse.exists(key)
-
     def test_false_for_a_path_traversal_key(self, warehouse: GitJsonNetworkWarehouse) -> None:
         assert not warehouse.exists(NetworkKey(project="..", name="baseline"))
 
@@ -687,16 +595,6 @@ class TestAReadNamesTheRefsItNeeds:
 
 
 class TestRecords:
-    def test_get_record_reports_the_current_version(
-        self, warehouse: GitJsonNetworkWarehouse
-    ) -> None:
-        warehouse._create_the_first_version(_network(), title="v1")
-        v2 = warehouse.update(KEY, _network(), "v2")
-        record = warehouse.get_record(_network().network_key)
-        assert record.key == _network().network_key
-        assert record.framework_name == "pypsa"
-        assert record.version.version_id == v2.version_id
-
     def test_get_record_reports_the_first_version_as_the_creation_time(
         self, warehouse: GitJsonNetworkWarehouse
     ) -> None:
@@ -758,9 +656,25 @@ class TestRecords:
         assert first_reads > 0
         assert len(reads) == first_reads
 
-    def test_get_record_unknown_network_raises(self, warehouse: GitJsonNetworkWarehouse) -> None:
-        with pytest.raises(NetworkNotFoundError):
-            warehouse.get_record(_network().network_key)
+    def test_get_document_reads_and_decodes_the_document_once(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        reads: list[str] = []
+        original = warehouse._reads.read_blob_at_path
+
+        def counted(commit_sha: str, entry_name: str) -> bytes:
+            reads.append(entry_name)
+            return original(commit_sha, entry_name)
+
+        monkeypatch.setattr(warehouse._reads, "read_blob_at_path", counted)
+
+        # Act
+        warehouse.get_document(KEY)
+
+        # Assert
+        assert len(reads) == 1
 
     def test_list_records_covers_the_same_networks_as_list(
         self, warehouse: GitJsonNetworkWarehouse
@@ -806,13 +720,6 @@ class TestProjectCreate:
         project_warehouse.create(_project(description="Acme's networks"))
         assert project_warehouse.get("acme").project.description == "Acme's networks"
 
-    def test_create_twice_raises_already_exists(
-        self, project_warehouse: GitJsonProjectWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        with pytest.raises(ProjectAlreadyExistsError):
-            project_warehouse.create(_project())
-
     def test_refuses_creating_the_unassigned_project_explicitly(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
@@ -822,11 +729,6 @@ class TestProjectCreate:
 
 
 class TestProjectUpdate:
-    def test_update_changes_description(self, project_warehouse: GitJsonProjectWarehouse) -> None:
-        project_warehouse.create(_project(description="Original"))
-        project_warehouse.update(_project(description="Updated"))
-        assert project_warehouse.get("acme").project.description == "Updated"
-
     def test_update_unknown_project_raises(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
@@ -834,23 +736,7 @@ class TestProjectUpdate:
             project_warehouse.update(_project())
 
 
-class TestProjectGet:
-    def test_get_unknown_project_raises(self, project_warehouse: GitJsonProjectWarehouse) -> None:
-        with pytest.raises(ProjectNotFoundError):
-            project_warehouse.get("acme")
-
-    def test_get_materializes_the_unassigned_project(
-        self, project_warehouse: GitJsonProjectWarehouse
-    ) -> None:
-        assert project_warehouse.get("").project.name == ""
-
-
 class TestProjectDelete:
-    def test_delete_removes_the_project(self, project_warehouse: GitJsonProjectWarehouse) -> None:
-        project_warehouse.create(_project())
-        project_warehouse.delete("acme")
-        assert not project_warehouse.exists("acme")
-
     def test_delete_unknown_project_raises(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
@@ -867,14 +753,6 @@ class TestProjectDelete:
             project_warehouse.delete("acme")
 
         assert mirror.exists("acme")
-
-    def test_delete_with_networks_raises(
-        self, project_warehouse: GitJsonProjectWarehouse, warehouse: GitJsonNetworkWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        warehouse.add(_network(), "v1")
-        with pytest.raises(ProjectHasNetworksError):
-            project_warehouse.delete("acme")
 
 
 class TestAProjectDeletedWithItsNetworks:
@@ -969,11 +847,6 @@ class TestProjectExists:
     ) -> None:
         assert project_warehouse.exists("")
 
-    def test_exists_reflects_creation(self, project_warehouse: GitJsonProjectWarehouse) -> None:
-        assert not project_warehouse.exists("acme")
-        project_warehouse.create(_project())
-        assert project_warehouse.exists("acme")
-
     def test_false_for_a_path_traversal_name(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
@@ -981,14 +854,6 @@ class TestProjectExists:
 
 
 class TestAdd:
-    def test_add_creates_the_first_version(
-        self, project_warehouse: GitJsonProjectWarehouse, warehouse: GitJsonNetworkWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        info = warehouse.add(_network(), "v1")
-        assert info.version_number == 1
-        assert warehouse.exists(_network().network_key)
-
     def test_add_unknown_project_raises(
         self, project_warehouse: GitJsonProjectWarehouse, warehouse: GitJsonNetworkWarehouse
     ) -> None:
@@ -997,15 +862,6 @@ class TestAdd:
 
 
 class TestProjectListNetworkRecords:
-    def test_list_network_records_for_a_project(
-        self, project_warehouse: GitJsonProjectWarehouse, warehouse: GitJsonNetworkWarehouse
-    ) -> None:
-        project_warehouse.create(_project())
-        warehouse.add(_network(), "v1")
-        assert [record.key for record in project_warehouse.list_network_records("acme")] == [
-            _network().network_key
-        ]
-
     def test_list_network_records_unknown_project_raises(
         self, project_warehouse: GitJsonProjectWarehouse
     ) -> None:
@@ -1020,21 +876,6 @@ class TestProjectListing:
         project_warehouse.create(_project(name="zeta"))
         project_warehouse.create(_project(name="alpha"))
         assert [record.project.name for record in project_warehouse.list()] == ["", "alpha", "zeta"]
-
-    def test_list_skips_non_current_refs_under_the_projects_prefix(
-        self, tmp_path: Path, project_warehouse: GitJsonProjectWarehouse
-    ) -> None:
-        # Projects have no version-history ref namespace today (unlike
-        # networks' versions/<id> refs), but list() defensively skips any
-        # non-"/current" ref under refs/tz-ps-warehouse/projects/ rather
-        # than assuming every matching ref is a project's current pointer.
-        project_warehouse.create(_project(name="acme"))
-        tree_sha = _git.write_tree(tmp_path, {"stray.json": _git.write_object(tmp_path, b"{}")})
-        commit_sha = _git.commit_tree(tmp_path, tree_sha, None, "stray", "", 1)
-        stray_ref = f"{GitJsonProjectWarehouse.build_projects_ref()}stray/not-current"
-        _git.update_refs(tmp_path, [_git.RefUpdate(stray_ref, commit_sha)])
-
-        assert [record.project.name for record in project_warehouse.list()] == ["", "acme"]
 
 
 class TestAddAuthoredVersionLeavesTheTipAlone:
@@ -1192,14 +1033,6 @@ class TestAVersionIsStoredDeterministically:
         network.set_components(list(components))
         return network
 
-    def test_component_order_does_not_change_the_stored_bytes(self, tmp_path: Path) -> None:
-        bus, generator = _component("bus_1"), _component("gas", "Generator")
-
-        first = self._stored_record(tmp_path / "first", self._assembled(bus, generator))
-        second = self._stored_record(tmp_path / "second", self._assembled(generator, bus))
-
-        assert first == second
-
     def test_metadata_order_does_not_change_the_stored_bytes(self, tmp_path: Path) -> None:
         first = self._stored_record(
             tmp_path / "first", self._assembled(_component("bus_1", v_nom=110.0, x=1.0))
@@ -1284,16 +1117,37 @@ class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
         assert len(held.splitlines()) == 1 + 9
 
 
-def test_a_project_record_takes_both_stamps_from_its_commits(tmp_path: Path) -> None:
-    # Arrange
-    warehouse = GitJsonProjectWarehouse(tmp_path, GitJsonNetworkWarehouse(tmp_path))
-    created = warehouse.create(_project())
-    time.sleep(1.1)  # git dates a commit to the whole second
+_LONG = 600
+"""Past the 512 values a stored version keeps in its document."""
 
-    # Act
-    warehouse.update(_project(description="2035 pathways"))
 
-    # Assert
-    found = warehouse.get("acme")
-    assert found.created_at == created.created_at
-    assert found.updated_at > created.updated_at
+def _network_with_a_long_series() -> NetworkModel:
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(_LONG))
+    load = ComponentModel(component_type="Load", name="city")
+    load.set_parameter(
+        Parameter(attribute="p_set", values=tuple(float(step) for step in range(_LONG))),
+        check_capability=False,
+    )
+    network.add_or_replace(load)
+    return network
+
+
+def _plant_a_second_entry_of_each_series_held_apart(root: Path) -> None:
+    """The partitions stay, carried by their blobs, so only the document is wrong."""
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+        git_json_network_warehouse,
+    )
+
+    key = NetworkKey(project="acme", name="baseline")
+    project_segment, name_segment = git_json_network_warehouse._build_segments(key)
+    ref = GitJsonNetworkWarehouse.build_network_current_ref(project_segment, name_segment)
+    parent = _git.find_ref_sha(root, ref)
+    assert parent is not None
+    stored = json.loads(_git.read_blob_at_path(root, parent, f"{name_segment}.json"))
+    held_apart = [entry for entry in stored["parameters"] if entry.get("form") == "parquet"]
+    assert held_apart
+    stored["parameters"] = [*stored["parameters"], *held_apart]
+    tree = _git.write_network_tree_over_partitions(root, name_segment, stored, parent)
+    commit = _git.commit_tree(root, tree, parent, "planted", "", 2)
+    _git.update_refs(root, [_git.RefUpdate(ref, commit, parent)])

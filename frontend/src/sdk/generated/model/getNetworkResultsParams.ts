@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -57,4 +58,11 @@ export type GetNetworkResultsParams = {
  * Read this version rather than the latest. A version a run authored is named by that run's output_version_id, and by the version history.
  */
 version?: string;
+/**
+ * `false` leaves out each output series of more than one value and reads none:
+ * `outputs` then holds the constants, the curves and each series of one value as
+ * a constant, and the rest of the body is as it is whole. The output series are
+ * read from `GET …/results/series`, and counted by `GET …/results/series:index`.
+ */
+series?: boolean;
 };

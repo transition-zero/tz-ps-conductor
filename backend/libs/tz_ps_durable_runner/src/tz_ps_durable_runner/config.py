@@ -31,7 +31,8 @@ class RetryPolicy:
 class DurableConfig(Config):
     key: ClassVar[str] = "durable"
 
-    worker_concurrency: int = Field(default=4, ge=1)
+    worker_concurrency: int = Field(default=2, ge=1)
+    import_concurrency: int = Field(default=2, ge=1)
     max_attempts: int = Field(default=3, ge=1)
     backoff_seconds: float = Field(default=2.0, ge=0.0)
     backoff_rate: float = Field(default=2.0, ge=1.0)
@@ -45,6 +46,8 @@ class DurableConfig(Config):
     log_head_lines: int = Field(default=_DEFAULT_LOG_CAP.head_lines, ge=0)
     log_tail_lines: int = Field(default=_DEFAULT_LOG_CAP.tail_lines, ge=1)
     log_poll_seconds: float = Field(default=DEFAULT_LOG_POLL_SECONDS, gt=0.0)
+
+    cancel_poll_seconds: float = Field(default=1.0, gt=0.0)
 
     @property
     def retry_policy(self) -> RetryPolicy:

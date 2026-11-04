@@ -5,6 +5,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 
+import numpy as np
 import pytest
 import tz_ps_pypsa
 from fastapi.testclient import TestClient
@@ -496,7 +497,7 @@ def _(resolution_context: ResolutionContext) -> None:
     assert network is not None
     assert network.timesteps == _hourly(3, "2030-02-01")
     key = ComponentKey(component_type="Generator", name="g")
-    assert network.model.find_value(key, "p_max_pu") == _SERIES
+    np.testing.assert_array_equal(network.model.find_value(key, "p_max_pu"), _SERIES)
 
 
 @then("the change is refused because the network holds an input series, and the axis is unchanged")
@@ -525,7 +526,9 @@ def _(resolution_context: ResolutionContext) -> None:
     loaded = _load_saved(resolution_context, resolution_context.network)
     key = ComponentKey(component_type="Generator", name="g")
     assert resolution_context.series_before is not None
-    assert loaded.model.find_value(key, "p_max_pu") == resolution_context.series_before
+    np.testing.assert_array_equal(
+        loaded.model.find_value(key, "p_max_pu"), resolution_context.series_before
+    )
 
 
 @then(

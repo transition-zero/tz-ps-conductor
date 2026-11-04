@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _project_gate
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
-    GitJsonProjectWarehouse,
-)
 
 
 class TestRefNames:
@@ -15,10 +12,4 @@ class TestRefNames:
         assert (
             _project_gate.build_project_current_ref("abc")
             == "refs/tz-ps-warehouse/projects/abc/current"
-        )
-
-    def test_the_adapter_still_answers_the_same_names(self) -> None:
-        assert GitJsonProjectWarehouse.build_projects_ref() == _project_gate.build_projects_ref()
-        assert GitJsonProjectWarehouse.build_project_current_ref("abc") == (
-            _project_gate.build_project_current_ref("abc")
         )

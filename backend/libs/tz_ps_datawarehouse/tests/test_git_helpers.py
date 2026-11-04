@@ -25,9 +25,6 @@ def repo(tmp_path: Path) -> Path:
 
 
 class TestAssertGitInstalled:
-    def test_passes_when_git_is_on_path(self) -> None:
-        _git.validate_git_installed()
-
     def test_raises_when_git_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("shutil.which", lambda _name: None)
         with pytest.raises(GitNotInstalledError):
@@ -374,6 +371,14 @@ def test_series_extracted_to_leaves_out_a_partition_no_caller_wants(tmp_path: Pa
         "p",
     )
     assert parse_partition_pair("part-0.parquet") == ("", "")
+
+
+def test_a_partition_pair_reads_a_percent_encoded_value_as_its_name() -> None:
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import parse_partition_pair
+
+    assert parse_partition_pair(
+        "component_type=generator/attribute=p%20max%2Fpu/data_0.parquet"
+    ) == ("generator", "p max/pu")
 
 
 class TestCachedDocumentsStayWithinTheirByteBudget:

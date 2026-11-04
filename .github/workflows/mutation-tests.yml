@@ -1,0 +1,212 @@
+name: Mutation tests
+
+# mutmut's mutation tests on each backend package, and the kill matrix an agent reads to
+# add or remove tests (docs/specs/2026-10-27-mutation-testing-design.md). backend/mutation.toml
+# names the packages and every limit; backend/ci_scripts/mutation_kit does the work. Each
+# package keeps its mutants/ folder in an artifact, so a run goes on where the last one
+# stopped; the Actions cache deletes an entry that no run reads for 7 days. The results
+# are the mutation-results artifact; a run opens no issue and fails only when the kit
+# itself fails.
+on:
+  schedule:
+    # 00:00 UTC on Wednesday.
+    - cron: "0 0 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-tests
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: backend
+
+env:
+  KIT: python -m ci_scripts.mutation_kit --settings mutation.toml
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
+      install: ${{ steps.plan.outputs.install }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - name: Read the packages from the settings
+        id: plan
+        run: uv run --no-project $KIT plan >> "$GITHUB_OUTPUT"
+
+  # The suite once, with test contexts: which test runs each line, and how each test does
+  # with no mutant.
+  coverage:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install the backend
+        run: ${{ needs.plan.outputs.install }}
+
+      - name: Run the suite with test contexts
+        run: uv run --no-sync $KIT coverage --output ../mutation-results/coverage
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-coverage
+          path: mutation-results/coverage
+
+  mutate:
+    needs: [plan, coverage]
+    runs-on: ubuntu-latest
+    # mutation.toml's mutmut_minutes and matrix_minutes stay under this, with room for the
+    # install and the cache.
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      # Reads the artifacts of earlier runs.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.packages) }}
+    env:
+      MUTANTS_ARTIFACT: mutation-mutants-${{ matrix.package.name }}
+      PACKAGE_PATH: ${{ matrix.package.path }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # mutmut compares with the commit of its last run to find the changed functions.
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install the backend
+        run: ${{ needs.plan.outputs.install }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-coverage
+          path: mutation-results/coverage
+
+      # The newest unexpired one from this branch, else from the default branch.
+      - name: Find the package's mutants from an earlier run
+        id: earlier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          default_branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          run_id=$(
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$MUTANTS_ARTIFACT&per_page=100" \
+              --jq '.artifacts[] | select(.expired | not)' |
+            jq --raw-output --slurp --arg branch "$GITHUB_REF_NAME" --arg default "$default_branch" '
+              def newest($name): map(select(.workflow_run.head_branch == $name)) | max_by(.created_at) | .workflow_run.id;
+              newest($branch) // newest($default) // empty'
+          )
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Download the package's mutants and results
+        if: steps.earlier.outputs.run-id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.MUTANTS_ARTIFACT }}
+          run-id: ${{ steps.earlier.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: mutation-mutants
+
+      - name: Unpack the package's mutants and results
+        if: steps.earlier.outputs.run-id != ''
+        run: tar --extract --gzip --file ../mutation-mutants/mutants.tar.gz --directory "$PACKAGE_PATH"
+
+      - name: Mutate ${{ matrix.package.name }} and fill its kill matrix
+        run: >-
+          uv run --no-sync $KIT mutate --package ${{ matrix.package.name }}
+          --coverage ../mutation-results/coverage
+          --output ../mutation-results/packages/${{ matrix.package.name }}
+
+      # Packed even after a failure, so the next run keeps what this one finished. A tar
+      # keeps the modified times, and mutmut makes a file's mutants again only when its
+      # source is newer.
+      - name: Pack the package's mutants and results
+        if: always()
+        run: |
+          mkdir -p ../mutation-mutants
+          if [ -d "$PACKAGE_PATH/mutants" ]; then
+            tar --create --gzip --file ../mutation-mutants/mutants.tar.gz --directory "$PACKAGE_PATH" mutants
+          fi
+
+      - name: Upload the package's mutants and results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.MUTANTS_ARTIFACT }}
+          path: mutation-mutants/mutants.tar.gz
+          compression-level: 0
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-package-${{ matrix.package.name }}
+          path: mutation-results/packages
+
+  # Runs whenever the coverage did, so the packages that finished are reported even when
+  # another failed; run.json marks a package with no results as not reported.
+  report:
+    needs: [plan, coverage, mutate]
+    if: always() && needs.coverage.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-coverage
+          path: mutation-results/coverage
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-package-*
+          path: mutation-results/packages
+          merge-multiple: true
+
+      - name: Merge the results
+        run: >-
+          uv run --no-project $KIT report --coverage ../mutation-results/coverage
+          --packages ../mutation-results/packages --output ../mutation-results/report
+
+      - name: Summarise the results
+        run: cat ../mutation-results/report/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-results
+          path: mutation-results/report

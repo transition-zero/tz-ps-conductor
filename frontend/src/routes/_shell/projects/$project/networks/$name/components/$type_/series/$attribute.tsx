@@ -1,44 +1,22 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import {
-	loadSeriesGridPage,
-	readSeriesGridSearch,
-	SeriesGridPage,
-	type SeriesGridSearch,
-} from "#/features/series/series-grid-page";
-import { ShellError } from "#/features/shell/shell-error";
-import { ShellNotFound } from "#/features/shell/shell-not-found";
-import { ShellPending } from "#/features/shell/shell-pending";
+	readSeriesSetSearch,
+	type SeriesSetSearch,
+} from "#/features/series/series-set";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/components/$type_/series/$attribute",
 )({
-	validateSearch: (search): SeriesGridSearch => readSeriesGridSearch(search),
-	loaderDeps: ({ search }) => ({ version: search.version }),
-	loader: ({ context, params, deps }) =>
-		loadSeriesGridPage(
-			context.queryClient,
-			params.project,
-			params.name,
-			params.type,
-			params.attribute,
-			deps.version,
-		),
-	component: SeriesGridRoute,
-	pendingComponent: ShellPending,
-	errorComponent: ShellError,
-	notFoundComponent: ShellNotFound,
+	validateSearch: (search): Pick<SeriesSetSearch, "version"> => {
+		const { version } = readSeriesSetSearch(search);
+		return version === undefined ? {} : { version };
+	},
+	beforeLoad: ({ params, search }) => {
+		throw redirect({
+			to: "/projects/$project/networks/$name/components/$type/series",
+			params: { project: params.project, name: params.name, type: params.type },
+			search: { attribute: params.attribute, ...search },
+			replace: true,
+		});
+	},
 });
-
-function SeriesGridRoute() {
-	const { project, name, type, attribute } = Route.useParams();
-	const { version } = Route.useSearch();
-	return (
-		<SeriesGridPage
-			project={project}
-			network={name}
-			type={type}
-			attribute={attribute}
-			version={version}
-		/>
-	);
-}

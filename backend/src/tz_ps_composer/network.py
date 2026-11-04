@@ -8,14 +8,16 @@ reports its absence as a failed job rather than raising.
 
 from __future__ import annotations
 
-import hashlib
 import logging
+import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path, PureWindowsPath
-from typing import TYPE_CHECKING, Any, NamedTuple, cast, overload
+from typing import TYPE_CHECKING, Any, NamedTuple, Self, overload
 
+import numpy as np
 from pydantic import JsonValue, ValidationError
+from tz_ps_datawarehouse import RunRequest
 from tz_ps_models import (
     OBJECTIVE,
     AttributeFailure,
@@ -25,15 +27,16 @@ from tz_ps_models import (
     ComponentModelType,
     ComponentType,
     CustomConstraint,
-    ExtendedFloat,
     Framework,
     NetworkFileWarning,
     NetworkModel,
     NetworkRef,
     NetworkStatus,
+    NewVersionTarget,
     Parameter,
     ReferenceStrength,
     Referrer,
+    StoredVersionInput,
     UnknownFrameworkError,
     UnresolvedReference,
     VersionId,
@@ -93,7 +96,7 @@ def _build_attribute_path(location: tuple[int | str, ...], component_type: str) 
 
 
 def _build_probe(value: object) -> object:
-    return value if is_series_value(value) else tuple(cast(Iterable[object], value))
+    return value if is_series_value(value) else np.asarray(value)
 
 
 def _build_row(component: ComponentModel) -> dict[str, object]:
@@ -107,9 +110,9 @@ def _build_row(component: ComponentModel) -> dict[str, object]:
 
 def _build_cell(parameter: Parameter) -> object:
     if parameter.value_kind is ValueKind.CONSTANT:
-        return parameter.values[0]
+        return float(parameter.values[0])
     if parameter.value_kind is ValueKind.CURVE:
-        return dict(zip(parameter.x_values, parameter.values, strict=True))
+        return dict(zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True))
     return parameter.values
 
 
@@ -168,15 +171,6 @@ def _validate_registered_instance(framework: Framework) -> None:
         )
 
 
-def _serialize_saved_state(model: NetworkModel) -> str:
-    """The dump and a digest of the attachments, which no dump holds."""
-    digest = hashlib.sha256()
-    for name, data in sorted(model.attachments.items()):
-        digest.update(f"{name}\0{len(data)}\0".encode())
-        digest.update(data)
-    return f"{model.model_dump_json()}\0{digest.hexdigest()}"
-
-
 class Network:
     _model: NetworkModel
 
@@ -185,9 +179,9 @@ class Network:
     in memory. The whole VersionInfo, so a caller needing the authoring run or the
     status does not follow a read with a history lookup."""
 
-    # The model as `_version_info` holds it, so a solve can tell an edited network from
-    # an untouched one without reading the version back.
-    _saved_document: str
+    # The digest of the model as `_version_info` holds it, so a solve can tell an edited
+    # network from an untouched one without reading the version back.
+    _saved_digest: str
 
     # None for a network built in memory, which falls back to the shared factory.
     _projects: ProjectFactory | None
@@ -202,11 +196,11 @@ class Network:
         return cls._build_around(NetworkModel(name=name, framework_name=framework_name))
 
     @classmethod
-    def _build_around(cls, model: NetworkModel) -> Network:
+    def _build_around(cls, model: NetworkModel) -> Self:
         new_self = super().__new__(cls)
         new_self._model = model
         new_self._version_info = None
-        new_self._saved_document = ""
+        new_self._saved_digest = ""
         new_self._projects = None
         return new_self
 
@@ -410,10 +404,9 @@ class Network:
         return project.has_results(self.name, parent_version_id=info.version_id)
 
     @property
-    def objective(self) -> ExtendedFloat:
-        """The objective the solve recorded, as an ExtendedFloat: ``"NaN"`` when a
-        succeeded solve recorded none. Raises NetworkNotSolvedError unless the status
-        is SUCCEEDED."""
+    def objective(self) -> float:
+        """The objective the solve recorded: NaN when a succeeded solve recorded none.
+        Raises NetworkNotSolvedError unless the status is SUCCEEDED."""
         if self._model.status is not NetworkStatus.SUCCEEDED:
             if self._version_info is None:
                 raise NetworkNotSolvedError(
@@ -423,10 +416,7 @@ class Network:
                     remedy="This network has never been saved, so nothing has solved it.",
                 )
             raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
-        value = self._model.metadata.get(OBJECTIVE, "NaN")
-        if isinstance(value, str):
-            return cast(ExtendedFloat, value)
-        return float(value)
+        return float(self._model.metadata.get(OBJECTIVE, math.nan))
 
     def build_frame(self, component_type: str | type[ComponentModel]) -> pd.DataFrame:
         """One row per component of the type, indexed by name, with a column per
@@ -467,7 +457,7 @@ class Network:
 
     def _set_saved_version(self, info: VersionInfo) -> None:
         self._version_info = info
-        self._saved_document = _serialize_saved_state(self._model)
+        self._saved_digest = self._model.hash_content()
 
     def _set_projects(self, projects: ProjectFactory) -> None:
         self._projects = projects
@@ -814,7 +804,7 @@ class Network:
         written: dict[str, object],
         refusals: list[Refusal],
     ) -> Exception:
-        # Each refused series is built as a tuple, so that an attribute which takes no
+        # Each refused series is built as an array, so that an attribute which takes no
         # series, or that does not exist, is refused for that rather than for the
         # series' length or index. Any other refused value, such as a curve or a
         # DataFrame, is not built, and its refusal is kept, as ComponentHandle.set keeps it.
@@ -1171,17 +1161,17 @@ class Network:
         Raises TimestepsSliceRefusedError, changing nothing, when a label is not on the
         axis, repeats, or is out of axis order, or when ``keep`` is empty.
 
-        Every number passes through Python here. ``Project.slice_timesteps`` cuts a stored
-        network without reading one.
+        ``Project.slice_timesteps`` cuts a stored network without reading one.
         """
         kept = build_kept_indices(self._model.timesteps, keep)
         if len(kept) == len(self._model.timesteps):
             return
+        kept_indices = np.asarray(kept, dtype=np.intp)
         for component in self._model.components:
             for parameter in component.parameters:
                 if parameter.value_kind is not ValueKind.SERIES:
                     continue
-                values = tuple(parameter.values[index] for index in kept)
+                values = parameter.values[kept_indices]
                 component.set_parameter(
                     parameter.model_copy(update={"values": values}), check_capability=False
                 )
@@ -1247,13 +1237,19 @@ class Network:
         if params:
             options = (runner or get_runner()).build_solve_options(self.framework_name)
             options.validate_params(params)
-        if self.version is None or _serialize_saved_state(self._model) != self._saved_document:
+        if self._has_unsaved_edits():
             self._save_before_solving()
         resolved = runner or get_runner()
-        run_id = resolved.solve(
-            self._build_network_ref(), params or {}, idempotency_key=idempotency_key
+        request = RunRequest(
+            input=StoredVersionInput(network=self._build_network_ref()),
+            target=NewVersionTarget(),
+            solve_params=params or {},
         )
+        run_id = resolved.solve(request, idempotency_key=idempotency_key)
         return SolveRun(run_id, resolved)
+
+    def _has_unsaved_edits(self) -> bool:
+        return self.version is None or self._model.hash_content() != self._saved_digest
 
     def _save_before_solving(self) -> None:
         """A run's ``NetworkRef`` is the parent of the version its results become, so it

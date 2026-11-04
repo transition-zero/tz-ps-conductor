@@ -11,6 +11,7 @@ import tz_ps_models.errors as models_errors
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
 
+from tests.support.held_values import normalise_held_value
 from tz_ps_composer.errors import InvalidComponentAttributesError
 from tz_ps_composer.network import Network
 
@@ -169,4 +170,4 @@ def series_then_find_value_answers(
     assert series_values_context.errors == [] or len(series_values_context.errors) == 1
     held = _network_of(series_values_context).find_component(kind.capitalize(), name)
     assert held is not None
-    assert held.find_value(attribute) == ast.literal_eval(value)
+    assert normalise_held_value(held.find_value(attribute)) == ast.literal_eval(value)

@@ -607,3 +607,57 @@ test("Upload CSV of several columns replaces the axis with the column clicked", 
 		},
 	]);
 });
+
+test("Upload CSV of 200 columns shows the column picked from the list in the list", async () => {
+	// Arrange
+	serveAxis(HOURS);
+	const dialog = await openEditor();
+	await userEvent.click(
+		within(dialog).getByRole("tab", { name: "Upload CSV" }),
+	);
+	const header = Array.from({ length: 200 }, (_, index) => `h${index + 1}`);
+	const values = Array.from({ length: 200 }, (_, index) => `t${index + 1}`);
+	await userEvent.upload(
+		within(dialog).getByLabelText("Timestep labels"),
+		new File([`${header}\n${values}\n`], "axis.csv", { type: "text/csv" }),
+	);
+	await within(dialog).findByRole("table", { name: "File columns" });
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("combobox", { name: "Pick a column" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Column 150: h150" }),
+	);
+
+	// Assert
+	expect(
+		within(dialog).getByRole("combobox", { name: "Pick a column" }),
+	).toHaveTextContent("Column 150: h150");
+});
+
+test("A wide CSV preview scrolls in its own frame and does not widen the dialog", async () => {
+	// Arrange
+	serveAxis(HOURS);
+	const dialog = await openEditor();
+	await userEvent.click(
+		within(dialog).getByRole("tab", { name: "Upload CSV" }),
+	);
+
+	// Act
+	await userEvent.upload(
+		within(dialog).getByLabelText("Timestep labels"),
+		new File(["a,b,c\n1,2,3\n"], "axis.csv", { type: "text/csv" }),
+	);
+	const table = await within(dialog).findByRole("table", {
+		name: "File columns",
+	});
+
+	// Assert
+	expect(table.parentElement).toHaveClass("overflow-x-auto");
+	for (const tag of ["fieldset", "form"]) {
+		expect(table.closest(tag)).toHaveClass("min-w-0");
+	}
+	expect(table.closest("form")?.parentElement).toHaveClass("min-w-0");
+});

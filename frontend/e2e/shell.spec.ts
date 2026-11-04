@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { iberia, uniqueName } from "./support/seed";
+import { createProject, iberia, uniqueName } from "./support/seed";
 import { expectScreen } from "./support/visual";
 
 test.describe("an empty warehouse", () => {
@@ -117,64 +117,56 @@ test("a collapsed rail stays collapsed on reload, and expanding restores its las
 	).toBeVisible();
 });
 
-test("an unknown path shows Page not found in the shell, with a way back", async ({
+for (const path of ["/nowhere/at-all", "/frameworks/pypsa"]) {
+	test(`${path} shows Page not found in the shell, with a way back`, async ({
+		page,
+	}) => {
+		// Arrange
+		await page.goto(path);
+		const main = page.getByRole("main");
+		await expect(main.getByText("Page not found")).toBeVisible();
+		await expect(
+			page.getByRole("navigation", { name: "Projects" }),
+		).toBeVisible();
+
+		// Act
+		await main.getByRole("link", { name: "Go to Projects" }).click();
+
+		// Assert
+		await expect(page).toHaveURL(/\/projects$/);
+		await expect(
+			main.getByRole("heading", { name: "Projects", level: 1 }),
+		).toBeVisible();
+	});
+}
+
+test("the root crumb is a link to Projects, and nothing leads to Frameworks", async ({
 	page,
-}) => {
+	request,
+}, testInfo) => {
 	// Arrange
-	await page.goto("/nowhere/at-all");
-	const main = page.getByRole("main");
-	await expect(main.getByText("Page not found")).toBeVisible();
-	await expect(
-		page.getByRole("navigation", { name: "Projects" }),
-	).toBeVisible();
-
-	// Act
-	await main.getByRole("link", { name: "Go to Projects" }).click();
-
-	// Assert
-	await expect(page).toHaveURL(/\/projects$/);
-	await expect(
-		main.getByRole("heading", { name: "Projects", level: 1 }),
-	).toBeVisible();
-});
-
-test("the section switcher moves between Projects and Frameworks", async ({
-	page,
-}) => {
-	// Arrange
+	const project = uniqueName(testInfo, "Crumbs");
+	await createProject(request, { name: project });
 	await page.goto("/projects");
 	const trail = page.getByRole("navigation", { name: "breadcrumb" });
+	await expect(trail.getByText("Projects")).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	await expect(trail.getByRole("button")).toHaveCount(0);
+	await expect(page.getByText("Frameworks")).toHaveCount(0);
 
 	// Act
-	await trail.getByRole("button", { name: "Projects" }).click();
-	await page.getByRole("option", { name: "Frameworks" }).click();
-
-	// Assert
-	await expect(page).toHaveURL(/\/frameworks$/);
-	await expect(
-		page
-			.getByRole("main")
-			.getByRole("heading", { name: "Frameworks", level: 1 }),
-	).toBeVisible();
-	await expect(
-		page.getByRole("navigation", { name: "Frameworks" }),
-	).toBeVisible();
-	await expect(page.getByRole("navigation", { name: "Projects" })).toBeHidden();
-
-	// Act
-	await trail.getByRole("button", { name: "Frameworks" }).click();
-	await expect(
-		page.getByRole("option", { name: "Frameworks (current)" }),
-	).toBeVisible();
-	await page.getByRole("option", { name: "Projects", exact: true }).click();
+	await page
+		.getByRole("navigation", { name: "Projects" })
+		.getByRole("link", { name: project })
+		.click();
+	await trail.getByRole("link", { name: "Projects" }).click();
 
 	// Assert
 	await expect(page).toHaveURL(/\/projects$/);
 	await expect(
 		page.getByRole("main").getByRole("heading", { name: "Projects", level: 1 }),
-	).toBeVisible();
-	await expect(
-		page.getByRole("navigation", { name: "Projects" }),
 	).toBeVisible();
 });
 

@@ -184,7 +184,7 @@ function cell(row: string, column: string) {
 	return screen.getByTestId(gridTestId.cell(row, column));
 }
 
-test("a type's route deep-links to its grid under the network", async () => {
+test("a type's route deep-links to its grid under the network, with no badge for its url token", async () => {
 	// Arrange
 	arrange();
 
@@ -207,10 +207,7 @@ test("a type's route deep-links to its grid under the network", async () => {
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base",
 	);
-	expect(banner.getByRole("link", { name: "generators" })).toHaveAttribute(
-		"href",
-		"/frameworks/PyPSA/component-types/generators",
-	);
+	expect(banner.queryByText("generators")).not.toBeInTheDocument();
 	expect(
 		within(screen.getByRole("navigation", { name: "breadcrumb" })).getByText(
 			"Generator",
@@ -309,7 +306,7 @@ test("a field that holds a series for a component shows a chip with its length",
 	expect(
 		await within(
 			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
-		).findByText("series · 8,760"),
+		).findByText("Series · 8,760"),
 	).toBeInTheDocument();
 	expect(cell("ES1-ccgt", "p_max_pu")).toHaveTextContent("1");
 });
@@ -425,7 +422,7 @@ describe("export", () => {
 		await renderComponentGrid();
 		await within(
 			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
-		).findByText("series · 8,760");
+		).findByText("Series · 8,760");
 
 		// Act
 		await exportAs("CSV (selected columns)");
@@ -1146,6 +1143,27 @@ describe("column choice", () => {
 	});
 });
 
+test("the row filter starts empty on another type", async () => {
+	// Arrange
+	arrange({ others: [{ description: LINK, rows: LINKS }] });
+	const { router } = await renderComponentGrid();
+	await userEvent.type(await screen.findByLabelText("Filter rows…"), "solar");
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components/$type",
+			params: { project: "Iberia 2035", name: "iberia-base", type: "links" },
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.rowNode("chp")),
+	).toBeInTheDocument();
+	expect(screen.getByLabelText("Filter rows…")).toHaveValue("");
+});
+
 test("every column can be sorted and filtered", async () => {
 	// Arrange
 	arrange();
@@ -1179,7 +1197,7 @@ test("every column can be sorted and filtered", async () => {
 	).toBe("0");
 });
 
-test("a type larger than one page is read whole, every page at the first page's version", async () => {
+test("a type is read whole in one request, without a limit", async () => {
 	// Arrange
 	arrange();
 	const requests: URLSearchParams[] = [];
@@ -1187,13 +1205,14 @@ test("a type larger than one page is read whole, every page at the first page's 
 		http.get(
 			"*/projects/:project/networks/:name/components/generators",
 			({ request }) => {
-				const params = new URL(request.url).searchParams;
-				requests.push(params);
-				const offset = Number(params.get("offset"));
+				requests.push(new URL(request.url).searchParams);
 				return HttpResponse.json(
 					componentPage(
-						[component("Generator", `G-${offset}`, { bus: "ES1" })],
-						{ total: 401, offset, versionId: "v-9" },
+						[
+							component("Generator", "G-0", { bus: "ES1" }),
+							component("Generator", "G-400", { bus: "ES1" }),
+						],
+						{ total: 2, versionId: "v-9" },
 					),
 				);
 			},
@@ -1208,22 +1227,9 @@ test("a type larger than one page is read whole, every page at the first page's 
 		await screen.findByTestId(gridTestId.rowNode("G-400")),
 	).toBeInTheDocument();
 	expect(screen.getByTestId(gridTestId.rowNode("G-0"))).toBeInTheDocument();
-	expect(screen.getByTestId(gridTestId.rowNode("G-200"))).toBeInTheDocument();
-	expect(requests.map((params) => params.get("offset")).sort()).toEqual([
-		"0",
-		"200",
-		"400",
-	]);
-	expect(requests.map((params) => params.get("limit"))).toEqual([
-		"200",
-		"200",
-		"200",
-	]);
-	expect(
-		requests
-			.filter((params) => params.get("offset") !== "0")
-			.map((params) => params.get("version")),
-	).toEqual(["v-9", "v-9"]);
+	expect(requests).toHaveLength(1);
+	expect(requests[0]?.has("limit")).toBe(false);
+	expect(requests[0]?.has("offset")).toBe(false);
 });
 
 test("a port-family member a row sets gets a column of its own", async () => {
@@ -1500,95 +1506,6 @@ test("the published pattern, not the port number, decides a member", async () =>
 	).not.toBeInTheDocument();
 });
 
-test("a type of many pages is read a few pages at a time", async () => {
-	// Arrange
-	arrange();
-	let inFlight = 0;
-	let mostInFlight = 0;
-	const offsets: number[] = [];
-	server.use(
-		http.get(
-			"*/projects/:project/networks/:name/components/generators",
-			async ({ request }) => {
-				const offset = Number(new URL(request.url).searchParams.get("offset"));
-				offsets.push(offset);
-				inFlight += 1;
-				mostInFlight = Math.max(mostInFlight, inFlight);
-				await delay(5);
-				inFlight -= 1;
-				return HttpResponse.json(
-					componentPage(
-						[component("Generator", `G-${offset}`, { bus: "ES1" })],
-						{ total: 4001, offset, versionId: "v-9" },
-					),
-				);
-			},
-		),
-	);
-
-	// Act
-	await renderComponentGrid();
-
-	// Assert
-	expect(
-		await screen.findByTestId(gridTestId.rowNode("G-4000")),
-	).toBeInTheDocument();
-	expect(offsets).toHaveLength(21);
-	expect(mostInFlight).toBeLessThanOrEqual(8);
-});
-
-test("a slow page does not hold back the pages after it", async () => {
-	// Arrange
-	arrange();
-	let inFlight = 0;
-	let mostInFlight = 0;
-	const requestedWhileSlow: number[] = [];
-	let slowPending = false;
-	let lastRequested: () => void = () => {};
-	const lastPage = new Promise<void>((resolve) => {
-		lastRequested = resolve;
-	});
-	server.use(
-		http.get(
-			"*/projects/:project/networks/:name/components/generators",
-			async ({ request }) => {
-				const offset = Number(new URL(request.url).searchParams.get("offset"));
-				if (slowPending) requestedWhileSlow.push(offset);
-				if (offset === 4000) lastRequested();
-				inFlight += 1;
-				mostInFlight = Math.max(mostInFlight, inFlight);
-				if (offset === 200) {
-					slowPending = true;
-					await Promise.race([lastPage, delay(300)]);
-					slowPending = false;
-				} else {
-					await delay(5);
-				}
-				inFlight -= 1;
-				return HttpResponse.json(
-					componentPage(
-						[component("Generator", `G-${offset}`, { bus: "ES1" })],
-						{ total: 4001, offset, versionId: "v-9" },
-					),
-				);
-			},
-		),
-	);
-
-	// Act
-	await renderComponentGrid();
-
-	// Assert
-	const rowIndex = async (name: string) =>
-		(await screen.findByTestId(gridTestId.rowNode(name))).getAttribute(
-			"row-index",
-		);
-	expect(await rowIndex("G-4000")).toBe("20");
-	expect(await rowIndex("G-0")).toBe("0");
-	expect(requestedWhileSlow).toContain(4000);
-	expect(mostInFlight).toBeLessThanOrEqual(8);
-});
-
 test("a value that rounds to zero shows no sign, and a negative one keeps it", async () => {
 	// Arrange
 	arrange({
@@ -1623,7 +1540,7 @@ test("a type with no components still shows its grid and toolbar, counting none"
 	expect(screen.queryByText("No generators yet.")).not.toBeInTheDocument();
 });
 
-test("Add sits after Export in the grid's toolbar, and the bar holds the network's Run and actions", async () => {
+test("Add sits after Export in the grid's toolbar, and the bar holds the network's Run and actions but no framework badge", async () => {
 	// Arrange
 	arrange();
 	server.use(getListRunsMockHandler(runPage([])));
@@ -1646,11 +1563,8 @@ test("Add sits after Export in the grid's toolbar, and the bar holds the network
 		await banner.findByRole("button", { name: "Network actions" }),
 	).toBeInTheDocument();
 	expect(banner.getByRole("button", { name: /^Run/ })).toBeInTheDocument();
-	expect(await banner.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
-		"href",
-		"/frameworks/PyPSA",
-	);
 	expect(await banner.findByText("Not run yet")).toBeInTheDocument();
+	expect(banner.queryByText("PyPSA")).not.toBeInTheDocument();
 });
 
 test("a type the framework does not declare renders the not-found state naming it", async () => {

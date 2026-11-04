@@ -13,8 +13,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+import numpy as np
+import numpy.typing as npt
 import pandas as pd
 from tz_ps_models import ComponentModel, NetworkModel, ValueKind
+from tz_ps_models.values import normalise_series
 
 from tz_ps_calliope.attribute_names import parse_attribute_name
 from tz_ps_calliope.component_types import FREE_TEXT, GLOBAL, NODE, TECH, TECH_NODE
@@ -30,7 +33,6 @@ SeriesKey = tuple[str, str]
 _DEFINITION_INPUTS: Final = frozenset({"base_tech", "link_from", "link_to"})
 _CARRIER_FLAGS: Final = ("carrier_in", "carrier_out", "carrier_export")
 _NOT_INPUTS: Final = frozenset({"tech", "node", *SETTINGS, "math"})
-_SENTINELS: Final = frozenset({"Infinity", "-Infinity", "NaN"})
 
 _Coordinates = tuple[tuple[str, str], ...]
 
@@ -162,8 +164,14 @@ def _collect_inputs(
                     values[parameter.attribute] = parameter.values[0]
     for (component_type, attribute), frame in series.items():
         for name in frame.columns:
-            held[(component_type, str(name))][attribute] = frame[name].tolist()
+            held[(component_type, str(name))][attribute] = _read_column(frame[name])
     return held
+
+
+def _read_column(column: pd.Series) -> npt.NDArray[np.float64]:
+    values = column.to_numpy()
+    # Only a column that is not float64 is checked, so a solve's frames are not copied.
+    return values if values.dtype == np.float64 else normalise_series(values)
 
 
 def _build_rows(
@@ -224,7 +232,7 @@ def _build_tables(
     series: defaultdict[tuple[str, ...], list[_Row]] = defaultdict(list)
     for row in rows:
         dimensions = tuple(dimension for dimension, _ in row.coordinates)
-        if isinstance(row.value, list | tuple):
+        if isinstance(row.value, np.ndarray):
             series[dimensions].append(row)
         else:
             constants[(dimensions, _find_kind(row.value))].append(row)
@@ -244,7 +252,7 @@ def _build_tables(
 def _find_kind(value: Any) -> str:
     if isinstance(value, bool):
         return "bool"
-    if isinstance(value, str) and value not in _SENTINELS:
+    if isinstance(value, str):
         return "string"
     return "number"
 
@@ -275,8 +283,5 @@ def _build_series_table(
     dimensions: tuple[str, ...], rows: Sequence[_Row], timesteps: pd.DatetimeIndex
 ) -> pd.DataFrame:
     columns = _build_index(dimensions, rows)
-    values = {
-        column: [float(value) for value in row.value]
-        for column, row in zip(columns, rows, strict=True)
-    }
+    values = {column: row.value for column, row in zip(columns, rows, strict=True)}
     return pd.DataFrame(values, index=timesteps, columns=columns)

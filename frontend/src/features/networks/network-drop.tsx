@@ -250,7 +250,7 @@ function ChooseProjectDialog({
 							</DialogTitle>
 						</DialogHeader>
 						<Alert className="text-warning">
-							<WarningIcon />
+							<WarningIcon className="text-warning-accent" />
 							<AlertTitle>
 								{several
 									? "The imported networks will not be in a project."

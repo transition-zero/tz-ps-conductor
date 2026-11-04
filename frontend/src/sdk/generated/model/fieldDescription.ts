@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -60,7 +61,8 @@ export interface FieldDescription {
   /** The attribute a component body carries, e.g. `p_nom`. */
   name: string;
   display_name: string;
-  description: string;
+  /** Present only when the read is sent `descriptions=true`. */
+  description?: string;
   value_type: ValueType;
   /**
      * The field's unit, or null where the framework states none.

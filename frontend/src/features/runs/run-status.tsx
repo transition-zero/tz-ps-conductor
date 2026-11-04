@@ -31,7 +31,7 @@ export function Elapsed({ since }: { since: string }) {
 	return formatElapsed((now - Date.parse(since)) / 1_000);
 }
 
-function describe(run: Run) {
+function describeStatus(run: Run) {
 	switch (run.status) {
 		case "queued":
 			return "Queued";
@@ -78,7 +78,7 @@ export function RunPill({
 			}
 			{...props}
 		>
-			{describe(run)}
+			{describeStatus(run)}
 		</StatusPill>
 	);
 }

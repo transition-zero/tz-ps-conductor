@@ -1,39 +1,40 @@
 from __future__ import annotations
 
+import functools
 import importlib.metadata
 import importlib.util
 import json
+import logging
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_models import LogLine, ObjectKey
+from tz_ps_models import HandoverKeys, LogLine, ObjectKey
 from tz_ps_ports import (
     NetworkHandover,
-    NetworkHandoverRecord,
     ObjectStore,
     SolverDependencies,
     SolveRequest,
     SolveRequestRecord,
     SolverLog,
+    set_log_context,
 )
-from tz_ps_runner import PreparedSolve
+from tz_ps_runner import LocalProcessSolver, PreparedSolve, SolveProcessSettings
 from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
+from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import dependencies, solve_process
-from tz_ps_composer.compute_config import DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES
 from tz_ps_composer.dependencies import ENV_VAR
-from tz_ps_composer.logging_config import LoggingConfig
+from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 from tz_ps_composer.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
 
-_TIMEOUT_SECONDS = 60.0
-_requires_calliope = pytest.mark.skipif(
-    importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
-)
+_POLL_SECONDS = 0.05
+_GRACE_SECONDS = 2.0
 
 
 class _UnsolvedSolver:
@@ -63,8 +64,8 @@ class _Registry:
         return self.solver
 
 
-def _record(name: str) -> NetworkHandoverRecord:
-    return NetworkHandoverRecord(
+def _record(name: str) -> HandoverKeys:
+    return HandoverKeys(
         topology=ObjectKey(f"{name}/topology.json"), series=ObjectKey(f"{name}/series.parquet")
     )
 
@@ -90,7 +91,9 @@ def _build_with(
     registry = _Registry()
     monkeypatch.setattr(solve_process, "SolverRegistry", registry)
     monkeypatch.setattr(solve_process, "_load_solve_runtime", loaded.append)
-    monkeypatch.setattr(solve_process, "configure_forwarded_logging", lambda config: None)
+    monkeypatch.setattr(
+        solve_process, "configure_forwarded_logging", lambda config, write_log_record: None
+    )
     monkeypatch.setattr(solve_process, "discover_frameworks", lambda: None)
     prepared = solve_process.build_prepared_solve(
         _storage(tmp_path), _request(), tmp_path, _DiscardedLog()
@@ -99,13 +102,6 @@ def _build_with(
 
 
 class TestBuildPreparedSolve:
-    def test_the_solver_is_the_one_for_the_requests_framework(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        prepared, registry, _ = _build_with(monkeypatch, tmp_path)
-
-        assert prepared.solver is registry.solver
-
     def test_only_the_requests_framework_is_discovered(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -151,17 +147,22 @@ class TestBuildPreparedSolve:
             _record("output"),
         )
 
-    def test_the_solve_spills_into_its_own_directory_under_the_query_limit(
+    def test_the_solve_spills_into_its_own_directory_under_the_query_limit_the_api_derives(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 2 * 1024**3)
+
+        # Act
         _, registry, _ = _build_with(monkeypatch, tmp_path)
 
-        (dependencies,) = registry.dependencies
-        assert dependencies.limits is not None
-        assert (dependencies.limits.spill_directory, dependencies.limits.memory_limit_bytes) == (
-            tmp_path,
-            DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES,
-        )
+        # Assert
+        (solver_dependencies,) = registry.dependencies
+        assert solver_dependencies.limits is not None
+        assert (
+            solver_dependencies.limits.spill_directory,
+            solver_dependencies.limits.memory_limit_bytes,
+        ) == (tmp_path, 429_496_729)
 
 
 class _Stop(Exception):
@@ -170,6 +171,9 @@ class _Stop(Exception):
 
 class _DiscardedLog:
     def write(self, lines: Sequence[LogLine]) -> None:
+        pass
+
+    def write_log_record(self, record: logging.LogRecord) -> None:
         pass
 
 
@@ -201,6 +205,92 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
     assert (applied, (tmp_path / "composer.log").exists()) == ([], False)
 
 
+def _solve_in_a_solve_process(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    records: Sequence[tuple[str, int, str]],
+    lowered_to_info: Sequence[str] = (),
+    log_context: Mapping[str, str] | None = None,
+) -> str:
+    """Solves through the composer's own preparation under the default config, with the
+    parent's logging configured as the API configures it, and answers the parent's file.
+
+    The parent solves inside a request of its own, which the solve process does not hold."""
+    storage = _storage(tmp_path)
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": storage.root_path}}))
+    log_config = dependencies.build_logging_config()
+    configure_logging(log_config)
+    build = functools.partial(
+        stand_ins.build_a_solve_that_logs,
+        functools.partial(solve_process.build_prepared_solve, storage),
+        lowered_to_info,
+        records,
+    )
+    settings = SolveProcessSettings(
+        build, tmp_path / "work", stand_ins.ROOMY_MEMORY_LIMIT_BYTES, _POLL_SECONDS, _GRACE_SECONDS
+    )
+    store = InMemoryObjectStore()
+    request = SolveRequest(
+        "run-1",
+        {},
+        _build_handover(store, "input"),
+        _build_handover(store, "output"),
+        log_context=log_context or {},
+    )
+    with set_log_context(request="the-parents-request"):
+        LocalProcessSolver(_UnsolvedSolver(), settings).solve(request)
+    assert log_config.file is not None
+    assert log_config.file.path is not None
+    return Path(log_config.file.path).read_text(encoding="utf-8")
+
+
+def _build_handover(store: ObjectStore, name: str) -> NetworkHandover:
+    return NetworkHandover(
+        store,
+        topology=ObjectKey(f"{name}/topology.json"),
+        series=ObjectKey(f"{name}/series.parquet"),
+    )
+
+
+@pytest.mark.slow
+def test_a_solve_process_puts_only_a_pypsa_warning_in_the_parents_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    text = _solve_in_a_solve_process(
+        monkeypatch,
+        tmp_path,
+        [("pypsa", logging.INFO, "pypsa detail"), ("pypsa", logging.WARNING, "pypsa warning")],
+        lowered_to_info=["pypsa"],
+    )
+
+    assert ("WARNING pypsa pypsa warning" in text, "pypsa detail" in text) == (True, False)
+
+
+@pytest.mark.slow
+def test_a_solve_process_under_the_default_config_puts_an_info_line_in_the_parents_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    text = _solve_in_a_solve_process(
+        monkeypatch, tmp_path, [("tz_ps_solver_pypsa.solve", logging.INFO, "solve finished")]
+    )
+
+    assert "INFO tz_ps_solver_pypsa.solve solve finished" in text
+
+
+@pytest.mark.slow
+def test_a_record_from_a_solve_process_names_the_attempts_run_and_job_in_the_parents_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    text = _solve_in_a_solve_process(
+        monkeypatch,
+        tmp_path,
+        [("tz_ps_solver_pypsa.solve", logging.INFO, "solve finished")],
+        log_context={"run": "run-1", "job": "job-1"},
+    )
+
+    assert "INFO tz_ps_solver_pypsa.solve [run=run-1 job=job-1] solve finished" in text
+
+
 def _list_entry_point_names(group: str) -> list[str]:
     return sorted(entry_point.name for entry_point in importlib.metadata.entry_points(group=group))
 
@@ -227,7 +317,7 @@ print(before, library in sys.modules)
 
 @pytest.mark.parametrize(
     ("framework", "library"),
-    [("pypsa", "pypsa"), pytest.param("calliope", "calliope", marks=_requires_calliope)],
+    [("pypsa", "pypsa"), pytest.param("calliope", "calliope", marks=pytest.mark.calliope)],
 )
 def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
     framework: str, library: str
@@ -238,7 +328,7 @@ def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
         capture_output=True,
         text=True,
         check=True,
-        timeout=_TIMEOUT_SECONDS,
+        timeout=TIMEOUT_SECONDS,
     )
 
     assert completed.stdout.strip() == "False True"

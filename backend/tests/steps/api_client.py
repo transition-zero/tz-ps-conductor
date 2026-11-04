@@ -18,6 +18,7 @@ from httpx import Response
 from tz_ps_http.app import build_app
 from tz_ps_http.routes import JSON_MEDIA_TYPE
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 __all__ = ["JSON_MEDIA_TYPE"]
@@ -94,7 +95,6 @@ COUPLED_COMPONENTS: tuple[dict[str, Any], ...] = (
 )
 
 _TERMINAL = ("succeeded", "failed", "cancelled")
-_POLL_TIMEOUT_SECONDS = 120.0
 
 
 def build_client(
@@ -110,14 +110,21 @@ def build_client(
     return stack.enter_context(TestClient(app, raise_server_exceptions=False))
 
 
+def use_storage(monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, str]) -> None:
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
+    clear_dependencies()
+
+
 # Through the config, not a dependency override, so the app's runner shares the routes'
 # backend.
 def build_client_on(
-    stack: ExitStack, monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, str]
+    stack: ExitStack,
+    monkeypatch: pytest.MonkeyPatch,
+    storage: Mapping[str, str],
+    overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
 ) -> TestClient:
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
-    clear_dependencies()
-    return build_client(stack)
+    use_storage(monkeypatch, storage)
+    return build_client(stack, overrides)
 
 
 def build_config(
@@ -227,7 +234,7 @@ def store_dispatch_network(client: TestClient) -> None:
 
 
 def poll_until_terminal(client: TestClient, run_id: str) -> Response:
-    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+    deadline = time.monotonic() + TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         response = get(client, f"/api/runs/{run_id}")
         if response.json()["status"] in _TERMINAL:

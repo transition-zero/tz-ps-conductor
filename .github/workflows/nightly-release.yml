@@ -30,9 +30,17 @@ defaults:
 #
 #   gh secret set SLACK_NIGHTLY_WEBHOOK_URL --repo transition-zero/tz-ps-composer
 #
-# A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes. Any nightly
-# builds the macOS desktop app only when the self-hosted Mac is online as it starts; one
-# without it still publishes Windows and Linux.
+# A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes.
+#
+# Nothing is built unless the backend's tests pass first on every platform: Linux on every
+# Python requires-python admits, with the Calliope tests on the floor Python, and Windows
+# and the self-hosted Mac on the floor (owner, 2026-10-26). A Mac offline as the nightly
+# starts counts as a failure. A failure opens or updates the tracking issue, labelled
+# nightly-tests and carrying a hidden marker, and comments on it each night it still fails;
+# backend/ci_scripts/nightly_tests_issue.py plans the change. A passing night closes it.
+# Only a real nightly from main touches the issue: a dry run, from any branch, runs the
+# tests and leaves it alone (owner, 2026-10-26). A night main has not moved runs nothing
+# and leaves the issue alone.
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -70,18 +78,33 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  build:
+  versions:
     needs: plan
     if: ${{ needs.plan.outputs.skip != 'true' }}
-    uses: ./.github/workflows/build-wheel.yml
-    with:
-      version: ${{ needs.plan.outputs.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      all: ${{ steps.resolve.outputs.all }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-  # After the wheel, so the Mac has only seconds to go offline before the desktop build;
-  # desktop.yml's mac-runner fails a nightly whose Mac does. GITHUB_TOKEN cannot read
-  # runners, hence the secret.
+      - name: Install uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+
+      - name: Resolve the Python versions
+        id: resolve
+        working-directory: backend
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
+  # Before the tests, so a Mac that is offline fails the night rather than leaving its
+  # leg queued; desktop.yml's mac-runner still fails a nightly whose Mac goes offline
+  # later. GITHUB_TOKEN cannot read runners, hence the secret.
   mac:
-    needs: build
+    needs: plan
+    if: ${{ needs.plan.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -102,9 +125,47 @@ jobs:
           if [[ -n $online ]]; then
             echo "online=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::The self-hosted Mac is offline, so this nightly leaves out the macOS app."
+            echo "::error::The self-hosted Mac is offline, so its tests cannot run and nothing is released tonight."
             echo "online=false" >> "$GITHUB_OUTPUT"
           fi
+
+  tests-linux:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      os: ubuntu-latest
+      pythons: ${{ needs.versions.outputs.all }}
+      calliope_python: ${{ needs.versions.outputs.version }}
+
+  tests-windows:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      os: windows-latest
+      pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
+
+  tests-macos:
+    needs: [versions, mac]
+    if: ${{ needs.mac.outputs.online == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      os: macos-self-hosted
+      pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
+
+  # A job runs only when every job it needs succeeded, so a failed or skipped leg, an
+  # offline Mac's included, stops the release here.
+  build:
+    needs: [plan, tests-linux, tests-windows, tests-macos]
+    if: ${{ needs.plan.outputs.skip != 'true' }}
+    uses: ./.github/workflows/build-wheel.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
 
   desktop:
     needs: [plan, build, mac]
@@ -199,3 +260,49 @@ jobs:
             fi
             gh release delete "$tag" --cleanup-tag --yes
           done
+
+  tracking-issue:
+    needs: [plan, mac, tests-linux, tests-windows, tests-macos]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LABEL: nightly-tests
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MAC: ${{ needs.mac.result != 'success' && 'unchecked' || needs.mac.outputs.online == 'true' && 'online' || 'offline' }}
+          LINUX: ${{ needs.tests-linux.result }}
+          WINDOWS: ${{ needs.tests-windows.result }}
+          MACOS: ${{ needs.tests-macos.result }}
+        run: |
+          gh label create "$LABEL" --force --color D93F0B \
+            --description "A failure of the nightly backend tests, which holds back the nightly release"
+          gh issue list --label "$LABEL" --state open --limit 100 --json number,body > "$RUNNER_TEMP/issues.json"
+          plan="$RUNNER_TEMP/plan"
+          python3 backend/ci_scripts/nightly_tests_issue.py "$RUNNER_TEMP/issues.json" "$plan" \
+            --sha "$GITHUB_SHA" --run-url "$RUN_URL" --mac "$MAC" \
+            --leg "Linux=$LINUX" --leg "Windows=$WINDOWS" --leg "macOS=$MACOS"
+          number=$(cat "$plan/number" 2>/dev/null || true)
+          case $(cat "$plan/action") in
+            create)
+              gh issue create --title "Nightly backend tests fail" --label "$LABEL" --body-file "$plan/body.md"
+              ;;
+            edit)
+              gh issue edit "$number" --body-file "$plan/body.md"
+              gh issue comment "$number" --body-file "$plan/comment.md"
+              ;;
+            close)
+              gh issue comment "$number" --body-file "$plan/comment.md"
+              gh issue close "$number"
+              ;;
+          esac

@@ -18,6 +18,7 @@ from tz_ps_calliope import CalliopeFramework  # noqa: F401 - importing registers
 from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import NetworkLoadError
 
+from tests.support.held_values import normalise_held_value
 from tz_ps_composer.network import Network
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "calliope"
@@ -294,7 +295,7 @@ def _(calliope_import_context: CalliopeImportContext) -> None:
     assert calliope_import_context.error is None, repr(calliope_import_context.error)
     network = _imported(calliope_import_context)
     handle = network.get_component_handle("TechNode", "csp@region1_1")
-    assert handle.find_value("source_use_max") == (1.0,) * 120
+    assert normalise_held_value(handle.find_value("source_use_max")) == (1.0,) * 120
 
 
 def _find_shipped_example(name: str) -> Path:
@@ -322,6 +323,18 @@ def _(calliope_import_context: CalliopeImportContext) -> None:
     }
 
 
+def _to_12_figures(value: Any) -> Any:
+    """The committed NetCDF was built when pandas read a CSV float to within one ulp, so a
+    value from the shipped CSVs can differ from it in the last bit."""
+    if isinstance(value, float):
+        return float(f"{value:.12g}")
+    if isinstance(value, list):
+        return [_to_12_figures(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _to_12_figures(item) for key, item in value.items()}
+    return value
+
+
 @then("both networks hold the same components and attribute values")
 def _(calliope_import_context: CalliopeImportContext) -> None:
     from_yaml, from_netcdf = (
@@ -329,7 +342,9 @@ def _(calliope_import_context: CalliopeImportContext) -> None:
     )
     held = {
         label: {
-            (component.component_type, component.name): component.model_dump()
+            (component.component_type, component.name): _to_12_figures(
+                component.model_dump(mode="json")
+            )
             for component in network.model.components
         }
         for label, network in (("yaml", from_yaml), ("netcdf", from_netcdf))
@@ -338,4 +353,6 @@ def _(calliope_import_context: CalliopeImportContext) -> None:
     assert held["yaml"].keys() == held["netcdf"].keys()
     differing = [key for key in held["yaml"] if held["yaml"][key] != held["netcdf"][key]]
     assert differing == []
-    assert from_yaml.model.model_dump() == from_netcdf.model.model_dump()
+    assert _to_12_figures(from_yaml.model.model_dump(mode="json")) == _to_12_figures(
+        from_netcdf.model.model_dump(mode="json")
+    )

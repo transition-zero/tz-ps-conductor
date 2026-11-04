@@ -1,6 +1,10 @@
 import { PlayIcon } from "@phosphor-icons/react";
+import {
+	CancelRunButton,
+	CancelRunIconButton,
+} from "#/features/runs/cancel-run";
 import type { Network } from "#/sdk/generated/model/network";
-import type { RunStatus } from "#/sdk/generated/model/runStatus";
+import type { Run } from "#/sdk/generated/model/run";
 import { Button } from "#/ui/components/button";
 import { StatusDot } from "#/ui/components/status";
 
@@ -13,7 +17,7 @@ export function RunTrigger({
 	onClick,
 }: {
 	network: Network;
-	inFlight: RunStatus | undefined;
+	inFlight: Run | undefined;
 	next: "confirm" | "save" | "rebase";
 	typesLoaded: boolean;
 	compact: boolean;
@@ -22,14 +26,24 @@ export function RunTrigger({
 	const saveFirst = next !== "confirm";
 	if (compact) {
 		if (inFlight !== undefined) {
+			// Hovering or focusing the dot swaps it for the stop button, which a touch
+			// screen, with no hover, always shows.
 			return (
-				<StatusDot
-					tone="active"
-					pulse
-					role="img"
-					aria-label={`Status: ${inFlight}`}
-					title={`Status: ${inFlight}`}
-				/>
+				<span className="group/cancel grid place-items-center *:[grid-area:1/1]">
+					<StatusDot
+						tone="active"
+						pulse
+						role="img"
+						aria-label={`Status: ${inFlight.status}`}
+						title={`Status: ${inFlight.status}`}
+						className="max-md:invisible group-focus-within/cancel:invisible group-hover/cancel:invisible"
+					/>
+					<CancelRunIconButton
+						run={inFlight}
+						label={`Cancel the run of ${network.name}`}
+						className="group-focus-within/cancel:opacity-100 group-hover/cancel:opacity-100 md:opacity-0"
+					/>
+				</span>
 			);
 		}
 		return (
@@ -51,9 +65,12 @@ export function RunTrigger({
 	}
 	if (inFlight !== undefined) {
 		return (
-			<Button size="lg" disabled>
-				Running…
-			</Button>
+			<>
+				<Button size="lg" disabled>
+					Running…
+				</Button>
+				<CancelRunButton run={inFlight} />
+			</>
 		);
 	}
 	if (!saveFirst) {

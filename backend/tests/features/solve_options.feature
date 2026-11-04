@@ -25,6 +25,9 @@ Feature: Choosing how a run is solved
       | mip_feasibility_tolerance    |
       | mip_abs_gap                  |
       | random_seed                  |
+    And option "pass_names_to_solver" is a boolean defaulting to false
+    And option "limits_as_bounds" is a boolean defaulting to false
+    And option "sparse_kirchhoff" is a boolean defaulting to true
     And option "include_objective_constant" is a boolean defaulting to false
     And the options are listed in this order
       | name                       |
@@ -35,6 +38,9 @@ Feature: Choosing how a run is solved
       | time_limit                 |
       | mip_gap                    |
       | solver_options             |
+      | pass_names_to_solver       |
+      | limits_as_bounds           |
+      | sparse_kirchhoff           |
       | include_objective_constant |
       | linearized_unit_commitment |
       | transmission_losses        |

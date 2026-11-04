@@ -1,7 +1,7 @@
 name: Accessibility audit
 
-# Lighthouse's accessibility audit of the pages a crawl from /projects and /frameworks
-# finds, in the light and dark themes, against the built frontend the backend serves,
+# Lighthouse's accessibility audit of the pages a crawl from /projects finds, in the
+# light and dark themes, against the built frontend the backend serves,
 # as the end-to-end job does.
 # A failing audit fails the run and opens or updates its tracking issue, which is
 # labelled a11y-audit and carries a hidden marker; frontend/scripts/a11y-findings.ts
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock

@@ -113,7 +113,7 @@ test("a drop of files that misses every target is cancelled, even under a dialog
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	await screen.findByRole("dialog", { name: "New network in Sandbox" });
+	await screen.findByRole("dialog", { name: "New network" });
 	const dataTransfer = drop(fakeFile("example_3.nc"));
 
 	// Act

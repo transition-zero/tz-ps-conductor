@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -244,8 +245,10 @@ export const useCreateRun = <TError = ErrorType<Error>,
 /**
  * One page of the runs, newest first. `project` keeps one project's runs, and
  * `network` beside it one network's. A run is listed under the names its network
- * had when it was submitted, and a run whose network has since been deleted is
- * still listed.
+ * has now: a project or network renamed since the run was submitted lists it under
+ * the new name and no longer under the old. A run keeps the names it was submitted
+ * under in its own body, and a run whose network has since been deleted is still
+ * listed, under the names it last had.
  * @summary List the runs this deployment is tracking.
  */
 export const listRuns = async (params?: ListRunsParams, options?: Parameters<typeof customFetch>[1]): Promise<RunPage> => {
@@ -552,16 +555,12 @@ export const getCancelRunUrl = (id: string,) => {
 
 
 
-  return `/runs/${encodeURIComponent(String(id))}:cancel`
+  return `/runs/${encodeURIComponent(String(id))}/cancel`
 }
 
 /**
- * Cancels the run and answers it without waiting. A run that has not started
- * ends `cancelled` at once and starts no solve, and writes no version. A running
- * one ends `cancelled` once its solve, with every process the solve started, has
- * stopped; poll GET /runs/{id} for that. A run that has already finished is left
- * as it is, and the answer is still 202.
- * @summary Cancel a run.
+ * The run reads as `cancelled` at once, and starts no further attempt and writes no result version. A solve that runs now stops within a second or so, which is why the answer is 202. Cancelling a cancelled run changes nothing and answers 202 again.
+ * @summary Cancel a queued or running run.
  */
 export const cancelRun = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<Run> => {
 
@@ -613,7 +612,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CancelRunMutationVariables = {id: string}
 
     /**
- * @summary Cancel a run.
+ * @summary Cancel a queued or running run.
  */
 export const useCancelRun = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelRun>>, TError,CancelRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

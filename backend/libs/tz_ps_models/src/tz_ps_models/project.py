@@ -61,3 +61,15 @@ class ProjectAlias(BaseModel):
     old_name: str
     new_name: str
     renamed_at: datetime
+
+
+class NetworkAlias(BaseModel):
+    """A rename within ``project``, named as the project was called when it ran; a
+    later project rename does not rewrite it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    old_name: str
+    new_name: str
+    renamed_at: datetime
