@@ -91,6 +91,23 @@ test("turning off in Settings withdraws the token and blocks Userpilot", () => {
 	expect(productTips.allows(SOCKET)).toBe(false);
 });
 
+test("stopping blocks Userpilot for the session without reloading the page", () => {
+	// Arrange
+	const { productTips, heard } = tips(TOKEN, {
+		productTips: true,
+		productTipsNoticeShown: true,
+	});
+
+	// Act
+	productTips.stop();
+
+	// Assert
+	expect(productTips.token).toBeUndefined();
+	expect(productTips.allows(SOCKET)).toBe(false);
+	expect(productTips.isOn).toBe(true);
+	expect(heard).toEqual([]);
+});
+
 test("a choice in Settings stands in for the notice", () => {
 	// Arrange
 	const { productTips, heard } = tips(TOKEN, {

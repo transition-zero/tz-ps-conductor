@@ -1,8 +1,11 @@
 const SDK = "https://js.userpilot.io/sdk/latest.js";
+const START_TIMEOUT_MS = 5_000;
 
 export interface Userpilot {
 	anonymous(): void;
 	reload(page: { url: string }): void;
+	/** Set once the SDK has started, by which time it has recorded the page's address. */
+	initialized?: unknown;
 }
 
 declare global {
@@ -13,7 +16,8 @@ declare global {
 }
 
 /** Autocapture is off, as it would send the text of what is clicked, such as a
- * project's name. */
+ * project's name. Settles once the SDK has started, not when `latest.js` loads: that
+ * is a stub, which fetches the SDK itself later. */
 export function loadUserpilot(token: string): Promise<Userpilot> {
 	return new Promise((resolve, reject) => {
 		window.userpilotSettings = {
@@ -21,20 +25,36 @@ export function loadUserpilot(token: string): Promise<Userpilot> {
 			pageview: "pathonly",
 			auto_capture: { enabled: false },
 		};
+		let poll: ReturnType<typeof setInterval> | undefined;
+		const fail = (error: Error) => {
+			clearInterval(poll);
+			clearTimeout(giveUp);
+			reject(error);
+		};
+		const giveUp = setTimeout(
+			() => fail(new Error("Userpilot did not start")),
+			START_TIMEOUT_MS,
+		);
 		const script = document.createElement("script");
 		script.src = SDK;
 		script.async = true;
 		script.addEventListener("load", () => {
-			const userpilot = window.userpilot;
-			if (userpilot === undefined) {
-				reject(new Error("Userpilot did not start"));
+			if (window.userpilot === undefined) {
+				fail(new Error("Userpilot did not start"));
 				return;
 			}
-			userpilot.anonymous();
-			resolve(userpilot);
+			window.userpilot.anonymous();
+			poll = setInterval(() => {
+				const started = window.userpilot;
+				if (started?.initialized) {
+					clearInterval(poll);
+					clearTimeout(giveUp);
+					resolve(started);
+				}
+			}, 50);
 		});
 		script.addEventListener("error", () =>
-			reject(new Error("Userpilot did not load")),
+			fail(new Error("Userpilot did not load")),
 		);
 		document.head.append(script);
 	});

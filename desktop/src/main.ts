@@ -475,6 +475,10 @@ function run(): void {
 			fromBackend(() => productTips.token),
 		);
 		ipcMain.handle(
+			"product-tips:stop",
+			fromBackend(() => productTips.stop()),
+		);
+		ipcMain.handle(
 			"updates:get-state",
 			fromBackend(() => updates.state),
 		);

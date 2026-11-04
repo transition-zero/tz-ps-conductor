@@ -32,6 +32,7 @@ const productTips: DesktopProductTips = {
 			ipcRenderer.removeListener("product-tips:token", forward);
 		};
 	},
+	stop: () => ipcRenderer.invoke("product-tips:stop"),
 };
 
 // The shape is frontend/src/features/updates/desktop-bridge.ts's DesktopBridge, whose

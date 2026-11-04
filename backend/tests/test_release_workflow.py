@@ -426,6 +426,9 @@ def test_only_a_release_gives_the_desktop_app_its_userpilot_token() -> None:
         secrets = jobs[_desktop_caller(jobs)]["secrets"]
         assert _compact(secrets["USER_PILOT_TOKEN"]) == "${{secrets.USER_PILOT_TOKEN}}"
     assert "secrets.USER_PILOT_TOKEN" not in _compact(job["env"])
+    assert _compact(_step_named(job, "Build the installer")["env"]["USER_PILOT_TOKEN"]) == (
+        "${{inputs.version!=''&&secrets.USER_PILOT_TOKEN||''}}"
+    )
     assert '${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"}' in (
         _run_line(job, "pnpm package")
     )

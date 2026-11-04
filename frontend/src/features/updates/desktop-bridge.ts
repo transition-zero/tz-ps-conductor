@@ -38,6 +38,8 @@ export interface DesktopProductTips {
 	/** `undefined` until Userpilot may load. */
 	token(): Promise<string | undefined>;
 	onTokenChange(listener: (token: string | undefined) => void): () => void;
+	/** Blocks Userpilot until the app restarts. */
+	stop(): Promise<void>;
 }
 
 export interface DesktopBridge {

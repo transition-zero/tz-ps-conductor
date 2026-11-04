@@ -8,6 +8,9 @@ export interface DesktopProductTips {
 	/** `undefined` until Userpilot may load. */
 	token(): Promise<string | undefined>;
 	onTokenChange(listener: (token: string | undefined) => void): () => void;
+	/** Blocks Userpilot until the app restarts, for a page that cannot start it
+	 * safely. */
+	stop(): Promise<void>;
 }
 
 /** The desktop release workflow stamps the token into the packaged `package.json`, so a
@@ -42,6 +45,7 @@ export class ProductTips {
 	readonly #token: string | undefined;
 	readonly #choices: Choices;
 	readonly #onChange: (token: string | undefined) => void;
+	#stopped = false;
 
 	constructor(
 		token: string | undefined,
@@ -58,7 +62,9 @@ export class ProductTips {
 	}
 
 	get token(): string | undefined {
-		return this.#choices.productTips && this.#choices.productTipsNoticeShown
+		return !this.#stopped &&
+			this.#choices.productTips &&
+			this.#choices.productTipsNoticeShown
 			? this.#token
 			: undefined;
 	}
@@ -86,6 +92,12 @@ export class ProductTips {
 			}
 			this.#choices.productTipsNoticeShown = true;
 		});
+	}
+
+	/** Leaves the page alone: it has an SDK it must not reach Userpilot with, and a
+	 * reload would lose where the user is going. */
+	stop(): void {
+		this.#stopped = true;
 	}
 
 	allows(url: string): boolean {

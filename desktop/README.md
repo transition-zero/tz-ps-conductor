@@ -38,6 +38,12 @@ Userpilot loads only once it is dismissed. **Settings → Diagnostics → Produc
 surveys** turns it off, and the app then blocks every request to a Userpilot host. A
 local or pull request build carries no Userpilot token, so it never loads Userpilot.
 
+Userpilot is told each page's route pattern, such as `/projects/$project`, never its
+address, which holds project and network names; guides target those patterns. It starts
+only on a page with no name in its address, and a move to a page with one waits until it
+has started. If it has not started within five seconds, the move goes ahead and the app
+blocks Userpilot until it restarts.
+
 ### Git
 
 The app carries no git. It runs the backend with your git, and the warehouse keeps every

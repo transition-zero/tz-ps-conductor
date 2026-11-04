@@ -11,19 +11,25 @@ function sdkScripts() {
 
 function inDesktopApp(token: string | undefined) {
 	let tell: (token: string | undefined) => void = () => {};
+	const stop = vi.fn(() => Promise.resolve());
 	const productTips: DesktopProductTips = {
 		token: () => Promise.resolve(token),
 		onTokenChange: (listener) => {
 			tell = listener;
 			return () => {};
 		},
+		stop,
 	};
 	window.desktop = { productTips };
-	return { tell: (next: string | undefined) => act(() => tell(next)) };
+	return { tell: (next: string | undefined) => act(() => tell(next)), stop };
 }
 
-async function startSdk() {
-	const userpilot = { anonymous: vi.fn(), reload: vi.fn() };
+async function loadSdk() {
+	const userpilot = {
+		anonymous: vi.fn(),
+		reload: vi.fn(),
+		initialized: undefined as unknown,
+	};
 	await waitFor(() => expect(sdkScripts()).toHaveLength(1));
 	window.userpilot = userpilot;
 	await act(async () => {
@@ -32,7 +38,14 @@ async function startSdk() {
 	return userpilot;
 }
 
+async function startSdk() {
+	const userpilot = await loadSdk();
+	userpilot.initialized = 1;
+	return userpilot;
+}
+
 afterEach(() => {
+	vi.useRealTimers();
 	for (const script of sdkScripts()) {
 		script.remove();
 	}
@@ -68,6 +81,47 @@ test("starts Userpilot anonymously, without autocapture, and tells it each page'
 			[{ url: "/projects/$project" }],
 		]),
 	);
+});
+
+test("a move to a page with a name waits until Userpilot has started", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+	const userpilot = await loadSdk();
+	const moved = router.navigate({
+		to: "/projects/$project",
+		params: { project: "Iberia 2035" },
+	});
+	await act(async () => {});
+	expect(router.state.location.pathname).toBe("/projects");
+
+	// Act
+	userpilot.initialized = 1;
+	await act(() => moved);
+
+	// Assert
+	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
+	expect(userpilot.reload).toHaveBeenNthCalledWith(1, { url: "/projects" });
+});
+
+test("a Userpilot that does not start is blocked for the session, and the move goes ahead", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const desktop = inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({ initialLocation: "/projects" });
+	await loadSdk();
+	const moved = router.navigate({
+		to: "/projects/$project",
+		params: { project: "Iberia 2035" },
+	});
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(() => moved);
+
+	// Assert
+	expect(desktop.stop).toHaveBeenCalledOnce();
+	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
 });
 
 test("waits for a page with no name in its address before starting", async () => {
