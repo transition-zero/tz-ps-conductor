@@ -256,6 +256,51 @@ def test_a_links_far_end_counts_its_flow_after_the_efficiency(
     assert sum(_series_of(written, "Link", "p0", "vic_discharger")) == pytest.approx(20.0, abs=1e-6)
 
 
+_TIE_LINE = {
+    "component_type": "Line",
+    "name": "tie",
+    "bus0": "VIC",
+    "bus1": "SA",
+    "s_nom": 100.0,
+    "x": 0.01,
+}
+
+_TIE_TRANSFORMER = {
+    "component_type": "Transformer",
+    "name": "tie",
+    "bus0": "VIC",
+    "bus1": "SA",
+    "s_nom": 100.0,
+    "x": 0.01,
+}
+
+
+@requires_pypsa
+@pytest.mark.parametrize("tie", [_TIE_LINE, _TIE_TRANSFORMER], ids=["line", "transformer"])
+@pytest.mark.parametrize(
+    ("attribute", "bound"), [("p0", "<= 5"), ("p1", ">= -5")], ids=["near end", "far end"]
+)
+def test_a_branch_flow_is_held_at_every_snapshot(
+    build_three_node_network: Callable[..., NetworkModel],
+    tie: dict[str, Any],
+    attribute: str,
+    bound: str,
+) -> None:
+    """The cheaper VIC gas feeds SA through the tie, so unconstrained its flow exceeds 5 at
+    some snapshot; p1 is minus p0 on a lossless branch, so both bounds hold p0 to 5."""
+    # Arrange
+    kind = tie["component_type"]
+    unconstrained = _series_of(_solve(build_three_node_network(extra=(tie,))), kind, "p0", "tie")
+    flow = ("flow", f'sum({kind}[bus0="VIC"].{attribute}, over=components) {bound}')
+
+    # Act
+    written = _solve(build_three_node_network(flow, extra=(tie,)))
+
+    # Assert
+    assert max(unconstrained) > 5.0 + 1e-6
+    assert max(_series_of(written, kind, "p0", "tie")) == pytest.approx(5.0, abs=1e-6)
+
+
 @requires_pypsa
 def test_an_inactive_component_is_left_out(
     build_three_node_network: Callable[..., NetworkModel],

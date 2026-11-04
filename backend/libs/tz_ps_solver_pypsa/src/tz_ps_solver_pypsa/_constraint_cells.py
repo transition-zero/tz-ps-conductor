@@ -45,9 +45,17 @@ Value = xr.DataArray | linopy.LinearExpression
 _WEIGHTING = "generators"
 """The snapshot weighting PyPSA's own energy limits sum dispatch with."""
 
-_FLOWS = {("Link", "p0"): "p", ("Link", "p1"): "p"}
+_FLOWS = {
+    ("Link", "p0"): "p",
+    ("Link", "p1"): "p",
+    ("Line", "p0"): "s",
+    ("Line", "p1"): "s",
+    ("Transformer", "p0"): "s",
+    ("Transformer", "p1"): "s",
+}
 """PyPSA solves a link's flow as one variable, ``p``, which is ``p0``; ``p1`` is minus the
-efficiency times it."""
+efficiency times it. A line's and a transformer's is ``s``, which is ``p0``; ``p1`` is minus
+it."""
 
 _COLLAPSED: Mapping[str | None, tuple[str, ...]] = {
     None: (NAME, SNAPSHOT),
@@ -255,6 +263,8 @@ class CellBuilder:
         if (component_type, attribute) == ("Link", "p1"):
             efficiency = self._read_input(component_type, "efficiency", solved, solved, True)
             expression = expression * -efficiency
+        elif attribute == "p1" and component_type in ("Line", "Transformer"):
+            expression = -expression
         return build_addition(_build_reindexed(expression, names), fixed)
 
     def _read_input(
