@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
+import { registerGridModules as registerToolkitGridModules } from "@transitionzero/ui/data-grid";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { forgetUnstoredDrafts } from "#/features/components/draft/store";
@@ -61,6 +62,7 @@ installCanvas();
 
 beforeAll(async () => {
 	await registerGridModules();
+	await registerToolkitGridModules();
 	server.listen({ onUnhandledFrame: "error" });
 });
 
