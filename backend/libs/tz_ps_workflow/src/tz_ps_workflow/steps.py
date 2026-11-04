@@ -30,6 +30,8 @@ _SAVE_TITLE: Final = "workflow save"
 class Set(AttributeChange):
     """Works on an unset attribute too."""
 
+    operand_type: ClassVar[object] = bool | int | float | str | None
+
 
 @dataclass(frozen=True)
 class Add(AttributeChange):
