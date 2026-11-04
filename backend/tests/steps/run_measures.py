@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse import StorageConfig, build_solved_network_writer
 from tz_ps_ports import NetworkHandover
 from tz_ps_runner import HandoverSpace, LocalProcessSolver
 
@@ -21,7 +22,7 @@ from tests.steps.api_client import (
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_object_store, get_runner
+from tz_ps_composer.dependencies import get_config, get_object_store, get_runner
 from tz_ps_composer.measures_backfill import MeasuresBackfill
 
 TWO_BUS_COMPONENTS: tuple[dict[str, Any], ...] = (
@@ -129,13 +130,17 @@ def _(
         _run_two_bus_network(lifecycle_context, project, network)
 
 
+def _build_handovers() -> HandoverSpace:
+    return HandoverSpace(get_object_store(), build_solved_network_writer(get_config(StorageConfig)))
+
+
 @given("a backfill that could not work out the run's measures")
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
     def fail(solver: LocalProcessSolver, request: object) -> None:
         raise RuntimeError("the solve process ran out of memory")
 
     runner = get_runner()
-    backfill = MeasuresBackfill(runner, runner.solvers, HandoverSpace(get_object_store()))
+    backfill = MeasuresBackfill(runner, runner.solvers, _build_handovers())
     with monkeypatch.context() as patched:
         patched.setattr(LocalProcessSolver, "write_measures", fail)
         written = backfill.write_missing_measures(lifecycle_context.run_id)
@@ -145,7 +150,7 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
 @given("a backfill that works out the run's measures while the results are read")
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
     runner = get_runner()
-    backfill = MeasuresBackfill(runner, runner.solvers, HandoverSpace(get_object_store()))
+    backfill = MeasuresBackfill(runner, runner.solvers, _build_handovers())
     read_run_values = type(runner).read_run_values
     calculate_derived_values = Project.calculate_derived_values
     published: list[bool] = []
