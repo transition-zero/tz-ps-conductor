@@ -9,6 +9,7 @@ from tz_ps_expressions._checks import (
     ConstraintLookup,
     Shape,
     build_constraint_shape,
+    is_one_name,
 )
 from tz_ps_expressions._parser import parse_constraint
 from tz_ps_expressions._tree import (
@@ -78,6 +79,7 @@ __all__ = [
     "as_linear_constraint",
     "build_constraint_shape",
     "find_new_form_position",
+    "is_one_name",
     "iterate_references",
     "parse_constraint",
 ]

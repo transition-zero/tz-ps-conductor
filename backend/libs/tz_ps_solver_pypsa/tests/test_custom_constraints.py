@@ -166,7 +166,7 @@ def test_the_objective_and_duals_are_those_an_lp_file_solve_gives(
     # Arrange
     model = build_three_node_network(("battery_ratio", _BATTERY_RATIO), ("wind_share", _WIND_SHARE))
     network = build_pypsa_network(model)
-    compiled = compile_constraints(network, model.constraints)
+    compiled = compile_constraints(model, model.constraints)
     network.optimize(
         include_objective_constant=False,
         io_api="lp",
@@ -178,7 +178,7 @@ def test_the_objective_and_duals_are_those_an_lp_file_solve_gives(
         build_constraint_dual_key(constraint.name): float(
             network.model.constraints[constraint.model_name].dual.item()
         )
-        for constraint in compiled
+        for constraint in compiled.constraints
     } | {OBJECTIVE: network.objective}
 
     # Act
@@ -325,6 +325,27 @@ def test_an_input_with_no_value_at_a_timestep_fails_the_run_as_invalid_naming_it
 
 
 @requires_pypsa
+def test_an_input_held_as_a_whole_series_solves(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    peaker = {
+        "component_type": "Generator",
+        "name": "vic_peaker",
+        "bus": "VIC",
+        "p_nom": 10.0,
+        "p_set": [1.0, 2.0, 1.0],
+    }
+    held = ("held", 'sum(Generator[carrier="wind"].p) <= 1000 + sum(Generator["vic_peaker"].p_set)')
+
+    # Act
+    written = _solve(build_three_node_network(held, extra=(peaker,)))
+
+    # Assert
+    assert _topology_of(written)["status"] == "succeeded"
+
+
+@requires_pypsa
 def test_a_quantity_that_matches_nothing_counts_as_zero(
     build_three_node_network: Callable[..., NetworkModel],
 ) -> None:
@@ -353,7 +374,7 @@ def test_dispatch_and_input_sums_are_weighted_by_the_snapshot_weightings(
     network = build_pypsa_network(model)
     weights = [1.0, 3.0, 1.0]
     network.snapshot_weightings["generators"] = weights
-    compiled = compile_constraints(network, model.constraints)
+    compiled = compile_constraints(model, model.constraints)
 
     # Act
     network.optimize(
@@ -485,4 +506,222 @@ def test_a_custom_constraint_is_still_held_and_reported_with_limits_as_bounds(
     assert _metadata(written)[build_constraint_binding_key("wind_share")] is True
     assert _metadata(written)[build_constraint_dual_key("wind_share")] == pytest.approx(
         plain[build_constraint_dual_key("wind_share")], rel=1e-6
+    )
+
+
+_NSW = (
+    {"component_type": "Bus", "name": "NSW", "v_nom": 330.0},
+    {
+        "component_type": "Generator",
+        "name": "nsw_gas",
+        "bus": "NSW",
+        "carrier": "gas",
+        "p_nom_extendable": True,
+        "capital_cost": 1.0,
+    },
+)
+"""A bus with no load, whose generator the solve builds nothing of unless a constraint
+asks."""
+
+
+def _optimal_capacity(handover: NetworkHandover, component_type: str, name: str) -> float:
+    return _whole_horizon_output(handover, component_type, name, "p_nom_opt")
+
+
+@requires_pypsa
+def test_the_battery_ratio_holds_with_the_one_name_shorthand(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    ratio = ("battery_ratio", 'Link["vic_charger"].p_nom == 0.95 * Link["vic_discharger"].p_nom')
+
+    # Act
+    written = _solve(build_three_node_network(ratio))
+
+    # Assert
+    assert _battery_ratio(written) == pytest.approx(0.95, abs=1e-6)
+
+
+@requires_pypsa
+def test_a_per_timestep_wind_share_holds_at_every_snapshot(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    share = (
+        "hourly_wind",
+        'sum(Generator[carrier="wind"].p, over=components) >= '
+        "0.3 * sum(Load.p_set, over=components)",
+    )
+
+    # Act
+    written = _solve(build_three_node_network(share))
+
+    # Assert
+    wind = _series_of(written, "Generator", "p", "vic_wind")
+    loads = [vic + sa for vic, sa in zip(_VIC_LOAD, _SA_LOAD, strict=True)]
+    assert [held >= 0.3 * load - 1e-6 for held, load in zip(wind, loads, strict=True)] == [
+        True,
+        True,
+        True,
+    ]
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    "expression",
+    [
+        'Generator["vic_gas"].capital_cost * Generator["vic_gas"].p_nom >= 250',
+        'Generator["vic_gas"].p_nom / Generator["vic_gas"].capital_cost >= 10',
+        'Generator["vic_gas"].p_nom >= min(Load["vic_load"].p_set)',
+        'Generator["vic_gas"].p_nom >= mean(Load.p_set, over=components) - 10',
+    ],
+    ids=["a product with an input", "a division by an input", "min", "mean per timestep"],
+)
+def test_an_input_worked_out_before_the_model_sets_a_floor_of_50(
+    build_three_node_network: Callable[..., NetworkModel], expression: str
+) -> None:
+    """The solve builds no gas at VIC unless a constraint asks for it."""
+    # Act
+    written = _solve(build_three_node_network(("gas_floor", expression)))
+
+    # Assert
+    assert _optimal_capacity(written, "Generator", "vic_gas") == pytest.approx(50.0, abs=1e-6)
+
+
+@requires_pypsa
+def test_a_division_by_an_input_of_zero_fails_the_run_as_invalid_naming_it(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    """A generator's marginal cost is 0 unless set, as vic_wind's is."""
+    # Arrange
+    by_zero = ("by_zero", 'Generator["vic_wind"].p_nom / Generator["vic_wind"].marginal_cost <= 5')
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve(build_three_node_network(by_zero))
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert raised.value.detail == (
+        "Custom constraint `by_zero` divides by an input that is zero at `t0`."
+    )
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    "expression",
+    [
+        'sum(Generator[carrier like "WIND*"].p_nom) >= 10',
+        'sum(Generator[carrier != "gas", carrier != "solar"].p_nom) >= 10',
+        'sum(Generator[carrier not in ("gas", "solar")].p_nom) >= 10',
+        "sum(Generator[capital_cost > 50].p_nom) >= 10",
+    ],
+    ids=["like", "not equal", "not in", "a number compared"],
+)
+def test_a_filter_operator_selects_the_wind_generator(
+    build_three_node_network: Callable[..., NetworkModel], expression: str
+) -> None:
+    # Act
+    written = _solve(build_three_node_network(("wind_floor", expression)))
+
+    # Assert
+    assert _optimal_capacity(written, "Generator", "vic_wind") == pytest.approx(10.0, abs=1e-6)
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("sum(Generator[bus.v_nom > 100].p_nom) >= 7", 7.0),
+        ('Generator["nsw_gas"].p_nom >= 0.1 * Generator["nsw_gas"].bus.v_nom', 33.0),
+    ],
+    ids=["in a filter", "in a value"],
+)
+def test_a_step_through_the_bus_reads_the_bus_s_voltage(
+    build_three_node_network: Callable[..., NetworkModel], expression: str, expected: float
+) -> None:
+    # Act
+    written = _solve(build_three_node_network(("nsw", expression), extra=_NSW))
+
+    # Assert
+    assert _optimal_capacity(written, "Generator", "nsw_gas") == pytest.approx(expected, abs=1e-6)
+
+
+@requires_pypsa
+def test_sides_align_on_the_components_both_select(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    """Only vic_wind is on both sides, so only its row holds: 0.5 of it is at least 10."""
+    # Arrange
+    aligned = ("aligned", 'Generator.p_nom >= 0.5 * Generator[carrier="wind"].p_nom + 10')
+
+    # Act
+    written = _solve(build_three_node_network(aligned))
+
+    # Assert
+    assert _optimal_capacity(written, "Generator", "vic_wind") == pytest.approx(20.0, abs=1e-6)
+
+
+@requires_pypsa
+def test_a_static_side_is_broadcast_across_every_timestep(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    """The floor needs 10 at t1, where the wind blows at 0.1, so the cap of half the
+    capacity at every timestep keeps t0 and t2 at no more than 50."""
+    # Arrange
+    floor = ("floor", 'Generator["vic_wind"].p >= 10')
+    cap = ("cap", 'Generator["vic_wind"].p <= 0.5 * Generator["vic_wind"].p_nom')
+
+    # Act
+    written = _solve(build_three_node_network(floor, cap))
+
+    # Assert
+    assert max(_series_of(written, "Generator", "p", "vic_wind")) <= 50.0 + 1e-6
+
+
+@requires_pypsa
+def test_a_mean_over_time_is_the_weighted_sum_over_the_count(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    mean = ("mean", 'mean(Generator["vic_wind"].p, over=time) >= 10')
+
+    # Act
+    written = _solve(build_three_node_network(mean))
+
+    # Assert
+    assert sum(_series_of(written, "Generator", "p", "vic_wind")) == pytest.approx(30.0, abs=1e-6)
+
+
+@requires_pypsa
+def test_a_row_of_fixed_values_that_holds_leaves_the_others_to_bind(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    """sa_gas is fixed at 200, so its row holds no variable; vic_gas's row still binds."""
+    # Arrange
+    floor = ("gas_floor", 'Generator[carrier="gas"].p_nom >= 100')
+
+    # Act
+    written = _solve(build_three_node_network(floor))
+
+    # Assert
+    assert _optimal_capacity(written, "Generator", "vic_gas") == pytest.approx(100.0, abs=1e-6)
+
+
+@requires_pypsa
+def test_a_row_of_fixed_values_that_breaks_fails_the_run_as_invalid_naming_it(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    floor = ("gas_floor", 'Generator[carrier="gas"].p_nom >= 300')
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve(build_three_node_network(floor))
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert raised.value.detail == (
+        "Custom constraint `gas_floor` cannot hold for `sa_gas`: it holds no decision "
+        "variable there, and its fixed values break it."
     )

@@ -9,13 +9,10 @@ from typing import Protocol
 
 from tz_ps_expressions import (
     AttributeKind,
-    ConstraintSyntaxError,
     Filter,
     ParsedConstraint,
     Quantity,
-    Sense,
     as_linear_constraint,
-    parse_constraint,
 )
 from tz_ps_models import (
     ComponentType,
@@ -72,22 +69,6 @@ class QuantityMatches:
 
     variables: tuple[str, ...]
     constants: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class ResolvedTerm:
-    coefficient: float
-    quantity: Quantity
-    definition: QuantityDefinition
-
-
-@dataclass(frozen=True)
-class ResolvedConstraint:
-    """``sum(terms) <sense> constant``, every quantity moved to the left."""
-
-    terms: tuple[ResolvedTerm, ...]
-    sense: Sense
-    constant: float
 
 
 class ComponentValues(Protocol):
@@ -260,24 +241,6 @@ def list_linear_match_counts(
             (quantity.name, quantity.position, len(matches.variables), len(matches.constants))
         )
     return rows
-
-
-def resolve_linear_constraint(expression: str) -> ResolvedConstraint | None:
-    """None when the expression does not parse, or names a quantity or filter key the
-    vocabulary does not hold."""
-    try:
-        normalised = as_linear_constraint(parse_constraint(expression))
-    except ConstraintSyntaxError:
-        return None
-    if normalised is None:
-        return None
-    terms = []
-    for term in normalised.terms:
-        definition = find_quantity_definition(term.quantity.name)
-        if definition is None or _list_key_errors(definition, term.quantity):
-            return None
-        terms.append(ResolvedTerm(term.coefficient, term.quantity, definition))
-    return ResolvedConstraint(tuple(terms), normalised.sense, normalised.constant)
 
 
 def _list_quantities(parsed: ParsedConstraint) -> list[Quantity]:

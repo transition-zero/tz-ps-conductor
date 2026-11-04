@@ -162,7 +162,7 @@ def _build_checked_quantity(node: Quantity, lookup: ConstraintLookup) -> _Checke
     name = f"{owner}.{node.attribute}"
     if facts.kind is AttributeKind.RESULT:
         raise _build_result_error(lookup, owner, node.attribute, node.attribute_position)
-    has_components = not _is_one_name(node.filters)
+    has_components = not is_one_name(node.filters)
     names = (
         frozenset(lookup.list_matches(node)) if has_components and lookup.has_network() else None
     )
@@ -173,7 +173,7 @@ def _build_checked_quantity(node: Quantity, lookup: ConstraintLookup) -> _Checke
     )
 
 
-def _is_one_name(filters: tuple[Filter, ...]) -> bool:
+def is_one_name(filters: tuple[Filter, ...]) -> bool:
     """Only ``Type["name"]`` or ``Type[name="x"]`` names one component; any other selection
     keeps its component dimension, so a shape never depends on the data."""
     match filters:

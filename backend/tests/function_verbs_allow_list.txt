@@ -240,7 +240,6 @@ tz_ps_pypsa.constraints:_admits
 tz_ps_pypsa.constraints:_check_quantity
 tz_ps_pypsa.constraints:_declares
 tz_ps_pypsa.constraints:_describe_unheld
-tz_ps_pypsa.constraints:resolve_linear_constraint
 tz_ps_pypsa.constraints:select_matches
 tz_ps_pypsa.invalid_values:show_value
 tz_ps_pypsa.solve_options:describe_method
@@ -274,8 +273,6 @@ tz_ps_solver_calliope.placement:_place_result
 tz_ps_solver_calliope.placement:place_outputs
 tz_ps_solver_calliope.termination:map_termination_condition
 tz_ps_solver_pypsa._custom_constraints:_compile
-tz_ps_solver_pypsa._custom_constraints:_split_term
-tz_ps_solver_pypsa._custom_constraints:_sum_input
 tz_ps_solver_pypsa._custom_constraints:compile_constraints
 tz_ps_solver_pypsa._optimize_call:describe_optimize_call
 tz_ps_solver_pypsa._solve_log:_Routing._attach

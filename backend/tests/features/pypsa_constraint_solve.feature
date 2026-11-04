@@ -25,6 +25,21 @@ Feature: Solving a PyPSA network with custom constraints
     And generator "gas" reports a p_nom_opt of 40.0
     And the results report the constraints [{"name": "gas_floor", "dual": 10.0, "binding": true}, {"name": "gas_cap", "dual": 0.0, "binding": false}]
 
+  Scenario: A run solves a constraint in the new forms, a single row reporting its dual
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    And the constraints of the network are replaced with [{"name": "gas_floor", "expression": "Generator[\"gas\"].p_nom / Generator[\"gas\"].capital_cost >= 4"}]
+    Then the API answers 200
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And generator "gas" reports a p_nom_opt of 40.0
+    And the results report the constraints [{"name": "gas_floor", "dual": 100.0, "binding": true}]
+
   Scenario: A solved network's results report its custom constraints
     Given a running API against an empty warehouse
     When project "acme" is created

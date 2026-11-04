@@ -5,7 +5,7 @@ from __future__ import annotations
 import gc
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +17,8 @@ from tz_ps_pypsa.solve_options import HIGHS, LIMITS_AS_BOUNDS, SPARSE_KIRCHHOFF
 from tz_ps_solver_support import write_output_handover
 
 from tz_ps_solver_pypsa._custom_constraints import (
+    AddedConstraint,
+    CompiledConstraints,
     add_compiled_constraints,
     build_constraint_metadata,
     compile_constraints,
@@ -39,8 +41,6 @@ if TYPE_CHECKING:
     import pandas as pd
     import pypsa
 
-    from tz_ps_solver_pypsa._custom_constraints import CompiledConstraint
-
 logger = logging.getLogger(__name__)
 
 _OPTIMAL_STATUS = "ok"
@@ -50,7 +50,8 @@ def solve_handover(
     request: SolveRequest, limits: SolveLimits | None, log_poll_seconds: float
 ) -> None:
     read = read_input_handover(request.input_handover, limits)
-    compiled = compile_constraints(read.network, read.model.constraints)
+    compiled = compile_constraints(read.model, read.model.constraints)
+    added: list[AddedConstraint] = []
     arguments = build_optimize_arguments(request.params)
     request.log.write(
         [
@@ -81,13 +82,13 @@ def solve_handover(
         seconds = _optimize(
             read.network,
             log_file,
-            {**arguments, **_build_extra_functionality(compiled, limits_log)},
+            {**arguments, **_build_extra_functionality(compiled, added, limits_log)},
             sparse_kirchhoff=sparse_kirchhoff,
         )
     outcome = SolveMeasurements(
         _get_objective(read.network),
         seconds,
-        build_constraint_metadata(read.network, compiled),
+        build_constraint_metadata(read.network, added),
         objective_constant=float(read.network.objective_constant or 0.0),
     )
     _clear_model(read.network)
@@ -169,16 +170,17 @@ def _clear_highs_log_file(linopy_model: linopy.Model | None, solver_name: object
 
 
 def _build_extra_functionality(
-    compiled: Sequence[CompiledConstraint], limits_log: SolverLog | None
+    compiled: CompiledConstraints, added: list[AddedConstraint], limits_log: SolverLog | None
 ) -> dict[str, Any]:
     """Nothing for a network holding no constraint and keeping its limit rows, so its call
-    is the one it always was. ``limits_log`` is given when the run chose
-    ``limits_as_bounds``, which must follow every other row."""
-    if not compiled and limits_log is None:
+    is the one it always was. ``added`` receives each constraint as the model takes it.
+    ``limits_log`` is given when the run chose ``limits_as_bounds``, which must follow
+    every other row."""
+    if not compiled.constraints and limits_log is None:
         return {}
 
     def add_to_model(network: pypsa.Network, snapshots: pd.Index) -> None:
-        add_compiled_constraints(network, snapshots, compiled)
+        added.extend(add_compiled_constraints(network, snapshots, compiled))
         if limits_log is not None:
             summary = update_limits_as_bounds(network.model).summary
             limits_log.write(

@@ -182,9 +182,14 @@ def _is_within(held: object, operator: FilterOperator, value: float) -> bool:
     return held >= value
 
 
-def list_form_problems(network: NetworkModel, parsed: ParsedConstraint) -> list[Finding]:
+def list_form_problems(
+    network: NetworkModel, parsed: ParsedConstraint, *, with_unset_inputs: bool = True
+) -> list[Finding]:
     """Errors in names and filters first; then the first kind or shape refusal; then the
-    references the network leaves empty, and the selections that match nothing."""
+    references the network leaves empty, and the selections that match nothing.
+
+    ``with_unset_inputs=False`` leaves out the inputs a matched component leaves unset,
+    for a model that holds no series and so reads every series-held input as unset."""
     errors = [error for found in iterate_references(parsed) for error in _list_name_errors(found)]
     if errors:
         return errors
@@ -197,7 +202,7 @@ def list_form_problems(network: NetworkModel, parsed: ParsedConstraint) -> list[
         finding
         for found in iterate_references(parsed)
         if isinstance(found, Quantity)
-        for finding in _list_data_findings(lookup, found)
+        for finding in _list_data_findings(lookup, found, with_unset_inputs)
     ]
 
 
@@ -245,7 +250,9 @@ def _list_filter_errors(declared: ComponentType, wanted: Filter) -> list[Finding
     return []
 
 
-def _list_data_findings(lookup: NetworkLookup, quantity: Quantity) -> list[Finding]:
+def _list_data_findings(
+    lookup: NetworkLookup, quantity: Quantity, with_unset_inputs: bool
+) -> list[Finding]:
     steps = [(wanted.key, wanted.position) for wanted in quantity.filters if wanted.step]
     if quantity.step is not None and quantity.step_position is not None:
         steps.append((quantity.step, quantity.step_position))
@@ -258,6 +265,8 @@ def _list_data_findings(lookup: NetworkLookup, quantity: Quantity) -> list[Findi
         return errors
     matches = lookup.build_selection(quantity.component_type, quantity.filters)
     if matches.names:
+        if not with_unset_inputs:
+            return []
         return _list_unset_inputs(lookup, quantity, matches.names)
     if not matches.held:
         message = f"The network holds no {quantity.component_type}."
