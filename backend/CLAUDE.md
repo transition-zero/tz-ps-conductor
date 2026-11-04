@@ -1200,7 +1200,8 @@ above and stand as they are.
   `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
   part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
 - **`bind_arguments` keeps its name.** It gives each argument of a step call under the name
-  of its parameter, as `inspect.Signature.bind` does. Decision 21 of
+  of its parameter, as `inspect.Signature.bind` does. But each entry of a `**` parameter
+  comes under its own name. Decision 21 of
   `docs/specs/2026-11-04-watch-a-workflow-run-design.md` names it.
   `tests/test_function_verbs.py` names it in `_EXCEPTIONS`. Do not read it as licence for a
   second `bind_` call.
