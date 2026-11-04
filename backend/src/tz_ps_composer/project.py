@@ -24,7 +24,9 @@ from tz_ps_models import (
     ConstraintCheck,
     CopiedFrom,
     CustomConstraint,
+    NetworkDocument,
     NetworkKey,
+    NetworkModel,
     NetworkNoSeries,
     NetworkRecord,
     NetworkStatus,
@@ -35,7 +37,6 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     parse_network_no_series,
-    parse_network_without_series,
 )
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -947,9 +948,7 @@ class Project:
             return stored.record.version
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)
-        model = parse_network_without_series(stored.document).model_copy(
-            update={"constraints": constraints}
-        )
+        model = _build_model_for_check(stored).model_copy(update={"constraints": constraints})
         model.validate_constraints()
         return self._warehouse.networks.update(
             key,
@@ -966,7 +965,7 @@ class Project:
         networks, as a save would, warnings included, and write nothing. No series is read.
         Raises ConstraintsNotSupportedError for a framework that takes none."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return parse_network_without_series(stored.document).check_constraints(constraints)
+        return _build_model_for_check(stored).check_constraints(constraints)
 
     def slice_timesteps(
         self,
@@ -1122,6 +1121,12 @@ class Project:
             parent_version_id=parent_version_id,
             expected_version_id=expected_version_id,
         )
+
+
+def _build_model_for_check(stored: NetworkDocument) -> NetworkModel:
+    """Each held series is a stand-in that holds no value, so a check sees which inputs a
+    component sets without reading a series."""
+    return NetworkWithoutSeriesValues.build_from_document(stored).model
 
 
 def _build_narrowed_index(
