@@ -13,7 +13,7 @@ Feature: Reading a version's results without its series
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
     And the expansion components are added to "acme"/"baseline"
-    And the constraints of the network are replaced with [{"name": "gas_floor", "expression": "sum(Generator.p_nom[name=\"gas\"]) >= 40"}]
+    And the constraints of the network are replaced with [{"name": "gas_floor", "expression": "sum(Generator[name=\"gas\"].p_nom) >= 40"}]
     And a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     Then the run succeeded
