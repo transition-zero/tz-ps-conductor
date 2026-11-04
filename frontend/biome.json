@@ -95,9 +95,11 @@
 				"**/src/ui/components/input-group.tsx",
 				"**/src/ui/components/label.tsx",
 				"**/src/ui/components/sidebar.tsx",
+				"**/src/ui-toolkit/components/breadcrumb.tsx",
 				"**/src/ui-toolkit/components/field.tsx",
 				"**/src/ui-toolkit/components/input-group.tsx",
-				"**/src/ui-toolkit/components/label.tsx"
+				"**/src/ui-toolkit/components/label.tsx",
+				"**/src/ui-toolkit/components/sidebar.tsx"
 			],
 			"linter": {
 				"rules": {
