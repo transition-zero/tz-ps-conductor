@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import logging
+import threading
+from collections.abc import Awaitable, Callable, Mapping
+from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import Final, cast
+
+from tz_ps_models import WorkflowRunStatus
+from tz_ps_ports import StepRecorder
+
+from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._step_definition import StepDefinition
+from tz_ps_workflow.errors import StepExitedError, StepOutsideRunError
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class StepInvocation:
+    function: Callable[..., object]
+    definition: StepDefinition
+    step_id: str
+    arguments: tuple[object, ...]
+    keywords: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class CurrentStep:
+    workflow_run_id: str
+    step_key: str
+
+
+@dataclass(frozen=True)
+class EngineRun:
+    """What the engine needs to run one workflow run: ``entry`` is the generated module's
+    entry function, and ``values`` are the arguments it is called with."""
+
+    run_id: str
+    recorder: StepRecorder
+    report: RunReport
+    entry: Callable[..., object]
+    values: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class _ActiveRun:
+    run_id: str
+    recorder: StepRecorder
+    report: RunReport
+    loop: asyncio.AbstractEventLoop
+
+    def run_step_from_module(self, invocation: StepInvocation) -> object:
+        """Called on the thread that runs the generated module, never on the loop."""
+        running = asyncio.run_coroutine_threadsafe(self._run_step(invocation), self.loop)
+        return running.result()
+
+    async def _run_step(self, invocation: StepInvocation) -> object:
+        step_key = invocation.step_id
+        _CURRENT_STEP.set(CurrentStep(self.run_id, step_key))
+        self.report.record_step_started(step_key)
+        try:
+            output = await self._run_through_recorder(step_key, invocation)
+        except asyncio.CancelledError:
+            self.report.record_step_cancelled(step_key)
+            raise
+        except Exception as error:
+            self.report.record_step_failed(step_key, error)
+            raise
+        except BaseException as error:
+            self.report.record_step_failed(step_key, error)
+            message = f"the step {step_key!r} raised {type(error).__name__}: {error}"
+            raise StepExitedError(message) from error
+        self.report.record_step_succeeded(step_key)
+        return output
+
+    async def _run_through_recorder(self, step_key: str, invocation: StepInvocation) -> object:
+        function, arguments, keywords = (
+            invocation.function,
+            invocation.arguments,
+            invocation.keywords,
+        )
+        if invocation.definition.is_async:
+            awaited = cast(Callable[..., Awaitable[object]], function)
+            return await self.recorder.run_async_step(step_key, awaited, *arguments, **keywords)
+        # Off the loop, because a recorder may block, and DBOS refuses its sync form on a loop.
+        return await asyncio.to_thread(
+            self.recorder.run_step, step_key, function, *arguments, **keywords
+        )
+
+
+_ACTIVE_RUN: Final[ContextVar[_ActiveRun]] = ContextVar("tz_ps_workflow_active_run")
+_CURRENT_STEP: Final[ContextVar[CurrentStep]] = ContextVar("tz_ps_workflow_current_step")
+
+
+def run_in_worker_thread(run: EngineRun) -> None:
+    """Runs ``run`` on an event loop of its own, in a thread of its own, and returns at once.
+    The thread starts in a copy of the caller's context, so what the caller set reaches every
+    step."""
+    context = contextvars.copy_context()
+    thread = threading.Thread(
+        target=context.run,
+        args=(asyncio.run, _run_entry(run)),
+        name=f"workflow-run-{run.run_id}",
+        daemon=True,
+    )
+    thread.start()
+
+
+def run_step_of_active_run(invocation: StepInvocation) -> object:
+    try:
+        active = _ACTIVE_RUN.get()
+    except LookupError:
+        raise StepOutsideRunError(
+            f"the call of the step {invocation.step_id!r} passes an id, which a workflow run's "
+            "module does, but no run is active; run the workflow with Workflow.run"
+        ) from None
+    return active.run_step_from_module(invocation)
+
+
+def get_current_step() -> CurrentStep:
+    try:
+        return _CURRENT_STEP.get()
+    except LookupError:
+        raise StepOutsideRunError("this step runs only as a step of a workflow run") from None
+
+
+async def _run_entry(run: EngineRun) -> None:
+    _ACTIVE_RUN.set(_ActiveRun(run.run_id, run.recorder, run.report, asyncio.get_running_loop()))
+    run.report.record_run_started()
+    status = WorkflowRunStatus.FAILED
+    try:
+        await asyncio.to_thread(run.entry, **run.values)
+        status = WorkflowRunStatus.SUCCEEDED
+    except asyncio.CancelledError:
+        status = WorkflowRunStatus.CANCELLED
+        logger.warning("workflow run %s was cancelled", run.run_id)
+    except BaseException as error:
+        logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
+    finally:
+        # Ended whatever escapes, or an await of the run never returns.
+        run.report.record_run_ended(status)

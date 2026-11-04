@@ -72,6 +72,7 @@ from tz_ps_models.network import (
     build_results_only_document,
     document_without_results,
     list_component_keys,
+    list_input_parameters,
     list_output_parameters,
     normalise_timesteps,
     parse_network_without_series,
@@ -160,7 +161,7 @@ from tz_ps_models.types import (
     validate_addressable_name,
     validate_storable_text,
 )
-from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
+from tz_ps_models.version import AuthoringStep, CopiedFrom, VersionId, VersionInfo
 from tz_ps_models.workflow_run import (
     RequiredStep,
     StepRecord,
@@ -196,6 +197,7 @@ __all__ = [
     "build_results_only_document",
     "document_without_results",
     "list_component_keys",
+    "list_input_parameters",
     "list_output_parameters",
     "parse_network_without_series",
     "NetworkNoSeries",
@@ -272,6 +274,7 @@ __all__ = [
     "StepRecord",
     "RequiredStep",
     "CopiedFrom",
+    "AuthoringStep",
     "FailureReason",
     "JobStatus",
     "RecordResult",

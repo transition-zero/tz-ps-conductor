@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import DurableRunStore, StorageConfig
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import FailureReason, RunInput, RunTarget, SeriesIdentity
@@ -155,7 +155,7 @@ def _stub_runner(
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(store),
+        handover=HandoverSpace(store, build_solved_network_writer(get_config(StorageConfig))),
     )
     executor.bind(runner.worker)
     return runner

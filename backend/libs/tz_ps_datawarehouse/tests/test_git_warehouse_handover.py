@@ -25,6 +25,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
 from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
+    _selected_series,
     git_json_network_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -48,6 +49,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     Framework,
+    HeldSeries,
     NetworkKey,
     NetworkModel,
     ObjectKey,
@@ -368,6 +370,29 @@ class TestReadingTheInputSeries:
         assert _read_staged_lengths(target, tmp_path) == {
             SeriesIdentity("generator", "gas", "p_max_pu"): len(LONG)
         }
+
+
+def test_a_read_lists_the_input_series_without_the_walk_over_the_components(
+    stored: GitJsonNetworkWarehouse,
+    framework: Framework,
+    build_solved_handover: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    parent = stored.get_record(KEY).version.version_id
+    solved = build_solved_handover({"p": (3.0, 6.0)}, component_type="generator")
+    _from_a_handover(stored, solved.handover, parent)
+
+    def refuse(document: Any) -> None:
+        raise AssertionError("the components were walked")
+
+    monkeypatch.setattr(_selected_series, "document_without_results", refuse)
+
+    # Act
+    held = stored.get_document(KEY).series
+
+    # Assert
+    assert held == (HeldSeries(SeriesIdentity("generator", "gas", "p_max_pu"), 2),)
 
 
 DISPATCH = tuple(value * 3 for value in LONG)

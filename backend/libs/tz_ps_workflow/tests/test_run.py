@@ -1,0 +1,527 @@
+from __future__ import annotations
+
+import asyncio
+import importlib
+import threading
+import types
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from tz_ps_models import StepStatus, WorkflowRunStatus
+from tz_ps_testing.workflow_runs import RUN_SECONDS, get_finished_run, list_step_keys_and_statuses
+from tz_ps_workflow import (
+    Branch,
+    DuplicateStepNameError,
+    LoopBody,
+    LoopInput,
+    MissingArgumentError,
+    Output,
+    StepOutsideRunError,
+    StepPackageBrokenError,
+    TypeMismatchError,
+    UnknownStepError,
+    UnsupportedWorkflowError,
+    Var,
+    VariableNotFoundError,
+    Workflow,
+    WorkflowRun,
+    list_steps,
+)
+
+_ARITHMETIC_STEPS = """\
+import asyncio
+import sys
+from pathlib import Path
+
+from tz_ps_workflow import Recovery, step
+
+
+@step(name="arithmetic.add_one", version=1, recovery=Recovery.RECOMPUTE)
+def add_one(value: float) -> float:
+    return value + 1.0
+
+
+@step(name="arithmetic.double_later", version=1)
+async def double_later(value: float) -> float:
+    await asyncio.sleep(0)
+    return value * 2.0
+
+
+@step(name="arithmetic.write", version=1)
+def write(value: float, path: str) -> None:
+    Path(path).write_text(repr(value), encoding="utf-8")
+
+
+@step(name="arithmetic.fail", version=1)
+def fail(value: float) -> float:
+    raise RuntimeError("the cost table is missing")
+
+
+@step(name="arithmetic.cancel", version=1)
+async def cancel(value: float) -> float:
+    raise asyncio.CancelledError()
+
+
+@step(name="arithmetic.exit", version=1)
+def exit_the_process(value: float) -> float:
+    sys.exit(3)
+
+
+@step(name="arithmetic.is_positive", version=1, recovery=Recovery.RECOMPUTE)
+def is_positive(value: float) -> bool:
+    return value > 0
+"""
+
+_LOOSE_STEPS = """\
+from tz_ps_workflow import step
+
+
+@step(name="loose.add_two", version=1)
+def add_two(value: float) -> float:
+    return value + 2.0
+"""
+
+_BROKEN_STEPS = """\
+raise RuntimeError("the cost table is missing")
+"""
+
+_OTHER_ARITHMETIC_STEPS = """\
+from tz_ps_workflow import step
+
+
+@step(name="arithmetic.add_one", version=1)
+def add_one_again(value: float) -> float:
+    return value + 1.0
+"""
+
+
+@pytest.fixture
+def steps(install_step_package: Callable[..., None]) -> types.ModuleType:
+    install_step_package(
+        "arithmetic-steps",
+        {"arithmetic_steps.steps": _ARITHMETIC_STEPS},
+        {"arithmetic": "arithmetic_steps.steps"},
+    )
+    return importlib.import_module("arithmetic_steps.steps")
+
+
+def _start_workflow() -> Workflow:
+    return Workflow("arithmetic").add_variable("start", float).add_variable("path", str)
+
+
+def test_a_step_of_an_installed_package_runs(steps: types.ModuleType, tmp_path: Path) -> None:
+    # Arrange
+    written = tmp_path / "out.txt"
+    workflow = (
+        _start_workflow()
+        .add_step("add", steps.add_one, Var("start"))
+        .add_step("write", steps.write, path=Var("path"))
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=str(written)))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert written.read_text(encoding="utf-8") == "2.0"
+
+
+def test_an_async_step_and_a_sync_step_run_in_one_workflow(
+    steps: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    written = tmp_path / "out.txt"
+    workflow = (
+        _start_workflow()
+        .add_step("add", steps.add_one, Var("start"))
+        .add_step("double", steps.double_later)
+        .add_step("write", steps.write, path=Var("path"))
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=str(written)))
+
+    # Assert
+    assert written.read_text(encoding="utf-8") == "4.0"
+    assert list_step_keys_and_statuses(run) == [
+        ("add", StepStatus.SUCCEEDED),
+        ("double", StepStatus.SUCCEEDED),
+        ("write", StepStatus.SUCCEEDED),
+    ]
+
+
+def test_a_step_that_raises_fails_the_run_and_its_status_records_the_error(
+    steps: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    written = tmp_path / "out.txt"
+    workflow = (
+        _start_workflow()
+        .add_step("add", steps.add_one, Var("start"))
+        .add_step("fail", steps.fail)
+        .add_step("write", steps.write, path=Var("path"))
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=str(written)))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert list_step_keys_and_statuses(run) == [
+        ("add", StepStatus.SUCCEEDED),
+        ("fail", StepStatus.FAILED),
+    ]
+    failed = run.list_step_statuses()[-1]
+    assert (failed.error_type, failed.error_message) == (
+        "RuntimeError",
+        "the cost table is missing",
+    )
+    assert not written.exists()
+
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_step_that_is_cancelled_cancels_the_run_and_its_status_records_the_cancel(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow()
+        .add_step("add", steps.add_one, Var("start"))
+        .add_step("cancel", steps.cancel)
+        .add_step("add-again", steps.add_one)
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=""))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.CANCELLED
+    assert list_step_keys_and_statuses(run) == [
+        ("add", StepStatus.SUCCEEDED),
+        ("cancel", StepStatus.CANCELLED),
+    ]
+    assert run.list_step_statuses()[-1].finished_at is not None
+
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_step_that_exits_fails_the_run_and_its_status_records_the_exit(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow()
+        .add_step("add", steps.add_one, Var("start"))
+        .add_step("exit", steps.exit_the_process)
+        .add_step("add-again", steps.add_one)
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=""))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert list_step_keys_and_statuses(run) == [
+        ("add", StepStatus.SUCCEEDED),
+        ("exit", StepStatus.FAILED),
+    ]
+    exited = run.list_step_statuses()[-1]
+    assert (exited.error_type, exited.error_message) == ("SystemExit", "3")
+
+
+def test_each_step_status_records_when_it_ran(steps: types.ModuleType, tmp_path: Path) -> None:
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    run = get_finished_run(workflow.run(start=1.0, path=str(tmp_path / "out.txt")))
+
+    (record,) = run.list_step_statuses()
+    assert record.finished_at is not None
+    assert record.started_at <= record.finished_at
+
+
+def test_a_variable_with_no_value_takes_its_default(
+    steps: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    written = tmp_path / "out.txt"
+    workflow = (
+        Workflow("arithmetic")
+        .add_variable("path", str)
+        .add_variable("start", float, default=3.0)
+        .add_step("add", steps.add_one, Var("start"))
+        .add_step("write", steps.write, path=Var("path"))
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(path=str(written)))
+
+    # Assert
+    assert written.read_text(encoding="utf-8") == "4.0"
+    assert run.values == {"path": str(written), "start": 3.0}
+
+
+def test_a_value_for_a_variable_the_workflow_does_not_have_is_refused(
+    steps: types.ModuleType,
+) -> None:
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    with pytest.raises(VariableNotFoundError, match="'stop'"):
+        workflow.run(start=1.0, path="out.txt", stop=2.0)
+
+
+def test_a_variable_with_no_value_and_no_default_is_refused(steps: types.ModuleType) -> None:
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    with pytest.raises(MissingArgumentError, match="'path'"):
+        workflow.run(start=1.0)
+
+
+def test_a_value_of_another_type_is_refused(steps: types.ModuleType) -> None:
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    with pytest.raises(TypeMismatchError, match="'start'.*'1'.*float"):
+        workflow.run(start="1", path="out.txt")
+
+
+def test_a_workflow_that_uses_no_step_of_a_broken_module_runs(
+    install_step_package: Callable[..., None], steps: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    install_step_package(
+        "broken-steps", {"broken_steps.steps": _BROKEN_STEPS}, {"broken": "broken_steps.steps"}
+    )
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=str(tmp_path / "out.txt")))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+
+
+def test_a_workflow_that_uses_a_step_of_a_broken_module_is_refused_with_the_cause(
+    install_step_package: Callable[..., None],
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    # Arrange
+    install_step_package(
+        "broken-steps", {"broken_steps.steps": _BROKEN_STEPS}, {"broken": "broken_steps.steps"}
+    )
+    list_steps()
+    # The module imports now, as after a fix, but the steps were discovered while it failed.
+    mended = build_step_module("broken_steps.steps", _LOOSE_STEPS)
+    workflow = _start_workflow().add_step("add", mended.add_two, Var("start"))
+
+    # Act, Assert
+    with pytest.raises(StepPackageBrokenError, match="broken_steps.steps.*the cost table"):
+        workflow.run(start=1.0, path="out.txt")
+
+
+@pytest.mark.parametrize(
+    ("module", "function_name"),
+    [("arithmetic_steps.steps", "add_one"), ("other_arithmetic_steps.steps", "add_one_again")],
+    ids=["first-package", "second-package"],
+)
+def test_a_step_name_that_two_packages_announce_is_refused_naming_both(
+    install_step_package: Callable[..., None],
+    steps: types.ModuleType,
+    module: str,
+    function_name: str,
+) -> None:
+    # Arrange
+    install_step_package(
+        "other-arithmetic-steps",
+        {"other_arithmetic_steps.steps": _OTHER_ARITHMETIC_STEPS},
+        {"arithmetic": "other_arithmetic_steps.steps"},
+    )
+    function = getattr(importlib.import_module(module), function_name)
+    workflow = _start_workflow().add_step("add", function, Var("start"))
+
+    # Act
+    with pytest.raises(DuplicateStepNameError) as refused:
+        workflow.run(start=1.0, path="out.txt")
+
+    # Assert
+    assert "'arithmetic-steps'" in str(refused.value)
+    assert "'other-arithmetic-steps'" in str(refused.value)
+
+
+def test_a_step_of_a_module_that_two_entry_points_announce_runs(
+    install_step_package: Callable[..., None],
+) -> None:
+    # Arrange
+    install_step_package(
+        "arithmetic-steps",
+        {"arithmetic_steps.steps": _ARITHMETIC_STEPS},
+        {"arithmetic": "arithmetic_steps.steps", "arithmetic_alias": "arithmetic_steps.steps"},
+    )
+    steps = importlib.import_module("arithmetic_steps.steps")
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=""))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+
+
+def test_a_step_that_no_entry_point_announces_is_refused(
+    steps: types.ModuleType, build_step_module: Callable[[str, str], types.ModuleType]
+) -> None:
+    loose = build_step_module("loose_steps", _LOOSE_STEPS)
+    workflow = _start_workflow().add_step("add", loose.add_two, Var("start"))
+
+    with pytest.raises(UnknownStepError, match="'loose_steps'"):
+        workflow.run(start=1.0, path="out.txt")
+
+
+def test_a_workflow_with_a_condition_is_refused(steps: types.ModuleType) -> None:
+    workflow = (
+        _start_workflow()
+        .add_step("add", steps.add_one, Var("start"))
+        .add_condition(
+            "if-positive",
+            Var("start") > 0.0,
+            then=Branch().add_step("double", steps.double_later),
+            otherwise=Branch(),
+        )
+    )
+
+    with pytest.raises(UnsupportedWorkflowError, match="'if-positive'"):
+        workflow.run(start=1.0, path="out.txt")
+
+
+def test_a_workflow_with_a_loop_is_refused(steps: types.ModuleType) -> None:
+    body = (
+        LoopBody()
+        .add_step("positive", steps.is_positive)
+        .set_finished_when(Output("positive"), value=LoopInput())
+        .add_step("add", steps.add_one, LoopInput())
+    )
+    workflow = (
+        _start_workflow()
+        .add_step("start-value", steps.add_one, Var("start"))
+        .add_loop_until("count-loop", body=body, max_passes=3)
+    )
+
+    with pytest.raises(UnsupportedWorkflowError, match="'count-loop'"):
+        workflow.run(start=1.0, path="out.txt")
+
+
+def test_a_step_called_with_no_id_is_a_plain_call(steps: types.ModuleType) -> None:
+    assert steps.add_one(1.0) == 2.0
+
+
+def test_a_step_called_with_an_id_outside_a_run_is_refused(steps: types.ModuleType) -> None:
+    with pytest.raises(StepOutsideRunError, match="'add'"):
+        steps.add_one(1.0, id="add")
+
+
+_ALIASING_STEPS = """\
+from tz_ps_workflow import step
+
+
+@step(name="aliases.add_one", version=1)
+def add_one(value: float) -> float:
+    return value + 1.0
+
+
+add_one_v0 = add_one
+"""
+
+
+def test_a_step_that_its_module_holds_under_two_names_runs(
+    install_step_package: Callable[..., None],
+) -> None:
+    install_step_package(
+        "aliasing-steps",
+        {"aliasing_steps.steps": _ALIASING_STEPS},
+        {"aliases": "aliasing_steps.steps"},
+    )
+    aliases = importlib.import_module("aliasing_steps.steps")
+    workflow = (
+        Workflow("aliased")
+        .add_variable("start", float)
+        .add_step("add", aliases.add_one, Var("start"))
+    )
+
+    run = get_finished_run(workflow.run(start=1.0))
+
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+
+
+_WAITING_STEPS = """\
+import asyncio
+import threading
+
+from tz_ps_workflow import step
+
+started = threading.Event()
+released = threading.Event()
+seen: list[tuple[int, asyncio.AbstractEventLoop]] = []
+
+
+@step(name="waiting.wait_for_release", version=1)
+def wait_for_release(value: float) -> float:
+    started.set()
+    released.wait(timeout=30.0)
+    return value
+
+
+@step(name="waiting.note_the_loop", version=1)
+async def note_the_loop(value: float) -> float:
+    seen.append((threading.get_ident(), asyncio.get_running_loop()))
+    return value
+"""
+
+
+@pytest.fixture
+def waiting(install_step_package: Callable[..., None]) -> types.ModuleType:
+    install_step_package(
+        "waiting-steps", {"waiting_steps.steps": _WAITING_STEPS}, {"waiting": "waiting_steps.steps"}
+    )
+    return importlib.import_module("waiting_steps.steps")
+
+
+def _start_waiting_workflow(step_id: str, function: Callable[..., object]) -> Workflow:
+    return (
+        Workflow("waiting").add_variable("start", float).add_step(step_id, function, Var("start"))
+    )
+
+
+def test_a_run_started_while_an_event_loop_runs_uses_a_loop_and_a_thread_of_its_own(
+    waiting: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = _start_waiting_workflow("note", waiting.note_the_loop)
+
+    async def start_and_wait() -> tuple[WorkflowRun, asyncio.AbstractEventLoop]:
+        run = workflow.run(start=1.0)
+        await run
+        return run, asyncio.get_running_loop()
+
+    # Act
+    run, notebook_loop = asyncio.run(asyncio.wait_for(start_and_wait(), timeout=RUN_SECONDS))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    ((thread, loop),) = waiting.seen
+    assert loop is not notebook_loop
+    assert thread != threading.get_ident()
+
+
+def test_run_answers_while_its_first_step_still_runs(waiting: types.ModuleType) -> None:
+    # Arrange
+    workflow = _start_waiting_workflow("wait", waiting.wait_for_release)
+
+    # Act
+    run = workflow.run(start=1.0)
+
+    # Assert
+    try:
+        assert waiting.started.wait(timeout=RUN_SECONDS)
+        assert run.get_status() is WorkflowRunStatus.RUNNING
+        assert list_step_keys_and_statuses(run) == [("wait", StepStatus.RUNNING)]
+    finally:
+        waiting.released.set()
+    assert get_finished_run(run).get_status() is WorkflowRunStatus.SUCCEEDED

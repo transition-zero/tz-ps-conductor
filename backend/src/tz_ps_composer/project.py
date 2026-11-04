@@ -13,13 +13,16 @@ from uuid import uuid4
 from tz_ps_datawarehouse import (
     ComponentsChange,
     ConstraintsChange,
+    NetworkAlreadyExistsError,
     NetworkNotFoundError,
     SeriesChangeRefusedError,
+    StepSave,
     TimestepsChange,
     VersionConflictError,
     Warehouse,
 )
 from tz_ps_models import (
+    AuthoringStep,
     ComponentSelection,
     ConstraintCheck,
     CopiedFrom,
@@ -1041,6 +1044,43 @@ class Project:
             parent_version_id=network.version,
             expected_version_id=expected_version_id,
         )
+
+    def save_step_version(
+        self,
+        network: Network,
+        name: str,
+        *,
+        parent_version_id: VersionId,
+        title: str,
+        authored_by: AuthoringStep,
+    ) -> VersionInfo:
+        """The rule of a run's save: the version becomes current only while
+        ``parent_version_id`` is still current, and it never raises VersionConflictError. A
+        replay of ``authored_by`` answers the version it saved."""
+        network.validate()
+        return self._warehouse.networks.update(
+            NetworkKey(project=self.name, name=name),
+            StepSave(network.model, authored_by),
+            title,
+            parent_version_id=parent_version_id,
+        )
+
+    def save_network_as(
+        self, network: Network, name: str, *, title: str, authored_by: AuthoringStep
+    ) -> VersionInfo:
+        """Leaves ``network`` as it was. A replay of ``authored_by`` answers the version it
+        saved; any other holder of ``name`` raises NetworkAlreadyExistsError."""
+        network.validate()
+        copied = network.model.model_copy()
+        copied.project_name = self.name
+        copied.name = name
+        try:
+            return self._warehouse.networks.add(copied, title, authoring_step=authored_by)
+        except NetworkAlreadyExistsError:
+            first = self.list_versions(name)[0]
+            if first.authoring_step != authored_by:
+                raise
+            return first
 
     def import_network(
         self,

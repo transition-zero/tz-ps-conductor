@@ -18,21 +18,27 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import RunRequest, StorageConfig
+from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     OBJECTIVE,
     ComponentModel,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
     JobStatus,
+    NetworkKey,
     NetworkModel,
     NetworkRef,
     NewVersionTarget,
+    ObjectKey,
     Parameter,
     ProjectModel,
     RunInput,
     RunTarget,
     StoredVersionInput,
+    VersionId,
 )
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
@@ -174,7 +180,9 @@ def runner(tmp_path: Path, object_store: ObjectStore) -> Runner:
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(object_store),
+        handover=HandoverSpace(
+            object_store, build_solved_network_writer(StorageConfig(root_path=str(tmp_path)))
+        ),
     )
     executor.bind(built.worker)
     return built
@@ -207,6 +215,43 @@ def test_a_year_of_hourly_values_is_solved_within_the_bound(
         tracemalloc.stop()
 
     # Without this a solve that failed early would allocate nothing and pass.
+    assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
+    assert peak < _BOUND, f"peak {peak} bytes, bound {_BOUND}"
+
+
+def _build_keys(prefix: str) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
+
+
+@pytest.fixture
+def handover_year(stored_year: NetworkRef, object_store: ObjectStore) -> HandoverInput:
+    """Written before the measurement starts, as a workflow's earlier step would."""
+    keys = _build_keys("workflow-run/run-1/load")
+    get_warehouse().networks.write_handover(
+        NetworkKey(project=stored_year.project, name=stored_year.name),
+        NetworkHandover.build_from_record(keys, object_store),
+        stored_year.version_id or VersionId.LATEST,
+    )
+    return HandoverInput(framework=tz_ps_pypsa.FRAMEWORK_NAME, keys=keys)
+
+
+def test_a_year_of_hourly_values_is_solved_into_a_handover_within_the_bound(
+    runner: Runner, handover_year: HandoverInput
+) -> None:
+    import duckdb  # noqa: F401
+
+    request = RunRequest(
+        input=handover_year, target=HandoverTarget(keys=_build_keys("workflow-run/run-1/solve"))
+    )
+    tracemalloc.start()
+    try:
+        run_id = runner.solve(request)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
     assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
     assert peak < _BOUND, f"peak {peak} bytes, bound {_BOUND}"
 
