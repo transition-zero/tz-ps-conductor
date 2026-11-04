@@ -236,11 +236,7 @@ tz_ps_ports.streams:WritableBinaryStream.close
 tz_ps_pypsa.constraint_import:_describe
 tz_ps_pypsa.constraint_import:_warn
 tz_ps_pypsa.constraint_import:_warn_of
-tz_ps_pypsa.constraints:_admits
-tz_ps_pypsa.constraints:_check_quantity
 tz_ps_pypsa.constraints:_declares
-tz_ps_pypsa.constraints:_describe_unheld
-tz_ps_pypsa.constraints:select_matches
 tz_ps_pypsa.invalid_values:show_value
 tz_ps_pypsa.solve_options:describe_method
 tz_ps_pypsa:PyPSAFramework.check_constraints

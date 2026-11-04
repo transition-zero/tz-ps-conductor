@@ -830,16 +830,65 @@ components:
       properties:
         name: {type: string}
         dual:
-          type: [number, 'null']
+          oneOf:
+            - type: number
+            - $ref: '#/components/schemas/CellValues'
+            - type: 'null'
           description: >-
             The constraint's shadow price: how much the objective would change
-            if its right-hand side rose by one. Null for a mixed-integer solve,
-            which has no duals.
+            if its right-hand side rose by one. A number for a constraint with
+            one row, and a value per cell for one with a row per component or
+            timestep. Null for a mixed-integer solve, which has no duals.
         binding:
-          type: boolean
+          oneOf:
+            - type: boolean
+            - $ref: '#/components/schemas/CellValues'
           description: >-
             Whether the solve holds the constraint at its bound, within the
-            solver's tolerance. An equality always binds.
+            solver's tolerance. An equality always binds. For a constraint with
+            a row per cell, each cell holds 1 where it binds and 0 where it does
+            not, so a row's `total` counts the timesteps that bind.
+
+    CellValues:
+      type: object
+      description: >-
+        A value per cell of component and timestep. A cell with no row in the
+        solve, such as one holding only fixed values, is left out.
+      required: [dimensions, rows]
+      properties:
+        dimensions:
+          type: array
+          items:
+            type: string
+            enum: [components, time]
+          description: >-
+            Which of the two the value varies over. With no `components`,
+            there is one row, whose component is null.
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/CellRow'}
+          description: One per component, sorted by type and name.
+
+    CellRow:
+      type: object
+      required: [component_type, component, total, values]
+      properties:
+        component_type: {type: [string, 'null']}
+        component: {type: [string, 'null']}
+        total:
+          type: number
+          description: >-
+            The sum of `values`, or the value itself when it does not vary over
+            time.
+        values:
+          oneOf:
+            - type: array
+              items: {type: [number, 'null']}
+            - type: 'null'
+          description: >-
+            Per timestep, aligned to the results' `snapshots`, when the value
+            varies over time; otherwise null. A cell the solve held no row for,
+            as one a fixed component leaves, is null in its timestep's place.
 
     SeriesPatch:
       type: object

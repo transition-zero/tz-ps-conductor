@@ -1985,7 +1985,10 @@ def get_network_results(
         info, model = slim.record.version, slim.results_model
     if info.status is not NetworkStatus.SUCCEEDED:
         raise NetworkNotSolvedError(holder.name, name, info.status.value)
-    result = build_run_result(model)
+    result = build_run_result(
+        model,
+        lambda query: holder.read_run_values(name, query, version_id=info.version_id),
+    )
     outputs = build_outputs(result)
     if not series:
         for token, by_attribute in holder.read_single_value_outputs(

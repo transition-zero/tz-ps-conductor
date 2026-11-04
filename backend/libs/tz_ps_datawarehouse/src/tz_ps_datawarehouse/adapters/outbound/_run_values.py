@@ -85,16 +85,19 @@ def _read_groups(
 ) -> tuple[RunValueGroup, ...]:
     keys = list(dict.fromkeys([*query.group_by, *query.filters]))
     columns = {key: f"key_{position}" for position, key in enumerate(keys)}
+    timestep_count = len(document.get("timesteps") or ())
     with _open_connection(limits) as connection:
         _create_component_table(connection, document, keys, columns)
-        statement, parameters = _build_group_query(path, query, columns)
+        statement, parameters = _build_group_query(path, query, columns, timestep_count)
         rows = connection.execute(statement, parameters).fetchall()
     return tuple(
         RunValueGroup(
             name=str(row[0]),
             group=tuple(None if value is None else str(value) for value in row[1:-2]),
             total=float(row[-2]),
-            values=None if row[-1] is None else tuple(float(value) for value in row[-1]),
+            values=None
+            if row[-1] is None
+            else tuple(None if value is None else float(value) for value in row[-1]),
         )
         for row in rows
     )
@@ -136,10 +139,12 @@ def _read_key_text(component: Mapping[str, Any], key: str) -> str | None:
 
 
 def _build_group_query(
-    path: Path, query: RunValuesQuery, columns: Mapping[str, str]
+    path: Path, query: RunValuesQuery, columns: Mapping[str, str], timestep_count: int
 ) -> tuple[str, list[Any]]:
     """Each component's rows are summed into its group per timestep, then each group's
-    timesteps are gathered in order beside its total."""
+    timesteps are gathered in order beside its total. A group that varies over time
+    holds every timestep of the axis, with NULL where none of its components holds a row,
+    so each value stays in its timestep's place."""
     grouped = [columns[key] for key in query.group_by]
     conditions = ["held.kind = ?"]
     parameters: list[Any] = [query.kind.value]
@@ -153,6 +158,10 @@ def _build_group_query(
         conditions.append("held.timestep_index IS NULL")
     selected = "".join(f", {_COMPONENTS}.{column} AS {column}" for column in grouped)
     group_columns = "".join(f", {column}" for column in grouped)
+    over_time_columns = "".join(f", over_time.{column}" for column in grouped)
+    same_group = "".join(
+        f" AND summed.{column} IS NOT DISTINCT FROM over_time.{column}" for column in grouped
+    )
     statement = (
         f"WITH joined AS (SELECT held.name, held.timestep_index, held.value{selected} "
         f"FROM read_parquet({encode_sql_literal(path.as_posix())}) AS held "
@@ -160,11 +169,19 @@ def _build_group_query(
         f"AND {_COMPONENTS}.component_name = held.component_name "
         f"WHERE {' AND '.join(conditions)}), "
         f"summed AS (SELECT name{group_columns}, timestep_index, sum(value) AS value "
-        f"FROM joined GROUP BY ALL) "
+        f"FROM joined GROUP BY ALL), "
+        f"over_time AS (SELECT DISTINCT name{group_columns} FROM summed "
+        "WHERE timestep_index IS NOT NULL), "
+        f"padded AS (SELECT name{group_columns}, timestep_index, value FROM summed "
+        "WHERE timestep_index IS NULL "
+        f"UNION ALL SELECT over_time.name{over_time_columns}, axis.timestep_index, summed.value "
+        f"FROM over_time CROSS JOIN range({int(timestep_count)}) AS axis(timestep_index) "
+        "LEFT JOIN summed ON summed.timestep_index = axis.timestep_index "
+        f"AND summed.name = over_time.name{same_group}) "
         f"SELECT name{group_columns}, "
         "sum(value) FILTER (WHERE timestep_index IS NULL) AS total, "
         "list(value ORDER BY timestep_index) FILTER (WHERE timestep_index IS NOT NULL) "
-        f"FROM summed GROUP BY ALL "
+        f"FROM padded GROUP BY ALL "
         f"ORDER BY name{''.join(f', {column} NULLS FIRST' for column in grouped)}"
     )
     return statement, parameters

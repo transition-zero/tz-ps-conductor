@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from tz_ps_expressions import Measure, find_measure, list_framework_measures
 from tz_ps_models import RunValueGroup, RunValuesQuery, RunValueTable
 
@@ -45,8 +47,10 @@ def _build_measure_values(
 
 
 def _build_row(keys: list[str], group: RunValueGroup) -> MeasureRow:
+    # A solve computes each measure at every timestep, so a gap is a fault that the
+    # row's validation raises rather than a value the contract carries.
     return MeasureRow(
         group=dict(zip(keys, group.group, strict=True)),
         total=group.total,
-        values=None if group.values is None else list(group.values),
+        values=None if group.values is None else cast(list[float], list(group.values)),
     )

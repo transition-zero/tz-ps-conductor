@@ -36,6 +36,8 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     ProjectRecord,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIndex,
     VersionId,
     VersionInfo,
@@ -408,6 +410,15 @@ class Project:
         found = self._find_results_info(name, run_id=run_id, parent_version_id=parent_version_id)
         return self._build_network(
             self._warehouse.networks.get_version(key, version_id=found.version_id)
+        )
+
+    def read_run_values(
+        self, name: str, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        """The run values the version holds, as ``query`` keeps and groups them. Raises
+        RunValuesNotKeptError where the warehouse keeps none."""
+        return self._warehouse.networks.read_run_values(
+            NetworkKey(project=self.name, name=name), query, version_id=version_id
         )
 
     def has_results(
