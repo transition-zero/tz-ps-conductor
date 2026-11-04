@@ -118,11 +118,15 @@ def _build_sort_key(group: _Group) -> tuple[tuple[bool, str], ...]:
 
 
 def _list_derived_value_names(readings: Sequence[RunReading]) -> list[str]:
-    return list(
-        dict.fromkeys(
-            result.name for reading in readings for result in reading.derived_values.derived_values
-        )
-    )
+    first_spelling: dict[str, str] = {}
+    for reading in readings:
+        for result in reading.derived_values.derived_values:
+            first_spelling.setdefault(_normalise_derived_value_name(result.name), result.name)
+    return list(first_spelling.values())
+
+
+def _normalise_derived_value_name(name: str) -> str:
+    return name.lower()
 
 
 def _build_compared_derived_value(
@@ -131,7 +135,11 @@ def _build_compared_derived_value(
     results: list[DerivedValueResult | None] = []
     for reading in readings:
         held = next(
-            (result for result in reading.derived_values.derived_values if result.name == name),
+            (
+                result
+                for result in reading.derived_values.derived_values
+                if _normalise_derived_value_name(result.name) == _normalise_derived_value_name(name)
+            ),
             None,
         )
         results.append(
