@@ -57,10 +57,9 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture()
 def stored(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkWarehouse:
     projects.create(ProjectModel(name=KEY.project))
-    networks.add(
-        NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa"),
-        "create network",
-    )
+    network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
+    network.timesteps = ("t0", "t1")
+    networks.add(network, "create network")
     return networks
 
 
