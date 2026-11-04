@@ -21,6 +21,10 @@ dependencies = [
 [project.entry-points."tz_ps_composer.file_loaders"]
 sienna = "tz_ps_reader_sienna.loader:load_sienna_system"
 
+[dependency-groups]
+# tz_ps_testing.paths, which reaches the backend's Sienna fixtures.
+dev = ["tz-ps-testing"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -33,6 +37,7 @@ tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-reader-support = { workspace = true }
 tz-ps-sienna = { workspace = true }
+tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

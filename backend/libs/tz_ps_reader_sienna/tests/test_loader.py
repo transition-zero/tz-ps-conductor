@@ -11,8 +11,9 @@ import h5py
 import pytest
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_reader_sienna import load_sienna_system
+from tz_ps_testing.paths import BACKEND
 
-FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "sienna"
+FIXTURES = BACKEND / "tests" / "fixtures" / "sienna"
 
 Edit = Callable[[dict[str, Any]], None]
 

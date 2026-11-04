@@ -34,7 +34,7 @@ from tests.steps.api_lifecycle import LifecycleContext
 from tests.steps.sienna_networks import FRAMEWORK, NETWORK, PROJECT, add_thermal_generator
 from tests.support import sienna_stand_in as stand_in
 from tests.support.sienna_files import C_SYS5, read_c_sys5
-from tests.support.waits import wait_until
+from tests.support.waits import SOLVER_RUNTIME_TIMEOUT_SECONDS, stops_growing, wait_until
 from tz_ps_composer import Network, Project
 from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY, ComputeConfig
 from tz_ps_composer.dependencies import (
@@ -45,7 +45,6 @@ from tz_ps_composer.dependencies import (
     stop_runner,
 )
 
-TIMEOUT_SECONDS = 300.0
 _POLL_SECONDS = 0.05
 _LOG_POLL_SECONDS = 0.1
 _GRACE_SECONDS = 2.0
@@ -98,13 +97,16 @@ def configure(
 
 
 def _wait_while_running(context: SiennaSolveContext, condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + TIMEOUT_SECONDS
     runner = get_runner()
-    while not condition():
+
+    def holds_while_running() -> bool:
+        if condition():
+            return True
         outcome = runner.find_outcome(context.held_run)
         assert outcome is None, f"the run ended before the condition held: {outcome}"
-        assert time.monotonic() < deadline, "the condition never held"
-        time.sleep(_POLL_SECONDS)
+        return False
+
+    wait_until(holds_while_running, timeout_seconds=SOLVER_RUNTIME_TIMEOUT_SECONDS)
 
 
 def read_outcome(context: SiennaSolveContext) -> Outcome:
@@ -115,7 +117,9 @@ def read_outcome(context: SiennaSolveContext) -> Outcome:
 
 def wait_for_the_outcome(context: SiennaSolveContext) -> Outcome:
     runner = get_runner()
-    runner.build_attempt_completion(context.held_run).future.result(timeout=TIMEOUT_SECONDS)
+    runner.build_attempt_completion(context.held_run).future.result(
+        timeout=SOLVER_RUNTIME_TIMEOUT_SECONDS
+    )
     return read_outcome(context)
 
 
@@ -144,10 +148,8 @@ def _wait_until_the_runtime_is_still(state: Path) -> float:
     return max(growth.changed_at for growth in growths)
 
 
-def _is_still(path: Path) -> bool:
-    before = path.stat().st_size
-    time.sleep(_QUIET_SECONDS)
-    return path.stat().st_size == before
+def _wait_until_still(path: Path) -> None:
+    wait_until(lambda: stops_growing(path), f"{path.name} to stop growing")
 
 
 def _build_handover(store: InMemoryObjectStore, name: str) -> NetworkHandover:
@@ -611,15 +613,15 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
 def _(sienna_solve_context: SiennaSolveContext) -> None:
     waited = sienna_solve_context.ended_at - sienna_solve_context.cancelled_at
     assert waited < _GRACE_SECONDS, waited
-    assert _is_still(sienna_solve_context.state / stand_in.HEARTBEAT)
+    _wait_until_still(sienna_solve_context.state / stand_in.HEARTBEAT)
 
 
 @then("the runtime process and its child are no longer running within the grace period")
 def _(sienna_solve_context: SiennaSolveContext) -> None:
     waited = sienna_solve_context.ended_at - sienna_solve_context.cancelled_at
     assert waited < _GRACE_SECONDS, waited
-    assert _is_still(sienna_solve_context.state / stand_in.HEARTBEAT)
-    assert _is_still(sienna_solve_context.state / stand_in.CHILD_HEARTBEAT)
+    _wait_until_still(sienna_solve_context.state / stand_in.HEARTBEAT)
+    _wait_until_still(sienna_solve_context.state / stand_in.CHILD_HEARTBEAT)
 
 
 @then("the runtime process is no longer running once the grace period has passed")
@@ -627,12 +629,12 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
     waited = sienna_solve_context.ended_at - sienna_solve_context.cancelled_at
     # The runtime outlives SIGTERM, so the cancel waits out the grace before it kills.
     assert waited >= _GRACE_SECONDS * 0.9, waited
-    assert _is_still(sienna_solve_context.state / stand_in.HEARTBEAT)
+    _wait_until_still(sienna_solve_context.state / stand_in.HEARTBEAT)
 
 
 @then(parsers.re(r"the runtime process is no longer running(?P<_when> when the stop returns)?$"))
 def _(sienna_solve_context: SiennaSolveContext) -> None:
-    assert _is_still(sienna_solve_context.state / stand_in.HEARTBEAT)
+    _wait_until_still(sienna_solve_context.state / stand_in.HEARTBEAT)
 
 
 @then("the run's scratch files are discarded")
