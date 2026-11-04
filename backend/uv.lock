@@ -3987,12 +3987,20 @@ dependencies = [
     { name = "tz-ps-models" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-testing" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "power-openapi-models", specifier = "==0.2.0" },
     { name = "pydantic", specifier = ">=2.12" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "tz-ps-testing", editable = "libs/tz_ps_testing" }]
 
 [[package]]
 name = "tz-ps-solver-calliope"
