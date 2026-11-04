@@ -24,6 +24,7 @@ from tz_ps_datawarehouse.solved_network import (
     read_network_handover,
     write_network_handover,
 )
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
@@ -72,6 +73,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         series_support=SeriesSupport.OPTIONAL,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 

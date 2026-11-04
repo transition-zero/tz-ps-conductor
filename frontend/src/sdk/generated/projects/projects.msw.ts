@@ -57,12 +57,16 @@ import {
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
 
 import type {
   Project,
-  ProjectPage
+  ProjectCreate,
+  ProjectPage,
+  ProjectUpdate
 } from '../model';
 
 import {
@@ -75,8 +79,8 @@ import {
 export { getCreateProjectResponseMock, getListProjectsResponseMock, getGetProjectResponseMock, getUpdateProjectResponseMock } from './projects.faker.ts';
 
 
-export const getCreateProjectMockHandler = (overrideResponse?: Project | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Project> | Project), options?: RequestHandlerOptions) => {
-  return http.post('*/projects', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getCreateProjectMockHandler = (overrideResponse?: Project | ((info: Parameters<HttpResponseResolver<PathParams, ProjectCreate>>[0]) => Promise<Project> | Project), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, ProjectCreate>('*/projects', async (info: Parameters<HttpResponseResolver<PathParams, ProjectCreate>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -87,8 +91,8 @@ export const getCreateProjectMockHandler = (overrideResponse?: Project | ((info:
   }, options)
 }
 
-export const getListProjectsMockHandler = (overrideResponse?: ProjectPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ProjectPage> | ProjectPage), options?: RequestHandlerOptions) => {
-  return http.get('*/projects', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListProjectsMockHandler = (overrideResponse?: ProjectPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ProjectPage> | ProjectPage), options?: RequestHandlerOptions) => {
+  return http.get('*/projects', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -99,8 +103,8 @@ export const getListProjectsMockHandler = (overrideResponse?: ProjectPage | ((in
   }, options)
 }
 
-export const getGetProjectMockHandler = (overrideResponse?: Project | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<Project> | Project), options?: RequestHandlerOptions) => {
-  return http.get('*/projects/:project', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetProjectMockHandler = (overrideResponse?: Project | ((info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => Promise<Project> | Project), options?: RequestHandlerOptions) => {
+  return http.get<{ project: string }>('*/projects/:project', async (info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -111,8 +115,8 @@ export const getGetProjectMockHandler = (overrideResponse?: Project | ((info: Pa
   }, options)
 }
 
-export const getUpdateProjectMockHandler = (overrideResponse?: Project | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<Project> | Project), options?: RequestHandlerOptions) => {
-  return http.patch('*/projects/:project', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
+export const getUpdateProjectMockHandler = (overrideResponse?: Project | ((info: Parameters<HttpResponseResolver<{ project: string }, ProjectUpdate>>[0]) => Promise<Project> | Project), options?: RequestHandlerOptions) => {
+  return http.patch<{ project: string }, ProjectUpdate>('*/projects/:project', async (info: Parameters<HttpResponseResolver<{ project: string }, ProjectUpdate>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -123,8 +127,8 @@ export const getUpdateProjectMockHandler = (overrideResponse?: Project | ((info:
   }, options)
 }
 
-export const getDeleteProjectMockHandler = (overrideResponse?: void | ((info: Parameters<Parameters<typeof http.delete>[1]>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
-  return http.delete('*/projects/:project', async (info: Parameters<Parameters<typeof http.delete>[1]>[0]) => {
+export const getDeleteProjectMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ project: string }>('*/projects/:project', async (info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
     return new HttpResponse(null,

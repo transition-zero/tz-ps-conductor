@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
     CorruptRecordError,
@@ -713,6 +714,11 @@ async def _stop_dependencies_after_a_failure() -> None:
             logger.exception("%s failed after a failed startup", stop.__name__)
 
 
+_GZIP_LEVEL = 1
+"""A 7.5 MB component list measured 1.05 MB in 0.04 s at level 1, and 0.75 MB in 0.51 s at
+level 9."""
+
+
 def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
     is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
@@ -728,6 +734,7 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
         # whenever OTEL_EXPORTER_OTLP_ENDPOINT is set.
         telemetry={"auto_configure": False},
     )
+    app.add_middleware(GZipMiddleware, compresslevel=_GZIP_LEVEL)
     app.add_middleware(CorrelationIdMiddleware)
     if allowed_origins:
         app.add_middleware(

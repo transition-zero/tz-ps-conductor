@@ -54,8 +54,6 @@
  */
 
 export type DeleteComponentParams = {
-/**
- * Delete every component that requires this one with it.
- */
-cascade?: boolean;
+  /** Delete every component that requires this one with it. */
+  cascade?: boolean;
 };

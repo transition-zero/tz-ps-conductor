@@ -73,7 +73,7 @@ dev = [
     "mutmut>=3.8.0",
     "pyyaml>=6",
     "types-pyyaml>=6.0.12.20260724",
-    "pandas-stubs~=3.0.5",
+    "pandas-stubs>=3.1.0",
     "import-linter>=2",
     "httpx>=0.27",
     # Validates response bodies against contracts/openapi/core-api.yaml in the scenarios.

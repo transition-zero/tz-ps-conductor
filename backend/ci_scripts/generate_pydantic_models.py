@@ -326,8 +326,28 @@ def _reference_literal(reference: FieldReference) -> str:
     return f"FieldReference({', '.join(arguments)})"
 
 
+# The outputs PyPSA solves as a decision variable of the linopy model, or as a linear
+# function of one (a link's p1 is minus the efficiency times its p). Every other output is
+# a result. A line's p0 and p1 are its variable s, which no constraint compiles yet.
+_VARIABLE_OUTPUTS: dict[str, frozenset[str]] = {
+    "Generator": frozenset({"p"}),
+    "Link": frozenset({"p0", "p1"}),
+    "StorageUnit": frozenset({"p_dispatch", "p_store", "state_of_charge"}),
+    "Store": frozenset({"e", "p"}),
+}
+
+
+def _find_kind(stem: str, attr: Attribute, declared: frozenset[str]) -> str:
+    """A capacity paired with an ``_extendable`` switch is a variable even where a
+    component fixes it."""
+    if attr.is_input:
+        return "VARIABLE" if f"{attr.name}_extendable" in declared else "INPUT"
+    return "VARIABLE" if attr.name in _VARIABLE_OUTPUTS.get(stem, ()) else "RESULT"
+
+
 def _parameter_type_literal(
     attr: Attribute,
+    kind: str,
     curve: str | None = None,
     references: str | None = None,
     default_rank: int | None = None,
@@ -359,6 +379,7 @@ def _parameter_type_literal(
     if support != "NONE":
         lines.append(f"    series_support=SeriesSupport.{support},")
     lines.append(f"    is_output_field={output_field},")
+    lines.append(f"    kind=AttributeKind.{kind},")
     unit = parse_unit(attr.unit)
     if unit is not None:
         lines.append(f"    unit={_literal(unit)},")
@@ -792,6 +813,7 @@ def _init_module(
         "from typing import Annotated, Any, TypeAlias",
         "",
         "from pydantic import Field, TypeAdapter",
+        "from tz_ps_expressions import AttributeKind",
         "from tz_ps_models import ComponentModel, ComponentType"
         + (", PortFamily" if "PortFamily(" in emitted else ""),
         _parameter_import_line(emitted),
@@ -886,9 +908,11 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                     f"types: {existing} != {spec}"
                 )
         curves = _curve_support_literals(component, attributes)
+        declared = frozenset(a.name for a in attributes)
         parameter_types_by_stem[stem] = [
             _parameter_type_literal(
                 a,
+                _find_kind(stem, a, declared),
                 curves.get(a.name),
                 _field_reference_literal(stem, a),
                 find_default_rank(stem, a),

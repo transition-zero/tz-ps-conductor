@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 import pytest
+from tz_ps_expressions import AttributeKind
 from tz_ps_http.errors import UnreportableObjectiveError
 from tz_ps_http.results import build_outputs, get_objective
 from tz_ps_models import (
@@ -46,6 +47,7 @@ class _StubFramework(Framework):
                         value_type=ValueType.FLOAT,
                         display_name="Capacity Opt",
                         is_output_field=True,
+                        kind=AttributeKind.RESULT,
                     ),
                 ),
             ),

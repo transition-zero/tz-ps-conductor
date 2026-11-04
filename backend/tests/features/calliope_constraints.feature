@@ -26,6 +26,8 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
       | a PyPSA quantity         | sum(TechNode.flow_cap) + sum(Generator.p_nom) <= 5      | 29       | Calliope has no quantity on `Generator`                |
       | a variable it lacks      | sum(TechNode.flow_cap) + sum(TechNode.p_nom) <= 5       | 38       | Calliope has no quantity `p_nom`                       |
       | a key the variable lacks | sum(TechNode[carriers=\"power\"].storage_cap) <= 5      | 13       | `storage_cap` cannot be filtered by `carriers`         |
+      | a bare reference         | TechNode[\"ccgt@region1\"].flow_cap <= 5               | 0        | Calliope does not take this form of constraint yet.    |
+      | a sum over time          | sum(TechNode.flow_cap) <= sum(Tech.flow_cap, over=time) | 26       | Calliope does not take this form of constraint yet.    |
 
   Scenario: A save refuses a Global math holding the maths name Composer keeps for the constraints
     Given the notebook network with its demand as a series, as the two-region notebook builds it

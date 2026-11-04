@@ -54,14 +54,14 @@
  */
 
 export type CompareNetworkVersionsParams = {
-/**
- * The version compared from.
- * @minLength 1
- */
-from: string;
-/**
- * The version compared to.
- * @minLength 1
- */
-to: string;
+  /**
+   * The version compared from.
+   * @minLength 1
+   */
+  from: string;
+  /**
+   * The version compared to.
+   * @minLength 1
+   */
+  to: string;
 };

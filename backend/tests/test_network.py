@@ -12,6 +12,7 @@ import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import ProjectNotFoundError
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     AttachedComponentRenameError,
     ComponentModel,
@@ -119,6 +120,7 @@ def _build_reference_field(name: str, target: str, strength: ReferenceStrength) 
         value_type=ValueType.STRING,
         display_name=name,
         is_output_field=False,
+        kind=AttributeKind.INPUT,
         references=FieldReference(
             kind=ReferenceKind.COMPONENT, component_types=(target,), strength=strength
         ),

@@ -240,9 +240,6 @@ tz_ps_pypsa.constraints:_admits
 tz_ps_pypsa.constraints:_check_quantity
 tz_ps_pypsa.constraints:_declares
 tz_ps_pypsa.constraints:_describe_unheld
-tz_ps_pypsa.constraints:_join
-tz_ps_pypsa.constraints:_resolve_constraint
-tz_ps_pypsa.constraints:count_quantity_matches
 tz_ps_pypsa.constraints:resolve_linear_constraint
 tz_ps_pypsa.constraints:select_matches
 tz_ps_pypsa.invalid_values:show_value
