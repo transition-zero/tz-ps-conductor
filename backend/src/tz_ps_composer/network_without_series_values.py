@@ -12,6 +12,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     CustomConstraint,
+    DerivedValue,
     FloatArray,
     HeldSeries,
     NetworkDocument,
@@ -73,10 +74,17 @@ class _DocumentFields(NamedTuple):
     framework_name: str
     timesteps: tuple[str, ...]
     constraints: tuple[CustomConstraint, ...]
+    derived_values: tuple[DerivedValue, ...]
 
     @classmethod
     def read(cls, network: Network) -> _DocumentFields:
-        return cls(network.name, network.framework_name, network.timesteps, network.constraints)
+        return cls(
+            network.name,
+            network.framework_name,
+            network.timesteps,
+            network.constraints,
+            network.derived_values,
+        )
 
 
 class _Results(NamedTuple):
@@ -93,7 +101,8 @@ class NetworkWithoutSeriesValues(Network):
     length, so an edit, a check and a solve treat the network as one that holds its series.
     A save writes what the edits changed as a ``ComponentsChange``, so no series value is read
     or written. A call that needs a series value raises SeriesValuesNotReadError, and so does
-    a save that changes the time axis, the framework, the constraints or the name."""
+    a save that changes the time axis, the framework, the constraints, the derived values or
+    the name."""
 
     _stand_ins: SeriesStandIns
     _saved_components: dict[ComponentKey, ComponentModel]

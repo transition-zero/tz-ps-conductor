@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+from tz_ps_expressions import (
+    AttributeFacts,
+    AttributeKind,
+    ConstraintCheckError,
+    Quantity,
+    Selection,
+    build_derived_shape,
+    parse_derived_value,
+)
+from tz_ps_testing.paths import REPOSITORY
+
+CASES = REPOSITORY / "contracts" / "grammar" / "cases.json"
+
+
+class _Lookup:
+    def __init__(self, *, has_network: bool = False) -> None:
+        held = json.loads(CASES.read_text(encoding="utf-8"))["checks"]["attributes"]
+        self._facts = {
+            name: AttributeFacts(
+                AttributeKind(facts["kind"]), facts["over_time"], facts.get("references")
+            )
+            for name, facts in held.items()
+        }
+        self._has_network = has_network
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return self._facts.get(f"{component_type}.{attribute}")
+
+    def has_network(self) -> bool:
+        return self._has_network
+
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
+        return list(quantity.filters[0].values) if quantity.filters else ["gas", "wind"]
+
+
+def _shape_of(text: str, framework: str = "pypsa") -> tuple[bool, bool]:
+    shape = build_derived_shape(parse_derived_value(text), _Lookup(), framework)
+    return shape.has_components, shape.has_time
+
+
+def _refusal_of(text: str, framework: str = "pypsa", *, has_network: bool = False) -> str:
+    with pytest.raises(ConstraintCheckError) as raised:
+        build_derived_shape(parse_derived_value(text), _Lookup(has_network=has_network), framework)
+    return f"{raised.value.position}: {raised.value.message}"
+
+
+@pytest.mark.parametrize(
+    ("text", "shape"),
+    [
+        ("Bus.marginal_price", (True, True)),
+        ("Generator.p_nom_opt", (True, False)),
+        ("Generator.p * Generator.p_max_pu", (True, True)),
+        ("Generator.p / Generator.p_nom", (True, True)),
+        ("max(Generator.p)", (False, False)),
+        ('supply(Generator[carrier="wind"])', (True, True)),
+        ('optimal_capacity(Generator["gas"])', (False, False)),
+        ("capex()", (True, False)),
+        ("capacity_factor(Generator)", (True, False)),
+        ('market_value(Generator["wind"])', (False, False)),
+        ("curtailment()", (True, True)),
+        ("sum(supply(Generator), over=time)", (True, False)),
+        ("sum(opex(), over=components)", (False, True)),
+        (
+            'sum(supply(Generator[carrier like "wind*"]) * Generator.bus.marginal_price)'
+            ' / sum(supply(Generator[carrier like "wind*"]))',
+            (False, False),
+        ),
+    ],
+)
+def test_a_derived_value_reads_results_and_measures_by_shape(
+    text: str, shape: tuple[bool, bool]
+) -> None:
+    # Act
+    found = _shape_of(text)
+
+    # Assert
+    assert found == shape
+
+
+@pytest.mark.parametrize(
+    ("text", "refusal"),
+    [
+        ("supply(Generator.p)", "0: `supply` takes components, or nothing for all of them."),
+        ("supply(Generator, Link)", "0: `supply` takes one value."),
+        ("supply(Generator, over=time)", "23: `supply` takes no `over=`."),
+        ("2 * objective()", "4: `objective` can't be used in a derived value yet."),
+        ("cost(Generator)", "0: There is no function `cost`."),
+        ('Generator[carrier="x"]', "0: Name an attribute after `Generator`."),
+        ("Generator.p_nim", "10: `Generator.p_nim` is not an attribute."),
+    ],
+)
+def test_a_derived_value_refuses_what_it_cannot_read(text: str, refusal: str) -> None:
+    # Act
+    found = _refusal_of(text)
+
+    # Assert
+    assert found == refusal
+
+
+def test_a_built_in_its_framework_does_not_provide_is_refused() -> None:
+    # Act
+    found = _refusal_of("2 * market_value(Generator)", "calliope")
+
+    # Assert
+    assert found == "4: `market_value` isn't available on calliope."
+
+
+def test_a_measure_its_framework_does_not_provide_is_refused() -> None:
+    # Act
+    found = _refusal_of("revenue(Generator)", "calliope")
+
+    # Assert
+    assert found == "0: `revenue` isn't available on calliope."
+
+
+def test_a_measure_aligns_by_component_with_the_other_side() -> None:
+    # Act
+    found = _refusal_of(
+        'supply(Generator[carrier="gas"]) / Generator[carrier="wind"].p_nom_opt',
+        has_network=True,
+    )
+
+    # Assert
+    assert found.startswith("33: The two sides share no component.")

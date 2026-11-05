@@ -18,6 +18,9 @@ import {
 } from "./generated/ExpressionParser";
 import messages from "./generated/messages.json";
 
+/** A constraint compares two sides; a derived value is one expression. */
+export type ExpressionMode = "constraint" | "derived";
+
 /** `position` counts code points, as the API does. */
 export interface SyntaxRefusal {
 	message: string;
@@ -25,6 +28,7 @@ export interface SyntaxRefusal {
 }
 
 interface ExpectedEntry {
+	mode?: ExpressionMode;
 	includes?: string[];
 	tokens?: string[];
 	after?: string;
@@ -32,6 +36,7 @@ interface ExpectedEntry {
 }
 
 const END_TOKEN = "EOF";
+const AFTER_A_VALUE = new Set([END_TOKEN, "PLUS", "MINUS", "STAR", "SLASH"]);
 
 const SENSE_REFUSALS = new Map([
 	[ExpressionParser.GT, "strict_greater"],
@@ -78,7 +83,10 @@ class FirstErrorListener extends BaseErrorListener {
 	}
 }
 
-export function syntaxRefusal(text: string): SyntaxRefusal | undefined {
+export function syntaxRefusal(
+	text: string,
+	mode: ExpressionMode = "constraint",
+): SyntaxRefusal | undefined {
 	const stream = tokenStream(text);
 	const unreadable = lexicalRefusal(stream.getTokens());
 	if (unreadable !== undefined) {
@@ -89,15 +97,35 @@ export function syntaxRefusal(text: string): SyntaxRefusal | undefined {
 	const listener = new FirstErrorListener();
 	parser.addErrorListener(listener);
 	try {
-		const tree = parser.constraint();
-		return first([...refusalsIn(tree)]);
+		if (mode === "constraint") {
+			return first([...refusalsIn(parser.constraint())]);
+		}
+		const tree = parser.expression();
+		const inside = first([...refusalsIn(tree)]);
+		const following = stream.LT(1);
+		if (
+			inside !== undefined ||
+			following === null ||
+			following.type === Token.EOF
+		) {
+			return inside;
+		}
+		return syntaxError(
+			stream,
+			{
+				token: following,
+				expected: AFTER_A_VALUE,
+				tree,
+			},
+			mode,
+		);
 	} catch (error) {
 		if (!(error instanceof StopParse) || listener.error === undefined) {
 			throw error;
 		}
 		return first([
 			...refusalsIn(listener.error.tree),
-			syntaxError(stream, listener.error),
+			syntaxError(stream, listener.error, mode),
 		]);
 	}
 }
@@ -173,6 +201,7 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 function syntaxError(
 	stream: CommonTokenStream,
 	error: FirstError,
+	mode: ExpressionMode,
 ): SyntaxRefusal {
 	const found = error.token;
 	const previous =
@@ -182,6 +211,7 @@ function syntaxError(
 			error.expected,
 			previous === undefined ? undefined : tokenName(previous),
 			found.type === Token.EOF ? undefined : (found.text ?? ""),
+			mode,
 		),
 		position: found.start,
 	};
@@ -198,10 +228,12 @@ function syntaxMessage(
 	expected: Set<string>,
 	previous: string | undefined,
 	found: string | undefined,
+	mode: ExpressionMode,
 ): string {
 	const { syntax } = messages;
 	const entry = (syntax.expected as ExpectedEntry[]).find(
 		(one) =>
+			(one.mode === undefined || one.mode === mode) &&
 			(one.includes === undefined ||
 				one.includes.every((name) => expected.has(name))) &&
 			(one.tokens === undefined ||

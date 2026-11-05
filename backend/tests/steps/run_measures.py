@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,6 +13,7 @@ from tests.steps.api_client import (
     create_network,
     create_project,
     network_url,
+    patch_bytes,
     poll_until_terminal,
     post,
 )
@@ -95,18 +98,58 @@ def _build_group(context: LifecycleContext, listed: str) -> dict[str, str]:
     return dict(zip(_body(context)["group_by"], _parse_names(listed), strict=True))
 
 
-@given(parsers.parse('a succeeded run of the two-bus network in "{project}"/"{network}"'))
-def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+def _run_two_bus_network(
+    lifecycle_context: LifecycleContext,
+    project: str,
+    network: str,
+    extra_components: Sequence[dict[str, Any]] = (),
+    series_change: dict[str, Any] | None = None,
+) -> None:
     client = _client(lifecycle_context)
     create_project(client, project)
     create_network(client, project, network, timesteps=("t0", "t1"))
-    added = add_components(client, TWO_BUS_COMPONENTS, project, network)
+    added = add_components(client, (*TWO_BUS_COMPONENTS, *extra_components), project, network)
     assert all(response.status_code == 201 for response in added), [
         response.json() for response in added
     ]
+    if series_change is not None:
+        patched = patch_bytes(
+            client,
+            f"{network_url(project, network)}/series",
+            json.dumps(series_change).encode("utf-8"),
+            "application/json",
+        )
+        assert patched.is_success, patched.json()
     lifecycle_context.run_id = post(client, f"{network_url(project, network)}/runs").json()["id"]
     finished = poll_until_terminal(client, lifecycle_context.run_id)
     assert finished.json()["status"] == "succeeded", finished.json()
+
+
+@given(parsers.parse('a succeeded run of the two-bus network in "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    _run_two_bus_network(lifecycle_context, project, network)
+
+
+@given(
+    parsers.parse(
+        "a succeeded run of the two-bus network with the extra components {extra} "
+        'in "{project}"/"{network}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, extra: str, project: str, network: str) -> None:
+    _run_two_bus_network(lifecycle_context, project, network, json.loads(extra))
+
+
+@given(
+    parsers.parse(
+        "a succeeded run of the two-bus network with the series change {series} "
+        'and the extra components {extra} in "{project}"/"{network}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, series: str, extra: str, project: str, network: str
+) -> None:
+    _run_two_bus_network(lifecycle_context, project, network, json.loads(extra), json.loads(series))
 
 
 @when(parsers.parse('the run\'s "{measure}" is queried by component'))

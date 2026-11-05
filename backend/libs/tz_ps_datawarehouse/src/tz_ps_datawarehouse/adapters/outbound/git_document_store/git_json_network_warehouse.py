@@ -63,6 +63,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     build_document_with_constraints,
+    build_document_with_derived_values,
     document_without_results,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
@@ -152,6 +153,7 @@ from tz_ps_datawarehouse.errors import (
 from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
+    DerivedValuesChange,
     NetworkWarehouse,
     SeriesChange,
     SeriesWriteResult,
@@ -250,6 +252,10 @@ class _Save:
     """The document renames no series of the parent's partitions, and drops none from a
     partition it still names, so the version carries the parent's partition blobs and the
     mirror keeps its own files."""
+
+    keeps_parent_run_values: bool = False
+    """With ``keeps_parent_partitions``, the version carries the parent's run values file
+    too, so it keeps the parent's results whole."""
 
     copied_from: CopiedFrom | None = None
 
@@ -658,7 +664,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         ):
             self._publish_version(key, project, name, commit_sha)
             return
-        mtime_ns = self._mirror.save_network_onto_held_partitions(key, save.document)
+        mtime_ns = self._mirror.save_network_onto_held_partitions(
+            key, save.document, keeps_run_values=save.keeps_parent_run_values
+        )
         _git.record_mirror_publish(self._root, ref, mtime_ns, commit_sha)
 
     def _read_refs_of(
@@ -810,7 +818,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """The tree, and the document it holds."""
         if save.keeps_parent_partitions and save.parent_sha is not None:
             tree_sha = _git.write_network_tree_over_partitions(
-                self._root, name_segment, save.document, save.parent_sha
+                self._root,
+                name_segment,
+                save.document,
+                save.parent_sha,
+                keeps_run_values=save.keeps_parent_run_values,
             )
             return tree_sha, save.document
         version_to_write = build_version_without_removed_series(
@@ -1129,6 +1141,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 kept_timesteps=write_request.kept_timesteps,
                 series_sources=write_request.series_sources,
                 keeps_parent_partitions=keeps_parent_partitions,
+                keeps_parent_run_values=isinstance(write_request.content, DerivedValuesChange),
                 run_values=_find_run_values(write_request, Path(scratch)),
             )
             return self._write_version(write_request.key, save)
@@ -1141,7 +1154,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         document: dict[str, Any],
     ) -> bool:
         content = write_request.content
-        if isinstance(content, ConstraintsChange):
+        if isinstance(content, ConstraintsChange | DerivedValuesChange):
             return True
         if not isinstance(content, ComponentsChange):
             return False
@@ -1169,6 +1182,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         parent = self._read_document_at_commit(name_segment, parent_sha)
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
+        if isinstance(content, DerivedValuesChange):
+            return build_document_with_derived_values(parent, content.derived_values)
         # A series change is an edit, so it clears the last solve as every other edit does.
         cleared = document_without_results(parent)
         if isinstance(content, TimestepsChange):

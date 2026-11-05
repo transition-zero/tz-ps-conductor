@@ -7,10 +7,12 @@ from tz_ps_expressions import (
     Quantity,
     iterate_references,
     parse_constraint,
+    parse_derived_value,
 )
 from tz_ps_models import (
     ConstraintProblem,
     CustomConstraint,
+    DerivedValue,
     NetworkModel,
     ProblemSeverity,
     QuantityMatchCount,
@@ -19,6 +21,7 @@ from tz_ps_models import (
 from tz_ps_pypsa.constraint_forms import (
     NetworkLookup,
     calculate_match_counts,
+    list_derived_form_problems,
     list_form_problems,
 )
 
@@ -38,6 +41,23 @@ def list_constraint_problems(
         problems += [
             ConstraintProblem(index, constraint.name, message, position, severity)
             for message, position, severity in list_form_problems(network, parsed)
+        ]
+    return problems
+
+
+def list_derived_problems(
+    network: NetworkModel, derived_values: Sequence[DerivedValue]
+) -> list[ConstraintProblem]:
+    problems: list[ConstraintProblem] = []
+    for index, held in enumerate(derived_values):
+        try:
+            expression = parse_derived_value(held.expression)
+        except ConstraintSyntaxError as refusal:
+            problems.append(ConstraintProblem(index, held.name, refusal.message, refusal.position))
+            continue
+        problems += [
+            ConstraintProblem(index, held.name, message, position, severity)
+            for message, position, severity in list_derived_form_problems(network, expression)
         ]
     return problems
 

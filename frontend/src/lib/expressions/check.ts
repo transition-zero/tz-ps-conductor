@@ -34,7 +34,7 @@ export type FindAttribute = (
 	attribute: string,
 ) => AttributeFacts | undefined;
 
-interface Filter {
+export interface Filter {
 	key: string;
 	values: string[];
 	operator: string;
@@ -362,7 +362,10 @@ function buildCall(name: NameContext, node: ArgumentsContext): Node {
 	};
 }
 
-function buildReference(type: NameContext, node: ReferenceContext): Node {
+export function buildReference(
+	type: NameContext,
+	node: ReferenceContext,
+): Extract<Node, { kind: "quantity" | "selection" }> {
 	const selection = node.selection();
 	const filters = selection === null ? [] : buildSelection(selection);
 	const names = node.name();
@@ -385,7 +388,7 @@ function buildReference(type: NameContext, node: ReferenceContext): Node {
 	};
 }
 
-function buildSelection(node: SelectionContext): Filter[] {
+export function buildSelection(node: SelectionContext): Filter[] {
 	const names = node.names();
 	if (names === null) {
 		return node.filter().map(buildFilter);
