@@ -29,7 +29,7 @@ from tz_ps_composer import Project
 from tz_ps_composer.dependencies import build_object_store, get_warehouse
 from tz_ps_composer.series_patch_lines import iterate_item_lines, iterate_series_lines
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.memory]
 
 TIMESTEP_COUNT = 8_760
 """One year of hourly values, which is the size #208 §11 names."""

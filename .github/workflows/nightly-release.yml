@@ -135,6 +135,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/backend-tests.yml
     with:
+      memory: true
       os: ubuntu-latest
       pythons: ${{ needs.versions.outputs.all }}
       calliope_python: ${{ needs.versions.outputs.version }}
@@ -145,6 +146,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/backend-tests.yml
     with:
+      memory: true
       os: windows-latest
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
@@ -155,6 +157,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/backend-tests.yml
     with:
+      memory: true
       os: macos-self-hosted
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
