@@ -3,11 +3,19 @@ name = "tz-ps-solver-sienna"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
 # The solver starts the Julia runtime in backend/runtimes/sienna as a subprocess and never
-# imports or links it.
+# imports or links it. tz-ps-sienna builds the run directory's document and
+# tz-ps-sienna-hdf5 its series file; tz-ps-solver-support reads the input handover and
+# writes the output handover.
 dependencies = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-sienna",
+    "tz-ps-sienna-hdf5",
+    "tz-ps-solver-support",
+    # Imported directly to place the runtime's results, not merely reached through
+    # tz-ps-solver-support.
+    "pandas>=3.0.5",
+    "pydantic>=2.7",
 ]
 
 # Enables this solver by installation: the runner's registry discovers this entry point
@@ -34,6 +42,8 @@ packages = ["src/tz_ps_solver_sienna"]
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-sienna = { workspace = true }
+tz-ps-sienna-hdf5 = { workspace = true }
+tz-ps-solver-support = { workspace = true }
 tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]

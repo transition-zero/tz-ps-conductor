@@ -465,8 +465,8 @@ def test_the_entrypoint_refuses_an_unknown_mode_before_it_checks_the_data_folder
 
 # Built images are named by these variables, which the sienna-runtime workflow's image leg
 # sets after it builds both targets. Elsewhere the tests that run an image skip.
-_MAIN_IMAGE_VARIABLE = "TZ_PS_COMPOSER_IMAGE"
-_SIENNA_IMAGE_VARIABLE = "TZ_PS_COMPOSER_SIENNA_IMAGE"
+_MAIN_IMAGE_VARIABLE = "TZ_PS_IMAGE"
+_SIENNA_IMAGE_VARIABLE = "TZ_PS_SIENNA_IMAGE"
 _PROBE = Path(__file__).resolve().parent / "support" / "sienna_image_probe.py"
 _C_SYS5 = Path(__file__).resolve().parent / "fixtures" / "sienna"
 # Decision 42's cold-start bound: the start-up allowance's default. A solve also compiles

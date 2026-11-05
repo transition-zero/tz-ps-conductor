@@ -465,9 +465,24 @@ A limit that you set wins over the fraction. Choose it so that it fits the machi
 container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory
 the API uses, must be less than the container's limit.
 
-A Sienna solve needs a `solve_memory_limit_bytes` of at least 3 GiB
-(`3221225472`), because the Julia runtime the solve process starts inherits the same limit
-and does not start below it.
+A Sienna solve's Julia runtime needs at least 3 GiB (`3221225472`), and does not start
+below it. Where that memory comes from depends on how the runtime runs:
+
+- **As a container, on a laptop.** The container's limit is
+  `sienna.runtime_memory_limit_bytes`, 4 GiB by default. Below 3 GiB the Sienna solver is
+  not loaded, and the log says why. On Linux the container's memory comes from the same
+  machine, so count it for each Sienna solve in addition to `solve_memory_limit_bytes`. On
+  macOS and Windows the container runs in the container runtime's virtual machine, so that
+  machine must have the limit free for each Sienna solve that runs at once.
+- **As a subprocess, in the Sienna image.** The runtime inherits the solve process's limit,
+  so `solve_memory_limit_bytes` must be at least 3 GiB.
+
+```json
+{"sienna": {"runtime_memory_limit_bytes": 6442450944, "container_cli": "podman"}}
+```
+
+`sienna.container_cli` names the container CLI to use. Without it, Composer looks for
+`docker` on `PATH`, then `podman`.
 
 `compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
 and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap,

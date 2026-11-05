@@ -35,6 +35,9 @@ class SolveLimits:
 
 
 DEFAULT_LOG_POLL_SECONDS = 1.0
+DEFAULT_START_UP_SECONDS = 300.0
+DEFAULT_WRITING_SECONDS = 60.0
+DEFAULT_GRACE_SECONDS = 30.0
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,19 @@ class RuntimeAllowances:
     solve_memory_limit_bytes: int | None = None
     """How much the solve process may grow, which a runtime it starts inherits, or ``None``
     when no limit applies. It is not ``SolveLimits.memory_limit_bytes``, the queries' limit."""
+
+    start_up_seconds: float = DEFAULT_START_UP_SECONDS
+    """From the runtime's launch until it starts solving."""
+
+    writing_seconds: float = DEFAULT_WRITING_SECONDS
+    """From when the runtime starts writing its results until it exits."""
+
+    maximum_solve_seconds: float | None = None
+    """How long the runtime may solve when the run sets no time limit; ``None`` for no
+    limit."""
+
+    grace_seconds: float = DEFAULT_GRACE_SECONDS
+    """How long a runtime ended for overrunning has after SIGTERM before SIGKILL."""
 
 
 @dataclass(frozen=True)
@@ -66,6 +82,15 @@ class SolverDependencies:
     ``SolveRequest.log``."""
 
     runtime_allowances: RuntimeAllowances = RuntimeAllowances()
+
+    config: Mapping[str, object] = field(default_factory=dict)
+    """The config document's section named for the solver's framework, as written. The
+    solver checks it: no other package knows what a framework's settings are."""
+
+    storage_root: Path | None = None
+    """The same in the API process and in each of its solve processes, unlike
+    ``limits.spill_directory``. A solver that leaves a runtime outside its process names
+    its owner with it, so the API process can find what a solve process left."""
 
 
 class SolverLog(Protocol):
@@ -262,6 +287,23 @@ class StoppableSolver(Protocol):
         """End everything this solver started that still runs, and return once it has ended
         or the solver's own grace period has passed. Record no outcome: a stop is not a
         cancel, and the durable runner solves a stopped run again when it next starts."""
+        ...
+
+
+@runtime_checkable
+class DetachedRuntimeSolver(Protocol):
+    """A solver whose runtime does not end with the solve process, such as a container that
+    the container daemon owns. The process that starts solve processes calls both."""
+
+    def discard_solve_runtimes(self, solve_id: str) -> None:
+        """End every runtime that the solve ``solve_id`` started on this machine and that
+        still runs. Called after each solve process ends, however it ended. Must not raise."""
+        ...
+
+    def discard_left_runtimes(self) -> None:
+        """End every runtime that an earlier process left running for this storage root.
+        Call it before any solve of this process starts: it ends a running solve's runtime
+        too. Must not raise."""
         ...
 
 

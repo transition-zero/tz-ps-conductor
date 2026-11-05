@@ -17,6 +17,7 @@ from typing import Protocol
 
 from tz_ps_models import FailureReason, LogLine, SolveOptions
 from tz_ps_ports import (
+    DetachedRuntimeSolver,
     NetworkHandover,
     ProvisioningGuide,
     SolveCancellation,
@@ -109,7 +110,9 @@ class SolveProcessSettings:
     """How long a cancel or a stop waits after SIGTERM before it sends SIGKILL."""
 
 
-class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, StoppableSolver):
+class LocalProcessSolver(
+    Solver, SolveOptionsBuilder, ProvisioningGuide, StoppableSolver, DetachedRuntimeSolver
+):
     def __init__(self, solver: Solver, settings: SolveProcessSettings) -> None:
         self.framework = solver.framework
         self._solver = solver
@@ -137,7 +140,16 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, Stoppab
             exit_code, response = self._run_process(directory, request)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
+            self.discard_solve_runtimes(request.solve_id)
         return _take_response(response, exit_code, request)
+
+    def discard_solve_runtimes(self, solve_id: str) -> None:
+        if isinstance(self._solver, DetachedRuntimeSolver):
+            self._solver.discard_solve_runtimes(solve_id)
+
+    def discard_left_runtimes(self) -> None:
+        if isinstance(self._solver, DetachedRuntimeSolver):
+            self._solver.discard_left_runtimes()
 
     def stop(self) -> None:
         """Each solve then answers with no response, as a solve process ended from outside

@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TypeVar, cast
 
@@ -360,8 +361,10 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
     solvers = SolverRegistry(
         build_solver_dependencies(storage, object_store),
         lambda solver: LocalProcessSolver(solver, settings),
+        read_solver_config,
     )
     solvers.discover()
+    solvers.discard_left_runtimes()
     return solvers
 
 
@@ -369,9 +372,21 @@ def build_solver(framework: str) -> Solver:
     """The framework's solver as its entry point's factory creates it, not wrapped in a
     ``LocalProcessSolver``, so it works in this process. Raises ``UnknownSolverError``."""
     storage = get_config(StorageConfig)
-    solvers = SolverRegistry(build_solver_dependencies(storage, build_object_store(storage)))
+    solvers = SolverRegistry(
+        build_solver_dependencies(storage, build_object_store(storage)),
+        read_config=read_solver_config,
+    )
     solvers.discover_framework(framework)
     return solvers.get_solver(framework)
+
+
+def read_solver_config(framework: str) -> Mapping[str, object]:
+    """The section named for ``framework``, as written. The solver checks its content, so
+    this package knows no framework's settings."""
+    section = _read_raw_sections().get(framework, {})
+    if not isinstance(section, Mapping):
+        raise InvalidConfigError(f"config key {framework!r} must be a mapping of settings")
+    return section
 
 
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
@@ -396,7 +411,8 @@ def build_solver_dependencies(
         object_store,
         memory.build_limits(storage.resolved_root_path),
         get_config(DurableConfig).log_poll_seconds,
-        memory.build_runtime_allowances(),
+        get_config(ComputeConfig).build_runtime_allowances(memory),
+        storage_root=storage.resolved_root_path,
     )
 
 

@@ -9,12 +9,13 @@ import tomllib
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Final
 
 MINIMUM_SOLVE_MEMORY_LIMIT_BYTES: Final = 3 * 1024**3
-"""3 GiB. The runtime inherits the solve process's limit, and c_sys5 peaked at about
-2.15 GiB in the runtime image."""
+"""3 GiB: the least memory the runtime is given, as a container's limit or as the solve
+process's limit that a subprocess inherits. c_sys5 peaked at about 2.15 GiB in the runtime
+image."""
 
 PROJECT: Final = Path(__file__).resolve().parents[4] / "runtimes" / "sienna"
 """The Julia project in the checkout. The Sienna packages are installed from a checkout
@@ -81,19 +82,22 @@ def is_instantiated(manifest: Path, depots: Sequence[Path]) -> bool:
 
 @dataclass(frozen=True)
 class Runtime:
-    julia: Path
-    project: Path
+    julia: PurePath
+    project: PurePath
 
-    def build_command(self, run_directory: Path, *, heap_size_hint_bytes: int) -> list[str]:
+    def build_command(
+        self, run_directory: PurePath, *, heap_size_hint_bytes: int | None
+    ) -> list[str]:
         """``--compiled-modules=existing`` and ``--pkgimages=existing`` stop Julia
         precompiling, which would start child processes and write to the depot."""
+        hint = [] if heap_size_hint_bytes is None else [f"--heap-size-hint={heap_size_hint_bytes}"]
         return [
             str(self.julia),
             "--startup-file=no",
             f"--project={self.project}",
             "--compiled-modules=existing",
             "--pkgimages=existing",
-            f"--heap-size-hint={heap_size_hint_bytes}",
+            *hint,
             str(self.project / "solve.jl"),
             str(run_directory),
         ]

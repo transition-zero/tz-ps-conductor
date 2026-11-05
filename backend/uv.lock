@@ -4158,9 +4158,13 @@ name = "tz-ps-solver-sienna"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_solver_sienna" }
 dependencies = [
+    { name = "pandas" },
+    { name = "pydantic" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-sienna" },
+    { name = "tz-ps-sienna-hdf5" },
+    { name = "tz-ps-solver-support" },
 ]
 
 [package.dev-dependencies]
@@ -4170,9 +4174,13 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pandas", specifier = ">=3.0.5" },
+    { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-sienna", editable = "libs/tz_ps_sienna" },
+    { name = "tz-ps-sienna-hdf5", editable = "libs/tz_ps_sienna_hdf5" },
+    { name = "tz-ps-solver-support", editable = "libs/tz_ps_solver_support" },
 ]
 
 [package.metadata.requires-dev]

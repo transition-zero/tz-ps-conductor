@@ -784,3 +784,55 @@ def test_a_process_group_that_cannot_be_built_leaves_no_solve_process_running(
     # Assert
     (process,) = started
     assert not process.is_alive()
+
+
+class _DetachingInner(_Inner):
+    def __init__(self) -> None:
+        super().__init__()
+        self.discarded: list[str] = []
+        self.left_discarded = 0
+
+    def discard_solve_runtimes(self, solve_id: str) -> None:
+        self.discarded.append(solve_id)
+
+    def discard_left_runtimes(self) -> None:
+        self.left_discarded += 1
+
+
+def test_the_runtimes_a_solve_left_are_discarded_once_its_process_ends(tmp_path: Path) -> None:
+    # Arrange
+    inner = _DetachingInner()
+
+    # Act
+    _solver(tmp_path, stand_ins.build_a_success, inner).solve(_request())
+
+    # Assert
+    assert inner.discarded == ["run-1"]
+
+
+def test_the_runtimes_a_failed_solve_left_are_discarded_too(tmp_path: Path) -> None:
+    # Arrange
+    inner = _DetachingInner()
+    failing = functools.partial(stand_ins.build_a_refusal, FailureReason.INFEASIBLE, "no optimum")
+
+    # Act
+    with pytest.raises(SolveError):
+        _solver(tmp_path, failing, inner).solve(_request())
+
+    # Assert
+    assert inner.discarded == ["run-1"]
+
+
+def test_discarding_left_runtimes_is_the_inner_solvers(tmp_path: Path) -> None:
+    inner = _DetachingInner()
+
+    _solver(tmp_path, stand_ins.build_a_success, inner).discard_left_runtimes()
+
+    assert inner.left_discarded == 1
+
+
+def test_a_solver_with_no_detached_runtime_discards_nothing(tmp_path: Path) -> None:
+    solver = _solver(tmp_path, stand_ins.build_a_success, _Inner())
+
+    solver.discard_left_runtimes()
+    solver.solve(_request())

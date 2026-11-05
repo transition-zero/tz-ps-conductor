@@ -16,8 +16,8 @@ from tz_ps_ports import ProvisioningError
 from tz_ps_solver_sienna.pins import Pins
 
 CONTAINER_CLIS: Final = ("docker", "podman")
-"""Searched in this order (design decision 39). Podman takes the same arguments for every
-command Composer runs."""
+"""Searched in this order, unless ``sienna.container_cli`` names one. Podman takes the same
+arguments for every command Composer runs but the user mapping."""
 
 _NO_CONTAINER_CLI: Final = (
     "no container CLI was found on PATH: the Sienna runtime runs as a container, so install "
@@ -38,7 +38,10 @@ class CommandRunner(Protocol):
 
 class SubprocessRunner:
     """``run`` leaves the output on this process's console, so the engineer sees the pull's
-    progress."""
+    progress. A command still running after ``timeout_seconds`` is killed, and fails."""
+
+    def __init__(self, timeout_seconds: float | None = None) -> None:
+        self._timeout_seconds = timeout_seconds
 
     def run(self, command: Sequence[str]) -> None:
         self._run(command, capture=False)
@@ -49,8 +52,16 @@ class SubprocessRunner:
     def _run(self, command: Sequence[str], *, capture: bool) -> str:
         try:
             completed = subprocess.run(
-                list(command), check=False, capture_output=capture, text=True
+                list(command),
+                check=False,
+                capture_output=capture,
+                text=True,
+                timeout=self._timeout_seconds,
             )
+        except subprocess.TimeoutExpired as error:
+            raise ProvisioningError(
+                f"{' '.join(command)} did not finish in {self._timeout_seconds:g} s"
+            ) from error
         except OSError as error:
             raise ProvisioningError(f"could not run {' '.join(command)}: {error}") from error
         if completed.returncode != 0:
@@ -58,8 +69,8 @@ class SubprocessRunner:
         return completed.stdout or ""
 
 
-def find_container_cli(path: str) -> str | None:
-    for name in CONTAINER_CLIS:
+def find_container_cli(path: str, configured: str | None = None) -> str | None:
+    for name in (configured,) if configured else CONTAINER_CLIS:
         found = shutil.which(name, path=path) if path else None
         if found is not None:
             return found
@@ -72,10 +83,11 @@ class Provisioning:
     path: str
     """The ``PATH`` to search for a container CLI."""
     runner: CommandRunner
+    configured_cli: str | None = None
 
 
 def provision_runtime(provisioning: Provisioning) -> None:
-    cli = find_container_cli(provisioning.path)
+    cli = find_container_cli(provisioning.path, provisioning.configured_cli)
     if cli is None:
         raise ProvisioningError(_NO_CONTAINER_CLI)
     pins = provisioning.pins

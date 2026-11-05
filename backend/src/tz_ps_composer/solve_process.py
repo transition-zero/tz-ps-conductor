@@ -13,6 +13,7 @@ from tz_ps_models import NamedModel
 from tz_ps_ports import SolverDependencies, SolveRequest, SolveRequestRecord, SolverLog
 from tz_ps_runner import PreparedSolve, SolveProcessLog, SolverRegistry
 
+from tz_ps_composer.compute_config import ComputeConfig
 from tz_ps_composer.dependencies import (
     build_logging_config,
     build_memory_limits,
@@ -67,5 +68,6 @@ def _build_solver_dependencies(storage: StorageConfig, directory: Path) -> Solve
         build_object_store(storage),
         memory.build_limits_in(directory),
         get_config(DurableConfig).log_poll_seconds,
-        memory.build_runtime_allowances(),
+        get_config(ComputeConfig).build_runtime_allowances(memory),
+        storage_root=storage.resolved_root_path,
     )

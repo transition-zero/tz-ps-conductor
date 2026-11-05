@@ -178,6 +178,20 @@ class TestBuildPreparedSolve:
         (dependencies,) = registry.dependencies
         assert dependencies.runtime_allowances.solve_memory_limit_bytes == limit
 
+    def test_the_solver_is_told_the_storage_root_the_api_gives_its_solvers(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        api_side = dependencies.build_solver_dependencies(_storage(tmp_path), InMemoryObjectStore())
+
+        # Act
+        _, registry, _ = _build_with(monkeypatch, tmp_path)
+
+        # Assert
+        (solve_side,) = registry.dependencies
+        assert solve_side.storage_root == api_side.storage_root
+        assert solve_side.storage_root == _storage(tmp_path).resolved_root_path
+
 
 class _Stop(Exception):
     pass
@@ -331,7 +345,11 @@ print(before, library in sys.modules)
 
 @pytest.mark.parametrize(
     ("framework", "library"),
-    [("pypsa", "pypsa"), pytest.param("calliope", "calliope", marks=pytest.mark.calliope)],
+    [
+        ("pypsa", "pypsa"),
+        pytest.param("calliope", "calliope", marks=pytest.mark.calliope),
+        ("sienna", "h5py"),
+    ],
 )
 def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
     framework: str, library: str

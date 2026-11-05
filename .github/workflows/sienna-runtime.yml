@@ -6,7 +6,8 @@ name: Sienna runtime
 # digest goes in backend/runtimes/sienna/pins.toml and the Dockerfile's SIENNA_RUNTIME in a
 # reviewed commit. The image leg builds the main image and the -sienna image, from the new
 # runtime on dispatch and from the pinned one on schedule, and runs the image tests
-# against both, the cold start included.
+# against both, the cold start included. The solves leg provisions the pinned runtime and
+# solves Sienna networks through Composer.
 on:
   schedule:
     - cron: "45 3 * * *"
@@ -97,6 +98,47 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
         working-directory: .
 
+  solves:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
+    # A test that needs the runtime fails here when it is missing, and skips on every other job.
+    env:
+      TZ_PS_SIENNA_RUNTIME_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Sync dependencies
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --extra pypsa --extra sienna
+
+      # The runtime image is private for now (design decision 39), so the provision cannot
+      # pull it anonymously.
+      - name: Log in to GHCR
+        working-directory: .
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Provision the runtime
+        run: uv run tz-ps-composer provision sienna
+
+      - name: Solve c_sys5 under the solve memory limit
+        run: uv run pytest -m julia --durations=30 tests/test_sienna_runtime_memory_limit.py
+
+      # The Sienna solve scenarios submit runs through Composer and read the results back.
+      - name: Solve Sienna networks through Composer
+        run: uv run pytest -m julia --durations=30 tests/test_features.py
+
   image:
     needs: runtime-manifest
     # Runs on schedule, when runtime-manifest is skipped, against the pinned runtime.
@@ -144,10 +186,10 @@ jobs:
           if [ -n "$NEW_RUNTIME" ]; then
             runtime=(--build-arg SIENNA_RUNTIME="$NEW_RUNTIME")
           fi
-          docker build --build-arg VERSION="$version" -t "tz-ps-composer:$version" .
-          docker build --build-arg VERSION="$version" "${runtime[@]}" --target sienna -t "tz-ps-composer:$version-sienna" .
-          echo "TZ_PS_COMPOSER_IMAGE=tz-ps-composer:$version" >> "$GITHUB_ENV"
-          echo "TZ_PS_COMPOSER_SIENNA_IMAGE=tz-ps-composer:$version-sienna" >> "$GITHUB_ENV"
+          time docker build --build-arg VERSION="$version" -t "tz-ps-composer:$version" .
+          time docker build --build-arg VERSION="$version" "${runtime[@]}" --target sienna -t "tz-ps-composer:$version-sienna" .
+          echo "TZ_PS_IMAGE=tz-ps-composer:$version" >> "$GITHUB_ENV"
+          echo "TZ_PS_SIENNA_IMAGE=tz-ps-composer:$version-sienna" >> "$GITHUB_ENV"
 
       # The image tests only run the two tagged images, which the prune keeps; it frees
       # about 6 GB of build stages and cache.

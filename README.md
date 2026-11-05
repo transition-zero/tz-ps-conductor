@@ -22,9 +22,10 @@ options for executing models.
 - **Be PyPSA-native at launch, framework-agnostic by design.** Ship with full PyPSA support. Architect
   components so OSeMOSYS, Sienna, PLEXOS and others can be added with an interopability layer providing
   conversion between models.
-- **Run fully locally with no dependency.** A developer can install, run, and complete a full workflow
-  on their own machine without cloud resources or any connecting to any other services. The tool should
-  work on Windows, ARM Mac and Linux easily.
+- **Run fully locally.** A developer can install, run and complete a full workflow on their own machine
+  without cloud resources. PyPSA and Calliope need nothing else. Sienna needs a container runtime, such
+  as Docker Desktop or Podman, and one image pull. The tool should work on Windows, ARM Mac and Linux
+  easily.
 - **Python native.** All backend code will be developed in Python.
 - Has both a CLI (via Python) and UI (React-based front-end).
 

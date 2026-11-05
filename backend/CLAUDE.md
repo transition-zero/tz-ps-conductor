@@ -44,6 +44,7 @@ stays here.
 - `libs/tz_ps_pypsa/CLAUDE.md`: registry tokens, the whitespace strip on import.
 - `libs/tz_ps_local_objectstore/CLAUDE.md`: discarding an absent key.
 - `libs/tz_ps_sienna/CLAUDE.md`: what a Sienna reference holds.
+- `libs/tz_ps_solver_sienna/CLAUDE.md`: no retry of a runtime failure.
 - `libs/tz_ps_solver_support/CLAUDE.md`: no `PIVOT` in `read_wide_frames`.
 - `src/CLAUDE.md` (`tz_ps_composer`): the component handle's dry run, the by-name
   `Project`/`Network` shape.
@@ -128,7 +129,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A test in `tests/` that waits on a solve, an import or a child process waits through
   `tests/support/waits.py`** (`wait_until`, `TIMEOUT_SECONDS`), never a deadline of its
   own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
-  something did not happen by waiting it out.
+  something did not happen by waiting it out. A wait on a solver runtime takes
+  `SOLVER_RUNTIME_TIMEOUT_SECONDS`, because the runtime may spend its whole start-up
+  allowance before its solve begins (owner, 2026-11-04).
 - **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
   never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
   folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).

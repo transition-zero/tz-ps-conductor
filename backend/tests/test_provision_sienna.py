@@ -26,8 +26,9 @@ _EXE = ".exe" if sys.platform == "win32" else ""
 
 @dataclass
 class _FakeContainerCli:
-    """Answers ``pull`` and ``image inspect`` as a container CLI would, and records each
-    call. ``served`` is the digest the registry holds under the pinned reference."""
+    """Answers ``version``, ``pull`` and ``image inspect`` as a container CLI whose daemon
+    runs would, and records each call. ``served`` is the digest the registry holds under the
+    pinned reference."""
 
     served: str | None
     pulled: bool = False
@@ -42,6 +43,8 @@ class _FakeContainerCli:
 
     def read_output(self, command: Sequence[str]) -> str:
         self.calls.append(tuple(command))
+        if command[1] == "version":
+            return ""
         assert tuple(command[1:3]) == ("image", "inspect")
         if not self.pulled:
             raise ProvisioningError(f"{' '.join(command)} exited with code 1")
@@ -59,7 +62,7 @@ def _use_a_machine_with_docker(
     monkeypatch.setenv("PATH", str(bin_directory))
     cli = _FakeContainerCli(served)
     monkeypatch.setattr(solver, "read_pins", lambda: Pins(_IMAGE, _DIGEST))
-    monkeypatch.setattr(solver, "SubprocessRunner", lambda: cli)
+    monkeypatch.setattr(solver, "SubprocessRunner", lambda **_: cli)
     return cli
 
 

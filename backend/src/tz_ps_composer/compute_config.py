@@ -10,9 +10,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import ConfigDict, Field, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from tz_ps_models import Config
-from tz_ps_ports import RuntimeAllowances, SolveLimits
+from tz_ps_ports import (
+    DEFAULT_START_UP_SECONDS,
+    DEFAULT_WRITING_SECONDS,
+    RuntimeAllowances,
+    SolveLimits,
+)
 
 from tz_ps_composer.errors import InvalidConfigError
 
@@ -34,6 +39,18 @@ SPILL_DIRECTORY = "solve-spill"
 SOLVE_PROCESS_DIRECTORY = "solve-processes"
 
 
+class RuntimeAllowanceConfig(BaseModel):
+    """How long a solver runtime may take over each stretch of a solve; a solver that starts
+    no runtime ignores it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    start_up_seconds: float = Field(default=DEFAULT_START_UP_SECONDS, gt=0)
+    writing_seconds: float = Field(default=DEFAULT_WRITING_SECONDS, gt=0)
+    maximum_solve_seconds: float | None = Field(default=None, gt=0)
+    """Applies only to a run that sets no time limit of its own."""
+
+
 @dataclass(frozen=True)
 class MemoryLimits:
     solve_memory_limit_bytes: int | None
@@ -53,9 +70,6 @@ class MemoryLimits:
             self.solve_memory_limit_bytes,
             self.visible_memory_bytes,
         )
-
-    def build_runtime_allowances(self) -> RuntimeAllowances:
-        return RuntimeAllowances(solve_memory_limit_bytes=self.solve_memory_limit_bytes)
 
 
 class ComputeConfig(Config):
@@ -84,6 +98,8 @@ class ComputeConfig(Config):
     """No limit on what a solve process may use: a solve larger than the machine uses swap.
     The queries still spill, at a limit worked out from the visible memory, and
     ``solve_memory_fraction`` is ignored."""
+
+    runtime_allowances: RuntimeAllowanceConfig = RuntimeAllowanceConfig()
 
     @model_validator(mode="after")
     def _validate_no_limit_without_a_solve_limit(self) -> ComputeConfig:
@@ -140,6 +156,16 @@ class ComputeConfig(Config):
             )
         _validate_query_limit_below_solve_limit(solve_limit, query_limit, InvalidConfigError)
         return MemoryLimits(solve_limit, query_limit, visible_memory_bytes)
+
+    def build_runtime_allowances(self, memory_limits: MemoryLimits) -> RuntimeAllowances:
+        held = self.runtime_allowances
+        return RuntimeAllowances(
+            solve_memory_limit_bytes=memory_limits.solve_memory_limit_bytes,
+            start_up_seconds=held.start_up_seconds,
+            writing_seconds=held.writing_seconds,
+            maximum_solve_seconds=held.maximum_solve_seconds,
+            grace_seconds=self.solve_grace_seconds,
+        )
 
 
 def _validate_query_limit_below_solve_limit(

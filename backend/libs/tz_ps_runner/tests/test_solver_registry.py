@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import importlib.metadata
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import pytest
 from tz_ps_ports import NetworkHandover, Solver, SolverDependencies, SolveRequest
@@ -210,3 +210,65 @@ def test_discovering_one_framework_creates_no_other_frameworks_solver(
 
     # Assert
     assert (solver.framework, created) == ("pypsa", ["pypsa"])
+
+
+def test_a_plugin_is_created_with_its_own_config_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    seen: dict[str, Mapping[str, object]] = {}
+
+    def _factory(framework: str) -> Callable[[], Callable[[SolverDependencies], _Stub]]:
+        def _build(given: SolverDependencies) -> _Stub:
+            seen[framework] = given.config
+            return _Stub(framework)
+
+        return lambda: _build
+
+    _fake_entry_points(
+        monkeypatch,
+        _EntryPoint("sienna", _factory("sienna")),
+        _EntryPoint("pypsa", _factory("pypsa")),
+    )
+    sections: dict[str, Mapping[str, object]] = {"sienna": {"container_cli": "podman"}}
+    registry = SolverRegistry(
+        SolverDependencies(InMemoryObjectStore()),
+        read_config=lambda framework: sections.get(framework, {}),
+    )
+
+    # Act
+    registry.discover()
+
+    # Assert
+    assert seen == {"sienna": {"container_cli": "podman"}, "pypsa": {}}
+
+
+class _Detaching(_Stub):
+    def __init__(self, framework: str, *, fails: bool = False) -> None:
+        super().__init__(framework)
+        self.left_discarded = 0
+        self._fails = fails
+
+    def discard_solve_runtimes(self, solve_id: str) -> None:
+        pass
+
+    def discard_left_runtimes(self) -> None:
+        self.left_discarded += 1
+        if self._fails:
+            raise RuntimeError("the container CLI did not answer")
+
+
+def test_discarding_left_runtimes_reaches_every_solver_that_has_them() -> None:
+    # Arrange
+    registry = _registry()
+    failing = _Detaching("calliope", fails=True)
+    detaching = _Detaching("sienna")
+    registry.add_solver(failing)
+    registry.add_solver(detaching)
+    registry.add_solver(_Stub("pypsa"))
+
+    # Act
+    registry.discard_left_runtimes()
+
+    # Assert
+    assert (failing.left_discarded, detaching.left_discarded) == (1, 1)

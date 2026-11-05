@@ -179,17 +179,24 @@ A solver runtime is the program a solver starts, outside Composer's process, to 
 solve (`GLOSSARY.md`). Sienna's Julia project is the first. The Sienna design
 (`docs/specs/2026-10-20-sienna-framework-design.md`) holds the protocol.
 
-- **A solver runtime runs as a subprocess, everywhere.** The solver starts it inside the
-  solve process that runs the solver, in that process's group on POSIX and its job object
-  on Windows, on a laptop, in CI and in the image, and talks to it only through files in a
-  run directory and its exit status. The solve process ends the runtime with itself. It
-  never runs in Composer's process, so there is no juliacall: a crash in the runtime must
-  not take the worker down. Nothing starts it with `docker run` or as a sidecar, because
-  Cloud Run gives a container no Docker socket.
-  `tz-ps-composer provision <framework>` pulls the runtime image that
-  `backend/runtimes/<framework>/pins.toml` names by digest, through Docker or Podman, and a
-  `julia` on PATH with the project instantiated also counts as provisioned. A run never
-  provisions. The image copies the runtime in from that same pinned image.
+- **A solver runtime runs outside Composer's process, never inside it.** There is no
+  juliacall: a crash in the runtime must not take the worker down. The solver talks to it
+  only through files in a run directory and its exit status. It runs in one of two ways:
+  - **On a laptop, as a container** of the image that `backend/runtimes/<framework>/pins.toml`
+    names by digest, through the CLI that `<framework>.container_cli` names, or else the
+    first of `docker` and `podman` on PATH. The container daemon owns it, so ending the solve
+    process does not end it: the solver must implement `DetachedRuntimeSolver`, and the
+    containers carry labels so that Composer ends those a solve or an earlier Composer left.
+  - **In the image, and wherever a `julia` on PATH has the project instantiated, as a
+    subprocess** of the solve process, in its group on POSIX and its job object on Windows,
+    so the solve process ends it with itself. The hosted service cannot run a container per
+    solve, because Cloud Run gives a container no Docker socket. The image copies the
+    runtime in from the same pinned image.
+
+  `tz-ps-composer provision <framework>` pulls the pinned image. A run never provisions.
+- **A solver reads its own config section.** The composer passes the section named for the
+  framework, as written, in `SolverDependencies.config`, and the solver checks it with its
+  own model. The composer knows no framework's settings.
 - **The licence boundary is that process boundary.** Composer is Apache-2.0. Composer never
   imports or links runtime code, and the import-linter contracts enforce that. A runtime
   whose licence allows it may live in `backend/runtimes/<framework>/`. A runtime whose

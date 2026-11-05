@@ -9,6 +9,8 @@ from tz_ps_solver_sienna.pins import read_pins
 from tz_ps_solver_sienna.runtime import PROJECT
 from tz_ps_testing.paths import REPOSITORY
 
+from tests.support.sienna_provisioned import RUNTIME_REQUIRED_VARIABLE
+
 _WORKFLOW = REPOSITORY / ".github" / "workflows" / "sienna-runtime.yml"
 _CONTAINERFILE = PROJECT / "Containerfile"
 
@@ -58,6 +60,35 @@ def test_one_multi_architecture_manifest_is_pushed_to_ghcr_on_dispatch_only() ->
     assert read_pins().image in str(_load()["env"])
 
 
+def test_the_solves_leg_provisions_the_runtime_and_solves_through_composer() -> None:
+    # Arrange
+    solves = _load()["jobs"]["solves"]
+
+    # Act
+    provision = _index_of(solves, "tz-ps-composer provision sienna")
+    memory = _index_of(solves, "tests/test_sienna_runtime_memory_limit.py")
+    features = _index_of(solves, "tests/test_features.py")
+
+    # Assert
+    assert provision < memory < features
+    assert "-m julia" in _runs(solves)[memory]
+    assert "-m julia" in _runs(solves)[features]
+    assert solves["env"][RUNTIME_REQUIRED_VARIABLE] == "1"
+
+
+def test_the_solves_leg_logs_in_to_ghcr_before_it_provisions_the_runtime() -> None:
+    # Arrange
+    solves = _load()["jobs"]["solves"]
+
+    # Act
+    login = _index_of(solves, "docker login ghcr.io")
+    provision = _index_of(solves, "tz-ps-composer provision sienna")
+
+    # Assert
+    assert solves["permissions"] == {"contents": "read", "packages": "read"}
+    assert login < provision
+
+
 def test_the_image_leg_builds_the_sienna_image_and_runs_the_image_tests() -> None:
     # Arrange
     image = _load()["jobs"]["image"]
@@ -70,7 +101,7 @@ def test_the_image_leg_builds_the_sienna_image_and_runs_the_image_tests() -> Non
     assert "SIENNA_RUNTIME" in build
     tests = _runs(image)[_index_of(image, "tests/test_container_image.py")]
     assert "pytest" in tests
-    assert "TZ_PS_COMPOSER_IMAGE" in str(image) and "TZ_PS_COMPOSER_SIENNA_IMAGE" in str(image)
+    assert "TZ_PS_IMAGE=" in str(image) and "TZ_PS_SIENNA_IMAGE=" in str(image)
 
 
 def test_the_image_leg_logs_in_to_ghcr_before_it_pulls_the_runtime() -> None:

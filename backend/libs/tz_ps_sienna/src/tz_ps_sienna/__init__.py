@@ -2,7 +2,7 @@ import logging
 from functools import cache
 from typing import Any
 
-from tz_ps_models import CarriedItem, ComponentModel, ComponentType, NetworkModel
+from tz_ps_models import CarriedItem, ComponentModel, ComponentType, NetworkModel, SolveOptions
 from tz_ps_models.errors import Inconsistency
 from tz_ps_models.framework import Framework
 
@@ -16,6 +16,7 @@ from tz_ps_sienna.preflight import list_solve_problems
 from tz_ps_sienna.read_system import ReadSystem
 from tz_ps_sienna.registry import load_registry, read_registry_version
 from tz_ps_sienna.rules import list_network_problems
+from tz_ps_sienna.solve_options import SIENNA_SOLVE_OPTIONS
 
 
 class SiennaFramework(Framework):
@@ -30,6 +31,10 @@ class SiennaFramework(Framework):
     @property
     def component_types(self) -> tuple[ComponentType, ...]:
         return _build_component_types()
+
+    @property
+    def solve_options(self) -> SolveOptions:
+        return SIENNA_SOLVE_OPTIONS
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         component_type = data.get("component_type")

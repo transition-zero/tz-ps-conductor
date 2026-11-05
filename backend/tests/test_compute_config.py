@@ -210,6 +210,18 @@ def test_a_solve_limit_just_above_the_query_limit_is_accepted() -> None:
     assert config.solve_memory_limit_bytes == 2049
 
 
+def test_a_runtime_may_take_300_s_to_start_solving_by_default() -> None:
+    """A Sienna runtime with no sysimage took 145 s to reach "solving" on a cold first run."""
+    config = ComputeConfig()
+
+    assert (
+        config.build_runtime_allowances(
+            config.calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, _A_32_GIB_MACHINE)
+        ).start_up_seconds
+        == 300.0
+    )
+
+
 @pytest.mark.parametrize("solve_limit", [-1, 0, 3])
 def test_a_solve_limit_too_small_for_a_query_limit_is_refused(solve_limit: int) -> None:
     with pytest.raises(ValueError, match="solve_memory_limit_bytes"):

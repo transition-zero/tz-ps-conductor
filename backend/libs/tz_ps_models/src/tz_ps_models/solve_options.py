@@ -183,7 +183,7 @@ _NOUN_BY_TYPE = {
 def _find_range_failure(option: SolveOption, value: JsonValue) -> str | None:
     if option.allowed_values is not None and value not in option.allowed_values:
         offered = ", ".join(option.allowed_values) or "nothing on this machine"
-        return f"must be one of: {offered}"
+        return f"must be one of: {offered}, not {value!r}"
     if (
         option.minimum is not None
         and isinstance(value, int | float)

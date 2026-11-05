@@ -35,7 +35,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
-from tz_ps_runner import Runner
+from tz_ps_runner import Runner, SolverRegistry
 from tz_ps_testing.paths import BACKEND
 
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
@@ -50,11 +50,13 @@ from tz_ps_composer.dependencies import (
     build_runner,
     build_solve_process_settings,
     build_solver_dependencies,
+    build_solvers,
     clear_dependencies,
     get_config,
     get_persistence,
     get_runner,
     get_warehouse,
+    read_solver_config,
     stop_persistence,
     stop_runner,
 )
@@ -965,7 +967,49 @@ class TestTheSolverDependencies:
         )
 
 
+class TestASolversOwnConfig:
+    def test_a_framework_reads_the_section_named_for_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _use_inline(monkeypatch, {"sienna": {"container_cli": "podman"}})
+
+        assert read_solver_config("sienna") == {"container_cli": "podman"}
+
+    def test_a_framework_with_no_section_reads_an_empty_one(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _use_inline(monkeypatch, {})
+
+        assert read_solver_config("sienna") == {}
+
+    def test_a_section_that_is_not_a_mapping_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _use_inline(monkeypatch, {"sienna": ["podman"]})
+
+        with pytest.raises(InvalidConfigError, match="'sienna'"):
+            read_solver_config("sienna")
+
+
 class TestTheSolveProcesses:
+    def test_the_runtimes_an_earlier_process_left_are_discarded_at_start_up(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        discarded: list[SolverRegistry] = []
+
+        def _discard(registry: SolverRegistry) -> None:
+            discarded.append(registry)
+
+        monkeypatch.setattr(SolverRegistry, "discard_left_runtimes", _discard)
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        solvers = build_solvers(storage, build_object_store(storage))
+
+        # Assert
+        assert discarded == [solvers]
+
     def test_a_running_solve_asks_for_a_cancel_at_the_configured_poll(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
