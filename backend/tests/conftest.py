@@ -66,6 +66,7 @@ def pytest_collection_modifyitems(
     session: pytest.Session, config: pytest.Config, items: list[pytest.Item]
 ) -> None:
     if _is_on_postgresql(config):
+        _deselect_the_unversioned_examples(config, items)
         _mark_postgresql_expected_failures(session, items)
     if not config.getoption(PYPSA_COVERAGE_OPTION):
         _skip_the_pypsa_coverage_ports(items)
@@ -82,6 +83,20 @@ def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
 
 def _is_on_postgresql(config: pytest.Config) -> bool:
     return bool(config.getoption(VERSIONED_WAREHOUSE_OPTION) == POSTGRESQL)
+
+
+def _deselect_the_unversioned_examples(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """`unversioned` names the same warehouse whatever --versioned-warehouse says, so the
+    run on git already runs these examples (owner, 2026-11-05)."""
+    dropped = [item for item in items if _is_an_unversioned_example(item)]
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = [item for item in items if not _is_an_unversioned_example(item)]
+
+
+def _is_an_unversioned_example(item: pytest.Item) -> bool:
+    callspec = getattr(item, "callspec", None)
+    example = callspec.params.get("_pytest_bdd_example", {}) if callspec else {}
+    return bool(example.get("backend") == "unversioned")
 
 
 def _mark_postgresql_expected_failures(session: pytest.Session, items: list[pytest.Item]) -> None:
