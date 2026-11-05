@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     ProjectNotFoundError,
     RunFilter,
+    UnknownResultError,
     VersionConflictError,
     VersionNotFoundError,
     Warehouse,
@@ -35,6 +36,7 @@ from tz_ps_models import (
     CopiedFrom,
     CurveSupport,
     CustomConstraint,
+    DerivedValue,
     FailureReason,
     FieldReference,
     Framework,
@@ -108,6 +110,7 @@ from tz_ps_composer.version_comparison import (
     ComparedComponent,
     ComparedSeries,
     ConstraintComparison,
+    DerivedValueComparison,
     FieldChange,
     SeriesComparison,
     VersionComparison,
@@ -115,6 +118,10 @@ from tz_ps_composer.version_comparison import (
 from tz_ps_http import schemas
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import get_correlation_id
+from tz_ps_http.derived_value_results import (
+    build_derived_value_results,
+    build_expression_preview,
+)
 from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
@@ -575,6 +582,40 @@ def write_network_constraints(
     return _build_version_resource(info)
 
 
+@router.put(
+    "/projects/{project}/networks/{name}/derived-values",
+    operation_id="write_network_derived_values",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's derived values with the list sent, saving a new version. "
+        "The inputs are unchanged, so the new version keeps the results of the previous "
+        "one, and `GET …/results` with no `version` answers it. The list it already holds "
+        "writes nothing."
+    ),
+)
+def write_network_derived_values(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDerivedValues,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_derived_values(
+            name,
+            [DerivedValue.model_validate(sent.model_dump()) for sent in body.derived_values],
+            title="replace derived values",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
 @router.post(
     "/projects/{project}/networks/{name}/constraints:check",
     operation_id="check_network_constraints",
@@ -626,6 +667,33 @@ def _build_checked_constraint(
             if count.index == index
         ],
     )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/expressions:preview",
+    operation_id="preview_network_expression",
+    response_model=schemas.ExpressionPreview,
+    responses=schemas.build_problem_responses(404, 422),
+    tags=["networks"],
+    description=(
+        "What the first reference in `reference` reads on the network, as an editor shows "
+        "it: the components it matches, and the first `limit` components' values over "
+        "the first `limit` timesteps where its mode reads one. A constraint reads an "
+        "input's values; a derived value also reads an output's, from the version holding "
+        "the latest results. A reference the mode refuses answers its problem. Writes "
+        "nothing."
+    ),
+)
+def preview_network_expression(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.ExpressionPreviewRequest,
+    projects: ProjectsDep,
+) -> schemas.ExpressionPreview:
+    preview = projects.get(project).read_reference_preview(
+        name, body.reference, mode=body.mode, limit=body.limit
+    )
+    return build_expression_preview(preview)
 
 
 @router.post(
@@ -1314,6 +1382,7 @@ def _build_comparison_resource(comparison: VersionComparison) -> schemas.Network
         components=components,
         series=_build_series_comparison(comparison.series),
         constraints=_build_constraint_comparison(comparison.constraints),
+        derived_values=_build_derived_value_comparison(comparison.derived_values),
         summary=schemas.ComparisonSummary(
             added=sum(len(compared.added) for compared in components.values()),
             removed=sum(len(compared.removed) for compared in components.values()),
@@ -1334,6 +1403,22 @@ def _build_constraint_comparison(compared: ConstraintComparison) -> schemas.Cons
         removed=[_build_constraint_resource(constraint) for constraint in compared.removed],
         changed=[
             schemas.ChangedConstraint(
+                name=changed.name,
+                fields=[_build_field_change(change) for change in changed.fields],
+            )
+            for changed in compared.changed
+        ],
+    )
+
+
+def _build_derived_value_comparison(
+    compared: DerivedValueComparison,
+) -> schemas.DerivedValueComparison:
+    return schemas.DerivedValueComparison(
+        added=[_build_derived_value_resource(held) for held in compared.added],
+        removed=[_build_derived_value_resource(held) for held in compared.removed],
+        changed=[
+            schemas.ChangedDerivedValue(
                 name=changed.name,
                 fields=[_build_field_change(change) for change in changed.fields],
             )
@@ -1415,6 +1500,7 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         timesteps=list(record.timesteps),
         description=record.description,
         constraints=[_build_constraint_resource(held) for held in record.constraints],
+        derived_values=[_build_derived_value_resource(held) for held in record.derived_values],
         component_counts=_count_components_by_url_token(record),
     )
 
@@ -1425,6 +1511,10 @@ def _build_custom_constraint(sent: schemas.Constraint) -> CustomConstraint:
 
 def _build_constraint_resource(constraint: CustomConstraint) -> schemas.Constraint:
     return schemas.Constraint.model_validate(constraint.model_dump())
+
+
+def _build_derived_value_resource(held: DerivedValue) -> schemas.DerivedValue:
+    return schemas.DerivedValue.model_validate(held.model_dump())
 
 
 def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:
@@ -1985,7 +2075,10 @@ def get_network_results(
         info, model = slim.record.version, slim.results_model
     if info.status is not NetworkStatus.SUCCEEDED:
         raise NetworkNotSolvedError(holder.name, name, info.status.value)
-    result = build_run_result(model)
+    result = build_run_result(
+        model,
+        lambda query: holder.read_run_values(name, query, version_id=info.version_id),
+    )
     outputs = build_outputs(result)
     if not series:
         for token, by_attribute in holder.read_single_value_outputs(
@@ -2149,6 +2242,28 @@ def get_network_output_series_item(
         return _build_series_json_response(
             read, read.iterate_item_json(), immutable=_is_cacheable_for_good(holder, version)
         )
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/results/derived-values",
+    operation_id="get_network_derived_value_results",
+    response_model=schemas.DerivedValueResults,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["networks"],
+    description=(
+        "The version's own derived values, worked out from the results of the solve "
+        "that wrote it. With no `version`, the version `GET …/results` answers. A derived "
+        "value that cannot be worked out answers its problem in place of a value."
+    ),
+)
+def get_network_derived_value_results(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+) -> schemas.DerivedValueResults:
+    results = projects.get(project).calculate_derived_values(name, version_id=version)
+    return build_derived_value_results(results)
 
 
 @router.get(
@@ -3001,6 +3116,33 @@ def query_run_measures(
 ) -> schemas.RunMeasures:
     table = runner.read_run_values(run_id, build_run_values_query(body))
     return build_run_measures(run_id, body, table)
+
+
+@router.get(
+    "/runs/{id}/derived-values",
+    operation_id="get_run_derived_values",
+    response_model=schemas.DerivedValueResults,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["runs"],
+    description=(
+        "The network's current derived values, worked out from the results of the run, "
+        "so a formula edited since shows on every past run. A derived value that cannot "
+        "be worked out on the run's version answers its problem in place of a value."
+    ),
+)
+def get_run_derived_values(
+    run_id: RunIdSegment, runner: RunnerDep, projects: ProjectsDep
+) -> schemas.DerivedValueResults:
+    key, version = runner.get_authored_version(run_id)
+    holder = projects.get(key.project)
+    latest = holder.get_network_record(key.name).derived_values
+    try:
+        results = holder.calculate_derived_values(
+            key.name, version_id=version, derived_values=latest
+        )
+    except (NetworkNotFoundError, VersionNotFoundError) as gone:
+        raise UnknownResultError(run_id) from gone
+    return build_derived_value_results(results)
 
 
 _RUN_STATUS_BY_JOB_STATUS = {

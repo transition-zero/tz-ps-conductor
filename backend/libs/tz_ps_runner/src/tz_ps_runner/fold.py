@@ -1,21 +1,43 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+
+from tz_ps_datawarehouse import RunValuesNotKeptError
 from tz_ps_models import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
+    CellRow,
+    CellValues,
     ComponentModel,
     ConstraintResult,
+    Dimension,
     NetworkModel,
     NetworkStatus,
     Outcome,
     Parameter,
     RunResult,
+    RunValueGroup,
+    RunValueKind,
+    RunValuesQuery,
+    RunValueTable,
     build_constraint_binding_key,
     build_constraint_dual_key,
 )
 from tz_ps_models.job import FailureReason
 from tz_ps_models.run_result import RunAttribute
 
+RunValuesReader = Callable[[RunValuesQuery], RunValueTable]
+"""Reads the run values of the version ``network`` is; raises ``RunValuesNotKeptError``
+where the warehouse keeps none."""
 
-def build_run_result(network: NetworkModel) -> RunResult:
+_CELL_KINDS = (RunValueKind.DUAL, RunValueKind.BINDING)
+
+
+def build_run_result(
+    network: NetworkModel, read_run_values: RunValuesReader | None = None
+) -> RunResult:
+    """Without ``read_run_values``, or where the warehouse keeps none, a constraint with a
+    row per cell is left out."""
     return RunResult(
         framework_name=network.framework_name,
         timesteps=network.timesteps,
@@ -29,27 +51,80 @@ def build_run_result(network: NetworkModel) -> RunResult:
             for component in network.components
             if (outputs := _list_output_parameters(network, component))
         },
-        constraints=tuple(_list_constraint_results(network)),
+        constraints=tuple(_list_constraint_results(network, read_run_values)),
     )
 
 
-def _list_constraint_results(network: NetworkModel) -> list[ConstraintResult]:
+def _list_constraint_results(
+    network: NetworkModel, read_run_values: RunValuesReader | None
+) -> list[ConstraintResult]:
     """A constraint the solve did not report, as one solved before constraints were
     applied, is left out."""
+    cells = _read_constraint_cells(network, read_run_values)
     results = []
     for constraint in network.constraints:
         binding = network.metadata.get(build_constraint_binding_key(constraint.name))
-        if not isinstance(binding, bool):
-            continue
-        dual = network.metadata.get(build_constraint_dual_key(constraint.name))
-        results.append(
-            ConstraintResult(
-                name=constraint.name,
-                dual=_as_number(dual),
-                binding=binding,
+        if isinstance(binding, bool):
+            dual = network.metadata.get(build_constraint_dual_key(constraint.name))
+            results.append(
+                ConstraintResult(name=constraint.name, dual=_as_number(dual), binding=binding)
             )
-        )
+        elif (RunValueKind.BINDING, constraint.name) in cells:
+            results.append(
+                ConstraintResult(
+                    name=constraint.name,
+                    dual=cells.get((RunValueKind.DUAL, constraint.name)),
+                    binding=cells[(RunValueKind.BINDING, constraint.name)],
+                )
+            )
     return results
+
+
+def _read_constraint_cells(
+    network: NetworkModel, read_run_values: RunValuesReader | None
+) -> Mapping[tuple[RunValueKind, str], CellValues]:
+    """Read only for the constraints the metadata does not report, which are those with a
+    row per cell."""
+    names = frozenset(
+        constraint.name
+        for constraint in network.constraints
+        if build_constraint_binding_key(constraint.name) not in network.metadata
+    )
+    if read_run_values is None or not names:
+        return {}
+    cells: dict[tuple[RunValueKind, str], list[RunValueGroup]] = {}
+    try:
+        for kind in _CELL_KINDS:
+            table = read_run_values(
+                RunValuesQuery(
+                    kind=kind,
+                    names=names,
+                    group_by=(COMPONENT_TYPE_KEY, COMPONENT_KEY),
+                    is_over_time=True,
+                )
+            )
+            for group in table.groups:
+                cells.setdefault((kind, group.name), []).append(group)
+    except RunValuesNotKeptError:
+        return {}
+    return {key: _build_cell_values(groups) for key, groups in cells.items()}
+
+
+def _build_cell_values(groups: list[RunValueGroup]) -> CellValues:
+    rows = tuple(
+        CellRow(
+            component_type=group.group[0],
+            component=group.group[1],
+            total=group.total,
+            values=group.values,
+        )
+        for group in groups
+    )
+    dimensions = (
+        *((Dimension.COMPONENTS,) if any(row.component is not None for row in rows) else ()),
+        *((Dimension.TIME,) if any(row.values is not None for row in rows) else ()),
+    )
+    return CellValues(dimensions=dimensions, rows=rows)
 
 
 def _as_number(value: object) -> float | None:

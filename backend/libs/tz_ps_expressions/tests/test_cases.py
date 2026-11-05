@@ -10,8 +10,10 @@ from tz_ps_expressions import (
     ConstraintCheckError,
     ConstraintSyntaxError,
     Quantity,
+    Selection,
     build_constraint_shape,
     parse_constraint,
+    parse_derived_value,
 )
 from tz_ps_testing.paths import REPOSITORY
 
@@ -20,6 +22,11 @@ CASES = REPOSITORY / "contracts" / "grammar" / "cases.json"
 
 def _load_constraint_cases() -> list[Any]:
     cases = json.loads(CASES.read_text(encoding="utf-8"))["constraints"]
+    return [pytest.param(case, id=case["text"]) for case in cases]
+
+
+def _load_derived_cases() -> list[Any]:
+    cases = json.loads(CASES.read_text(encoding="utf-8"))["derived"]
     return [pytest.param(case, id=case["text"]) for case in cases]
 
 
@@ -44,7 +51,7 @@ class _CaseLookup:
     def has_network(self) -> bool:
         return False
 
-    def list_matches(self, quantity: Quantity) -> list[str]:
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
         return []
 
 
@@ -53,6 +60,21 @@ def test_each_shared_case_gets_its_verdict_position_and_message(case: dict[str, 
     # Act
     try:
         parse_constraint(case["text"])
+        refusal = None
+    except ConstraintSyntaxError as raised:
+        refusal = {"position": raised.position, "message": raised.message}
+
+    # Assert
+    assert refusal == (None if case.get("valid") else case["refusal"])
+
+
+@pytest.mark.parametrize("case", _load_derived_cases())
+def test_each_shared_derived_case_gets_its_verdict_position_and_message(
+    case: dict[str, Any],
+) -> None:
+    # Act
+    try:
+        parse_derived_value(case["text"])
         refusal = None
     except ConstraintSyntaxError as raised:
         refusal = {"position": raised.position, "message": raised.message}
@@ -96,7 +118,7 @@ class _NetworkCaseLookup(_CaseLookup):
     def has_network(self) -> bool:
         return True
 
-    def list_matches(self, quantity: Quantity) -> list[str]:
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
         return list(quantity.filters[0].values)
 
 

@@ -36,6 +36,7 @@ from tz_ps_models import (
     ConstraintProblem,
     ConstraintsNotSupportedError,
     InvalidConstraintsError,
+    InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     InvalidSolveParamsError,
     UnknownComponentTypeError,
@@ -318,8 +319,23 @@ def _build_constraint_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [_build_constraint_error(problem).model_dump() for problem in problems]}
 
 
-def _build_constraint_error(problem: ConstraintProblem) -> LocatedError:
-    location = _build_location(("body", "constraints", problem.index, "expression"))
+def _build_invalid_derived_values_detail(exc: Exception) -> str:
+    return cast(InvalidDerivedValuesError, exc).summary
+
+
+def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
+    problems = cast(InvalidDerivedValuesError, exc).problems
+    return {
+        "errors": [
+            _build_constraint_error(problem, "derived_values").model_dump() for problem in problems
+        ]
+    }
+
+
+def _build_constraint_error(
+    problem: ConstraintProblem, listed: str = "constraints"
+) -> LocatedError:
+    location = _build_location(("body", listed, problem.index, "expression"))
     if problem.position is None:
         return LocatedError(location=location, message=problem.message)
     return PositionedError(location=location, message=problem.message, position=problem.position)
@@ -514,6 +530,14 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     ConstraintsNotSupportedError: Problem(
         422, "constraints-not-supported", "Framework takes no constraints"
+    ),
+    InvalidDerivedValuesError: Problem(
+        422,
+        "invalid-derived-values",
+        "Invalid derived values",
+        _build_invalid_derived_values_detail,
+        _build_derived_value_problems,
+        log_detail=str,
     ),
     InvalidSolveParamsError: Problem(
         422,

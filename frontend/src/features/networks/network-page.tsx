@@ -46,6 +46,7 @@ import { LatestRunCard } from "./latest-run-card";
 import { NetworkButtons } from "./network-buttons";
 import { NetworkComponents } from "./network-components";
 import { NetworkConstraints } from "./network-constraints";
+import { NetworkDerivedValues } from "./network-derived-values";
 import { NetworkHistory } from "./network-history";
 import { NetworkTimeAxis } from "./network-time-axis";
 
@@ -198,6 +199,7 @@ export function NetworkPage({
 						</div>
 						<NetworkComponents network={network} />
 						<NetworkConstraints network={network} />
+						<NetworkDerivedValues network={network} />
 					</div>
 					<NetworkHistory
 						network={network}

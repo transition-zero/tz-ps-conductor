@@ -16,6 +16,7 @@ from tz_ps_models.constraints import (
     QuantityMatchCount,
     list_syntax_problems,
 )
+from tz_ps_models.derived_values import DerivedValue, list_derived_syntax_problems
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
@@ -28,6 +29,8 @@ from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value
 
 if TYPE_CHECKING:
+    from tz_ps_expressions import ValueLookup
+
     from tz_ps_models.network import NetworkModel
 
 
@@ -234,6 +237,23 @@ class Framework(Protocol):
         one, which finds what the shared grammar refuses.
         """
         return list_syntax_problems(constraints)
+
+    def list_derived_value_problems(
+        self, network: NetworkModel, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        """Every problem of ``derived_values`` on ``network``, with no refusal raised.
+
+        An override adds the framework's own checks of names, kinds and shapes to this
+        one, which finds what the shared grammar refuses and each measure the framework
+        does not provide.
+        """
+        return list_derived_syntax_problems(derived_values, self.name)
+
+    def find_value_lookup(self, network: NetworkModel) -> ValueLookup | None:
+        """What a derived value's calculation reads of the framework and of ``network``, a
+        model that may hold none of its series. None for a framework whose derived values
+        cannot be calculated yet."""
+        return None
 
     def count_constraint_matches(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]

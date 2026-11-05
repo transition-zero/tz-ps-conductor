@@ -1,5 +1,6 @@
 """The long table a run's values are handed over and stored as: the measures a solve
-computed and, later, the per-cell duals of its constraints."""
+computed, and the duals of its constraints that have a row per cell, with whether each
+cell binds."""
 
 from __future__ import annotations
 
@@ -31,8 +32,12 @@ the column existed lacks it.
 
 
 class RunValueKind(StrEnum):
+    """A ``BINDING`` value is 1 where the cell binds and 0 where it does not, so a total
+    counts the cells that bind."""
+
     MEASURE = "measure"
     DUAL = "dual"
+    BINDING = "binding"
 
 
 class RunValueName(NamedTuple):
@@ -76,9 +81,10 @@ class RunValueGroup:
     group: tuple[str | None, ...]
     """One value per key of the query's ``group_by``, in its order."""
     total: float
-    values: tuple[float, ...] | None
-    """Per timestep, or None when the query asked for none or the value does not vary
-    over time."""
+    values: tuple[float | None, ...] | None
+    """Per timestep, one for each of the run's, with None where no component of the group
+    holds a row; or None when the query asked for none or the value does not vary over
+    time."""
 
 
 @dataclass(frozen=True)
