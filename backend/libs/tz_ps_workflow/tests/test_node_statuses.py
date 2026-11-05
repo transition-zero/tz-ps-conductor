@@ -81,6 +81,15 @@ def _build_counting_body(steps: types.ModuleType) -> LoopBody:
     )
 
 
+def _add_halving_condition(body: LoopBody, steps: types.ModuleType) -> LoopBody:
+    return body.add_condition(
+        "if-large",
+        Output("add") > 100.0,
+        then=Branch().add_step("halve", steps.add_one),
+        otherwise=Branch(),
+    )
+
+
 def _read_node_statuses(run: WorkflowRun) -> list[NodeState]:
     record = get_workflow_run_store().get(run.run_id)
     graph = read_run_graph(record, get_object_store())
@@ -96,8 +105,10 @@ def _build_step(step_id: str) -> StepCall:
     return StepCall(step_id, update_component, (), ())
 
 
-def _build_loop(loop_id: str, *body: Step | FinishCheck) -> LoopStep:
-    return LoopStep(loop_id, LoopInput(), 10, OnLimit.STOP, body)
+def _build_loop(
+    loop_id: str, *body: Step | FinishCheck, on_limit: OnLimit = OnLimit.STOP
+) -> LoopStep:
+    return LoopStep(loop_id, LoopInput(), 10, on_limit, body)
 
 
 def _build_condition(
@@ -106,7 +117,7 @@ def _build_condition(
     return ConditionStep(condition_id, Var("is_large"), None, then, otherwise)
 
 
-def _build_row(step_key: str, status: StepStatus, detail: str | None = None) -> StepRecord:
+def _build_record(step_key: str, status: StepStatus, detail: str | None = None) -> StepRecord:
     return StepRecord(step_key=step_key, status=status, started_at=_STARTED_AT, detail=detail)
 
 
@@ -324,6 +335,68 @@ def test_a_step_after_the_finished_when_test_of_the_last_pass_answers_skipped(
     ]
 
 
+def test_a_condition_in_the_last_pass_of_a_loop_at_its_pass_limit_answers_succeeded(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("limit")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until(
+            "count", body=_add_halving_condition(_build_counting_body(steps), steps), max_passes=2
+        )
+        .add_step("last", steps.add_one)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-1.0, goal=10.0))
+
+    # Act
+    states = _read_node_statuses(run)
+
+    # Assert
+    assert _list_keys_and_statuses(states) == [
+        ("first", NodeStatus.SUCCEEDED),
+        ("count", NodeStatus.NOT_CONVERGED),
+        ("count/1/add", NodeStatus.SUCCEEDED),
+        ("count/1/if-large", NodeStatus.SUCCEEDED),
+        ("count/1/halve", NodeStatus.SKIPPED),
+        ("count/2/add", NodeStatus.SUCCEEDED),
+        ("count/2/if-large", NodeStatus.SUCCEEDED),
+        ("count/2/halve", NodeStatus.SKIPPED),
+        ("last", NodeStatus.NOT_STARTED),
+    ]
+
+
+def test_a_loop_whose_finished_when_test_comes_first_answers_the_pass_that_the_test_ended(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    body = LoopBody().set_finished_when(LoopInput() > 0.5, value=LoopInput())
+    body = _add_halving_condition(body.add_step("add", steps.add_one, LoopInput()), steps)
+    workflow = (
+        _start_workflow("test-first")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("count", body=body, max_passes=5)
+        .add_step("last", steps.add_one)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-1.0))
+
+    # Act
+    states = _read_node_statuses(run)
+
+    # Assert
+    assert [(state.step_key, state.passes, state.status) for state in states] == [
+        ("first", (), NodeStatus.SUCCEEDED),
+        ("count", (), NodeStatus.SUCCEEDED),
+        ("count/1/add", (1,), NodeStatus.SUCCEEDED),
+        ("count/1/if-large", (1,), NodeStatus.SUCCEEDED),
+        ("count/1/halve", (1,), NodeStatus.SKIPPED),
+        ("count/2/add", (2,), NodeStatus.SKIPPED),
+        ("count/2/if-large", (2,), NodeStatus.SKIPPED),
+        ("count/2/halve", (2,), NodeStatus.SKIPPED),
+        ("last", (), NodeStatus.SUCCEEDED),
+    ]
+
+
 def test_a_loop_in_its_second_pass_answers_each_pass_and_the_rest_of_the_pass_as_not_started() -> (
     None
 ):
@@ -342,17 +415,17 @@ def test_a_loop_in_its_second_pass_answers_each_pass_and_the_rest_of_the_pass_as
             _build_step("save"),
         ),
     )
-    rows = [
-        _build_row("load", StepStatus.SUCCEEDED),
-        _build_row("check-gas", StepStatus.SUCCEEDED),
-        _build_row("raise-loop", StepStatus.RUNNING),
-        _build_row("raise-loop/1/solve", StepStatus.INFEASIBLE, "the load exceeds the supply"),
-        _build_row("raise-loop/1/raise", StepStatus.SUCCEEDED),
-        _build_row("raise-loop/2/solve", StepStatus.RUNNING),
+    records = [
+        _build_record("load", StepStatus.SUCCEEDED),
+        _build_record("check-gas", StepStatus.SUCCEEDED),
+        _build_record("raise-loop", StepStatus.RUNNING),
+        _build_record("raise-loop/1/solve", StepStatus.INFEASIBLE, "the load exceeds the supply"),
+        _build_record("raise-loop/1/raise", StepStatus.SUCCEEDED),
+        _build_record("raise-loop/2/solve", StepStatus.RUNNING),
     ]
 
     # Act
-    states = list_node_statuses(graph, rows, WorkflowRunStatus.RUNNING)
+    states = list_node_statuses(graph, records, WorkflowRunStatus.RUNNING)
 
     # Assert
     assert states == [
@@ -383,10 +456,13 @@ def test_a_path_answers_skipped_while_the_other_path_of_its_condition_runs() -> 
             _build_step("last"),
         ),
     )
-    rows = [_build_row("first", StepStatus.SUCCEEDED), _build_row("minus", StepStatus.RUNNING)]
+    records = [
+        _build_record("first", StepStatus.SUCCEEDED),
+        _build_record("minus", StepStatus.RUNNING),
+    ]
 
     # Act
-    states = list_node_statuses(graph, rows, WorkflowRunStatus.RUNNING)
+    states = list_node_statuses(graph, records, WorkflowRunStatus.RUNNING)
 
     # Assert
     assert _list_keys_and_statuses(states) == [
@@ -411,10 +487,13 @@ def test_a_loop_and_a_condition_in_a_path_that_did_not_run_answer_skipped() -> N
             _build_condition("if-large", skipped, (_build_step("minus"),)),
         ),
     )
-    rows = [_build_row("first", StepStatus.SUCCEEDED), _build_row("minus", StepStatus.SUCCEEDED)]
+    records = [
+        _build_record("first", StepStatus.SUCCEEDED),
+        _build_record("minus", StepStatus.SUCCEEDED),
+    ]
 
     # Act
-    states = list_node_statuses(graph, rows, WorkflowRunStatus.SUCCEEDED)
+    states = list_node_statuses(graph, records, WorkflowRunStatus.SUCCEEDED)
 
     # Assert
     assert [(state.step_key, state.passes, state.status) for state in states] == [
@@ -428,7 +507,7 @@ def test_a_loop_and_a_condition_in_a_path_that_did_not_run_answer_skipped() -> N
     ]
 
 
-def test_a_condition_that_the_run_passed_took_the_path_that_can_run_with_no_row() -> None:
+def test_a_condition_that_the_run_went_past_took_the_path_that_can_run_with_no_record() -> None:
     # Arrange
     inner = _build_condition("if-small", (_build_step("halve"),), ())
     graph = WorkflowGraph(
@@ -439,10 +518,13 @@ def test_a_condition_that_the_run_passed_took_the_path_that_can_run_with_no_row(
             _build_step("last"),
         ),
     )
-    rows = [_build_row("first", StepStatus.SUCCEEDED), _build_row("last", StepStatus.RUNNING)]
+    records = [
+        _build_record("first", StepStatus.SUCCEEDED),
+        _build_record("last", StepStatus.RUNNING),
+    ]
 
     # Act
-    states = list_node_statuses(graph, rows, WorkflowRunStatus.RUNNING)
+    states = list_node_statuses(graph, records, WorkflowRunStatus.RUNNING)
 
     # Assert
     assert _list_keys_and_statuses(states) == [
@@ -455,7 +537,7 @@ def test_a_condition_that_the_run_passed_took_the_path_that_can_run_with_no_row(
     ]
 
 
-def test_a_path_with_no_row_in_a_pass_before_the_last_pass_answers_skipped() -> None:
+def test_a_path_with_no_record_in_a_pass_before_the_last_pass_answers_skipped() -> None:
     # Arrange
     body = (
         _build_step("add"),
@@ -463,14 +545,14 @@ def test_a_path_with_no_row_in_a_pass_before_the_last_pass_answers_skipped() -> 
         _build_condition("if-large", (_build_step("halve"),), ()),
     )
     graph = WorkflowGraph("count", steps=(_build_loop("count", *body),))
-    rows = [
-        _build_row("count", StepStatus.RUNNING),
-        _build_row("count/1/add", StepStatus.SUCCEEDED),
-        _build_row("count/2/add", StepStatus.RUNNING),
+    records = [
+        _build_record("count", StepStatus.RUNNING),
+        _build_record("count/1/add", StepStatus.SUCCEEDED),
+        _build_record("count/2/add", StepStatus.RUNNING),
     ]
 
     # Act
-    states = list_node_statuses(graph, rows, WorkflowRunStatus.RUNNING)
+    states = list_node_statuses(graph, records, WorkflowRunStatus.RUNNING)
 
     # Assert
     assert _list_keys_and_statuses(states) == [
@@ -484,5 +566,140 @@ def test_a_path_with_no_row_in_a_pass_before_the_last_pass_answers_skipped() -> 
     ]
 
 
-def test_each_status_of_a_step_row_is_a_node_status() -> None:
+def test_the_rest_of_a_pass_that_a_loop_inside_it_stopped_answers_not_started() -> None:
+    # Arrange
+    inner = _build_loop(
+        "inner",
+        _build_step("add"),
+        FinishCheck(Output("add") > 3.0, Output("add")),
+        _build_condition("if-small", (_build_step("quarter"),), ()),
+    )
+    outer = _build_loop(
+        "outer",
+        inner,
+        FinishCheck(Output("inner") > 3.0, Output("inner")),
+        _build_condition("if-large", (_build_step("halve"),), ()),
+    )
+    records = [
+        _build_record("outer", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/inner", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/inner/1/add", StepStatus.SUCCEEDED),
+        _build_record("outer/1/inner/2/add", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    states = list_node_statuses(
+        WorkflowGraph("nested", steps=(outer,)), records, WorkflowRunStatus.NOT_CONVERGED
+    )
+
+    # Assert
+    assert _list_keys_and_statuses(states) == [
+        ("outer", NodeStatus.NOT_CONVERGED),
+        ("outer/1/inner", NodeStatus.NOT_CONVERGED),
+        ("outer/1/inner/1/add", NodeStatus.SUCCEEDED),
+        ("outer/1/inner/1/if-small", NodeStatus.SUCCEEDED),
+        ("outer/1/inner/1/quarter", NodeStatus.SKIPPED),
+        ("outer/1/inner/2/add", NodeStatus.SUCCEEDED),
+        ("outer/1/inner/2/if-small", NodeStatus.SUCCEEDED),
+        ("outer/1/inner/2/quarter", NodeStatus.SKIPPED),
+        ("outer/1/if-large", NodeStatus.NOT_STARTED),
+        ("outer/1/halve", NodeStatus.NOT_STARTED),
+    ]
+
+
+def test_a_continue_loop_at_its_own_pass_limit_lets_the_pass_around_it_run_to_its_end() -> None:
+    # Arrange
+    inner = _build_loop(
+        "inner",
+        _build_step("add"),
+        FinishCheck(Output("add") > 3.0, Output("add")),
+        on_limit=OnLimit.CONTINUE,
+    )
+    outer = _build_loop(
+        "outer",
+        inner,
+        FinishCheck(Output("inner").converged, Output("inner").value),
+        _build_condition("if-large", (_build_step("halve"),), ()),
+    )
+    records = [
+        _build_record("outer", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/inner", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/inner/1/add", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    states = list_node_statuses(
+        WorkflowGraph("nested", steps=(outer,)), records, WorkflowRunStatus.NOT_CONVERGED
+    )
+
+    # Assert
+    assert _list_keys_and_statuses(states)[-2:] == [
+        ("outer/1/if-large", NodeStatus.SUCCEEDED),
+        ("outer/1/halve", NodeStatus.SKIPPED),
+    ]
+
+
+def test_a_continue_loop_passes_on_the_stop_of_a_loop_inside_it() -> None:
+    # Arrange
+    deep = _build_loop("deep", _build_step("add"), FinishCheck(Output("add") > 3.0, Output("add")))
+    middle = _build_loop(
+        "middle", deep, FinishCheck(Output("deep") > 3.0, Output("deep")), on_limit=OnLimit.CONTINUE
+    )
+    outer = _build_loop(
+        "outer",
+        middle,
+        FinishCheck(Output("middle").converged, Output("middle").value),
+        _build_condition("if-large", (_build_step("halve"),), ()),
+    )
+    records = [
+        _build_record("outer", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/middle", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/middle/1/deep", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/middle/1/deep/1/add", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    states = list_node_statuses(
+        WorkflowGraph("nested", steps=(outer,)), records, WorkflowRunStatus.NOT_CONVERGED
+    )
+
+    # Assert
+    assert _list_keys_and_statuses(states)[-2:] == [
+        ("outer/1/if-large", NodeStatus.NOT_STARTED),
+        ("outer/1/halve", NodeStatus.NOT_STARTED),
+    ]
+
+
+def test_a_condition_in_either_path_answers_succeeded_when_the_records_cannot_show_the_path() -> (
+    None
+):
+    # Arrange
+    inner = _build_condition("if-small", (_build_step("halve"),), ())
+    graph = WorkflowGraph(
+        "paths",
+        steps=(
+            _build_step("first"),
+            _build_condition("if-large", (inner,), ()),
+            _build_step("last"),
+        ),
+    )
+    records = [
+        _build_record("first", StepStatus.SUCCEEDED),
+        _build_record("last", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    states = list_node_statuses(graph, records, WorkflowRunStatus.SUCCEEDED)
+
+    # Assert
+    assert _list_keys_and_statuses(states) == [
+        ("first", NodeStatus.SUCCEEDED),
+        ("if-large", NodeStatus.SUCCEEDED),
+        ("if-small", NodeStatus.SUCCEEDED),
+        ("halve", NodeStatus.SKIPPED),
+        ("last", NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_each_status_of_a_step_record_is_a_node_status() -> None:
     assert {status.value for status in StepStatus} <= {status.value for status in NodeStatus}

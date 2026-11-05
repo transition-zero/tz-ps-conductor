@@ -6,6 +6,10 @@ def build_pass_key(loop_key: str, pass_number: int) -> str:
     return f"{loop_key}/{pass_number}/"
 
 
+def build_step_key_in_pass(pass_key: str, step_id: str) -> str:
+    return f"{pass_key}{step_id}"
+
+
 def find_pass_number(step_key: str, loop_key: str) -> int | None:
     prefix = f"{loop_key}/"
     if not step_key.startswith(prefix):
