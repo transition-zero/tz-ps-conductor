@@ -336,3 +336,25 @@ class ComponentsChangeRefusedError(ValueError):
         )
         self.key = key
         self.reasons = tuple(reasons)
+
+
+class UnknownWarehouseKindError(ValueError):
+    """A ``ValueError``, so ``StorageConfig`` reports it as a validation error."""
+
+    def __init__(self, kind: str, installed: Sequence[str]) -> None:
+        super().__init__(
+            f"no installed warehouse declares the kind {kind!r}; the installed kinds are "
+            f"{', '.join(installed) or 'none'}"
+        )
+        self.kind = kind
+        self.installed = tuple(installed)
+
+
+class DuplicateWarehouseKindError(RuntimeError):
+    def __init__(self, kind: str, entry_points: Sequence[str]) -> None:
+        super().__init__(
+            f"more than one installed warehouse declares the kind {kind!r}: "
+            f"{', '.join(entry_points)}"
+        )
+        self.kind = kind
+        self.entry_points = tuple(entry_points)

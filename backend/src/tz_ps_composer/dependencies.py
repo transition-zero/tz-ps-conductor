@@ -426,9 +426,7 @@ def _build_import_steps() -> ImportSteps:
 def build_persistence() -> Persistence:
     configure_logging(build_logging_config())
     storage = _build_warehouse_storage_config()
-    logger.info(
-        "opening a %s warehouse at %s", storage.warehouse_kind.value, storage.warehouse_location
-    )
+    logger.info("opening a %s warehouse at %s", storage.warehouse_kind, storage.warehouse_location)
     return datawarehouse.build_persistence(storage, get_config(DurableConfig).log_cap)
 
 

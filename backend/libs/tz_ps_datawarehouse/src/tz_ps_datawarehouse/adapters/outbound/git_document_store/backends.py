@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
+
+from tz_ps_datawarehouse.config import WarehouseKind
+from tz_ps_datawarehouse.persistence import Persistence
+from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+
+if TYPE_CHECKING:
+    from tz_ps_datawarehouse.config import StorageConfig
+    from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
+    from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
+    from tz_ps_datawarehouse.log_cap import LogCap
+    from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
+    from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
+
+
+class _FileWarehouseBackend(ABC):
+    """A kind that keeps its records in files under the storage root, and its runs, imports,
+    workflow runs and heartbeats in SQLite beside them."""
+
+    kind: str
+    storage_keys: frozenset[str]
+
+    @abstractmethod
+    def build_warehouse(self, storage: StorageConfig) -> Warehouse: ...
+
+    def validate_storage(self, storage: StorageConfig) -> None:
+        return None
+
+    def build_async_warehouse(self, storage: StorageConfig) -> AsyncWarehouse:
+        from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
+            ThreadedNetworkWarehouse,
+            ThreadedProjectWarehouse,
+        )
+
+        warehouse = self.build_warehouse(storage)
+        return AsyncWarehouse(
+            networks=ThreadedNetworkWarehouse(warehouse.networks),
+            projects=ThreadedProjectWarehouse(warehouse.projects),
+        )
+
+    def build_persistence(self, storage: StorageConfig, log_cap: LogCap) -> Persistence:
+        warehouse = self.build_warehouse(storage)
+        return Persistence(
+            warehouse=warehouse,
+            run_store=self.build_run_store(storage, log_cap),
+            import_store=self.build_import_store(storage),
+            workflow_run_store=self.build_workflow_run_store(storage),
+            heartbeat_store=self.build_heartbeat_store(storage),
+            stop=warehouse.stop,
+        )
+
+    def build_run_store(self, storage: StorageConfig, log_cap: LogCap) -> DurableRunStore:
+        from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
+
+        return SqliteRunStore(storage.jobs_url, log_cap)
+
+    def build_async_run_store(
+        self, storage: StorageConfig, log_cap: LogCap
+    ) -> AsyncDurableRunStore:
+        from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
+            ThreadedDurableRunStore,
+        )
+
+        return ThreadedDurableRunStore(self.build_run_store(storage, log_cap))
+
+    def build_import_store(self, storage: StorageConfig) -> ImportStore:
+        from tz_ps_datawarehouse.adapters.outbound.sqlite.import_store import SqliteImportStore
+
+        return SqliteImportStore(storage.jobs_url)
+
+    def build_async_import_store(self, storage: StorageConfig) -> AsyncImportStore:
+        from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedImportStore
+
+        return ThreadedImportStore(self.build_import_store(storage))
+
+    def build_workflow_run_store(self, storage: StorageConfig) -> WorkflowRunStore:
+        from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
+            SqliteWorkflowRunStore,
+        )
+
+        return SqliteWorkflowRunStore(storage.jobs_url)
+
+    def build_heartbeat_store(self, storage: StorageConfig) -> ExecutorHeartbeatStore:
+        from tz_ps_datawarehouse.adapters.outbound.sqlite.heartbeat_store import (
+            SqliteExecutorHeartbeatStore,
+        )
+
+        return SqliteExecutorHeartbeatStore(storage.jobs_url)
+
+
+class GitBackend(_FileWarehouseBackend):
+    kind: str = WarehouseKind.GIT
+    storage_keys = frozenset({"git_path"})
+
+    def build_warehouse(self, storage: StorageConfig) -> Warehouse:
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+            _git,
+            git_json_network_warehouse,
+            git_json_project_warehouse,
+        )
+
+        _git.configure_git(storage.git_path)
+        root = storage.resolved_root_path
+        networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
+            root, storage.max_inline_series_length, storage.duckdb_limits
+        )
+        projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
+        return Warehouse(networks=networks, projects=projects)
+
+
+class NonVersionedBackend(_FileWarehouseBackend):
+    kind: str = WarehouseKind.NON_VERSIONED
+    storage_keys: frozenset[str] = frozenset()
+
+    def build_warehouse(self, storage: StorageConfig) -> Warehouse:
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (  # noqa: E501
+            JsonNetworkWarehouse,
+        )
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (  # noqa: E501
+            JsonProjectWarehouse,
+        )
+
+        root = storage.resolved_root_path
+        networks = JsonNetworkWarehouse(
+            root, storage.max_inline_series_length, storage.duckdb_limits
+        )
+        return Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))

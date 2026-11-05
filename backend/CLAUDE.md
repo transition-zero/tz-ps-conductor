@@ -188,7 +188,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   arrives as its own `tz_ps_s3_objectstore` or `tz_ps_gcs_objectstore`, never as an extra
   of `tz_ps_local_objectstore`.
 - **A framework package advertises itself under the `tz_ps_composer.frameworks` entry
-  point,** and nothing imports it by name.
+  point,** and nothing imports it by name. A kind of warehouse does the same under
+  `tz_ps_datawarehouse.warehouses`.
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_composer.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
   library's records never reach the file, even at `WARNING`.

@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import logging
 
+from tz_ps_datawarehouse.backends import WAREHOUSE_ENTRY_POINT_GROUP, WarehouseBackend
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
+    DuplicateWarehouseKindError,
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
     ImportNotFoundError,
@@ -33,6 +35,7 @@ from tz_ps_datawarehouse.errors import (
     StorageUnwritableError,
     UnknownJobError,
     UnknownResultError,
+    UnknownWarehouseKindError,
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -95,6 +98,8 @@ __all__ = [
     # config
     "StorageConfig",
     "WarehouseKind",
+    "WarehouseBackend",
+    "WAREHOUSE_ENTRY_POINT_GROUP",
     "DuckdbLimits",
     "PostgresqlLimits",
     "LogCap",
@@ -148,6 +153,8 @@ __all__ = [
     "UnknownJobError",
     "NetworkNotFoundError",
     "ProjectNotFoundError",
+    "DuplicateWarehouseKindError",
+    "UnknownWarehouseKindError",
     "ReservedProjectError",
     "UnknownResultError",
     "RunNotFoundError",

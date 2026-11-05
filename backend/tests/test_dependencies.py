@@ -173,7 +173,7 @@ class TestWarehouseKind:
             monkeypatch, write_config, tmp_path, {"storage": {"warehouse_kind": "NON_VERSIONED"}}
         )
 
-        assert get_config(StorageConfig).warehouse_kind is WarehouseKind.NON_VERSIONED
+        assert get_config(StorageConfig).warehouse_kind == WarehouseKind.NON_VERSIONED
 
     def test_rejects_an_unknown_warehouse_kind(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -184,8 +184,8 @@ class TestWarehouseKind:
             get_config(StorageConfig)
 
 
-def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[WarehouseKind]:
-    chosen: list[WarehouseKind] = []
+def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    chosen: list[str] = []
 
     def _record(storage: StorageConfig, log_cap: object) -> object:
         chosen.append(storage.warehouse_kind)

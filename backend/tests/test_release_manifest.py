@@ -120,6 +120,16 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
         "tz_ps_composer.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
         "tz_ps_composer.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
         "tz_ps_workflow.steps": {"workflow": "tz_ps_workflow.steps"},
+        "tz_ps_datawarehouse.warehouses": {
+            "GIT": "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends:GitBackend",
+            "NON_VERSIONED": (
+                "tz_ps_datawarehouse.adapters.outbound.git_document_store.backends"
+                ":NonVersionedBackend"
+            ),
+            "POSTGRESQL": (
+                "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
+            ),
+        },
     }
 
 

@@ -1,0 +1,102 @@
+"""The kinds of warehouse, which packages announce under ``WAREHOUSE_ENTRY_POINT_GROUP``.
+Each entry point names a class that takes no argument; its instance declares the kind."""
+
+from __future__ import annotations
+
+import functools
+import logging
+from importlib.metadata import EntryPoint, entry_points
+from typing import TYPE_CHECKING, Protocol
+
+from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.errors import DuplicateWarehouseKindError, UnknownWarehouseKindError
+
+if TYPE_CHECKING:
+    from tz_ps_datawarehouse.config import StorageConfig
+    from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
+    from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
+    from tz_ps_datawarehouse.log_cap import LogCap
+    from tz_ps_datawarehouse.persistence import Persistence
+    from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
+    from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+    from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
+
+logger = logging.getLogger(__name__)
+
+WAREHOUSE_ENTRY_POINT_GROUP = "tz_ps_datawarehouse.warehouses"
+
+
+class WarehouseBackend(Protocol):
+    """An implementer imports its adapters inside each method, so discovery imports no
+    driver that an install may lack."""
+
+    kind: str
+    """The value of ``storage.warehouse_kind`` that chooses this backend."""
+
+    storage_keys: frozenset[str]
+    """The ``StorageConfig`` keys that only this kind reads; every other kind refuses them."""
+
+    def validate_storage(self, storage: StorageConfig) -> None:
+        """Raises ValueError for a config of this kind that no warehouse could open."""
+        ...
+
+    def build_warehouse(self, storage: StorageConfig) -> Warehouse: ...
+
+    def build_async_warehouse(self, storage: StorageConfig) -> AsyncWarehouse: ...
+
+    def build_persistence(self, storage: StorageConfig, log_cap: LogCap) -> Persistence: ...
+
+    def build_run_store(self, storage: StorageConfig, log_cap: LogCap) -> DurableRunStore: ...
+
+    def build_async_run_store(
+        self, storage: StorageConfig, log_cap: LogCap
+    ) -> AsyncDurableRunStore: ...
+
+    def build_import_store(self, storage: StorageConfig) -> ImportStore: ...
+
+    def build_async_import_store(self, storage: StorageConfig) -> AsyncImportStore: ...
+
+    def build_workflow_run_store(self, storage: StorageConfig) -> WorkflowRunStore: ...
+
+    def build_heartbeat_store(self, storage: StorageConfig) -> ExecutorHeartbeatStore: ...
+
+
+def get_backend(kind: str) -> WarehouseBackend:
+    backends = discover_backends()
+    if kind not in backends:
+        raise_logged(logger, UnknownWarehouseKindError(kind, sorted(backends)))
+    return backends[kind]
+
+
+def list_backends() -> list[WarehouseBackend]:
+    return list(discover_backends().values())
+
+
+@functools.cache
+def discover_backends() -> dict[str, WarehouseBackend]:
+    """A backend that fails to load is logged and left out, so it stops only a config that
+    names its kind."""
+    found: dict[str, tuple[str, WarehouseBackend]] = {}
+    for entry_point in entry_points(group=WAREHOUSE_ENTRY_POINT_GROUP):
+        backend = _load_backend(entry_point)
+        if backend is not None:
+            _add_backend(found, entry_point.value, backend)
+    return {kind: backend for kind, (_, backend) in found.items()}
+
+
+def _load_backend(entry_point: EntryPoint) -> WarehouseBackend | None:
+    try:
+        backend: WarehouseBackend = entry_point.load()()
+    except Exception:
+        logger.exception("skipping the warehouse announced as %r", entry_point.name)
+        return None
+    return backend
+
+
+def _add_backend(
+    found: dict[str, tuple[str, WarehouseBackend]], source: str, backend: WarehouseBackend
+) -> None:
+    if backend.kind in found:
+        first, _ = found[backend.kind]
+        raise_logged(logger, DuplicateWarehouseKindError(backend.kind, [first, source]))
+    found[backend.kind] = (source, backend)

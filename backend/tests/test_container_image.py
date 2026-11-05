@@ -60,7 +60,7 @@ def test_the_image_keeps_every_version_under_data() -> None:
 
     # Assert
     assert storage.root_path == "/data"
-    assert storage.warehouse_kind is WarehouseKind.GIT
+    assert storage.warehouse_kind == WarehouseKind.GIT
 
 
 def test_the_postgresql_image_needs_the_deployment_to_name_its_database() -> None:

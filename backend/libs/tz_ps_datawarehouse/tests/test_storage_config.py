@@ -39,7 +39,7 @@ def test_the_postgresql_kind_reads_its_database_url() -> None:
     )
 
     # Assert
-    assert storage.warehouse_kind is WarehouseKind.POSTGRESQL
+    assert storage.warehouse_kind == WarehouseKind.POSTGRESQL
     assert storage.warehouse_url == _DATABASE_URL
 
 

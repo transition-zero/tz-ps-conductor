@@ -6,10 +6,15 @@ storage rules other packages can break.
 ## Layout
 
 - **The root `tz_ps_datawarehouse` exports contracts, config, errors a caller can act on
-  and the factories, never an adapter or a wrapper.** The factories import their adapters
-  inside the function body; that is the one late import, with no lazy attribute
+  and the factories, never an adapter or a wrapper.** A backend imports its adapters
+  inside each method body; that is the one late import, with no lazy attribute
   machinery. A test whose subject is a backend imports it at its full path; shipped code
   does not.
+- **A kind of warehouse is a `WarehouseBackend` announced under the
+  `tz_ps_datawarehouse.warehouses` entry point, and its class declares the `kind`.**
+  `factories.py` and `config.py` name no kind and no adapter: each asks
+  `backends.get_backend(storage.warehouse_kind)`. A key that only some kinds read goes in
+  their `storage_keys`, and every other kind refuses it.
 - **`adapters/outbound/` has one folder for each database kind:** `git_document_store/`,
   `postgresql/` and `sqlite/`. A SQL kind keeps its Alembic revisions in its own
   `_migrations/`. A module that more than one kind imports stays in `adapters/outbound/`.
