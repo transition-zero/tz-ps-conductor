@@ -48,7 +48,8 @@ _WRITE_BYTES_FOR_EACH_ADDED_VALUE = 16
 
 _MEASURED_MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 17.1
 """The highest of four writes on the macOS CI runner, on the git and non-versioned kinds, which
-measured 15.1 to 17.1 bytes."""
+measured 15.1 to 17.1 bytes. PostgreSQL keeps the shared limit: on an Apple Silicon Mac it
+measured 0.1 to 1.9 bytes for a write, an edit and a change."""
 
 _MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 20
 """Raise it only with a new measurement in ``_MEASURED_MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
@@ -163,7 +164,7 @@ def test_each_value_a_write_adds_holds_a_few_bytes(storages: _Storages) -> None:
     growth = _measure_each_added_value(storages, ["add"])
 
     # Assert
-    assert growth.bytes <= _write_limit(), growth.description
+    assert growth.bytes <= _write_limit(storages.kind), growth.description
 
 
 def test_each_value_a_read_adds_holds_a_few_bytes(storages: _Storages) -> None:
@@ -179,7 +180,7 @@ def test_each_value_an_edit_adds_holds_a_few_bytes(storages: _Storages) -> None:
     growth = _measure_each_added_value(storages, ["add", "update"])
 
     # Assert
-    assert growth.bytes <= _write_limit(), growth.description
+    assert growth.bytes <= _write_limit(storages.kind), growth.description
 
 
 def test_each_value_a_change_of_components_adds_holds_a_few_bytes(storages: _Storages) -> None:
@@ -187,11 +188,11 @@ def test_each_value_a_change_of_components_adds_holds_a_few_bytes(storages: _Sto
     growth = _measure_each_added_value(storages, ["add", "change"])
 
     # Assert
-    assert growth.bytes <= _write_limit(), growth.description
+    assert growth.bytes <= _write_limit(storages.kind), growth.description
 
 
-def _write_limit() -> int:
-    if sys.platform == "darwin":
+def _write_limit(kind: WarehouseKind) -> int:
+    if sys.platform == "darwin" and kind is not WarehouseKind.POSTGRESQL:
         return _MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE
     return _WRITE_BYTES_FOR_EACH_ADDED_VALUE
 
