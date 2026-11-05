@@ -38,12 +38,14 @@ const ChosenContext = createContext<{
 function ChooseCell({ data: run }: DataGridCellProps<Run>) {
 	const { isChosen, toggle, full } = use(ChosenContext);
 	return run?.status === "succeeded" ? (
-		<Checkbox
-			aria-label={`Choose run ${shortId(run.id)}`}
-			checked={isChosen(run)}
-			disabled={!isChosen(run) && full}
-			onCheckedChange={(checked) => toggle(run, checked === true)}
-		/>
+		<span className="flex h-full items-center">
+			<Checkbox
+				aria-label={`Choose run ${shortId(run.id)}`}
+				checked={isChosen(run)}
+				disabled={!isChosen(run) && full}
+				onCheckedChange={(checked) => toggle(run, checked === true)}
+			/>
+		</span>
 	) : null;
 }
 
@@ -71,7 +73,7 @@ const COLUMNS: DataGridColumn<Run>[] = [
 		cellRenderer: ChooseCell,
 		sortable: false,
 		exported: false,
-		width: 100,
+		width: 90,
 	},
 	{
 		colId: "status",
@@ -79,7 +81,7 @@ const COLUMNS: DataGridColumn<Run>[] = [
 		valueGetter: ({ data }) => data?.status,
 		cellRenderer: ({ data }: DataGridCellProps<Run>) =>
 			data ? <RunPill run={data} /> : null,
-		width: 150,
+		width: 270,
 	},
 	{
 		colId: "network",
@@ -89,7 +91,7 @@ const COLUMNS: DataGridColumn<Run>[] = [
 		cellRenderer: NetworkCell,
 		cellClass: "font-mono",
 		flex: 1,
-		minWidth: 160,
+		minWidth: 120,
 	},
 	{
 		colId: "project",
@@ -97,7 +99,7 @@ const COLUMNS: DataGridColumn<Run>[] = [
 		valueGetter: ({ data }) =>
 			data?.network == null ? "—" : projectLabel(data.network.project),
 		flex: 1,
-		minWidth: 140,
+		minWidth: 110,
 	},
 	{
 		colId: "when",
@@ -107,7 +109,7 @@ const COLUMNS: DataGridColumn<Run>[] = [
 		valueFormatter: ({ data }) => (data ? runFacts(data) : ""),
 		cellClass: "text-muted-foreground",
 		flex: 1,
-		minWidth: 220,
+		minWidth: 200,
 	},
 	valueColumn<Run>({
 		colId: "objective",
