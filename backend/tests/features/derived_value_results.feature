@@ -80,6 +80,14 @@ Feature: Calculate a network's derived values from a solve's results
       | versioned   |
       | unversioned |
 
+  Scenario: A run whose version an unversioned warehouse no longer keeps has expired results
+    Given a running API against an empty unversioned warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And the derived values of the run are calculated
+    Then the API answers 409
+    And the problem is a "results-expired"
+
   Scenario: A network that was never solved has no derived values to calculate
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
