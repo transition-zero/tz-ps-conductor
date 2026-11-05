@@ -161,7 +161,7 @@ Feature: A network's derived values
 
     Examples:
       | case                      | expression                 | position | message                                                    |
-      | a comparison              | sum(Generator.p) <= 5      | 17       | Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `<=`. |
+      | a comparison              | sum(Generator.p) <= 5      | 17       | Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`. |
       | an unknown attribute      | Generator.p_nim            | 10       | Generator.p_nim                                            |
       | a measure of an attribute | supply(Generator.p)        | 0        | `supply` takes components, or nothing for all of them.     |
       | a function not yet usable | 2 * objective()            | 4        | `objective` can't be used in a derived value yet.          |
