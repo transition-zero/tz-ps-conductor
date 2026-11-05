@@ -103,7 +103,7 @@ function Lines({ lines = [] }: { lines: readonly FlowLine[] | undefined }) {
 			{lines.map(({ name, value }) => (
 				<div key={name} className="contents">
 					<dt className="text-muted-foreground">{name}</dt>
-					<dd className="truncate font-mono" title={value}>
+					<dd className="truncate font-mono" title={value} style={HOVERABLE}>
 						{value}
 					</dd>
 				</div>

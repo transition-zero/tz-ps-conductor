@@ -219,7 +219,11 @@ function buildNode(
 		type: "box",
 		data: data as FlowBoxNode["data"],
 		...(description !== undefined && {
-			domAttributes: { "aria-description": description },
+			// React Flow's own `aria-describedby` names its empty keyboard help, and a browser takes it over `aria-description`.
+			domAttributes: {
+				"aria-describedby": undefined,
+				"aria-description": description,
+			},
 		}),
 	};
 }

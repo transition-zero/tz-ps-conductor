@@ -73,6 +73,19 @@ test("a box's description shows while the pointer is on its title, and describes
 	expect(solve).toHaveAccessibleDescription("Solves the network.");
 });
 
+test("the full text of a line's value shows while the pointer is on it", async () => {
+	// Arrange
+	renderGraph();
+	const load = screen.getByRole("group", { name: "Load (load)" });
+	const value = within(load).getByText("base");
+
+	// Act
+	await userEvent.hover(value);
+
+	// Assert
+	expect(value).toHaveAttribute("title", "base");
+});
+
 test("a group holds the nodes of its body", () => {
 	// Arrange
 	renderGraph();
