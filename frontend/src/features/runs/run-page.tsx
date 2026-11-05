@@ -12,6 +12,7 @@ import {
 } from "#/features/capabilities/capabilities";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
+import { RESULTS_TABS, type ResultsTab } from "#/features/product-tips/events";
 import { track } from "#/features/product-tips/track";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
@@ -57,7 +58,7 @@ import {
 	solvedFrom,
 } from "./solved";
 
-type RunTab = "log" | "results";
+type RunTab = ResultsTab;
 
 const NO_NETWORK: VersionRef = { project: "", network: "", version: "" };
 
@@ -71,8 +72,8 @@ export function readRunPageSearch(
 	search: Record<string, unknown>,
 ): RunPageSearch {
 	return {
-		...((search.tab === "log" || search.tab === "results") && {
-			tab: search.tab,
+		...(RESULTS_TABS.some((tab) => tab === search.tab) && {
+			tab: search.tab as RunTab,
 		}),
 		...(typeof search.type === "string" && { type: search.type }),
 	};
