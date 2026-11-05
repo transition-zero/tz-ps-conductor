@@ -2492,8 +2492,8 @@ components:
       description: |
         A value of a workflow, as JSON. A plain value is plain JSON: a pydantic model
         is an object of the fields that do not hold their default, an Enum member is
-        its value, and the key of an object is always a string. Every other value is
-        an object with one key that starts with `$`:
+        its value, and the key of an object is always a string that does not start
+        with `$`. Every other value is an object with one key that starts with `$`:
 
           * `{"$var": <name>}`: the value of a variable.
           * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a

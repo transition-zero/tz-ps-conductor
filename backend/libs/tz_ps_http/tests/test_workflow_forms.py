@@ -351,6 +351,28 @@ def test_a_dict_whose_key_is_not_a_str_is_refused_with_its_place(
         build_workflow_form(graph)
 
 
+@pytest.mark.parametrize("key", ["$var", "$loop_input", "$price"])
+def test_a_dict_whose_key_starts_with_a_dollar_is_refused_with_its_place(
+    tmp_path: Path, key: str
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow("keys")
+        .add_variable("base", NetworkRef)
+        .add_step("load", load_for_testing, Var("base"))
+        .add_step("describe", set_description, description={"gas": {key: "base"}})
+    )
+    graph = _read_graph(workflow, tmp_path)
+    message = (
+        f"step 'describe', argument 'description', holds the dict key {key!r}, and in the JSON "
+        "form only a reference, a change or a condition has a key that starts with $"
+    )
+
+    # Act and assert
+    with pytest.raises(UnconvertibleGraphError, match=f"^{re.escape(message)}$"):
+        build_workflow_form(graph)
+
+
 def test_the_step_descriptions_give_the_version_label_group_and_description_of_each_step(
     tmp_path: Path,
 ) -> None:
