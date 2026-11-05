@@ -130,6 +130,19 @@ def iterate_loops(steps: Iterable[Step]) -> Iterator[LoopStep]:
     return (step for step in iterate_steps(steps) if isinstance(step, LoopStep))
 
 
+def iterate_steps_in_pass(steps: Iterable[Step]) -> Iterator[Step]:
+    """Every step of one pass, also in the paths of a condition, each before the steps inside
+    it. Not a step inside a loop, which runs in a pass of its own."""
+    for step in steps:
+        yield step
+        if isinstance(step, ConditionStep):
+            yield from iterate_steps_in_pass((*step.then, *step.otherwise))
+
+
+def iterate_loops_in_pass(steps: Iterable[Step]) -> Iterator[LoopStep]:
+    return (step for step in iterate_steps_in_pass(steps) if isinstance(step, LoopStep))
+
+
 def iterate_step_values(step: Step) -> Iterator[object]:
     """Each reference and plain value that the step names at its own level."""
     if isinstance(step, StepCall):

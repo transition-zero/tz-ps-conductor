@@ -16,10 +16,12 @@ from tz_ps_workflow.graph import (
     LoopStep,
     NodeState,
     NodeStatus,
+    PassState,
     Step,
     StepCall,
     WorkflowGraph,
     list_node_statuses,
+    list_pass_statuses,
     read_run_graph,
 )
 from tz_ps_workflow.steps import update_component
@@ -30,6 +32,7 @@ _NODE_STEPS = """\
 import threading
 
 from tz_ps_workflow import Recovery, step
+from tz_ps_workflow.steps import FeasibilityReport
 
 started = threading.Event()
 released = threading.Event()
@@ -37,6 +40,10 @@ released = threading.Event()
 
 class CheckFailedError(Exception):
     pass
+
+
+class Supply(FeasibilityReport):
+    supply: float
 
 
 @step(name="nodes.add_one", version=1, recovery=Recovery.RECOMPUTE)
@@ -56,6 +63,13 @@ def wait_for_release(value: float) -> float:
     started.set()
     released.wait(timeout=30.0)
     return value
+
+
+@step(name="nodes.try_supply", version=1, recovery=Recovery.RECOMPUTE)
+def try_supply(supply: float) -> Supply:
+    is_feasible = supply >= 5.0
+    detail = None if is_feasible else f"the supply {supply} is below the load 5.0"
+    return Supply(is_feasible=is_feasible, detail=detail, supply=supply)
 """
 
 _STARTED_AT: Final = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
@@ -90,10 +104,29 @@ def _add_halving_condition(body: LoopBody, steps: types.ModuleType) -> LoopBody:
     )
 
 
+def _build_supply_body(steps: types.ModuleType) -> LoopBody:
+    return (
+        LoopBody()
+        .add_step("solve", steps.try_supply, LoopInput())
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").supply)
+        .add_step("raise", steps.add_one, Output("solve").supply)
+    )
+
+
 def _read_node_statuses(run: WorkflowRun) -> list[NodeState]:
+    return list_node_statuses(*_read_status_inputs(run))
+
+
+def _read_pass_statuses(run: WorkflowRun) -> list[PassState]:
+    return list_pass_statuses(*_read_status_inputs(run))
+
+
+def _read_status_inputs(
+    run: WorkflowRun,
+) -> tuple[WorkflowGraph, list[StepRecord], WorkflowRunStatus]:
     record = get_workflow_run_store().get(run.run_id)
     graph = read_run_graph(record, get_object_store())
-    return list_node_statuses(graph, run.list_step_statuses(), record.status)
+    return graph, run.list_step_statuses(), record.status
 
 
 def _list_keys_and_statuses(states: Iterable[NodeState]) -> list[tuple[str, NodeStatus]]:
@@ -119,6 +152,23 @@ def _build_condition(
 
 def _build_record(step_key: str, status: StepStatus, detail: str | None = None) -> StepRecord:
     return StepRecord(step_key=step_key, status=status, started_at=_STARTED_AT, detail=detail)
+
+
+def _build_raise_gas_graph() -> WorkflowGraph:
+    return WorkflowGraph(
+        "raise-gas",
+        steps=(
+            _build_step("load"),
+            _build_step("check-gas"),
+            _build_loop(
+                "raise-loop",
+                _build_step("solve"),
+                FinishCheck(Output("solve").is_feasible, Output("solve").network),
+                _build_step("raise"),
+            ),
+            _build_step("save"),
+        ),
+    )
 
 
 def test_a_node_that_the_run_can_still_reach_answers_not_started(
@@ -401,20 +451,6 @@ def test_a_loop_in_its_second_pass_answers_each_pass_and_the_rest_of_the_pass_as
     None
 ):
     # Arrange
-    graph = WorkflowGraph(
-        "raise-gas",
-        steps=(
-            _build_step("load"),
-            _build_step("check-gas"),
-            _build_loop(
-                "raise-loop",
-                _build_step("solve"),
-                FinishCheck(Output("solve").is_feasible, Output("solve").network),
-                _build_step("raise"),
-            ),
-            _build_step("save"),
-        ),
-    )
     records = [
         _build_record("load", StepStatus.SUCCEEDED),
         _build_record("check-gas", StepStatus.SUCCEEDED),
@@ -425,7 +461,7 @@ def test_a_loop_in_its_second_pass_answers_each_pass_and_the_rest_of_the_pass_as
     ]
 
     # Act
-    states = list_node_statuses(graph, records, WorkflowRunStatus.RUNNING)
+    states = list_node_statuses(_build_raise_gas_graph(), records, WorkflowRunStatus.RUNNING)
 
     # Assert
     assert states == [
@@ -703,3 +739,294 @@ def test_a_condition_in_either_path_answers_succeeded_when_the_records_cannot_sh
 
 def test_each_status_of_a_step_record_is_a_node_status() -> None:
     assert {status.value for status in StepStatus} <= {status.value for status in NodeStatus}
+
+
+def test_each_pass_answers_infeasible_with_its_reason_until_the_pass_that_the_test_ended(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("raise-supply")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("raise-loop", body=_build_supply_body(steps), max_passes=10)
+        .add_step("last", steps.add_one)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0))
+
+    # Act
+    states = _read_pass_statuses(run)
+
+    # Assert
+    assert states == [
+        *(
+            PassState(
+                "raise-loop",
+                (number,),
+                NodeStatus.INFEASIBLE,
+                f"the supply {float(number)} is below the load 5.0",
+            )
+            for number in range(1, 5)
+        ),
+        PassState("raise-loop", (5,), NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_a_pass_answers_running_while_a_node_in_it_runs() -> None:
+    # Arrange
+    records = [
+        _build_record("raise-loop", StepStatus.RUNNING),
+        _build_record("raise-loop/1/solve", StepStatus.INFEASIBLE, "the load exceeds the supply"),
+        _build_record("raise-loop/1/raise", StepStatus.SUCCEEDED),
+        _build_record("raise-loop/2/solve", StepStatus.INFEASIBLE, "the load exceeds the supply"),
+        _build_record("raise-loop/2/raise", StepStatus.RUNNING),
+    ]
+
+    # Act
+    states = list_pass_statuses(_build_raise_gas_graph(), records, WorkflowRunStatus.RUNNING)
+
+    # Assert
+    assert states == [
+        PassState("raise-loop", (1,), NodeStatus.INFEASIBLE, "the load exceeds the supply"),
+        PassState("raise-loop", (2,), NodeStatus.RUNNING),
+    ]
+
+
+def test_the_last_pass_of_a_running_loop_answers_running_until_its_records_reach_its_end() -> None:
+    # Arrange
+    records = [
+        _build_record("raise-loop", StepStatus.RUNNING),
+        _build_record("raise-loop/1/solve", StepStatus.INFEASIBLE, "the load exceeds the supply"),
+        _build_record("raise-loop/1/raise", StepStatus.SUCCEEDED),
+        _build_record("raise-loop/2/solve", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    states = list_pass_statuses(_build_raise_gas_graph(), records, WorkflowRunStatus.RUNNING)
+
+    # Assert
+    assert [(state.passes, state.status) for state in states] == [
+        ((1,), NodeStatus.INFEASIBLE),
+        ((2,), NodeStatus.RUNNING),
+    ]
+
+
+def test_a_pass_with_a_failed_node_answers_failed_with_its_reason(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    body = (
+        LoopBody()
+        .add_step("add", steps.add_one, LoopInput())
+        .add_step("check", steps.check_positive)
+        .set_finished_when(Output("check") > Var("goal"), value=Output("check"))
+    )
+    workflow = (
+        _start_workflow("check")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("count", body=body, max_passes=3)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-5.0))
+
+    # Act
+    states = _read_pass_statuses(run)
+
+    # Assert
+    assert states == [
+        PassState("count", (1,), NodeStatus.FAILED, "the value -3.0 is not positive"),
+    ]
+
+
+def test_a_pass_of_a_loop_that_failed_before_the_pass_ran_answers_failed_with_its_reason(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow("zero-limit")
+        .add_variable("start", float)
+        .add_variable("limit", int)
+        .add_variable("goal", float, default=2.5)
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("count", body=_build_counting_body(steps), max_passes=Var("limit"))
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0, limit=0))
+
+    # Act
+    states = _read_pass_statuses(run)
+
+    # Assert
+    assert states == [
+        PassState(
+            "count",
+            (1,),
+            NodeStatus.FAILED,
+            "the loop 'count' has the pass limit 0, and a loop runs one pass or more",
+        ),
+    ]
+
+
+def test_a_pass_that_a_cancel_stopped_before_its_end_answers_cancelled(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    body = (
+        LoopBody()
+        .add_step("hold", steps.wait_for_release, LoopInput())
+        .set_finished_when(Output("hold") > 10.0, value=Output("hold"))
+        .add_step("raise", steps.add_one)
+    )
+    workflow = (
+        _start_workflow("cancel")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("raise-loop", body=body, max_passes=5)
+    )
+    run = workflow.run(project=RUN_PROJECT, start=1.0)
+    try:
+        assert steps.started.wait(timeout=RUN_SECONDS)
+        run.cancel()
+    finally:
+        steps.released.set()
+    get_finished_run(run)
+
+    # Act
+    states = _read_pass_statuses(run)
+
+    # Assert
+    assert states == [PassState("raise-loop", (1,), NodeStatus.CANCELLED)]
+
+
+def test_a_pass_with_a_cancelled_node_answers_cancelled() -> None:
+    # Arrange
+    records = [
+        _build_record("raise-loop", StepStatus.CANCELLED),
+        _build_record("raise-loop/1/solve", StepStatus.INFEASIBLE, "the load exceeds the supply"),
+        _build_record("raise-loop/1/raise", StepStatus.CANCELLED),
+    ]
+
+    # Act
+    states = list_pass_statuses(_build_raise_gas_graph(), records, WorkflowRunStatus.CANCELLED)
+
+    # Assert
+    assert states == [PassState("raise-loop", (1,), NodeStatus.CANCELLED)]
+
+
+def test_a_pass_that_a_loop_inside_it_stopped_answers_not_converged(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    outer = (
+        LoopBody()
+        .add_loop_until("inner", body=_build_counting_body(steps), max_passes=2)
+        .add_step("again", steps.add_one)
+        .set_finished_when(Output("again") > 100.0, value=Output("again"))
+    )
+    workflow = (
+        _start_workflow("nested")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("outer", body=outer, max_passes=3)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0, goal=10.0))
+
+    # Act
+    states = _read_pass_statuses(run)
+
+    # Assert
+    assert states == [
+        PassState("outer", (1,), NodeStatus.NOT_CONVERGED),
+        PassState("outer/1/inner", (1, 1), NodeStatus.SUCCEEDED),
+        PassState("outer/1/inner", (1, 2), NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_a_pass_answers_from_its_own_nodes_and_not_from_the_passes_of_a_loop_inside_it(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    outer = (
+        LoopBody()
+        .add_loop_until("inner", body=_build_supply_body(steps), max_passes=3)
+        .add_step("again", steps.add_one, Output("inner"))
+        .set_finished_when(Output("again") > 5.5, value=Output("again"))
+    )
+    workflow = (
+        _start_workflow("nested")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("outer", body=outer, max_passes=3)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=3.0))
+
+    # Act
+    states = _read_pass_statuses(run)
+
+    # Assert
+    assert states == [
+        PassState("outer", (1,), NodeStatus.SUCCEEDED),
+        PassState(
+            "outer/1/inner", (1, 1), NodeStatus.INFEASIBLE, "the supply 4.0 is below the load 5.0"
+        ),
+        PassState("outer/1/inner", (1, 2), NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_a_pass_of_a_loop_in_a_path_that_did_not_run_answers_skipped(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("paths")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_condition(
+            "if-positive",
+            Var("start") > 0.0,
+            then=Branch().add_loop_until("count", body=_build_counting_body(steps), max_passes=3),
+            otherwise=Branch().add_step("minus", steps.add_one),
+        )
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-1.0))
+
+    # Act
+    states = _read_pass_statuses(run)
+
+    # Assert
+    assert states == [PassState("count", (1,), NodeStatus.SKIPPED)]
+
+
+def test_a_pass_of_a_loop_that_has_not_started_answers_not_started(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("check")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_step("check", steps.check_positive)
+        .add_loop_until("count", body=_build_counting_body(steps), max_passes=3)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-5.0))
+
+    # Act
+    states = _read_pass_statuses(run)
+
+    # Assert
+    assert states == [PassState("count", (1,), NodeStatus.NOT_STARTED)]
+
+
+def test_a_pass_that_the_finished_when_test_ended_before_its_first_step_answers_succeeded(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    body = LoopBody().set_finished_when(LoopInput() > 0.5, value=LoopInput())
+    body = _add_halving_condition(body.add_step("add", steps.add_one, LoopInput()), steps)
+    workflow = (
+        _start_workflow("test-first")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("count", body=body, max_passes=5)
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-1.0))
+
+    # Act
+    states = _read_pass_statuses(run)
+
+    # Assert
+    assert states == [
+        PassState("count", (1,), NodeStatus.SUCCEEDED),
+        PassState("count", (2,), NodeStatus.SUCCEEDED),
+    ]
