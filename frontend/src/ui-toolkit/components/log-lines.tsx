@@ -35,7 +35,7 @@ function LogLinesList({
 		>
 			<ol
 				data-slot="log-lines-list"
-				className="py-1.5 font-mono text-[13px] leading-5"
+				className="py-1.5 font-sans text-[13px] leading-5 tabular-nums"
 			>
 				{children}
 			</ol>
@@ -78,7 +78,7 @@ function LogLineLevel({ className, ...props }: React.ComponentProps<"span">) {
 	return (
 		<span
 			data-slot="log-line-level"
-			className={cn("w-[5ch]", LEAD, className)}
+			className={cn("w-9", LEAD, className)}
 			{...props}
 		/>
 	);

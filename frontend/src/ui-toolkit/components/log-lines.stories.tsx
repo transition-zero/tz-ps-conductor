@@ -103,7 +103,10 @@ export const Default: Story = {
 
 		await expect(log).toBeVisible();
 		await expect(canvas.getAllByRole("listitem")).toHaveLength(LINES.length);
-		await expect(getComputedStyle(info).fontFamily).toMatch(/mono/i);
+		await expect(getComputedStyle(info).fontFamily).toMatch(/^"?Figtree/);
+		await expect(getComputedStyle(info).fontVariantNumeric).toContain(
+			"tabular-nums",
+		);
 		await expect(getComputedStyle(warn).color).not.toBe(
 			getComputedStyle(info).color,
 		);
@@ -139,8 +142,21 @@ export const WithLevels: Story = {
 	play: async ({ canvas }) => {
 		await expect(canvas.getAllByText("warn")).toHaveLength(1);
 		await expect(canvas.getAllByText("error")).toHaveLength(1);
-		const level = canvas.getByText("error");
-		await expect(level.scrollWidth).toBeLessThanOrEqual(level.clientWidth);
+		const levels = ["info", "warn", "error"].map(
+			(name) => canvas.getAllByText(name)[0] as HTMLElement,
+		);
+		const widest = Math.max(
+			...levels.map((level) => {
+				const range = document.createRange();
+				range.selectNodeContents(level);
+				return range.getBoundingClientRect().width;
+			}),
+		);
+		for (const level of levels) {
+			await expect(getComputedStyle(level).fontFamily).toMatch(/^"?Figtree/);
+			await expect(level.clientWidth).toBe(36);
+			await expect(level.clientWidth).toBeGreaterThanOrEqual(widest);
+		}
 	},
 };
 
