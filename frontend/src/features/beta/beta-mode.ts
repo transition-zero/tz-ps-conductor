@@ -45,6 +45,7 @@ export function turnBetaModeOff(): void {
 	notify();
 }
 
+// Not a gate: `beta-gates.test.ts` lets only the Settings dialog read the switch with no name.
 export function useIsBetaModeOn(): boolean {
 	return useSyncExternalStore(subscribe, readBetaMode);
 }

@@ -41,7 +41,7 @@ export function SettingsItem() {
 					</DialogTrigger>
 				</SidebarMenuItem>
 			</SidebarMenu>
-			{/* A new key at each opening, so the Konami code starts again and its setting hides. */}
+			{/* A new key each time the dialog opens, so the Konami code starts again and its setting hides. */}
 			<SettingsContent key={openings} />
 		</Dialog>
 	);
@@ -49,7 +49,7 @@ export function SettingsItem() {
 
 function SettingsContent() {
 	const isBetaModeOn = useIsBetaModeOn();
-	// Shown at the opening while beta mode is on, and kept until the close if turned off.
+	// The setting shows if beta mode is on when the dialog opens, and stays until the dialog closes.
 	const [isRevealed, setRevealed] = useState(isBetaModeOn);
 	const onKeyDown = useKonamiCode(() => setRevealed(true));
 
