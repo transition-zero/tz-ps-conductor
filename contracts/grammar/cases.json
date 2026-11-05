@@ -786,7 +786,7 @@
       "text": "Bus.marginal_price > 100",
       "refusal": {
         "position": 19,
-        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `>`."
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the expression, but found `>`."
       }
     }
   ],
