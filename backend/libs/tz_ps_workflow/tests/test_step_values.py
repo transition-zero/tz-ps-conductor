@@ -213,6 +213,30 @@ def test_add_step_refuses_a_tuple_argument(value: object) -> None:
         _start_workflow().add_step("describe", set_description, description=value)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        {ComponentId(component_type="Generator", name="gas"): 1.0},
+        {NetworkRef(project="Demo", name="base"): 1.0},
+        [{"gas": {ComponentId(component_type="Generator", name="gas"): 1.0}}],
+    ],
+    ids=["component-id", "network-ref", "in-a-list"],
+)
+def test_add_step_refuses_a_dict_whose_key_is_a_model(value: object) -> None:
+    with pytest.raises(UnsupportedValueError, match="'describe'.*A dict key is not a model"):
+        _start_workflow().add_step("describe", set_description, description=value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{"$var": "base"}, {"$": 1.0}, [{"gas": {"$compare": 1.0}}]],
+    ids=["a-reference-key", "the-dollar-alone", "in-a-list"],
+)
+def test_add_step_refuses_a_dict_whose_key_starts_with_a_dollar(value: object) -> None:
+    with pytest.raises(UnsupportedValueError, match=r"'describe'.*not a str that starts with '\$'"):
+        _start_workflow().add_step("describe", set_description, description=value)
+
+
 def test_add_step_refuses_a_change_inside_a_collection() -> None:
     with pytest.raises(UnsupportedValueError, match="'describe'"):
         _start_workflow().add_step("describe", set_description, description=[Add(1.0)])

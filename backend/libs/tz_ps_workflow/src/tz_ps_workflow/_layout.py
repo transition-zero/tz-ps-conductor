@@ -19,15 +19,6 @@ class Bracketed:
 
 
 @dataclass(frozen=True)
-class Entry:
-    """A dict entry. As ruff does, it splits its value when the key fits on the line, else its
-    key, with the value after the key's closing bracket."""
-
-    key: ValueCode
-    value: ValueCode
-
-
-@dataclass(frozen=True)
 class Assignment:
     """``target = value``. As ruff does, it wraps the value in parentheses, one level
     deeper, when the line up to the value's first bracket does not fit and every line of the
@@ -38,15 +29,13 @@ class Assignment:
 
 
 ValueCode: TypeAlias = str | Bracketed
-Code: TypeAlias = str | Bracketed | Entry | Assignment
+Code: TypeAlias = str | Bracketed | Assignment
 
 
 def build_lines(code: Code, depth: int, suffix: str = "") -> list[str]:
     flat = f"{INDENT * depth}{build_flat_text(code)}{suffix}"
     if isinstance(code, str) or len(flat) <= LINE_LENGTH:
         return [flat]
-    if isinstance(code, Entry):
-        return _build_entry_lines(code, depth, suffix)
     if isinstance(code, Assignment):
         return _build_assignment_lines(code, depth, suffix)
     if not code.items:
@@ -57,8 +46,6 @@ def build_lines(code: Code, depth: int, suffix: str = "") -> list[str]:
 def build_flat_text(code: Code) -> str:
     if isinstance(code, str):
         return code
-    if isinstance(code, Entry):
-        return f"{build_flat_text(code.key)}: {build_flat_text(code.value)}"
     if isinstance(code, Assignment):
         return f"{code.target} = {build_flat_text(code.value)}"
     inner = ", ".join(build_flat_text(item) for item in code.items)
@@ -78,14 +65,6 @@ def build_item_lines(code: Bracketed, depth: int) -> list[str]:
 
 def _build_opening_lines(code: Bracketed, depth: int) -> list[str]:
     return [f"{INDENT * depth}{code.opening}", *build_item_lines(code, depth + 1)]
-
-
-def _build_entry_lines(entry: Entry, depth: int, suffix: str) -> list[str]:
-    key = build_flat_text(entry.key)
-    if isinstance(entry.key, str) or _is_value_split_enough(entry, depth):
-        return build_lines(build_prefixed_code(entry.value, f"{key}: "), depth, suffix)
-    value = build_prefixed_code(entry.value, f"{entry.key.closing}: ")
-    return [*_build_opening_lines(entry.key, depth), *build_lines(value, depth, suffix)]
 
 
 def _build_assignment_lines(assignment: Assignment, depth: int, suffix: str) -> list[str]:
@@ -109,13 +88,6 @@ def _is_wrap_needed(assignment: Assignment, depth: int) -> bool:
         *build_lines(assignment.value, depth + 1),
     ]
     return all(len(line) <= LINE_LENGTH for line in wrapped)
-
-
-def _is_value_split_enough(entry: Entry, depth: int) -> bool:
-    if isinstance(entry.value, str) or not entry.value.items:
-        return False
-    head = f"{INDENT * depth}{build_flat_text(entry.key)}: {entry.value.opening}"
-    return len(head) <= LINE_LENGTH
 
 
 def build_prefixed_code(code: ValueCode, prefix: str) -> ValueCode:
