@@ -1,26 +1,89 @@
-import { execFile } from "node:child_process";
+import { type ChildProcessByStdio, spawn } from "node:child_process";
+import { once } from "node:events";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
+import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 import type { ComposerServer } from "./server";
 
 const BACKEND = resolve(import.meta.dirname, "../../../backend");
 const SCRIPT = resolve(import.meta.dirname, "start_workflow_run.py");
 
-const execute = promisify(execFile);
+type ScriptProcess = ChildProcessByStdio<null, Readable, Readable>;
 
-/** Runs the workflow of milestone 1 on a network as a notebook does, in a second process on the server's storage, and answers the run id once the run ends. */
+export interface RaiseGasBase {
+	project: string;
+	network: string;
+}
+
+export interface RaiseGasOptions {
+	maxPasses?: number;
+}
+
+export interface StartedRun {
+	id: string;
+	ended: Promise<void>;
+}
+
+/** Starts the workflow of milestone 1 on a network as a notebook does, in a second process on the server's storage, and answers the run id while the run goes on. */
+export async function startRaiseGas(
+	server: ComposerServer,
+	base: RaiseGasBase,
+	options: RaiseGasOptions = {},
+): Promise<StartedRun> {
+	const child = spawnScript(server, [
+		base.project,
+		base.network,
+		...passLimitArguments(options),
+	]);
+	const ended = waitForEnd(child);
+	const id = await Promise.race([readFirstLine(child), endedWithNoId(ended)]);
+	return { id, ended };
+}
+
 export async function runRaiseGas(
 	server: ComposerServer,
-	project: string,
-	network: string,
+	base: RaiseGasBase,
+	options: RaiseGasOptions = {},
 ): Promise<string> {
-	const { stdout } = await execute(
-		"uv",
-		["run", "--no-sync", "python", SCRIPT, project, network],
-		{
-			cwd: BACKEND,
-			env: { ...process.env, TZ_PS_COMPOSER_CONFIG: server.config },
-		},
-	);
-	return stdout.trim().split("\n").at(-1) ?? "";
+	const run = await startRaiseGas(server, base, options);
+	await run.ended;
+	return run.id;
+}
+
+function spawnScript(server: ComposerServer, args: string[]): ScriptProcess {
+	return spawn("uv", ["run", "--no-sync", "python", SCRIPT, ...args], {
+		cwd: BACKEND,
+		env: { ...process.env, TZ_PS_COMPOSER_CONFIG: server.config },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+}
+
+function passLimitArguments({ maxPasses }: RaiseGasOptions): string[] {
+	return maxPasses === undefined ? [] : ["--max-passes", String(maxPasses)];
+}
+
+async function readFirstLine(child: ScriptProcess): Promise<string> {
+	const lines = createInterface({ input: child.stdout });
+	const [line] = (await once(lines, "line")) as [string];
+	return line.trim();
+}
+
+async function endedWithNoId(ended: Promise<void>): Promise<never> {
+	await ended;
+	throw new Error(`${SCRIPT} ended before it printed a run id.`);
+}
+
+function waitForEnd(child: ScriptProcess): Promise<void> {
+	let log = "";
+	child.stderr.on("data", (chunk: Buffer) => {
+		log = (log + chunk.toString()).slice(-8_000);
+	});
+	return new Promise((done, fail) => {
+		child.once("error", fail);
+		child.once("exit", (code) =>
+			code === 0
+				? done()
+				: fail(new Error(`${SCRIPT} exited with ${code}:\n${log}`)),
+		);
+	});
 }
