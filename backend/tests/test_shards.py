@@ -3,14 +3,13 @@ import shlex
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from typing import Any
 
 import yaml
+from tz_ps_testing.paths import BACKEND, REPOSITORY
 
-_BACKEND = Path(__file__).resolve().parents[1]
 _SUITE = "tests/test_python_versions.py"
-_WORKFLOWS = _BACKEND.parent / ".github" / "workflows"
+_WORKFLOWS = REPOSITORY / ".github" / "workflows"
 _BACKEND_TESTS = _WORKFLOWS / "backend-tests.yml"
 _CALLS_BACKEND_TESTS = "./.github/workflows/backend-tests.yml"
 _PYTEST_ARGS = re.compile(r"uv run pytest(?P<args>.*?) -n logical")
@@ -20,7 +19,7 @@ def _collect(*arguments: str) -> list[str]:
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
         + list(arguments),
-        cwd=_BACKEND,
+        cwd=BACKEND,
         capture_output=True,
         text=True,
         check=True,
@@ -116,7 +115,7 @@ def test_every_test_in_a_file_named_for_calliope_is_a_calliope_test() -> None:
 
 
 def test_every_calliope_feature_is_tagged_as_a_calliope_test() -> None:
-    features = sorted((_BACKEND / "tests" / "features").glob("*calliope*.feature"))
+    features = sorted((BACKEND / "tests" / "features").glob("*calliope*.feature"))
 
     untagged = [
         path.name
