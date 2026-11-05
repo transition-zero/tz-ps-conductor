@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import Papa from "papaparse";
 import type { ReactNode } from "react";
 import { DataGrid, type DataGridColumn } from "#/lib/data-grid";
@@ -119,7 +120,7 @@ export function valueColumn<TRow>({
 		exportHeader,
 		numeric: true,
 		flex: 1,
-		minWidth: 120,
+		minWidth: 170,
 		valueGetter: ({ data }) => (data === undefined ? null : cell(data)),
 		valueFormatter: ({ value }) => formatCell(value, divisor),
 	};
@@ -138,24 +139,26 @@ export function keyColumn<TRow>({
 		colId,
 		headerName,
 		pinned: "left",
-		flex: 1,
-		minWidth: 140,
+		width: 180,
 		valueGetter: ({ data }) => (data === undefined ? null : key(data)),
 		valueFormatter: ({ value }) => value ?? "—",
 	};
 }
 
-// Up to this many rows the grid is as tall as they are; beyond it, it scrolls.
+// Up to this many rows the grid is as tall as they are; beyond it, it scrolls in a box
+// of `height`.
 const FIT_ROWS = 10;
 
 export function ValuesGrid<TRow>({
 	columns,
 	rows,
 	rowId,
+	height = "h-96",
 }: {
 	columns: DataGridColumn<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
+	height?: string;
 }) {
 	const fit = rows.length <= FIT_ROWS;
 	const grid = (
@@ -167,7 +170,7 @@ export function ValuesGrid<TRow>({
 			cellRange
 		/>
 	);
-	return fit ? grid : <div className="flex h-96 flex-col">{grid}</div>;
+	return fit ? grid : <div className={cn("flex flex-col", height)}>{grid}</div>;
 }
 
 export interface CellsColumn {

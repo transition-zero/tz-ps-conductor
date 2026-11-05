@@ -334,7 +334,14 @@ function MeasuresGrid({ measures }: { measures: Measures }) {
 			})),
 		};
 	}, [measures]);
-	return <ValuesGrid columns={columns} rows={rows} rowId={groupRowId} />;
+	return (
+		<ValuesGrid
+			columns={columns}
+			rows={rows}
+			rowId={groupRowId}
+			height="h-[32rem]"
+		/>
+	);
 }
 
 function measuresCsv(measures: Measures): string {
