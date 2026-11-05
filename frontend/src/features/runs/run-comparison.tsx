@@ -283,6 +283,7 @@ function comparedColumns(
 				headerName: nameHeader,
 				key: (row) => row.name,
 			}),
+			width: 300,
 			cellClass: "font-mono",
 		},
 		{
