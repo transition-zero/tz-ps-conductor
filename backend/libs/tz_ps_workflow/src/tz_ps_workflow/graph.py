@@ -13,7 +13,8 @@ from tz_ps_workflow._graph import (
 )
 from tz_ps_workflow._node_statuses import NodeState, NodeStatus, list_node_statuses
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
-from tz_ps_workflow._stored_runs import read_run_graph
+from tz_ps_workflow._stored_runs import read_run_code, read_run_graph
+from tz_ps_workflow._values import build_written_fields
 
 __all__ = [
     "Comparison",
@@ -28,7 +29,9 @@ __all__ = [
     "Variable",
     "WorkflowGraph",
     "bind_arguments",
+    "build_written_fields",
     "list_node_statuses",
     "list_pass_statuses",
+    "read_run_code",
     "read_run_graph",
 ]

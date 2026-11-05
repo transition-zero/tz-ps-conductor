@@ -40,17 +40,22 @@ def workflow_run_reads_context() -> WorkflowRunReadsContext:
     return WorkflowRunReadsContext()
 
 
+def create_workflow_run(request: WorkflowRunRequest) -> str:
+    """Writes the run as the notebook that starts it writes it, and answers its id."""
+    run_id = uuid4().hex
+    # Without a live beat, the take-over loop of the API takes the run from the notebook.
+    get_persistence().heartbeat_store.record_beat(_EXECUTOR, time.time())
+    get_workflow_run_store().create(run_id, request, executor_id=_EXECUTOR)
+    return run_id
+
+
 def _create_run(
     context: WorkflowRunReadsContext, label: str, project: str | None, workflow: str | None
 ) -> None:
     request = WorkflowRunRequest(
         project=project, workflow_name=workflow, code_hash=_CODE_HASH, values={}
     )
-    run_id = uuid4().hex
-    # Without a live beat, the take-over loop of the API takes the run from the notebook.
-    get_persistence().heartbeat_store.record_beat(_EXECUTOR, time.time())
-    get_workflow_run_store().create(run_id, request, executor_id=_EXECUTOR)
-    context.run_ids[label] = run_id
+    context.run_ids[label] = create_workflow_run(request)
 
 
 def _get_run_id(context: WorkflowRunReadsContext, label: str) -> str:

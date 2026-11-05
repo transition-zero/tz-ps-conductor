@@ -97,6 +97,7 @@ from tz_ps_http.errors import (
     PreconditionFailedError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
+    WorkflowRunUnreadableError,
 )
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
@@ -467,6 +468,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     UnreportableObjectiveError: Problem(
         409, "objective-unreportable", "Run objective cannot be reported"
+    ),
+    WorkflowRunUnreadableError: Problem(
+        409, "workflow-run-unreadable", "The server cannot read the code of this run"
     ),
     InvalidComponentAttributesError: Problem(
         422,

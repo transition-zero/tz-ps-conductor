@@ -57,13 +57,21 @@ import {
 } from '@faker-js/faker';
 
 import {
+  NodeStatus,
+  OnLimit,
   StepStatus,
   WorkflowRunStatus
 } from '../model';
 import type {
+  WorkflowConditionNode,
+  WorkflowFinishedWhenNode,
+  WorkflowLoopUntilNode,
   WorkflowRun,
+  WorkflowRunGraph,
+  WorkflowRunNodes,
   WorkflowRunPage,
-  WorkflowRunStepPage
+  WorkflowRunStepPage,
+  WorkflowStepNode
 } from '../model';
 
 
@@ -72,4 +80,20 @@ export const getListWorkflowRunsResponseMock = (overrideResponse: Partial<Extrac
 export const getGetWorkflowRunResponseMock = (overrideResponse: Partial<Extract<WorkflowRun, object>> = {}): WorkflowRun => ({id: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), project: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement(Object.values(WorkflowRunStatus)), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), submitted_at: faker.date.past().toISOString().slice(0, 19) + 'Z', started_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), finished_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
 
 export const getListWorkflowRunStepsResponseMock = (overrideResponse: Partial<Extract<WorkflowRunStepPage, object>> = {}): WorkflowRunStepPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({step_key: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(Object.values(StepStatus)), started_at: faker.date.past().toISOString().slice(0, 19) + 'Z', finished_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), detail: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])})), total: faker.number.int(), limit: faker.number.int(), offset: faker.number.int(), ...overrideResponse})
+
+export const getGetWorkflowRunGraphResponseWorkflowStepNodeMock = (overrideResponse: Partial<WorkflowStepNode> = {}): WorkflowStepNode => ({...{kind: faker.helpers.arrayElement(['step'] as const), id: faker.string.alpha({length: {min: 10, max: 20}}), step: faker.string.alpha({length: {min: 10, max: 20}}), input: faker.helpers.arrayElement([[],faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,]), keywords: faker.helpers.arrayElement([{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([[],faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,])
+      }, undefined])}, ...overrideResponse});
+
+export const getGetWorkflowRunGraphResponseWorkflowConditionNodeMock = (overrideResponse: Partial<WorkflowConditionNode> = {}): WorkflowConditionNode => ({...{kind: faker.helpers.arrayElement(['condition'] as const), id: faker.string.alpha({length: {min: 10, max: 20}}), condition: faker.helpers.arrayElement([[],faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,]), then: [], otherwise: []}, ...overrideResponse});
+
+export const getGetWorkflowRunGraphResponseWorkflowLoopUntilNodeMock = (overrideResponse: Partial<WorkflowLoopUntilNode> = {}): WorkflowLoopUntilNode => ({...{kind: faker.helpers.arrayElement(['loop_until'] as const), id: faker.string.alpha({length: {min: 10, max: 20}}), max_passes: faker.helpers.arrayElement([[],faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,]), on_limit: faker.helpers.arrayElement(Object.values(OnLimit)), body: []}, ...overrideResponse});
+
+export const getGetWorkflowRunGraphResponseWorkflowFinishedWhenNodeMock = (overrideResponse: Partial<WorkflowFinishedWhenNode> = {}): WorkflowFinishedWhenNode => ({...{kind: faker.helpers.arrayElement(['finished_when'] as const), condition: faker.helpers.arrayElement([[],faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,]), value: faker.helpers.arrayElement([[],faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,])}, ...overrideResponse});
+
+export const getGetWorkflowRunGraphResponseMock = (overrideResponse: Partial<Extract<WorkflowRunGraph, object>> = {}): WorkflowRunGraph => ({id: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), project: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), code: faker.string.alpha({length: {min: 10, max: 20}}), workflow: {name: faker.string.alpha({length: {min: 10, max: 20}}), variables: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), type: faker.string.alpha({length: {min: 10, max: 20}}), default: faker.helpers.arrayElement([[],faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),null,])})), steps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([{...getGetWorkflowRunGraphResponseWorkflowStepNodeMock()},{...getGetWorkflowRunGraphResponseWorkflowConditionNodeMock()},{...getGetWorkflowRunGraphResponseWorkflowLoopUntilNodeMock()},{...getGetWorkflowRunGraphResponseWorkflowFinishedWhenNodeMock()},])))}, step_descriptions: {
+        [faker.string.alphanumeric(5)]: {version: faker.number.int(), label: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), group: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}
+      }, values: {}, ...overrideResponse})
+
+export const getListWorkflowRunNodesResponseMock = (overrideResponse: Partial<Extract<WorkflowRunNodes, object>> = {}): WorkflowRunNodes => ({status: faker.helpers.arrayElement(Object.values(WorkflowRunStatus)), nodes: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({step_key: faker.string.alpha({length: {min: 10, max: 20}}), step_id: faker.string.alpha({length: {min: 10, max: 20}}), passes: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.int())), status: faker.helpers.arrayElement(Object.values(NodeStatus)), detail: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])})), passes: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({loop_key: faker.string.alpha({length: {min: 10, max: 20}}), passes: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.int())), status: faker.helpers.arrayElement(Object.values(NodeStatus)), detail: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])})), ...overrideResponse})
 

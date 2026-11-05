@@ -70,6 +70,7 @@ from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403
 from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403
+from tests.steps.workflow_run_graph import *  # noqa: F401, F403
 from tests.steps.workflow_run_reads import *  # noqa: F401, F403
 from tests.steps.workflow_runs import *  # noqa: F401, F403
 from tests.steps.write_preconditions import *  # noqa: F401, F403

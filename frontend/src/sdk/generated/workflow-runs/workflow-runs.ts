@@ -76,6 +76,8 @@ import type {
   ListWorkflowRunStepsParams,
   ListWorkflowRunsParams,
   WorkflowRun,
+  WorkflowRunGraph,
+  WorkflowRunNodes,
   WorkflowRunPage,
   WorkflowRunStepPage
 } from '../model';
@@ -606,6 +608,329 @@ export function useListWorkflowRunStepsSuspense<TData = Awaited<ReturnType<typeo
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListWorkflowRunStepsSuspenseQueryOptions(id,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetWorkflowRunGraphUrl = (id: string,) => {
+
+
+
+
+  return `/workflow-runs/${encodeURIComponent(String(id))}/graph`
+}
+
+/**
+ * The workflow of the run in its JSON form, read from the code that the run
+ * stored, with that code, the description of each step that the workflow calls,
+ * and the value of each variable. The server reads the code with the step packages
+ * that it installs, and runs none of it. A run whose code the server cannot read
+ * answers 409 with the reason; the statuses of its steps stay readable at
+ * `GET /workflow-runs/{id}/steps`.
+ * @summary Read the workflow of a run as a graph, with its code and its values.
+ */
+export const getWorkflowRunGraph = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowRunGraph> => {
+
+  return customFetch<WorkflowRunGraph>(getGetWorkflowRunGraphUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWorkflowRunGraphQueryKey = (id: string,) => {
+    return [
+    `/workflow-runs/${id}/graph`
+    ] as const;
+    }
+
+
+export const getGetWorkflowRunGraphQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError = ErrorType<Error>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorkflowRunGraphQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkflowRunGraph>>> = ({ signal }) => getWorkflowRunGraph(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWorkflowRunGraphQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowRunGraph>>>
+export type GetWorkflowRunGraphQueryError = ErrorType<Error>
+
+
+export function useGetWorkflowRunGraph<TData = Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError = ErrorType<Error>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkflowRunGraph>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkflowRunGraph>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkflowRunGraph<TData = Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkflowRunGraph>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkflowRunGraph>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkflowRunGraph<TData = Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the workflow of a run as a graph, with its code and its values.
+ */
+
+export function useGetWorkflowRunGraph<TData = Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorkflowRunGraphQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetWorkflowRunGraphSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError = ErrorType<Error>>(id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorkflowRunGraphQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkflowRunGraph>>> = ({ signal }) => getWorkflowRunGraph(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetWorkflowRunGraphSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowRunGraph>>>
+export type GetWorkflowRunGraphSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetWorkflowRunGraphSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError = ErrorType<Error>>(
+ id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkflowRunGraphSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkflowRunGraphSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the workflow of a run as a graph, with its code and its values.
+ */
+
+export function useGetWorkflowRunGraphSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunGraph>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorkflowRunGraphSuspenseQueryOptions(id,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListWorkflowRunNodesUrl = (id: string,) => {
+
+
+
+
+  return `/workflow-runs/${encodeURIComponent(String(id))}/nodes`
+}
+
+/**
+ * The status of each step, loop and condition of the run's graph, for each pass of
+ * the loops around it, and the status of each pass. A finished-when test has no
+ * entry. A node that has no step record answers `not_started`, or `skipped` in a
+ * branch that the run did not take. The run records the status of a fast step
+ * late, so a node can go from `not_started` to `succeeded` between two polls. The
+ * ETag is a digest of the body, so poll with `If-None-Match`, which answers 304
+ * while nothing changed.
+ * @summary List the status of each node and each pass of a workflow run.
+ */
+export const listWorkflowRunNodes = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowRunNodes> => {
+
+  return customFetch<WorkflowRunNodes>(getListWorkflowRunNodesUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWorkflowRunNodesQueryKey = (id: string,) => {
+    return [
+    `/workflow-runs/${id}/nodes`
+    ] as const;
+    }
+
+
+export const getListWorkflowRunNodesQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError = ErrorType<void | Error>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowRunNodesQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowRunNodes>>> = ({ signal }) => listWorkflowRunNodes(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListWorkflowRunNodesQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowRunNodes>>>
+export type ListWorkflowRunNodesQueryError = ErrorType<void | Error>
+
+
+export function useListWorkflowRunNodes<TData = Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError = ErrorType<void | Error>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowRunNodes>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowRunNodes>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWorkflowRunNodes<TData = Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError = ErrorType<void | Error>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWorkflowRunNodes>>,
+          TError,
+          Awaited<ReturnType<typeof listWorkflowRunNodes>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWorkflowRunNodes<TData = Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError = ErrorType<void | Error>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List the status of each node and each pass of a workflow run.
+ */
+
+export function useListWorkflowRunNodes<TData = Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError = ErrorType<void | Error>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowRunNodesQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListWorkflowRunNodesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError = ErrorType<void | Error>>(id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWorkflowRunNodesQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWorkflowRunNodes>>> = ({ signal }) => listWorkflowRunNodes(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListWorkflowRunNodesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listWorkflowRunNodes>>>
+export type ListWorkflowRunNodesSuspenseQueryError = ErrorType<void | Error>
+
+
+export function useListWorkflowRunNodesSuspense<TData = Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError = ErrorType<void | Error>>(
+ id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWorkflowRunNodesSuspense<TData = Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError = ErrorType<void | Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWorkflowRunNodesSuspense<TData = Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError = ErrorType<void | Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List the status of each node and each pass of a workflow run.
+ */
+
+export function useListWorkflowRunNodesSuspense<TData = Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError = ErrorType<void | Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflowRunNodes>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWorkflowRunNodesSuspenseQueryOptions(id,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

@@ -41,6 +41,7 @@ from tz_ps_models import (
     NetworkVersion,
     VersionId,
     VersionInfo,
+    WorkflowRunRequest,
 )
 
 from tests.steps.api_client import (
@@ -66,6 +67,7 @@ from tests.steps.api_client import (
     put,
     store_dispatch_network,
 )
+from tests.steps.workflow_run_reads import create_workflow_run
 from tz_ps_composer import get_runner, get_warehouse
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_composer.network import Network
@@ -74,6 +76,8 @@ from tz_ps_composer.project import Project
 _UNMAPPED = "an unmapped failure"
 _TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"
 _SERVER_TIMEOUT_SECONDS = 60.0
+# No object holds code under this hash, the SHA-256 of no text.
+_GONE_CODE_HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 
 @dataclass
@@ -185,6 +189,21 @@ def _unknown_workflow_run(client: TestClient) -> Response:
 
 def _unknown_workflow_run_steps(client: TestClient) -> Response:
     return get(client, "/api/workflow-runs/does-not-exist/steps")
+
+
+def _unknown_workflow_run_graph(client: TestClient) -> Response:
+    return get(client, "/api/workflow-runs/does-not-exist/graph")
+
+
+def _unknown_workflow_run_nodes(client: TestClient) -> Response:
+    return get(client, "/api/workflow-runs/does-not-exist/nodes")
+
+
+def _graph_of_a_run_whose_code_is_gone(client: TestClient) -> Response:
+    request = WorkflowRunRequest(
+        project="Demo", workflow_name="gone", code_hash=_GONE_CODE_HASH, values={}
+    )
+    return get(client, f"/api/workflow-runs/{create_workflow_run(request)}/graph")
 
 
 def _unregistered_framework(client: TestClient) -> Response:
@@ -581,6 +600,9 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "the log of an unknown run": _unknown_run_log,
     "an unknown workflow run": _unknown_workflow_run,
     "the steps of an unknown workflow run": _unknown_workflow_run_steps,
+    "the graph of an unknown workflow run": _unknown_workflow_run_graph,
+    "the nodes of an unknown workflow run": _unknown_workflow_run_nodes,
+    "the graph of a run whose code is gone": _graph_of_a_run_whose_code_is_gone,
     "a framework this deployment lacks": _unregistered_framework,
     "a component type nothing declares": _undeclared_component_type,
     "a body naming a different type": _mismatched_discriminator,

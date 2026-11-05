@@ -24,6 +24,9 @@ Feature: Every API error is an RFC 9457 problem document
       | the log of an unknown run               | 404    | run-not-found          |
       | an unknown workflow run                 | 404    | workflow-run-not-found |
       | the steps of an unknown workflow run    | 404    | workflow-run-not-found |
+      | the graph of an unknown workflow run    | 404    | workflow-run-not-found |
+      | the nodes of an unknown workflow run    | 404    | workflow-run-not-found |
+      | the graph of a run whose code is gone   | 409    | workflow-run-unreadable |
       | a framework this deployment lacks       | 422    | unknown-framework      |
       | a component type nothing declares       | 404    | component-type-not-found |
       | a body naming a different type          | 422    | component-type-mismatch |

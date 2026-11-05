@@ -6,7 +6,7 @@ import itertools
 import math
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
-from typing import Annotated, Any, TypeVar
+from typing import Annotated, Any, Final, TypeVar
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
@@ -74,9 +74,24 @@ from tz_ps_models import (
     validate_storable_text,
 )
 from tz_ps_models.values import CurvePoints, is_curve_value
-from tz_ps_ports import ImportExecutor, LoadFailureReason
+from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
+from tz_ps_workflow import (
+    NotGeneratedCodeError,
+    StepPackageBrokenError,
+    StoredModuleChangedError,
+    StoredModuleNotFoundError,
+)
+from tz_ps_workflow.graph import (
+    NodeState,
+    PassState,
+    WorkflowGraph,
+    list_node_statuses,
+    list_pass_statuses,
+    read_run_code,
+    read_run_graph,
+)
 
 from tz_ps_composer import (
     ComponentNotFoundError,
@@ -101,7 +116,11 @@ from tz_ps_composer import (
 from tz_ps_composer.capabilities import Capabilities
 from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import build_capabilities, get_workflow_run_store
+from tz_ps_composer.dependencies import (
+    build_capabilities,
+    get_object_store,
+    get_workflow_run_store,
+)
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
@@ -126,10 +145,13 @@ from tz_ps_http.errors import (
     ComponentTypeNotFoundError,
     FrameworkNotFoundError,
     PreconditionFailedError,
+    UnconvertibleGraphError,
     UnsupportedMediaTypeError,
+    WorkflowRunUnreadableError,
 )
 from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
 from tz_ps_http.results import build_constraint_results, build_outputs, get_objective
+from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
 
 
 def get_runner_dependency() -> Runner:
@@ -158,6 +180,10 @@ def get_import_executor_dependency() -> ImportExecutor:
 
 def get_workflow_run_store_dependency() -> WorkflowRunStore:
     return get_workflow_run_store()
+
+
+def get_object_store_dependency() -> ObjectStore:
+    return get_object_store()
 
 
 def build_capabilities_dependency() -> Capabilities:
@@ -211,6 +237,7 @@ ImportStoreDep = Annotated[ImportStore, Depends(get_import_store_dependency)]
 ImportStagingSpaceDep = Annotated[ImportStagingSpace, Depends(get_import_staging_space_dependency)]
 ImportExecutorDep = Annotated[ImportExecutor, Depends(get_import_executor_dependency)]
 WorkflowRunStoreDep = Annotated[WorkflowRunStore, Depends(get_workflow_run_store_dependency)]
+ObjectStoreDep = Annotated[ObjectStore, Depends(get_object_store_dependency)]
 
 
 def build_network_imports_dependency(
@@ -3120,12 +3147,133 @@ def list_workflow_run_steps(
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
-def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowRun:
+@router.get(
+    "/workflow-runs/{id}/graph",
+    operation_id="get_workflow_run_graph",
+    response_model=schemas.WorkflowRunGraph,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["workflow-runs"],
+    description=(
+        "The workflow of the run in its JSON form, read from the code that the run stored, with "
+        "that code, the description of each step that it calls, and the value of each variable. "
+        "A run whose code this server cannot read, or whose graph the JSON form cannot hold, "
+        "answers 409 with the reason."
+    ),
+)
+def get_workflow_run_graph(
+    run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep, object_store: ObjectStoreDep
+) -> schemas.WorkflowRunGraph:
+    record = store.get(run_id)
+    with _validate_readable_run():
+        graph = read_run_graph(record, object_store)
+        return _build_workflow_run_graph(record, graph, read_run_code(record, object_store))
+
+
+@router.get(
+    "/workflow-runs/{id}/nodes",
+    operation_id="list_workflow_run_nodes",
+    response_model=schemas.WorkflowRunNodes,
+    responses={**schemas.build_problem_responses(404, 409), **_NOT_MODIFIED},
+    tags=["workflow-runs"],
+    description=(
+        "The status of each step, loop and condition of the run's graph, for each pass of the "
+        "loops around it, and the status of each pass. A finished-when test has no status. The "
+        "ETag is a digest of the body, so a poll with `If-None-Match` answers 304 while nothing "
+        "changed."
+    ),
+)
+def list_workflow_run_nodes(
+    run_id: WorkflowRunIdSegment,
+    store: WorkflowRunStoreDep,
+    object_store: ObjectStoreDep,
+    response: Response,
+    if_none_match: IfNoneMatch = None,
+) -> schemas.WorkflowRunNodes | Response:
+    # The record before the steps: the engine writes its last steps before the run's end.
+    record = store.get(run_id)
+    with _validate_readable_run():
+        graph = read_run_graph(record, object_store)
+    body = _build_workflow_run_nodes(record, graph, store.list_steps(run_id))
+    etag = _build_etag(_hash_revisions([body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+_UNREADABLE_RUN_ERRORS: Final = (
+    StoredModuleNotFoundError,
+    StoredModuleChangedError,
+    NotGeneratedCodeError,
+    StepPackageBrokenError,
+    UnconvertibleGraphError,
+)
+
+
+@contextmanager
+def _validate_readable_run() -> Iterator[None]:
+    try:
+        yield
+    except _UNREADABLE_RUN_ERRORS as error:
+        raise WorkflowRunUnreadableError(str(error)) from error
+
+
+def _build_workflow_run_graph(
+    record: WorkflowRunRecord, graph: WorkflowGraph, code: str
+) -> schemas.WorkflowRunGraph:
+    return schemas.WorkflowRunGraph(
+        id=record.run_id,
+        name=record.request.workflow_name,
+        project=_serialize_run_project(record),
+        code=code,
+        workflow=build_workflow_form(graph),
+        step_descriptions=build_step_descriptions(graph),
+        values=dict(record.request.values),
+    )
+
+
+def _build_workflow_run_nodes(
+    record: WorkflowRunRecord, graph: WorkflowGraph, steps: list[StepRecord]
+) -> schemas.WorkflowRunNodes:
+    return schemas.WorkflowRunNodes(
+        status=record.status,
+        nodes=[
+            _build_workflow_run_node(node)
+            for node in list_node_statuses(graph, steps, record.status)
+        ],
+        passes=[
+            _build_workflow_run_pass(loop_pass)
+            for loop_pass in list_pass_statuses(graph, steps, record.status)
+        ],
+    )
+
+
+def _build_workflow_run_node(node: NodeState) -> schemas.WorkflowRunNode:
+    return schemas.WorkflowRunNode(
+        step_key=node.step_key,
+        step_id=node.step_id,
+        passes=list(node.passes),
+        status=node.status,
+        detail=node.detail,
+    )
+
+
+def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
+    return schemas.WorkflowRunPass(
+        loop_key=loop_pass.loop_key,
+        passes=list(loop_pass.passes),
+        status=loop_pass.status,
+        detail=loop_pass.detail,
+    )
+
+
+def _serialize_run_project(record: WorkflowRunRecord) -> str | None:
     project = record.request.project
+    return None if project is None else serialize_project_name(project)
+
+
+def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowRun:
     return schemas.WorkflowRun(
         id=record.run_id,
         name=record.request.workflow_name,
-        project=None if project is None else serialize_project_name(project),
+        project=_serialize_run_project(record),
         status=record.status,
         note=record.state.note,
         submitted_at=record.created_at,
