@@ -1,6 +1,7 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import { isBetaOn } from "#/features/beta/beta-mode";
+import { isBetaOn, useIsBetaOn } from "#/features/beta/beta-mode";
+import { notFoundFrom, ShellNotFound } from "#/features/shell/shell-not-found";
 import { getGetWorkflowRunSuspenseQueryOptions } from "#/sdk/generated/workflow-runs/workflow-runs";
 import {
 	PageBody,
@@ -18,10 +19,24 @@ export async function loadWorkflowRunPage(
 	if (!isBetaOn("workflows")) {
 		throw notFound();
 	}
-	await queryClient.ensureQueryData(getGetWorkflowRunSuspenseQueryOptions(id));
+	try {
+		await queryClient.ensureQueryData(
+			getGetWorkflowRunSuspenseQueryOptions(id),
+		);
+	} catch (error) {
+		throw notFoundFrom(error, { workflowRun: id });
+	}
 }
 
 export function WorkflowRunPage({ id }: { id: string }) {
+	return useIsBetaOn("workflows") ? (
+		<WorkflowRunView id={id} />
+	) : (
+		<ShellNotFound />
+	);
+}
+
+function WorkflowRunView({ id }: { id: string }) {
 	const { data: run } = useSuspenseQuery(
 		getGetWorkflowRunSuspenseQueryOptions(id),
 	);

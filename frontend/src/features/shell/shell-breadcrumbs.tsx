@@ -6,6 +6,7 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import type { ReactElement, ReactNode } from "react";
+import { useIsBetaOn } from "#/features/beta/beta-mode";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { projectLabel } from "#/features/projects/reserved-project";
 import {
@@ -25,9 +26,10 @@ import { NetworkPicker, TypePicker } from "./network-picker";
 import { ProjectPicker } from "./project-picker";
 
 export function ShellBreadcrumbs() {
-	const { project, name, type, id, version } = useParams({
+	const { project, name, type, version } = useParams({
 		strict: false,
 	});
+	const id = useShownRunId();
 	const pathname = useLocation({ select: (l) => l.pathname });
 	const matchRoute = useMatchRoute();
 	const versions = matchRoute({
@@ -168,6 +170,15 @@ export function ShellBreadcrumbs() {
 			</BreadcrumbList>
 		</Breadcrumb>
 	);
+}
+
+// While beta mode is off, a workflow run's page is not found, so it shows no run crumbs.
+function useShownRunId(): string | undefined {
+	const { id } = useParams({ strict: false });
+	const matchRoute = useMatchRoute();
+	const isWorkflowsOn = useIsBetaOn("workflows");
+	const isWorkflowRun = matchRoute({ to: "/workflow-runs/$id" }) !== false;
+	return isWorkflowRun && !isWorkflowsOn ? undefined : id;
 }
 
 function Crumb({ children }: { children: ReactNode }) {
