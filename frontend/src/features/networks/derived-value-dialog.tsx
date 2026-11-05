@@ -193,6 +193,21 @@ function DerivedValueForm({
 						`derived_values.${at}.expression`,
 						"derived_values",
 					]);
+					const elsewhere = problem?.errors
+						?.map(({ location, message }) => ({
+							index: /^body\.derived_values\.(\d+)\./.exec(location)?.[1],
+							message,
+						}))
+						.find(
+							({ index, message }) =>
+								index !== undefined &&
+								Number(index) !== at &&
+								message === located.form,
+						);
+					const owner =
+						elsewhere?.index === undefined
+							? undefined
+							: base.derivedValues[Number(elsewhere.index)];
 					show({
 						fields: {
 							name:
@@ -200,7 +215,10 @@ function DerivedValueForm({
 								located.fields.derived_values,
 							expression: located.fields[`derived_values.${at}.expression`],
 						},
-						form: located.form,
+						form:
+							owner === undefined
+								? located.form
+								: `${owner.name}: ${located.form}`,
 					});
 					return;
 				}

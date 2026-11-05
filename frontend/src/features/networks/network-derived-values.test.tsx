@@ -610,3 +610,43 @@ test("after a 412 and Reload, Save sends the version Reload fetched", async () =
 		'"v-9"',
 	]);
 });
+
+test("a refusal of another derived value in the list names it", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR, PRICE]);
+	server.use(
+		http.put(DERIVED_VALUES, () =>
+			problemResponse(
+				422,
+				"invalid-derived-values",
+				"A derived value is not valid.",
+				{
+					errors: [
+						{
+							location: "body.derived_values.0.expression",
+							message: "`capacity_factor` is not a measure.",
+							position: 0,
+						},
+					],
+				},
+			),
+		),
+	);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Edit Mean price" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Edit derived value",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"Wind capacity factor: `capacity_factor` is not a measure.",
+		),
+	).toBeInTheDocument();
+});
