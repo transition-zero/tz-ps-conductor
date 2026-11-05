@@ -130,6 +130,7 @@ jobs:
           else
             echo "::error::The self-hosted Mac is offline, so its tests cannot run and nothing is released tonight."
             echo "online=false" >> "$GITHUB_OUTPUT"
+            exit 1
           fi
 
   tests-linux:
@@ -287,7 +288,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           LABEL: nightly-tests
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          MAC: ${{ needs.mac.result != 'success' && 'unchecked' || needs.mac.outputs.online == 'true' && 'online' || 'offline' }}
+          MAC: ${{ needs.mac.outputs.online == 'false' && 'offline' || needs.mac.result != 'success' && 'unchecked' || 'online' }}
           LINUX: ${{ needs.tests-linux.result }}
           WINDOWS: ${{ needs.tests-windows.result }}
           MACOS: ${{ needs.tests-macos.result }}

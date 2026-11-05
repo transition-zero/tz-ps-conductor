@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import BACKEND
 
-_SCRIPT = Path(__file__).parents[1] / "ci_scripts" / "ci_alert.py"
+_SCRIPT = BACKEND / "ci_scripts" / "ci_alert.py"
 _RUN_URL = "https://github.com/acme/repo/actions/runs/7"
 _OPEN = {"number": 12, "url": "https://github.com/acme/repo/issues/12", "state": "OPEN"}
 _CLOSED = {**_OPEN, "state": "CLOSED"}
