@@ -24,6 +24,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     VersionNotFoundError,
     Warehouse,
+    WorkflowRunFilter,
     WorkflowRunStore,
 )
 from tz_ps_models import (
@@ -3065,10 +3066,11 @@ def list_workflow_runs(
     limit: PageLimit = 50,
     offset: PageOffset = 0,
 ) -> schemas.WorkflowRunPage:
-    records = store.list(project, offset=offset, limit=limit)
+    project_filter = WorkflowRunFilter(project=project)
+    records = store.list(project_filter, offset=offset, limit=limit)
     return schemas.WorkflowRunPage(
         items=[_build_workflow_run_resource(record) for record in records],
-        total=store.read_count(project),
+        total=store.read_count(project_filter),
         limit=limit,
         offset=offset,
     )

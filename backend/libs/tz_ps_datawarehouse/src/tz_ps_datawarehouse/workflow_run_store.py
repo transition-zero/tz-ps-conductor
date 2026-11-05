@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from typing import Protocol
 
+from pydantic import BaseModel, ConfigDict
 from tz_ps_models import (
     RecordResult,
     StepRecord,
@@ -10,6 +11,15 @@ from tz_ps_models import (
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
+
+
+class WorkflowRunFilter(BaseModel):
+    """Each field given narrows the runs to those that match it; a field left None narrows
+    nothing, so a filter with no project keeps a run that names no project too."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str | None = None
 
 
 class WorkflowRunStore(Protocol):
@@ -77,17 +87,16 @@ class WorkflowRunStore(Protocol):
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
     def list(
-        self, project: str, *, offset: int = 0, limit: int | None = None
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:
-        """The runs of ``project``, newest first, skipping ``offset`` and holding at most
-        ``limit``. A run that names no project is in no list. A run that a newer vocabulary
-        wrote is logged and left out, so a window can hold fewer than ``limit``. An
-        implementer must take the window in the query, and must put runs created at one
-        time in the same order in every window."""
+        """The runs that ``filter`` keeps, newest first, skipping ``offset`` and holding at
+        most ``limit``. A run that a newer vocabulary wrote is logged and left out, so a
+        window can hold fewer than ``limit``. An implementer must take the window in the
+        query, and must put runs created at one time in the same order in every window."""
         ...
 
-    def read_count(self, project: str) -> int:
-        """How many runs name ``project``, with each run that ``list`` leaves out."""
+    def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
+        """How many runs ``filter`` keeps, with each run that ``list`` leaves out."""
         ...
 
 
@@ -123,7 +132,7 @@ class AsyncWorkflowRunStore(Protocol):
     ) -> RecordResult: ...
 
     async def list(
-        self, project: str, *, offset: int = 0, limit: int | None = None
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]: ...
 
-    async def read_count(self, project: str) -> int: ...
+    async def read_count(self, filter: WorkflowRunFilter | None = None) -> int: ...

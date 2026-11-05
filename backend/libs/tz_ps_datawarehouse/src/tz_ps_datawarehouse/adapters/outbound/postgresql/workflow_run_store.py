@@ -40,7 +40,11 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import SyncWorkflowRunStore
 from tz_ps_datawarehouse.errors import WorkflowRunAlreadyExistsError, WorkflowRunNotFoundError
-from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore, WorkflowRunStore
+from tz_ps_datawarehouse.workflow_run_store import (
+    AsyncWorkflowRunStore,
+    WorkflowRunFilter,
+    WorkflowRunStore,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -165,16 +169,16 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         return RecordResult.APPLIED
 
     async def list(
-        self, project: str, *, offset: int = 0, limit: int | None = None
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:
-        statement = STATEMENTS.build_project_runs_query(project, offset, limit)
+        statement = STATEMENTS.build_run_list_query(filter, offset, limit)
         async with self._engine.connect() as connection:
             rows = await connection.execute(statement)
             runs = [parse_workflow_run_or_none(row) for row in rows]
         return [run for run in runs if run is not None]
 
-    async def read_count(self, project: str) -> int:
-        statement = STATEMENTS.build_project_run_count_query(project)
+    async def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
+        statement = STATEMENTS.build_run_count_query(filter)
         async with self._engine.connect() as connection:
             return int((await connection.execute(statement)).scalar_one())
 

@@ -28,6 +28,7 @@ from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     serialize_steps,
     serialize_values,
 )
+from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter
 
 _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNING.value)
 
@@ -80,19 +81,21 @@ class WorkflowRunStatements:
         steps = self._steps
         return select(steps).where(steps.c.run_id == run_id).order_by(steps.c.sequence)
 
-    def build_project_runs_query(self, project: str, offset: int, limit: int | None) -> Select[Any]:
+    def build_run_list_query(
+        self, filter: WorkflowRunFilter | None, offset: int, limit: int | None
+    ) -> Select[Any]:
         runs = self._runs
         return (
             select(runs)
-            .where(runs.c.project == project)
+            .where(*self._build_columns_naming(filter))
             .order_by(runs.c.created_at.desc(), runs.c.run_id.desc())
             .offset(offset)
             .limit(limit)
         )
 
-    def build_project_run_count_query(self, project: str) -> Select[Any]:
+    def build_run_count_query(self, filter: WorkflowRunFilter | None) -> Select[Any]:
         runs = self._runs
-        return select(func.count()).select_from(runs).where(runs.c.project == project)
+        return select(func.count()).select_from(runs).where(*self._build_columns_naming(filter))
 
     def build_unowned_query(self, live_executor_ids: Collection[str]) -> Select[Any]:
         runs = self._runs
@@ -157,6 +160,12 @@ class WorkflowRunStatements:
 
     def build_beats_delete(self, before: float) -> Delete:
         return delete(self._heartbeats).where(self._heartbeats.c.beat_at < before)
+
+    def _build_columns_naming(self, filter: WorkflowRunFilter | None) -> list[ColumnElement[bool]]:
+        # A project left None is skipped, not compared: `== None` renders as IS NULL.
+        if filter is None or filter.project is None:
+            return []
+        return [self._runs.c.project == filter.project]
 
     def _build_held_update(
         self, run_id: str, held_by: str | None, values: dict[str, Any]

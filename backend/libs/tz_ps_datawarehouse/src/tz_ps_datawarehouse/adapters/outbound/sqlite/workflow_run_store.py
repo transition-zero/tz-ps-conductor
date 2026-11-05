@@ -36,7 +36,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_STEPS,
 )
 from tz_ps_datawarehouse.errors import WorkflowRunAlreadyExistsError, WorkflowRunNotFoundError
-from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
+from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter, WorkflowRunStore
 
 logger = logging.getLogger(__name__)
 
@@ -148,15 +148,15 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         return RecordResult.APPLIED
 
     def list(
-        self, project: str, *, offset: int = 0, limit: int | None = None
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:
-        statement = STATEMENTS.build_project_runs_query(project, offset, limit)
+        statement = STATEMENTS.build_run_list_query(filter, offset, limit)
         with self._engine.connect() as connection:
             runs = [parse_workflow_run_or_none(row) for row in connection.execute(statement)]
         return [run for run in runs if run is not None]
 
-    def read_count(self, project: str) -> int:
-        statement = STATEMENTS.build_project_run_count_query(project)
+    def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
+        statement = STATEMENTS.build_run_count_query(filter)
         with self._engine.connect() as connection:
             return int(connection.execute(statement).scalar_one())
 
