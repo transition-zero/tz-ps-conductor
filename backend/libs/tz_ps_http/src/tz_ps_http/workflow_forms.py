@@ -98,11 +98,11 @@ class WorkflowStepDescription(BaseModel):
 
 def build_workflow_form(graph: WorkflowGraph) -> WorkflowForm:
     """Raises ``UnconvertibleGraphError`` for a part of the graph that the form cannot hold."""
-    nodes = _NodeBuilder(_build_step_catalog())
+    node_builder = _NodeBuilder(_build_step_catalog())
     return WorkflowForm(
         name=graph.name,
         variables=[_build_variable(variable) for variable in graph.variables],
-        steps=nodes.build_block(graph.steps, None),
+        steps=node_builder.build_block(graph.steps, None),
     )
 
 
@@ -112,18 +112,6 @@ def build_step_descriptions(graph: WorkflowGraph) -> dict[str, WorkflowStepDescr
     catalog = _build_step_catalog()
     steps = (catalog.get_step(call) for call in list_step_calls(graph))
     return {step.name: _build_step_description(step) for step in steps}
-
-
-def _build_form_value(value: object, place: str) -> JsonValue:
-    match value:
-        case Var() | Output() | LoopInput():
-            return _build_reference(value)
-        case Set() | Add() | Scale():
-            return {_CHANGE_KEYS[type(value)]: _build_form_value(value.value, place)}
-        case Comparison() | All() | AnyOf() | Not():
-            return _build_condition(value, place)
-        case _:
-            return _build_plain_value(value, place)
 
 
 @dataclass(frozen=True)
@@ -262,6 +250,18 @@ def _build_step_description(step: StepDescription) -> WorkflowStepDescription:
     return WorkflowStepDescription(
         version=step.version, label=step.label, group=step.group, description=step.description
     )
+
+
+def _build_form_value(value: object, place: str) -> JsonValue:
+    match value:
+        case Var() | Output() | LoopInput():
+            return _build_reference(value)
+        case Set() | Add() | Scale():
+            return {_CHANGE_KEYS[type(value)]: _build_form_value(value.value, place)}
+        case Comparison() | All() | AnyOf() | Not():
+            return _build_condition(value, place)
+        case _:
+            return _build_plain_value(value, place)
 
 
 def _build_reference(reference: Var | Output | LoopInput) -> JsonValue:
