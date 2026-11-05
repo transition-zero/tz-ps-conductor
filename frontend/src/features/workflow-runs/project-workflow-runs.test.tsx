@@ -198,6 +198,11 @@ test("a run shows when it started, and how long it took once it ended", async ()
 			status: "running",
 			started_at: "2026-11-20T09:00:01Z",
 		}),
+		workflowRun("run-2", {
+			status: "failed",
+			started_at: "2026-11-19T15:00:01Z",
+			finished_at: "2026-11-19T15:00:01.400Z",
+		}),
 		workflowRun("run-1", {
 			status: "succeeded",
 			started_at: "2026-11-19T14:00:01Z",
@@ -209,9 +214,10 @@ test("a run shows when it started, and how long it took once it ended", async ()
 	await renderWithRouter({ initialLocation: "/projects/Demo" });
 
 	// Assert
-	const [queued, running, ended] = await shownRuns();
+	const [queued, running, quick, ended] = await shownRuns();
 	expect(queued).toHaveTextContent("21 Nov 2026 08:30:00");
 	expect(running).toHaveTextContent("20 Nov 2026 09:00:01");
+	expect(quick).toHaveTextContent("19 Nov 2026 15:00:01 · took 0.4s");
 	expect(ended).toHaveTextContent("19 Nov 2026 14:00:01 · took 4m 12s");
 	expect(queued).not.toHaveTextContent("took");
 	expect(running).not.toHaveTextContent("took");

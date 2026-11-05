@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { formatElapsed, formatMoment } from "#/features/runs/run-format";
+import { formatMoment, formatSolveTime } from "#/features/runs/run-format";
 import { formatCount } from "#/lib/format-number";
 import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
 import type { WorkflowRunPage } from "#/sdk/generated/model/workflowRunPage";
@@ -73,7 +73,7 @@ function Remark({ children }: { children: string }) {
 
 function RunRow({ run }: { run: WorkflowRun }) {
 	return (
-		<li className="col-span-full grid grid-cols-subgrid items-center border-b px-3 py-2 last:border-b-0">
+		<li className="col-span-full grid grid-cols-subgrid items-center justify-items-start border-b px-3 py-2 last:border-b-0">
 			<TreeStructureIcon
 				role="img"
 				aria-label="Workflow run"
@@ -82,7 +82,7 @@ function RunRow({ run }: { run: WorkflowRun }) {
 			<Link
 				to="/workflow-runs/$id"
 				params={{ id: run.id }}
-				className="truncate font-medium hover:underline"
+				className="max-w-full truncate font-medium hover:underline"
 			>
 				{run.name ?? "Unnamed run"}
 			</Link>
@@ -98,7 +98,7 @@ function RunTimes({ run }: { run: WorkflowRun }) {
 	return (
 		<span className="text-muted-foreground tabular-nums">
 			<time dateTime={start}>{formatMoment(start)}</time>
-			{seconds !== undefined && ` · took ${formatElapsed(seconds)}`}
+			{seconds !== undefined && ` · took ${formatSolveTime(seconds)}`}
 		</span>
 	);
 }
