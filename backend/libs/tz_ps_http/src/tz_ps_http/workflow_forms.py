@@ -38,7 +38,6 @@ from tz_ps_http.errors import UnconvertibleGraphError
 
 _CHANGE_KEYS: Final[Mapping[type, str]] = {Set: "$set", Add: "$add", Scale: "$scale"}
 _FINISH_CHECK_PLACE: Final = "a finished-when test"
-_RESERVED_KEY_PREFIX: Final = "$"
 
 
 class WorkflowVariable(BaseModel):
@@ -324,10 +323,5 @@ def _validate_key(key: object, place: str) -> str:
     if type(key) is not str:
         raise UnconvertibleGraphError(
             f"{place} holds the dict key {key!r}, and a key of the JSON form is a str"
-        )
-    if key.startswith(_RESERVED_KEY_PREFIX):
-        raise UnconvertibleGraphError(
-            f"{place} holds the dict key {key!r}, and in the JSON form only a reference, a "
-            f"change or a condition has a key that starts with {_RESERVED_KEY_PREFIX}"
         )
     return key

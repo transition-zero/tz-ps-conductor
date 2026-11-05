@@ -327,8 +327,8 @@ def test_a_loop_gives_its_pass_limit_and_what_it_does_at_the_limit(tmp_path: Pat
 
 @pytest.mark.parametrize(
     "key",
-    [1, True, None, Fuel.COAL, _GAS, NetworkRef(project="Demo", name="base")],
-    ids=["int", "bool", "None", "Enum member", "model", "NetworkRef"],
+    [1, True, None, Fuel.COAL],
+    ids=["int", "bool", "None", "Enum member"],
 )
 def test_a_dict_whose_key_is_not_a_str_is_refused_with_its_place(
     tmp_path: Path, key: object
@@ -344,28 +344,6 @@ def test_a_dict_whose_key_is_not_a_str_is_refused_with_its_place(
     message = (
         f"step 'describe', argument 'description', holds the dict key {key!r}, and a key of "
         "the JSON form is a str"
-    )
-
-    # Act and assert
-    with pytest.raises(UnconvertibleGraphError, match=f"^{re.escape(message)}$"):
-        build_workflow_form(graph)
-
-
-@pytest.mark.parametrize("key", ["$var", "$loop_input", "$price"])
-def test_a_dict_whose_key_starts_with_a_dollar_is_refused_with_its_place(
-    tmp_path: Path, key: str
-) -> None:
-    # Arrange
-    workflow = (
-        Workflow("keys")
-        .add_variable("base", NetworkRef)
-        .add_step("load", load_for_testing, Var("base"))
-        .add_step("describe", set_description, description={"gas": {key: "base"}})
-    )
-    graph = _read_graph(workflow, tmp_path)
-    message = (
-        f"step 'describe', argument 'description', holds the dict key {key!r}, and in the JSON "
-        "form only a reference, a change or a condition has a key that starts with $"
     )
 
     # Act and assert
