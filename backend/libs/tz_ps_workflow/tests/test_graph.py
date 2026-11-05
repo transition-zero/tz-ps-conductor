@@ -39,6 +39,7 @@ from tz_ps_workflow.graph import (
     Variable,
     WorkflowGraph,
     bind_arguments,
+    find_input_name,
     read_run_code,
     read_run_graph,
 )
@@ -362,3 +363,28 @@ def test_bind_arguments_refuses_a_keyword_with_the_name_of_a_parameter_that_take
     # Act and assert
     with pytest.raises(UnknownArgumentError, match=re.escape(message)):
         bind_arguments(call)
+
+
+@pytest.mark.parametrize(
+    ("function", "input_name"),
+    [
+        (lambda net, amount: net, "net"),
+        (lambda net, /, amount: net, "net"),
+        (lambda *, net: net, None),
+        (lambda *nets: nets, None),
+        (lambda **nets: nets, None),
+        (lambda: None, None),
+    ],
+    ids=[
+        "a positional or keyword parameter",
+        "a positional-only parameter",
+        "a keyword-only parameter",
+        "a * parameter",
+        "a ** parameter",
+        "no parameter",
+    ],
+)
+def test_find_input_name_gives_the_first_parameter_only_when_it_takes_a_position(
+    function: Callable[..., object], input_name: str | None
+) -> None:
+    assert find_input_name(function) == input_name

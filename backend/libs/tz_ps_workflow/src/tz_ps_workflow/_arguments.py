@@ -37,9 +37,6 @@ class BoundArgument:
     value: object
     annotation: Any
 
-    def build_place(self, call: StepCall) -> str:
-        return f"step {call.step_id!r}, argument {self.name!r},"
-
 
 def build_step_call(
     previous: Reference | None,
@@ -97,16 +94,22 @@ def _build_arguments_with_input(
 
 
 def _is_first_parameter_unbound(function: Callable[..., object], arguments: StepArguments) -> bool:
-    first = next(iter(inspect.signature(function).parameters.values()), None)
-    if first is None or first.kind not in _POSITIONAL:
+    input_name = find_input_name(function)
+    if input_name is None:
         return False
-    return not arguments.positional and first.name not in arguments.keywords
+    return not arguments.positional and input_name not in arguments.keywords
+
+
+def find_input_name(function: Callable[..., object]) -> str | None:
+    """The parameter through which a step that names no input reads the step before it."""
+    first = next(iter(inspect.signature(function).parameters.values()), None)
+    return first.name if first is not None and first.kind in _POSITIONAL else None
 
 
 def _validate_plain_arguments(call: StepCall) -> None:
     for argument in iterate_bound_arguments(call):
         if not isinstance(argument.value, Reference):
-            place = argument.build_place(call)
+            place = call.build_argument_place(argument.name)
             validate_argument_value(argument.value, place)
             validate_value_type(argument.value, argument.annotation, place)
 

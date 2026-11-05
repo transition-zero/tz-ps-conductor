@@ -48,6 +48,9 @@ class StepCall:
             for read in ((value, value.value) if isinstance(value, AttributeChange) else (value,))
         ]
 
+    def build_argument_place(self, name: str) -> str:
+        return f"step {self.step_id!r}, argument {name!r},"
+
 
 @dataclass(frozen=True)
 class ConditionStep:

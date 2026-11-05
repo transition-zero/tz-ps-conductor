@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import inspect
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Annotated, Any, Final, Literal, assert_never
@@ -30,12 +29,13 @@ from tz_ps_workflow.graph import (
     WorkflowGraph,
     bind_arguments,
     build_written_fields,
+    find_input_name,
+    list_step_calls,
 )
 from tz_ps_workflow.steps import Add, Scale, Set
 
 from tz_ps_http.errors import UnconvertibleGraphError
 
-_INPUT_KINDS: Final = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
 _CHANGE_KEYS: Final[Mapping[type, str]] = {Set: "$set", Add: "$add", Scale: "$scale"}
 _FINISH_CHECK_PLACE: Final = "a finished-when test"
 _RESERVED_KEY_PREFIX: Final = "$"
@@ -110,7 +110,7 @@ def build_step_descriptions(graph: WorkflowGraph) -> dict[str, WorkflowStepDescr
     """The description of each step that the graph calls, by step name, as this server
     installs it."""
     catalog = _build_step_catalog()
-    steps = (catalog.get_step(call) for call in _iterate_step_calls(graph.steps))
+    steps = (catalog.get_step(call) for call in list_step_calls(graph))
     return {step.name: _build_step_description(step) for step in steps}
 
 
@@ -222,18 +222,15 @@ class _BoundCall:
         # Nothing is read by default before the first step, and a None input is a plain value.
         if read_by_default is not None and given == read_by_default:
             return MISSING
-        return _build_form_value(given, self._build_place(self.input_name))
+        return _build_form_value(given, self.call.build_argument_place(self.input_name))
 
     def build_keywords(self) -> dict[str, JsonValue] | MISSING:
         keywords = {
-            name: _build_form_value(value, self._build_place(name))
+            name: _build_form_value(value, self.call.build_argument_place(name))
             for name, value in self.arguments.items()
             if name != self.input_name
         }
         return keywords or MISSING
-
-    def _build_place(self, name: str) -> str:
-        return f"step {self.call.step_id!r}, argument {name!r},"
 
 
 def _build_bound_call(call: StepCall) -> _BoundCall:
@@ -241,15 +238,7 @@ def _build_bound_call(call: StepCall) -> _BoundCall:
         arguments = bind_arguments(call)
     except UnknownArgumentError as error:
         raise UnconvertibleGraphError(str(error)) from error
-    return _BoundCall(call, _find_input_name(call), arguments)
-
-
-def _find_input_name(call: StepCall) -> str | None:
-    """The rule of the builder in ``tz_ps_workflow._arguments``: a step that names no input
-    reads the step before it through its first parameter, when that parameter takes a
-    position."""
-    first = next(iter(inspect.signature(call.function).parameters.values()), None)
-    return first.name if first is not None and first.kind in _INPUT_KINDS else None
+    return _BoundCall(call, find_input_name(call.function), arguments)
 
 
 def _build_finished_when_node(check: FinishCheck) -> WorkflowFinishedWhenNode:
@@ -273,17 +262,6 @@ def _build_step_description(step: StepDescription) -> WorkflowStepDescription:
     return WorkflowStepDescription(
         version=step.version, label=step.label, group=step.group, description=step.description
     )
-
-
-def _iterate_step_calls(steps: Iterable[Step]) -> Iterator[StepCall]:
-    for step in steps:
-        match step:
-            case StepCall():
-                yield step
-            case ConditionStep():
-                yield from _iterate_step_calls((*step.then, *step.otherwise))
-            case LoopStep():
-                yield from _iterate_step_calls(step.steps)
 
 
 def _build_reference(reference: Var | Output | LoopInput) -> JsonValue:

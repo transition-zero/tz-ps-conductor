@@ -404,6 +404,34 @@ def test_the_step_descriptions_give_the_version_label_group_and_description_of_e
     assert all(description.description for description in descriptions.values())
 
 
+def test_the_step_descriptions_hold_each_step_that_a_path_of_a_condition_calls(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    workflow = (
+        Workflow("branched")
+        .add_variable("base", NetworkRef)
+        .add_variable("is_forced", bool, default=False)
+        .add_step("load", load_for_testing, Var("base"))
+        .add_condition(
+            "is-forced",
+            Var("is_forced"),
+            then=Branch().add_step("cost", set_marginal_cost, generator="gas", cost_per_mwh=1.0),
+            otherwise=Branch().add_step("drop", remove_components, component_type="Generator"),
+        )
+    )
+
+    # Act
+    descriptions = build_step_descriptions(_read_graph(workflow, tmp_path))
+
+    # Assert
+    assert list(descriptions) == [
+        "testing.load",
+        "testing.set_marginal_cost",
+        "testing.remove_components",
+    ]
+
+
 def test_a_step_with_no_label_group_or_description_gives_none_for_each(tmp_path: Path) -> None:
     # Arrange
     workflow = (
