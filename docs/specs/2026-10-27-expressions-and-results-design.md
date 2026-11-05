@@ -315,6 +315,15 @@ from stored outputs and measures by the grammar's evaluator (decision 31), so th
 needs no solver library. The storage is `run_values` (decisions 29, 30). The backfill is a
 durable job (decision 35).
 
+**Amended** by @jdunkerley on #1228 (2026-11-05): the rows are per measure, component,
+**bus** and timestep. A branch's flow is at a different bus at each port, so its `supply`,
+`withdrawal` and `revenue` have one row per port, with the bus PyPSA's
+`statistics(groupby=["bus"])` gives it. A grouping or filter by `bus` then matches PyPSA's
+own by-bus figures, and a component's rows still sum to its per-component figure. A
+component whose value is zero keeps its rows (`drop_zero=False`), so a unit that did not run
+supplied 0. `optimal_capacity` and `installed_capacity` leave out `Store`, whose capacity is
+`e_nom` in MWh; a storage energy capacity measure in MWh is #1539.
+
 ### 13. The first measures — **Decided**
 
 - **Option A:** `optimal_capacity` and `installed_capacity` (static); `supply` and
@@ -415,7 +424,9 @@ time axes, what compares is whatever is not per timestep.
 - **Option A: functions over a selection.** `supply(Generator[carrier="wind"])`; `capex()` for
   all components. The result has the measure's stored dimensions, and `over=` collapses it.
   The built-ins `capacity_factor()`, `curtailment()` and `market_value()` are functions too,
-  defined in code and the same on every network; they never clash with derived-value names
+  defined in code and the same on every network; `curtailment()` with no selection reads
+  every generator, link and store whose type declares the attributes it needs (a store
+  declares none of them, so it adds no row); they never clash with derived-value names
   and are not compared or restored. No references between derived values in the first cut,
   so no name lookup or cycle detection.
 - **Option B: pseudo-attributes** (`Generator.supply`), which share the field namespace.
@@ -515,8 +526,8 @@ in network metadata (`run_result.py:26-39`).
 ### 29. Where measures are stored — **Decided**
 
 - **Option A: a per-run values file in the git warehouse; PostgreSQL later.** One store for
-  measures and per-cell duals, which share a shape (name, kind, component or none, values over
-  time, total), named `run_values`. The git warehouse keeps `run_values.parquet` beside the
+  measures and per-cell duals, which share a shape (name, kind, component or none, bus or
+  none, values over time, total), named `run_values`. The git warehouse keeps `run_values.parquet` beside the
   version's `series.parquet`, carried by reference under decision 27. PostgreSQL's table is
   left to the PostgreSQL warehouse's own work.
 - **Option B: reserved-attribute rows in today's value storage.** Breaks "the framework
@@ -526,6 +537,12 @@ in network metadata (`run_result.py:26-39`).
 **Decided:** A, by @jdunkerley in chat (2026-10-27). The file applies to both file-backed
 warehouses, JSON and git. Claude's calls say how PostgreSQL reports measures and per-cell
 duals meanwhile.
+
+**Amended** by @jdunkerley on #1228 (2026-11-05): the shape gains a nullable `bus` column
+(`RUN_VALUES_COLUMNS`), the bus a row's value is at (decision 12). A query by `bus` reads the
+row's own bus, and the component's `bus` only for a row that has none, so a branch is no
+longer read as its `bus0`. A file written before the column, such as every solve on `main`
+before #1228, reads as if each row's bus were NULL.
 
 ### 30. The handover — **Decided**
 

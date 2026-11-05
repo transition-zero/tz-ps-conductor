@@ -23,13 +23,25 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
     Examples:
       | case                          | expression                                    | position | message                                 |
       | an unknown component type     | sum(Generator.p_nom) + sum(Foo.p_nom) <= 5    | 27       | PyPSA has no component type `Foo`       |
-      | an attribute not offered      | sum(Link.p) <= 5                              | 9        | `Link.p` is not a quantity              |
+      | a result                      | sum(Link.p) <= 5                              | 9        | `Link.p` is a result                    |
       | a mistyped input              | sum(Load.p_st) <= 5                           | 9        | Load's quantities are `Load.p_set` and `Load.q_set` |
       | a name with no type           | sum(flow_cap) <= 5                            | 4        | PyPSA has no component type `flow_cap`  |
       | an unknown filter key         | sum(Generator[country=\"x\"].p_nom) <= 5      | 14       | cannot be filtered by `country`         |
       | a generator filtered by bus0  | sum(Generator[bus0=\"zone_1\"].p_nom) <= 5    | 14       | cannot be filtered by `bus0`            |
-      | a link filtered by bus2       | sum(Link[bus2=\"zone_1\"].p_nom) <= 5         | 9        | Use `name`, `carrier`, `bus`, `bus0` or `bus1` |
+      | a link filtered by a result   | sum(Link[p0=1].p_nom) <= 5                    | 9        | Use `name`, `carrier`, `bus`, `bus0` or `bus1`, or one of its inputs |
       | a carrier the type lacks      | sum(Transformer[carrier=\"x\"].s_nom) <= 5    | 16       | cannot be filtered by `carrier`         |
+
+  Scenario Outline: A check takes an input that does not vary over time, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the constraints [{"name": "c", "expression": "<expression>"}] are checked against the network
+    Then the API answers 200
+    And the check finds no problem
+
+    Examples:
+      | case                | expression                       |
+      | in a sum            | sum(Generator.capital_cost) <= 5 |
+      | as a bare reference | Generator.capital_cost <= 5      |
 
   Scenario: A check reports each quantity's matches, split into variables and constants
     Given a running API against an empty warehouse
@@ -44,16 +56,16 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
             "name": "ratio",
             "problems": [],
             "quantities": [
-              {"quantity": "Link.p_nom", "position": 0, "variables": 2, "constants": 1},
-              {"quantity": "Link.p_nom", "position": 53, "variables": 0, "constants": 1}
+              {"quantity": "Link.p_nom", "position": 4, "variables": 2, "constants": 1},
+              {"quantity": "Link.p_nom", "position": 57, "variables": 0, "constants": 1}
             ]
           },
           {
             "name": "share",
             "problems": [],
             "quantities": [
-              {"quantity": "Generator.p", "position": 0, "variables": 1, "constants": 0},
-              {"quantity": "Load.p_set", "position": 42, "variables": 0, "constants": 1}
+              {"quantity": "Generator.p", "position": 4, "variables": 1, "constants": 0},
+              {"quantity": "Load.p_set", "position": 46, "variables": 0, "constants": 1}
             ]
           }
         ]
@@ -72,7 +84,7 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
           {
             "name": "into",
             "problems": [],
-            "quantities": [{"quantity": "Link.p_nom", "position": 0, "variables": 0, "constants": 1}]
+            "quantities": [{"quantity": "Link.p_nom", "position": 4, "variables": 0, "constants": 1}]
           }
         ]
       }
@@ -110,7 +122,7 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
     And the network holds an inactive extendable generator "wind_old" with carrier "wind"
     When the constraints [{"name": "cap", "expression": "sum(Generator[name=\"wind_old\"].p_nom) <= 5"}] are checked against the network
     Then the API answers 200
-    And the check warns "No Generator is named `wind_old`." at position 14
+    And the check warns "No Generator matches all of these filters." at position 4
 
   Scenario: A save keeps a constraint filtered by a link's bus1
     Given a running API against an empty warehouse
@@ -131,7 +143,7 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
           {
             "name": "typo",
             "problems": [
-              {"severity": "error", "message": "`Link.p` is not a quantity a constraint can use. Link's quantities are `Link.p_nom`, `Link.p0`, `Link.p1`, `Link.efficiency`, `Link.p_set`, `Link.p_min_pu`, `Link.p_max_pu`, `Link.marginal_cost`, `Link.marginal_cost_quadratic`, `Link.stand_by_cost`, `Link.start_up_cost`, `Link.shut_down_cost`, `Link.ramp_limit_up` and `Link.ramp_limit_down`.", "position": 9}
+              {"severity": "error", "message": "`Link.p` is a result, which a constraint can't use.", "position": 9}
             ],
             "quantities": []
           },
@@ -155,10 +167,11 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
     And the check warns "<message>" at position <position>
 
     Examples:
-      | case                         | expression                                               | position | message                                |
-      | a carrier nothing carries    | sum(Generator[carrier=\"sollar\"].p_nom) <= 5            | 14       | No Generator has carrier `sollar`.     |
-      | filters that never coincide  | sum(Generator[carrier=\"gas\", name=\"wind\"].p_nom) <= 5 | 0        | No Generator matches all of these filters. |
-      | a type the network lacks     | sum(Store.e_nom) <= 5                                    | 0        | The network holds no Store.            |
+      | case                         | expression                                               | position | message                                    |
+      | a carrier nothing carries    | sum(Generator[carrier=\"sollar\"].p_nom) <= 5            | 4        | No Generator matches all of these filters. |
+      | filters that never coincide  | sum(Generator[carrier=\"gas\", name=\"wind\"].p_nom) <= 5 | 4        | No Generator matches all of these filters. |
+      | a bus2 no link names         | sum(Link[bus2=\"zone_1\"].p_nom) <= 5                    | 4        | No Link matches all of these filters.      |
+      | a type the network lacks     | sum(Store.e_nom) <= 5                                    | 4        | The network holds no Store.                |
 
   Scenario Outline: A check refuses an input that a matched component leaves unset and PyPSA gives no default, <case>
     Given a running API against an empty warehouse
@@ -169,7 +182,7 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
 
     Examples:
       | case            | expression                                                  | position | message                                                          |
-      | in a sum        | sum(Generator[name=\"wind\"].p) <= 10 + sum(Generator.p_set) | 38       | Generator `gas` has no p_set, and p_set has no default.          |
+      | in a sum        | sum(Generator[name=\"wind\"].p) <= 10 + sum(Generator.p_set) | 42       | Generator `gas` has no p_set, and p_set has no default.          |
       | in a new form   | Generator.p <= Generator.ramp_limit_up                      | 15       | Generator `gas` has no ramp_limit_up, and ramp_limit_up has no default. |
 
   Scenario: A save whose only problem is a filter that matches nothing succeeds

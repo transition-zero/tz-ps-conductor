@@ -142,8 +142,11 @@ class LinearConstraint:
     constant: float
 
 
-def iterate_references(parsed: ParsedConstraint) -> Iterator[Quantity | Selection]:
+def iterate_references(parsed: ParsedConstraint | Expression) -> Iterator[Quantity | Selection]:
     """Every quantity and selection, in the order written."""
+    if not isinstance(parsed, ParsedConstraint):
+        yield from _iterate_references(parsed)
+        return
     for side in (parsed.left, parsed.right):
         yield from _iterate_references(side)
 

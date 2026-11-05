@@ -6,8 +6,22 @@ import { tokenStream } from "./syntax";
 /** `from` and `typed` are in UTF-16 units, as a textarea counts. */
 export type Completion =
 	| { kind: "type"; from: number; typed: string }
-	| { kind: "attribute"; type: string; from: number; typed: string }
-	| { kind: "key"; type: string; from: number; typed: string }
+	| {
+			kind: "attribute";
+			type: string;
+			/** The reference attribute stepped through, whose target's attributes these are. */
+			step?: string;
+			from: number;
+			typed: string;
+	  }
+	| {
+			kind: "key";
+			type: string;
+			/** The reference key stepped through, whose target's attributes these are. */
+			step?: string;
+			from: number;
+			typed: string;
+	  }
 	| { kind: "over"; from: number; typed: string }
 	| {
 			kind: "value";
@@ -89,16 +103,20 @@ export function completionAt(
 		case ExpressionParser.RULE_factor:
 			return { kind: "type", from, typed: raw };
 		case ExpressionParser.RULE_reference: {
-			const type = afterDot ? typeBeforeDot(tokens, caret - 1) : undefined;
-			return type === undefined
+			const owner = afterDot ? ownerBeforeDot(tokens, caret - 1) : undefined;
+			return owner === undefined
 				? undefined
-				: { kind: "attribute", type, from, typed: raw };
+				: { kind: "attribute", ...owner, from, typed: raw };
 		}
 		case ExpressionParser.RULE_filter: {
-			const type = afterDot ? undefined : selectedType(tokens, caret);
-			return type === undefined
-				? undefined
-				: { kind: "key", type, from, typed: raw };
+			const type = selectedType(tokens, caret);
+			if (type === undefined) {
+				return undefined;
+			}
+			const step = afterDot ? tokens[caret - 2]?.text : undefined;
+			return step === undefined
+				? { kind: "key", type, from, typed: raw }
+				: { kind: "key", type, step, from, typed: raw };
 		}
 		default:
 			return undefined;
@@ -107,7 +125,29 @@ export function completionAt(
 
 // The type whose attribute follows the `.` at `dot`: the name before it, or before the
 // selection that ends there. A name with a `.` before it is a step through a reference,
-// whose target's attributes are not the type's.
+// so the attribute is its target's; a step is never followed by another.
+function ownerBeforeDot(
+	tokens: Token[],
+	dot: number,
+): { type: string; step?: string } | undefined {
+	const type = typeBeforeDot(tokens, dot);
+	if (type !== undefined) {
+		return { type };
+	}
+	const step = tokens[dot - 1];
+	if (
+		step === undefined ||
+		!NAMES.has(step.type) ||
+		tokens[dot - 2]?.type !== ExpressionParser.DOT
+	) {
+		return undefined;
+	}
+	const owner = typeBeforeDot(tokens, dot - 2);
+	return owner === undefined || step.text == null
+		? undefined
+		: { type: owner, step: step.text };
+}
+
 function typeBeforeDot(tokens: Token[], dot: number): string | undefined {
 	let index = dot - 1;
 	if (tokens[index]?.type === ExpressionParser.RSQB) {

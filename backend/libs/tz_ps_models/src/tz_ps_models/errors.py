@@ -176,6 +176,28 @@ class InvalidConstraintsError(ModelsError):
         return (type(self), (self.problems,))
 
 
+class InvalidDerivedValuesError(ModelsError):
+    def __init__(self, problems: Iterable[ConstraintProblem]) -> None:
+        self.problems = tuple(problems)
+        if not self.problems:
+            raise ValueError("an InvalidDerivedValuesError needs at least one problem")
+        listed = "; ".join(_describe_constraint_problem(problem) for problem in self.problems)
+        super().__init__(f"{self.summary}: {listed}")
+
+    @property
+    def summary(self) -> str:
+        names = ", ".join(sorted({repr(problem.name) for problem in self.problems}))
+        count = len(self.problems)
+        return f"{count} derived value problem{'' if count == 1 else 's'}, in {names}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidDerivedValuesError], tuple[tuple[ConstraintProblem, ...]]]:
+        return (type(self), (self.problems,))
+
+
 def _describe_constraint_problem(problem: ConstraintProblem) -> str:
     where = "" if problem.position is None else f" (at position {problem.position})"
     return f"{problem.name!r} {problem.message}{where}"

@@ -106,6 +106,7 @@ VERSION = Table(
     Column("metadata", JSONB, nullable=False),
     Column("timesteps", ARRAY(Text), nullable=False),
     Column("constraints", JSONB, nullable=False),
+    Column("derived_values", JSONB, nullable=False),
     Column("keyframe_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(

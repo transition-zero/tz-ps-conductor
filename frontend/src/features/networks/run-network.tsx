@@ -20,6 +20,7 @@ import {
 	toastProblem,
 } from "#/features/forms/problem";
 import { useRefusal } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
 import { isInFlight } from "#/features/runs/run-format";
 import {
 	choiceProblems,
@@ -185,6 +186,7 @@ export function RunNetworkButton({
 			});
 			idempotencyKey.current = undefined;
 			keyedBody.current = undefined;
+			track("run_started", { framework: network.framework.toLowerCase() });
 			onStarted(run);
 			return true;
 		} catch (error) {

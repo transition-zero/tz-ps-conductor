@@ -9,18 +9,29 @@ interface Case {
 	refusal?: { position: number; message: string };
 }
 
-const CASES: Case[] = JSON.parse(
+const SHARED: { constraints: Case[]; derived: Case[] } = JSON.parse(
 	readFileSync(
 		resolve(import.meta.dirname, "../../../../contracts/grammar/cases.json"),
 		"utf8",
 	),
-).constraints;
+);
 
-test.each(CASES.map((one) => [one.text, one] as const))(
+test.each(SHARED.constraints.map((one) => [one.text, one] as const))(
 	"the shared case %j gets its verdict, position and message",
 	(_, one) => {
 		// Act
 		const refusal = syntaxRefusal(one.text);
+
+		// Assert
+		expect(refusal).toEqual(one.valid ? undefined : one.refusal);
+	},
+);
+
+test.each(SHARED.derived.map((one) => [one.text, one] as const))(
+	"the shared derived case %j gets its verdict, position and message",
+	(_, one) => {
+		// Act
+		const refusal = syntaxRefusal(one.text, "derived");
 
 		// Assert
 		expect(refusal).toEqual(one.valid ? undefined : one.refusal);

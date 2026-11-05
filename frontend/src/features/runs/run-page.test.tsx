@@ -49,6 +49,7 @@ import {
 import { FakeLog } from "#/test/run-log";
 import { stat } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
 const PAGE = `/runs/${ID}`;
@@ -962,6 +963,67 @@ describe("Constraints", () => {
 		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
 	});
 
+	test("a constraint with a row per cell shows how many of its cells bind", async () => {
+		// Arrange
+		const byHour = (values: number[]) => ({
+			dimensions: ["time" as const],
+			rows: [
+				{
+					component_type: null,
+					component: null,
+					total: values.reduce((sum, value) => sum + value, 0),
+					values,
+				},
+			],
+		});
+		arrangeConstraints([
+			{
+				name: "Hourly wind",
+				dual: byHour([4, 0, 2]),
+				binding: byHour([1, 0, 1]),
+			},
+		]);
+
+		// Act
+		await renderRun();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const row = within(table).getByRole("row", { name: /Hourly wind/ });
+		expect(within(row).getByText("Binding in 2 of 3")).toBeInTheDocument();
+		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
+	});
+
+	test("a gap where a component holds no cell is not counted as a cell", async () => {
+		// Arrange
+		const wind = (values: (number | null)[]) => ({
+			dimensions: ["components" as const, "time" as const],
+			rows: [
+				{
+					component_type: "Generator",
+					component: "wind",
+					total: values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
+					values,
+				},
+			],
+		});
+		arrangeConstraints([
+			{
+				name: "Wind cap",
+				dual: wind([-50, null, 0]),
+				binding: wind([1, null, 0]),
+			},
+		]);
+
+		// Act
+		await renderRun();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const row = within(table).getByRole("row", { name: /Wind cap/ });
+		expect(within(row).getByText("Binding in 1 of 2")).toBeInTheDocument();
+	});
+
 	test("a run with no constraints shows no table", async () => {
 		// Arrange
 		arrangeConstraints([]);
@@ -987,6 +1049,32 @@ describe("Solved series", () => {
 		);
 		return within(await screen.findByRole("dialog"));
 	}
+
+	test("an output's series count opens every generator's p, read-only, at the run's version", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		const { router } = await renderRun(`${PAGE}?type=generators`);
+		const header = within(
+			await screen.findByTestId(gridTestId.headerCell("p")),
+		);
+
+		// Act
+		await userEvent.click(
+			await header.findByRole("link", { name: "2 series" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base/components/generators/series",
+			),
+		);
+		expect(router.state.location.search).toEqual({
+			attribute: "p",
+			version: "v-10",
+		});
+	});
 
 	test("a generator's p chip opens a read-only panel with its statistics read from the output series at the run's version, and Download CSV writes the series", async () => {
 		// Arrange
@@ -1902,5 +1990,134 @@ describe("Cancel run", () => {
 		expect(
 			await screen.findByText("Run 3f2a91c4 was not found."),
 		).toBeInTheDocument();
+	});
+});
+
+describe("usage events", () => {
+	const exports = captureDownloads();
+
+	test("a run seen to succeed sends run_ended once, with the outcome and no name", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeResults();
+		const reads = arrangeRun(RUNNING, SUCCEEDED);
+		await renderRun();
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await waitFor(() => expect(reads).toHaveLength(2));
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(
+			await screen.findByText(/^Succeeded · objective/),
+		).toBeInTheDocument();
+		expect(track.mock.calls.filter(([event]) => event === "run_ended")).toEqual(
+			[["run_ended", { outcome: "succeeded" }]],
+		);
+	});
+
+	test("a run seen to fail as infeasible sends run_ended as infeasible, with its reason", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const track = startUserpilot();
+		arrangeNetwork();
+		const reads = arrangeRun(RUNNING, FAILED);
+		await renderRun();
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await waitFor(() => expect(reads).toHaveLength(2));
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(track.mock.calls.filter(([event]) => event === "run_ended")).toEqual(
+			[["run_ended", { outcome: "infeasible", reason: "infeasible" }]],
+		);
+	});
+
+	test("moving from a running run to one that has already failed sends no run_ended", async () => {
+		// Arrange
+		const track = startUserpilot();
+		const other = "9a8b7c6d-1111-4222-8333-444455556666";
+		arrangeNetwork();
+		server.use(
+			http.get("*/runs/:id", ({ params }) =>
+				HttpResponse.json(
+					params.id === other ? { ...FAILED, id: other } : RUNNING,
+				),
+			),
+		);
+		const { router } = await renderRun();
+
+		// Act
+		await act(() =>
+			router.navigate({ to: "/runs/$id", params: { id: other } }),
+		);
+
+		// Assert
+		expect(await screen.findByText(/^Failed · infeasible/)).toBeInTheDocument();
+		expect(track).not.toHaveBeenCalledWith("run_ended", expect.anything());
+	});
+
+	test("a finished run opened, or reloaded, sends no run_ended", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeResults();
+		arrangeRun(SUCCEEDED);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(
+			await screen.findByRole("tab", { name: "Results", selected: true }),
+		).toBeInTheDocument();
+		expect(track).not.toHaveBeenCalledWith("run_ended", expect.anything());
+	});
+
+	test("choosing a tab sends results_tab_opened with the tab", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		await renderRun();
+
+		// Act
+		await userEvent.click(tab("Log"));
+
+		// Assert
+		expect(track).toHaveBeenCalledTimes(1);
+		expect(track).toHaveBeenCalledWith("results_tab_opened", { tab: "log" });
+	});
+
+	test("a CSV export of a solved type sends results_downloaded with the type, and a JSON export sends nothing", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		await renderRun();
+		await screen.findByTestId(gridTestId.cell("ES1", "v_nom"));
+		const exportAs = async (item: string) => {
+			await userEvent.click(screen.getByRole("button", { name: "Export" }));
+			await userEvent.click(
+				await screen.findByRole("menuitem", { name: item }),
+			);
+		};
+
+		// Act
+		await exportAs("JSON");
+		expect(track).not.toHaveBeenCalled();
+		await exportAs("CSV (selected columns)");
+
+		// Assert
+		await waitFor(() => expect(exports).toHaveLength(2));
+		expect(track).toHaveBeenCalledTimes(1);
+		expect(track).toHaveBeenCalledWith("results_downloaded", {
+			table: "buses",
+		});
 	});
 });

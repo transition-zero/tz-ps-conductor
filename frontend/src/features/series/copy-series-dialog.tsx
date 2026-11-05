@@ -59,6 +59,7 @@ import {
 	VersionTextFields,
 } from "./series-save";
 import { Statistics } from "./series-statistics";
+import { trackSeriesWritten } from "./track-series";
 
 interface CopySeriesDialogProps {
 	network: Network;
@@ -167,6 +168,7 @@ function CopySeries({
 				if (outcome === "unchanged") {
 					toast("Nothing changed.");
 				} else if (outcome === "saved") {
+					trackSeriesWritten("series_edited", [type]);
 					toast.success(
 						`Copied ${source.attribute} of ${source.component} into ${attribute} of ${component}.`,
 					);

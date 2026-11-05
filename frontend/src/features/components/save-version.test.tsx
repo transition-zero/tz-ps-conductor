@@ -34,6 +34,7 @@ import { problemResponse } from "#/test/problem";
 import { fireEvent, screen, userEvent, waitFor, within } from "#/test/render";
 import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	generators: componentTypeDescription("Generator", "generators", {
@@ -817,6 +818,28 @@ describe("the series draft", () => {
 		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(stale);
 	});
 
+	test("a series draft saved after the components sends series_edited once, with the component type", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrange(() => written());
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
+		const patches = capturePatches();
+		storeSeriesDraft("v-8");
+		storeDraft([updateCcgt(3450)]);
+		await renderComponentGrid();
+		const dialog = await openSave();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		await screen.findByText("Saved v9.");
+		expect(patches).toHaveLength(1);
+		expect(
+			track.mock.calls.filter(([event]) => event === "series_edited"),
+		).toEqual([["series_edited", { component_type: "generators" }]]);
+	});
+
 	test("a refused series save keeps the series draft on the new version, and says so", async () => {
 		// Arrange
 		arrange(() => written());
@@ -853,5 +876,81 @@ describe("the series draft", () => {
 			baseVersion: "v-9",
 			changes: { generators: { p_max_pu: { "ES1-ccgt": CELLS } } },
 		});
+	});
+});
+
+test("a saved draft sends one event per operation and type, with the type and count and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrange(() => written());
+	storeDraft([
+		updateCcgt(3450),
+		DELETE_SOLAR,
+		RENAME,
+		{
+			op: "create",
+			type: "generators",
+			name: "ES2-wind",
+			body: { bus: "ES1", p_nom: 100 },
+		},
+	]);
+	await renderComponentGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	await screen.findByText("Saved v9.");
+	expect(track).toHaveBeenCalledTimes(4);
+	expect(track).toHaveBeenCalledWith("component_added", {
+		component_type: "generators",
+		count: 1,
+	});
+	expect(track).toHaveBeenCalledWith("component_edited", {
+		component_type: "generators",
+		count: 1,
+	});
+	expect(track).toHaveBeenCalledWith("component_edited", {
+		component_type: "buses",
+		count: 1,
+	});
+	expect(track).toHaveBeenCalledWith("component_deleted", {
+		component_type: "generators",
+		count: 1,
+	});
+});
+
+test("a refused save sends save_refused with the problem's slug and sends no component event", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrange(() =>
+		problemResponse(
+			422,
+			"invalid-component-attributes",
+			"operations[0]: the component's attributes are not valid",
+			{
+				errors: [
+					{
+						location: "operations[0].p_nom",
+						message: "Input should be greater than or equal to 0",
+					},
+				],
+			},
+		),
+	);
+	storeDraft([updateCcgt(-900)]);
+	await renderComponentGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("save_refused", {
+		what: "components",
+		reason: "invalid-component-attributes",
 	});
 });

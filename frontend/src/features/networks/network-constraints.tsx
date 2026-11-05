@@ -4,34 +4,17 @@ import {
 	PlusIcon,
 	TrashIcon,
 } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { toast } from "sonner";
-import {
-	problemSlug,
-	readProblem,
-	toastProblem,
-} from "#/features/forms/problem";
-import { ifMatch, settle } from "#/features/series/series-write";
+import { problemSlug, readProblem } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
+import { ifMatch } from "#/features/series/series-write";
 import { plural } from "#/lib/format-number";
 import type { CheckedConstraint } from "#/sdk/generated/model/checkedConstraint";
 import type { Constraint } from "#/sdk/generated/model/constraint";
 import type { Network } from "#/sdk/generated/model/network";
-import {
-	getGetNetworkQueryKey,
-	useWriteNetworkConstraints,
-} from "#/sdk/generated/networks/networks";
+import { useWriteNetworkConstraints } from "#/sdk/generated/networks/networks";
 import { getGetFrameworkQueryOptions } from "#/sdk/generated/registry/registry";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
 import {
@@ -39,6 +22,7 @@ import {
 	errorsOf,
 	warningsOf,
 } from "./constraint-check";
+import { DeleteListedDialog } from "./delete-listed-dialog";
 import { ConstraintDialog } from "./edit-constraint-dialog";
 
 export function NetworkConstraints({ network }: { network: Network }) {
@@ -46,6 +30,9 @@ export function NetworkConstraints({ network }: { network: Network }) {
 	const [adding, setAdding] = useState(false);
 	const [editing, setEditing] = useState<Constraint | undefined>(undefined);
 	const [deleting, setDeleting] = useState<Constraint | undefined>(undefined);
+	const write = useWriteNetworkConstraints({
+		request: { headers: ifMatch(network.version_id) },
+	});
 	const framework = useQuery(getGetFrameworkQueryOptions(network.framework));
 	const supported = framework.data?.supports_constraints === true;
 	const check = useQuery({
@@ -138,9 +125,30 @@ export function NetworkConstraints({ network }: { network: Network }) {
 					}
 				}}
 			/>
-			<DeleteConstraintDialog
+			<DeleteListedDialog
 				network={network}
-				constraint={deleting}
+				name={deleting?.name}
+				noun="constraint"
+				write={async (name) => {
+					const remaining = constraints.filter((one) => one.name !== name);
+					try {
+						await write.mutateAsync({
+							project: network.project,
+							name: network.name,
+							data: { constraints: remaining },
+						});
+					} catch (error) {
+						const problem = readProblem(error);
+						if (problem?.status === 422 || problem?.status === 409) {
+							track("save_refused", {
+								what: "constraints",
+								reason: problemSlug(problem),
+							});
+						}
+						throw error;
+					}
+					track("constraints_saved", { count: remaining.length });
+				}}
 				onClose={() => setDeleting(undefined)}
 			/>
 		</PageSection>
@@ -178,84 +186,5 @@ function CheckState({ checked }: { checked: CheckedConstraint | undefined }) {
 			<CheckIcon aria-hidden className="size-4" />
 			<span className="sr-only">No problems</span>
 		</span>
-	);
-}
-
-function DeleteConstraintDialog({
-	network,
-	constraint,
-	onClose,
-}: {
-	network: Network;
-	constraint: Constraint | undefined;
-	onClose: () => void;
-}) {
-	const queryClient = useQueryClient();
-	const write = useWriteNetworkConstraints({
-		request: { headers: ifMatch(network.version_id) },
-	});
-
-	const confirm = async () => {
-		if (constraint === undefined) {
-			return;
-		}
-		onClose();
-		const remaining = (network.constraints ?? []).filter(
-			({ name }) => name !== constraint.name,
-		);
-		try {
-			await write.mutateAsync({
-				project: network.project,
-				name: network.name,
-				data: { constraints: remaining },
-			});
-		} catch (error) {
-			const problem = readProblem(error);
-			if (
-				problem !== undefined &&
-				problemSlug(problem) === "precondition-failed"
-			) {
-				toast.error(`${network.name} changed since you opened it.`, {
-					action: {
-						label: "Reload",
-						onClick: () =>
-							void queryClient.invalidateQueries({
-								queryKey: getGetNetworkQueryKey(network.project, network.name),
-							}),
-					},
-				});
-			} else {
-				toastProblem(error, `Could not delete ${constraint.name}.`);
-			}
-			return;
-		}
-		await settle(queryClient, network);
-		toast.success(`Deleted constraint ${constraint.name}.`);
-	};
-
-	return (
-		<AlertDialog
-			open={constraint !== undefined}
-			onOpenChange={(open) => {
-				if (!open) {
-					onClose();
-				}
-			}}
-		>
-			<AlertDialogContent>
-				<AlertDialogHeader>
-					<AlertDialogTitle>Delete {constraint?.name}?</AlertDialogTitle>
-					<AlertDialogDescription>
-						Saves {network.name} as a new version without this constraint.
-					</AlertDialogDescription>
-				</AlertDialogHeader>
-				<AlertDialogFooter>
-					<AlertDialogCancel>Cancel</AlertDialogCancel>
-					<AlertDialogAction variant="destructive" onClick={confirm}>
-						Delete constraint
-					</AlertDialogAction>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
 	);
 }

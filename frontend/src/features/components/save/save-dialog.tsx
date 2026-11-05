@@ -9,6 +9,7 @@ import {
 } from "#/features/capabilities/capabilities";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import { problemSlug, readProblem } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import { changedSeries } from "#/features/series/series-draft";
 import { saveSeriesDraftAfter } from "#/features/series/series-draft-save";
 import { useSeriesDraft } from "#/features/series/series-draft-store";
@@ -61,6 +62,7 @@ import { readIncomingFields } from "../incoming";
 import { type TypeMaps, typeNameOf } from "../type-label";
 import { removedDifference, toastFollowing, toastSaved } from "./saved-toast";
 import { suggestTitle } from "./suggest-title";
+import { trackSavedComponents } from "./track-saved";
 
 type Outcome =
 	| {
@@ -160,6 +162,12 @@ export function SaveVersionDialog({
 				});
 				return;
 			}
+			if (problem.status === 422 || problem.status === 409) {
+				track("save_refused", {
+					what: "components",
+					reason: problemSlug(problem),
+				});
+			}
 			const slug = problemSlug(problem);
 			if (slug === "precondition-failed" || slug === "version-conflict") {
 				onStale();
@@ -185,6 +193,7 @@ export function SaveVersionDialog({
 			});
 			return;
 		}
+		trackSavedComponents(draft);
 		setSettling(true);
 		// Every type, not just those sent: a rename rewrites the saved references to it
 		// in other types, and a cascade removes their components.

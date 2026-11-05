@@ -9,6 +9,7 @@ import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
 import { removeQueriesUnder } from "#/features/projects/remove-queries-under";
 import { useImportNetwork } from "#/sdk/generated/imports/imports";
 import type { Network } from "#/sdk/generated/model/network";
@@ -521,6 +522,9 @@ function NewNetworkForm({
 					refuse(error, FIELDS);
 					return;
 				}
+				track("network_created", {
+					framework: value.framework.toLowerCase(),
+				});
 				await queryClient.invalidateQueries({
 					queryKey: getListNetworksQueryKey(project),
 				});

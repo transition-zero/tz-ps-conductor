@@ -33,6 +33,8 @@ from tz_ps_models import (
     RunLog,
     RunMeasurements,
     RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     RunView,
     SeriesIndex,
     SeriesSelection,
@@ -244,6 +246,11 @@ class ThreadedNetworkWarehouse:
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
         return await to_thread(self._networks.list_run_value_names, key, version_id=version_id)
+
+    async def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        return await to_thread(self._networks.read_run_values, key, query, version_id=version_id)
 
     async def list_versions(
         self,

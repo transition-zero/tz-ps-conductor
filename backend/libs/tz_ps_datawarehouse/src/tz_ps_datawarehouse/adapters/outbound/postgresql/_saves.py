@@ -62,6 +62,7 @@ class VersionFields:
     metadata: Mapping[str, Any]
     timesteps: tuple[str, ...]
     constraints: tuple[Mapping[str, Any], ...]
+    derived_values: tuple[Mapping[str, Any], ...]
     authoring_run_id: str | None = None
     authoring_attempt_id: str | None = None
     restored_from: VersionId | None = None
@@ -252,6 +253,7 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "metadata": dict(fields.metadata),
         "timesteps": list(fields.timesteps),
         "constraints": [dict(constraint) for constraint in fields.constraints],
+        "derived_values": [dict(held) for held in fields.derived_values],
         "authoring_run_id": fields.authoring_run_id,
         "authoring_attempt_id": fields.authoring_attempt_id,
         "restored_from": fields.restored_from,
