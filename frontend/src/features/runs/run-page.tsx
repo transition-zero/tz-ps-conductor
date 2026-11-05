@@ -140,7 +140,9 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 	useEffect(() => {
 		const before = seen.current;
 		seen.current = run;
-		if (isInFlight(before) && !isInFlight(run)) {
+		const ended =
+			before.id === run.id && isInFlight(before) && !isInFlight(run);
+		if (ended) {
 			track("run_ended", {
 				outcome:
 					run.failure_reason === "infeasible"
@@ -149,7 +151,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 				...(run.failure_reason != null && { reason: run.failure_reason }),
 			});
 		}
-		if (run.network != null && isInFlight(before) && !isInFlight(run)) {
+		if (run.network != null && ended) {
 			void invalidateLanded(queryClient, run.network.project, run.network.name);
 		}
 	}, [run, queryClient]);

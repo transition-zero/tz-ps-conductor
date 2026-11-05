@@ -1951,6 +1951,30 @@ describe("usage events", () => {
 		);
 	});
 
+	test("moving from a running run to one that has already failed sends no run_ended", async () => {
+		// Arrange
+		const track = startUserpilot();
+		const other = "9a8b7c6d-1111-4222-8333-444455556666";
+		arrangeNetwork();
+		server.use(
+			http.get("*/runs/:id", ({ params }) =>
+				HttpResponse.json(
+					params.id === other ? { ...FAILED, id: other } : RUNNING,
+				),
+			),
+		);
+		const { router } = await renderRun();
+
+		// Act
+		await act(() =>
+			router.navigate({ to: "/runs/$id", params: { id: other } }),
+		);
+
+		// Assert
+		expect(await screen.findByText(/^Failed · infeasible/)).toBeInTheDocument();
+		expect(track).not.toHaveBeenCalledWith("run_ended", expect.anything());
+	});
+
 	test("a finished run opened, or reloaded, sends no run_ended", async () => {
 		// Arrange
 		const track = startUserpilot();
