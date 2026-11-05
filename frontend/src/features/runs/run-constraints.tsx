@@ -70,7 +70,7 @@ export function RunConstraints({
 				open={open !== undefined}
 				onOpenChange={(next) => !next && setOpen(undefined)}
 			>
-				<SheetContent className="w-full gap-3 sm:max-w-lg">
+				<SheetContent className="gap-3 data-[side=right]:sm:max-w-xl">
 					{open !== undefined && (
 						<ConstraintCells
 							runId={runId}
