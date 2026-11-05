@@ -33,3 +33,6 @@ what it does.
   2026-10-26). Every other job installs no Calliope and deselects them with
   `-m "not calliope"`; `backend/tests/test_shards.py` checks that the shards together
   run each test once.
+- **The `memory` tests run nightly, never on a PR**
+  (owner, 2026-11-05). A test that bounds what an operation holds in memory takes the
+  `memory` mark; only a caller of `backend-tests.yml` that passes `memory: true` runs them.
