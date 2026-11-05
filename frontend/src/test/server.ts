@@ -9,6 +9,7 @@ import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraint
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getNetworksMock,
+	getPreviewNetworkExpressionMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import {
 	getListProjectsMockHandler,
@@ -73,6 +74,16 @@ export const server = setupServer(
 				quantities: [],
 			})),
 		};
+	}),
+	// The generated preview holds random values or a random problem; this one matches
+	// nothing.
+	getPreviewNetworkExpressionMockHandler({
+		version_id: "v-1",
+		timesteps: [],
+		matched: 0,
+		components: [],
+		value: null,
+		problem: null,
 	}),
 	// The generated options have random names and types; these are PyPSA's.
 	getListFrameworkSolveOptionsMockHandler(pypsaSolveOptions()),

@@ -8,6 +8,7 @@ import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraint
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getGetNetworkMockHandler,
+	getPreviewNetworkExpressionMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
@@ -478,6 +479,53 @@ test("an attribute read through a step reads as the referenced component's", asy
 			'Nominal voltage (kV) of the bus (Bus) of Generator "gas". An input.',
 		),
 	);
+});
+
+test("a valid constraint previews the input at the cursor", async () => {
+	// Arrange
+	serveNetwork();
+	const sent: unknown[] = [];
+	server.use(
+		getPreviewNetworkExpressionMockHandler(async ({ request }) => {
+			sent.push(await request.json());
+			return {
+				version_id: "v-7",
+				timesteps: [],
+				matched: 1,
+				components: [{ component_type: "Link", component: "hvdc" }],
+				value: {
+					dimensions: ["components"],
+					rows: [
+						{
+							component_type: "Link",
+							component: "hvdc",
+							total: 0.95,
+							values: null,
+						},
+					],
+				},
+				problem: null,
+			};
+		}),
+	);
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, "sum(Link.p0) <= Link.efficiency");
+
+	// Assert
+	const table = await within(dialog).findByRole("table", { name: "Preview" });
+	expect(sent.at(-1)).toEqual({
+		mode: "constraint",
+		reference: "Link.efficiency",
+		limit: 5,
+	});
+	expect(within(dialog).getByText("Matches 1 component")).toBeInTheDocument();
+	expect(
+		within(table)
+			.getAllByRole("row")
+			.map((row) => row.textContent),
+	).toEqual(["ComponentValue", "hvdc0.95"]);
 });
 
 test("Ctrl+Space opens the completions for the word at the cursor", async () => {
