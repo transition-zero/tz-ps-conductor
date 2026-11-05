@@ -5,6 +5,7 @@ import { isBetaOn, useIsBetaOn } from "#/features/beta/beta-mode";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom, ShellNotFound } from "#/features/shell/shell-not-found";
+import { formatCount, plural } from "#/lib/format-number";
 import type { WorkflowRunGraphValues } from "#/sdk/generated/model/workflowRunGraphValues";
 import type { WorkflowRunStepPage } from "#/sdk/generated/model/workflowRunStepPage";
 import type { WorkflowValue } from "#/sdk/generated/model/workflowValue";
@@ -185,7 +186,8 @@ function RunSteps({ steps }: { steps: WorkflowRunStepPage }) {
 			</ul>
 			{steps.total > steps.items.length && (
 				<p className="text-muted-foreground text-sm">
-					The first {steps.items.length} of {steps.total} steps.
+					The first {formatCount(steps.items.length)} of{" "}
+					{plural(steps.total, "step")}.
 				</p>
 			)}
 		</>

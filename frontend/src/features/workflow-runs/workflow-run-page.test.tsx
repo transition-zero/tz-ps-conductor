@@ -2,6 +2,7 @@ import { http } from "msw";
 import { expect, test } from "vitest";
 import { turnBetaModeOff, turnBetaModeOn } from "#/features/beta/beta-mode";
 import type { WorkflowRunGraph } from "#/sdk/generated/model/workflowRunGraph";
+import type { WorkflowRunStepPage } from "#/sdk/generated/model/workflowRunStepPage";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
@@ -35,6 +36,16 @@ function answerRun(graph: WorkflowRunGraph = workflowRunGraph(ID)) {
 	server.use(
 		getGetWorkflowRunMockHandler(workflowRun(ID)),
 		getGetWorkflowRunGraphMockHandler(graph),
+	);
+}
+
+function answerUnreadableRun(reason: string, steps: WorkflowRunStepPage) {
+	server.use(
+		getGetWorkflowRunMockHandler(workflowRun(ID, { status: "failed" })),
+		http.get("*/workflow-runs/:id/graph", () =>
+			problemResponse(409, "workflow-run-unreadable", reason),
+		),
+		getListWorkflowRunStepsMockHandler(steps),
 	);
 }
 
@@ -438,25 +449,38 @@ test("the stored code shows beside the graph, read-only, with a Copy button", as
 	expect(within(code).getByRole("button", { name: "Copy" })).toBeVisible();
 });
 
+test("the code takes focus by keyboard after its Copy button, so that it scrolls by keyboard", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+	await openRunPage();
+	const code = screen.getByRole("region", { name: "Code" });
+	const copy = within(code).getByRole("button", { name: "Copy" });
+	act(() => copy.focus());
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	const focused = document.activeElement as HTMLElement;
+	expect(code).toContainElement(focused);
+	expect(focused).toHaveTextContent("from tz_ps_composer import Network");
+});
+
 test("a run whose code the server cannot read shows the reason, and the status of each step by its key", async () => {
 	// Arrange
 	turnBetaModeOn();
 	const reason =
 		"no tz_ps_workflow.steps entry point announces the module 'acme_steps'";
-	server.use(
-		getGetWorkflowRunMockHandler(workflowRun(ID, { status: "failed" })),
-		http.get("*/workflow-runs/:id/graph", () =>
-			problemResponse(409, "workflow-run-unreadable", reason),
-		),
-		getListWorkflowRunStepsMockHandler(
-			workflowRunStepPage([
-				workflowRunStep("load"),
-				workflowRunStep("check-gas", {
-					status: "failed",
-					detail: "the network has no Generator 'gas'",
-				}),
-			]),
-		),
+	answerUnreadableRun(
+		reason,
+		workflowRunStepPage([
+			workflowRunStep("load"),
+			workflowRunStep("check-gas", {
+				status: "failed",
+				detail: "the network has no Generator 'gas'",
+			}),
+		]),
 	);
 
 	// Act
@@ -481,6 +505,21 @@ test("a run whose code the server cannot read shows the reason, and the status o
 	expect(
 		screen.queryByRole("region", { name: "Code" }),
 	).not.toBeInTheDocument();
+});
+
+test("a run that the server cannot read, with more steps than one page holds, says how many it shows", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerUnreadableRun(
+		"the code is gone",
+		workflowRunStepPage([workflowRunStep("load")], { total: 1500 }),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await screen.findByText("The first 1 of 1,500 steps.")).toBeVisible();
 });
 
 test("a run that fails to answer its graph for another reason shows the error page", async () => {
