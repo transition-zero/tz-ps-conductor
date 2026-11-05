@@ -18,9 +18,10 @@ def build_measure_values(network: pypsa.Network) -> pd.DataFrame:
     """One row per measure, component and timestep, and one more per measure and
     component holding its total over the horizon, in ``RUN_VALUES_COLUMNS``.
 
-    A component a measure does not apply to, such as a load's supply, has no rows for it.
-    Within a component that has, a timestep PyPSA leaves empty is a zero, as a unit that
-    did not run supplied nothing.
+    A component whose value is zero keeps its rows, so a unit that did not run supplies 0
+    rather than nothing. PyPSA gives a zero, not NaN, for a measure that cannot apply,
+    such as a load's supply, so those rows are zeros too. A timestep PyPSA leaves empty is
+    a zero.
     """
     frames = [
         frame
@@ -34,7 +35,7 @@ def build_measure_values(network: pypsa.Network) -> pd.DataFrame:
 
 def _build_measure_frames(network: pypsa.Network, measure: Measure) -> list[pd.DataFrame]:
     statistic = getattr(network.statistics, measure.name)
-    totals = statistic(groupby=False, nice_names=False).dropna()
+    totals = statistic(groupby=False, nice_names=False, drop_zero=False).dropna()
     frames = [_build_total_rows(measure.name, totals)]
     if measure.is_over_time:
         over_time = statistic(groupby=False, aggregate_time=False, nice_names=False)

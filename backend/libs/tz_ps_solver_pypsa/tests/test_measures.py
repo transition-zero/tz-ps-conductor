@@ -78,7 +78,9 @@ def test_each_measure_s_total_matches_pypsa_s_statistics(
 ) -> None:
     # Arrange
     handover, network = solved
-    expected = getattr(network.statistics, measure)(groupby=False, nice_names=False).dropna()
+    expected = getattr(network.statistics, measure)(
+        groupby=False, nice_names=False, drop_zero=False
+    ).dropna()
 
     # Act
     stored = _read(
@@ -103,7 +105,7 @@ def test_an_over_time_measure_s_timesteps_match_pypsa_s_statistics(
     # Arrange
     handover, network = solved
     statistic = getattr(network.statistics, measure)
-    held = statistic(groupby=False, nice_names=False).dropna().index
+    held = statistic(groupby=False, nice_names=False, drop_zero=False).dropna().index
     over_time = statistic(groupby=False, aggregate_time=False, nice_names=False)
     expected = {
         (component_type, name, position): float(value)
@@ -141,3 +143,21 @@ def test_a_static_measure_holds_its_total_alone(
     )
 
     assert found == [(0,)]
+
+
+@requires_pypsa
+def test_a_generator_that_did_not_run_has_a_supply_of_zero(
+    solved: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    # Arrange
+    handover, _ = solved
+
+    # Act
+    found = _read(
+        handover,
+        "SELECT value FROM read_parquet('handover://run_values') "
+        "WHERE name = 'supply' AND component_name = 'vic_gas' AND timestep_index IS NULL",
+    )
+
+    # Assert
+    assert found == [(0.0,)]

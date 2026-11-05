@@ -24,6 +24,13 @@ Feature: Query the measures a run computed
       | versioned   |
       | unversioned |
 
+  Scenario: A unit that did not run supplied nothing, and its group answers zero
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the run's "supply" is queried by "bus" where "carrier" is "gas"
+    Then the API answers 200
+    And group "south" has a "supply" of 0.0
+
   Scenario: A query over time answers each group's values per timestep
     Given a running API against an empty warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"
