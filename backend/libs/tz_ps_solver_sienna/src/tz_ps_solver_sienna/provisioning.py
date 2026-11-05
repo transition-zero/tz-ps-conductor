@@ -24,10 +24,6 @@ _NO_CONTAINER_CLI: Final = (
     "Docker Desktop or Podman"
 )
 
-CAPTURED_COMMAND_TIMEOUT_SECONDS: Final = 30.0
-"""Bounds a captured call (``docker image inspect``) that a hung container CLI would
-otherwise block. A pull is not captured and takes as long as it needs."""
-
 
 class CommandRunner(Protocol):
     def run(self, command: Sequence[str]) -> None:
@@ -53,17 +49,8 @@ class SubprocessRunner:
     def _run(self, command: Sequence[str], *, capture: bool) -> str:
         try:
             completed = subprocess.run(
-                list(command),
-                check=False,
-                capture_output=capture,
-                text=True,
-                timeout=CAPTURED_COMMAND_TIMEOUT_SECONDS if capture else None,
+                list(command), check=False, capture_output=capture, text=True
             )
-        except subprocess.TimeoutExpired as error:
-            raise ProvisioningError(
-                f"{' '.join(command)} did not answer within "
-                f"{CAPTURED_COMMAND_TIMEOUT_SECONDS:g} seconds"
-            ) from error
         except OSError as error:
             raise ProvisioningError(f"could not run {' '.join(command)}: {error}") from error
         if completed.returncode != 0:
