@@ -4098,6 +4098,7 @@ source = { editable = "libs/tz_ps_workflow" }
 dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-composer-backend" },
+    { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
 ]
@@ -4112,6 +4113,7 @@ dev = [
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-composer-backend", editable = "." },
+    { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]
