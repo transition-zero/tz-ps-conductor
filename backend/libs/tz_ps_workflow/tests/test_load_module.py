@@ -335,11 +335,7 @@ _PLAIN_VALUES: tuple[object, ...] = (
     Retirement(components=[]),
     Retirement(components=[ComponentId(component_type="Generator", name="coal-1")], fuel=Fuel.GAS),
     ["a value long enough that its list does not fit on the line of its call, with room"],
-    {
-        ComponentId(component_type="k" * 50, name="j" * 50): [
-            f"item-{number:02d}" for number in range(12)
-        ]
-    },
+    {"k" * 100: [f"item-{number:02d}" for number in range(12)]},
 )
 
 

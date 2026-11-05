@@ -133,7 +133,7 @@ def empty() -> None:
     pass
 """
 
-_LONG_KEY = ComponentId(component_type="k" * 50, name="j" * 50)
+_LONG_KEY = "k" * 100
 
 _PLAIN_VALUES: tuple[object, ...] = (
     None,
@@ -160,11 +160,12 @@ _PLAIN_VALUES: tuple[object, ...] = (
     {},
     {"gas": 1.0, "coal": [1, 2]},
     {1: None, "a": True},
+    {"cost in US$": 1.0},
     ["a value long enough that its list does not fit on the line of its call, with room"],
     ComponentId(component_type="Generator", name="gas"),
     {_LONG_KEY: 1},
     {_LONG_KEY: [f"item-{number:02d}" for number in range(12)]},
-    {ComponentId(component_type="a", name="b"): [f"item-{number:02d}" for number in range(12)]},
+    {"gas": [f"item-{number:02d}" for number in range(12)]},
 )
 
 
@@ -514,19 +515,16 @@ def test_the_imports_are_sorted_as_ruff_sorts_them(
     assert run_ruff(tmp_path, "check", "--select", "I").returncode == 0
 
 
-def test_a_dict_entry_splits_its_value_when_its_key_fits(tmp_path: Path) -> None:
+@pytest.mark.parametrize("key", ["gas", _LONG_KEY], ids=["a-short-key", "a-long-key"])
+def test_a_dict_entry_splits_its_value_after_its_key(tmp_path: Path, key: str) -> None:
     items = [f"item-{number:02d}" for number in range(12)]
     (
         Workflow("entries")
         .add_variable("base", NetworkRef)
         .add_step("load", load, Var("base"))
-        .add_step(
-            "describe",
-            set_description,
-            description={ComponentId(component_type="a", name="b"): items},
-        )
+        .add_step("describe", set_description, description={key: items})
         .write(tmp_path / "entries.py")
     )
 
     lines = (tmp_path / "entries.py").read_text(encoding="utf-8").splitlines()
-    assert '            ComponentId(component_type="a", name="b"): [' in lines
+    assert f'            "{key}": [' in lines

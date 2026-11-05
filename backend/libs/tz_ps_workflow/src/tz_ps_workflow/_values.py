@@ -18,6 +18,10 @@ from tz_ps_workflow.errors import TypeMismatchError, UnsupportedValueError
 # A model's own config refuses a second one, so the annotation sits inside a tuple.
 _STRICT: Final = ConfigDict(strict=True, arbitrary_types_allowed=True)
 
+# The JSON form of a workflow keeps a key that starts with this for a reference, a change or a
+# condition.
+_RESERVED_KEY_PREFIX: Final = "$"
+
 
 def validate_plain_value(value: object, place: str) -> None:
     if not _is_plain_value(value):
@@ -25,8 +29,9 @@ def validate_plain_value(value: object, place: str) -> None:
             f"{place} holds {value!r}, which is not a plain value: None, a bool, int, finite "
             "float or str, a list or dict of these, a member of an Enum that a step module "
             "defines, a NetworkRef, or a pydantic model that a step module defines, whose "
-            "fields hold these and build the model again. A group of values is a model, not a "
-            "tuple, and a network goes from step to step as a reference"
+            "fields hold these and build the model again. A dict key is not a model, and not a "
+            f"str that starts with '{_RESERVED_KEY_PREFIX}'. A group of values is a model, not "
+            "a tuple, and a network goes from step to step as a reference"
         )
 
 
@@ -120,7 +125,14 @@ def _is_plain_collection(members: Iterable[object]) -> bool:
 
 
 def _is_plain_mapping(entries: dict[object, object]) -> bool:
-    return _is_plain_collection(entries) and _is_plain_collection(entries.values())
+    return all(_is_plain_key(key) for key in entries) and _is_plain_collection(entries.values())
+
+
+def _is_plain_key(key: object) -> bool:
+    if isinstance(key, BaseModel):
+        return False
+    is_reserved = type(key) is str and key.startswith(_RESERVED_KEY_PREFIX)
+    return not is_reserved and _is_plain_value(key)
 
 
 def _is_always_plain(value: object) -> bool:

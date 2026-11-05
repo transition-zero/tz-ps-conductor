@@ -6,7 +6,7 @@ from typing import Final, TypeAlias
 from pydantic import BaseModel
 
 from tz_ps_workflow._changes import AttributeChange
-from tz_ps_workflow._layout import Bracketed, Code, Entry, ValueCode
+from tz_ps_workflow._layout import Bracketed, Code, ValueCode, build_flat_text
 from tz_ps_workflow._names import LOOP_INPUT_NAME, build_output_name
 from tz_ps_workflow._references import LoopInput, Output, Var
 from tz_ps_workflow._values import build_written_fields
@@ -57,10 +57,13 @@ def _build_collection_code(value: _Collection, prefix: str) -> Bracketed:
 
 def _build_item_codes(value: _Collection) -> tuple[Code, ...]:
     if isinstance(value, dict):
-        return tuple(
-            Entry(build_value_code(key), build_value_code(item)) for key, item in value.items()
-        )
+        return tuple(build_value_code(item, _build_key_prefix(key)) for key, item in value.items())
     return tuple(build_value_code(item) for item in value)
+
+
+def _build_key_prefix(key: object) -> str:
+    """The builder refuses a model key, so the code of a key is always one line."""
+    return f"{build_flat_text(build_value_code(key))}: "
 
 
 def _build_literal(value: object) -> str:
