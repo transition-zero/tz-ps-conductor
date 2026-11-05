@@ -49,7 +49,11 @@ def build_constraint_values(
                 frames.append(frame)
     if not frames:
         return pd.DataFrame(columns=list(RUN_VALUES_COLUMNS))
-    return pd.concat(frames, ignore_index=True)[list(RUN_VALUES_COLUMNS)]
+    rows = pd.concat(frames, ignore_index=True)
+    rows["bus"] = pd.Categorical.from_codes(
+        np.full(len(rows), -1, dtype=np.int8), categories=pd.Index([], dtype=str)
+    )
+    return rows[list(RUN_VALUES_COLUMNS)]
 
 
 def _build_rows(
