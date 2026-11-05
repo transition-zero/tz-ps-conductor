@@ -54,6 +54,7 @@ import { FitSection } from "./fit-section";
 import { IMPORT_CAP, listed, matchByName, NOT_IMPORTED } from "./import-sheet";
 import { fileProblem } from "./load-series-dialog";
 import { SaveProblems, SeriesWriteDialog, useSeriesPatch } from "./series-save";
+import { trackSeriesWritten } from "./track-series";
 
 const PREVIEW_DAYS = 7;
 
@@ -178,6 +179,9 @@ function ImportSheet({
 						description: ready.description,
 					},
 				);
+				if (outcome === "saved") {
+					trackSeriesWritten("series_uploaded", [type]);
+				}
 				if (answer !== undefined) {
 					toastImported(attribute, answer, held);
 				}

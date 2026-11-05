@@ -29,6 +29,7 @@ async function loadSdk() {
 	const userpilot = {
 		anonymous: vi.fn(),
 		reload: vi.fn(),
+		track: vi.fn(),
 		initialized: undefined as unknown,
 	};
 	await waitFor(() => expect(sdkScripts()).toHaveLength(1));
@@ -140,7 +141,12 @@ test("a load after Userpilot was given up on neither identifies the visitor nor 
 	const failure = expect(started).rejects.toThrow("did not start");
 	await vi.advanceTimersByTimeAsync(5_000);
 	await failure;
-	const userpilot = { anonymous: vi.fn(), reload: vi.fn(), initialized: 1 };
+	const userpilot = {
+		anonymous: vi.fn(),
+		reload: vi.fn(),
+		track: vi.fn(),
+		initialized: 1,
+	};
 	window.userpilot = userpilot;
 
 	// Act

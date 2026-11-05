@@ -12,6 +12,8 @@ import {
 } from "#/features/capabilities/capabilities";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
+import { RESULTS_TABS, type ResultsTab } from "#/features/product-tips/events";
+import { track } from "#/features/product-tips/track";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
@@ -56,7 +58,7 @@ import {
 	solvedFrom,
 } from "./solved";
 
-type RunTab = "log" | "results";
+type RunTab = ResultsTab;
 
 const NO_NETWORK: VersionRef = { project: "", network: "", version: "" };
 
@@ -70,8 +72,8 @@ export function readRunPageSearch(
 	search: Record<string, unknown>,
 ): RunPageSearch {
 	return {
-		...((search.tab === "log" || search.tab === "results") && {
-			tab: search.tab,
+		...(RESULTS_TABS.some((tab) => tab === search.tab) && {
+			tab: search.tab as RunTab,
 		}),
 		...(typeof search.type === "string" && { type: search.type }),
 	};
@@ -138,7 +140,9 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 	useEffect(() => {
 		const before = seen.current;
 		seen.current = run;
-		if (run.network != null && isInFlight(before) && !isInFlight(run)) {
+		const ended =
+			before.id === run.id && isInFlight(before) && !isInFlight(run);
+		if (run.network != null && ended) {
 			void invalidateLanded(queryClient, run.network.project, run.network.name);
 		}
 	}, [run, queryClient]);
@@ -223,13 +227,14 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 			</PageHeader>
 			<Tabs
 				value={tab}
-				onValueChange={(value: RunTab) =>
+				onValueChange={(value: RunTab) => {
+					track("results_tab_opened", { tab: value });
 					void navigate({
 						to: "/runs/$id",
 						params: { id },
 						search: (previous) => ({ ...previous, tab: value }),
-					})
-				}
+					});
+				}}
 				className="min-h-0 flex-1 gap-4"
 			>
 				<TabsList variant="line">

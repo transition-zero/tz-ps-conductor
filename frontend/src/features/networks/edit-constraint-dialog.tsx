@@ -8,6 +8,7 @@ import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal } from "#/features/forms/names";
 import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { syntaxRefusal } from "#/lib/expressions/syntax";
 import type { Constraint } from "#/sdk/generated/model/constraint";
@@ -194,6 +195,12 @@ function ConstraintForm({
 					});
 				} catch (error) {
 					const problem = readProblem(error);
+					if (problem?.status === 422 || problem?.status === 409) {
+						track("save_refused", {
+							what: "constraints",
+							reason: problemSlug(problem),
+						});
+					}
 					if (
 						problem !== undefined &&
 						problemSlug(problem) === "precondition-failed"
@@ -224,6 +231,7 @@ function ConstraintForm({
 					}
 					return;
 				}
+				track("constraints_saved", { count: constraints.length });
 				await settle(queryClient, network);
 				toast.success(`Saved constraint ${next.name}.`);
 				onDone();

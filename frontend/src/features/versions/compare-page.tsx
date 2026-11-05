@@ -6,10 +6,11 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
+import { track } from "#/features/product-tips/track";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { shortId } from "#/lib/short-id";
@@ -166,6 +167,9 @@ function Comparison({
 		getCompareNetworkVersionsSuspenseQueryOptions(project, name, search),
 	);
 	const [restoring, setRestoring] = useState(false);
+	const pair = [search.from, search.to].sort().join("..");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: fires once per pair of versions, not per swap
+	useEffect(() => track("versions_compared"), [pair]);
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);

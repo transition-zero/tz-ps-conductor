@@ -4,6 +4,7 @@ const START_TIMEOUT_MS = 5_000;
 export interface Userpilot {
 	anonymous(): void;
 	reload(page: { url: string }): void;
+	track(event: string, properties?: object): void;
 	/** Set once the SDK has started, by which time it has recorded the page's address. */
 	initialized?: unknown;
 }

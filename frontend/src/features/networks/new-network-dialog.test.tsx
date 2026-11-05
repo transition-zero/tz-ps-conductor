@@ -30,6 +30,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 // The name field opens holding a suggested name; a test types over it.
 async function typeName(dialog: HTMLElement, text: string) {
@@ -1384,4 +1385,44 @@ test("another file resets the timestep column to the first, and a one-column fil
 	expect(
 		within(dialog).queryByRole("table", { name: "File columns" }),
 	).not.toBeInTheDocument();
+});
+
+test("a created network sends network_created once, with its framework and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getCreateNetworkMockHandler(network("Sandbox", "scratch")),
+		getGetNetworkMockHandler(network("Sandbox", "scratch")),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "scratch{Enter}");
+
+	// Assert
+	await screen.findByText("Created scratch.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_created", {
+		framework: "pypsa",
+	});
+});
+
+test("a refused create sends nothing", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		http.post("*/projects/:project/networks", () =>
+			problemResponse(409, "network-exists", "scratch exists."),
+		),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "scratch{Enter}");
+
+	// Assert
+	await within(dialog).findByText("scratch exists.");
+	expect(track).not.toHaveBeenCalled();
 });

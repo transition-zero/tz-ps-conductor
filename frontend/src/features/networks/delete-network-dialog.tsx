@@ -6,6 +6,7 @@ import {
 	readProblem,
 	toastProblem,
 } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import {
 	getDeleteNetworkMutationKey,
 	getListNetworksQueryKey,
@@ -71,6 +72,7 @@ export function DeleteNetworkDialog({
 		let done = `Deleted ${name}.`;
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
+			track("network_deleted");
 		} catch (error) {
 			const problem = readProblem(error);
 			if (

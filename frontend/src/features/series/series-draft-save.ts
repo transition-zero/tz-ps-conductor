@@ -26,6 +26,7 @@ import { loadSeriesDraft, writeSeriesDraft } from "./series-draft-store";
 import { attributeSeriesQueryOptions } from "./series-read";
 import { sameValues, type VersionText } from "./series-save";
 import { ifMatch, settle } from "./series-write";
+import { trackSeriesWritten } from "./track-series";
 
 type NetworkRef = Pick<Network, "project" | "name" | "framework">;
 
@@ -215,6 +216,7 @@ export async function saveSeriesDraftAfter(
 		if (!written.created) {
 			return { kind: "unchanged" };
 		}
+		trackSeriesWritten("series_edited", Object.keys(built.patch));
 		await settle(queryClient, network);
 		return { kind: "saved", version: written.version_id, count: built.count };
 	} catch (error) {
