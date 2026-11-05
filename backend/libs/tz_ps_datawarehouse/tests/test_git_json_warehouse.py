@@ -1166,7 +1166,7 @@ class TestRunValuesAddedToAVersionGoWithIt:
         version_id: VersionId,
     ) -> None:
         added = build_solved_handover(
-            run_values=[("measure", "revenue", "Generator", "gas", None, 70.0)],
+            run_values=[("measure", "revenue", "Generator", "gas", None, None, 70.0)],
             computed_measures=("revenue",),
             prefix="measures/run-1",
         ).handover.run_values
@@ -1248,7 +1248,7 @@ class TestAWriteBetweenRunValuesMergeAndItsRef:
     @staticmethod
     def _measure(build_solved_handover: Callable[..., Any]) -> Any:
         return build_solved_handover(
-            run_values=[("measure", "revenue", "Generator", "gas", None, 70.0)],
+            run_values=[("measure", "revenue", "Generator", "gas", None, None, 70.0)],
             computed_measures=("revenue",),
             prefix="measures/run-1",
         ).handover.run_values

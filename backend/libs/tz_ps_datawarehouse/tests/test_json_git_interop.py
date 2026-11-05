@@ -257,7 +257,7 @@ class TestTheImportLeavesItsSource:
         git.projects.create(ProjectModel(name="acme"))
         first = git.networks.add(_network(), "v1", authoring_import_id="import-1")
         added = build_solved_handover(
-            run_values=[("measure", "revenue", "Generator", "gas", None, 70.0)],
+            run_values=[("measure", "revenue", "Generator", "gas", None, None, 70.0)],
             computed_measures=("revenue",),
             prefix="measures/run-1",
         ).handover.run_values

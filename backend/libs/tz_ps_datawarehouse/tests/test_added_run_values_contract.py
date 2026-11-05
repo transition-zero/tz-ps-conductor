@@ -33,15 +33,15 @@ from tz_ps_ports import StoredObject
 KEY = NetworkKey(project="acme", name="baseline")
 
 HELD = [
-    ("measure", "supply", "Generator", "gas", None, 900.0),
-    ("measure", "supply", "Generator", "gas", 0, 500.0),
-    ("measure", "supply", "Generator", "gas", 1, 400.0),
+    ("measure", "supply", "Generator", "gas", None, None, 900.0),
+    ("measure", "supply", "Generator", "gas", None, 0, 500.0),
+    ("measure", "supply", "Generator", "gas", None, 1, 400.0),
 ]
 
 ADDED = [
-    ("measure", "revenue", "Generator", "gas", None, 70.0),
-    ("measure", "supply", "Generator", "gas", None, 1.0),
-    ("measure", "supply", "Generator", "gas", 0, 1.0),
+    ("measure", "revenue", "Generator", "gas", None, None, 70.0),
+    ("measure", "supply", "Generator", "gas", None, None, 1.0),
+    ("measure", "supply", "Generator", "gas", None, 0, 1.0),
 ]
 
 

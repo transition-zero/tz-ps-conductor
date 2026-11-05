@@ -97,8 +97,7 @@ def test_only_the_measures_asked_for_are_written(
 
     names = _read(version, "SELECT DISTINCT name FROM read_parquet('handover://run_values')")
 
-    # opex is empty on this network, so it has no rows.
-    assert {row[0] for row in names} == {"supply", "revenue"}
+    assert {row[0] for row in names} == ASKED
 
 
 @requires_pypsa
@@ -123,13 +122,16 @@ def test_a_measure_worked_out_from_the_stored_version_matches_pypsa_s_statistics
 ) -> None:
     # Arrange
     version, network = old_run
-    expected = getattr(network.statistics, measure)(groupby=False, nice_names=False).dropna()
+    expected = getattr(network.statistics, measure)(
+        groupby=False, nice_names=False, drop_zero=False
+    ).dropna()
 
     # Act
     stored = _read(
         version,
-        "SELECT component_type, component_name, value FROM read_parquet('handover://run_values') "
-        f"WHERE name = '{measure}' AND timestep_index IS NULL",
+        "SELECT component_type, component_name, sum(value) "
+        "FROM read_parquet('handover://run_values') "
+        f"WHERE name = '{measure}' AND timestep_index IS NULL GROUP BY ALL",
     )
 
     # Assert

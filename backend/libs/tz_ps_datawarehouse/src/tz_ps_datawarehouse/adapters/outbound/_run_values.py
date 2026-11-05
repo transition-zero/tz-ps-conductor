@@ -40,6 +40,7 @@ _RUN_VALUE_TYPES = {
     "name": "VARCHAR",
     "component_type": "VARCHAR",
     "component_name": "VARCHAR",
+    "bus": "VARCHAR",
     "timestep_index": "INTEGER",
     "value": "DOUBLE",
 }
@@ -104,14 +105,14 @@ def write_merged_run_values(
 def _write_merged_file(
     connection: duckdb.DuckDBPyConnection, held: Path | None, incoming: Path, destination: Path
 ) -> None:
-    incoming_source = f"read_parquet({encode_sql_literal(incoming.as_posix())})"
+    incoming_source = _build_held_source(connection, incoming)
     if held is None or not held.is_file():
         kept_measures: set[str] = set()
         failures: dict[str, MeasureFailure] = {}
         query = f"SELECT * FROM {incoming_source}"
         parameters: list[Any] = []
     else:
-        held_source = f"read_parquet({encode_sql_literal(held.as_posix())})"
+        held_source = _build_held_source(connection, held)
         kept_measures = _read_held_measures(connection, held)
         failures = _read_failures(connection, held)
         query = (
@@ -139,7 +140,7 @@ def write_measure_failures(
         else:
             computed = _read_held_measures(connection, held)
             recorded = _read_failures(connection, held)
-            query = f"SELECT * FROM read_parquet({encode_sql_literal(held.as_posix())})"
+            query = f"SELECT * FROM {_build_held_source(connection, held)}"
         recorded.update((failure.measure, failure) for failure in failures)
         _copy_with_metadata(connection, query, [], destination, computed, recorded)
 
