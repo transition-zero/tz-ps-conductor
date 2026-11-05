@@ -27,6 +27,7 @@ from tz_ps_datawarehouse.errors import (
     RefusedSeries,
     ReservedProjectError,
     RunNotFoundError,
+    RunValuesNotKeptError,
     SeriesChangeRefusedError,
     StorageTimeoutError,
     StorageUnwritableError,
@@ -42,11 +43,13 @@ from tz_ps_datawarehouse.factories import (
     build_async_import_store,
     build_async_run_store,
     build_async_warehouse,
+    build_heartbeat_store,
     build_import_store,
     build_persistence,
     build_run_store,
     build_solved_network_writer,
     build_warehouse,
+    build_workflow_run_store,
 )
 from tz_ps_datawarehouse.git_installed import is_git_installed
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore, ExecutorHeartbeatStore
@@ -134,6 +137,7 @@ __all__ = [
     "LastVersionError",
     "NetworkAlreadyExistsError",
     "NetworkRenameNotSupportedError",
+    "RunValuesNotKeptError",
     "ProjectAlreadyExistsError",
     "ProjectHasNetworksError",
     "RefusedSeries",
@@ -161,5 +165,7 @@ __all__ = [
     "build_run_store",
     "build_solved_network_writer",
     "build_warehouse",
+    "build_heartbeat_store",
+    "build_workflow_run_store",
     "is_git_installed",
 ]

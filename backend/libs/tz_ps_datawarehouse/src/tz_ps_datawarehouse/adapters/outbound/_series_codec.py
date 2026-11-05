@@ -274,6 +274,15 @@ def parse_partition_pairs(document: dict[str, Any]) -> set[tuple[str, str]]:
     }
 
 
+def list_parquet_series(document: dict[str, Any]) -> list[SeriesIdentity]:
+    """The series a document sent to parquet, so it holds none of their numbers."""
+    return [
+        _build_identity(parameter)
+        for parameter in document.get(_PARAMETERS, []) or []
+        if parameter.get(_FORM) == _PARQUET
+    ]
+
+
 def holds_a_partition(document: dict[str, Any]) -> bool:
     return any(
         parameter.get(_FORM) == _PARQUET for parameter in document.get(_PARAMETERS, []) or []

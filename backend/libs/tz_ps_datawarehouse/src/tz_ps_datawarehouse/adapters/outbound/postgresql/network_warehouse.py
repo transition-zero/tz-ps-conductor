@@ -30,6 +30,7 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkVersion,
     ProjectModel,
+    RunValueName,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -142,6 +143,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkRenameNotSupportedError,
     ProjectNotFoundError,
     RunNotFoundError,
+    RunValuesNotKeptError,
     VersionConflictError,
     VersionNotFoundError,
 )
@@ -246,6 +248,10 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     @property
     def keeps_history(self) -> bool:
         return True
+
+    @property
+    def keeps_run_values(self) -> bool:
+        return False
 
     @property
     def has_unique_version_ids(self) -> bool:
@@ -666,6 +672,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             network = await _lock_network_for_read(connection, key)
             row = await _get_record_row(connection, key, network, version_id)
         return build_network_record(key, row)
+
+    async def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        raise_logged(logger, RunValuesNotKeptError(key))
 
     async def list_versions(
         self,

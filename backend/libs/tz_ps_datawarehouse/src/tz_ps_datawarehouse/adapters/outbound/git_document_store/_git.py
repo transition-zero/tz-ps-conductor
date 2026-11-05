@@ -50,6 +50,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._run_values import RUN_VALUES_FILE
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
@@ -61,6 +62,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_run_values_path,
     encode_project_segment,
     encode_segment,
     list_network_record_paths,
@@ -72,6 +74,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     StoredNetwork,
+    find_run_values_name,
     parse_authoring_step,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -494,9 +497,11 @@ def write_network_tree(
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
     sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
+    run_values: Path | None = None,
 ) -> str:
-    """A version's document and every partition it names, as one tree. The partitions
-    are written to ``dataset`` and left there for the caller.
+    """A version's document and every partition it names, as one tree, with its run
+    values file when it has one. The partitions are written to ``dataset`` and left there
+    for the caller.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -521,7 +526,11 @@ def write_network_tree(
         f"{name_segment}.json": write_object(root, _serialize_document(version_to_write.document))
     }
     names = [f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions]
-    entries.update(zip(names, write_objects_from_files(root, partitions), strict=True))
+    files = list(partitions)
+    if run_values is not None:
+        names.append(RUN_VALUES_FILE)
+        files.append(run_values)
+    entries.update(zip(names, write_objects_from_files(root, files), strict=True))
     return write_tree(root, entries)
 
 
@@ -924,6 +933,20 @@ def extract_series(
             continue
         extract_blob(root, commit_sha, path, dataset.build_path(relative))
     return dataset
+
+
+def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+    """The commit's run values file, extracted into ``scratch``, or None when the version
+    holds none."""
+    held = any(
+        entry.kind == "blob" and entry.name == RUN_VALUES_FILE
+        for entry in list_tree_entries(root, commit_sha)
+    )
+    if not held:
+        return None
+    destination = scratch / RUN_VALUES_FILE
+    extract_blob(root, commit_sha, RUN_VALUES_FILE, destination)
+    return destination
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
@@ -1387,6 +1410,12 @@ def _migrate_network_file(
 
         stored = StoredNetwork.load(path, DuckdbLimits.build_default(root))
         import_id = payload.get(AUTHORING_IMPORT_KEY)
+        run_values_name = find_run_values_name(payload)
+        run_values = (
+            build_run_values_path(path, run_values_name) if run_values_name is not None else None
+        )
+        if run_values is not None and not run_values.is_file():
+            run_values = None
         authoring_step = parse_authoring_step(payload, path)
         replaced = (
             _list_refs_a_recreated_network_replaces(root, project, name)
@@ -1420,6 +1449,7 @@ def _migrate_network_file(
                 version_number=_MIGRATED_VERSION_NUMBER,
                 author_date=stored.created_at,
                 authoring_import_id=import_id,
+                run_values=run_values,
                 authoring_step=authoring_step,
             )
             logger.info("imported network %r (project %r)", key.name, key.project)
@@ -1432,6 +1462,7 @@ def _migrate_network_file(
                 parent_sha=current_sha,
                 title=_RECONCILED_TITLE,
                 version_number=version_number,
+                run_values=run_values,
             )
             logger.info(
                 "imported an update made outside git to network %r (project %r) as version %d",
@@ -1496,6 +1527,7 @@ def _commit_network(
     version_number: int,
     author_date: datetime | None = None,
     authoring_import_id: str | None = None,
+    run_values: Path | None = None,
     authoring_step: AuthoringStep | None = None,
 ) -> str:
     """A fresh import (``parent_sha=None``) carries fixed, empty title/description:
@@ -1514,6 +1546,7 @@ def _commit_network(
             name_segment,
             version_to_write,
             StoredSeries(Path(scratch) / SERIES_DIRECTORY, DuckdbLimits.build_default(root)),
+            run_values=run_values,
         )
     return _commit_tree(
         root,

@@ -21,6 +21,10 @@ from tz_ps_models.parameter import Parameter
 from tz_ps_models.series_table import SolvedSeriesFile
 
 OBJECTIVE = "objective"
+OBJECTIVE_CONSTANT = "objective_constant"
+"""PyPSA's fixed part of the objective, which ``OBJECTIVE`` leaves out when the run sets
+``include_objective_constant``; their sum is the total. Zero otherwise, as ``OBJECTIVE``
+then already holds the total. A solver whose framework has none writes no key."""
 SOLVE_TIME = "solve_time"
 
 _CONSTRAINT_DUAL_PREFIX = "constraint_dual:"

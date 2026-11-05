@@ -10,12 +10,13 @@ from typing import Any, NamedTuple
 
 import pytest
 from embedded_postgres.postgres_server import PostgresServer
-from sqlalchemy import event, text
+from sqlalchemy import create_engine, event, insert, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
     DurableRunStore,
+    ExecutorHeartbeatStore,
     ImportStore,
     LogCap,
     NetworkWarehouse,
@@ -23,8 +24,11 @@ from tz_ps_datawarehouse import (
     ProjectWarehouse,
     StorageConfig,
     WarehouseKind,
+    WorkflowRunStore,
+    build_heartbeat_store,
     build_import_store,
     build_warehouse,
+    build_workflow_run_store,
 )
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
@@ -40,14 +44,28 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
+    WORKFLOW_STEPS as POSTGRESQL_WORKFLOW_STEPS,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
+    PostgresqlExecutorHeartbeatStore,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import PostgresqlImportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
+from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
+    PostgresqlWorkflowRunStore,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
+    WORKFLOW_STEPS as SQLITE_WORKFLOW_STEPS,
+)
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
+    SyncExecutorHeartbeatStore,
     SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
+    SyncWorkflowRunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
@@ -213,6 +231,70 @@ def import_store(request: pytest.FixtureRequest) -> ImportStore:
     return store
 
 
+class _WorkflowStores(NamedTuple):
+    """The workflow run store and the heartbeat store of one backend, on one database."""
+
+    runs: WorkflowRunStore
+    heartbeats: ExecutorHeartbeatStore
+    write_step_row: Callable[[dict[str, Any]], None]
+
+
+def _sqlite_workflow_stores(request: pytest.FixtureRequest) -> _WorkflowStores:
+    storage = StorageConfig(root_path=str(request.getfixturevalue("tmp_path")))
+
+    def write_step_row(row: dict[str, Any]) -> None:
+        stored = {**row, "started_at": row["started_at"].isoformat()}
+        with create_engine(storage.jobs_url).begin() as connection:
+            connection.execute(insert(SQLITE_WORKFLOW_STEPS).values(stored))
+
+    return _WorkflowStores(
+        build_workflow_run_store(storage), build_heartbeat_store(storage), write_step_row
+    )
+
+
+def _postgresql_workflow_stores(request: pytest.FixtureRequest) -> _WorkflowStores:
+    loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
+    url = request.getfixturevalue("postgresql_url")
+    limits = PostgresqlLimits()
+    migrate_to_head(url, limits)
+    engine = build_engine(url, limits)
+    request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
+
+    async def insert_step_row(row: dict[str, Any]) -> None:
+        async with engine.begin() as connection:
+            await connection.execute(insert(POSTGRESQL_WORKFLOW_STEPS).values(row))
+
+    return _WorkflowStores(
+        SyncWorkflowRunStore(PostgresqlWorkflowRunStore(engine), loop_thread),
+        SyncExecutorHeartbeatStore(PostgresqlExecutorHeartbeatStore(engine), loop_thread),
+        lambda row: loop_thread.run_until_complete(insert_step_row(row)),
+    )
+
+
+@pytest.fixture(
+    params=[_sqlite_workflow_stores, _postgresql_workflow_stores], ids=["sqlite", "postgresql"]
+)
+def _workflow_stores(request: pytest.FixtureRequest) -> _WorkflowStores:
+    stores: _WorkflowStores = request.param(request)
+    return stores
+
+
+@pytest.fixture()
+def workflow_run_store(_workflow_stores: _WorkflowStores) -> WorkflowRunStore:
+    return _workflow_stores.runs
+
+
+@pytest.fixture()
+def heartbeat_store(_workflow_stores: _WorkflowStores) -> ExecutorHeartbeatStore:
+    return _workflow_stores.heartbeats
+
+
+@pytest.fixture()
+def write_workflow_step_row(_workflow_stores: _WorkflowStores) -> Callable[[dict[str, Any]], None]:
+    """Inserts a row into ``workflow_steps`` with no check, as a newer process could."""
+    return _workflow_stores.write_step_row
+
+
 _SMALL_LOG_CAP = LogCap(head_lines=2, tail_lines=3)
 
 
@@ -274,6 +356,9 @@ class _Warehouses(NamedTuple):
     """False for a backend whose stored document holds every series apart, as its length,
     however short."""
 
+    keeps_run_values: bool = True
+    """False for a backend that keeps no run values, which the run values tests assert."""
+
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
@@ -312,6 +397,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         renames_networks=False,
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
+        keeps_run_values=False,
     )
 
 
@@ -393,6 +479,11 @@ def writes_series_inline(_both_warehouses: _Warehouses) -> bool:
 
 
 @pytest.fixture()
+def keeps_run_values(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.keeps_run_values
+
+
+@pytest.fixture()
 def needs_series(_both_warehouses: _Warehouses) -> None:
     if not _both_warehouses.stores_series:
         pytest.skip("this backend stores no series yet")
@@ -437,8 +528,10 @@ def _build_solved_handover(
     store: InMemoryObjectStore | None = None,
     prefix: str = "handover/job-1/0/output",
     framework_name: str = "pypsa",
+    run_values: list[tuple[Any, ...]] | None = None,
 ) -> SolvedFixture:
-    """The output handover a solve writes, without running one."""
+    """The output handover a solve writes, without running one. ``run_values`` are rows
+    in ``RUN_VALUES_COLUMNS``; given, the handover holds a run values object."""
     import duckdb
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
@@ -447,6 +540,7 @@ def _build_solved_handover(
         held,
         topology=ObjectKey(f"{prefix}/topology.json"),
         series=ObjectKey(f"{prefix}/series.parquet"),
+        run_values=None if run_values is None else ObjectKey(f"{prefix}/run_values.parquet"),
     )
     document = _solved_topology(status, metadata or {}, timesteps, statics or [], framework_name)
     with handover.open_topology_for_write() as stream:
@@ -465,7 +559,21 @@ def _build_solved_handover(
         if rows:
             connection.executemany("INSERT INTO solved VALUES (?, ?, ?, ?, ?)", rows)
         connection.execute(f"COPY (SELECT * FROM solved) TO '{SERIES_URL}' (FORMAT PARQUET)")
+        if run_values is not None:
+            _write_run_values(connection, run_values)
     return SolvedFixture(handover, held)
+
+
+def _write_run_values(connection: Any, rows: list[tuple[Any, ...]]) -> None:
+    from tz_ps_duckdb_filesystem import RUN_VALUES_URL
+
+    connection.execute(
+        "CREATE TABLE run_values (kind VARCHAR, name VARCHAR, component_type VARCHAR, "
+        "component_name VARCHAR, timestep_index INTEGER, value DOUBLE)"
+    )
+    if rows:
+        connection.executemany("INSERT INTO run_values VALUES (?, ?, ?, ?, ?, ?)", rows)
+    connection.execute(f"COPY (SELECT * FROM run_values) TO '{RUN_VALUES_URL}' (FORMAT PARQUET)")
 
 
 @pytest.fixture()

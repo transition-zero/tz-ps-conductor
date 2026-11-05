@@ -17,7 +17,14 @@ from typing import TypeVar, cast
 
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
-from tz_ps_datawarehouse import ImportStore, Persistence, StorageConfig, Warehouse, WarehouseKind
+from tz_ps_datawarehouse import (
+    ImportStore,
+    Persistence,
+    StorageConfig,
+    Warehouse,
+    WarehouseKind,
+    WorkflowRunStore,
+)
 from tz_ps_durable_runner import DbosImportExecutor, DurableConfig
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
@@ -39,7 +46,12 @@ from tz_ps_runner import (
     discard_left_solve_directories,
 )
 
-from tz_ps_composer.capabilities import Capabilities, CapabilityReason, build_network_history
+from tz_ps_composer.capabilities import (
+    Capabilities,
+    CapabilityReason,
+    build_network_history,
+    build_run_measures,
+)
 from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
 from tz_ps_composer.durability import (
     DurableRunnerDependencies,
@@ -274,6 +286,10 @@ def get_import_store() -> ImportStore:
     return get_persistence().import_store
 
 
+def get_workflow_run_store() -> WorkflowRunStore:
+    return get_persistence().workflow_run_store
+
+
 def get_import_staging_space() -> ImportStagingSpace:
     root = get_config(StorageConfig).resolved_root_path
     return ImportStagingSpace(root / IMPORT_STAGING_DIRECTORY)
@@ -444,8 +460,10 @@ def build_capabilities() -> Capabilities:
         if _is_git_fallback(get_config(StorageConfig))
         else CapabilityReason.CONFIGURED
     )
+    networks = get_warehouse().networks
     return Capabilities(
-        network_history=build_network_history(get_warehouse().networks.keeps_history, reason)
+        network_history=build_network_history(networks.keeps_history, reason),
+        run_measures=build_run_measures(networks.keeps_run_values),
     )
 
 

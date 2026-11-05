@@ -63,8 +63,9 @@ _QUEUES_OF_A_RUNTIME_WITHOUT_SCHEDULED_JOBS = [QUEUE_NAME, IMPORT_QUEUE_NAME]
 # 9: NetworkFileWarning, held in ImportOutcome.warnings, gains value_left_out.
 # 10: Outcome, held in SolveAttempt and Published, replaces is_success with status.
 # 11: solve_durably takes the run's input and target in place of its network.
-# 12: run_scheduled_job joins, which a process on 11 has not registered.
-APPLICATION_VERSION = "12"
+# 12: HandoverKeys, held in the solve request, gains run_values.
+# 13: run_scheduled_job joins, which a process on 12 has not registered.
+APPLICATION_VERSION = "13"
 
 _SUFFIX_LENGTH = 8
 

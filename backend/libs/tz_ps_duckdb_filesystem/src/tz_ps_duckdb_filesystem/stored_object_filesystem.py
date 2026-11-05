@@ -2,9 +2,10 @@
 seeing a key.
 
 A stored object holds its key privately, so no URL carrying a key can address one. This
-filesystem is bound to a series object, optionally a topology object, and any further
-objects under names its caller gives, and serves each at a fixed path. That is what lets
-a caller name an object in SQL while holding neither the key nor the store.
+filesystem is bound to a series object, optionally a topology object and a run values
+object, and any further objects under names its caller gives, and serves each at a fixed
+path. That is what lets a caller name an object in SQL while holding neither the key nor
+the store.
 
 Register one on a connection, then name the object by its fixed path::
 
@@ -38,6 +39,8 @@ TOPOLOGY_URL = build_url("topology")
 
 SERIES_URL = build_url("series")
 
+RUN_VALUES_URL = f"{PROTOCOL}://run_values"
+
 PARQUET_COPY_OPTIONS = "FORMAT PARQUET, USE_TMP_FILE FALSE"
 """The options every ``COPY ... TO`` through either filesystem here must carry.
 
@@ -56,6 +59,10 @@ has none.
 _TOPOLOGY_PATH = "topology"
 
 _SERIES_PATH = "series"
+
+_RUN_VALUES_PATH = "run_values"
+
+_SERVED_PATHS = frozenset({_TOPOLOGY_PATH, _SERIES_PATH, _RUN_VALUES_PATH})
 
 _READ_MODE = frozenset({"rb", "br"})
 
@@ -82,17 +89,20 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
         *,
         series: StoredObject,
         topology: StoredObject | None = None,
+        run_values: StoredObject | None = None,
         named: Mapping[str, StoredObject] | None = None,
         **settings: Any,
     ) -> None:
         super().__init__(**settings)
         self._series = series
-        self._topology = topology
+        self._optional = {_TOPOLOGY_PATH: topology, _RUN_VALUES_PATH: run_values}
         self._named = dict(named or {})
 
     @classmethod
     def build_for_handover(cls, handover: NetworkHandover) -> StoredObjectFileSystem:
-        return cls(series=handover.series, topology=handover.topology)
+        return cls(
+            series=handover.series, topology=handover.topology, run_values=handover.run_values
+        )
 
     def _open(self, path: str, mode: str = "rb", **settings: Any) -> Any:
         name = self._validate_name(path)
@@ -117,18 +127,16 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
         return self._get_object(name).open_for_write()
 
     def _get_object(self, name: str) -> StoredObject:
-        if name == _TOPOLOGY_PATH:
-            return self._get_topology()
+        """Raises FileNotFoundError when the object was not given, because that is the one
+        failure fsspec reads as an absence."""
         if name == _SERIES_PATH:
             return self._series
-        return self._named[name]
-
-    def _get_topology(self) -> StoredObject:
-        """Raises FileNotFoundError when no topology object was given, because that is
-        the one failure fsspec reads as an absence."""
-        if self._topology is None:
-            raise FileNotFoundError(_TOPOLOGY_PATH)
-        return self._topology
+        if name in self._named:
+            return self._named[name]
+        held = self._optional[name]
+        if held is None:
+            raise FileNotFoundError(name)
+        return held
 
     @override
     @classmethod
@@ -137,7 +145,7 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
 
     def _validate_name(self, path: str) -> str:
         name = self._strip_protocol(path)
-        served = (_TOPOLOGY_PATH, _SERIES_PATH, *self._named)
+        served = (*sorted(_SERVED_PATHS), *self._named)
         if name not in served:
             raise ValueError(f"this filesystem serves {list(served)}, not {name!r}")
         return name
@@ -153,10 +161,11 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
     def ls(self, path: str, detail: bool = True, **settings: Any) -> list[Any]:
         # For the effect of refusing a path this filesystem does not hold.
         self._validate_name(path)
-        names = [_SERIES_PATH]
-        if self._topology is not None:
-            names.append(_TOPOLOGY_PATH)
-        names.extend(self._named)
+        names = [
+            _SERIES_PATH,
+            *(name for name, held in self._optional.items() if held is not None),
+            *self._named,
+        ]
         if detail:
             return [{"name": name, "size": None, "type": "file"} for name in names]
         return names

@@ -28,7 +28,7 @@ _MIGRATION_HOOKS = frozenset({"upgrade", "downgrade"})
 _STEP_DECORATOR = "step"
 _STEP_MODULES = frozenset({"tz_ps_workflow", "tz_ps_workflow._step"})
 # Each is recorded under 'The exceptions to every rule above' in backend/CLAUDE.md.
-_EXCEPTIONS = frozenset({"tz_ps_workflow._step:step"})
+_EXCEPTIONS = frozenset({"tz_ps_workflow._step:step", "tz_ps_workflow._loop_until:loop_until"})
 # `make grammar` writes the expression parser here, named by the grammar's rules.
 _GENERATED_DIRECTORY = "_generated"
 

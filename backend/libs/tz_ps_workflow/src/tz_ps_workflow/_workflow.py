@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import os
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Self
+
+from pydantic import JsonValue
 
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._launch import run_workflow
@@ -29,9 +32,17 @@ class Workflow(WorkflowBuilder):
         target.write_text(module, encoding="utf-8", newline="\n")
         return self
 
-    def run(self, **values: object) -> WorkflowRun:
-        """Answers once the run has started. A variable with no value takes its default."""
-        return run_workflow(self._graph, values)
+    def run(
+        self,
+        *,
+        solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
+        **values: object,
+    ) -> WorkflowRun:
+        """Answers once the store holds the run, which can still be queued. A variable with no
+        value takes its default. ``solve_params`` holds, under a framework's name, the params
+        each ``solve`` of a network on that framework takes for an option that the step
+        leaves unchosen."""
+        return run_workflow(self._graph, values, solve_params or {})
 
     def copy(self) -> Workflow:
         # Safe to share: the graph is frozen, and every builder call copies the values it takes.

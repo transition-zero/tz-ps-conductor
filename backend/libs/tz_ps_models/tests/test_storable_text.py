@@ -128,6 +128,13 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
             lambda: _build_request(values={"x": [{"label": f"a{NUL}"}]}), id="a nested value"
         ),
         pytest.param(lambda: _build_request(values={"x": {f"label{NUL}": 1}}), id="a nested key"),
+        pytest.param(
+            lambda: _build_request(solve_params={"PyPSA": {"solver": f"highs{NUL}"}}),
+            id="a solve param",
+        ),
+        pytest.param(
+            lambda: _build_request(solve_params={f"PyPSA{NUL}": {}}), id="a solve params framework"
+        ),
         pytest.param(lambda: _build_workflow_run(run_id=f"r{NUL}"), id="a workflow run id"),
         pytest.param(lambda: _build_workflow_run(note=f"a{NUL}"), id="a workflow run note"),
         pytest.param(lambda: _build_workflow_run(executor_id=f"e{NUL}"), id="an executor id"),
