@@ -14,7 +14,8 @@ name: Backend tests
 # ones.
 #
 # The `memory` tests run in a job of their own, and only when the caller asks for it:
-# the nightly does, a pull request does not (owner, 2026-11-05).
+# the nightly does, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
+# run in neither; mutation-tests.yml runs them weekly.
 on:
   workflow_call:
     inputs:
@@ -65,8 +66,8 @@ jobs:
         # outgrew its 30 minutes and Windows runs four times as long. `tests` must
         # --ignore every file another shard or job runs, or that file runs twice.
         suite:
-          - libs -m "not calliope and not memory"
-          - tests --ignore=tests/test_features.py -m "not calliope and not memory"
+          - libs -m "not calliope and not memory and not mutation_kit"
+          - tests --ignore=tests/test_features.py -m "not calliope and not memory and not mutation_kit"
         # A runner has two cores, so a suite splits across runners rather than workers.
         # The Mac runs one job at a time, where a split only queues. --shard is defined
         # in tests/conftest.py.

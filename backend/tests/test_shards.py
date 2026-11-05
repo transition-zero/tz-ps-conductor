@@ -57,14 +57,15 @@ def _read_pytest_arguments(job: dict[str, Any]) -> list[str]:
 
 def _list_ci_selections() -> dict[str, list[str]]:
     """The pytest selection of each job backend-tests.yml runs on the nightly's leg with
-    Calliope; bdd-postgresql runs the scenarios again on another warehouse, so it is no
-    shard."""
+    Calliope, and of the weekly kit tests; bdd-postgresql runs the scenarios again on
+    another warehouse, so it is no shard."""
     jobs = _load_jobs("backend-tests.yml")
     selections = {
         f"test {suite}": shlex.split(suite) for suite in jobs["test"]["strategy"]["matrix"]["suite"]
     }
     for name in ["bdd-git-sqlite", "calliope", "memory"]:
         selections[name] = _read_pytest_arguments(jobs[name])
+    selections["kit-tests"] = _read_pytest_arguments(_load_jobs("mutation-tests.yml")["kit-tests"])
     return selections
 
 
