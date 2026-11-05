@@ -205,6 +205,7 @@ them is a review finding. Paths are under `src/`.
 | An error banner, not a hand-made `role="alert"` box | `Alert variant="destructive"` | `ui/components/alert` |
 | A link inside text | `text-link` | `ui/styles.css` |
 | A page section and its heading | `PageSection`, `SectionLabel`, `PageBody` | `ui/components/page-header` |
+| Previous and Next over pages counted from 1, each off at its end and Next off while the count is unknown; a range text, the page's position, and a step that names the buttons | `Pager` | `ui/components/pager` |
 | A count with its noun | `plural`, `formatCount` | `lib/format-number` |
 | A draft's list of changes | `ChangeList`, `ChangeRow`, `OpBadge` | `features/components/change-list` |
 | A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen` | `features/explorer/tree` |

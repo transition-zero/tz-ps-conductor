@@ -12,8 +12,8 @@ import { formatCount } from "#/lib/format-number";
 import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
 import type { WorkflowRunPage } from "#/sdk/generated/model/workflowRunPage";
 import { getListWorkflowRunsQueryOptions } from "#/sdk/generated/workflow-runs/workflow-runs";
-import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
+import { Pager } from "#/ui/components/pager";
 import { Skeleton } from "#/ui/components/skeleton";
 import { WorkflowRunPill } from "./workflow-run-status";
 
@@ -22,7 +22,7 @@ const PAGE_SIZE = 10;
 function workflowRunsQueryOptions(project: string, page: number) {
 	return getListWorkflowRunsQueryOptions(
 		project,
-		{ limit: PAGE_SIZE, offset: page * PAGE_SIZE },
+		{ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE },
 		{ query: { placeholderData: keepPreviousData } },
 	);
 }
@@ -31,11 +31,11 @@ export function prefetchProjectWorkflowRuns(
 	queryClient: QueryClient,
 	project: string,
 ): void {
-	void queryClient.prefetchQuery(workflowRunsQueryOptions(project, 0));
+	void queryClient.prefetchQuery(workflowRunsQueryOptions(project, 1));
 }
 
 export function ProjectWorkflowRuns({ project }: { project: string }) {
-	const [page, setPage] = useState(0);
+	const [page, setPage] = useState(1);
 	const runs = useQuery(workflowRunsQueryOptions(project, page));
 	return (
 		<PageSection title="Workflow runs" className="shrink-0">
@@ -48,7 +48,7 @@ export function ProjectWorkflowRuns({ project }: { project: string }) {
 }
 
 function hasPages(page: number, runs: WorkflowRunPage | undefined): boolean {
-	return page > 0 || (runs !== undefined && runs.total > PAGE_SIZE);
+	return page > 1 || (runs !== undefined && runs.total > PAGE_SIZE);
 }
 
 function RunList({ runs }: { runs: UseQueryResult<WorkflowRunPage> }) {
@@ -123,39 +123,17 @@ function RunPager({
 	runs: WorkflowRunPage | undefined;
 	onPage: (page: number) => void;
 }) {
-	const isLast = runs === undefined || (page + 1) * PAGE_SIZE >= runs.total;
 	return (
-		<nav
-			aria-label="Pages of workflow runs"
-			className="flex items-center justify-between gap-2 text-sm"
-		>
-			<span className="text-muted-foreground">
-				{runs !== undefined && (
-					<>
-						{formatCount(runs.offset + 1)} to{" "}
-						{formatCount(runs.offset + runs.items.length)} of{" "}
-						{formatCount(runs.total)}
-					</>
-				)}
-			</span>
-			<div className="flex items-center gap-1.5">
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={page === 0}
-					onClick={() => onPage(page - 1)}
-				>
-					Previous
-				</Button>
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={isLast}
-					onClick={() => onPage(page + 1)}
-				>
-					Next
-				</Button>
-			</div>
-		</nav>
+		<Pager
+			label="Pages of workflow runs"
+			page={page}
+			pages={runs === undefined ? undefined : Math.ceil(runs.total / PAGE_SIZE)}
+			summary={runs === undefined ? undefined : rangeOf(runs)}
+			onPage={onPage}
+		/>
 	);
+}
+
+function rangeOf(runs: WorkflowRunPage): string {
+	return `${formatCount(runs.offset + 1)} to ${formatCount(runs.offset + runs.items.length)} of ${formatCount(runs.total)}`;
 }

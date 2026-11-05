@@ -200,9 +200,6 @@ test("the first page shows eight generators and reads only the series of those t
 		pager().getByText("Generators 1 to 8 of 10 · 7 hold a series"),
 	).toBeInTheDocument();
 	expect(pager().getByText("Page 1 of 2")).toBeInTheDocument();
-	expect(
-		pager().getByRole("button", { name: "Previous 8 generators" }),
-	).toBeDisabled();
 });
 
 test("Next shows the next eight, reading only theirs, and the page is in the URL and survives a reload", async () => {

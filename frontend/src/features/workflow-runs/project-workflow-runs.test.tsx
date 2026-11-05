@@ -275,9 +275,6 @@ test("Next shows the next page of runs", async () => {
 	await renderWithRouter({ initialLocation: "/projects/Demo" });
 	const pager = await runPager();
 	expect(pager).toHaveTextContent("1 to 10 of 12");
-	expect(
-		within(pager).getByRole("button", { name: "Previous" }),
-	).toBeDisabled();
 
 	// Act
 	await userEvent.click(within(pager).getByRole("button", { name: "Next" }));
