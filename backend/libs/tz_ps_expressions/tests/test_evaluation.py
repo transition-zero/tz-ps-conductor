@@ -102,8 +102,16 @@ class _Source:
         )
 
 
-def _calculate(text: str) -> tuple[tuple[str, ...] | None, list[list[float | None]]]:
-    cells = calculate_derived_value(parse_derived_value(text), _Source(), "pypsa")
+class _WeightedSource(_Source):
+    @property
+    def timestep_weights(self) -> npt.NDArray[np.float64]:
+        return np.full(2, 3.0)
+
+
+def _calculate(
+    text: str, source: _Source | None = None
+) -> tuple[tuple[str, ...] | None, list[list[float | None]]]:
+    cells = calculate_derived_value(parse_derived_value(text), source or _Source(), "pypsa")
     rows = [
         [float(value) if held else None for value, held in zip(values, is_held, strict=True)]
         for values, is_held in zip(cells.values.tolist(), cells.is_held.tolist(), strict=True)
@@ -128,6 +136,25 @@ def test_a_function_collapses_what_over_names(
 ) -> None:
     # Act
     found = _calculate(text)
+
+    # Assert
+    assert found == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("sum(Generator.p, over=components)", (None, [[10.0, 50.0]])),
+        ("count(Generator.p, over=components)", (None, [[2.0, 2.0]])),
+        ("sum(Generator.p, over=time)", (("gas", "wind"), [[120.0], [60.0]])),
+        ("sum(Generator.p)", (None, [[180.0]])),
+    ],
+)
+def test_timestep_weights_apply_only_where_time_collapses(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _WeightedSource())
 
     # Assert
     assert found == expected

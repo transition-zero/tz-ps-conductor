@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     ProjectNotFoundError,
     RunFilter,
+    UnknownResultError,
     VersionConflictError,
     VersionNotFoundError,
     Warehouse,
@@ -3135,7 +3136,12 @@ def get_run_derived_values(
     key, version = runner.get_authored_version(run_id)
     holder = projects.get(key.project)
     latest = holder.get_network_record(key.name).derived_values
-    results = holder.calculate_derived_values(key.name, version_id=version, derived_values=latest)
+    try:
+        results = holder.calculate_derived_values(
+            key.name, version_id=version, derived_values=latest
+        )
+    except (NetworkNotFoundError, VersionNotFoundError) as gone:
+        raise UnknownResultError(run_id) from gone
     return build_derived_value_results(results)
 
 
