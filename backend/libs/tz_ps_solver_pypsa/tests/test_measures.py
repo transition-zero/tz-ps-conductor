@@ -33,6 +33,8 @@ MEASURES = (
 
 OVER_TIME = ("supply", "withdrawal", "opex", "revenue")
 
+CAPACITIES = ("optimal_capacity", "installed_capacity")
+
 
 def _solve(model: NetworkModel) -> NetworkHandover:
     store = InMemoryObjectStore()
@@ -81,6 +83,8 @@ def test_each_measure_s_total_matches_pypsa_s_statistics(
     expected = getattr(network.statistics, measure)(
         groupby=False, nice_names=False, drop_zero=False
     ).dropna()
+    if measure in CAPACITIES:
+        expected = expected.drop("Store", level="component")
 
     # Act
     stored = _read(
@@ -161,3 +165,23 @@ def test_a_generator_that_did_not_run_has_a_supply_of_zero(
 
     # Assert
     assert found == [(0.0,)]
+
+
+@requires_pypsa
+@pytest.mark.parametrize("measure", CAPACITIES)
+def test_a_store_has_no_capacity_row_since_its_capacity_is_energy(
+    solved: tuple[NetworkHandover, pypsa.Network], measure: str
+) -> None:
+    # Arrange
+    handover, _ = solved
+
+    # Act
+    found = _read(
+        handover,
+        "SELECT count(*) FROM read_parquet('handover://run_values') "
+        "WHERE name = ? AND component_type = 'Store'",
+        measure,
+    )
+
+    # Assert
+    assert found == [(0,)]

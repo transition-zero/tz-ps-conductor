@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 import numpy as np
 import pandas as pd
 import pypsa
@@ -12,6 +14,9 @@ from tz_ps_pypsa import FRAMEWORK_NAME
 _COMPONENT = "component"
 
 _NAME = "name"
+
+_LEFT_OUT = {"optimal_capacity": frozenset({"Store"}), "installed_capacity": frozenset({"Store"})}
+"""A Store's capacity is its ``e_nom``, in MWh, where these measures are in MW."""
 
 
 def build_measure_values(network: pypsa.Network) -> pd.DataFrame:
@@ -35,6 +40,9 @@ def build_measure_values(network: pypsa.Network) -> pd.DataFrame:
 
 def _build_measure_frames(network: pypsa.Network, measure: Measure) -> list[pd.DataFrame]:
     statistic = getattr(network.statistics, measure.name)
+    if measure.name in _LEFT_OUT:
+        components = network.branch_components | network.one_port_components
+        statistic = partial(statistic, components=sorted(components - _LEFT_OUT[measure.name]))
     totals = statistic(groupby=False, nice_names=False, drop_zero=False).dropna()
     frames = [_build_total_rows(measure.name, totals)]
     if measure.is_over_time:
