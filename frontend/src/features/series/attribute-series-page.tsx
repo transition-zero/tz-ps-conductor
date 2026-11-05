@@ -53,7 +53,6 @@ import { Button } from "#/ui/components/button";
 import {
 	PageBody,
 	PageHeader,
-	PageHeaderActions,
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
@@ -359,16 +358,6 @@ export function AttributeSeriesPage({
 					)}
 				</PageHeaderSubtitle>
 			</PageHeaderHeading>
-			{field !== undefined && (
-				<PageHeaderActions>
-					<AttributePicker
-						fields={fields}
-						held={typeHeld ?? {}}
-						chosen={field.name}
-						onChoose={(next) => refine({ attribute: next })}
-					/>
-				</PageHeaderActions>
-			)}
 		</PageHeader>
 	);
 	if (field === undefined) {
@@ -381,6 +370,14 @@ export function AttributeSeriesPage({
 			</PageBody>
 		);
 	}
+	const attributePicker = (
+		<AttributePicker
+			fields={fields}
+			held={typeHeld ?? {}}
+			chosen={field.name}
+			onChoose={(next) => refine({ attribute: next })}
+		/>
+	);
 	return (
 		<Suspense
 			fallback={
@@ -394,7 +391,10 @@ export function AttributeSeriesPage({
 							/>
 							Loading {noun}…
 						</p>
-						<Skeleton className="h-10 w-full border bg-foreground/8" />
+						<div className="flex flex-wrap items-end gap-3">
+							{attributePicker}
+							<Skeleton className="h-10 flex-1 border bg-foreground/8" />
+						</div>
 						<Skeleton className="min-h-72 w-full border bg-foreground/8" />
 					</div>
 				</PageBody>
@@ -413,6 +413,7 @@ export function AttributeSeriesPage({
 				heldRead={output === undefined ? undefined : outputIndex}
 				indexVersion={index.version_id}
 				header={header}
+				attributePicker={attributePicker}
 				refine={refine}
 				go={go}
 			/>
@@ -433,6 +434,7 @@ function SeriesSetRows({
 	heldRead,
 	indexVersion,
 	header,
+	attributePicker,
 	refine,
 	go,
 }: {
@@ -448,6 +450,7 @@ function SeriesSetRows({
 	heldRead: HeldRead | undefined;
 	indexVersion: string;
 	header: ReactNode;
+	attributePicker: ReactNode;
 	refine: (change: Partial<SeriesSetSearch>) => void;
 	go: (next: SeriesSetSearch) => void;
 }) {
@@ -484,14 +487,17 @@ function SeriesSetRows({
 			componentType={description.component_type}
 			header={header}
 			filters={
-				<SeriesSetFilters
-					noun={noun}
-					filters={filters}
-					search={search}
-					matched={matched.length}
-					total={saved.items.length}
-					onChange={refine}
-				/>
+				<div className="flex flex-wrap items-end gap-3">
+					{attributePicker}
+					<SeriesSetFilters
+						noun={noun}
+						filters={filters}
+						search={search}
+						matched={matched.length}
+						total={saved.items.length}
+						onChange={refine}
+					/>
+				</div>
 			}
 			pager={
 				<Pager
@@ -540,8 +546,10 @@ function AttributePicker({
 		};
 	});
 	return (
-		<div className="flex items-center gap-2 font-medium text-sm">
-			<span aria-hidden="true">Attribute</span>
+		<div className="flex flex-col gap-1">
+			<span aria-hidden="true" className="font-medium text-sm">
+				Attribute
+			</span>
 			<Select
 				value={chosen}
 				items={items}
@@ -863,7 +871,7 @@ function SeriesSetBoard({
 				) : (
 					<SeriesEditContext value={editScope}>
 						{lines.length > 0 && (
-							<figure className="rounded-lg border p-3">
+							<figure className="rounded-lg border bg-muted p-3">
 								<LineChart
 									labels={labels}
 									lines={lines}

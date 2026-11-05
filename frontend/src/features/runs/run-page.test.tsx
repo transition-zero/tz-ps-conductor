@@ -989,6 +989,32 @@ describe("Solved series", () => {
 		return within(await screen.findByRole("dialog"));
 	}
 
+	test("an output's series count opens every generator's p, read-only, at the run's version", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		const { router } = await renderRun(`${PAGE}?type=generators`);
+		const header = within(
+			await screen.findByTestId(gridTestId.headerCell("p")),
+		);
+
+		// Act
+		await userEvent.click(
+			await header.findByRole("link", { name: "2 series" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base/components/generators/series",
+			),
+		);
+		expect(router.state.location.search).toEqual({
+			attribute: "p",
+			version: "v-10",
+		});
+	});
+
 	test("a generator's p chip opens a read-only panel with its statistics read from the output series at the run's version, and Download CSV writes the series", async () => {
 		// Arrange
 		arrangeNetwork();

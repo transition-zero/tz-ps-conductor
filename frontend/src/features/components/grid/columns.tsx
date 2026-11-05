@@ -58,6 +58,8 @@ export interface ViewContext {
 	// The series the draft holds, which `series` already includes.
 	unsaved?: TypeSeries;
 	openSeries?: (field: FieldDescription, row: DraftRow) => void;
+	// The version a read-only grid shows, where its series counts open the set view.
+	version?: string;
 }
 
 export interface GridContext extends ViewContext, EditContext {
@@ -132,7 +134,8 @@ function SeriesCount({
 			{plural(held, "series", "series")}
 		</>
 	);
-	return isEditing(context) ? (
+	const version = isEditing(context) ? undefined : context.version;
+	return isEditing(context) || version !== undefined ? (
 		<Badge
 			variant="outline"
 			className="hover:bg-muted"
@@ -144,7 +147,7 @@ function SeriesCount({
 						name: context.network,
 						type: context.type,
 					}}
-					search={{ attribute: field.name }}
+					search={{ attribute: field.name, ...(version && { version }) }}
 				/>
 			}
 		>

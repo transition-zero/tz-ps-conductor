@@ -173,9 +173,9 @@ export function ComponentVersionGrid({
 	const scope = useMemo<GridScope>(
 		() => ({
 			fields,
-			context: { project, network, type, tokens, series, openSeries },
+			context: { project, network, type, tokens, series, openSeries, version },
 		}),
-		[fields, project, network, type, tokens, series, openSeries],
+		[fields, project, network, type, tokens, series, openSeries, version],
 	);
 	const columns = useMemo(
 		() => componentColumns(fields, visible, scope.context),
