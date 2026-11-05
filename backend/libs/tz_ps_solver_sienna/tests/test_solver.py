@@ -10,7 +10,6 @@ from tz_ps_ports import (
     NetworkHandover,
     ProvisioningGuide,
     SolveError,
-    SolveLimits,
     SolverDependencies,
     SolveRequest,
 )
@@ -175,8 +174,8 @@ def test_the_containers_a_solve_left_are_stopped_and_removed(
 ) -> None:
     # Arrange
     log = _install_cli(tmp_path, monkeypatch)
-    spill = tmp_path / "spill"
-    dependencies = SolverDependencies(InMemoryObjectStore(), SolveLimits(1024**3, spill))
+    root = tmp_path / "composer"
+    dependencies = SolverDependencies(InMemoryObjectStore(), storage_root=root)
 
     # Act
     SiennaSolver(dependencies).discard_solve_runtimes("run-1")
@@ -184,7 +183,7 @@ def test_the_containers_a_solve_left_are_stopped_and_removed(
     # Assert
     commands = log.read_text(encoding="utf-8").splitlines()
     assert commands[0].startswith("ps --all --quiet")
-    assert f"--filter=label=tz-ps-composer.spill-directory={spill}" in commands[0]
+    assert f"--filter=label=tz-ps-composer.storage-root={root}" in commands[0]
     assert "--filter=label=tz-ps-composer.solve-id=run-1" in commands[0]
     assert commands[1:] == ["stop --time=30 left-1", "rm --force left-1"]
 

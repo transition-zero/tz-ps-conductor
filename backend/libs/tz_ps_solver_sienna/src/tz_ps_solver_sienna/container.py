@@ -60,18 +60,18 @@ def find_container_problem(cli: str | None, pins: Pins, runner: CommandRunner) -
 
 @dataclass(frozen=True)
 class ContainerOwner:
-    """Who starts a container. The storage root lock lets one Composer use a spill
-    directory at a time, so a container with this owner that runs before any solve of this
-    process starts was left by an earlier one."""
+    """Who starts a container. The storage root lock lets one Composer use a storage root
+    at a time, so a container with this owner that runs before any solve of this process
+    starts was left by an earlier one."""
 
     host: str
-    spill_directory: str
+    storage_root: str
 
     def build_labels(self, solve_id: str | None) -> list[str]:
         labels = [
             f"{_LABEL}.runtime=sienna",
             f"{_LABEL}.host={self.host}",
-            f"{_LABEL}.spill-directory={self.spill_directory}",
+            f"{_LABEL}.storage-root={self.storage_root}",
         ]
         return labels if solve_id is None else [*labels, f"{_LABEL}.solve-id={solve_id}"]
 

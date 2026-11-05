@@ -20,7 +20,7 @@ from tz_ps_solver_sienna.provisioning import find_container_cli
 
 _PINS = Pins("ghcr.io/example/sienna-runtime", "sha256:" + "1" * 64)
 _FOUR_GIB = 4 * 1024**3
-_OWNER = ContainerOwner(host="laptop", spill_directory="/data/solve-spill")
+_OWNER = ContainerOwner(host="laptop", storage_root="/data/composer")
 
 
 class _Runner:
@@ -158,7 +158,7 @@ def test_the_container_carries_the_labels_the_sweep_finds_it_by(tmp_path: Path) 
     assert {
         "--label=tz-ps-composer.runtime=sienna",
         "--label=tz-ps-composer.host=laptop",
-        "--label=tz-ps-composer.spill-directory=/data/solve-spill",
+        "--label=tz-ps-composer.storage-root=/data/composer",
         "--label=tz-ps-composer.solve-id=run-1",
     } <= set(command)
 
@@ -200,7 +200,7 @@ def test_discarding_stops_then_removes_every_container_the_filters_find() -> Non
             "--quiet",
             "--filter=label=tz-ps-composer.runtime=sienna",
             "--filter=label=tz-ps-composer.host=laptop",
-            "--filter=label=tz-ps-composer.spill-directory=/data/solve-spill",
+            "--filter=label=tz-ps-composer.storage-root=/data/composer",
             "--filter=label=tz-ps-composer.solve-id=run-1",
         ],
         ["docker", "stop", "--time=30", "aaa", "bbb"],

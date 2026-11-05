@@ -218,7 +218,7 @@ Feature: Solving a Sienna network
     And no ~/tz-ps-composer/runtimes/sienna directory exists
 
   Scenario: The launcher passes the memory limit to Julia and keeps the run directory under the spill directory
-    Given Composer whose solve queries may use 4294967296 bytes
+    Given Composer whose solves may use 17179869184 bytes and whose solve queries may use 4294967296 bytes
     And a Sienna solver runtime that exits before writing results
     And c_sys5 imported and saved as a Sienna network
     When the modeller submits a Sienna run and polls it to completion

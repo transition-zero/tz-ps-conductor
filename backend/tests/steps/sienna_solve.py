@@ -36,7 +36,7 @@ from tests.support import sienna_stand_in as stand_in
 from tests.support.sienna_files import C_SYS5, read_c_sys5
 from tests.support.waits import SOLVER_RUNTIME_TIMEOUT_SECONDS, stops_growing, wait_until
 from tz_ps_composer import Network, Project
-from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY, ComputeConfig
+from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     clear_dependencies,
@@ -226,9 +226,15 @@ def _(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("JULIA_DEPOT_PATH", raising=False)
 
 
-@given(parsers.parse("Composer whose solve queries may use {limit:d} bytes"))
-def _(sienna_solve_context: SiennaSolveContext, limit: int) -> None:
-    sienna_solve_context.compute["memory_limit_bytes"] = limit
+@given(
+    parsers.parse(
+        "Composer whose solves may use {solve_limit:d} bytes and whose solve queries may use "
+        "{query_limit:d} bytes"
+    )
+)
+def _(sienna_solve_context: SiennaSolveContext, solve_limit: int, query_limit: int) -> None:
+    sienna_solve_context.compute["solve_memory_limit_bytes"] = solve_limit
+    sienna_solve_context.compute["memory_limit_bytes"] = query_limit
 
 
 @given(
@@ -680,9 +686,9 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
 
 @then("the containers left for this storage root were stopped and removed")
 def _(sienna_solve_context: SiennaSolveContext) -> None:
-    spill = get_config(StorageConfig).resolved_root_path / SPILL_DIRECTORY
+    root = get_config(StorageConfig).resolved_root_path
     ps = _find_container_call(sienna_solve_context, "ps")
-    assert f"--filter=label=tz-ps-composer.spill-directory={spill}" in ps, ps
+    assert f"--filter=label=tz-ps-composer.storage-root={root}" in ps, ps
     assert not any("solve-id" in entry for entry in ps), ps
     calls = stand_in.read_container_calls(sienna_solve_context.state)
     grace = round(get_config(ComputeConfig).solve_grace_seconds)

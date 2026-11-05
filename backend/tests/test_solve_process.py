@@ -198,6 +198,20 @@ class TestBuildPreparedSolve:
         assert registry.read_config is not None
         assert registry.read_config("sienna") == section
 
+    def test_the_solver_is_told_the_storage_root_the_api_gives_its_solvers(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        api_side = dependencies.build_solver_dependencies(_storage(tmp_path), InMemoryObjectStore())
+
+        # Act
+        _, registry, _ = _build_with(monkeypatch, tmp_path)
+
+        # Assert
+        (solve_side,) = registry.dependencies
+        assert solve_side.storage_root == api_side.storage_root
+        assert solve_side.storage_root == _storage(tmp_path).resolved_root_path
+
 
 class _Stop(Exception):
     pass

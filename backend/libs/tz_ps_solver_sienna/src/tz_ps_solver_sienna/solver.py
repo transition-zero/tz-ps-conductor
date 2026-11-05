@@ -115,6 +115,7 @@ class SiennaSolver(Solver):
         return find_container_cli(os.environ.get("PATH", ""), self._config.container_cli)
 
     def _build_owner(self) -> ContainerOwner:
-        limits = self._dependencies.limits
-        spill = "" if limits is None else str(limits.spill_directory)
-        return ContainerOwner(host=socket.gethostname(), spill_directory=spill)
+        root = self._dependencies.storage_root
+        return ContainerOwner(
+            host=socket.gethostname(), storage_root="" if root is None else str(root)
+        )

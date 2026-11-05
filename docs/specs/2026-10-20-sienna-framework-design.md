@@ -1432,9 +1432,9 @@ The owner settled the details on 30 October 2026, before rung 9 was rebuilt:
   process ends, whether the solve succeeded or failed.
 - **The labels name the owner by its host and its storage root, not by PID and start
   time:** `tz-ps-composer.runtime=sienna`, `tz-ps-composer.host`,
-  `tz-ps-composer.spill-directory` and `tz-ps-composer.solve-id`. The storage root lock
-  lets one Composer at a time use a spill directory. So at start-up, after `discover()`,
-  `build_solvers` ends every container with this host and spill directory: an earlier
+  `tz-ps-composer.storage-root` and `tz-ps-composer.solve-id`. The storage root lock
+  lets one Composer at a time use a storage root. So at start-up, after `discover()`,
+  `build_solvers` ends every container with this host and storage root: an earlier
   Composer left it. There is no timer and no `psutil`. A container on another host, or on
   another storage root, is never stopped.
 - **A container runs without `--rm`.** With `--rm` the daemon deletes the container when it
