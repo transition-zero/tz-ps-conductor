@@ -6,6 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 export const visualEnabled = process.env.E2E_VISUAL === "1";
 
 const SERVER_TIMESTAMPS = [
+	"time",
 	'[col-id="created_at"]',
 	'[col-id="updated_at"]',
 	'[col-id="created"]',

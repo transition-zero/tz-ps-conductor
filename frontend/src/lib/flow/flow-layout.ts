@@ -5,10 +5,34 @@ import {
 	type NodeHandle,
 	Position,
 } from "@xyflow/react";
+import type { Tone } from "#/ui/components/status";
 
 export interface FlowLine {
 	name: string;
 	value: string;
+}
+
+// A pill at the end of a header.
+export interface FlowStatus {
+	tone: Tone;
+	text: string;
+	isPulsing: boolean;
+}
+
+export interface FlowDot {
+	id: string;
+	// The accessible name of the dot, and its tooltip.
+	label: string;
+	tone: Tone;
+	isPulsing: boolean;
+	isSelected: boolean;
+}
+
+// A row of dots below a group's lines, of which one is selected.
+export interface FlowStrip {
+	label: string;
+	dots: readonly FlowDot[];
+	onSelect: (id: string) => void;
 }
 
 export interface FlowBox {
@@ -20,6 +44,7 @@ export interface FlowBox {
 	// Shown while the pointer is on the title, and the node's accessible description.
 	description?: string;
 	aside?: string;
+	status?: FlowStatus;
 	lines?: readonly FlowLine[];
 }
 
@@ -37,7 +62,9 @@ export interface FlowGroup {
 	label: string;
 	title: string;
 	aside?: string;
+	status?: FlowStatus;
 	lines?: readonly FlowLine[];
+	strip?: FlowStrip;
 	columns: readonly (readonly FlowItem[])[];
 }
 
@@ -67,6 +94,7 @@ const BOX_WIDTH = 288;
 const HEADER_HEIGHT = 40;
 const LINE_HEIGHT = 20;
 const LINES_PADDING = 8;
+const STRIP_HEIGHT = 32;
 const NOTE_WIDTH = 144;
 const NOTE_HEIGHT = 32;
 const GROUP_PADDING = 16;
@@ -136,7 +164,7 @@ function placeColumn(
 function placeGroupColumns(group: FlowGroup, layout: FlowLayout) {
 	let x = GROUP_PADDING;
 	for (const column of group.columns) {
-		placeColumn(column, { x, y: headerHeight(group.lines) }, group.id, layout);
+		placeColumn(column, { x, y: headerHeight(group) }, group.id, layout);
 		x += measureColumn(column).width + COLUMN_GAP;
 	}
 }
@@ -146,7 +174,7 @@ function measure(item: FlowItem): Size {
 		case "note":
 			return { width: NOTE_WIDTH, height: NOTE_HEIGHT };
 		case "box":
-			return { width: BOX_WIDTH, height: headerHeight(item.lines) };
+			return { width: BOX_WIDTH, height: headerHeight(item) };
 		case "group":
 			return measureGroup(item);
 	}
@@ -161,7 +189,7 @@ function measureGroup(group: FlowGroup): Size {
 			sum(widths) +
 			COLUMN_GAP * Math.max(0, columns.length - 1),
 		height:
-			headerHeight(group.lines) +
+			headerHeight(group) +
 			Math.max(0, ...columns.map((column) => column.height)) +
 			GROUP_PADDING,
 	};
@@ -177,10 +205,15 @@ function measureColumn(items: readonly FlowItem[]): Size {
 	};
 }
 
-function headerHeight(lines: readonly FlowLine[] = []): number {
-	return lines.length === 0
-		? HEADER_HEIGHT
-		: HEADER_HEIGHT + lines.length * LINE_HEIGHT + LINES_PADDING;
+function headerHeight(item: FlowBox | FlowGroup): number {
+	const hasStrip = item.kind === "group" && item.strip !== undefined;
+	return (
+		HEADER_HEIGHT + linesHeight(item.lines) + (hasStrip ? STRIP_HEIGHT : 0)
+	);
+}
+
+function linesHeight(lines: readonly FlowLine[] = []): number {
+	return lines.length === 0 ? 0 : lines.length * LINE_HEIGHT + LINES_PADDING;
 }
 
 function sum(values: readonly number[]): number {

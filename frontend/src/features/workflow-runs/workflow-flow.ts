@@ -14,6 +14,13 @@ import type { WorkflowNode } from "#/sdk/generated/model/workflowNode";
 import type { WorkflowRunGraphStepDescriptions } from "#/sdk/generated/model/workflowRunGraphStepDescriptions";
 import type { WorkflowStepNode } from "#/sdk/generated/model/workflowStepNode";
 import type { WorkflowValue } from "#/sdk/generated/model/workflowValue";
+import {
+	enterLoop,
+	findRunNode,
+	markStatus,
+	type RunPlace,
+	type WorkflowStatuses,
+} from "./workflow-statuses";
 import { formatWorkflowValue, listReads } from "./workflow-values";
 
 export interface WorkflowFlow {
@@ -35,6 +42,7 @@ interface Scope {
 	descriptions: WorkflowRunGraphStepDescriptions;
 	// The id of the loop whose body holds the node.
 	loop: string | undefined;
+	run: RunPlace | undefined;
 }
 
 interface BuiltItem<Item extends FlowItem> {
@@ -45,8 +53,13 @@ interface BuiltItem<Item extends FlowItem> {
 export function buildWorkflowFlow(
 	form: WorkflowForm,
 	descriptions: WorkflowRunGraphStepDescriptions,
+	statuses?: WorkflowStatuses,
 ): WorkflowFlow {
-	return buildColumn(form.steps, undefined, { descriptions, loop: undefined });
+	return buildColumn(form.steps, undefined, {
+		descriptions,
+		loop: undefined,
+		run: statuses && { statuses, passes: [] },
+	});
 }
 
 function buildColumn(
@@ -81,7 +94,7 @@ function buildItem(node: WorkflowNode, scope: Scope): BuiltItem<FlowItem> {
 function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
 	const description = scope.descriptions[node.step];
 	const title = description?.label ?? node.step;
-	return {
+	const box: FlowBox = {
 		kind: "box",
 		id: node.id,
 		label: `${title} (${node.id})`,
@@ -97,6 +110,7 @@ function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
 			description: description.description,
 		}),
 	};
+	return markStatus(box, findRunNode(scope.run, node.id));
 }
 
 function buildLoop(
@@ -109,22 +123,27 @@ function buildLoop(
 		label: "Loop input",
 		title: "Loop input",
 	};
-	const body = buildColumn(node.body, input, { ...scope, loop: node.id });
-	return {
-		item: {
-			kind: "group",
-			id: node.id,
-			label: `Loop until (${node.id})`,
-			title: "Loop until",
-			aside: node.id,
-			lines: [
-				line("max_passes", node.max_passes),
-				line("on_limit", node.on_limit),
-			],
-			columns: [body.items],
-		},
-		links: body.links,
+	const run = findRunNode(scope.run, node.id);
+	const passes = enterLoop(scope.run, run);
+	const body = buildColumn(node.body, input, {
+		...scope,
+		loop: node.id,
+		run: passes?.body,
+	});
+	const group: FlowGroup = {
+		kind: "group",
+		id: node.id,
+		label: `Loop until (${node.id})`,
+		title: "Loop until",
+		aside: node.id,
+		lines: [
+			line("max_passes", node.max_passes),
+			line("on_limit", node.on_limit),
+		],
+		...(passes !== undefined && { strip: passes.strip }),
+		columns: [body.items],
 	};
+	return { item: markStatus(group, run), links: body.links };
 }
 
 // The finished-when test has no id in the form, and its loop has at most one.
@@ -146,16 +165,17 @@ function buildCondition(
 	scope: Scope,
 ): BuiltItem<FlowGroup> {
 	const branches = BRANCHES.map((branch) => buildBranch(node, branch, scope));
+	const group: FlowGroup = {
+		kind: "group",
+		id: node.id,
+		label: `If (${node.id})`,
+		title: "If",
+		aside: node.id,
+		lines: [line("condition", node.condition)],
+		columns: branches.map(({ item }) => [item]),
+	};
 	return {
-		item: {
-			kind: "group",
-			id: node.id,
-			label: `If (${node.id})`,
-			title: "If",
-			aside: node.id,
-			lines: [line("condition", node.condition)],
-			columns: branches.map(({ item }) => [item]),
-		},
+		item: markStatus(group, findRunNode(scope.run, node.id)),
 		links: branches.flatMap(({ links }) => links),
 	};
 }

@@ -28,6 +28,7 @@ import {
 } from "#/sdk/generated/runs/runs.msw";
 import {
 	getGetWorkflowRunGraphMockHandler,
+	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunsMockHandler,
 	getWorkflowRunsMock,
 } from "#/sdk/generated/workflow-runs/workflow-runs.msw";
@@ -41,6 +42,7 @@ import {
 	pypsaSolveOptions,
 	runPage,
 	workflowRunGraph,
+	workflowRunNodes,
 	workflowRunPage,
 } from "./fixtures";
 
@@ -83,6 +85,8 @@ export const server = setupServer(
 	getListWorkflowRunsMockHandler(workflowRunPage([])),
 	// A generated graph nests random nodes whose ids repeat; this is the workflow of milestone 1.
 	getGetWorkflowRunGraphMockHandler(workflowRunGraph("3f2a9c0d5e")),
+	// The generated statuses name random steps; these are the graph's above.
+	getListWorkflowRunNodesMockHandler(workflowRunNodes()),
 	// The generated log has random lines and cursors, and the Log tab polls it until
 	// it is complete; a run here has written nothing.
 	getGetRunLogMockHandler({

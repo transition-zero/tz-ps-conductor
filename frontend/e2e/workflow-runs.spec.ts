@@ -35,6 +35,12 @@ test.describe("a project with one workflow run", () => {
 		).toHaveAccessibleDescription(
 			"Reads one saved version of a network from its project.",
 		);
+		await expect(
+			page.getByRole("group", { name: "Check (check-gas)" }),
+		).toContainText("Failed");
+		await expect(
+			page.getByRole("group", { name: "Save (save)" }),
+		).toContainText("Not started");
 		await expect(page.getByRole("list", { name: "Variables" })).toContainText(
 			`base = ${project} / ${network}`,
 		);

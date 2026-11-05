@@ -71,6 +71,42 @@ test("a group holds its body below its header, and the column centres the narrow
 	]);
 });
 
+test("a group with a strip of dots holds its body below the strip", () => {
+	// Arrange
+	const items: FlowItem[] = [
+		{
+			kind: "group",
+			id: "loop",
+			label: "loop",
+			title: "Loop until",
+			lines: [{ name: "max_passes", value: "max_passes" }],
+			strip: {
+				label: "Passes",
+				dots: [
+					{
+						id: "1",
+						label: "Pass 1",
+						tone: "success",
+						isPulsing: false,
+						isSelected: true,
+					},
+				],
+				onSelect: () => undefined,
+			},
+			columns: [[box("solve")]],
+		},
+	];
+
+	// Act
+	const nodes = placed(items);
+
+	// Assert
+	expect(nodes).toEqual([
+		{ id: "loop", parentId: undefined, x: 0, y: 0, width: 320, height: 156 },
+		{ id: "solve", parentId: "loop", x: 16, y: 100, width: 288, height: 40 },
+	]);
+});
+
 test("a group with two columns holds them side by side", () => {
 	// Arrange
 	const items: FlowItem[] = [

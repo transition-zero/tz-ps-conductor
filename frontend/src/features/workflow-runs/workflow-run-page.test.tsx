@@ -1,16 +1,24 @@
 import { http } from "msw";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { turnBetaModeOff, turnBetaModeOn } from "#/features/beta/beta-mode";
+import type { NodeStatus } from "#/sdk/generated/model/nodeStatus";
+import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
 import type { WorkflowRunGraph } from "#/sdk/generated/model/workflowRunGraph";
+import type { WorkflowRunNodes } from "#/sdk/generated/model/workflowRunNodes";
 import type { WorkflowRunStepPage } from "#/sdk/generated/model/workflowRunStepPage";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
+	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunStepsMockHandler,
 } from "#/sdk/generated/workflow-runs/workflow-runs.msw";
 import {
+	INFEASIBLE_REASON,
 	workflowRun,
 	workflowRunGraph,
+	workflowRunNode,
+	workflowRunNodes,
+	workflowRunPass,
 	workflowRunStep,
 	workflowRunStepPage,
 } from "#/test/fixtures";
@@ -24,6 +32,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import type { Tone } from "#/ui/components/status";
 
 const ID = "3f2a9c0d5e";
 const PAGE = `/workflow-runs/${ID}`;
@@ -57,6 +66,45 @@ async function openRunPage() {
 function node(name: string) {
 	return screen.getByRole("group", { name });
 }
+
+function passesOf(loop: string) {
+	return within(node(loop)).getByRole("group", { name: "Passes" });
+}
+
+function chosenPassOf(loop: string) {
+	return within(passesOf(loop)).getByRole("button", { pressed: true });
+}
+
+function toneOf(pill: HTMLElement) {
+	return pill.querySelector("[data-tone]")?.getAttribute("data-tone");
+}
+
+// Each read answers the next answer, and the last answer once none is left.
+function answerInTurn<Body>(answers: Body[]) {
+	const reads: Body[] = [];
+	const next = () => {
+		const answer = answers[Math.min(reads.length, answers.length - 1)] as Body;
+		reads.push(answer);
+		return answer;
+	};
+	return { reads, next };
+}
+
+function answerNodes(...answers: WorkflowRunNodes[]) {
+	const { reads, next } = answerInTurn(answers);
+	server.use(getListWorkflowRunNodesMockHandler(next));
+	return reads;
+}
+
+function answerRunReads(...answers: WorkflowRun[]) {
+	const { reads, next } = answerInTurn(answers);
+	server.use(getGetWorkflowRunMockHandler(next));
+	return reads;
+}
+
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 interface Box {
 	left: number;
@@ -565,4 +613,332 @@ test("a run that fails to answer its graph for another reason shows the error pa
 	// Assert
 	expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
 	expect(screen.queryByRole("list", { name: "Steps" })).not.toBeInTheDocument();
+});
+
+test.each<[NodeStatus, string, Tone]>([
+	["not_started", "Not started", "muted"],
+	["running", "Running", "active"],
+	["succeeded", "Succeeded", "success"],
+	["infeasible", "Infeasible", "warning"],
+	["not_converged", "Not converged", "warning"],
+	["failed", "Failed", "danger"],
+	["cancelled", "Cancelled", "neutral"],
+	["skipped", "Skipped", "muted"],
+])(
+	"a node that is %s shows %s on it, in the %s tone",
+	async (status, word, tone) => {
+		// Arrange
+		turnBetaModeOn();
+		answerRun();
+		answerNodes(
+			workflowRunNodes({ nodes: [workflowRunNode("check-gas", { status })] }),
+		);
+
+		// Act
+		await openRunPage();
+
+		// Assert
+		const pill = within(node("Check (check-gas)")).getByText(word);
+		expect(toneOf(pill)).toBe(tone);
+	},
+);
+
+test("a condition shows its status, and a step in the path that did not run shows skipped", async () => {
+	// Arrange
+	turnBetaModeOn();
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{
+			kind: "condition",
+			id: "cheap-enough",
+			condition: true,
+			// biome-ignore lint/suspicious/noThenProperty: the contract names a condition's first branch `then`.
+			then: [{ kind: "step", id: "load", step: "workflow.load" }],
+			otherwise: [{ kind: "step", id: "save", step: "workflow.save" }],
+		},
+	];
+	answerRun(graph);
+	answerNodes(
+		workflowRunNodes({
+			status: "succeeded",
+			nodes: [
+				workflowRunNode("cheap-enough"),
+				workflowRunNode("load"),
+				workflowRunNode("save", { status: "skipped" }),
+			],
+			passes: [],
+		}),
+	);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(
+		within(node("If (cheap-enough)")).getByText("Succeeded"),
+	).toBeVisible();
+	expect(within(node("Save (save)")).getByText("Skipped")).toBeVisible();
+});
+
+test("a failed node shows its reason", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+	answerNodes(
+		workflowRunNodes({
+			status: "failed",
+			nodes: [
+				workflowRunNode("load"),
+				workflowRunNode("check-gas", {
+					status: "failed",
+					detail: "the network has no Generator 'gas'",
+				}),
+			],
+			passes: [],
+		}),
+	);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const check = within(node("Check (check-gas)"));
+	expect(check.getByText("Failed")).toBeVisible();
+	expect(check.getByText("the network has no Generator 'gas'")).toBeVisible();
+	expect(within(node("Load (load)")).queryByText("reason")).toBeNull();
+});
+
+test("while a run is in progress, the running pass is selected, and the body's nodes show its statuses", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+	answerNodes(workflowRunNodes());
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(
+		within(passesOf("Loop until (raise-loop)"))
+			.getAllByRole("button")
+			.map((pass) => pass.getAttribute("aria-label")),
+	).toEqual(["Pass 1: Infeasible", "Pass 2: Running"]);
+	expect(chosenPassOf("Loop until (raise-loop)")).toHaveAccessibleName(
+		"Pass 2: Running",
+	);
+	expect(
+		within(node("Loop until (raise-loop)")).getByText("Running"),
+	).toBeVisible();
+	expect(within(node("Solve (solve)")).getByText("Running")).toBeVisible();
+	expect(within(node("Change (raise)")).getByText("Not started")).toBeVisible();
+	expect(screen.queryByText(INFEASIBLE_REASON)).not.toBeInTheDocument();
+});
+
+test("a pass the modeller selects sets the statuses of the body's nodes, with their reasons", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+	answerNodes(workflowRunNodes());
+	await openRunPage();
+
+	// Act
+	await userEvent.click(
+		within(passesOf("Loop until (raise-loop)")).getByRole("button", {
+			name: "Pass 1: Infeasible",
+		}),
+	);
+
+	// Assert
+	expect(chosenPassOf("Loop until (raise-loop)")).toHaveAccessibleName(
+		"Pass 1: Infeasible",
+	);
+	const solve = within(node("Solve (solve)"));
+	expect(solve.getByText("Infeasible")).toBeVisible();
+	expect(solve.getByText(INFEASIBLE_REASON)).toBeVisible();
+	expect(within(node("Change (raise)")).getByText("Succeeded")).toBeVisible();
+});
+
+test("once the run ends, the last pass is selected", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+	answerNodes(
+		workflowRunNodes({
+			status: "succeeded",
+			nodes: [
+				workflowRunNode("raise-loop"),
+				workflowRunNode("solve", {
+					step_key: "raise-loop/1/solve",
+					passes: [1],
+					status: "infeasible",
+					detail: INFEASIBLE_REASON,
+				}),
+				workflowRunNode("solve", {
+					step_key: "raise-loop/2/solve",
+					passes: [2],
+				}),
+				workflowRunNode("raise", {
+					step_key: "raise-loop/2/raise",
+					passes: [2],
+					status: "skipped",
+				}),
+			],
+			passes: [
+				workflowRunPass("raise-loop", [1], {
+					status: "infeasible",
+					detail: INFEASIBLE_REASON,
+				}),
+				workflowRunPass("raise-loop", [2]),
+			],
+		}),
+	);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(chosenPassOf("Loop until (raise-loop)")).toHaveAccessibleName(
+		"Pass 2: Succeeded",
+	);
+	expect(within(node("Solve (solve)")).getByText("Succeeded")).toBeVisible();
+	expect(within(node("Change (raise)")).getByText("Skipped")).toBeVisible();
+});
+
+test("a loop inside a loop has a strip for the passes inside the selected pass of the outer loop", async () => {
+	// Arrange
+	turnBetaModeOn();
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{
+			kind: "loop_until",
+			id: "outer",
+			max_passes: 3,
+			on_limit: "stop",
+			body: [
+				{
+					kind: "loop_until",
+					id: "inner",
+					max_passes: 3,
+					on_limit: "continue",
+					body: [{ kind: "step", id: "solve", step: "workflow.solve" }],
+				},
+			],
+		},
+	];
+	answerRun(graph);
+	answerNodes({
+		status: "running",
+		nodes: [
+			workflowRunNode("outer", { status: "running" }),
+			workflowRunNode("inner", { step_key: "outer/1/inner", passes: [1] }),
+			workflowRunNode("solve", {
+				step_key: "outer/1/inner/1/solve",
+				passes: [1, 1],
+				status: "infeasible",
+				detail: INFEASIBLE_REASON,
+			}),
+			workflowRunNode("solve", {
+				step_key: "outer/1/inner/2/solve",
+				passes: [1, 2],
+			}),
+			workflowRunNode("inner", {
+				step_key: "outer/2/inner",
+				passes: [2],
+				status: "running",
+			}),
+			workflowRunNode("solve", {
+				step_key: "outer/2/inner/1/solve",
+				passes: [2, 1],
+				status: "running",
+			}),
+		],
+		passes: [
+			workflowRunPass("outer", [1]),
+			workflowRunPass("outer/1/inner", [1, 1], {
+				status: "infeasible",
+				detail: INFEASIBLE_REASON,
+			}),
+			workflowRunPass("outer/1/inner", [1, 2]),
+			workflowRunPass("outer", [2], { status: "running" }),
+			workflowRunPass("outer/2/inner", [2, 1], { status: "running" }),
+		],
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("application", { name: "Workflow raise-gas" });
+	const innerPasses = () =>
+		within(passesOf("Loop until (inner)"))
+			.getAllByRole("button")
+			.map((pass) => pass.getAttribute("aria-label"));
+	expect(innerPasses()).toEqual(["Pass 1: Running"]);
+
+	// Act
+	await userEvent.click(
+		within(passesOf("Loop until (outer)")).getByRole("button", {
+			name: "Pass 1: Succeeded",
+		}),
+	);
+
+	// Assert
+	expect(innerPasses()).toEqual(["Pass 1: Infeasible", "Pass 2: Succeeded"]);
+	expect(chosenPassOf("Loop until (inner)")).toHaveAccessibleName(
+		"Pass 2: Succeeded",
+	);
+	expect(within(node("Solve (solve)")).getByText("Succeeded")).toBeVisible();
+});
+
+test("the poll of the statuses stops when the run ends", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	turnBetaModeOn();
+	answerRunReads(workflowRun(ID));
+	server.use(getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)));
+	const ended = workflowRunNodes({
+		status: "succeeded",
+		nodes: [workflowRunNode("save")],
+		passes: [],
+	});
+	const reads = answerNodes(workflowRunNodes(), workflowRunNodes(), ended);
+	await openRunPage();
+	expect(within(node("Save (save)")).getByText("Not started")).toBeVisible();
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() => expect(reads).toHaveLength(3));
+	await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+	// Assert
+	expect(reads).toHaveLength(3);
+	expect(
+		await within(node("Save (save)")).findByText("Succeeded"),
+	).toBeVisible();
+});
+
+test("the header shows the status of the run and its time, which counts while the run is in flight", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	vi.setSystemTime(new Date("2026-11-20T09:00:43Z"));
+	turnBetaModeOn();
+	const running = workflowRun(ID);
+	const succeeded = workflowRun(ID, {
+		status: "succeeded",
+		finished_at: "2026-11-20T09:01:13Z",
+	});
+	const reads = answerRunReads(running, succeeded);
+	server.use(getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)));
+	answerNodes(workflowRunNodes({ nodes: [], passes: [] }));
+	await openRunPage();
+	expect(screen.getByText("Running")).toBeVisible();
+	expect(screen.getByText(/^4[23]s$/)).toBeVisible();
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() => expect(reads.length).toBeGreaterThanOrEqual(2));
+	const readsAtEnd = reads.length;
+	await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+	// Assert
+	expect(await screen.findByText("Succeeded")).toBeVisible();
+	expect(screen.getByText("1m 12s")).toBeVisible();
+	expect(reads).toHaveLength(readsAtEnd);
 });

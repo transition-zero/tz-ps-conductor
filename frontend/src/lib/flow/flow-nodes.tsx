@@ -1,6 +1,7 @@
 import { Handle, type NodeProps, Position } from "@xyflow/react";
 import { cn } from "cn";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
+import { StatusDot, StatusPill } from "#/ui/components/status";
 import {
 	Tooltip,
 	TooltipContent,
@@ -8,14 +9,17 @@ import {
 } from "#/ui/components/tooltip";
 import {
 	type FlowBoxNode,
+	type FlowDot,
 	type FlowGroupNode,
 	type FlowLine,
 	type FlowNoteNode,
+	type FlowStatus,
+	type FlowStrip,
 	HANDLE,
 } from "./flow-layout";
 
 // Each class here draws at the sizes `flow-layout.ts` places by: h-10 is HEADER_HEIGHT,
-// leading-5 is LINE_HEIGHT and pb-2 is LINES_PADDING.
+// leading-5 is LINE_HEIGHT, pb-2 is LINES_PADDING and h-8 is STRIP_HEIGHT.
 export const NODE_TYPES = { box: BoxNode, note: NoteNode, frame: FrameNode };
 
 // React Flow turns pointer events off on a node that cannot be selected or moved.
@@ -27,6 +31,7 @@ function BoxNode({ data }: NodeProps<FlowBoxNode>) {
 			<Header
 				title={<Title title={data.title} description={data.description} />}
 				aside={data.aside}
+				status={data.status}
 			/>
 			<Lines lines={data.lines} />
 			<Handles />
@@ -46,8 +51,13 @@ function NoteNode({ data }: NodeProps<FlowNoteNode>) {
 function FrameNode({ data }: NodeProps<FlowGroupNode>) {
 	return (
 		<div className="h-full rounded-lg border bg-muted/50">
-			<Header title={<CutText text={data.title} />} aside={data.aside} />
+			<Header
+				title={<CutText text={data.title} />}
+				aside={data.aside}
+				status={data.status}
+			/>
 			<Lines lines={data.lines} />
+			<Strip strip={data.strip} />
 			<Handles />
 		</div>
 	);
@@ -56,19 +66,32 @@ function FrameNode({ data }: NodeProps<FlowGroupNode>) {
 function Header({
 	title,
 	aside,
+	status,
 }: {
 	title: ReactNode;
 	aside: string | undefined;
+	status: FlowStatus | undefined;
 }) {
 	return (
 		<div className="flex h-10 shrink-0 items-center justify-between gap-3 px-3 font-medium text-sm">
 			{title}
-			{aside !== undefined && (
-				<CutText
-					text={aside}
-					className="font-mono font-normal text-muted-foreground text-xs"
-				/>
-			)}
+			<div className="flex min-w-0 items-center gap-2 font-normal">
+				{aside !== undefined && (
+					<CutText
+						text={aside}
+						className="font-mono font-normal text-muted-foreground text-xs"
+					/>
+				)}
+				{status !== undefined && (
+					<StatusPill
+						tone={status.tone}
+						pulse={status.isPulsing}
+						className="shrink-0"
+					>
+						{status.text}
+					</StatusPill>
+				)}
+			</div>
 		</div>
 	);
 }
@@ -125,6 +148,59 @@ function Lines({ lines = [] }: { lines: readonly FlowLine[] | undefined }) {
 				</div>
 			))}
 		</dl>
+	);
+}
+
+// `nopan` keeps a press on a dot from starting a pan of the graph.
+function Strip({ strip }: { strip: FlowStrip | undefined }) {
+	const labelId = useId();
+	if (strip === undefined) {
+		return null;
+	}
+	return (
+		<div
+			className="nopan flex h-8 items-center gap-3 px-3 pb-2 text-xs"
+			style={HOVERABLE}
+		>
+			<span id={labelId} className="text-muted-foreground">
+				{strip.label}
+			</span>
+			<fieldset
+				aria-labelledby={labelId}
+				className="flex min-w-0 gap-0.5 overflow-x-auto"
+			>
+				{strip.dots.map((dot) => (
+					<DotButton key={dot.id} dot={dot} onSelect={strip.onSelect} />
+				))}
+			</fieldset>
+		</div>
+	);
+}
+
+function DotButton({
+	dot,
+	onSelect,
+}: {
+	dot: FlowDot;
+	onSelect: (id: string) => void;
+}) {
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<button
+						type="button"
+						aria-label={dot.label}
+						aria-pressed={dot.isSelected}
+						onClick={() => onSelect(dot.id)}
+						className="flex size-5 shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-pressed:ring-2 aria-pressed:ring-foreground/50 aria-pressed:ring-inset"
+					/>
+				}
+			>
+				<StatusDot tone={dot.tone} pulse={dot.isPulsing} className="size-2.5" />
+			</TooltipTrigger>
+			<TooltipContent>{dot.label}</TooltipContent>
+		</Tooltip>
 	);
 }
 
