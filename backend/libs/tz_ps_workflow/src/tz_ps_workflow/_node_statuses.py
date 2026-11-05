@@ -54,7 +54,9 @@ def list_node_statuses(
     the run did not take its path, and ``not_started`` in all other cases. A condition has no
     record, and answers ``succeeded`` when the run went through it. When both paths of a
     condition can run with no record, a condition in either path answers ``succeeded``. The
-    engine writes some records late, so the answer shows only what the records show."""
+    engine writes some records late, so the answer shows only what the records show. A pass
+    that runs no step writes no record, so it gets no state, and a loop can show fewer passes
+    than it ran."""
     walk = _Walk({record.step_key: record for record in step_records})
     top = _TOP.build_gone_past_place() if run_status is WorkflowRunStatus.SUCCEEDED else _TOP
     return list(walk.iterate_block(graph.steps, top))
