@@ -115,7 +115,7 @@ jobs:
         # Whole, the scenarios take about half an hour on Linux and most of an hour on
         # Windows, where every git call the warehouse makes starts a process and a
         # process start costs about 30 ms.
-        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/3", "2/3", "3/3"]') }}
+        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/4", "2/4", "3/4", "4/4"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -152,7 +152,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ${{ fromJSON(inputs.pythons) }}
-        shard: ["1/3", "2/3", "3/3"]
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
