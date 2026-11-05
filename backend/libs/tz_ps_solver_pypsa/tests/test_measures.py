@@ -11,6 +11,7 @@ import pypsa
 import pytest
 from tz_ps_models import NetworkModel, ObjectKey
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_solver_pypsa._measures import build_measure_values
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
@@ -218,4 +219,21 @@ def test_each_measure_by_bus_matches_pypsa_s_statistics_by_bus(
     # Assert
     assert dict(stored) == pytest.approx(
         {bus: float(value) for bus, value in expected.items()}, abs=SOLVE_NOISE
+    )
+
+
+@requires_pypsa
+def test_the_frame_holds_each_text_column_as_one_categorical(
+    solved: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    # Arrange
+    _, network = solved
+
+    # Act
+    frame = build_measure_values(network)
+
+    # Assert
+    texts = ("kind", "name", "component_type", "component_name", "bus")
+    assert {column: str(frame[column].dtype) for column in texts} == dict.fromkeys(
+        texts, "category"
     )
