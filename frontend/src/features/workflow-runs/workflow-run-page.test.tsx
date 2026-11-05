@@ -522,6 +522,33 @@ test("a run that the server cannot read, with more steps than one page holds, sa
 	expect(await screen.findByText("The first 1 of 1,500 steps.")).toBeVisible();
 });
 
+test("a run that the server could read on an earlier visit, and cannot read now, shows the reason and the status of each step", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("application", { name: "Workflow raise-gas" });
+	const reason = "the step package 'acme_steps' failed to import";
+	answerUnreadableRun(reason, workflowRunStepPage([workflowRunStep("load")]));
+	await act(() =>
+		router.navigate({ to: "/projects/$project", params: { project: "Demo" } }),
+	);
+
+	// Act
+	await act(() =>
+		router.navigate({ to: "/workflow-runs/$id", params: { id: ID } }),
+	);
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(reason);
+	expect(
+		within(screen.getByRole("list", { name: "Steps" }))
+			.getAllByRole("listitem")
+			.map((step) => step.textContent),
+	).toEqual(["loadSucceeded"]);
+	expect(screen.queryByRole("application")).not.toBeInTheDocument();
+});
+
 test("a run that fails to answer its graph for another reason shows the error page", async () => {
 	// Arrange
 	turnBetaModeOn();

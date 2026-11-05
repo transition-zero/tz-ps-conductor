@@ -5,15 +5,18 @@ import { isBetaOn, useIsBetaOn } from "#/features/beta/beta-mode";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom, ShellNotFound } from "#/features/shell/shell-not-found";
+import { fetchFresh } from "#/lib/fetch-fresh";
 import { formatCount, plural } from "#/lib/format-number";
 import type { WorkflowRunGraphValues } from "#/sdk/generated/model/workflowRunGraphValues";
 import type { WorkflowRunStepPage } from "#/sdk/generated/model/workflowRunStepPage";
 import type { WorkflowValue } from "#/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "#/sdk/generated/model/workflowVariable";
 import {
+	getGetWorkflowRunGraphQueryKey,
 	getGetWorkflowRunGraphSuspenseQueryOptions,
 	getGetWorkflowRunSuspenseQueryOptions,
 	getListWorkflowRunStepsSuspenseQueryOptions,
+	getWorkflowRunGraph,
 } from "#/sdk/generated/workflow-runs/workflow-runs";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
@@ -60,8 +63,8 @@ export async function loadWorkflowRunPage(
 		await queryClient.ensureQueryData(
 			getGetWorkflowRunSuspenseQueryOptions(id),
 		);
-		await queryClient.ensureQueryData(
-			getGetWorkflowRunGraphSuspenseQueryOptions(id),
+		await fetchFresh(queryClient, getGetWorkflowRunGraphQueryKey(id), () =>
+			getWorkflowRunGraph(id),
 		);
 		return {};
 	} catch (error) {
