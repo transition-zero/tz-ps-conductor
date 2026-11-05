@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import { isBetaOn, turnBetaModeOn } from "#/features/beta/beta-mode";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { project, projectPage } from "#/test/fixtures";
+import { getGetWorkflowRunMockHandler } from "#/sdk/generated/workflow-runs/workflow-runs.msw";
+import { project, projectPage, workflowRun } from "#/test/fixtures";
 import {
 	act,
 	renderWithRouter,
@@ -17,8 +18,8 @@ const ARROWS =
 	"{ArrowUp}{ArrowUp}{ArrowDown}{ArrowDown}{ArrowLeft}{ArrowRight}{ArrowLeft}{ArrowRight}";
 const KONAMI_CODE = `${ARROWS}ba`;
 
-async function renderShell() {
-	await renderWithRouter({ initialLocation: "/projects" });
+async function renderShell(initialLocation = "/projects") {
+	await renderWithRouter({ initialLocation });
 	return userEvent.setup();
 }
 
@@ -119,6 +120,29 @@ test("the beta setting turns beta mode on, and shows at the next visit while bet
 	await closeSettings(user);
 	await openSettings(user);
 	expect(betaSetting()).toBeChecked();
+});
+
+test("the beta setting turned on loads the page that beta mode hid, at the same address", async () => {
+	// Arrange
+	server.use(
+		getGetWorkflowRunMockHandler(
+			workflowRun("3f2a9c0d5e", { name: "raise-gas" }),
+		),
+	);
+	const user = await renderShell("/workflow-runs/3f2a9c0d5e");
+	await screen.findByText("Page not found");
+	await openSettings(user);
+	await user.keyboard(KONAMI_CODE);
+
+	// Act
+	await user.click(screen.getByRole("checkbox", { name: "Beta features" }));
+
+	// Assert
+	await closeSettings(user);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "raise-gas" }),
+	).toBeInTheDocument();
+	expect(screen.queryByText("Page not found")).not.toBeInTheDocument();
 });
 
 test("the beta setting turned off stays until Settings closes, and the next visit needs the code again", async () => {

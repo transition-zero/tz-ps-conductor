@@ -1,4 +1,5 @@
 import { GearSixIcon } from "@phosphor-icons/react";
+import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import {
 	turnBetaModeOff,
@@ -70,14 +71,22 @@ function SettingsContent() {
 const BETA_SETTING_ID = "settings-beta-mode";
 
 function BetaSetting({ isOn }: { isOn: boolean }) {
+	const router = useRouter();
+
 	return (
 		<Field orientation="horizontal">
 			<Checkbox
 				id={BETA_SETTING_ID}
 				checked={isOn}
-				onCheckedChange={(checked) =>
-					checked ? turnBetaModeOn() : turnBetaModeOff()
-				}
+				onCheckedChange={(checked) => {
+					if (checked) {
+						turnBetaModeOn();
+					} else {
+						turnBetaModeOff();
+					}
+					// A loader reads beta mode only when it runs.
+					void router.invalidate();
+				}}
 			/>
 			<FieldContent>
 				<FieldLabel htmlFor={BETA_SETTING_ID}>Beta features</FieldLabel>
