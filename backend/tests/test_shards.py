@@ -2,6 +2,7 @@ import re
 import shlex
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -71,14 +72,19 @@ def _list_ci_selections() -> dict[str, list[str]]:
 
 def test_the_ci_shards_together_collect_each_test_of_the_suite_once() -> None:
     # Arrange
-    whole = _collect()
+    selections = _list_ci_selections()
 
     # Act
-    shards = {name: _collect(*arguments) for name, arguments in _list_ci_selections().items()}
+    with ThreadPoolExecutor() as pool:
+        whole = pool.submit(_collect)
+        collecting = {
+            name: pool.submit(_collect, *arguments) for name, arguments in selections.items()
+        }
+        shards = {name: future.result() for name, future in collecting.items()}
 
     # Assert
     assert all(shards.values()), shards.keys()
-    assert sorted(test for tests in shards.values() for test in tests) == sorted(whole)
+    assert sorted(test for tests in shards.values() for test in tests) == sorted(whole.result())
 
 
 def _list_memory_inputs(workflow: str) -> list[object]:
