@@ -8,3 +8,7 @@ export function trackSeriesWritten(
 		track(event, { component_type: type.toLowerCase() });
 	}
 }
+
+export function outputTable(type: string, attribute: string) {
+	return `${type}.${attribute.split("[", 1)[0]}`.toLowerCase();
+}

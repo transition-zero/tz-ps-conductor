@@ -17,6 +17,7 @@ import { Button } from "#/ui/components/button";
 import { ImportSheetDialog } from "./import-sheet-dialog";
 import type { SeriesCells, SeriesDraft } from "./series-draft";
 import { SaveSeriesDraftDialog } from "./series-draft-bar";
+import { outputTable } from "./track-series";
 
 export function saveCsv(fileName: string, text: string) {
 	saveFile(fileName, new Blob([text], { type: "text/csv" }));
@@ -72,7 +73,7 @@ export function DownloadMatchedButton({
 			saveFile(`${type}-${field.name}.csv`, file);
 			if (field.is_output) {
 				track("results_downloaded", {
-					table: `${type}.${field.name}`.toLowerCase(),
+					table: outputTable(type, field.name),
 				});
 			}
 			progress.succeed(`Downloaded the CSV of ${field.name}.`);

@@ -94,7 +94,7 @@ import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";
 import { ifMatch, settle } from "./series-write";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
-import { trackSeriesWritten } from "./track-series";
+import { outputTable, trackSeriesWritten } from "./track-series";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
 import { saveCsv } from "./wide-series-actions";
 
@@ -698,7 +698,7 @@ function DownloadMenu({
 		);
 		if (field.is_output) {
 			track("results_downloaded", {
-				table: `${type}.${field.name}`.toLowerCase(),
+				table: outputTable(type, field.name),
 			});
 		}
 	};
