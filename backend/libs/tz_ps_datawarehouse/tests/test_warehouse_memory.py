@@ -46,6 +46,13 @@ measured 0.0 to 5.4 bytes. On one Apple Silicon Mac the median of three runs mea
 _WRITE_BYTES_FOR_EACH_ADDED_VALUE = 16
 """Raise it only with a new measurement in ``_MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
 
+_MEASURED_MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 17.1
+"""The highest of four writes on the macOS CI runner, on the git and non-versioned kinds, which
+measured 15.1 to 17.1 bytes."""
+
+_MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 20
+"""Raise it only with a new measurement in ``_MEASURED_MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
+
 _MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE = 13.5
 """The highest of nine runs on Linux, three for each kind, which measured 9.7 to 13.5 bytes.
 The model's own copy is 8 of them. Before the read placed each part of DuckDB's answer
@@ -156,7 +163,7 @@ def test_each_value_a_write_adds_holds_a_few_bytes(storages: _Storages) -> None:
     growth = _measure_each_added_value(storages, ["add"])
 
     # Assert
-    assert growth.bytes <= _WRITE_BYTES_FOR_EACH_ADDED_VALUE, growth.description
+    assert growth.bytes <= _write_limit(), growth.description
 
 
 def test_each_value_a_read_adds_holds_a_few_bytes(storages: _Storages) -> None:
@@ -172,7 +179,7 @@ def test_each_value_an_edit_adds_holds_a_few_bytes(storages: _Storages) -> None:
     growth = _measure_each_added_value(storages, ["add", "update"])
 
     # Assert
-    assert growth.bytes <= _WRITE_BYTES_FOR_EACH_ADDED_VALUE, growth.description
+    assert growth.bytes <= _write_limit(), growth.description
 
 
 def test_each_value_a_change_of_components_adds_holds_a_few_bytes(storages: _Storages) -> None:
@@ -180,7 +187,13 @@ def test_each_value_a_change_of_components_adds_holds_a_few_bytes(storages: _Sto
     growth = _measure_each_added_value(storages, ["add", "change"])
 
     # Assert
-    assert growth.bytes <= _WRITE_BYTES_FOR_EACH_ADDED_VALUE, growth.description
+    assert growth.bytes <= _write_limit(), growth.description
+
+
+def _write_limit() -> int:
+    if sys.platform == "darwin":
+        return _MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE
+    return _WRITE_BYTES_FOR_EACH_ADDED_VALUE
 
 
 def _read_limit() -> int:
@@ -195,11 +208,15 @@ def _read_limit() -> int:
         (_MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE, _WRITE_BYTES_FOR_EACH_ADDED_VALUE),
         (_MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE, _READ_BYTES_FOR_EACH_ADDED_VALUE),
         (
+            _MEASURED_MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE,
+            _MACOS_WRITE_BYTES_FOR_EACH_ADDED_VALUE,
+        ),
+        (
             _MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE,
             _MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE,
         ),
     ],
-    ids=["write", "read", "macos-read"],
+    ids=["write", "read", "macos-write", "macos-read"],
 )
 def test_one_more_python_float_for_each_value_would_fail(measured: float, limit: int) -> None:
     assert measured + _BYTES_PER_PYTHON_FLOAT > limit
