@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import {
+	AppMark,
 	ChartColumnIcon,
-	CircleDashedIcon,
 	EllipsisIcon,
 	FolderIcon,
 	GaugeIcon,
@@ -63,7 +63,7 @@ function HomeShell() {
 					href="#home"
 					className="flex items-center gap-2 text-sm font-semibold"
 				>
-					<CircleDashedIcon className="size-[22px]" aria-hidden="true" />
+					<AppMark className="size-[22px]" aria-hidden="true" />
 					Composer
 				</a>
 				<TopBarEnd />
@@ -99,7 +99,7 @@ function NetworkShell() {
 			<AppShellTopBar>
 				<div className="flex min-w-0 items-center gap-3">
 					<a href="#home" aria-label="Home">
-						<CircleDashedIcon className="size-[22px]" aria-hidden="true" />
+						<AppMark className="size-[22px]" aria-hidden="true" />
 					</a>
 					<Breadcrumb>
 						<BreadcrumbList>
@@ -219,7 +219,9 @@ export const Home: Story = {
 	render: () => <HomeShell />,
 	play: async ({ canvas, canvasElement }) => {
 		await expectShell(canvasElement);
-		await expect(canvas.getByRole("link", { name: "Composer" })).toBeVisible();
+		const home = canvas.getByRole("link", { name: "Composer" });
+		await expect(home).toBeVisible();
+		await expect(home.querySelector(".lucide-app-mark")).toBeVisible();
 		await expect(
 			canvas.queryByRole("navigation", { name: "Breadcrumb" }),
 		).toBeNull();
