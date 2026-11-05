@@ -88,6 +88,8 @@ interface DataGridProps<TRow> {
 	exportColumnar?: (rows: TRow[]) => unknown;
 	// False leaves a row the grid shows out of every export.
 	exportRow?: (row: TRow) => boolean;
+	// Called once an Export menu download has been made.
+	onExport?: (format: "csv" | "json") => void;
 	fitRows?: boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
@@ -279,6 +281,7 @@ export function DataGrid<TRow>({
 	exportJson = (row) => row,
 	exportColumnar,
 	exportRow,
+	onExport,
 	fitRows = false,
 	rowClasses,
 	first,
@@ -545,6 +548,7 @@ export function DataGrid<TRow>({
 													(rows) => rows.map(exportJson),
 													exportRow,
 												);
+												onExport?.("json");
 											}
 										}}
 									>
@@ -561,6 +565,7 @@ export function DataGrid<TRow>({
 														exportColumnar,
 														exportRow,
 													);
+													onExport?.("json");
 												}
 											}}
 										>
@@ -578,6 +583,7 @@ export function DataGrid<TRow>({
 													false,
 													exportRow,
 												);
+												onExport?.("csv");
 											}
 										}}
 									>
@@ -594,6 +600,7 @@ export function DataGrid<TRow>({
 													true,
 													exportRow,
 												);
+												onExport?.("csv");
 											}
 										}}
 									>

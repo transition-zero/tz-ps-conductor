@@ -10,6 +10,7 @@ import {
 } from "#/features/forms/names";
 import { mapProblem, type ProblemMapping } from "#/features/forms/problem";
 import { shownError } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
 import {
 	allProjectNames,
 	FIRST_PROJECTS_PAGE,
@@ -52,6 +53,7 @@ export function useDestinationProject(
 			show({ fields: { projectName: fields.name }, form });
 			return undefined;
 		}
+		track("project_created");
 		// Kept if the next step fails, so a retry adds to it, not a second project.
 		setProject(created.name);
 		await queryClient.invalidateQueries({

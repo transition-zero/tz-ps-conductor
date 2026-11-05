@@ -11,7 +11,7 @@ import {
 } from "@tanstack/react-query";
 import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type ReactNode, Suspense, useMemo, useState } from "react";
+import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import { displayValue } from "#/features/components/format-value";
 import {
 	familyMember,
@@ -22,6 +22,7 @@ import { componentRowsQueryOptions } from "#/features/components/rows/component-
 import { typeLabel, typeMaps } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
+import { track } from "#/features/product-tips/track";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { LineChart } from "#/lib/chart/line-chart";
 import {
@@ -245,6 +246,7 @@ export function AttributeSeriesPage({
 }) {
 	const { version } = search;
 	const navigate = useNavigate();
+	useEffect(() => track("series_view_opened"), []);
 	const { data: networkRead } = useSuspenseQuery(
 		getGetNetworkSuspenseQueryOptions(project, network, versionParams(version)),
 	);

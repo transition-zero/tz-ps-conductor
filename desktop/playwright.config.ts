@@ -24,6 +24,7 @@ export default defineConfig({
 				"payload.spec.ts",
 				"updates.spec.ts",
 				"preferences.spec.ts",
+				"product-tips.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,

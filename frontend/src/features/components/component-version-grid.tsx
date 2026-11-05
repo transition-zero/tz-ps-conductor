@@ -76,6 +76,7 @@ export function ComponentVersionGrid({
 	version,
 	type,
 	summary,
+	onExport,
 }: {
 	project: string;
 	network: string;
@@ -83,6 +84,7 @@ export function ComponentVersionGrid({
 	version: string;
 	type: string;
 	summary?: string;
+	onExport?: (format: "csv" | "json") => void;
 }) {
 	const description = useQuery(
 		getGetFrameworkComponentTypeQueryOptions(framework, type),
@@ -204,6 +206,7 @@ export function ComponentVersionGrid({
 				filterPlaceholder="Filter rows…"
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}
+				onExport={onExport}
 				onMeasured={setGridWidth}
 				summary={summary}
 				actions={

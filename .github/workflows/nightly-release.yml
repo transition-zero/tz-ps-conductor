@@ -177,6 +177,7 @@ jobs:
       macos: ${{ needs.mac.outputs.online == 'true' }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+      USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}
 
   publish:
     needs: [plan, build, desktop]

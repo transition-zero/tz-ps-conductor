@@ -6,6 +6,8 @@ import {
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { problemSlug, readProblem } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import { ifMatch } from "#/features/series/series-write";
 import { plural } from "#/lib/format-number";
 import type { CheckedConstraint } from "#/sdk/generated/model/checkedConstraint";
@@ -127,15 +129,26 @@ export function NetworkConstraints({ network }: { network: Network }) {
 				network={network}
 				name={deleting?.name}
 				noun="constraint"
-				write={(name) =>
-					write.mutateAsync({
-						project: network.project,
-						name: network.name,
-						data: {
-							constraints: constraints.filter((one) => one.name !== name),
-						},
-					})
-				}
+				write={async (name) => {
+					const remaining = constraints.filter((one) => one.name !== name);
+					try {
+						await write.mutateAsync({
+							project: network.project,
+							name: network.name,
+							data: { constraints: remaining },
+						});
+					} catch (error) {
+						const problem = readProblem(error);
+						if (problem?.status === 422 || problem?.status === 409) {
+							track("save_refused", {
+								what: "constraints",
+								reason: problemSlug(problem),
+							});
+						}
+						throw error;
+					}
+					track("constraints_saved", { count: remaining.length });
+				}}
 				onClose={() => setDeleting(undefined)}
 			/>
 		</PageSection>
