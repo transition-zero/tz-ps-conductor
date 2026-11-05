@@ -227,13 +227,13 @@ ROWS_WITHOUT_A_BUS = [
 
 
 SPARSE_CELL_ROWS = [
-    ("binding", "cap", "Generator", "gas_north", None, 1.0),
-    ("binding", "cap", "Generator", "gas_north", 1, 1.0),
-    ("binding", "cap", "Generator", "gas_south", None, 1.0),
-    ("binding", "cap", "Generator", "gas_south", 0, 1.0),
-    ("binding", "cap", "Generator", "gas_south", 1, 0.0),
-    ("binding", "cap", "Generator", "wind_north", None, 1.0),
-    ("binding", "cap", "Generator", "wind_north", 1, 1.0),
+    ("binding", "cap", "Generator", "gas_north", None, None, 1.0),
+    ("binding", "cap", "Generator", "gas_north", None, 1, 1.0),
+    ("binding", "cap", "Generator", "gas_south", None, None, 1.0),
+    ("binding", "cap", "Generator", "gas_south", None, 0, 1.0),
+    ("binding", "cap", "Generator", "gas_south", None, 1, 0.0),
+    ("binding", "cap", "Generator", "wind_north", None, None, 1.0),
+    ("binding", "cap", "Generator", "wind_north", None, 1, 1.0),
 ]
 
 
