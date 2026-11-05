@@ -595,3 +595,57 @@ def test_every_assertion_after_the_workflow_run_says_what_differs() -> None:
         if (lines := _assert_without_message(source))
     }
     assert unexplained == {}, f"assertions with no message, by cell index and line: {unexplained}"
+
+
+_STATUS_READS = ("list_node_statuses", "list_pass_statuses")
+
+
+def _parse_names_bound_to(source: str, method: str) -> set[str]:
+    return {
+        target.id
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Attribute)
+        and node.value.func.attr == method
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+
+def _list_node_status_problems(cells: list[str]) -> list[str]:
+    awaits = _find_cell(cells, 0, "await run")
+    if awaits is None:
+        return ["no cell awaits the workflow run"]
+    after = cells[awaits + 1 :]
+    asserted = {name for source in after for name in _parse_asserted_names(source)}
+    return [
+        f"no cell after the workflow run asserts what run.{method}() answers"
+        for method in _STATUS_READS
+        if not any(_parse_names_bound_to(source, method) & asserted for source in after)
+    ]
+
+
+def _remove_top_level_asserts(source: str) -> str:
+    module = ast.parse(source)
+    module.body = [node for node in module.body if not isinstance(node, ast.Assert)]
+    return ast.unparse(module)
+
+
+def test_the_workflow_example_asserts_the_node_and_pass_statuses_that_the_browser_shows() -> None:
+    assert _list_node_status_problems(_read_code_cells(_RAISE_GAS)) == []
+
+
+def test_the_node_status_check_flags_a_workflow_example_that_drifts() -> None:
+    cells = _read_code_cells(_RAISE_GAS)
+    without_asserts = [_remove_top_level_asserts(source) for source in cells]
+    without_pass_read = [source.replace("run.list_pass_statuses()", "[]") for source in cells]
+
+    assert _list_node_status_problems(without_asserts) == [
+        "no cell after the workflow run asserts what run.list_node_statuses() answers",
+        "no cell after the workflow run asserts what run.list_pass_statuses() answers",
+    ]
+    assert _list_node_status_problems(without_pass_read) == [
+        "no cell after the workflow run asserts what run.list_pass_statuses() answers"
+    ]
+    assert _list_node_status_problems(["print(1)"]) == ["no cell awaits the workflow run"]
