@@ -3145,10 +3145,10 @@ def get_run_derived_values(
     run_id: RunIdSegment, runner: RunnerDep, projects: ProjectsDep
 ) -> schemas.DerivedValueResults:
     key, version = runner.get_authored_version(run_id)
-    status = read_measure_status(runner.networks, key, version)
     holder = projects.get(key.project)
     latest = holder.get_network_record(key.name).derived_values
     try:
+        status = read_measure_status(runner.networks, key, version)
         results = holder.calculate_derived_values(
             key.name, version_id=version, derived_values=latest
         )
