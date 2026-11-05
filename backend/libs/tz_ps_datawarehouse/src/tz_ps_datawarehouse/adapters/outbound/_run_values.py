@@ -32,7 +32,7 @@ _COMPONENTS = "components"
 
 _IDENTITY_FIELDS = {COMPONENT_TYPE_KEY: "component_type", COMPONENT_KEY: "name"}
 
-_BRANCH_TYPES = frozenset({"Line", "Link", "Transformer"})
+_BUS = "bus"
 
 
 def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bool:
@@ -87,7 +87,8 @@ def _read_groups(
     columns = {key: f"key_{position}" for position, key in enumerate(keys)}
     with _open_connection(limits) as connection:
         _create_component_table(connection, document, keys, columns)
-        statement, parameters = _build_group_query(path, query, columns)
+        source = _build_held_source(connection, path)
+        statement, parameters = _build_group_query(source, query, columns)
         rows = connection.execute(statement, parameters).fetchall()
     return tuple(
         RunValueGroup(
@@ -127,16 +128,32 @@ def _create_component_table(
 
 
 def _read_key_text(component: Mapping[str, Any], key: str) -> str | None:
-    if key == "bus" and component.get("component_type") in _BRANCH_TYPES:
-        key = "bus0"
     held = component.get(_IDENTITY_FIELDS.get(key, key))
     if isinstance(held, bool) or not isinstance(held, (str, int, float)):
         return None
     return str(held)
 
 
+def _build_held_source(connection: duckdb.DuckDBPyConnection, path: Path) -> str:
+    """A file solved before rows carried a bus reads as if each row's bus were NULL."""
+    literal = encode_sql_literal(path.as_posix())
+    (held,) = connection.execute(
+        "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [path.as_posix(), _BUS]
+    ).fetchone() or (0,)
+    if held:
+        return f"read_parquet({literal})"
+    return f"(SELECT *, NULL::VARCHAR AS {_BUS} FROM read_parquet({literal}))"
+
+
+def _read_key_column(key: str, columns: Mapping[str, str]) -> str:
+    component_column = f"{_COMPONENTS}.{columns[key]}"
+    if key == _BUS:
+        return f"coalesce(held.{_BUS}, {component_column})"
+    return component_column
+
+
 def _build_group_query(
-    path: Path, query: RunValuesQuery, columns: Mapping[str, str]
+    source: str, query: RunValuesQuery, columns: Mapping[str, str]
 ) -> tuple[str, list[Any]]:
     """Each component's rows are summed into its group per timestep, then each group's
     timesteps are gathered in order beside its total."""
@@ -147,15 +164,17 @@ def _build_group_query(
         conditions.append("list_contains(?, held.name)")
         parameters.append(sorted(query.names))
     for key, kept in query.filters.items():
-        conditions.append(f"list_contains(?, {_COMPONENTS}.{columns[key]})")
+        conditions.append(f"list_contains(?, {_read_key_column(key, columns)})")
         parameters.append(sorted(kept))
     if not query.is_over_time:
         conditions.append("held.timestep_index IS NULL")
-    selected = "".join(f", {_COMPONENTS}.{column} AS {column}" for column in grouped)
+    selected = "".join(
+        f", {_read_key_column(key, columns)} AS {columns[key]}" for key in query.group_by
+    )
     group_columns = "".join(f", {column}" for column in grouped)
     statement = (
         f"WITH joined AS (SELECT held.name, held.timestep_index, held.value{selected} "
-        f"FROM read_parquet({encode_sql_literal(path.as_posix())}) AS held "
+        f"FROM {source} AS held "
         f"LEFT JOIN {_COMPONENTS} ON {_COMPONENTS}.component_type = held.component_type "
         f"AND {_COMPONENTS}.component_name = held.component_name "
         f"WHERE {' AND '.join(conditions)}), "

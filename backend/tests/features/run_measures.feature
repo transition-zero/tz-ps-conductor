@@ -24,6 +24,18 @@ Feature: Query the measures a run computed
       | versioned   |
       | unversioned |
 
+  Scenario: A branch supplies the bus it delivers into, and withdraws from the one it draws on
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the run's "supply" is queried by "bus" where "component_type" is "Link"
+    Then the API answers 200
+    And group "south" has a "supply" of 20.0
+    And group "north" has a "supply" of 0.0
+    When the run's "withdrawal" is queried by "bus" where "component_type" is "Link"
+    Then the API answers 200
+    And group "north" has a "withdrawal" of 20.0
+    And group "south" has a "withdrawal" of 0.0
+
   Scenario: A unit that did not run supplied nothing, and its group answers zero
     Given a running API against an empty warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"

@@ -229,7 +229,7 @@ class TestTheImportLeavesItsSource:
         json.projects.create(ProjectModel(name="acme"))
         created = json.networks.add(_solvable(), "v1")
         solved = build_solved_handover(
-            run_values=[("measure", "capex", "Generator", "gas", None, 10.0)]
+            run_values=[("measure", "capex", "Generator", "gas", "north", None, 10.0)]
         )
         json.networks.update(
             KEY,
@@ -330,7 +330,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git.projects.create(ProjectModel(name="acme"))
         created = git.networks.add(_solvable(), "v1")
         solved = build_solved_handover(
-            run_values=[("measure", "capex", "Generator", "gas", None, 10.0)]
+            run_values=[("measure", "capex", "Generator", "gas", "north", None, 10.0)]
         )
 
         git.networks.update(
@@ -352,7 +352,7 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         git.projects.create(ProjectModel(name="acme"))
         created = git.networks.add(_solvable(), "v1")
         solved = build_solved_handover(
-            run_values=[("measure", "capex", "Generator", "gas", None, 10.0)]
+            run_values=[("measure", "capex", "Generator", "gas", "north", None, 10.0)]
         )
 
         # Act

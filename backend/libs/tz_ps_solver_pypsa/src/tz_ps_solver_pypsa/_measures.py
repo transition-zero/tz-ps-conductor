@@ -15,13 +15,19 @@ _COMPONENT = "component"
 
 _NAME = "name"
 
+_BUS = "bus"
+
+_GROUPS = [_NAME, _BUS]
+"""PyPSA attributes a branch's flow to the bus of each port, so a branch can have a row
+per port, which sum to its value with ``groupby=False``."""
+
 _LEFT_OUT = {"optimal_capacity": frozenset({"Store"}), "installed_capacity": frozenset({"Store"})}
 """A Store's capacity is its ``e_nom``, in MWh, where these measures are in MW."""
 
 
 def build_measure_values(network: pypsa.Network) -> pd.DataFrame:
-    """One row per measure, component and timestep, and one more per measure and
-    component holding its total over the horizon, in ``RUN_VALUES_COLUMNS``.
+    """One row per measure, component, bus and timestep, and one more per measure,
+    component and bus holding its total over the horizon, in ``RUN_VALUES_COLUMNS``.
 
     A component whose value is zero keeps its rows, so a unit that did not run supplies 0
     rather than nothing. PyPSA gives a zero, not NaN, for a measure that cannot apply,
@@ -43,10 +49,10 @@ def _build_measure_frames(network: pypsa.Network, measure: Measure) -> list[pd.D
     if measure.name in _LEFT_OUT:
         components = network.branch_components | network.one_port_components
         statistic = partial(statistic, components=sorted(components - _LEFT_OUT[measure.name]))
-    totals = statistic(groupby=False, nice_names=False, drop_zero=False).dropna()
+    totals = statistic(groupby=_GROUPS, nice_names=False, drop_zero=False).dropna()
     frames = [_build_total_rows(measure.name, totals)]
     if measure.is_over_time:
-        over_time = statistic(groupby=False, aggregate_time=False, nice_names=False)
+        over_time = statistic(groupby=_GROUPS, aggregate_time=False, nice_names=False)
         kept = over_time.loc[over_time.index.isin(totals.index)].fillna(0.0)
         frames.append(_build_timestep_rows(measure.name, kept))
     return frames
@@ -60,6 +66,7 @@ def _build_total_rows(name: str, totals: pd.Series) -> pd.DataFrame:
             "name": _build_repeated(name, count),
             "component_type": totals.index.get_level_values(_COMPONENT).astype(str),
             "component_name": totals.index.get_level_values(_NAME).astype(str),
+            "bus": totals.index.get_level_values(_BUS).astype(str),
             "timestep_index": pd.array([pd.NA] * count, dtype="Int32"),
             "value": totals.to_numpy(dtype=np.float64),
         }
@@ -79,6 +86,9 @@ def _build_timestep_rows(name: str, over_time: pd.DataFrame) -> pd.DataFrame:
             ),
             "component_name": np.repeat(
                 over_time.index.get_level_values(_NAME).astype(str).to_numpy(), timesteps
+            ),
+            "bus": np.repeat(
+                over_time.index.get_level_values(_BUS).astype(str).to_numpy(), timesteps
             ),
             "timestep_index": pd.array(
                 np.tile(np.arange(timesteps, dtype=np.int32), components), dtype="Int32"

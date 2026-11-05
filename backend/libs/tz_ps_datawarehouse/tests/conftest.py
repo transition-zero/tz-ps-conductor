@@ -55,7 +55,7 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
 )
-from tz_ps_models import NetworkStatus, ObjectKey
+from tz_ps_models import RUN_VALUES_COLUMNS, NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
@@ -447,9 +447,10 @@ def _build_solved_handover(
     prefix: str = "handover/job-1/0/output",
     framework_name: str = "pypsa",
     run_values: list[tuple[Any, ...]] | None = None,
+    run_values_columns: tuple[str, ...] = RUN_VALUES_COLUMNS,
 ) -> SolvedFixture:
     """The output handover a solve writes, without running one. ``run_values`` are rows
-    in ``RUN_VALUES_COLUMNS``; given, the handover holds a run values object."""
+    in ``run_values_columns``; given, the handover holds a run values object."""
     import duckdb
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
@@ -478,19 +479,24 @@ def _build_solved_handover(
             connection.executemany("INSERT INTO solved VALUES (?, ?, ?, ?, ?)", rows)
         connection.execute(f"COPY (SELECT * FROM solved) TO '{SERIES_URL}' (FORMAT PARQUET)")
         if run_values is not None:
-            _write_run_values(connection, run_values)
+            _write_run_values(connection, run_values, run_values_columns)
     return SolvedFixture(handover, held)
 
 
-def _write_run_values(connection: Any, rows: list[tuple[Any, ...]]) -> None:
+_RUN_VALUE_TYPES = {"timestep_index": "INTEGER", "value": "DOUBLE"}
+
+
+def _write_run_values(
+    connection: Any, rows: list[tuple[Any, ...]], columns: tuple[str, ...]
+) -> None:
     from tz_ps_duckdb_filesystem import RUN_VALUES_URL
 
-    connection.execute(
-        "CREATE TABLE run_values (kind VARCHAR, name VARCHAR, component_type VARCHAR, "
-        "component_name VARCHAR, timestep_index INTEGER, value DOUBLE)"
-    )
+    declared = ", ".join(f"{name} {_RUN_VALUE_TYPES.get(name, 'VARCHAR')}" for name in columns)
+    connection.execute(f"CREATE TABLE run_values ({declared})")
     if rows:
-        connection.executemany("INSERT INTO run_values VALUES (?, ?, ?, ?, ?, ?)", rows)
+        connection.executemany(
+            f"INSERT INTO run_values VALUES ({', '.join('?' * len(columns))})", rows
+        )
     connection.execute(f"COPY (SELECT * FROM run_values) TO '{RUN_VALUES_URL}' (FORMAT PARQUET)")
 
 
