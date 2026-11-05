@@ -12,6 +12,7 @@ import {
 	readProblem,
 	toastProblem,
 } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { plural } from "#/lib/format-number";
 import type { CheckedConstraint } from "#/sdk/generated/model/checkedConstraint";
@@ -211,6 +212,12 @@ function DeleteConstraintDialog({
 			});
 		} catch (error) {
 			const problem = readProblem(error);
+			if (problem?.status === 422 || problem?.status === 409) {
+				track("save_refused", {
+					what: "constraints",
+					reason: problemSlug(problem),
+				});
+			}
 			if (
 				problem !== undefined &&
 				problemSlug(problem) === "precondition-failed"
@@ -229,6 +236,7 @@ function DeleteConstraintDialog({
 			}
 			return;
 		}
+		track("constraints_saved", { count: remaining.length });
 		await settle(queryClient, network);
 		toast.success(`Deleted constraint ${constraint.name}.`);
 	};

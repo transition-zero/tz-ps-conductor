@@ -16,6 +16,7 @@ import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { typeMaps } from "#/features/components/type-label";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
+import { track } from "#/features/product-tips/track";
 import { LineChart } from "#/lib/chart/line-chart";
 import {
 	type CellRange,
@@ -93,6 +94,7 @@ import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";
 import { ifMatch, settle } from "./series-write";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
+import { trackSeriesWritten } from "./track-series";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
 import { saveCsv } from "./wide-series-actions";
 
@@ -401,7 +403,12 @@ function SeriesBoard({
 				)}
 				<div className="ms-auto flex items-center gap-2">
 					{held !== undefined && !draftOnly && (
-						<DownloadMenu component={component} field={field} series={saved} />
+						<DownloadMenu
+							type={type}
+							component={component}
+							field={field}
+							series={saved}
+						/>
 					)}
 					<Button onClick={onClose}>Done</Button>
 				</div>
@@ -670,14 +677,31 @@ function SeriesEditor({
 }
 
 function DownloadMenu({
+	type,
 	component,
 	field,
 	series,
 }: {
+	type: string;
 	component: string;
 	field: FieldDescription;
 	series: NetworkSeriesItem | undefined;
 }) {
+	const downloadCsv = (held: NetworkSeriesItem) => {
+		saveCsv(
+			`${component}-${field.name}.csv`,
+			writeSeriesCsv(
+				seriesHeader(field.name, field.unit),
+				held.timesteps,
+				held.values,
+			),
+		);
+		if (field.is_output) {
+			track("results_downloaded", {
+				table: `${type}.${field.name}`.toLowerCase(),
+			});
+		}
+	};
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -688,17 +712,7 @@ function DownloadMenu({
 			<DropdownMenuContent align="end">
 				<DropdownMenuItem
 					disabled={series === undefined}
-					onClick={() =>
-						series &&
-						saveCsv(
-							`${component}-${field.name}.csv`,
-							writeSeriesCsv(
-								seriesHeader(field.name, field.unit),
-								series.timesteps,
-								series.values,
-							),
-						)
-					}
+					onClick={() => series && downloadCsv(series)}
 				>
 					<DownloadSimpleIcon />
 					Download CSV
@@ -805,6 +819,7 @@ function RemoveSeries({
 			toast.error(problem?.detail ?? "Could not remove the series.");
 			return;
 		}
+		trackSeriesWritten("series_edited", [type]);
 		await settle(queryClient, { project, name: network });
 		setAsking(false);
 		toast.success(`Removed the ${attribute} series of ${component}.`);

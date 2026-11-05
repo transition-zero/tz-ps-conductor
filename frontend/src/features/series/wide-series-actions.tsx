@@ -2,6 +2,7 @@ import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { TypeNames } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import { formatCount, plural } from "#/lib/format-number";
 import { progressToast } from "#/lib/progress-toast";
 import { saveFile } from "#/lib/save-file";
@@ -69,6 +70,11 @@ export function DownloadMatchedButton({
 				version: at,
 			});
 			saveFile(`${type}-${field.name}.csv`, file);
+			if (field.is_output) {
+				track("results_downloaded", {
+					table: `${type}.${field.name}`.toLowerCase(),
+				});
+			}
 			progress.succeed(`Downloaded the CSV of ${field.name}.`);
 		} catch (error) {
 			progress.fail(

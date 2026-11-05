@@ -45,6 +45,7 @@ import {
 import { FakeLog } from "#/test/run-log";
 import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const PAGE = "/projects/Iberia%202035/networks/iberia-base";
 const IBERIA = network("Iberia 2035", "iberia-base", { version_id: "v-8" });
@@ -1699,4 +1700,48 @@ test("Save and run… toasts every solve option the server refuses", async () =>
 			"Threads: at most 64 threads; Method: not a method of this solver",
 		),
 	).toBeInTheDocument();
+});
+
+test("a double click on Run sends run_started once, with the framework", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeNetwork();
+	arrangeCreate();
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	const confirm = within(await screen.findByRole("alertdialog"));
+
+	// Act
+	await userEvent.dblClick(confirm.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("run_started", { framework: "pypsa" });
+});
+
+test("a run the server refuses sends no run_started", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeNetwork();
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			problemResponse(422, "network-not-runnable", "The network has no buses."),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+
+	// Assert
+	await screen.findByText("The network has no buses.");
+	expect(track).not.toHaveBeenCalled();
 });

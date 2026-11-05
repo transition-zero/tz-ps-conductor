@@ -12,6 +12,8 @@ import {
 } from "#/features/capabilities/capabilities";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
+import type { Outcome } from "#/features/product-tips/events";
+import { track } from "#/features/product-tips/track";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
@@ -138,6 +140,15 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 	useEffect(() => {
 		const before = seen.current;
 		seen.current = run;
+		if (isInFlight(before) && !isInFlight(run)) {
+			track("run_ended", {
+				outcome:
+					run.failure_reason === "infeasible"
+						? "infeasible"
+						: (run.status as Outcome),
+				...(run.failure_reason != null && { reason: run.failure_reason }),
+			});
+		}
 		if (run.network != null && isInFlight(before) && !isInFlight(run)) {
 			void invalidateLanded(queryClient, run.network.project, run.network.name);
 		}
@@ -223,13 +234,14 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 			</PageHeader>
 			<Tabs
 				value={tab}
-				onValueChange={(value: RunTab) =>
+				onValueChange={(value: RunTab) => {
+					track("results_tab_opened", { tab: value });
 					void navigate({
 						to: "/runs/$id",
 						params: { id },
 						search: (previous) => ({ ...previous, tab: value }),
-					})
-				}
+					});
+				}}
 				className="min-h-0 flex-1 gap-4"
 			>
 				<TabsList variant="line">

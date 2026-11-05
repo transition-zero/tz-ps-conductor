@@ -13,6 +13,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const HISTORY: NetworkVersion[] = [
 	version(4, "results of run 3f2a91c4", {
@@ -357,4 +358,35 @@ test("restore from the comparison's header restores the version compared from", 
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(NETWORK_PAGE),
 	);
+});
+
+test("a restore sends version_restored once, after the server took it and not for a stale first try", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const state = arrange([
+		() => {
+			state.head = [OTHER_SAVE, ...state.head];
+			return problemResponse(
+				412,
+				"precondition-failed",
+				"The network is no longer at v-4.",
+			);
+		},
+		() => ({ ...RESTORED, version_id: "v-6", version_number: 6 }),
+	]);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+	const dialog = within(await openRestore("v-2"));
+	await userEvent.click(dialog.getByRole("button", { name: "Restore as v5" }));
+	await dialog.findByText(/saved a newer version since you opened this/);
+	expect(track).not.toHaveBeenCalled();
+
+	// Act
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Restore as v6" }),
+	);
+
+	// Assert
+	await screen.findByText("Restored v2 as v6.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("version_restored");
 });

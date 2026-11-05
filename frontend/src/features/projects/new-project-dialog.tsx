@@ -11,6 +11,7 @@ import {
 	projectNameProblem,
 } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
 import type { Project } from "#/sdk/generated/model/project";
 import {
 	getGetProjectQueryKey,
@@ -133,6 +134,7 @@ function NewProjectForm({
 			refuse(error, FIELDS);
 			return;
 		}
+		track("project_renamed");
 		// The old name's queries go only after leaving: the still-mounted page would
 		// refetch them and throw to the not-found state.
 		queryClient.setQueryData(getGetProjectQueryKey(renamed.name), renamed);
@@ -173,6 +175,7 @@ function NewProjectForm({
 					refuse(error, FIELDS);
 					return;
 				}
+				track("project_created");
 				await queryClient.invalidateQueries({
 					queryKey: getListProjectsQueryKey(),
 				});

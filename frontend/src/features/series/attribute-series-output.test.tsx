@@ -17,6 +17,7 @@ import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
 import { arrangeSeries, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 import {
 	forgetLoadedSeriesDrafts,
 	writeSeriesDraft,
@@ -425,4 +426,23 @@ test("an older version of an input series is read-only, pinned to that version",
 	);
 	await userEvent.dblClick(await cell(1, "ES1-solar"));
 	expect(screen.queryByRole("textbox", { name: /^ES1-solar at/ })).toBeNull();
+});
+
+test("Download CSV on an output sends results_downloaded with the table and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSolvedVersion();
+	await renderOutput();
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Download CSV of the 3 matched" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(
+		track.mock.calls.filter(([event]) => event === "results_downloaded"),
+	).toEqual([["results_downloaded", { table: "generators.p" }]]);
 });

@@ -49,6 +49,7 @@ import {
 import { FakeLog } from "#/test/run-log";
 import { stat } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
 const PAGE = `/runs/${ID}`;
@@ -1902,5 +1903,110 @@ describe("Cancel run", () => {
 		expect(
 			await screen.findByText("Run 3f2a91c4 was not found."),
 		).toBeInTheDocument();
+	});
+});
+
+describe("usage events", () => {
+	const exports = captureDownloads();
+
+	test("a run seen to succeed sends run_ended once, with the outcome and no name", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeResults();
+		const reads = arrangeRun(RUNNING, SUCCEEDED);
+		await renderRun();
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await waitFor(() => expect(reads).toHaveLength(2));
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(
+			await screen.findByText(/^Succeeded · objective/),
+		).toBeInTheDocument();
+		expect(track.mock.calls.filter(([event]) => event === "run_ended")).toEqual(
+			[["run_ended", { outcome: "succeeded" }]],
+		);
+	});
+
+	test("a run seen to fail as infeasible sends run_ended as infeasible, with its reason", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const track = startUserpilot();
+		arrangeNetwork();
+		const reads = arrangeRun(RUNNING, FAILED);
+		await renderRun();
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await waitFor(() => expect(reads).toHaveLength(2));
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(track.mock.calls.filter(([event]) => event === "run_ended")).toEqual(
+			[["run_ended", { outcome: "infeasible", reason: "infeasible" }]],
+		);
+	});
+
+	test("a finished run opened, or reloaded, sends no run_ended", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeResults();
+		arrangeRun(SUCCEEDED);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(
+			await screen.findByRole("tab", { name: "Results", selected: true }),
+		).toBeInTheDocument();
+		expect(track).not.toHaveBeenCalledWith("run_ended", expect.anything());
+	});
+
+	test("choosing a tab sends results_tab_opened with the tab", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		await renderRun();
+
+		// Act
+		await userEvent.click(tab("Log"));
+
+		// Assert
+		expect(track).toHaveBeenCalledTimes(1);
+		expect(track).toHaveBeenCalledWith("results_tab_opened", { tab: "log" });
+	});
+
+	test("a CSV export of a solved type sends results_downloaded with the type, and a JSON export sends nothing", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		await renderRun();
+		await screen.findByTestId(gridTestId.cell("ES1", "v_nom"));
+		const exportAs = async (item: string) => {
+			await userEvent.click(screen.getByRole("button", { name: "Export" }));
+			await userEvent.click(
+				await screen.findByRole("menuitem", { name: item }),
+			);
+		};
+
+		// Act
+		await exportAs("JSON");
+		expect(track).not.toHaveBeenCalled();
+		await exportAs("CSV (selected columns)");
+
+		// Assert
+		await waitFor(() => expect(exports).toHaveLength(2));
+		expect(track).toHaveBeenCalledTimes(1);
+		expect(track).toHaveBeenCalledWith("results_downloaded", {
+			table: "buses",
+		});
 	});
 });

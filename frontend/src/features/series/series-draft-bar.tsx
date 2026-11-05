@@ -40,6 +40,7 @@ import {
 	useSeriesPatch,
 	VersionTextFields,
 } from "./series-save";
+import { trackSeriesWritten } from "./track-series";
 
 const seriesCount = (count: number) => plural(count, "series", "series");
 
@@ -250,6 +251,7 @@ function SaveDraft({
 				if (outcome === "unchanged") {
 					toast("Nothing changed.");
 				} else {
+					trackSeriesWritten("series_edited", Object.keys(built.patch));
 					toast.success(`Saved ${seriesCount(built.count)} to ${name}.`);
 				}
 				onDone();

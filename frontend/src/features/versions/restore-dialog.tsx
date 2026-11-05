@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { invalidateLanded } from "#/features/networks/latest-run";
+import { track } from "#/features/product-tips/track";
 import { invalidateAll } from "#/lib/invalidate-all";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
@@ -123,6 +124,7 @@ export function RestoreVersionDialog({
 			);
 			return;
 		}
+		track("version_restored");
 		setSettling(true);
 		await Promise.all([
 			invalidateLanded(queryClient, project, name),
