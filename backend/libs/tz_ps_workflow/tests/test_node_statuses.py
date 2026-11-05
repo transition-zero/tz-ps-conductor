@@ -19,6 +19,7 @@ from tz_ps_workflow import (
     Var,
     Workflow,
     WorkflowRun,
+    get_workflow_run,
 )
 from tz_ps_workflow.graph import (
     ConditionStep,
@@ -1042,7 +1043,23 @@ def test_a_pass_that_the_finished_when_test_ended_before_its_first_step_answers_
     ]
 
 
-def test_a_run_answers_the_status_of_each_node_and_each_pass(steps: types.ModuleType) -> None:
+def _keep_started_handle(run: WorkflowRun) -> WorkflowRun:
+    return run
+
+
+def _get_handle_by_run_id(run: WorkflowRun) -> WorkflowRun:
+    return get_workflow_run(run.run_id)
+
+
+_EACH_HANDLE = pytest.mark.parametrize(
+    "get_handle", [_keep_started_handle, _get_handle_by_run_id], ids=["started", "by-run-id"]
+)
+
+
+@_EACH_HANDLE
+def test_a_run_answers_the_status_of_each_node_and_each_pass(
+    steps: types.ModuleType, get_handle: Callable[[WorkflowRun], WorkflowRun]
+) -> None:
     # Arrange
     workflow = (
         _start_workflow("raise-supply")
@@ -1055,7 +1072,7 @@ def test_a_run_answers_the_status_of_each_node_and_each_pass(steps: types.Module
             otherwise=Branch(),
         )
     )
-    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=2.0))
+    run = get_handle(get_finished_run(workflow.run(project=RUN_PROJECT, start=2.0)))
     low, lower = "the supply 3.0 is below the load 5.0", "the supply 4.0 is below the load 5.0"
 
     # Act
@@ -1082,14 +1099,16 @@ def test_a_run_answers_the_status_of_each_node_and_each_pass(steps: types.Module
     ]
 
 
+@_EACH_HANDLE
 def test_a_run_whose_stored_code_is_gone_raises_the_parser_error_for_its_node_and_pass_statuses(
-    steps: types.ModuleType,
+    steps: types.ModuleType, get_handle: Callable[[WorkflowRun], WorkflowRun]
 ) -> None:
     # Arrange
     workflow = _start_workflow("first").add_step("first", steps.add_one, Var("start"))
-    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0))
-    code_hash = get_workflow_run_store().get(run.run_id).request.code_hash
+    started = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0))
+    code_hash = get_workflow_run_store().get(started.run_id).request.code_hash
     get_object_store().discard(ObjectKey(f"workflow-code/{code_hash}.py"))
+    run = get_handle(started)
 
     # Act / Assert
     assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
