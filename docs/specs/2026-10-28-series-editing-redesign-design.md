@@ -67,9 +67,9 @@ Five boards, A to E. Each is a still of the design canvas.
   #1149).
 - Applying one series to many components.
 - Editing several attributes at once.
-- Output series in D: a solve's series are read from the whole results body
-  (`frontend/src/features/series/series-read.ts:58-70`), so paging saves nothing there. The
-  read-only view of an output keeps today's page until a results read narrows (decision 8).
+- Output series in D were read from the whole results body until the output series reads
+  of `docs/specs/2026-11-02-output-series-reads-design.md`; D now pages them as it pages
+  inputs (decision 8).
 - Changing the time axis, which #754 settled (slice only, once series exist).
 
 ## Why this is not trivial
@@ -344,6 +344,10 @@ version links working.
 
 **Decided:** A, replace both; the old URL redirects to D, keeping `?version=`. By @jdunkerley in chat (2026-10-28).
 
+**Reopened for outputs** by `docs/specs/2026-11-02-output-series-reads-design.md`: D pages an
+output as it pages an input, from `…/results/series` at a named version, with its holders from
+`…/results/series:index`, and the server writes its CSV.
+
 ### 9. What the sheet's other actions become — **Decided**
 
 B shows Load from CSV, Copy from another series and Remove series only. Today's sheet also has
@@ -428,6 +432,12 @@ stores.
 the cap is hit.
 
 **Decided:** A, the matched set in the browser, capped at about 10 M values. By @jdunkerley in chat (2026-10-28).
+
+**Followed by C** (#1287, decided by @jdunkerley 2026-10-29): `POST …/series:csv` takes the type,
+the attribute, the components and the version, and streams the file `writeWideCsv` would write,
+a block of timesteps at a time. D downloads it through the generated client, so a refusal is a
+toast, and with unsaved draft edits it saves the draft first. The browser's cap and its merge of
+the draft into the file are gone.
 
 ### 14. How Copy from another series picks its source — **Decided**
 

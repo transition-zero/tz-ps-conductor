@@ -19,6 +19,7 @@ import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { Network } from "#/sdk/generated/model/network";
+import type { NetworkSeriesWrite } from "#/sdk/generated/model/networkSeriesWrite";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -53,6 +54,7 @@ import { FitSection } from "./fit-section";
 import { IMPORT_CAP, listed, matchByName, NOT_IMPORTED } from "./import-sheet";
 import { fileProblem } from "./load-series-dialog";
 import { SaveProblems, SeriesWriteDialog, useSeriesPatch } from "./series-save";
+import { trackSeriesWritten } from "./track-series";
 
 const PREVIEW_DAYS = 7;
 
@@ -170,7 +172,7 @@ function ImportSheet({
 			begin();
 			onSubmittingChange(true);
 			try {
-				const outcome = await save(
+				const { outcome, written: answer } = await save(
 					{ [type]: { [attribute]: ready.patch } },
 					{
 						title: `Import ${attribute} for ${plural(written, noun.one, noun.many)}`,
@@ -178,9 +180,10 @@ function ImportSheet({
 					},
 				);
 				if (outcome === "saved") {
-					toast.success(
-						`Imported ${attribute} for ${plural(written, noun.one, noun.many)}.`,
-					);
+					trackSeriesWritten("series_uploaded", [type]);
+				}
+				if (answer !== undefined) {
+					toastImported(attribute, answer, held);
 				}
 				if (outcome !== "refused") {
 					onDone();
@@ -731,4 +734,29 @@ function LazyChart({
 			)}
 		</div>
 	);
+}
+
+// What the server found changed, as the columns the person mapped: new where the
+// component held no series.
+function toastImported(
+	attribute: string,
+	{ created, changed, unchanged }: NetworkSeriesWrite,
+	held: Readonly<Record<string, number>>,
+) {
+	const replaced = changed.filter(
+		({ component }) => held[component] !== undefined,
+	).length;
+	const added = changed.length - replaced;
+	const parts = [
+		added > 0 ? `${formatCount(added)} new` : undefined,
+		replaced > 0 ? `${formatCount(replaced)} replaced` : undefined,
+		unchanged.length > 0
+			? `${formatCount(unchanged.length)} unchanged`
+			: undefined,
+	].filter((part) => part !== undefined);
+	if (created) {
+		toast.success(`Imported ${attribute}: ${parts.join(", ")}.`);
+	} else {
+		toast(`Nothing changed: ${parts.join(", ")}.`);
+	}
 }

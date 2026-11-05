@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -53,14 +54,14 @@
  */
 
 export type CompareNetworkVersionsParams = {
-/**
- * The version compared from.
- * @minLength 1
- */
-from: string;
-/**
- * The version compared to.
- * @minLength 1
- */
-to: string;
+  /**
+   * The version compared from.
+   * @minLength 1
+   */
+  from: string;
+  /**
+   * The version compared to.
+   * @minLength 1
+   */
+  to: string;
 };

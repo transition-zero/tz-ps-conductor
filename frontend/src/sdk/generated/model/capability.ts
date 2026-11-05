@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -55,7 +56,7 @@ import type { CapabilityReason } from './capabilityReason.ts';
 
 export interface Capability {
   is_available: boolean;
-  /** Why the capability is or is not available, as a fixed slug to match on. `configured`: the server's configuration chose it. `git-not-installed`: the configuration named no storage kind and git is not on the path, so the server keeps one version of each network. */
+  /** Why the capability is or is not available, as a fixed slug to match on. `configured`: the server's configuration chose it. `git-not-installed`: the configuration named no storage kind and git is not on the path, so the server keeps one version of each network. `storage-keeps-no-measures`: the storage the server runs on has nowhere to keep a run's measures yet. */
   reason: CapabilityReason;
   /** A sentence a client may show a user, especially as the remedy when the capability is not available. It may be reworded, so do not match on it. A page is expected to write its own context around it, such as what the missing capability means for what it shows. */
   detail: string;

@@ -13,10 +13,17 @@ from pydantic import (
     JsonValue,
     RootModel,
     ValidationError,
+    field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
+from tz_ps_expressions import AttributeKind, find_measure
 from tz_ps_models import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
+    Dimension,
+    ExpressionMode,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
@@ -28,14 +35,15 @@ from tz_ps_models import (
     ReferenceStrength,
     RunLogLine,
     SeriesSupport,
-    SolveOption,
     StorableText,
     ValueType,
     validate_addressable_name,
     validate_project_name,
     validate_storable_text,
 )
+from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
+from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 
@@ -46,6 +54,10 @@ PROBLEM_JSON = "application/problem+json"
 
 ComponentBody = dict[str, Any]
 """One component as it travels on the wire, keyed by attribute name."""
+
+OptInDescription = Annotated[
+    str | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
+]
 
 
 class LocatedError(BaseModel):
@@ -199,6 +211,20 @@ def _validate_distinct_constraints(constraints: list[Constraint]) -> list[Constr
     return constraints
 
 
+class DerivedValue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: TrimmedName
+    expression: Annotated[StorableText, Field(min_length=1)]
+    unit: StorableText = ""
+    description: StorableText = ""
+
+
+def _validate_distinct_derived_values(derived_values: list[DerivedValue]) -> list[DerivedValue]:
+    validate_distinct_derived_value_names(held.name for held in derived_values)
+    return derived_values
+
+
 class NetworkCreate(BaseModel):
     name: AddressableName
     # Trimmed for the same reason a name is: Framework.get strips before it looks the
@@ -241,6 +267,12 @@ class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+
+
+class NetworkDerivedValues(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    derived_values: Annotated[list[DerivedValue], AfterValidator(_validate_distinct_derived_values)]
 
 
 class ConstraintCheckProblem(BaseModel):
@@ -292,6 +324,7 @@ class Network(BaseModel):
     timesteps: list[str] = []
     description: str = ""
     constraints: list[Constraint] = []
+    derived_values: list[DerivedValue] = []
     component_counts: dict[str, int] = {}
 
 
@@ -318,23 +351,47 @@ class NetworkVersion(BaseModel):
     copied_from: CopiedFrom | None = None
 
 
+class SeriesRef(BaseModel):
+    type: str
+    attribute: str
+    component: str
+
+
+class NetworkSeriesWrite(NetworkVersion):
+    created: bool
+    changed: list[SeriesRef]
+    unchanged: list[SeriesRef]
+
+
+class SeriesCsvSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Annotated[str, Field(min_length=1)]
+    attribute: Annotated[str, Field(min_length=1)]
+    components: list[str]
+    version: Annotated[str, Field(min_length=1)]
+
+
 class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
 
 
-ComponentsByType = dict[str, list[ComponentBody]]
-"""Url token to the components of that type, keyed as the outputs mapping is."""
+class CellRow(BaseModel):
+    component_type: str | None
+    component: str | None
+    total: float
+    values: list[float | None] | None
 
 
-class NetworkComponents(BaseModel):
-    version_id: str | None = None
-    components: ComponentsByType
+class CellValues(BaseModel):
+    dimensions: list[Dimension]
+    rows: list[CellRow]
 
 
 class ConstraintResult(BaseModel):
     name: str
-    dual: float | None
-    binding: bool
+    dual: float | CellValues | None
+    binding: bool | CellValues
 
 
 class NetworkResults(BaseModel):
@@ -407,8 +464,8 @@ class ComponentOperationKind(StrEnum):
 
 
 class ComponentOperation(BaseModel):
-    """``type`` is the url token, as in an item route's path, and ``body`` is that route's
-    body: a create's attributes, or an update's merge patch."""
+    """``type`` is the url token, as in an item route's path, and ``body`` is a create's
+    attributes or an update's merge patch."""
 
     op: ComponentOperationKind
     type: str = Field(min_length=1)
@@ -476,11 +533,6 @@ class ComponentPage(BaseModel):
     offset: int
 
 
-class VersionedComponent(BaseModel):
-    version_id: str
-    component: ComponentBody
-
-
 class WriteWarning(BaseModel):
     type: str
     location: str
@@ -542,7 +594,7 @@ class Framework(BaseModel):
 
 class ConstraintQuantity(BaseModel):
     name: str
-    kind: str
+    kind: AttributeKind
     filter_keys: list[str]
 
 
@@ -563,6 +615,7 @@ class Capability(BaseModel):
 
 class Capabilities(BaseModel):
     network_history: Capability
+    run_measures: Capability
 
 
 class NewerRelease(BaseModel):
@@ -580,7 +633,7 @@ class AppVersion(BaseModel):
 class ComponentTypeSummary(BaseModel):
     component_type: str
     url_token: str
-    description: str
+    description: OptInDescription = None
     field_count: int
 
 
@@ -595,6 +648,10 @@ class StandardType(BaseModel):
 
 class StandardTypePage(BaseModel):
     items: list[StandardType]
+
+
+class SolveOption(ModelSolveOption):
+    description: OptInDescription = None  # type: ignore[assignment]
 
 
 class SolveOptionPage(BaseModel):
@@ -619,13 +676,14 @@ class FieldReference(BaseModel):
 class FieldDescription(BaseModel):
     name: str
     display_name: str
-    description: str
+    description: OptInDescription = None
     value_type: ValueType
     unit: str | None
     default: MetadataValue | None
     required: bool | None
     series_support: SeriesSupport
     is_output: bool
+    kind: AttributeKind
     curve: CurveSupport | None
     references: FieldReference | None
     default_rank: int | None
@@ -649,7 +707,7 @@ class IncomingReference(BaseModel):
 class ComponentTypeDescription(BaseModel):
     component_type: str
     url_token: str
-    description: str
+    description: OptInDescription = None
     fields: list[FieldDescription]
     port_families: list[PortFamily]
     referenced_by: list[IncomingReference]
@@ -826,6 +884,17 @@ class ConstraintComparison(BaseModel):
     changed: list[ChangedConstraint]
 
 
+class ChangedDerivedValue(BaseModel):
+    name: str
+    fields: list[FieldChange]
+
+
+class DerivedValueComparison(BaseModel):
+    added: list[DerivedValue]
+    removed: list[DerivedValue]
+    changed: list[ChangedDerivedValue]
+
+
 class ComparisonSummary(BaseModel):
     added: int
     removed: int
@@ -840,6 +909,7 @@ class NetworkVersionComparison(BaseModel):
     components: dict[str, ComponentTypeComparison]
     series: SeriesComparison
     constraints: ConstraintComparison
+    derived_values: DerivedValueComparison
     summary: ComparisonSummary
     """Components only, across every type."""
 
@@ -872,3 +942,99 @@ class RunResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+
+
+class DerivedValueCellRow(BaseModel):
+    """As a constraint's ``CellRow``, where a cell holding no value, such as a
+    component the version lacks, is null."""
+
+    component_type: str | None
+    component: str | None
+    total: ExtendedFloat | None
+    values: list[ExtendedFloat | None] | None
+
+
+class DerivedValueCells(BaseModel):
+    dimensions: list[Dimension]
+    rows: list[DerivedValueCellRow]
+
+
+class DerivedValueResult(BaseModel):
+    name: str
+    expression: str
+    unit: str
+    description: str
+    value: DerivedValueCells | None
+    """Null where ``problem`` says why the value could not be worked out."""
+    problem: ConstraintCheckProblem | None
+
+
+class DerivedValueResults(BaseModel):
+    version_id: str
+    """The version whose results were read."""
+    authoring_run_id: str | None
+    timesteps: list[str]
+    derived_values: list[DerivedValueResult]
+
+
+class ExpressionPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: ExpressionMode
+    reference: Annotated[StorableText, Field(min_length=1)]
+    limit: Annotated[int, Field(ge=1, le=100)] = 5
+
+
+class PreviewedComponent(BaseModel):
+    component_type: str
+    component: str
+
+
+class ExpressionPreview(BaseModel):
+    version_id: str
+    """The version read: in the derived mode, the one holding the latest results where
+    there is one."""
+    timesteps: list[str]
+    matched: int
+    components: list[PreviewedComponent]
+    value: DerivedValueCells | None
+    """Null for a selection, and for a variable or a result in a constraint or before a
+    solve."""
+    problem: ConstraintCheckProblem | None
+
+
+class MeasureQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    measures: list[str] = []
+    group_by: list[str] = [COMPONENT_TYPE_KEY, COMPONENT_KEY]
+    filters: dict[str, list[str]] = {}
+    over_time: bool = False
+
+    @field_validator("measures")
+    @classmethod
+    def _validate_declared_measures(cls, measures: list[str]) -> list[str]:
+        unknown = [name for name in measures if find_measure(name) is None]
+        if unknown:
+            raise ValueError(f"no measure is called {', '.join(map(repr, unknown))}")
+        return measures
+
+
+class MeasureRow(BaseModel):
+    group: dict[str, str | None]
+    total: float
+    values: list[float] | None
+
+
+class MeasureValues(BaseModel):
+    name: str
+    unit: str
+    dimensions: list[str]
+    rows: list[MeasureRow]
+
+
+class RunMeasures(BaseModel):
+    run_id: str
+    timesteps: list[str]
+    group_by: list[str]
+    measures: list[MeasureValues]

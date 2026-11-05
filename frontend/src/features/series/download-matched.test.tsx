@@ -22,6 +22,7 @@ import {
 	network,
 	networkPage,
 } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
 	screen,
@@ -29,8 +30,15 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
-import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
+import {
+	answerUnchanged,
+	capturePatches,
+	serveSeriesCsv,
+	serveTypeSeries,
+	WIDE_SERIES,
+} from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const downloads = captureDownloads();
 
@@ -42,32 +50,24 @@ const GENERATOR = componentTypeDescription("Generator", "generators", {
 		field("carrier", { display_name: "Carrier", value_type: "string" }),
 		field("p_max_pu", {
 			display_name: "P Max Pu",
-			unit: "per unit",
+			unit: WIDE_SERIES.unit,
 			default: 1,
 			series_support: "optional",
 		}),
 	],
 });
 
-const NAMES = Array.from(
-	{ length: 20 },
-	(_, index) => `G${String(index + 1).padStart(2, "0")}`,
-);
-const carrierOf = (name: string) =>
-	Number(name.slice(1)) % 2 === 0 ? "wind" : "solar";
-const WITHOUT = new Set(["G04"]);
-const HELD: Record<string, ExtendedFloat[]> = Object.fromEntries(
-	NAMES.filter((name) => !WITHOUT.has(name)).map((name, index) => [
-		name,
-		[index, index + 0.5, index === 3 ? "NaN" : index + 0.25],
-	]),
+const HELD = WIDE_SERIES.series;
+
+const HOLDERS = WIDE_SERIES.components.filter(
+	(name) => HELD[name] !== undefined,
 );
 
-function arrangeSet(lengthOf: (name: string) => number = () => LABELS.length) {
+function arrangeSet() {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-7",
-		timesteps: LABELS,
-		component_counts: { generators: NAMES.length },
+		timesteps: WIDE_SERIES.timesteps,
+		component_counts: { generators: WIDE_SERIES.components.length },
 	});
 	server.use(
 		getGetNetworkMockHandler(iberia),
@@ -80,8 +80,8 @@ function arrangeSet(lengthOf: (name: string) => number = () => LABELS.length) {
 		getGetFrameworkComponentTypeMockHandler(GENERATOR),
 		getListComponentsMockHandler(
 			componentPage(
-				NAMES.map((name) =>
-					component("Generator", name, { carrier: carrierOf(name) }),
+				WIDE_SERIES.components.map((name) =>
+					component("Generator", name, { carrier: "wind" }),
 				),
 			),
 		),
@@ -90,72 +90,62 @@ function arrangeSet(lengthOf: (name: string) => number = () => LABELS.length) {
 			series: {
 				generators: {
 					p_max_pu: Object.fromEntries(
-						Object.keys(HELD).map((name) => [name, lengthOf(name)]),
+						HOLDERS.map((name) => [name, WIDE_SERIES.timesteps.length]),
 					),
 				},
 			},
 		}),
 	);
-	return serveTypeSeries(HELD);
+	return serveTypeSeries(HELD, WIDE_SERIES.timesteps);
 }
 
-async function renderSet(filter?: Record<string, string[]>) {
-	const search = `?attribute=p_max_pu${
-		filter === undefined
-			? ""
-			: `&filter=${encodeURIComponent(JSON.stringify(filter))}`
-	}`;
-	await renderWithRouter({ initialLocation: `${PAGE}${search}` });
+async function renderSet() {
+	await renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu`,
+	});
 	await screen.findByRole("heading", { level: 1, name: /p_max_pu/ });
 }
 
-const WIND = NAMES.filter((name) => carrierOf(name) === "wind");
-
-test("Download CSV writes every matched generator's series, not only the page's, reading eight at a time at one version", async () => {
-	// Arrange
-	const reads = arrangeSet();
-	await renderSet({ carrier: ["wind"] });
-	const button = await screen.findByRole("button", {
-		name: "Download CSV of the 10 matched",
+const matchedButton = () =>
+	screen.findByRole("button", {
+		name: `Download CSV of the ${WIDE_SERIES.components.length} matched`,
 	});
-	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
-	reads.length = 0;
+
+test("Download CSV saves the file the server writes for every matched generator, at the version the board shows", async () => {
+	// Arrange
+	arrangeSet();
+	const requests = serveSeriesCsv(() => WIDE_SERIES.csv);
+	await renderSet();
 
 	// Act
-	await userEvent.click(button);
+	await userEvent.click(await matchedButton());
 	await waitFor(() => expect(downloads).toHaveLength(1));
 
 	// Assert
-	const holders = WIND.filter((name) => !WITHOUT.has(name));
-	expect(reads.map(({ components }) => components)).toEqual([
-		holders.slice(0, 8),
-		holders.slice(8),
+	expect(requests.map(({ body }) => body)).toEqual([
+		{
+			type: "generators",
+			attribute: "p_max_pu",
+			components: WIDE_SERIES.components,
+			version: "v-7",
+		},
 	]);
-	expect(reads.map(({ version }) => version)).toEqual([null, "v-7"]);
 	expect(downloads[0]?.fileName).toBe("generators-p_max_pu.csv");
-	const lines = ((await downloads[0]?.text) ?? "").split("\r\n");
-	expect(lines).toEqual([
-		`timestep,${holders.map((name) => `${name} [per unit]`).join(",")}`,
-		...LABELS.map((label, step) =>
-			[label, ...holders.map((name) => String(HELD[name]?.[step]))].join(","),
-		),
-	]);
+	expect(await downloads[0]?.text).toBe(WIDE_SERIES.csv);
+	expect(
+		await screen.findByText("Downloaded the CSV of p_max_pu."),
+	).toBeInTheDocument();
 });
 
-test("a downloaded file imported through Import a sheet matches every column and writes the same values back, reading no series to plan", async () => {
+test("the server's file imported through Import a sheet matches every column, writes the same values back and reports every column unchanged", async () => {
 	// Arrange
-	const reads = arrangeSet();
-	const patches = capturePatches();
+	arrangeSet();
+	serveSeriesCsv(() => WIDE_SERIES.csv);
+	const patches = capturePatches(answerUnchanged());
 	await renderSet();
-	await userEvent.click(
-		await screen.findByRole("button", {
-			name: "Download CSV of the 20 matched",
-		}),
-	);
+	await userEvent.click(await matchedButton());
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	const text = (await downloads[0]?.text) ?? "";
-	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
-	reads.length = 0;
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Import a sheet" }));
@@ -166,41 +156,58 @@ test("a downloaded file imported through Import a sheet matches every column and
 		dialog.getByLabelText("File", { selector: "input" }),
 		new File([text], "generators-p_max_pu.csv", { type: "text/csv" }),
 	);
-	const columns = within(await dialog.findByRole("list", { name: "Columns" }));
+	await dialog.findByRole("list", { name: "Columns" });
+	await userEvent.click(
+		dialog.getByRole("button", {
+			name: `Import ${HOLDERS.length} series`,
+		}),
+	);
 
 	// Assert
-	expect(columns.getAllByText("Replaces its series")).toHaveLength(19);
-	expect(columns.queryByText("New series")).not.toBeInTheDocument();
-	expect(dialog.getByText("19 replaced")).toBeInTheDocument();
-	expect(reads).toEqual([]);
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Import 19 series" }),
-	);
 	await waitFor(() => expect(patches).toHaveLength(1));
-	expect(patches[0]?.body).toEqual({ generators: { p_max_pu: HELD } });
+	// Through JSON, as the request carried it, so the -0 the fixture holds reads as 0.
+	const held: Record<string, ExtendedFloat[]> = JSON.parse(
+		JSON.stringify(HELD),
+	);
+	expect(patches[0]?.body).toEqual({ generators: { p_max_pu: held } });
+	expect(
+		await screen.findByText(`Nothing changed: ${HOLDERS.length} unchanged.`),
+	).toBeInTheDocument();
 });
 
-test("a matched set past ten million values is refused with its count before any series is read", async () => {
+test("an import the server finds unchanged but answers at a newer version refreshes the series the page holds", async () => {
 	// Arrange
-	const reads = arrangeSet(() => 600_000);
+	const reads = arrangeSet();
+	serveSeriesCsv(() => WIDE_SERIES.csv);
+	capturePatches(answerUnchanged("v-9"));
 	await renderSet();
-	const button = await screen.findByRole("button", {
-		name: "Download CSV of the 20 matched",
-	});
+	await userEvent.click(await matchedButton());
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const text = (await downloads[0]?.text) ?? "";
+	await userEvent.click(screen.getByRole("button", { name: "Import a sheet" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	await userEvent.upload(
+		dialog.getByLabelText("File", { selector: "input" }),
+		new File([text], "generators-p_max_pu.csv", { type: "text/csv" }),
+	);
+	await dialog.findByRole("list", { name: "Columns" });
 	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
 	reads.length = 0;
 
 	// Act
-	await userEvent.click(button);
+	await userEvent.click(
+		dialog.getByRole("button", {
+			name: `Import ${HOLDERS.length} series`,
+		}),
+	);
 
 	// Assert
 	expect(
-		await screen.findByText(
-			"The 19 series hold 11,400,000 values, over the limit of 10,000,000. Filter to fewer.",
-		),
+		await screen.findByText(`Nothing changed: ${HOLDERS.length} unchanged.`),
 	).toBeInTheDocument();
-	expect(reads).toEqual([]);
-	expect(downloads).toEqual([]);
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
 });
 
 async function typeInto(row: number, name: string, text: string) {
@@ -208,34 +215,76 @@ async function typeInto(row: number, name: string, text: string) {
 		await screen.findByTestId(gridTestId.cell(String(row), name)),
 	);
 	const input = await screen.findByRole("textbox", {
-		name: `${name} at ${LABELS[row]}`,
+		name: `${name} at ${WIDE_SERIES.timesteps[row]}`,
 	});
 	await userEvent.clear(input);
 	await userEvent.type(input, `${text}{Enter}`);
 }
 
-test("Download CSV writes the draft's edited cells over the saved values, and a series the draft adds as a column", async () => {
+test("with unsaved edits, Download CSV asks to save the draft first, then downloads the file of the version the save made", async () => {
 	// Arrange
 	arrangeSet();
+	const patches = capturePatches();
+	const requests = serveSeriesCsv(() => WIDE_SERIES.csv);
 	await renderSet();
-	await typeInto(0, "G01", "9");
-	await typeInto(1, "G04", "7");
-	const button = await screen.findByRole("button", {
-		name: "Download CSV of the 20 matched",
-	});
+	await typeInto(0, "plain", "9");
 
 	// Act
-	await userEvent.click(button);
+	await userEvent.click(await matchedButton());
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Save the series draft before downloading",
+		}),
+	);
+	expect(requests).toEqual([]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
 	await waitFor(() => expect(downloads).toHaveLength(1));
 
 	// Assert
-	const lines = ((await downloads[0]?.text) ?? "").split("\r\n");
-	const header = lines[0]?.split(",") ?? [];
-	const column = (name: string) =>
-		lines
-			.slice(1)
-			.map((line) => line.split(",")[header.indexOf(`${name} [per unit]`)]);
-	expect(column("G01")).toEqual(["9", "0.5", "0.25"]);
-	expect(column("G04")).toEqual(["", "7", ""]);
-	expect(column("G02")).toEqual(["1", "1.5", "1.25"]);
+	expect(patches).toHaveLength(1);
+	expect(patches[0]?.ifMatch).toBe('"v-7"');
+	expect(requests.map(({ body }) => body.version)).toEqual(["v-10"]);
+	expect(await downloads[0]?.text).toBe(WIDE_SERIES.csv);
+});
+
+test("a refused download shows the server's reason in a toast and saves no file", async () => {
+	// Arrange
+	arrangeSet();
+	serveSeriesCsv(() =>
+		problemResponse(
+			404,
+			"version-not-found",
+			"network 'iberia-base' holds no version 'v-7'",
+		),
+	);
+	await renderSet();
+
+	// Act
+	await userEvent.click(await matchedButton());
+
+	// Assert
+	expect(
+		await screen.findByText("network 'iberia-base' holds no version 'v-7'"),
+	).toBeInTheDocument();
+	expect(downloads).toEqual([]);
+});
+
+test("Download CSV of an input sends no results_downloaded", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSet();
+	serveSeriesCsv(() => WIDE_SERIES.csv);
+	await renderSet();
+
+	// Act
+	await userEvent.click(await matchedButton());
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	expect(track).not.toHaveBeenCalledWith(
+		"results_downloaded",
+		expect.anything(),
+	);
 });

@@ -42,6 +42,7 @@ import {
 import { FitSection } from "./fit-section";
 import type { SeriesAddress } from "./series-read";
 import { SaveProblems, SeriesWriteDialog, useSeriesSave } from "./series-save";
+import { trackSeriesWritten } from "./track-series";
 
 export const MAX_BYTES = 50_000_000;
 
@@ -231,10 +232,9 @@ function LoadSeries({
 					description: ready.description,
 				});
 				if (outcome === "unchanged") {
-					toast(
-						`Nothing to load: the file holds the ${attribute} series of ${component} already.`,
-					);
+					toast("Nothing changed.");
 				} else if (outcome === "saved") {
+					trackSeriesWritten("series_uploaded", [address.type]);
 					toast.success(`Loaded ${attribute} for ${component}.`);
 				}
 				if (outcome !== "refused") {
@@ -496,7 +496,7 @@ function LoadSeries({
 						labels={fitted.axis.labels}
 						values={good.values}
 						points={points}
-						positions={fitted.axis.kind === "labels"}
+						isPositional={fitted.axis.kind === "labels"}
 						label="The file's points and the fitted series"
 						height={150}
 						initialSteps={

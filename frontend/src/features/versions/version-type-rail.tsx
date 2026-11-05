@@ -8,6 +8,7 @@ import { formatCount } from "#/lib/format-number";
 import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
 import type { Network } from "#/sdk/generated/model/network";
 import {
+	getGetNetworkOutputSeriesIndexQueryOptions,
 	getGetNetworkResultsQueryOptions,
 	getGetNetworkSeriesIndexSuspenseQueryOptions,
 } from "#/sdk/generated/networks/networks";
@@ -67,12 +68,20 @@ export async function prefetchVersionGrid(
 				version.version,
 			),
 		),
-		// Not ensure: a version without results answers 404, and the grid shows its
+		// Not ensure: a version without results answers 404 or 409, and the grid shows its
 		// components without outputs.
 		queryClient.prefetchQuery(
 			getGetNetworkResultsQueryOptions(version.project, version.network, {
 				version: version.version,
+				series: false,
 			}),
+		),
+		queryClient.prefetchQuery(
+			getGetNetworkOutputSeriesIndexQueryOptions(
+				version.project,
+				version.network,
+				{ version: version.version },
+			),
 		),
 		queryClient.ensureQueryData(
 			getGetNetworkSeriesIndexSuspenseQueryOptions(
@@ -99,12 +108,14 @@ export function VersionTypeRail({
 	label,
 	summary,
 	typeLink,
+	onExport,
 }: {
 	version: VersionRef;
 	type: string | undefined;
 	label: string;
 	summary: string;
 	typeLink: (urlToken: string, props: TypeLinkProps) => ReactNode;
+	onExport?: (type: string, format: "csv" | "json") => void;
 }) {
 	const network = useQuery(versionBodyQueryOptions(version));
 	const types = useQuery({
@@ -167,6 +178,7 @@ export function VersionTypeRail({
 						version={version.version}
 						type={current}
 						summary={summary}
+						onExport={onExport && ((format) => onExport(current, format))}
 					/>
 				)}
 			</div>

@@ -20,6 +20,7 @@ import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
 from tz_ps_models import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     SOLVE_TIME,
     ComponentKey,
     FailureReason,
@@ -298,6 +299,35 @@ def test_solve_reports_the_dispatch_and_the_objective() -> None:
     assert _series_of(written, "Generator", "p", "gen_1") == pytest.approx([500.0])
     # 500 MW at a marginal cost of 10.
     assert _topology_of(written)["metadata"][OBJECTIVE] == pytest.approx(5000.0)
+
+
+def _expandable_from_existing_capacity() -> NetworkModel:
+    """200 MW already built at a capital cost of 100, so PyPSA's constant is 20,000."""
+    model = _single_bus_network(generator_capacity=200)
+    generator = model.find_component(ComponentKey(name="gen_1", component_type="Generator"))
+    assert generator is not None
+    generator.p_nom_extendable = True
+    generator.capital_cost = 100
+    return model
+
+
+@requires_pypsa
+def test_solve_stores_the_constant_pypsa_took_out_of_the_objective() -> None:
+    request = replace(
+        _request_for(_expandable_from_existing_capacity()),
+        params={"include_objective_constant": True},
+    )
+
+    metadata = _topology_of(_solver().solve(request))["metadata"]
+
+    assert metadata[OBJECTIVE_CONSTANT] == pytest.approx(20_000.0)
+
+
+@requires_pypsa
+def test_solve_stores_an_objective_constant_of_nothing_by_default() -> None:
+    metadata = _topology_of(_written_by(_expandable_from_existing_capacity()))["metadata"]
+
+    assert metadata[OBJECTIVE_CONSTANT] == 0.0
 
 
 @requires_pypsa
@@ -1062,11 +1092,18 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     )
 
 
-def _solve_under_a_memory_limit(solve_memory_limit_bytes: int, scratch: Path) -> _KeptLog:
+def _solve_under_a_memory_limit(
+    solve_memory_limit_bytes: int | None,
+    scratch: Path,
+    visible_memory_bytes: int | None = None,
+    params: dict[str, Any] | None = None,
+) -> _KeptLog:
     log = _KeptLog()
-    limits = SolveLimits(536_870_912, scratch, solve_memory_limit_bytes)
+    limits = SolveLimits(536_870_912, scratch, solve_memory_limit_bytes, visible_memory_bytes)
     solver = PyPSASolver(SolverDependencies(InMemoryObjectStore(), limits, log_poll_seconds=1.0))
-    request = replace(_request_for(_single_bus_network(generator_capacity=2000)), log=log)
+    request = replace(
+        _request_for(_single_bus_network(generator_capacity=2000)), params=params or {}, log=log
+    )
     solver.solve(request)
     return log
 
@@ -1090,6 +1127,45 @@ def test_a_solve_estimated_under_its_memory_limit_logs_no_warning(tmp_path: Path
     log = _solve_under_a_memory_limit(28 * 1024**3, tmp_path)
 
     # Assert
+    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+
+
+@requires_pypsa
+def test_a_solve_with_no_limit_estimated_over_the_machines_memory_warns_of_swap(
+    tmp_path: Path,
+) -> None:
+    # Act
+    log = _solve_under_a_memory_limit(None, tmp_path, visible_memory_bytes=1024**2)
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Model status") == 1
+    assert (
+        log.count(
+            LogSource.COMPOSER,
+            "more than this machine's 1.0 MiB; it may use swap and take a long time.",
+        )
+        == 1
+    )
+
+
+@requires_pypsa
+def test_a_solve_with_no_limit_estimated_under_the_machines_memory_logs_no_warning(
+    tmp_path: Path,
+) -> None:
+    # Act
+    log = _solve_under_a_memory_limit(None, tmp_path, visible_memory_bytes=28 * 1024**3)
+
+    # Assert
+    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+
+
+@requires_pypsa
+def test_a_solve_with_limits_as_bounds_logs_no_warning(tmp_path: Path) -> None:
+    # Act
+    log = _solve_under_a_memory_limit(1024**2, tmp_path, params={"limits_as_bounds": True})
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Model status") == 1
     assert log.count(LogSource.COMPOSER, "This solve may need") == 0
 
 

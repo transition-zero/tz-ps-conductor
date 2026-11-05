@@ -19,6 +19,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -96,12 +97,15 @@ VERSION = Table(
     Column("copied_from_network", Text, nullable=True),
     Column("copied_from_version_id", Text, nullable=True),
     Column("authoring_import_id", Text, nullable=True),
+    Column("authoring_workflow_run_id", Text, nullable=True),
+    Column("authoring_step_key", Text, nullable=True),
     Column("status", Text, nullable=False),
     Column("framework_name", Text, nullable=False),
     Column("network_description", Text, nullable=False),
     Column("metadata", JSONB, nullable=False),
     Column("timesteps", ARRAY(Text), nullable=False),
     Column("constraints", JSONB, nullable=False),
+    Column("derived_values", JSONB, nullable=False),
     Column("keyframe_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(
@@ -286,9 +290,17 @@ RUNS = Table(
     METADATA,
     Column("sequence", BigInteger, Identity(always=True), primary_key=True),
     Column("run_id", Text, nullable=False, unique=True),
+    # A kind's columns are null for every other kind.
+    Column("input_kind", Text, nullable=False),
     Column("network_project", Text, nullable=True),
     Column("network_name", Text, nullable=True),
     Column("network_version_id", Text, nullable=True),
+    Column("input_framework", Text, nullable=True),
+    Column("input_topology_key", Text, nullable=True),
+    Column("input_series_key", Text, nullable=True),
+    Column("target_kind", Text, nullable=False),
+    Column("target_topology_key", Text, nullable=True),
+    Column("target_series_key", Text, nullable=True),
     Column("solve_params_json", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("finished_at", DateTime(timezone=True), nullable=True),
@@ -365,4 +377,44 @@ IMPORTS = Table(
     Column("load_failure_reason", Text, nullable=True),
     # JSON text, as on SQLite, so both read it with one codec.
     Column("warnings", Text, nullable=True),
+)
+
+WORKFLOW_RUNS = Table(
+    "workflow_runs",
+    METADATA,
+    Column("run_id", Text, primary_key=True),
+    Column("code_hash", Text, nullable=False),
+    Column("values_json", Text, nullable=False),
+    Column("steps_json", Text, nullable=False),
+    Column("solve_params_json", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("note", Text, nullable=True),
+    # The durable executor that runs the run; a take-over moves it with a guarded write.
+    Column("executor_id", Text, nullable=True),
+    Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
+)
+
+WORKFLOW_STEPS = Table(
+    "workflow_steps",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("run_id", Text, nullable=False),
+    Column("step_key", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("error_type", Text, nullable=True),
+    Column("error_message", Text, nullable=True),
+    Column("detail", Text, nullable=True),
+    UniqueConstraint("run_id", "step_key"),
+)
+
+EXECUTOR_HEARTBEATS = Table(
+    "executor_heartbeats",
+    METADATA,
+    Column("executor_id", Text, primary_key=True),
+    Column("beat_at", Double, nullable=False),
 )

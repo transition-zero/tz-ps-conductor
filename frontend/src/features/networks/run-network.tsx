@@ -20,6 +20,7 @@ import {
 	toastProblem,
 } from "#/features/forms/problem";
 import { useRefusal } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
 import { isInFlight } from "#/features/runs/run-format";
 import {
 	choiceProblems,
@@ -106,7 +107,9 @@ export function RunNetworkButton({
 	const capabilities = useQuery(capabilitiesQueryOptions());
 	const isHistoryKept = keepsHistory(capabilities.data);
 	const solveOptions = useQuery({
-		...getListFrameworkSolveOptionsQueryOptions(network.framework),
+		...getListFrameworkSolveOptionsQueryOptions(network.framework, {
+			descriptions: true,
+		}),
 		enabled: open !== undefined,
 	});
 	const options = solveOptions.data?.items;
@@ -183,6 +186,7 @@ export function RunNetworkButton({
 			});
 			idempotencyKey.current = undefined;
 			keyedBody.current = undefined;
+			track("run_started", { framework: network.framework.toLowerCase() });
 			onStarted(run);
 			return true;
 		} catch (error) {

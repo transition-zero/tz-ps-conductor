@@ -128,6 +128,13 @@ function environment(
 async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
 	const root = path.join(scratch, "root");
 	const userData = path.join(scratch, "user-data");
+	if (packaged !== undefined) {
+		mkdirSync(userData, { recursive: true });
+		writeFileSync(
+			path.join(userData, "preferences.json"),
+			JSON.stringify({ productTipsNoticeShown: true }),
+		);
+	}
 	const { executablePath, args } = commandLine(userData);
 	const { app, stdout } = await launchReadingStdout({
 		executablePath,
@@ -260,6 +267,10 @@ test("gives the page the desktop bridge and no Node", async () => {
 			updates: Object.keys(
 				(window as { desktop?: { updates?: object } }).desktop?.updates ?? {},
 			).sort(),
+			productTips: Object.keys(
+				(window as { desktop?: { productTips?: object } }).desktop
+					?.productTips ?? {},
+			).sort(),
 		},
 		require: typeof (window as { require?: unknown }).require,
 		process: typeof (window as { process?: unknown }).process,
@@ -276,6 +287,7 @@ test("gives the page the desktop bridge and no Node", async () => {
 				"restartToInstall",
 				"setChannel",
 			],
+			productTips: ["onTokenChange", "stop", "token"],
 		},
 		require: "undefined",
 		process: "undefined",
@@ -984,6 +996,77 @@ test("a hand-set limit shows as fixed, and Use a share of memory brings the shar
 	await app.close();
 });
 
+test("No limit warns that a solve may use swap, runs one solve at a time, and saves the choice", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeVisible();
+
+	// Act
+	await settings.getByRole("button", { name: "No limit" }).click();
+
+	// Assert
+	await expect(settings.getByLabel("Memory for all solves")).toBeHidden();
+	await expect(settings.locator("#unlimited")).toHaveText("No limit");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"A large solve may use swap and take a long time.",
+	);
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeHidden();
+	await expect(settings.getByLabel("Solves at once")).toHaveValue("1");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await expect.poll(readSettingsFile).toEqual({
+		compute: { solve_memory_unlimited: true },
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
+test("a file whose no limit is not a boolean shows the refusal, and Use a share of memory removes it", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_unlimited: "true" },
+		durable: { worker_concurrency: 1 },
+	});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"Use true or false",
+	);
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(readSettingsFile).toEqual({
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
+test("a file with no limit shows it, and Use a share of memory brings the share back", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_unlimited: true },
+	});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.locator("#unlimited")).toHaveText("No limit");
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+
+	// Assert
+	await expect(settings.getByLabel("Memory for all solves")).toHaveValue("80");
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeVisible();
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeEnabled();
+	await app.close();
+});
+
 test("Save is disabled until something changes, and a share out of range is refused on its control", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({});
@@ -1536,6 +1619,60 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 	expect(readSettingsFile()).toEqual({
 		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
 	});
+	await app.close();
+});
+
+test("Product tips and surveys is on until turned off, which saves at once and restarts nothing", async () => {
+	// Arrange
+	const { app, userData, backendPids } = await launchOnFakeBackend({});
+	const pids = backendPids();
+	const settings = await openSettings(app, "Diagnostics");
+	const tips = settings.getByRole("checkbox", {
+		name: "Product tips and surveys",
+	});
+	await expect(tips).toBeChecked();
+
+	// Act
+	await tips.uncheck();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(
+		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
+	).toMatchObject({ productTips: false, productTipsNoticeShown: true });
+	expect(readSettingsFile()).toEqual({});
+	expect(backendPids()).toEqual(pids);
+	await app.close();
+});
+
+test("a build with no Userpilot token gives the page none, and no request reaches Userpilot", async () => {
+	// Arrange
+	const { app, page } = await launchOnFakeBackend({});
+	const failed = page.waitForEvent("requestfailed", (request) =>
+		request.url().includes("userpilot.io"),
+	);
+
+	const token = await page.evaluate(() =>
+		(
+			window as unknown as {
+				desktop: { productTips: { token(): Promise<string | undefined> } };
+			}
+		).desktop.productTips.token(),
+	);
+	test.skip(token !== undefined, "A release build carries the token");
+
+	// Act
+	await page.evaluate(() => {
+		const script = document.createElement("script");
+		script.src = "https://js.userpilot.io/sdk/latest.js";
+		document.head.append(script);
+	});
+
+	// Assert
+	expect(token).toBeUndefined();
+	expect((await failed).failure()?.errorText).toBe(
+		"net::ERR_BLOCKED_BY_CLIENT",
+	);
 	await app.close();
 });
 

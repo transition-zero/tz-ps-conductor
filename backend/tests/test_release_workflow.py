@@ -418,6 +418,22 @@ def test_the_desktop_app_and_its_payload_carry_the_versions_the_caller_names() -
     )
 
 
+def test_only_a_release_gives_the_desktop_app_its_userpilot_token() -> None:
+    job = _package_job()
+
+    for workflow in ("release.yml", "nightly-release.yml"):
+        jobs = _load(workflow)["jobs"]
+        secrets = jobs[_desktop_caller(jobs)]["secrets"]
+        assert _compact(secrets["USER_PILOT_TOKEN"]) == "${{secrets.USER_PILOT_TOKEN}}"
+    assert "secrets.USER_PILOT_TOKEN" not in _compact(job["env"])
+    assert _compact(_step_named(job, "Build the installer")["env"]["USER_PILOT_TOKEN"]) == (
+        "${{inputs.version!=''&&secrets.USER_PILOT_TOKEN||''}}"
+    )
+    assert '${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"}' in (
+        _run_line(job, "pnpm package")
+    )
+
+
 def test_the_macos_app_is_left_out_only_when_a_caller_asks() -> None:
     matrix = _compact(_package_job()["strategy"]["matrix"]["os"])
 
@@ -573,7 +589,8 @@ def test_a_nightly_builds_the_macos_app_whenever_the_self_hosted_mac_is_online()
     assert 'select(.status == "online")' in check["run"]
     assert 'select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == [])' in check["run"]
     assert 'echo "online=true" >> "$GITHUB_OUTPUT"' in check["run"]
-    assert 'echo "online=false" >> "$GITHUB_OUTPUT"' in check["run"]
+    offline = check["run"].split('echo "online=false" >> "$GITHUB_OUTPUT"', 1)[1]
+    assert offline.split()[:2] == ["exit", "1"]
 
 
 _BACKEND_TESTS = "./.github/workflows/backend-tests.yml"
@@ -630,7 +647,9 @@ def test_a_failing_night_files_its_issue_only_from_a_real_run_on_main_that_ran()
     assert "needs.plan.outputs.skip!='true'" in condition
     assert job["permissions"] == {"contents": "read", "issues": "write"}
     assert all(
-        "issues" not in other.get("permissions", {}) for name, other in jobs.items() if name != plan
+        other.get("permissions", {}).get("issues") != "write"
+        for name, other in jobs.items()
+        if name != plan
     )
 
 

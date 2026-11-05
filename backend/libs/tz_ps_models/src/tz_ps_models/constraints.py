@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
-from tz_ps_constraints import ConstraintSyntaxError, parse_constraint
+from tz_ps_expressions import AttributeKind, ConstraintSyntaxError, parse_constraint
 
 from tz_ps_models.types import NamedModel, StorableText
 
@@ -58,10 +58,7 @@ class ConstraintQuantity(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str
-    kind: str
-    """The framework's own word for how the quantity enters a solve. PyPSA's are
-    ``capacity`` (a variable when extendable, else a constant), ``dispatch`` and
-    ``input``; Calliope's are ``investment`` and ``dispatch``."""
+    kind: AttributeKind
 
     filter_keys: tuple[str, ...]
 

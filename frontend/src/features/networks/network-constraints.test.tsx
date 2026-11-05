@@ -13,18 +13,19 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const CONSTRAINTS = "*/projects/:project/networks/:name/constraints";
 
 const CHARGE: Constraint = {
 	name: "Battery balance",
 	expression:
-		'sum(Link.p_nom[carrier="battery charger"]) == sum(Link.p_nom[carrier="battery discharger"])',
+		'sum(Link[carrier="battery charger"].p_nom) == sum(Link[carrier="battery discharger"].p_nom)',
 	description: "Charger and discharger sized together",
 };
 const CAP: Constraint = {
 	name: "Gas cap",
-	expression: 'sum(Generator.p[carrier="gas"]) <= 4000',
+	expression: 'sum(Generator[carrier="gas"].p) <= 4000',
 };
 
 interface Sent {
@@ -277,7 +278,7 @@ test("Editing a constraint keeps its own name without calling it in use", async 
 	// Act
 	await fillDialog(dialog, {
 		name: "gas cap",
-		expression: 'sum(Generator.p[carrier="gas"]) <= 3000',
+		expression: 'sum(Generator[carrier="gas"].p) <= 3000',
 	});
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
@@ -379,7 +380,7 @@ test("A stale save offers to reload, and the next save names the version reloade
 	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
 	await fillDialog(dialog, {
 		name: "Wind floor",
-		expression: 'sum(Generator.p[carrier="wind"]) >= 10',
+		expression: 'sum(Generator[carrier="wind"].p) >= 10',
 	});
 
 	// Act
@@ -403,4 +404,86 @@ test("A stale save offers to reload, and the next save names the version reloade
 			state.written[1]?.body as { constraints: Constraint[] } | undefined
 		)?.constraints.map((constraint) => constraint.name),
 	).toEqual(["Battery balance", "Gas cap", "Wind floor"]);
+});
+
+test("a saved constraint sends constraints_saved once, with the count and no name or text", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveConstraints([CHARGE]);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Gas cap",
+		expression: CAP.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	await screen.findByText("Saved constraint Gas cap.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("constraints_saved", { count: 2 });
+});
+
+test("a deleted constraint sends constraints_saved with the count left", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveConstraints([CHARGE, CAP]);
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Gas cap" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Delete constraint" }),
+	);
+
+	// Assert
+	await screen.findByText("Deleted constraint Gas cap.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("constraints_saved", { count: 1 });
+});
+
+test("a refused constraint save sends save_refused with the problem's slug and no text", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () =>
+			problemResponse(422, "invalid-constraints", "A constraint is invalid.", {
+				errors: [
+					{
+						location: "body.constraints.1.expression",
+						message: "Unknown quantity Generator.pp.",
+						position: 4,
+					},
+				],
+			}),
+		),
+	);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Gas cap",
+		expression: "sum(Generator.pp) <= 1",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	await within(dialog).findByText("Unknown quantity Generator.pp.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("save_refused", {
+		what: "constraints",
+		reason: "invalid-constraints",
+	});
 });

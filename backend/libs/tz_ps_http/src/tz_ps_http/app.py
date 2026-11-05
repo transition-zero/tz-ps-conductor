@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
     CorruptRecordError,
@@ -24,6 +25,7 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ReservedProjectError,
     RunNotFoundError,
+    RunValuesNotKeptError,
     SeriesChangeRefusedError,
     StorageUnwritableError,
     UnknownResultError,
@@ -34,6 +36,7 @@ from tz_ps_models import (
     ConstraintProblem,
     ConstraintsNotSupportedError,
     InvalidConstraintsError,
+    InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     InvalidSolveParamsError,
     UnknownComponentTypeError,
@@ -43,6 +46,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import set_log_context
 from tz_ps_runner import (
+    ResultNotStoredError,
     RunCancelledError,
     RunFinishedError,
     RunNotFinishedError,
@@ -134,9 +138,10 @@ class _CarriesRunId(Protocol):
 
     An exception handler is only ever handed a plain ``Exception``, so the functions
     below cannot read ``run_id`` off it without help. ``RunNotFoundError``,
-    ``RunNotFinishedError``, ``RunCancelledError``, ``RunFinishedError`` and
-    ``RunWritingResultsError`` set ``run_id`` in their ``__init__`` and are the only errors
-    routed to those functions, so the cast below is always safe.
+    ``RunNotFinishedError``, ``RunCancelledError``, ``RunFinishedError``,
+    ``RunWritingResultsError`` and ``ResultNotStoredError`` set ``run_id`` in their
+    ``__init__`` and are the only errors routed to those functions, so the cast below is
+    always safe.
     """
 
     run_id: str
@@ -171,6 +176,12 @@ def _build_run_has_finished_detail(exc: Exception) -> str:
 def _build_run_is_writing_results_detail(exc: Exception) -> str:
     return (
         f"run {cast(_CarriesRunId, exc).run_id!r} is writing its results, so it cannot be cancelled"
+    )
+
+
+def _build_result_not_stored_detail(exc: Exception) -> str:
+    return (
+        f"run {cast(_CarriesRunId, exc).run_id!r} writes its result to a handover, not to a version"
     )
 
 
@@ -308,8 +319,23 @@ def _build_constraint_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [_build_constraint_error(problem).model_dump() for problem in problems]}
 
 
-def _build_constraint_error(problem: ConstraintProblem) -> LocatedError:
-    location = _build_location(("body", "constraints", problem.index, "expression"))
+def _build_invalid_derived_values_detail(exc: Exception) -> str:
+    return cast(InvalidDerivedValuesError, exc).summary
+
+
+def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
+    problems = cast(InvalidDerivedValuesError, exc).problems
+    return {
+        "errors": [
+            _build_constraint_error(problem, "derived_values").model_dump() for problem in problems
+        ]
+    }
+
+
+def _build_constraint_error(
+    problem: ConstraintProblem, listed: str = "constraints"
+) -> LocatedError:
+    location = _build_location(("body", listed, problem.index, "expression"))
     if problem.position is None:
         return LocatedError(location=location, message=problem.message)
     return PositionedError(location=location, message=problem.message, position=problem.position)
@@ -448,6 +474,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),
+    ResultNotStoredError: Problem(
+        409, "result-not-stored", "Run result is not stored", _build_result_not_stored_detail
+    ),
     NetworkNotSolvedError: Problem(
         409, "network-not-solved", "Network has no results", _network_not_solved
     ),
@@ -502,6 +531,14 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ConstraintsNotSupportedError: Problem(
         422, "constraints-not-supported", "Framework takes no constraints"
     ),
+    InvalidDerivedValuesError: Problem(
+        422,
+        "invalid-derived-values",
+        "Invalid derived values",
+        _build_invalid_derived_values_detail,
+        _build_derived_value_problems,
+        log_detail=str,
+    ),
     InvalidSolveParamsError: Problem(
         422,
         "invalid-solve-params",
@@ -535,6 +572,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkRenameNotSupportedError: Problem(
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
+    RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")
@@ -702,6 +740,11 @@ async def _stop_dependencies_after_a_failure() -> None:
             logger.exception("%s failed after a failed startup", stop.__name__)
 
 
+_GZIP_LEVEL = 1
+"""A 7.5 MB component list measured 1.05 MB in 0.04 s at level 1, and 0.75 MB in 0.51 s at
+level 9."""
+
+
 def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
     is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
@@ -717,6 +760,7 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
         # whenever OTEL_EXPORTER_OTLP_ENDPOINT is set.
         telemetry={"auto_configure": False},
     )
+    app.add_middleware(GZipMiddleware, compresslevel=_GZIP_LEVEL)
     app.add_middleware(CorrelationIdMiddleware)
     if allowed_origins:
         app.add_middleware(

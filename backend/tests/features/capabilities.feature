@@ -38,6 +38,25 @@ Feature: What this server can do
     And network history is not available, because "git-not-installed"
     And the network history detail is "git is not installed. Install git, or set storage.warehouse_kind."
 
+  Scenario: A versioned warehouse keeps the measures a run computes
+    Given a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the API answers 200
+    And run measures are available, because "configured"
+
+  Scenario: An unversioned warehouse keeps the measures a run computes
+    Given a running API against an empty unversioned warehouse
+    When the capabilities are read
+    Then the API answers 200
+    And run measures are available, because "configured"
+
+  Scenario: A warehouse that keeps no run values says that a run's measures cannot be read
+    Given a running API against an empty warehouse that keeps no run values
+    When the capabilities are read
+    Then the API answers 200
+    And run measures are not available, because "storage-keeps-no-measures"
+    And the run measures detail is "This storage does not keep the measures a run computes. Set storage.warehouse_kind to GIT or NON_VERSIONED to keep them."
+
   Scenario: The capabilities are served with an ETag, to be revalidated before reuse
     Given a running API against an empty versioned warehouse
     When the capabilities are read

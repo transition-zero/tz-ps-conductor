@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -51,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { AttributeKind } from './attributeKind.ts';
 import type { CurveSupport } from './curveSupport.ts';
 import type { FieldReference } from './fieldReference.ts';
 import type { SeriesSupport } from './seriesSupport.ts';
@@ -60,7 +62,8 @@ export interface FieldDescription {
   /** The attribute a component body carries, e.g. `p_nom`. */
   name: string;
   display_name: string;
-  description: string;
+  /** Present only when the read is sent `descriptions=true`. */
+  description?: string;
   value_type: ValueType;
   /**
      * The field's unit, or null where the framework states none.
@@ -80,6 +83,7 @@ export interface FieldDescription {
   series_support: SeriesSupport;
   /** Whether a solve writes the field, rather than a client. */
   is_output: boolean;
+  kind: AttributeKind;
   /** The piecewise curve the field can hold in place of a value, or null where it holds none. */
   curve: CurveSupport | null;
   /** What the field's value names, or null where it names nothing. For a `component` reference the value is the target component's `name`; for an `attribute` reference it is an attribute's name, e.g. `co2_emissions`. */

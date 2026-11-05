@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -56,12 +57,17 @@ import {
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
 import type {
+  DerivedValueResults,
+  MeasureQuery,
   Run,
+  RunCreate,
   RunLogPage,
+  RunMeasures,
   RunPage,
   RunResults
 } from '../model';
@@ -69,17 +75,19 @@ import type {
 import {
   getCancelRunResponseMock,
   getCreateRunResponseMock,
+  getGetRunDerivedValuesResponseMock,
   getGetRunLogResponseMock,
   getGetRunResponseMock,
   getGetRunResultsResponseMock,
-  getListRunsResponseMock
+  getListRunsResponseMock,
+  getQueryRunMeasuresResponseMock
 } from './runs.faker.ts';
 
-export { getCreateRunResponseMock, getListRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock } from './runs.faker.ts';
+export { getCreateRunResponseMock, getListRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock, getGetRunDerivedValuesResponseMock, getQueryRunMeasuresResponseMock } from './runs.faker.ts';
 
 
-export const getCreateRunMockHandler = (overrideResponse?: Run | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
-  return http.post('*/projects/:project/networks/:name/runs', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getCreateRunMockHandler = (overrideResponse?: Run | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }, RunCreate>>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
+  return http.post<{ project: string; name: string }, RunCreate>('*/projects/:project/networks/:name/runs', async (info: Parameters<HttpResponseResolver<{ project: string; name: string }, RunCreate>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -90,8 +98,8 @@ export const getCreateRunMockHandler = (overrideResponse?: Run | ((info: Paramet
   }, options)
 }
 
-export const getListRunsMockHandler = (overrideResponse?: RunPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<RunPage> | RunPage), options?: RequestHandlerOptions) => {
-  return http.get('*/runs', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListRunsMockHandler = (overrideResponse?: RunPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<RunPage> | RunPage), options?: RequestHandlerOptions) => {
+  return http.get('*/runs', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -102,8 +110,8 @@ export const getListRunsMockHandler = (overrideResponse?: RunPage | ((info: Para
   }, options)
 }
 
-export const getGetRunMockHandler = (overrideResponse?: Run | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
-  return http.get('*/runs/:id', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetRunMockHandler = (overrideResponse?: Run | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
+  return http.get<{ id: string }>('*/runs/:id', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -114,8 +122,8 @@ export const getGetRunMockHandler = (overrideResponse?: Run | ((info: Parameters
   }, options)
 }
 
-export const getCancelRunMockHandler = (overrideResponse?: Run | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
-  return http.post('*/runs/:id/cancel', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getCancelRunMockHandler = (overrideResponse?: Run | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
+  return http.post<{ id: string }>('*/runs/:id/cancel', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -126,8 +134,8 @@ export const getCancelRunMockHandler = (overrideResponse?: Run | ((info: Paramet
   }, options)
 }
 
-export const getGetRunLogMockHandler = (overrideResponse?: RunLogPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<RunLogPage> | RunLogPage), options?: RequestHandlerOptions) => {
-  return http.get('*/runs/:id/log', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetRunLogMockHandler = (overrideResponse?: RunLogPage | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<RunLogPage> | RunLogPage), options?: RequestHandlerOptions) => {
+  return http.get<{ id: string }>('*/runs/:id/log', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -138,13 +146,37 @@ export const getGetRunLogMockHandler = (overrideResponse?: RunLogPage | ((info: 
   }, options)
 }
 
-export const getGetRunResultsMockHandler = (overrideResponse?: RunResults | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<RunResults> | RunResults), options?: RequestHandlerOptions) => {
-  return http.get('*/runs/:id/results', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetRunResultsMockHandler = (overrideResponse?: RunResults | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<RunResults> | RunResults), options?: RequestHandlerOptions) => {
+  return http.get<{ id: string }>('*/runs/:id/results', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getGetRunResultsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getGetRunDerivedValuesMockHandler = (overrideResponse?: DerivedValueResults | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<DerivedValueResults> | DerivedValueResults), options?: RequestHandlerOptions) => {
+  return http.get<{ id: string }>('*/runs/:id/derived-values', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetRunDerivedValuesResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getQueryRunMeasuresMockHandler = (overrideResponse?: RunMeasures | ((info: Parameters<HttpResponseResolver<{ id: string }, MeasureQuery>>[0]) => Promise<RunMeasures> | RunMeasures), options?: RequestHandlerOptions) => {
+  return http.post<{ id: string }, MeasureQuery>('*/runs/:id/measures\\:query', async (info: Parameters<HttpResponseResolver<{ id: string }, MeasureQuery>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getQueryRunMeasuresResponseMock(),
       { status: 200
       })
   }, options)
@@ -155,5 +187,7 @@ export const getRunsMock = () => [
   getGetRunMockHandler(),
   getCancelRunMockHandler(),
   getGetRunLogMockHandler(),
-  getGetRunResultsMockHandler()
+  getGetRunResultsMockHandler(),
+  getGetRunDerivedValuesMockHandler(),
+  getQueryRunMeasuresMockHandler()
 ]

@@ -72,16 +72,32 @@ Feature: Describing the installed frameworks over HTTP
     And the response carries no body
     And the ETag is the one the first read was served
 
+  Scenario Outline: <read> leaves out every description unless asked for them, and moves its ETag with the asking
+    Given a running API against an empty warehouse
+    When <read> of framework "pypsa" is read without asking for descriptions
+    Then the API answers 200
+    And no object in the body carries a description
+    When <read> of framework "pypsa" is read asking for descriptions
+    Then the API answers 200
+    And every type, field and option in the body carries its description
+    And the ETag is not the one the first read was served
+
+    Examples:
+      | read                        |
+      | the component type list     |
+      | component type "generators" |
+      | the solve options           |
+
   Scenario: A framework's component types are listed in url token order
     Given a running API against an empty warehouse
-    When the component type list of framework "pypsa" is read
+    When the component type list of framework "pypsa" is read asking for descriptions
     Then the API answers 200
     And the listing holds 15 component types, in url token order
     And each listed type carries its spellings, description and field count
 
   Scenario: A component type is described with the facts its parameter types hold
     Given a running API against an empty warehouse
-    When component type "generators" of framework "pypsa" is read
+    When component type "generators" of framework "pypsa" is read asking for descriptions
     Then the API answers 200
     And the body describes "Generator" at url token "generators"
     And its fields are the Generator's parameter types, in declared order
@@ -253,6 +269,36 @@ Feature: Describing the installed frameworks over HTTP
       | generators         | p_nom             | null                                                                                                                                                        |
       | generators         | type              | null                                                                                                                                                        |
 
+  # A capacity with an `_extendable` switch is always a variable in a constraint, even
+  # when a component fixes it.
+  Scenario Outline: A field says whether an expression reads it as an input, a variable or a result
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "<framework>" is read
+    Then the API answers 200
+    And field "<field>" has kind "<kind>"
+
+    Examples:
+      | framework | url_token  | field                      | kind     |
+      | pypsa     | generators | p_nom                      | variable |
+      | pypsa     | generators | p                          | variable |
+      | pypsa     | generators | p_max_pu                   | input    |
+      | pypsa     | generators | carrier                    | input    |
+      | pypsa     | generators | p_nom_opt                  | result   |
+      | pypsa     | generators | mu_upper                   | result   |
+      | pypsa     | buses      | marginal_price             | result   |
+      | pypsa     | lines      | s_nom                      | variable |
+      | pypsa     | lines      | p0                         | result   |
+      | pypsa     | links      | p1                         | variable |
+      | pypsa     | stores     | e                          | variable |
+      | pypsa     | loads      | p_set                      | input    |
+      | pypsa     | loads      | p                          | result   |
+      | calliope  | tech_nodes | flow_cap                   | variable |
+      | calliope  | tech_nodes | flow_cap_max               | input    |
+      | calliope  | tech_nodes | node                       | input    |
+      | calliope  | tech_nodes | cost_investment_annualised | result   |
+      | calliope  | techs      | capacity_factor            | result   |
+      | calliope  | globals    | objective                  | input    |
+
   # Every member of the bus family, bus2 and on, names a bus as bus1 does.
   Scenario Outline: A port family that names another component says which type it names
     Given a running API against an empty warehouse
@@ -367,9 +413,23 @@ Feature: Describing the installed frameworks over HTTP
 
     Examples:
       | read                                 |
-      | the component type list              |
-      | component type "generators"          |
       | the standard types of "line_types"   |
+
+  Scenario Outline: <read> is revalidated by the ETag it was served, and not by the framework's revision it was served under before descriptions were opt-in
+    Given a running API against an empty warehouse
+    When <read> of framework "pypsa" is read
+    Then the API answers 200
+    And the ETag is not framework "pypsa"'s revision, quoted
+    And the response must be revalidated before it is reused
+    When <read> of framework "pypsa" is read again with the strong ETag it was served
+    Then the API answers 304
+    When <read> of framework "pypsa" is read with the framework's revision as its ETag
+    Then the API answers 200
+
+    Examples:
+      | read                        |
+      | the component type list     |
+      | component type "generators" |
 
   Scenario Outline: <read> moves its ETag when a framework's fields change
     Given a running API against an empty warehouse

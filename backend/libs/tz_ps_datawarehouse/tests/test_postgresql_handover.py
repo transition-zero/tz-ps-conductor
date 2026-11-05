@@ -34,6 +34,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql import (
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -82,6 +83,7 @@ def _parameter_type(name: str, *, is_output: bool, support: SeriesSupport) -> Pa
         series_support=support,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
@@ -516,9 +518,9 @@ def _write_misindexed_series(parquet: StoredObject) -> None:
 class TestAPersonsSeriesChange:
     def test_the_written_series_reads_back(self, warehouse: Warehouse) -> None:
         # Act
-        info = warehouse.networks.update(
+        info = warehouse.networks.write_series(
             KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
-        )
+        ).version
 
         # Assert
         assert _series_of(warehouse, info.version_id, "p_min_pu") == (0.3, 0.4)
@@ -526,20 +528,20 @@ class TestAPersonsSeriesChange:
 
     def test_a_written_series_replaces_the_one_it_names(self, warehouse: Warehouse) -> None:
         # Act
-        info = warehouse.networks.update(
+        info = warehouse.networks.write_series(
             KEY, SeriesChange(_change_object({GAS_MAX: (0.5, 0.6)})), "write series"
-        )
+        ).version
 
         # Assert
         assert _series_of(warehouse, info.version_id, "p_max_pu") == (0.5, 0.6)
 
     def test_a_removed_series_is_gone(self, warehouse: Warehouse) -> None:
         # Act
-        info = warehouse.networks.update(
+        info = warehouse.networks.write_series(
             KEY,
             SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)}), frozenset({GAS_MAX})),
             "write series",
-        )
+        ).version
 
         # Assert
         assert _series_of(warehouse, info.version_id, "p_max_pu") is None
@@ -549,9 +551,9 @@ class TestAPersonsSeriesChange:
         _publish(warehouse, _solved_handover({GAS_P: (5.0, 6.0)}))
 
         # Act
-        info = warehouse.networks.update(
+        info = warehouse.networks.write_series(
             KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
-        )
+        ).version
 
         # Assert
         assert (info.status, _series_of(warehouse, info.version_id, "p")) == (
@@ -565,7 +567,7 @@ class TestAPersonsSeriesChange:
 
         # Act
         with pytest.raises(SeriesChangeRefusedError):
-            warehouse.networks.update(
+            warehouse.networks.write_series(
                 KEY, SeriesChange(_change_object({GAS_MIN: (0.3,)})), "write series"
             )
 
@@ -576,7 +578,7 @@ class TestAPersonsSeriesChange:
 class TestTheInputSeriesOfAVersion:
     @pytest.fixture()
     def solved(self, warehouse: Warehouse) -> Warehouse:
-        warehouse.networks.update(
+        warehouse.networks.write_series(
             KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
         )
         _publish(warehouse, _solved_handover({GAS_P: (5.0, 6.0)}))
@@ -664,7 +666,7 @@ def _publish_onto_a_missing_parent(warehouse: Warehouse) -> None:
 
 
 def _write_a_series_change(warehouse: Warehouse) -> None:
-    warehouse.networks.update(
+    warehouse.networks.write_series(
         KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
     )
 
@@ -673,7 +675,7 @@ def _write_a_series_change_that_conflicts(warehouse: Warehouse) -> None:
     from tz_ps_datawarehouse import VersionConflictError
 
     with pytest.raises(VersionConflictError):
-        warehouse.networks.update(
+        warehouse.networks.write_series(
             KEY,
             SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})),
             "write series",
@@ -832,9 +834,9 @@ class TestAVersionDeletedDuringACopy:
         """The series change is left behind by a save onto version 1."""
         # Arrange
         root = _current(warehouse)
-        changed = warehouse.networks.update(
+        changed = warehouse.networks.write_series(
             KEY, SeriesChange(_change_object({GAS_MIN: (0.3, 0.4)})), "write series"
-        )
+        ).version
         warehouse.networks.update(KEY, _input_network((0.7, 0.8)), "edit", parent_version_id=root)
         store = InMemoryObjectStore()
         target = StoredObject(store, ObjectKey("export/series.parquet"))

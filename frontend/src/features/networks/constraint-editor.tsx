@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import {
 	type KeyboardEvent,
+	useEffect,
 	useId,
 	useLayoutEffect,
 	useMemo,
@@ -9,19 +10,28 @@ import {
 	useState,
 } from "react";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
-import { Textarea } from "#/ui/components/textarea";
 import {
 	accept,
 	type Completion,
 	completionAt,
 	offersFor,
-	underlined,
-	utf16Offset,
-} from "./constraint-expression";
+} from "#/lib/expressions/completion";
+import { underlined } from "#/lib/expressions/position";
+import type { ExpressionMode } from "#/lib/expressions/syntax";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
+import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { Network } from "#/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import { Textarea } from "#/ui/components/textarea";
+import {
+	fieldOfFilterKey,
+	isNumeric,
+	targetOf,
+	typeFieldsQueryOptions,
+} from "./expression-fields";
+
+const DIMENSIONS = ["components", "time"];
 
 interface Offer {
 	text: string;
@@ -35,10 +45,12 @@ const BOX =
 export function ConstraintEditor({
 	id,
 	network,
+	mode = "constraint",
 	vocabulary,
 	value,
 	onChange,
 	onBlur,
+	onCursorChange,
 	problemAt,
 	className,
 	"aria-invalid": invalid,
@@ -46,10 +58,13 @@ export function ConstraintEditor({
 }: {
 	id: string;
 	network: Network;
+	mode?: ExpressionMode;
 	vocabulary: readonly ConstraintQuantity[];
 	value: string;
 	onChange: (value: string) => void;
 	onBlur: () => void;
+	/** In UTF-16 units, as the textarea counts. */
+	onCursorChange?: (cursor: number) => void;
 	/** In code points, as the API counts. */
 	problemAt?: number;
 	className?: string;
@@ -62,14 +77,65 @@ export function ConstraintEditor({
 	const [cursor, setCursor] = useState(value.length);
 	const [open, setOpen] = useState(false);
 	const [selected, setSelected] = useState(0);
-	const completion = open ? completionAt(value, cursor) : undefined;
+	const completion = useMemo(
+		() => (open ? completionAt(value, cursor) : undefined),
+		[open, value, cursor],
+	);
 	const values = useValues(network, completion);
+	const completedType =
+		completion === undefined || !("type" in completion)
+			? undefined
+			: completion.type;
+	const types = useQuery({
+		...getListFrameworkComponentTypesQueryOptions(network.framework),
+		enabled:
+			completedType !== undefined ||
+			(mode === "derived" && completion?.kind === "type"),
+	});
+	const fields = useQuery(
+		typeFieldsQueryOptions(network.framework, types.data, completedType),
+	).data?.fields;
+	const step =
+		completion?.kind === "attribute" || completion?.kind === "key"
+			? completion.step
+			: undefined;
+	const stepField =
+		completion?.kind === "key"
+			? fieldOfFilterKey(fields ?? [], step ?? "")
+			: fields?.find(({ name }) => name === step);
+	const target = step === undefined ? undefined : targetOf(stepField);
+	const targetFields = useQuery(
+		typeFieldsQueryOptions(network.framework, types.data, target),
+	).data?.fields;
 	const offers = useMemo(
-		() => offersOf(completion, vocabulary, values),
-		[completion, vocabulary, values],
+		() =>
+			offersOf(completion, {
+				mode,
+				types:
+					types.data?.items.map(({ component_type }) => component_type) ?? [],
+				vocabulary,
+				values,
+				fields: fields ?? [],
+				target,
+				targetFields: targetFields ?? [],
+			}),
+		[
+			completion,
+			mode,
+			types.data,
+			vocabulary,
+			values,
+			fields,
+			target,
+			targetFields,
+		],
 	);
 	const showing = completion !== undefined && offers.length > 0;
 	const active = Math.min(selected, offers.length - 1);
+
+	useEffect(() => {
+		onCursorChange?.(cursor);
+	}, [cursor, onCursorChange]);
 
 	useLayoutEffect(() => {
 		if (pendingCursor.current !== undefined && box.current !== null) {
@@ -117,10 +183,10 @@ export function ConstraintEditor({
 		}
 	};
 
-	const mark =
-		problemAt === undefined
-			? undefined
-			: underlined(value, utf16Offset(value, problemAt));
+	const mark = useMemo(
+		() => (problemAt === undefined ? undefined : underlined(value, problemAt)),
+		[value, problemAt],
+	);
 
 	return (
 		<div className="relative">
@@ -205,40 +271,109 @@ export function ConstraintEditor({
 	);
 }
 
+interface OfferSources {
+	mode: ExpressionMode;
+	/** Every component type, which a derived value may name. */
+	types: readonly string[];
+	vocabulary: readonly ConstraintQuantity[];
+	values: readonly string[];
+	/** The completed type's fields. */
+	fields: readonly FieldDescription[];
+	/** The type a step names, and its fields. */
+	target: string | undefined;
+	targetFields: readonly FieldDescription[];
+}
+
 function offersOf(
 	completion: Completion | undefined,
-	vocabulary: readonly ConstraintQuantity[],
-	values: readonly string[],
+	sources: OfferSources,
 ): Offer[] {
 	if (completion === undefined) {
 		return [];
 	}
-	if (completion.kind === "quantity") {
-		const kinds = new Map(vocabulary.map(({ name, kind }) => [name, kind]));
-		return offersFor(completion, [...kinds.keys()]).map((text) => ({
-			text,
-			hint: kinds.get(text),
-		}));
+	const { mode, vocabulary, values, fields } = sources;
+	const quantities = vocabulary.map((quantity) => {
+		const [type = "", attribute = ""] = quantity.name.split(".");
+		return { ...quantity, type, attribute };
+	});
+	if (completion.kind === "type") {
+		const types =
+			mode === "derived"
+				? sources.types
+				: [...new Set(quantities.map(({ type }) => type))];
+		return offersFor(completion, types).map((text) => ({ text }));
+	}
+	if (completion.kind === "over") {
+		return offersFor(completion, DIMENSIONS).map((text) => ({ text }));
+	}
+	if (completion.kind === "attribute") {
+		if (completion.step !== undefined) {
+			return sources.target === undefined
+				? []
+				: attributeOffers(completion, sources.target, {
+						...sources,
+						fields: sources.targetFields,
+					});
+		}
+		const steps = fields
+			.map((field) => ({ field, target: targetOf(field) }))
+			.filter(({ target }) => target !== undefined);
+		return [
+			...attributeOffers(completion, completion.type, sources),
+			...offersFor(
+				completion,
+				steps.map(({ field }) => field.name),
+			).map((text) => ({
+				text,
+				hint: `→ ${steps.find(({ field }) => field.name === text)?.target}`,
+			})),
+		];
 	}
 	if (completion.kind === "key") {
-		const quantity = vocabulary.find(
-			({ name }) => name === completion.quantity,
-		);
-		return offersFor(completion, quantity?.filter_keys ?? []).map((text) => ({
-			text,
-		}));
+		if (completion.step !== undefined) {
+			const inputs = sources.targetFields
+				.filter(({ kind }) => kind === "input")
+				.map(({ name }) => name);
+			return offersFor(completion, inputs).map((text) => ({ text }));
+		}
+		const held = quantities.filter(({ type }) => type === completion.type);
+		const keys = [...new Set(held.flatMap(({ filter_keys }) => filter_keys))];
+		return offersFor(completion, keys).map((text) => {
+			const target = targetOf(fieldOfFilterKey(fields, text));
+			return target === undefined ? { text } : { text, hint: `→ ${target}` };
+		});
 	}
 	return offersFor(completion, values).map((text) => ({ text }));
 }
 
-// The values the quantity's components hold for the filter key being completed, read
-// from the type's rows at the network's version.
+// A constraint offers the vocabulary's quantities; a derived value any number the type
+// holds, results included.
+function attributeOffers(
+	completion: Completion,
+	type: string,
+	{ mode, vocabulary, fields }: OfferSources,
+): Offer[] {
+	const kinds = new Map(
+		mode === "derived"
+			? fields.filter(isNumeric).map(({ name, kind }) => [name, kind])
+			: vocabulary
+					.filter(({ name }) => name.startsWith(`${type}.`))
+					.map(({ name, kind }) => [name.slice(type.length + 1), kind]),
+	);
+	return offersFor(completion, [...kinds.keys()]).map((text) => ({
+		text,
+		hint: kinds.get(text),
+	}));
+}
+
+// The values the type's components hold for the filter key being completed, read from
+// the type's rows at the network's version.
 function useValues(
 	network: Network,
 	completion: Completion | undefined,
 ): string[] {
 	const wanted = completion?.kind === "value" ? completion : undefined;
-	const typeName = wanted?.quantity.split(".")[0];
+	const typeName = wanted?.type;
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
 		enabled: wanted !== undefined,

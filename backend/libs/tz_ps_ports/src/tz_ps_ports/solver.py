@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
-from tz_ps_models import FailureReason, LogLine, SolveOptions
+from tz_ps_models import FailureReason, HandoverKeys, LogLine, SolveOptions
 
-from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
+from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
 
 
@@ -26,7 +26,12 @@ class SolveLimits:
     memory_limit_bytes: int
     spill_directory: Path
     solve_memory_limit_bytes: int | None = None
-    """What the whole solve process may use. A solver compares its size estimate with it."""
+    """What the whole solve process may use, ``None`` for no limit. A solver compares its
+    size estimate with it."""
+
+    visible_memory_bytes: int | None = None
+    """The memory of the machine, or of its container. A solver with no limit compares its
+    size estimate with it."""
 
 
 DEFAULT_LOG_POLL_SECONDS = 1.0
@@ -141,8 +146,8 @@ class SolveRequestRecord:
     framework: str
     solve_id: str
     params: dict[str, object]
-    input_handover: NetworkHandoverRecord
-    output_handover: NetworkHandoverRecord
+    input_handover: HandoverKeys
+    output_handover: HandoverKeys
     log_context: dict[str, str] = field(default_factory=dict)
 
 
@@ -180,8 +185,8 @@ class Solver(Protocol):
     def solve(self, request: SolveRequest) -> NetworkHandover:
         """Compute, write the output handover, and return it.
 
-        Read the input handover through the two streams it answers. Write the two streams
-        of ``request.output_handover`` and return it.
+        Read the input handover through the two streams it answers. Write the streams of
+        ``request.output_handover`` and return it.
 
         A write through a handover commits when its stream closes, so a solve that then
         raises must call ``discard()`` on the output handover itself.
@@ -193,6 +198,9 @@ class Solver(Protocol):
 
         Values covering the whole horizon are constants and stay in the document: they
         have no snapshot axis.
+
+        When the output handover has a run values object, write it, in
+        ``tz_ps_models.RUN_VALUES_COLUMNS``, with no rows for a solve that computed none.
 
         Raise ``SolveError(reason, detail)`` for a domain failure. ``detail`` is
         optional except for ``FailureReason.UNKNOWN``, which requires one.

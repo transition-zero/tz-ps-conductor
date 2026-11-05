@@ -9,12 +9,14 @@ import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraint
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getNetworksMock,
+	getPreviewNetworkExpressionMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import {
 	getListProjectsMockHandler,
 	getProjectsMock,
 } from "#/sdk/generated/projects/projects.msw";
 import {
+	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
@@ -28,6 +30,7 @@ import {
 } from "#/sdk/generated/runs/runs.msw";
 import {
 	capabilities,
+	componentTypeDescription,
 	framework,
 	frameworkPage,
 	project,
@@ -49,13 +52,18 @@ export const server = setupServer(
 	// The generated listing answers a random `total`, and the explorer reads pages
 	// until it reaches it; this default is the warehouse the API starts with.
 	getListProjectsMockHandler(projectPage([project("_unassigned")])),
-	// The generated names are random and can repeat, and the framework picker
-	// shows only for more than one; this is the one framework the API installs.
+	// The generated names are random, and a new network preselects a framework only
+	// when it is PyPSA or the only one; this is the one framework the API installs.
 	getListFrameworksMockHandler(frameworkPage([framework("PyPSA")])),
 	// A generated framework takes constraints or not at random, which shows or hides
 	// the network page's Constraints section.
 	getGetFrameworkMockHandler(framework("PyPSA")),
 	getGetFrameworkConstraintVocabularyMockHandler(pypsaConstraintVocabulary()),
+	// The generated fields are random, and an expression's completions offer each one
+	// that names a component.
+	getGetFrameworkComponentTypeMockHandler(({ params }) =>
+		componentTypeDescription(String(params.type), String(params.type)),
+	),
 	// The generated check holds random problems; this one finds none.
 	getCheckNetworkConstraintsMockHandler(async ({ request }) => {
 		const { constraints } = (await request.json()) as NetworkConstraints;
@@ -66,6 +74,16 @@ export const server = setupServer(
 				quantities: [],
 			})),
 		};
+	}),
+	// The generated preview holds random values or a random problem; this one matches
+	// nothing.
+	getPreviewNetworkExpressionMockHandler({
+		version_id: "v-1",
+		timesteps: [],
+		matched: 0,
+		components: [],
+		value: null,
+		problem: null,
 	}),
 	// The generated options have random names and types; these are PyPSA's.
 	getListFrameworkSolveOptionsMockHandler(pypsaSolveOptions()),

@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -53,6 +54,7 @@
  */
 import type { ComparisonSummary } from './comparisonSummary.ts';
 import type { ConstraintComparison } from './constraintComparison.ts';
+import type { DerivedValueComparison } from './derivedValueComparison.ts';
 import type { DescriptionComparison } from './descriptionComparison.ts';
 import type { NetworkVersion } from './networkVersion.ts';
 import type { NetworkVersionComparisonComponents } from './networkVersionComparisonComponents.ts';
@@ -79,5 +81,6 @@ export interface NetworkVersionComparison {
   components: NetworkVersionComparisonComponents;
   series: SeriesComparison;
   constraints: ConstraintComparison;
+  derived_values: DerivedValueComparison;
   summary: ComparisonSummary;
 }

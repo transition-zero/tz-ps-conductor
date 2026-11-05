@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -55,25 +56,25 @@ import type { PageLimitParameter } from './pageLimitParameter.ts';
 import type { PageOffsetParameter } from './pageOffsetParameter.ts';
 
 export type ListRunsParams = {
-/**
- * Keep only the runs of this project's networks. `_unassigned` names the reserved project that holds networks filed under no project.
- * @minLength 1
- */
-project?: string;
-/**
- * Keep only the runs of this network. A network is named within its project, so `network` without `project` is a 422.
- * @minLength 1
- */
-network?: string;
-/**
- * The most items one page holds. Outside its bounds is a 422.
- * @minimum 1
- * @maximum 200
- */
-limit?: PageLimitParameter;
-/**
- * How many items to skip before the page starts. Past the end, the page holds no items and still reports `total`. Below zero is a 422.
- * @minimum 0
- */
-offset?: PageOffsetParameter;
+  /**
+   * Keep only the runs of this project's networks. `_unassigned` names the reserved project that holds networks filed under no project.
+   * @minLength 1
+   */
+  project?: string;
+  /**
+   * Keep only the runs of this network. A network is named within its project, so `network` without `project` is a 422.
+   * @minLength 1
+   */
+  network?: string;
+  /**
+   * The most items one page holds. Outside its bounds is a 422.
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: PageLimitParameter;
+  /**
+   * How many items to skip before the page starts. Past the end, the page holds no items and still reports `total`. Below zero is a 422.
+   * @minimum 0
+   */
+  offset?: PageOffsetParameter;
 };

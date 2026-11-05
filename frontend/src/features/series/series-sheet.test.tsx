@@ -14,6 +14,7 @@ import {
 	stat,
 } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 import { SERIES_WINDOW } from "./series-read";
 
 const downloads = captureDownloads();
@@ -70,6 +71,20 @@ test("the series chip opens a sheet with the series' statistics, read in windows
 	]);
 });
 
+test("the sheet's description reads the unit and the timestep sentence only", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+
+	// Act
+	await openSheet("Open the p_max_pu series of ES1-solar");
+
+	// Assert
+	expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+		/^Unit: per unit\. One value per timestep of [^.]+\.$/,
+	);
+});
+
 test("an input series on the current version opens the editable panel, read at the latest version and not marked read-only", async () => {
 	// Arrange
 	arrangeSeries();
@@ -119,7 +134,7 @@ test("an optional field with no series opens the sheet from + Series, saying non
 	arrangeSeries();
 
 	// Act
-	const sheet = await openSheet("Add a p_max_pu series for ES1-ccgt");
+	const sheet = await openSheet("Add series for p_max_pu of ES1-ccgt");
 
 	// Assert
 	expect(sheet.getByText("No series held.")).toBeInTheDocument();
@@ -141,7 +156,7 @@ test("the static value a component sets is the one its series falls back to", as
 	arrangeSeries();
 
 	// Act
-	const sheet = await openSheet("Add a p_set series for ES1-ccgt");
+	const sheet = await openSheet("Add series for p_set of ES1-ccgt");
 
 	// Assert
 	expect(
@@ -161,7 +176,7 @@ test("a field that takes no series offers no way into the sheet", async () => {
 	expect(
 		within(
 			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu")),
-		).getByRole("button", { name: "Add a p_max_pu series for ES1-ccgt" }),
+		).getByRole("button", { name: "Add series for p_max_pu of ES1-ccgt" }),
 	).toBeInTheDocument();
 	expect(
 		within(screen.getByTestId(gridTestId.cell("ES1-ccgt", "bus"))).queryByRole(
@@ -203,7 +218,7 @@ test("a component the draft deletes offers no way into the sheet", async () => {
 	expect(
 		within(screen.getByTestId(gridTestId.cell("ES1-solar", "p_set"))).getByRole(
 			"button",
-			{ name: "Add a p_set series for ES1-solar" },
+			{ name: "Add series for p_set of ES1-solar" },
 		),
 	).toBeInTheDocument();
 	expect(
@@ -317,4 +332,44 @@ test("a refused removal says why and keeps the sheet open", async () => {
 	).toBeInTheDocument();
 	await waitFor(() => expect(reads.index).toBeGreaterThan(indexReads));
 	expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
+test("Remove series sends series_edited once, with the component type", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	server.use(
+		http.delete(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
+			() =>
+				HttpResponse.json({
+					version_id: "v-8",
+					version_number: 8,
+					title: "remove series",
+					created_at: "2026-10-11T09:00:00Z",
+					parent_version_id: "v-7",
+					authoring_run_id: null,
+					restored_from: null,
+					copied_from: null,
+				}),
+		),
+	);
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Remove series" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Remove series",
+		}),
+	);
+
+	// Assert
+	await screen.findByText("Removed the p_max_pu series of ES1-solar.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("series_edited", {
+		component_type: "generators",
+	});
 });

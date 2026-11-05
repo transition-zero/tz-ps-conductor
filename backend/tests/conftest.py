@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 import pytest
 import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, WarehouseKind, build_run_store
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
@@ -49,11 +50,6 @@ SCENARIOS_MODULE = "test_features.py"
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
-        "--shard",
-        metavar="K/N",
-        help="run only the collected tests at positions K, K+N, K+2N, ... (1-based)",
-    )
-    parser.addoption(
         VERSIONED_WAREHOUSE_OPTION,
         choices=("git", POSTGRESQL),
         default="git",
@@ -70,10 +66,10 @@ def pytest_collection_modifyitems(
     session: pytest.Session, config: pytest.Config, items: list[pytest.Item]
 ) -> None:
     if _is_on_postgresql(config):
+        _deselect_the_unversioned_examples(config, items)
         _mark_postgresql_expected_failures(session, items)
     if not config.getoption(PYPSA_COVERAGE_OPTION):
         _skip_the_pypsa_coverage_ports(items)
-    _keep_the_shard(config, items)
 
 
 def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
@@ -89,6 +85,20 @@ def _is_on_postgresql(config: pytest.Config) -> bool:
     return bool(config.getoption(VERSIONED_WAREHOUSE_OPTION) == POSTGRESQL)
 
 
+def _deselect_the_unversioned_examples(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """`unversioned` names the same warehouse whatever --versioned-warehouse says, so the
+    run on git already runs these examples (owner, 2026-11-05)."""
+    dropped = [item for item in items if _is_an_unversioned_example(item)]
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = [item for item in items if not _is_an_unversioned_example(item)]
+
+
+def _is_an_unversioned_example(item: pytest.Item) -> bool:
+    callspec = getattr(item, "callspec", None)
+    example = callspec.params.get("_pytest_bdd_example", {}) if callspec else {}
+    return bool(example.get("backend") == "unversioned")
+
+
 def _mark_postgresql_expected_failures(session: pytest.Session, items: list[pytest.Item]) -> None:
     reasons = read_expected_failures(POSTGRESQL_EXPECTED_FAILURES)
     mark_expected_failures(items, reasons)
@@ -99,27 +109,6 @@ def _mark_postgresql_expected_failures(session: pytest.Session, items: list[pyte
 def _collects_every_scenario(config: pytest.Config) -> bool:
     is_narrowed = bool(config.option.keyword or config.option.markexpr)
     return not is_narrowed and any(Path(arg).name == SCENARIOS_MODULE for arg in config.args)
-
-
-def _keep_the_shard(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Round-robin rather than in halves, so each shard takes a share of every feature
-    file and the shards stay even as one file grows. Every xdist worker collects the
-    same order, so each computes the same shard."""
-    shard = config.getoption("--shard")
-    if shard is None:
-        return
-    index, count = _parse_shard(shard)
-    kept = [item for position, item in enumerate(items) if position % count == index - 1]
-    dropped = [item for position, item in enumerate(items) if position % count != index - 1]
-    config.hook.pytest_deselected(items=dropped)
-    items[:] = kept
-
-
-def _parse_shard(shard: str) -> tuple[int, int]:
-    index, _, count = shard.partition("/")
-    if not (index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count)):
-        raise pytest.UsageError(f"--shard takes K/N with 1 <= K <= N, got {shard!r}")
-    return int(index), int(count)
 
 
 @pytest.fixture(autouse=True)
@@ -442,6 +431,7 @@ class StubFramework(Framework):
             series_support=SeriesSupport.OPTIONAL,
             display_name="p_max_pu",
             is_output_field=False,
+            kind=AttributeKind.INPUT,
         )
         return (
             ComponentType(name="Bus", framework_name=self._name, url_token="buses"),

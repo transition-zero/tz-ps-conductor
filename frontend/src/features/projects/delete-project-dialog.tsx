@@ -7,6 +7,7 @@ import {
 	readProblem,
 	toastProblem,
 } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import { plural } from "#/lib/format-number";
 import type { DeleteProjectParams } from "#/sdk/generated/model/deleteProjectParams";
 import {
@@ -86,6 +87,7 @@ export function DeleteProjectDialog({
 		let done = `Deleted ${project}.`;
 		try {
 			await deleteProject.mutateAsync({ project, params });
+			track("project_deleted");
 		} catch (error) {
 			const problem = readProblem(error);
 			if (

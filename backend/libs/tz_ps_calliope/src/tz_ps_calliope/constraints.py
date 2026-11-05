@@ -7,13 +7,14 @@ from enum import StrEnum
 from functools import cache
 from typing import Final
 
-from tz_ps_constraints import (
-    Constant,
+from tz_ps_expressions import (
+    AttributeKind,
     ConstraintSyntaxError,
+    ParsedConstraint,
     Quantity,
     Sense,
-    Term,
-    normalise_constraint,
+    as_linear_constraint,
+    find_new_form_position,
     parse_constraint,
 )
 from tz_ps_models import (
@@ -32,7 +33,16 @@ from tz_ps_calliope.component_types import NODE, TECH, TECH_NODE
 from tz_ps_calliope.registry import EntryKind, load_registry
 from tz_ps_calliope.rules import TRANSMISSION
 
+NEW_FORM_MESSAGE = "Calliope does not take this form of constraint yet."
 QUANTITY_NAMES: Final = ("flow_cap", "storage_cap", "flow_out", "flow_in")
+HOLDER_TYPES: Final = (TECH_NODE, TECH)
+_HOLDER_QUANTITIES: Final = {
+    TECH_NODE: QUANTITY_NAMES,
+    # A Tech holds results only for a transmission tech, and a transmission tech stores nothing.
+    TECH: tuple(name for name in QUANTITY_NAMES if name != "storage_cap"),
+}
+"""The component types a solve places Calliope's results on: a transmission tech's on its
+Tech, every other tech's on the TechNode that places it."""
 TIMESTEPS: Final = "timesteps"
 
 # Which carrier flags admit a carrier to each variable, as the `where` of its declaration in
@@ -68,6 +78,7 @@ class VariableEntry:
     TechNode, or a transmission Tech at either end."""
 
     component: str
+    component_type: str
     labels: tuple[tuple[str, str], ...]
 
     def find_label(self, dimension: str) -> str | None:
@@ -118,9 +129,13 @@ def build_vocabulary() -> Mapping[str, QuantityDefinition]:
 def build_constraint_vocabulary() -> ConstraintVocabulary:
     quantities = tuple(
         ConstraintQuantity(
-            name=definition.name, kind=definition.kind.value, filter_keys=definition.dimensions
+            name=f"{holder}.{definition.name}",
+            kind=AttributeKind.VARIABLE,
+            filter_keys=definition.dimensions,
         )
+        for holder in HOLDER_TYPES
         for definition in build_vocabulary().values()
+        if definition.name in _HOLDER_QUANTITIES[holder]
     )
     filter_keys = dict.fromkeys(key for quantity in quantities for key in quantity.filter_keys)
     return ConstraintVocabulary(quantities=quantities, filter_keys=tuple(filter_keys))
@@ -128,6 +143,12 @@ def build_constraint_vocabulary() -> ConstraintVocabulary:
 
 def find_quantity_definition(name: str) -> QuantityDefinition | None:
     return build_vocabulary().get(name)
+
+
+def _find_definition(quantity: Quantity) -> QuantityDefinition | None:
+    if quantity.component_type not in HOLDER_TYPES:
+        return None
+    return find_quantity_definition(quantity.attribute)
 
 
 def list_variable_entries(
@@ -142,6 +163,7 @@ def list_variable_entries(
             entries.append(
                 VariableEntry(
                     placement.component,
+                    placement.holder.component_type,
                     tuple(
                         (dimension, label)
                         for dimension in definition.dimensions
@@ -155,12 +177,17 @@ def list_variable_entries(
 def select_matches(
     quantity: Quantity, entries: Iterable[VariableEntry]
 ) -> tuple[VariableEntry, ...]:
-    """The entries every filter of ``quantity`` admits; a label is compared exactly."""
+    """The entries of ``quantity``'s component type that every filter admits; a label is
+    compared exactly."""
     return tuple(
         entry
-        for entry in entries
+        for entry in _list_held_by(quantity, entries)
         if all(entry.find_label(wanted.key) in wanted.values for wanted in quantity.filters)
     )
+
+
+def _list_held_by(quantity: Quantity, entries: Iterable[VariableEntry]) -> list[VariableEntry]:
+    return [entry for entry in entries if entry.component_type == quantity.component_type]
 
 
 def list_constraint_problems(
@@ -175,7 +202,11 @@ def list_constraint_problems(
                 ConstraintProblem(index, constraint.name, refusal.message, refusal.position)
             )
             continue
-        for quantity in _list_quantities(parsed.left + parsed.right):
+        new_form = find_new_form_position(parsed)
+        if new_form is not None:
+            problems.append(ConstraintProblem(index, constraint.name, NEW_FORM_MESSAGE, new_form))
+            continue
+        for quantity in _list_quantities(parsed):
             problems += [
                 ConstraintProblem(index, constraint.name, message, position, severity)
                 for message, position, severity in _check_quantity(network, quantity)
@@ -208,12 +239,14 @@ def resolve_linear_constraint(expression: str) -> ResolvedConstraint | None:
     """None when the expression does not parse, or names a quantity or filter key the
     vocabulary does not hold."""
     try:
-        normalised = normalise_constraint(parse_constraint(expression))
+        normalised = as_linear_constraint(parse_constraint(expression))
     except ConstraintSyntaxError:
+        return None
+    if normalised is None:
         return None
     terms = []
     for term in normalised.terms:
-        definition = find_quantity_definition(term.quantity.name)
+        definition = _find_definition(term.quantity)
         if definition is None or _list_key_errors(definition, term.quantity):
             return None
         terms.append(ResolvedTerm(term.coefficient, term.quantity, definition))
@@ -226,29 +259,34 @@ def _resolve_quantities(expression: str) -> list[tuple[Quantity, QuantityDefinit
     except ConstraintSyntaxError:
         return None
     resolved = []
-    for quantity in _list_quantities(parsed.left + parsed.right):
-        definition = find_quantity_definition(quantity.name)
+    if find_new_form_position(parsed) is not None:
+        return None
+    for quantity in _list_quantities(parsed):
+        definition = _find_definition(quantity)
         if definition is None or _list_key_errors(definition, quantity):
             return None
         resolved.append((quantity, definition))
     return resolved
 
 
-def _list_quantities(parts: Iterable[Term | Constant]) -> Iterator[Quantity]:
-    for part in parts:
-        if isinstance(part, Term):
-            yield part.quantity
+def _list_quantities(parsed: ParsedConstraint) -> list[Quantity]:
+    linear = as_linear_constraint(parsed)
+    return [] if linear is None else [term.quantity for term in linear.terms]
 
 
 _Finding = tuple[str, int, ProblemSeverity]
 
 
 def _check_quantity(network: NetworkModel, quantity: Quantity) -> list[_Finding]:
-    definition = find_quantity_definition(quantity.name)
+    if quantity.component_type not in HOLDER_TYPES:
+        holders = _join([f"`{holder}`" for holder in HOLDER_TYPES], "or")
+        message = f"Calliope has no quantity on `{quantity.component_type}`. Use {holders}."
+        return [(message, quantity.component_type_position, ProblemSeverity.ERROR)]
+    definition = find_quantity_definition(quantity.attribute)
     if definition is None:
         offered = _join([f"`{name}`" for name in build_vocabulary()], "or")
-        message = f"Calliope has no quantity `{quantity.name}`. Use {offered}."
-        return [(message, quantity.name_position, ProblemSeverity.ERROR)]
+        message = f"Calliope has no quantity `{quantity.attribute}`. Use {offered}."
+        return [(message, quantity.attribute_position, ProblemSeverity.ERROR)]
     errors = _list_key_errors(definition, quantity)
     if errors:
         return errors
@@ -272,6 +310,7 @@ def _list_unmatched(
     definition: QuantityDefinition, quantity: Quantity, entries: list[VariableEntry]
 ) -> list[_Finding]:
     warnings: list[_Finding] = []
+    entries = _list_held_by(quantity, entries)
     for wanted in quantity.filters:
         held = {entry.find_label(wanted.key) for entry in entries}
         warnings += [

@@ -1,0 +1,136 @@
+"""Steps for the workflow tests. A generated module imports each step by name, so they live
+in an installed package."""
+
+from __future__ import annotations
+
+import json
+from enum import StrEnum
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
+from tz_ps_models import OBJECTIVE, NetworkModel, NetworkRef
+from tz_ps_workflow import LoopResult, Recovery, step
+from tz_ps_workflow.steps import SolveResult
+
+from tz_ps_composer import Network, Project
+
+
+class Fuel(StrEnum):
+    GAS = "gas"
+    COAL = "coal"
+
+
+class Estimate(BaseModel):
+    """The shape of a solve's result, with a number for its objective, so that a condition can
+    order on it."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    is_feasible: bool
+    objective: float
+    network: Network
+
+
+@step(name="testing.load", version=1)
+def load(version: NetworkRef) -> Network:
+    project = Project.get(version.project)
+    return project.get_network(version.name, version_id=version.version_id)
+
+
+@step(name="testing.set_marginal_cost", version=1, recovery=Recovery.RECOMPUTE)
+def set_marginal_cost(net: Network, generator: str, cost_per_mwh: float) -> Network:
+    net.update_component("Generator", generator, set={"marginal_cost": cost_per_mwh})
+    return net
+
+
+@step(name="testing.set_fuel_cost", version=1, recovery=Recovery.RECOMPUTE)
+def set_fuel_cost(net: Network, carrier: str, cost_per_mwh: float) -> Network:
+    for generator in net.list_components("Generator"):
+        if getattr(generator, "carrier", None) == carrier:
+            net.update_component("Generator", generator.name, set={"marginal_cost": cost_per_mwh})
+    return net
+
+
+@step(name="testing.list_component_names", version=1, recovery=Recovery.RECOMPUTE)
+def list_component_names(net: Network, component_type: str) -> tuple[str, ...]:
+    return tuple(component.name for component in net.list_components(component_type))
+
+
+@step(name="testing.get_fuel", version=1, recovery=Recovery.RECOMPUTE)
+def get_fuel(net: Network, generator: str) -> Fuel:
+    return Fuel(str(getattr(net.find_component("Generator", generator), "carrier", None)))
+
+
+@step(name="testing.is_converged", version=1, recovery=Recovery.RECOMPUTE)
+def is_converged(result: LoopResult[Network]) -> bool:
+    return result.is_converged
+
+
+@step(name="testing.set_carrier", version=1, recovery=Recovery.RECOMPUTE)
+def set_carrier(net: Network, generators: tuple[str, ...], carrier: Fuel) -> Network:
+    for generator in generators:
+        net.update_component("Generator", generator, set={"carrier": carrier.value})
+    return net
+
+
+@step(name="testing.update_component", version=1, recovery=Recovery.RECOMPUTE)
+def set_component_values(
+    net: Network, component_type: str, name: str, **attributes: float | str | None
+) -> Network:
+    net.update_component(component_type, name, set=attributes)
+    return net
+
+
+@step(name="testing.remove_components", version=1, recovery=Recovery.RECOMPUTE)
+def remove_components(net: Network, component_type: str, *names: str) -> Network:
+    for name in names:
+        net.remove_component(component_type, name)
+    return net
+
+
+@step(name="testing.set_description", version=1, recovery=Recovery.RECOMPUTE)
+def set_description(net: Network, description: object) -> Network:
+    net.description = str(description)
+    return net
+
+
+@step(name="testing.count_components", version=1, recovery=Recovery.RECOMPUTE)
+def calculate_component_count(net: Network, component_type: str) -> int:
+    return len(net.list_components(component_type))
+
+
+@step(name="testing.save", version=1, label="Save", group="Storage")
+def save(net: Network, title: str, description: str | None = None) -> None:
+    net.save(title=title, description=description or "")
+
+
+@step(name="testing.save_another_version", version=1, recovery=Recovery.RECOMPUTE)
+def save_another_version(net: Network, title: str) -> Network:
+    """Another writer saves a new version of the network while the run goes on."""
+    held = Project.get(net.project_name).get_network(net.name)
+    held.description = title
+    held.save(title=title)
+    return net
+
+
+@step(name="testing.estimate", version=1, recovery=Recovery.RECOMPUTE)
+def build_estimate(net: Network) -> Estimate:
+    return Estimate(is_feasible=True, objective=0.0, network=net)
+
+
+@step(name="testing.keep_solve_result", version=1)
+def append_solve_result(result: SolveResult, path: str) -> None:
+    """Appends one JSON line of every field, the network as its status and objective, because
+    a run in this process keeps no step output a test could read."""
+    line = result.model_dump(mode="json", exclude={"network"})
+    line["network"] = _build_network_summary(result.network.model)
+    with Path(path).open("a", encoding="utf-8") as kept:
+        kept.write(json.dumps(line) + "\n")
+
+
+def _build_network_summary(model: NetworkModel) -> dict[str, object]:
+    return {"status": model.status.value, "objective": model.metadata.get(OBJECTIVE)}
+
+
+def build_unchanged_network(net: Network) -> Network:
+    return net

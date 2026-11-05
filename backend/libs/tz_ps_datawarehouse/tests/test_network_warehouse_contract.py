@@ -27,6 +27,7 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
     ProjectWarehouse,
     SolveResult,
+    StepSave,
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -34,7 +35,9 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _paths
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
+    AuthoringStep,
     ComponentKey,
     ComponentModel,
     ComponentSelection,
@@ -65,6 +68,7 @@ KEY = NetworkKey(project="acme", name="baseline")
 RUN = "run-1"
 OTHER_RUN = "run-2"
 ATTEMPT = "job-1"
+STEP = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
 
 
 def _network() -> NetworkModel:
@@ -555,6 +559,23 @@ class TestUpdateArgumentsMisuse:
     ) -> None:
         with pytest.raises(ValueError, match="expected_version_id"):
             stored.update(KEY, _network(), "save", expected_version_id=VersionId.LATEST)
+
+    def test_a_step_save_without_a_named_parent_is_refused(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(ValueError, match="parent_version_id"):
+            stored.update(KEY, StepSave(_network(), STEP), "workflow save")
+
+    def test_a_step_save_naming_an_expected_version_is_refused(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        parent = stored.get_version(KEY).version.version_id
+        with pytest.raises(ValueError, match="expected_version_id"):
+            stored.update(
+                KEY,
+                StepSave(_network(), STEP),
+                "workflow save",
+                parent_version_id=parent,
+                expected_version_id=parent,
+            )
 
 
 _ONE_CLOCK_TICK_NS = 1_700_000_000_000_000_000
@@ -1333,6 +1354,7 @@ class _FrameworkWithAnOutputConstant(Framework):
             series_support=SeriesSupport.NONE,
             display_name="p_nom_opt",
             is_output_field=True,
+            kind=AttributeKind.RESULT,
         )
         return (
             ComponentType(name="Bus", framework_name=self.name, url_token="buses"),
@@ -1690,6 +1712,19 @@ class TestDelete:
         # Assert
         assert info.version_number == 1
         assert [version.version_id for version in stored.list_versions(KEY)] == [info.version_id]
+
+    def test_a_recreated_network_gives_an_earlier_version_id_again_only_where_the_warehouse_says(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        earlier = stored.get_record(KEY).version.version_id
+        stored.delete(KEY)
+
+        # Act
+        info = stored.add(_network(), "create network")
+
+        # Assert
+        assert (info.version_id != earlier) is stored.has_unique_version_ids
 
     def test_the_emptied_project_can_be_deleted(
         self, stored: NetworkWarehouse, projects: ProjectWarehouse
@@ -2112,3 +2147,237 @@ class TestAnImportNamesItself:
 
     def test_a_network_created_without_an_import_names_none(self, stored: NetworkWarehouse) -> None:
         assert stored.get_version(KEY).version.authoring_import_id is None
+
+
+def _saved_by_a_step(
+    stored: NetworkWarehouse,
+    parent: VersionId,
+    *,
+    step: AuthoringStep = STEP,
+    network: NetworkModel | None = None,
+) -> VersionInfo:
+    return stored.update(
+        KEY, StepSave(network or _network(), step), "workflow save", parent_version_id=parent
+    )
+
+
+def _edited_while_the_workflow_ran(stored: NetworkWarehouse) -> VersionInfo:
+    edited = _network()
+    edited.timesteps = ("a", "b")
+    return stored.update(KEY, edited, "an edit while the workflow ran")
+
+
+class TestAStepSave:
+    """A workflow step saves a whole network under the rule of a run's save: the version is
+    a child of the version the run pinned, it becomes the current version only while that
+    version is still current, and it never raises a version conflict."""
+
+    def test_the_version_holds_the_network_the_step_saved(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        parent = stored.get_version(KEY).version.version_id
+
+        # Act
+        _saved_by_a_step(stored, parent, network=_with_components(("Generator", "gas")))
+
+        # Assert
+        held = stored.get_version(KEY).network.list_components("Generator")
+        assert [component.name for component in held] == ["gas"]
+
+    def test_every_read_of_the_version_names_the_step_that_wrote_it(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        parent = stored.get_version(KEY).version.version_id
+
+        # Act
+        written = _saved_by_a_step(stored, parent)
+
+        # Assert
+        read = (
+            written,
+            stored.get_version(KEY).version,
+            stored.get_version(KEY, version_id=written.version_id).version,
+            stored.get_record(KEY).version,
+            stored.list_versions(KEY)[-1],
+        )
+        expected = STEP if keeps_every_version else None
+        assert [version.authoring_step for version in read] == [expected] * 5
+
+    def test_a_save_nobody_overtook_becomes_the_current_version(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        parent = stored.get_version(KEY).version.version_id
+
+        written = _saved_by_a_step(stored, parent)
+
+        assert stored.get_record(KEY).version.version_id == written.version_id
+
+    def test_a_save_after_another_save_keeps_both_versions(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        theirs = _edited_while_the_workflow_ran(stored)
+
+        # Act
+        written = _saved_by_a_step(stored, pinned)
+
+        # Assert
+        current = stored.get_record(KEY).version
+        if keeps_every_version:
+            listed = [version.version_id for version in stored.list_versions(KEY)]
+            assert current.version_id == theirs.version_id
+            assert {theirs.version_id, written.version_id} <= set(listed)
+            assert written.parent_version_id == pinned
+        else:
+            # One version and no genealogy: the save overwrites, as a run's save does.
+            assert current.version_id == written.version_id
+            assert stored.get_version(KEY).network.timesteps == ()
+
+    def test_a_replayed_save_answers_the_version_the_first_call_wrote(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        written = _saved_by_a_step(stored, pinned)
+        theirs = _edited_while_the_workflow_ran(stored)
+        count = len(stored.list_versions(KEY))
+
+        # Act
+        replayed = _saved_by_a_step(stored, pinned)
+
+        # Assert
+        if keeps_every_version:
+            assert replayed.version_id == written.version_id
+            assert len(stored.list_versions(KEY)) == count
+            assert stored.get_record(KEY).version.version_id == theirs.version_id
+        else:
+            # Nothing records which step wrote the one version, so a replay rewrites it.
+            assert stored.get_record(KEY).version.version_id == replayed.version_id
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            AuthoringStep(workflow_run_id="workflow-run-1", step_key="save-again"),
+            AuthoringStep(workflow_run_id="workflow-run-2", step_key="save"),
+        ],
+        ids=["another-step-of-the-run", "the-same-step-of-another-run"],
+    )
+    def test_another_step_writes_its_own_version(
+        self, stored: NetworkWarehouse, keeps_every_version: bool, other: AuthoringStep
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        first = _saved_by_a_step(stored, pinned)
+
+        # Act
+        second = _saved_by_a_step(stored, pinned, step=other)
+
+        # Assert
+        assert second.version_id != first.version_id
+        if keeps_every_version:
+            assert second.authoring_step == other
+
+    def test_two_steps_whose_ids_join_to_one_text_write_two_versions(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        first = _saved_by_a_step(
+            stored, pinned, step=AuthoringStep(workflow_run_id="w/x", step_key="save")
+        )
+
+        # Act
+        second = _saved_by_a_step(
+            stored, pinned, step=AuthoringStep(workflow_run_id="w", step_key="x/save")
+        )
+
+        # Assert
+        assert second.version_id != first.version_id
+        if keeps_every_version:
+            assert second.authoring_step == AuthoringStep(workflow_run_id="w", step_key="x/save")
+
+    def test_one_step_writes_a_version_of_each_network_it_saves(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        second = NetworkKey(project=KEY.project, name="second")
+        network = NetworkModel(
+            project_name=second.project, name=second.name, framework_name="pypsa"
+        )
+        stored.add(network, "create network")
+        _saved_by_a_step(stored, stored.get_version(KEY).version.version_id)
+        network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+
+        # Act
+        written = stored.update(
+            second,
+            StepSave(network, STEP),
+            "workflow save",
+            parent_version_id=stored.get_version(second).version.version_id,
+        )
+
+        # Assert
+        held = stored.get_version(second).network.list_components("Generator")
+        assert [component.name for component in held] == ["gas"]
+        assert stored.get_record(second).version.version_id == written.version_id
+
+
+class TestAStepNamesTheNetworkItCreated:
+    """Every backend keeps it on the first version: a replayed save reads it to find the
+    network it created."""
+
+    CREATED = NetworkKey(project=KEY.project, name="raised")
+
+    def _created(self, stored: NetworkWarehouse) -> VersionInfo:
+        network = NetworkModel(
+            project_name=self.CREATED.project, name=self.CREATED.name, framework_name="pypsa"
+        )
+        return stored.add(network, "workflow save", authoring_step=STEP)
+
+    def test_every_read_of_the_first_version_names_the_step(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        info = self._created(stored)
+
+        # Act
+        read = (
+            info,
+            stored.get_version(self.CREATED).version,
+            stored.get_version(self.CREATED, version_id=info.version_id).version,
+            stored.get_record(self.CREATED).version,
+            stored.list_versions(self.CREATED)[0],
+        )
+
+        # Assert
+        assert [version.authoring_step for version in read] == [STEP] * 5
+
+    def test_a_later_version_names_no_step(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        self._created(stored)
+
+        # Act
+        later = stored.update(self.CREATED, stored.get_version(self.CREATED).network, "edit")
+
+        # Assert
+        assert later.authoring_step is None
+        assert stored.list_versions(self.CREATED)[-1].authoring_step is None
+
+    def test_a_later_save_by_the_same_step_stores_its_edit(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        first = self._created(stored)
+        edited = stored.get_version(self.CREATED).network
+        edited.timesteps = ("a", "b")
+
+        # Act
+        stored.update(
+            self.CREATED,
+            StepSave(edited, STEP),
+            "workflow save",
+            parent_version_id=first.version_id,
+        )
+
+        # Assert
+        assert stored.get_version(self.CREATED).network.timesteps == ("a", "b")
+
+    def test_a_network_a_person_created_names_no_step(self, stored: NetworkWarehouse) -> None:
+        assert stored.get_version(KEY).version.authoring_step is None

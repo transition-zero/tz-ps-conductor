@@ -9,9 +9,10 @@ info:
     power system modelling lifecycle:
 
       * **Networks** — create and inspect modelling networks.
-      * **Components** — create, list, read, update, rename and delete
-        network components, one at a time or as a batch saved in one
-        version, with one generic body for every component type.
+      * **Components** — list network components by type, create and
+        delete them one at a time, or create, update, rename and delete
+        them as a batch saved in one version, with one generic body for
+        every component type.
       * **Component types** — discover at runtime which component types
         a deployment accepts.
       * **Runs** — submit asynchronous optimisation runs, track their
@@ -198,6 +199,14 @@ components:
       description: >-
         A component type's `url_token`, e.g. `generators`, matched exactly.
         A token the framework does not define is rejected with 422.
+    Descriptions:
+      name: descriptions
+      in: query
+      required: false
+      schema: {type: boolean, default: false}
+      description: >-
+        Answer each `description`. Without it every `description` is left out
+        of the body, and the ETag differs from the one this answers.
     IfNoneMatch:
       name: If-None-Match
       in: header
@@ -245,8 +254,9 @@ components:
             Located failures, present on `/problems/validation-failed`,
             `/problems/invalid-component-attributes`,
             `/problems/invalid-uploaded-series`,
-            `/problems/invalid-network-values` and
-            `/problems/invalid-constraints`. The location is a dotted body
+            `/problems/invalid-network-values`,
+            `/problems/invalid-constraints` and
+            `/problems/invalid-derived-values`. The location is a dotted body
             field path, or the `ComponentType.name.attribute` identifier of a
             refused series or of a value that makes the network invalid.
           items:
@@ -259,7 +269,8 @@ components:
                 type: integer
                 minimum: 0
                 description: >-
-                  On `/problems/invalid-constraints`, the 0-based offset of the
+                  On `/problems/invalid-constraints` and
+                  `/problems/invalid-derived-values`, the 0-based offset of the
                   character at fault in the expression the location names, counted
                   in Unicode code points.
 
@@ -367,6 +378,12 @@ components:
             The custom constraints a solve applies, in the order they were written.
             Read at the version this body reports, like `metadata`, since a change
             to them saves a new version.
+        derived_values:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValue'}
+          description: >-
+            The formulas over a solved run's results this network holds, in the order
+            they were written. Read at the version this body reports, like `metadata`.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}
@@ -381,8 +398,8 @@ components:
       required: [name, expression]
       description: |
         A custom constraint: a linear expression a solve holds, such as
-        `sum(Link.p_nom[carrier="battery charger"]) == 0.95 * sum(Link.p_nom[carrier="battery discharger"])`.
-        The quantity names and filter keys are the network's framework's own.
+        `sum(Link[carrier="battery charger"].p_nom) == 0.95 * sum(Link[carrier="battery discharger"].p_nom)`.
+        The component types, attributes and filter keys are the network's framework's own.
       properties:
         name:
           type: string
@@ -391,6 +408,30 @@ components:
             Unique within the network, ignoring case, as network names are. No
             leading or trailing whitespace.
         expression: {type: string, minLength: 1}
+        description:
+          type: string
+          description: Left out, it is empty.
+
+    DerivedValue:
+      type: object
+      additionalProperties: false
+      required: [name, expression]
+      description: |
+        A formula over a solved run's results, such as
+        `sum(supply(Generator[carrier="wind"]) * Generator.bus.marginal_price) / sum(supply(Generator[carrier="wind"]))`.
+        It is one expression, not a comparison, and may read inputs, solved values,
+        results and the measures the network's framework provides.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: >-
+            Unique within the network, ignoring case. No leading or trailing
+            whitespace.
+        expression: {type: string, minLength: 1}
+        unit:
+          type: string
+          description: A free-text label, never checked or converted. Left out, it is empty.
         description:
           type: string
           description: Left out, it is empty.
@@ -430,6 +471,49 @@ components:
             alone; null on every other version. A file-backed warehouse keeps no
             genealogy and reports null.
 
+    NetworkSeriesWrite:
+      type: object
+      required: [version_id, version_number, title, created_at, created, changed, unchanged]
+      description: A `NetworkVersion`, with what the series write changed.
+      properties:
+        version_id: {type: string}
+        version_number: {type: integer}
+        title: {type: string}
+        description: {type: string}
+        created_at: {type: string, format: date-time}
+        parent_version_id: {type: [string, 'null']}
+        authoring_run_id: {type: [string, 'null']}
+        restored_from: {type: [string, 'null']}
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+        copied_from:
+          oneOf:
+            - $ref: '#/components/schemas/CopiedFrom'
+            - type: 'null'
+        created:
+          type: boolean
+          description: >-
+            False when nothing changed, so no version was saved and this is the
+            current version.
+        changed:
+          type: array
+          items: {$ref: '#/components/schemas/SeriesRef'}
+        unchanged:
+          type: array
+          items: {$ref: '#/components/schemas/SeriesRef'}
+
+    SeriesRef:
+      type: object
+      required: [type, attribute, component]
+      description: One series, named as the body named it.
+      properties:
+        type:
+          type: string
+          description: The url token of the component's type.
+        attribute: {type: string}
+        component: {type: string}
+
     CopiedFrom:
       type: object
       required: [project, network, version_id]
@@ -453,7 +537,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history]
+      required: [network_history, run_measures]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -466,6 +550,13 @@ components:
             not, a write replaces the one version it keeps, so an earlier
             version, and a run's results on it, cannot be read once a later
             write lands.
+        run_measures:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether the server keeps the measures each run computes, such as a
+            component's supply or capex. When it does not, a solve still
+            succeeds, and its measures and per-cell constraint duals cannot be
+            read.
 
     AppVersion:
       type: object
@@ -524,12 +615,14 @@ components:
         is_available: {type: boolean}
         reason:
           type: string
-          enum: [configured, git-not-installed]
+          enum: [configured, git-not-installed, storage-keeps-no-measures]
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
             `git-not-installed`: the configuration named no storage kind and git
             is not on the path, so the server keeps one version of each network.
+            `storage-keeps-no-measures`: the storage the server runs on has
+            nowhere to keep a run's measures yet.
         detail:
           type: string
           description: >-
@@ -540,7 +633,8 @@ components:
 
     NetworkVersionComparison:
       type: object
-      required: [from, to, timesteps, description, components, series, constraints, summary]
+      required:
+        [from, to, timesteps, description, components, series, constraints, derived_values, summary]
       description: |
         What differs between two versions of a network, read from the
         versions' stored documents. Neither version's results are compared, and
@@ -561,6 +655,7 @@ components:
           additionalProperties: {$ref: '#/components/schemas/ComponentTypeComparison'}
         series: {$ref: '#/components/schemas/SeriesComparison'}
         constraints: {$ref: '#/components/schemas/ConstraintComparison'}
+        derived_values: {$ref: '#/components/schemas/DerivedValueComparison'}
         summary: {$ref: '#/components/schemas/ComparisonSummary'}
 
     TimestepsComparison:
@@ -717,6 +812,38 @@ components:
           items: {$ref: '#/components/schemas/FieldChange'}
           description: Each of `expression` and `description` that differs, by field name.
 
+    DerivedValueComparison:
+      type: object
+      required: [added, removed, changed]
+      description: |
+        The derived values each version holds, matched by name as the constraints
+        are. Each list is ordered by name.
+      properties:
+        added:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValue'}
+          description: In `to` and not in `from`.
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValue'}
+          description: In `from` and not in `to`.
+        changed:
+          type: array
+          items: {$ref: '#/components/schemas/ChangedDerivedValue'}
+          description: In both, with a different expression, unit or description.
+
+    ChangedDerivedValue:
+      type: object
+      required: [name, fields]
+      properties:
+        name: {type: string}
+        fields:
+          type: array
+          items: {$ref: '#/components/schemas/FieldChange'}
+          description: >-
+            Each of `expression`, `unit` and `description` that differs, by field
+            name.
+
     ComparisonSummary:
       type: object
       required: [added, removed, changed]
@@ -725,22 +852,6 @@ components:
         added: {type: integer, minimum: 0}
         removed: {type: integer, minimum: 0}
         changed: {type: integer, minimum: 0}
-
-    NetworkComponents:
-      type: object
-      required: [components]
-      properties:
-        version_id:
-          type: [string, 'null']
-          description: The version these components are from.
-        components:
-          type: object
-          description: >-
-            Url token to the components of that type, keyed the way a run's
-            outputs are. A type holding none is absent rather than empty.
-          additionalProperties:
-            type: array
-            items: {type: object}
 
     NetworkResults:
       type: object
@@ -785,16 +896,210 @@ components:
       properties:
         name: {type: string}
         dual:
-          type: [number, 'null']
+          oneOf:
+            - type: number
+            - $ref: '#/components/schemas/CellValues'
+            - type: 'null'
           description: >-
             The constraint's shadow price: how much the objective would change
-            if its right-hand side rose by one. Null for a mixed-integer solve,
-            which has no duals.
+            if its right-hand side rose by one. A number for a constraint with
+            one row, and a value per cell for one with a row per component or
+            timestep. Null for a mixed-integer solve, which has no duals.
         binding:
-          type: boolean
+          oneOf:
+            - type: boolean
+            - $ref: '#/components/schemas/CellValues'
           description: >-
             Whether the solve holds the constraint at its bound, within the
-            solver's tolerance. An equality always binds.
+            solver's tolerance. An equality always binds. For a constraint with
+            a row per cell, each cell holds 1 where it binds and 0 where it does
+            not, so a row's `total` counts the timesteps that bind.
+
+    CellValues:
+      type: object
+      description: >-
+        A value per cell of component and timestep. A cell with no row in the
+        solve, such as one holding only fixed values, is left out.
+      required: [dimensions, rows]
+      properties:
+        dimensions:
+          type: array
+          items:
+            type: string
+            enum: [components, time]
+          description: >-
+            Which of the two the value varies over. With no `components`,
+            there is one row, whose component is null.
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/CellRow'}
+          description: One per component, sorted by type and name.
+
+    CellRow:
+      type: object
+      required: [component_type, component, total, values]
+      properties:
+        component_type: {type: [string, 'null']}
+        component: {type: [string, 'null']}
+        total:
+          type: number
+          description: >-
+            The sum of `values`, or the value itself when it does not vary over
+            time.
+        values:
+          oneOf:
+            - type: array
+              items: {type: [number, 'null']}
+            - type: 'null'
+          description: >-
+            Per timestep, aligned to the results' `snapshots`, when the value
+            varies over time; otherwise null. A cell the solve held no row for,
+            as one a fixed component leaves, is null in its timestep's place.
+
+    DerivedValueResults:
+      type: object
+      required: [version_id, authoring_run_id, timesteps, derived_values]
+      properties:
+        version_id:
+          type: string
+          description: The version whose results were read.
+        authoring_run_id: {type: [string, 'null']}
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The labels each row's `values` are aligned to.
+        derived_values:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValueResult'}
+          description: In the order the network lists them.
+
+    DerivedValueResult:
+      type: object
+      required: [name, expression, unit, description, value, problem]
+      properties:
+        name: {type: string}
+        expression: {type: string}
+        unit: {type: string}
+        description: {type: string}
+        value:
+          oneOf:
+            - $ref: '#/components/schemas/DerivedValueCells'
+            - type: 'null'
+          description: Null where `problem` says why it could not be worked out.
+        problem:
+          oneOf:
+            - $ref: '#/components/schemas/ConstraintCheckProblem'
+            - type: 'null'
+
+    DerivedValueCells:
+      type: object
+      description: >-
+        A derived value by shape, as `CellValues` gives a constraint's: a number
+        is one row with no dimension, and a value per component has a row per
+        component the expression selects, in the order the network sorts them.
+      required: [dimensions, rows]
+      properties:
+        dimensions:
+          type: array
+          items:
+            type: string
+            enum: [components, time]
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValueCellRow'}
+
+    DerivedValueCellRow:
+      type: object
+      description: >-
+        As `CellRow`, where a cell that holds no value, such as a
+        component the version lacks, is null.
+      required: [component_type, component, total, values]
+      properties:
+        component_type: {type: [string, 'null']}
+        component: {type: [string, 'null']}
+        total:
+          oneOf:
+            - $ref: '#/components/schemas/ExtendedFloat'
+            - type: 'null'
+          description: >-
+            The sum of the row's values that are not null, or the value itself
+            when it does not vary over time; null when the row holds none.
+        values:
+          oneOf:
+            - type: array
+              items:
+                oneOf:
+                  - $ref: '#/components/schemas/ExtendedFloat'
+                  - type: 'null'
+            - type: 'null'
+          description: >-
+            Per timestep, aligned to `timesteps`, when the value varies over
+            time; otherwise null.
+
+    ExpressionPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [mode, reference]
+      properties:
+        mode:
+          type: string
+          enum: [constraint, derived]
+          description: >-
+            Which language the reference is read in. A constraint reads an input's
+            values and refuses a result; a derived value also reads an output's.
+        reference:
+          type: string
+          minLength: 1
+          description: >-
+            An expression whose first reference, such as
+            `Generator[carrier="gas"].p` or the selection a measure takes, is
+            previewed.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 5
+          description: How many components, and how many timesteps, to show.
+
+    ExpressionPreview:
+      type: object
+      required: [version_id, timesteps, matched, components, value, problem]
+      properties:
+        version_id:
+          type: string
+          description: >-
+            The version read: in the derived mode, the one holding the latest
+            results where there is one, and the current version otherwise.
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The first `limit` timesteps, which each row's `values` are aligned to.
+        matched:
+          type: integer
+          description: How many components the reference matches.
+        components:
+          type: array
+          items: {$ref: '#/components/schemas/PreviewedComponent'}
+          description: The first `limit` of them, in the order the network sorts them.
+        value:
+          oneOf:
+            - $ref: '#/components/schemas/DerivedValueCells'
+            - type: 'null'
+          description: >-
+            The first components' values. Null for a selection, and for a variable
+            or a result in a constraint or before a solve.
+        problem:
+          oneOf:
+            - $ref: '#/components/schemas/ConstraintCheckProblem'
+            - type: 'null'
+          description: What the mode refuses in the reference, in place of a preview.
+
+    PreviewedComponent:
+      type: object
+      required: [component_type, component]
+      properties:
+        component_type: {type: string}
+        component: {type: string}
 
     SeriesPatch:
       type: object
@@ -837,10 +1142,11 @@ components:
         series:
           type: object
           description: |
-            The network's input series, keyed as `SeriesPatch` keys them: url
-            token, then attribute, then component name, then one value per entry of
-            `timesteps`. No series a solve wrote is included. A non-finite value is
-            its `ExtendedFloat` string.
+            The series read, keyed as `SeriesPatch` keys them: url token, then
+            attribute, then component name, then one value per entry of
+            `timesteps`. A read of `…/series` holds the network's input series and no
+            series a solve wrote; a read of `…/results/series` holds only those. A
+            non-finite value is its `ExtendedFloat` string.
           additionalProperties:
             type: object
             additionalProperties:
@@ -849,6 +1155,31 @@ components:
                 type: array
                 items: {$ref: '#/components/schemas/ExtendedFloat'}
 
+    SeriesCsvSelection:
+      type: object
+      additionalProperties: false
+      required: [type, attribute, components, version]
+      properties:
+        type:
+          type: string
+          minLength: 1
+          description: The url token of the components' type, as `generators`.
+        attribute:
+          type: string
+          minLength: 1
+          description: The attribute whose series are written.
+        components:
+          type: array
+          items: {type: string}
+          description: >-
+            The components whose series are written, in the order of their columns.
+            A name given twice gets one column, where it is first named.
+        version:
+          type: string
+          minLength: 1
+          description: >-
+            The version to read, so the file holds what a page showing that version
+            shows, whatever was saved since.
     NetworkSeriesIndex:
       type: object
       required: [version_id, series]
@@ -859,9 +1190,10 @@ components:
         series:
           type: object
           description: |
-            The network's input series, keyed as `NetworkSeries` keys them: url
-            token, then attribute, then component name, then the count of values
-            the series holds, which is the network's timestep count.
+            The series listed, keyed as `NetworkSeries` keys them: url token, then
+            attribute, then component name, then the count of values the series
+            holds, which is the network's timestep count. `…/series:index` lists the
+            input series, and `…/results/series:index` the output series.
           additionalProperties:
             type: object
             additionalProperties:
@@ -885,7 +1217,8 @@ components:
           type: array
           description: |
             One value per entry of `timesteps`. A non-finite value is its
-            `ExtendedFloat` string. Sent back as the `values` of a `PUT`.
+            `ExtendedFloat` string. An input series is sent back as the `values` of
+            a `PUT`; an output series cannot be written.
           items: {$ref: '#/components/schemas/ExtendedFloat'}
 
     SeriesValues:
@@ -1003,6 +1336,19 @@ components:
           description: |
             The network's new custom constraints, replacing every one it holds, kept
             in the order given. Their names must be distinct, ignoring case. Empty
+            removes them all.
+
+    NetworkDerivedValues:
+      type: object
+      additionalProperties: false
+      required: [derived_values]
+      properties:
+        derived_values:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValue'}
+          description: |
+            The network's new derived values, replacing every one it holds, kept in
+            the order given. Their names must be distinct, ignoring case. Empty
             removes them all.
 
     ConstraintCheck:
@@ -1223,16 +1569,6 @@ components:
           type: [integer, 'null']
           description: The `limit` the request sent, or null when it sent none.
         offset: {type: integer}
-
-    VersionedComponent:
-      type: object
-      required: [version_id, component]
-      properties:
-        version_id:
-          type: string
-          description: The version this component is from.
-        component:
-          $ref: '#/components/schemas/ComponentBody'
 
     WriteWarning:
       type: object
@@ -1462,13 +1798,8 @@ components:
           type: string
           description: What an expression names inside `sum(...)`, e.g. `Link.p_nom`.
         kind:
-          type: string
-          description: >-
-            The framework's word for how the quantity enters a solve. PyPSA's are
-            `capacity` (a variable for an extendable component, a constant for a fixed
-            one), `dispatch` (a variable at every timestep) and `input` (a constant).
-            Calliope's are `investment` (one variable per index) and `dispatch` (one
-            variable per index and timestep).
+          $ref: '#/components/schemas/AttributeKind'
+          description: An `input` or a `variable`; a constraint names no `result`.
         filter_keys:
           type: array
           items: {type: string}
@@ -1497,7 +1828,7 @@ components:
 
     ComponentTypeSummary:
       type: object
-      required: [component_type, url_token, description, field_count]
+      required: [component_type, url_token, field_count]
       properties:
         component_type:
           type: string
@@ -1505,7 +1836,9 @@ components:
         url_token:
           type: string
           description: The plural `{type}` path segment, e.g. `generators`.
-        description: {type: string}
+        description:
+          type: string
+          description: Present only when the read is sent `descriptions=true`.
         field_count:
           type: integer
           minimum: 0
@@ -1522,7 +1855,7 @@ components:
 
     ComponentTypeDescription:
       type: object
-      required: [component_type, url_token, description, fields, port_families, referenced_by]
+      required: [component_type, url_token, fields, port_families, referenced_by]
       properties:
         component_type:
           type: string
@@ -1530,7 +1863,9 @@ components:
         url_token:
           type: string
           description: The plural `{type}` path segment, e.g. `generators`.
-        description: {type: string}
+        description:
+          type: string
+          description: Present only when the read is sent `descriptions=true`.
         fields:
           type: array
           description: In the order the framework declares them.
@@ -1588,7 +1923,7 @@ components:
 
     SolveOption:
       type: object
-      required: [name, value_type, description]
+      required: [name, value_type]
       properties:
         name:
           type: string
@@ -1598,7 +1933,9 @@ components:
           description: >-
             What the solve uses when the option is not chosen. Null leaves it to the
             solver.
-        description: {type: string}
+        description:
+          type: string
+          description: Present only when the read is sent `descriptions=true`.
         allowed_values:
           type: [array, 'null']
           items: {type: string}
@@ -1804,18 +2141,29 @@ components:
             Whether the value may instead name a standard type the framework
             ships, e.g. a line type.
 
+    AttributeKind:
+      type: string
+      enum: [input, variable, result]
+      description: >-
+        How an expression reads a field. An `input` is a value known before the solve, a
+        number or text such as `carrier` or `bus`, and a number may multiply a variable in a
+        constraint. A `variable` is a decision variable, or a value the solve sets as a
+        linear function of one, and in a constraint stands for it; after the solve it is the
+        solved value, even where a component fixes it. A `result` is only reported by the
+        solve, so a constraint refuses it.
+
     FieldDescription:
       type: object
       required:
         - name
         - display_name
-        - description
         - value_type
         - unit
         - default
         - required
         - series_support
         - is_output
+        - kind
         - curve
         - references
         - default_rank
@@ -1824,7 +2172,9 @@ components:
           type: string
           description: The attribute a component body carries, e.g. `p_nom`.
         display_name: {type: string}
-        description: {type: string}
+        description:
+          type: string
+          description: Present only when the read is sent `descriptions=true`.
         value_type: {$ref: '#/components/schemas/ValueType'}
         unit:
           type: [string, 'null']
@@ -1843,6 +2193,7 @@ components:
         is_output:
           type: boolean
           description: Whether a solve writes the field, rather than a client.
+        kind: {$ref: '#/components/schemas/AttributeKind'}
         curve:
           oneOf:
             - $ref: '#/components/schemas/CurveSupport'
@@ -1916,21 +2267,21 @@ components:
             - type: 'null'
           description: >-
             The objective the solve reached. Null until the run succeeds; for a run
-            that succeeded before runs kept it; for a solver that reported none; for a
-            solve of a model that was never saved; and when the solved version's record
-            could not be read. A null objective therefore does not mean an old run.
+            that succeeded before runs kept it; for a solver that reported none; and
+            when the solved version's record could not be read. A null objective
+            therefore does not mean an old run.
         solve_seconds:
           type: [number, 'null']
           description: >-
             How long the solver took, in seconds. Null until the run succeeds; for a
             run that succeeded before runs kept it; for a solver that reported none or
-            a time no number can hold; for a solve of a model that was never saved; and
-            when the solved version's record could not be read.
+            a time no number can hold; and when the solved version's record could not
+            be read.
         network:
           oneOf:
             - $ref: '#/components/schemas/RunNetwork'
             - type: 'null'
-          description: Null for a run submitted from a network that was never saved.
+          description: Null for a run that reads a handover in place of a stored network.
         solve_params:
           type: object
           additionalProperties: true
@@ -1941,8 +2292,8 @@ components:
           type: [string, 'null']
           description: >-
             The network version this run wrote its results onto. Follow it to read
-            the solved model. Null until the run reaches an outcome, and for a solve
-            of a model that was never saved.
+            the solved model. Null until the run reaches an outcome, and for a run that
+            writes no new version, such as one that writes a handover.
 
     FailureReason:
       type: string
@@ -2137,6 +2488,106 @@ components:
         - not_a_file
         - unreadable_content
         - load_failed
+
+    MeasureQuery:
+      type: object
+      additionalProperties: false
+      description: |
+        Which measures to read and how to group them. A key in `group_by` or
+        `filters` is `component_type`, `component` (the component's name) or an
+        attribute each component holds as one value, such as `carrier` or
+        `bus`, read as text. A component that does not hold it groups under
+        null, and no filter keeps it.
+      properties:
+        measures:
+          type: array
+          items: {type: string}
+          default: []
+          description: >-
+            The measures to read, each one a framework declares. Empty reads
+            every measure the run's framework provides.
+        group_by:
+          type: array
+          items: {type: string}
+          default: [component_type, component]
+          description: The keys each row is grouped by, in order.
+        filters:
+          type: object
+          additionalProperties:
+            type: array
+            items: {type: string}
+          default: {}
+          description: >-
+            Keeps the components holding one of the values listed under every
+            key.
+        over_time:
+          type: boolean
+          default: false
+          description: >-
+            Whether a measure that varies over time answers each group's
+            values per timestep beside its total.
+
+    RunMeasures:
+      type: object
+      required: [run_id, timesteps, group_by, measures]
+      properties:
+        run_id: {type: string}
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The labels a row's `values` are indexed by.
+        group_by:
+          type: array
+          items: {type: string}
+        measures:
+          type: array
+          items: {$ref: '#/components/schemas/MeasureValues'}
+
+    MeasureValues:
+      type: object
+      required: [name, unit, dimensions, rows]
+      properties:
+        name: {type: string}
+        unit:
+          type: string
+          description: >-
+            The base unit every value is in: `MW`, `MWh` or `currency`. The
+            server never converts it.
+        dimensions:
+          type: array
+          items:
+            type: string
+            enum: [components, time]
+          description: >-
+            `components` alone for a measure that does not vary over time, and
+            `components` and `time` for one that does.
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/MeasureRow'}
+          description: One per group, sorted by the group's values, null first.
+
+    MeasureRow:
+      type: object
+      required: [group, total, values]
+      properties:
+        group:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: 'null'
+          description: The group's value under each key of `group_by`.
+        total:
+          type: number
+          description: The sum over the group's components and the whole horizon.
+        values:
+          oneOf:
+            - type: array
+              items: {type: number}
+            - type: 'null'
+          description: >-
+            Per timestep, when `over_time` was asked and the measure varies
+            over time; otherwise null.
 
     RunResults:
       type: object
@@ -2932,6 +3383,85 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/derived-values:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    put:
+      tags: [networks]
+      operationId: write_network_derived_values
+      summary: Replace a network's derived values.
+      description: |
+        Saves a new version holding the derived values sent, in place of every one
+        the network held. The inputs are unchanged, so the new version keeps the
+        results of the version it follows: its status, outputs, metadata and run
+        values, and `GET …/results` with no `version` answers it. The list the
+        network already holds writes nothing, and the body reports the current
+        version, whatever `If-Match` says.
+
+        Each expression is checked against the shared grammar and the network's
+        framework before anything is written, and the whole list is refused when one
+        holds an error.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkDerivedValues'}
+      responses:
+        '200':
+          description: The version holding the derived values.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            An expression does not parse, is a comparison, names a type, an attribute,
+            a filter key or a function the network's framework does not offer, or
+            calls a measure that framework does not provide
+            (`/problems/invalid-derived-values`): `errors` holds one entry per error,
+            located as `body.derived_values.<n>.expression`, with the `position` of
+            the character at fault, and `detail` names the derived values. Or a
+            validation error (`validation-failed`): the body names no derived values,
+            or names another field, a name is blank or repeated ignoring case, an
+            expression is empty, a derived value names another field, or the
+            `If-Match` is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/constraints:check:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -2979,6 +3509,43 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot read its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/expressions:preview:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: preview_network_expression
+      summary: Preview what a reference in an expression reads.
+      description: |
+        What the first reference in `reference` reads on the network, as an editor
+        shows it: the components it matches, and the first `limit` components'
+        values over the first `limit` timesteps where its mode reads one. A
+        constraint reads an input's values; a derived value also reads an output's,
+        from the version holding the latest results. A reference the mode refuses
+        answers its problem. Writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExpressionPreviewRequest'}
+      responses:
+        '200':
+          description: The preview.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExpressionPreview'}
+        '404':
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The body is not valid.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3183,6 +3750,15 @@ paths:
         The results of the previous version are dropped, as they are for any
         other edit, and the network reports `not_run` again.
 
+        Each series in the body is compared with what the current version holds,
+        and the answer lists it under `changed` or `unchanged`. A written series is
+        unchanged when every value equals the held one exactly as a float64, `NaN`
+        matching `NaN`; a removal is unchanged when the component holds no value
+        for that attribute. The new version holds only the changed series. When
+        nothing changed, no version is saved: the answer is the current version,
+        with its `ETag`, its results kept, and `created` false, whatever version
+        `If-Match` names, as an unchanged component edit answers.
+
         Every series in the body must name a url token the framework declares,
         name a component the network holds, name an attribute the framework lets
         carry a series and that a solve does not write, hold one value per
@@ -3206,12 +3782,14 @@ paths:
             schema: {$ref: '#/components/schemas/SeriesPatch'}
       responses:
         '200':
-          description: The version the change wrote.
+          description: >-
+            The version the change wrote, or the current version when nothing
+            changed.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/NetworkVersion'}
+              schema: {$ref: '#/components/schemas/NetworkSeriesWrite'}
         '404':
           description: Project or network not found.
           content:
@@ -3340,6 +3918,78 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/series:csv:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: get_network_series_csv
+      summary: Download one attribute's series across a set of components as a CSV.
+      description: |
+        Writes the input series of one attribute, across the components the body
+        names, at the version it names, as a CSV attachment. Nothing is written to
+        the network; it is a `POST` because a large set of names does not fit in a
+        URL.
+
+        The first column is the time axis, headed `timestep`. Then each named
+        component that holds a series of the attribute at that version gets a
+        column, in the order named, headed by its name and, where the attribute has
+        one, its unit in brackets (`gas [per unit]`). A component holding no such
+        series, or one the network does not hold, gets no column. A name or time
+        label opening with `=`, `+`, `-`, `@`, a tab, a carriage return or a line
+        feed, after any leading `'`, takes one more leading `'`, so a spreadsheet
+        does not run it as a formula. Numbers are written as JavaScript writes
+        them, and a non-finite one as `NaN`, `Infinity` or `-Infinity`; a timestep
+        a series holds no value for is an empty cell. Cells are separated by
+        commas, and one holding a comma, a quote, a line break or a byte order mark,
+        or a space at either end, is quoted with its quotes doubled. Rows end in
+        CRLF, and the last row has no line ending. So the file reads back through
+        the series import as all unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SeriesCsvSelection'}
+      responses:
+        '200':
+          description: The series, at the version the body and the `ETag` name.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Content-Disposition:
+              description: '`attachment`, named `<type>-<attribute>.csv`.'
+              schema: {type: string}
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`). On a server that keeps no
+            history, any version but the current one is not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `type` names no component type the framework declares
+            (`unknown-component-type`). Or a validation error (`validation-failed`):
+            a field is missing, empty or of the wrong kind, or the body names another
+            field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/series/{type}/{attribute}/{component_name}:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -3432,8 +4082,10 @@ paths:
         removes a series. A body that is not `{"values": [...]}` is refused with
         422 `malformed-series-change`.
 
-        A write of the values already held still saves a version. The results of
-        the previous version are dropped, as they are for any other edit.
+        A write of the values already held saves no version, answers the
+        current one and reports `created` false, with the series under
+        `unchanged`. The results of the previous version are dropped, as they
+        are for any other edit.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/SeriesWriteTitle'
@@ -3445,12 +4097,14 @@ paths:
             schema: {$ref: '#/components/schemas/SeriesValues'}
       responses:
         '200':
-          description: The version the write saved.
+          description: |
+            The version the write saved, or the current version when the values
+            were already held.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/NetworkVersion'}
+              schema: {$ref: '#/components/schemas/NetworkSeriesWrite'}
         '404':
           description: |
             Project, network, component type or component not found
@@ -3500,8 +4154,9 @@ paths:
       summary: Remove one series from a network.
       description: |
         Remove the series, saving a new version. The attribute is left unset, not
-        back at a static value; set one with the component's `PATCH`. A series the
-        current version does not hold answers 404 `series-not-found`.
+        back at a static value; set one with an update in
+        `POST …/components:batch`. A series the current version does not hold
+        answers 404 `series-not-found`.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/SeriesWriteTitle'
@@ -3706,41 +4361,6 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
-    delete:
-      tags: [networks]
-      operationId: delete_network_version
-      summary: Delete one version of the network.
-      description: |
-        Refused while the version is still needed. A run that authored the
-        deleted version keeps its record, and its results answer 409
-        `results-expired`.
-
-        A file-backed warehouse keeps one version, so it answers 409
-        `last-version` for that version.
-      responses:
-        '204':
-          description: Deleted.
-        '404':
-          description: >-
-            Project, network or version not found (`project-not-found`,
-            `network-not-found`, `version-not-found`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '409':
-          description: >-
-            The version is the network's only one (`last-version`), which
-            `delete_network` removes instead; its current one
-            (`current-version`); or another version derives from it
-            (`version-has-derived-versions`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '503':
-          description: The server cannot write to its storage.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/versions/{version_id}:restore:
     parameters:
@@ -3760,7 +4380,7 @@ paths:
         written again, so a large network takes as long as a save of it.
 
         Restoring the current version writes nothing and answers 200 with it,
-        whatever `If-Match` says, as a patch that changes nothing does.
+        whatever `If-Match` says, as a batch that changes nothing does.
 
         The body may be left out. A file-backed warehouse keeps one version, so
         only the current version's id resolves on it.
@@ -3815,34 +4435,6 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-
-  /projects/{project}/networks/{name}/components:
-    parameters:
-      - $ref: '#/components/parameters/ProjectName'
-      - $ref: '#/components/parameters/NetworkName'
-    get:
-      tags: [components]
-      operationId: list_all_components
-      summary: Every component of the network, grouped by type.
-      parameters:
-        - name: version
-          in: query
-          required: false
-          schema: {type: string}
-          description: Read this version rather than the latest.
-      responses:
-        '200':
-          description: The network's components.
-          headers:
-            ETag: {$ref: '#/components/headers/ETag'}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/NetworkComponents'}
-        '404':
-          description: Project or network not found.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3951,13 +4543,25 @@ paths:
         and a later operation naming one it took is answered 404. `removed`
         lists every component the batch deleted.
 
-        A create and an update follow the rules of their item routes: a body
-        carries no series, an update's body is a JSON Merge Patch, and a `name`
-        in it renames the component and rewrites what refers to it. A batch
-        that leaves the network as it was, including one whose operations undo
-        each other, writes nothing, and the body reports the current version,
-        whatever `If-Match` names. On a file-backed warehouse, which
-        keeps one version, a batch is one write.
+        A create follows the rules of the create route, and no body carries a
+        series. An update's body is a JSON Merge Patch (RFC 7396): a key it
+        leaves out is carried forward, and a `null` clears that attribute, so
+        the framework's default then applies (read it from the field's
+        `default` on the framework's component-type description). A curve is
+        replaced whole, never merged breakpoint by breakpoint. An update may
+        not name an attribute that holds a series, whether to set or to clear
+        it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+        `component_type` may be sent, and must be the component's own. A
+        `name` other than the component's own renames it: every reference of
+        another component that named the old name (a `bus`, an expanded port
+        such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
+        one in the same version, and the component's series follow it. A
+        `null` `name` is refused.
+
+        A batch that leaves the network as it was, including one whose
+        operations undo each other, writes nothing, and the body reports the
+        current version, whatever `If-Match` names. On a file-backed
+        warehouse, which keeps one version, a batch is one write.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -4041,6 +4645,15 @@ paths:
           description: >-
             Read this version rather than the latest. A version a run authored is
             named by that run's output_version_id, and by the version history.
+        - name: series
+          in: query
+          required: false
+          schema: {type: boolean, default: true}
+          description: |
+            `false` leaves out each output series of more than one value and reads none:
+            `outputs` then holds the constants, the curves and each series of one value as
+            a constant, and the rest of the body is as it is whole. The output series are
+            read from `GET …/results/series`, and counted by `GET …/results/series:index`.
       responses:
         '200':
           description: The version's results.
@@ -4059,6 +4672,424 @@ paths:
             changed since it, as a slice changes it, or once a restore lies between it
             and the current version, so a sliced or restored network answers this
             until it is solved again.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/derived-values:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_derived_value_results
+      summary: The version's derived values, worked out from its results.
+      description: |
+        The version's own derived values, worked out from the results of the solve
+        that wrote it. With no `version`, the version `GET …/results` answers. A
+        derived value that cannot be worked out answers its problem in place of a
+        value. Only the series and measures each expression names are read.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the one holding the latest results.
+      responses:
+        '200':
+          description: The derived values.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DerivedValueResults'}
+        '404':
+          description: Project, network or version not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version carries no results (`/problems/network-not-solved`), as
+            `GET …/results` answers.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/series:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_output_series
+      summary: Read the output series a solve wrote.
+      description: |
+        The output series of one version, in the shape and with the narrowing,
+        window and streaming of `GET /projects/{project}/networks/{name}/series`,
+        which reads the input series. No input series is included, and no output
+        a solve reported as one number: those are read from
+        `GET /projects/{project}/networks/{name}/results`.
+
+        A non-finite value is kept, as its `ExtendedFloat` string, where `…/results`
+        leaves the whole series out.
+
+        With no `version` this reads the current version, as the input reads do,
+        not the most recent solve as `…/results` does. The current version holds no
+        results once an edit follows the solve, so a client that shows a solve's
+        outputs names its version.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            Keep the series of the component types this url token addresses. A token
+            the framework does not declare is refused with 422
+            `unknown-component-type`.
+        - name: attribute
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of these attributes.
+        - name: component
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of the components with these names.
+        - name: offset
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, default: 0}
+          description: The index of the first timestep to read. Below zero is a 422.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1}
+          description: >-
+            The most timesteps to read. Left out, the window runs to the last one.
+            Below one is a 422.
+      responses:
+        '200':
+          description: The output series, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeries'}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version holds no successful solve's results
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A `type` names no component type the framework declares
+            (`unknown-component-type`), or `offset` or `limit` is out of range
+            (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/series:index:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_output_series_index
+      summary: List which output series a solve wrote, and how long each is.
+      description: |
+        Every output series `GET /projects/{project}/networks/{name}/results/series`
+        would answer, keyed the same way, with the count of values it holds in
+        place of the values. No value is read. A component that holds no value of
+        an output is not listed under it, so this says which components hold each.
+
+        `version`, `type`, `attribute` and `component` read and narrow it as they
+        do the output read.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: List this version's output series rather than the latest's.
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            Keep the series of the component types this url token addresses. A token
+            the framework does not declare is refused with 422
+            `unknown-component-type`.
+        - name: attribute
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of these attributes.
+        - name: component
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of the components with these names.
+      responses:
+        '200':
+          description: The output series held, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version holds no successful solve's results
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A `type` names no component type the framework declares
+            (`unknown-component-type`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/series:csv:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: get_network_output_series_csv
+      summary: Download one attribute's output series across a set of components as a CSV.
+      description: |
+        Writes the output series of one attribute, across the components the body
+        names, at the version it names, as a CSV attachment laid out and spelled
+        exactly as `POST /projects/{project}/networks/{name}/series:csv` writes the
+        input series. A non-finite value is written as `NaN`, `Infinity` or
+        `-Infinity`. The series import takes no output, so the file is for reading,
+        not for sending back. Nothing is written to the network.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SeriesCsvSelection'}
+      responses:
+        '200':
+          description: The output series, at the version the body and the `ETag` name.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Content-Disposition:
+              description: '`attachment`, named `<type>-<attribute>.csv`.'
+              schema: {type: string}
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`). On a server that keeps no
+            history, any version but the current one is not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version holds no successful solve's results
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `type` names no component type the framework declares
+            (`unknown-component-type`). Or a validation error (`validation-failed`):
+            a field is missing, empty or of the wrong kind, or the body names another
+            field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/series/{type}/{attribute}/{component_name}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+      - $ref: '#/components/parameters/ComponentType'
+      - name: attribute
+        in: path
+        required: true
+        schema: {type: string, minLength: 1}
+        description: |
+          The output attribute, as the framework names it. A name holding brackets,
+          such as `flow_out[carriers=power]`, is sent percent-encoded.
+      - $ref: '#/components/parameters/ComponentName'
+    get:
+      tags: [networks]
+      operationId: get_network_output_series_item
+      summary: Read one output series a solve wrote.
+      description: |
+        One output series, with the timesteps it is aligned to and the version it
+        was read at, read as
+        `GET /projects/{project}/networks/{name}/results/series` reads it. A
+        version that holds no successful solve's results answers 409
+        `network-not-solved`. Otherwise a component that holds no such output
+        answers 404 `series-not-found`, and a component the version does not hold
+        answers 404 `component-not-found`; neither check reads the network's
+        series.
+
+        `version`, `offset` and `limit` read as they do on the output read.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - name: offset
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, default: 0}
+          description: The index of the first timestep to read. Below zero is a 422.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1}
+          description: >-
+            The most timesteps to read. Left out, the window runs to the last one.
+            Below one is a 422.
+      responses:
+        '200':
+          description: The output series, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
+        '404':
+          description: |
+            Project, network, version, component type, component or series not
+            found (`project-not-found`, `network-not-found`, `version-not-found`,
+            `component-type-not-found`, `component-not-found`,
+            `series-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version holds no successful solve's results
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `offset` or `limit` is out of range (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -4097,15 +5128,24 @@ paths:
             Keep only the components whose name starts with this, ignoring case
             and full- or half-width forms (both folded with NFKC, then casefold).
             `total` counts what it keeps, and the page is taken from those.
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: >-
             One page of the components, by name in code-point order.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ComponentPage'}
+        '304':
+          description: The page named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
         '404':
           description: |
             Project or network not found, or the `{type}` segment is not a
@@ -4218,138 +5258,6 @@ paths:
       - $ref: '#/components/parameters/NetworkName'
       - $ref: '#/components/parameters/ComponentType'
       - $ref: '#/components/parameters/ComponentName'
-    get:
-      tags: [components]
-      operationId: get_component
-      summary: Get one component.
-      description: |
-        By its type and name, at the network's current version. The body
-        carries no series, as a listing carries none.
-      responses:
-        '200':
-          description: The component, and the version it is from.
-          headers:
-            ETag: {$ref: '#/components/headers/ETag'}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/VersionedComponent'}
-        '404':
-          description: >-
-            Project, network, component or component type not found
-            (`project-not-found`, `network-not-found`, `component-not-found`,
-            `component-type-not-found`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '422':
-          description: |
-            The network's framework is not registered in this deployment.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '503':
-          description: The server cannot write to its storage.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-    patch:
-      tags: [components]
-      operationId: update_component
-      summary: Change a component.
-      description: |
-        A JSON Merge Patch (RFC 7396), sent as `application/merge-patch+json`.
-        A key the patch leaves out is carried forward, and a `null` clears that
-        attribute, so the framework's default then applies (read it from the
-        field's `default` on the framework's component-type description). A
-        curve is replaced whole, never merged breakpoint by breakpoint.
-
-        The component's series are kept. A patch may not name an attribute
-        that holds a series, whether to set or to clear it, because a body
-        never shows one: change it with
-        `PATCH /projects/{project}/networks/{name}/series`.
-
-        `component_type` may be sent, and must be the component's own. A
-        `name` other than the component's own renames it: every reference of
-        another component that named the old name (a `bus`, an expanded port
-        such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
-        one in the same version, and the component's series follow it. A
-        rename may carry other changes, and is still one version. A `null`
-        `name` is refused.
-
-        A patch that leaves the component as it was writes nothing, and
-        the body reports the current version, whatever `If-Match` names. A
-        change saves a new version, so the network's results are dropped and
-        it reports `not_run`, as for any other edit.
-      parameters:
-        - $ref: '#/components/parameters/IfMatch'
-      requestBody:
-        required: true
-        content:
-          application/merge-patch+json:
-            schema:
-              $ref: '#/components/schemas/ComponentUpdate'
-      responses:
-        '200':
-          description: The component as it now stands, and the version it is at.
-          headers:
-            ETag: {$ref: '#/components/headers/ETag'}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ComponentWrite'}
-        '404':
-          description: >-
-            Project, network, component or component type not found
-            (`project-not-found`, `network-not-found`, `component-not-found`,
-            `component-type-not-found`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '409':
-          description: |
-            A rename names a component the type already holds
-            (`/problems/component-exists`), or another request changed the
-            network while this one was being written
-            (`/problems/version-conflict`); read the network again and retry.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '412':
-          description: |
-            The network is no longer at the version the `If-Match` names
-            (`/problems/precondition-failed`). Read the network again and retry.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '415':
-          description: |
-            The body is JSON but not sent as `application/merge-patch+json`. A body
-            that is not JSON is answered 422 whatever its media type.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '422':
-          description: |
-            The body is not a JSON object, names `unmapped`, or the `If-Match`
-            is not one strong entity-tag (`validation-failed`). The body's
-            `component_type` names a different component type from the
-            `{type}` path segment (`component-type-mismatch`). An attribute is
-            unknown for the component type, a value has the wrong type or is
-            an array, a required attribute is cleared, an attribute that holds
-            a series is named, or `name` is `null`
-            (`invalid-component-attributes`, with one `errors` entry per
-            attribute). A rename to `.` or `..`, which no path can address
-            (`component-name-reserved`). A well-formed body
-            whose values the framework cannot build a model from, or that
-            leaves the network with a required reference that names no
-            component, is refused as `/problems/invalid-network-values`.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '503':
-          description: The server cannot write to its storage.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
     delete:
       tags: [components]
       operationId: delete_component
@@ -4550,13 +5458,16 @@ paths:
         client must not derive one from the other.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/Descriptions'
       responses:
         '200':
           description: Every component type the framework defines.
           headers:
             ETag:
               schema: {type: string}
-              description: The framework's `revision`, quoted.
+              description: >-
+                The framework's `revision`, quoted; with `descriptions=true`, a
+                digest of it and of the parameter.
             Cache-Control:
               schema: {type: string, const: no-cache}
           content:
@@ -4587,13 +5498,16 @@ paths:
       summary: Read one component type a framework defines, with its fields.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/Descriptions'
       responses:
         '200':
           description: The component type.
           headers:
             ETag:
               schema: {type: string}
-              description: The framework's `revision`, quoted.
+              description: >-
+                The framework's `revision`, quoted; with `descriptions=true`, a
+                digest of it and of the parameter.
             Cache-Control:
               schema: {type: string, const: no-cache}
           content:
@@ -4671,6 +5585,7 @@ paths:
         offers only what this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/Descriptions'
       responses:
         '200':
           description: Every solve option the framework declares.
@@ -4679,7 +5594,7 @@ paths:
               schema: {type: string}
               description: >-
                 A digest of the framework's `revision` and of the options as served,
-                quoted, so it moves when either does.
+                quoted, so it moves when either does, and when `descriptions` does.
             Cache-Control:
               schema: {type: string, const: no-cache}
           content:
@@ -4975,14 +5890,99 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            One of four. The run is not in a terminal state yet, so retry after
+            One of five. The run is not in a terminal state yet, so retry after
             polling (`/problems/run-unfinished`). It was cancelled, so it has no
             results and no retry finds any (`/problems/run-cancelled`). It
             succeeded and the results it produced cannot be read
             (`/problems/results-expired`), which no retry
             recovers. It succeeded and its objective is not a number this response
             can carry (`/problems/objective-unreportable`), which no retry recovers
-            either.
+            either. It writes its result to a handover, not to a network version, so
+            no result is stored for this route to read, in any state of the run
+            (`/problems/result-not-stored`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/derived-values:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [runs]
+      operationId: get_run_derived_values
+      summary: The network's current derived values, worked out from a run's results.
+      description: |
+        The network's current derived values, worked out from the results of the
+        run, so a formula edited since shows on every past run. A derived value
+        that cannot be worked out on the run's version, such as one naming a
+        measure the server does not keep, answers its problem in place of a value.
+      responses:
+        '200':
+          description: The derived values.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DerivedValueResults'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The run has no results to read, as `GET /runs/{id}/results` answers:
+            `/problems/run-unfinished`, `/problems/run-cancelled` or
+            `/problems/results-expired`; or its version holds no successful solve
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/measures:query:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: query_run_measures
+      summary: Query the measures a completed run computed, grouped and filtered.
+      description: |
+        Sums the measures the run's solve computed per component into the groups
+        the body names, keeping the components its filters match, and answers
+        each measure with its unit. A run whose solve computed no measures
+        answers each measure with no rows. Writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MeasureQuery'}
+      responses:
+        '200':
+          description: The measures.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunMeasures'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The run has no results to read, as `GET /runs/{id}/results` answers:
+            `/problems/run-unfinished`, `/problems/run-cancelled` or
+            `/problems/results-expired`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The body is not valid, such as a measure no framework declares.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The server's storage keeps no measures
+            (`/problems/measures-not-kept`); `GET /capabilities` says so as
+            `run_measures`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

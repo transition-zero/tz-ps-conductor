@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import (
+    AuthoringStep,
     CopiedFrom,
     NetworkKey,
     NetworkRecord,
@@ -139,6 +140,7 @@ def build_network_record(key: NetworkKey, row: Row[Any]) -> NetworkRecord:
         version=build_version_info(row),
         timesteps=tuple(row.timesteps),
         constraints=tuple(row.constraints),
+        derived_values=tuple(row.derived_values),
         description=row.network_description,
         component_counts=row._mapping[COMPONENT_COUNTS] or {},
     )
@@ -157,7 +159,16 @@ def build_version_info(row: Row[Any]) -> VersionInfo:
         restored_from=None if row.restored_from is None else VersionId(row.restored_from),
         copied_from=_build_copied_from(row),
         authoring_import_id=row.authoring_import_id,
+        authoring_step=_build_authoring_step(row),
         status=NetworkStatus(row.status),
+    )
+
+
+def _build_authoring_step(row: Row[Any]) -> AuthoringStep | None:
+    if row.authoring_step_key is None:
+        return None
+    return AuthoringStep(
+        workflow_run_id=row.authoring_workflow_run_id, step_key=row.authoring_step_key
     )
 
 

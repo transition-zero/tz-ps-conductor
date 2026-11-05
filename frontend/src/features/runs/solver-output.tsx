@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { readProblem } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import { saveFile } from "#/lib/save-file";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunLogAttempt } from "#/sdk/generated/model/runLogAttempt";
@@ -144,6 +145,7 @@ function DownloadLog({ id }: { id: string }) {
 				`run-${id}.log`,
 				new Blob([await readWholeLog(id)], { type: "text/plain" }),
 			);
+			track("run_log_downloaded");
 		} catch (error) {
 			toast.error(readProblem(error)?.detail ?? "Could not download the log.");
 		} finally {

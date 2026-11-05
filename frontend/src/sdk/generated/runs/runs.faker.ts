@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -56,12 +57,18 @@ import {
 } from '@faker-js/faker';
 
 import {
-  FailureReason
+  FailureReason,
+  ProblemSeverity
 } from '../model';
 import type {
+  CellValues,
+  ConstraintCheckProblem,
+  DerivedValueCells,
+  DerivedValueResults,
   Run,
   RunLogAttempt,
   RunLogPage,
+  RunMeasures,
   RunNetwork,
   RunPage,
   RunResults
@@ -88,11 +95,23 @@ export const getGetRunLogResponseRunLogAttemptMock = (overrideResponse: Partial<
 
 export const getGetRunLogResponseMock = (overrideResponse: Partial<Extract<RunLogPage, object>> = {}): RunLogPage => ({lines: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({seq: faker.number.int(), at: faker.date.past().toISOString().slice(0, 19) + 'Z', source: faker.helpers.arrayElement(['solver','pypsa','linopy','composer'] as const), text: faker.string.alpha({length: {min: 10, max: 20}})})), next_after: faker.helpers.arrayElement([faker.number.int(), null]), complete: faker.datatype.boolean(), attempt: faker.helpers.arrayElement([{...getGetRunLogResponseRunLogAttemptMock()},null,]), ...overrideResponse})
 
+export const getGetRunResultsResponseCellValuesMock = (overrideResponse: Partial<CellValues> = {}): CellValues => ({...{dimensions: faker.helpers.arrayElements(['components','time'] as const), rows: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), component: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), total: faker.number.float({fractionDigits: 2}), values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]))),null,])}))}, ...overrideResponse});
+
 export const getGetRunResultsResponseMock = (overrideResponse: Partial<Extract<RunResults, object>> = {}): RunResults => ({run_id: faker.string.alpha({length: {min: 10, max: 20}}), objective: faker.number.float({fractionDigits: 2}), snapshots: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), outputs: {
         [faker.string.alphanumeric(5)]: {
         [faker.string.alphanumeric(5)]: {
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.float({fractionDigits: 2}))),])
       }
       }
-      }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), binding: faker.datatype.boolean()})), undefined]), ...overrideResponse})
+      }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),{...getGetRunResultsResponseCellValuesMock()},null,]), binding: faker.helpers.arrayElement([faker.datatype.boolean(),{...getGetRunResultsResponseCellValuesMock()},])})), undefined]), ...overrideResponse})
+
+export const getGetRunDerivedValuesResponseDerivedValueCellsMock = (overrideResponse: Partial<DerivedValueCells> = {}): DerivedValueCells => ({...{dimensions: faker.helpers.arrayElements(['components','time'] as const), rows: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), component: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), total: faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]), values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]))),null,])}))}, ...overrideResponse});
+
+export const getGetRunDerivedValuesResponseConstraintCheckProblemMock = (overrideResponse: Partial<ConstraintCheckProblem> = {}): ConstraintCheckProblem => ({...{severity: faker.helpers.arrayElement(Object.values(ProblemSeverity)), message: faker.string.alpha({length: {min: 10, max: 20}}), position: faker.helpers.arrayElement([faker.number.int(), null])}, ...overrideResponse});
+
+export const getGetRunDerivedValuesResponseMock = (overrideResponse: Partial<Extract<DerivedValueResults, object>> = {}): DerivedValueResults => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), derived_values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), expression: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), value: faker.helpers.arrayElement([{...getGetRunDerivedValuesResponseDerivedValueCellsMock()},null,]), problem: faker.helpers.arrayElement([{...getGetRunDerivedValuesResponseConstraintCheckProblemMock()},null,])})), ...overrideResponse})
+
+export const getQueryRunMeasuresResponseMock = (overrideResponse: Partial<Extract<RunMeasures, object>> = {}): RunMeasures => ({run_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), group_by: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), measures: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.string.alpha({length: {min: 10, max: 20}}), dimensions: faker.helpers.arrayElements(['components','time'] as const), rows: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({group: {
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,])
+      }, total: faker.number.float({fractionDigits: 2}), values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.float({fractionDigits: 2}))),null,])}))})), ...overrideResponse})
 

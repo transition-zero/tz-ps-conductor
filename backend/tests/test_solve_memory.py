@@ -18,17 +18,27 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     OBJECTIVE,
     ComponentModel,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
     JobStatus,
+    NetworkKey,
     NetworkModel,
     NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
     Parameter,
     ProjectModel,
+    RunInput,
+    RunTarget,
+    StoredVersionInput,
+    VersionId,
 )
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
@@ -36,7 +46,7 @@ from tz_ps_testing.solved_handover import write_solved_handover
 
 from tz_ps_composer.dependencies import build_object_store, get_warehouse
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.memory]
 
 SNAPSHOTS = 8_760
 """One year of hourly values, which is the size #208 §11 names."""
@@ -112,9 +122,11 @@ class _InlineExecutor:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         assert self._worker is not None
-        attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
+        attempt = self._worker.solve(SolveTask(job_id, input, target, params, 1))
         self._worker.record_outcome(job_id, self._worker.publish(job_id, attempt))
 
 
@@ -168,7 +180,9 @@ def runner(tmp_path: Path, object_store: ObjectStore) -> Runner:
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(object_store),
+        handover=HandoverSpace(
+            object_store, build_solved_network_writer(StorageConfig(root_path=str(tmp_path)))
+        ),
     )
     executor.bind(built.worker)
     return built
@@ -193,12 +207,51 @@ def test_a_year_of_hourly_values_is_solved_within_the_bound(
 
     tracemalloc.start()
     try:
-        run_id = runner.solve(stored_year, {})
+        run_id = runner.solve(
+            RunRequest(input=StoredVersionInput(network=stored_year), target=NewVersionTarget())
+        )
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
 
     # Without this a solve that failed early would allocate nothing and pass.
+    assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
+    assert peak < _BOUND, f"peak {peak} bytes, bound {_BOUND}"
+
+
+def _build_keys(prefix: str) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
+
+
+@pytest.fixture
+def handover_year(stored_year: NetworkRef, object_store: ObjectStore) -> HandoverInput:
+    """Written before the measurement starts, as a workflow's earlier step would."""
+    keys = _build_keys("workflow-run/run-1/load")
+    get_warehouse().networks.write_handover(
+        NetworkKey(project=stored_year.project, name=stored_year.name),
+        NetworkHandover.build_from_record(keys, object_store),
+        stored_year.version_id or VersionId.LATEST,
+    )
+    return HandoverInput(framework=tz_ps_pypsa.FRAMEWORK_NAME, keys=keys)
+
+
+def test_a_year_of_hourly_values_is_solved_into_a_handover_within_the_bound(
+    runner: Runner, handover_year: HandoverInput
+) -> None:
+    import duckdb  # noqa: F401
+
+    request = RunRequest(
+        input=handover_year, target=HandoverTarget(keys=_build_keys("workflow-run/run-1/solve"))
+    )
+    tracemalloc.start()
+    try:
+        run_id = runner.solve(request)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
     assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
     assert peak < _BOUND, f"peak {peak} bytes, bound {_BOUND}"
 

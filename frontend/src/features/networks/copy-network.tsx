@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { nameInUse, nextNewName } from "#/features/forms/names";
+import { track } from "#/features/product-tips/track";
 import { projectLabel } from "#/features/projects/reserved-project";
 import type { Network } from "#/sdk/generated/model/network";
 import {
@@ -34,7 +35,7 @@ export function useCopyNetworkInto() {
 	const copyNetwork = useCopyNetwork();
 
 	return {
-		copy: (
+		copy: async (
 			source: CopySource,
 			value: {
 				name: string;
@@ -44,7 +45,7 @@ export function useCopyNetworkInto() {
 			},
 		) => {
 			const description = value.description.trim();
-			return copyNetwork.mutateAsync({
+			const copied = await copyNetwork.mutateAsync({
 				...source,
 				data: {
 					name: value.name.trim(),
@@ -55,6 +56,8 @@ export function useCopyNetworkInto() {
 					...(description === "" ? {} : { description }),
 				},
 			});
+			track("network_copied");
+			return copied;
 		},
 		land: async (created: Network, from: string, onDone: () => void) => {
 			await Promise.all(

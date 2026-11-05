@@ -266,6 +266,9 @@ def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, tmp_
     telemetry_context.pending_config = TelemetryConfig(
         enabled=True, endpoint=HttpUrl(f"http://localhost:{_closed_port()}")
     ).model_dump(mode="json")
+    # Seconds. At the default of ten, the shutdown's retries to the closed port hold the
+    # scenario's teardown for about twenty.
+    telemetry_context.env_overrides["OTEL_EXPORTER_OTLP_TIMEOUT"] = "1"
 
 
 @given(parsers.parse('the OpenTelemetry exporter timeout variable is set to "{value}"'))

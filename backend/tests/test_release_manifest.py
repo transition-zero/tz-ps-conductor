@@ -64,7 +64,7 @@ def test_a_member_dependency_added_without_regenerating_fails_the_check(
     workspace = _copy_workspace(tmp_path)
     member = workspace / "libs" / "tz_ps_models" / "pyproject.toml"
     member.write_text(
-        member.read_text("utf-8").replace('"pydantic>=2.10"', '"pydantic>=2.10", "rich>=13"'),
+        member.read_text("utf-8").replace('"pydantic>=2.12"', '"pydantic>=2.12", "rich>=13"'),
         encoding="utf-8",
     )
     monkeypatch.setattr(gen, "BACKEND_DIR", workspace)
@@ -119,6 +119,7 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
         "tz_ps_runner.solvers": {"pypsa": "tz_ps_solver_pypsa:PyPSASolver"},
         "tz_ps_composer.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
         "tz_ps_composer.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
+        "tz_ps_workflow.steps": {"workflow": "tz_ps_workflow.steps"},
     }
 
 

@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -56,6 +57,7 @@ import {
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
@@ -82,8 +84,8 @@ import {
 export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkSolveOptionsResponseMock, getGetFrameworkConstraintVocabularyResponseMock } from './registry.faker.ts';
 
 
-export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
-  return http.get('*/frameworks', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
+  return http.get('*/frameworks', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -94,8 +96,8 @@ export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | 
   }, options)
 }
 
-export const getGetFrameworkMockHandler = (overrideResponse?: Framework | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<Framework> | Framework), options?: RequestHandlerOptions) => {
-  return http.get('*/frameworks/:framework', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetFrameworkMockHandler = (overrideResponse?: Framework | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<Framework> | Framework), options?: RequestHandlerOptions) => {
+  return http.get<{ framework: string }>('*/frameworks/:framework', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -106,8 +108,8 @@ export const getGetFrameworkMockHandler = (overrideResponse?: Framework | ((info
   }, options)
 }
 
-export const getListFrameworkComponentTypesMockHandler = (overrideResponse?: ComponentTypeSummaryPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ComponentTypeSummaryPage> | ComponentTypeSummaryPage), options?: RequestHandlerOptions) => {
-  return http.get('*/frameworks/:framework/component-types', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListFrameworkComponentTypesMockHandler = (overrideResponse?: ComponentTypeSummaryPage | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<ComponentTypeSummaryPage> | ComponentTypeSummaryPage), options?: RequestHandlerOptions) => {
+  return http.get<{ framework: string }>('*/frameworks/:framework/component-types', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -118,8 +120,8 @@ export const getListFrameworkComponentTypesMockHandler = (overrideResponse?: Com
   }, options)
 }
 
-export const getGetFrameworkComponentTypeMockHandler = (overrideResponse?: ComponentTypeDescription | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ComponentTypeDescription> | ComponentTypeDescription), options?: RequestHandlerOptions) => {
-  return http.get('*/frameworks/:framework/component-types/:type', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetFrameworkComponentTypeMockHandler = (overrideResponse?: ComponentTypeDescription | ((info: Parameters<HttpResponseResolver<{ framework: string; type: string }>>[0]) => Promise<ComponentTypeDescription> | ComponentTypeDescription), options?: RequestHandlerOptions) => {
+  return http.get<{ framework: string; type: string }>('*/frameworks/:framework/component-types/:type', async (info: Parameters<HttpResponseResolver<{ framework: string; type: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -130,8 +132,8 @@ export const getGetFrameworkComponentTypeMockHandler = (overrideResponse?: Compo
   }, options)
 }
 
-export const getListFrameworkStandardTypesMockHandler = (overrideResponse?: StandardTypePage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<StandardTypePage> | StandardTypePage), options?: RequestHandlerOptions) => {
-  return http.get('*/frameworks/:framework/component-types/:type/standard-types', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListFrameworkStandardTypesMockHandler = (overrideResponse?: StandardTypePage | ((info: Parameters<HttpResponseResolver<{ framework: string; type: string }>>[0]) => Promise<StandardTypePage> | StandardTypePage), options?: RequestHandlerOptions) => {
+  return http.get<{ framework: string; type: string }>('*/frameworks/:framework/component-types/:type/standard-types', async (info: Parameters<HttpResponseResolver<{ framework: string; type: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -142,8 +144,8 @@ export const getListFrameworkStandardTypesMockHandler = (overrideResponse?: Stan
   }, options)
 }
 
-export const getListFrameworkSolveOptionsMockHandler = (overrideResponse?: SolveOptionPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<SolveOptionPage> | SolveOptionPage), options?: RequestHandlerOptions) => {
-  return http.get('*/frameworks/:framework/solve-options', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getListFrameworkSolveOptionsMockHandler = (overrideResponse?: SolveOptionPage | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<SolveOptionPage> | SolveOptionPage), options?: RequestHandlerOptions) => {
+  return http.get<{ framework: string }>('*/frameworks/:framework/solve-options', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -154,8 +156,8 @@ export const getListFrameworkSolveOptionsMockHandler = (overrideResponse?: Solve
   }, options)
 }
 
-export const getGetFrameworkConstraintVocabularyMockHandler = (overrideResponse?: ConstraintVocabulary | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ConstraintVocabulary> | ConstraintVocabulary), options?: RequestHandlerOptions) => {
-  return http.get('*/frameworks/:framework/constraint-vocabulary', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetFrameworkConstraintVocabularyMockHandler = (overrideResponse?: ConstraintVocabulary | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<ConstraintVocabulary> | ConstraintVocabulary), options?: RequestHandlerOptions) => {
+  return http.get<{ framework: string }>('*/frameworks/:framework/constraint-vocabulary', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

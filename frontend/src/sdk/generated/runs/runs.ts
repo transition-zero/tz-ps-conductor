@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -80,12 +81,15 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  DerivedValueResults,
   Error,
   GetRunLogParams,
   ListRunsParams,
+  MeasureQuery,
   Run,
   RunCreate,
   RunLogPage,
+  RunMeasures,
   RunPage,
   RunResults
 } from '../model';
@@ -1036,3 +1040,254 @@ export function useGetRunResultsSuspense<TData = Awaited<ReturnType<typeof getRu
 
 
 
+export const getGetRunDerivedValuesUrl = (id: string,) => {
+
+
+
+
+  return `/runs/${encodeURIComponent(String(id))}/derived-values`
+}
+
+/**
+ * The network's current derived values, worked out from the results of the
+ * run, so a formula edited since shows on every past run. A derived value
+ * that cannot be worked out on the run's version, such as one naming a
+ * measure the server does not keep, answers its problem in place of a value.
+ * @summary The network's current derived values, worked out from a run's results.
+ */
+export const getRunDerivedValues = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<DerivedValueResults> => {
+
+  return customFetch<DerivedValueResults>(getGetRunDerivedValuesUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetRunDerivedValuesQueryKey = (id: string,) => {
+    return [
+    `/runs/${id}/derived-values`
+    ] as const;
+    }
+
+
+export const getGetRunDerivedValuesQueryOptions = <TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetRunDerivedValuesQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunDerivedValues>>> = ({ signal }) => getRunDerivedValues(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetRunDerivedValuesQueryResult = NonNullable<Awaited<ReturnType<typeof getRunDerivedValues>>>
+export type GetRunDerivedValuesQueryError = ErrorType<Error>
+
+
+export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRunDerivedValues>>,
+          TError,
+          Awaited<ReturnType<typeof getRunDerivedValues>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRunDerivedValues>>,
+          TError,
+          Awaited<ReturnType<typeof getRunDerivedValues>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary The network's current derived values, worked out from a run's results.
+ */
+
+export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetRunDerivedValuesQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetRunDerivedValuesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetRunDerivedValuesQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunDerivedValues>>> = ({ signal }) => getRunDerivedValues(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetRunDerivedValuesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getRunDerivedValues>>>
+export type GetRunDerivedValuesSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
+ id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary The network's current derived values, worked out from a run's results.
+ */
+
+export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
+ id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetRunDerivedValuesSuspenseQueryOptions(id,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getQueryRunMeasuresUrl = (id: string,) => {
+
+
+
+
+  return `/runs/${encodeURIComponent(String(id))}/measures:query`
+}
+
+/**
+ * Sums the measures the run's solve computed per component into the groups
+ * the body names, keeping the components its filters match, and answers
+ * each measure with its unit. A run whose solve computed no measures
+ * answers each measure with no rows. Writes nothing.
+ * @summary Query the measures a completed run computed, grouped and filtered.
+ */
+export const queryRunMeasures = async (id: string,
+    measureQuery: MeasureQuery, options?: Parameters<typeof customFetch>[1]): Promise<RunMeasures> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<RunMeasures>(getQueryRunMeasuresUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(measureQuery)
+  }
+);}
+
+
+
+
+
+export const getQueryRunMeasuresMutationKey = () => ['queryRunMeasures'] as const;
+
+export const getQueryRunMeasuresMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queryRunMeasures>>, TError,QueryRunMeasuresMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof queryRunMeasures>>, TError,QueryRunMeasuresMutationVariables, TContext> => {
+
+const mutationKey = getQueryRunMeasuresMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof queryRunMeasures>>, QueryRunMeasuresMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  queryRunMeasures(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type QueryRunMeasuresMutationResult = NonNullable<Awaited<ReturnType<typeof queryRunMeasures>>>
+    export type QueryRunMeasuresMutationBody = MeasureQuery
+    export type QueryRunMeasuresMutationError = ErrorType<Error>
+    export type QueryRunMeasuresMutationVariables = {id: string;data: MeasureQuery}
+
+    /**
+ * @summary Query the measures a completed run computed, grouped and filtered.
+ */
+export const useQueryRunMeasures = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queryRunMeasures>>, TError,QueryRunMeasuresMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof queryRunMeasures>>,
+        TError,
+        QueryRunMeasuresMutationVariables,
+        TContext
+      > => {
+      return useMutation(getQueryRunMeasuresMutationOptions(options), queryClient);
+    }

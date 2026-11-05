@@ -4,10 +4,10 @@ import type {
 	SaveResult,
 	SettingsBridge,
 	SettingsCheck,
-	SettingsView,
 } from "./bridge.ts";
 
 const GB = 1e9;
+const NO_LIMIT_WARNING = "A large solve may use swap and take a long time.";
 const SVG = "http://www.w3.org/2000/svg";
 
 const bridge = (window as unknown as { settings: SettingsBridge }).settings;
@@ -27,6 +27,7 @@ const logLevel = element<HTMLSelectElement>("log-level");
 const logFile = element<HTMLInputElement>("log-file");
 const usage = element<HTMLInputElement>("usage");
 const usageHint = element("usage-hint");
+const productTips = element<HTMLInputElement>("product-tips");
 const attempts = element<HTMLInputElement>("attempts");
 const backoff = element<HTMLInputElement>("backoff");
 const backoffRate = element<HTMLInputElement>("backoff-rate");
@@ -37,12 +38,18 @@ const refusal = element("refusal");
 const each = element("each");
 const shareRow = element("share-row");
 const fixedRow = element("fixed-row");
-const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
+const unlimitedRow = element("unlimited-row");
+const solvesControls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
 	solves,
-	share,
 	element<HTMLButtonElement>("solves-down"),
 	element<HTMLButtonElement>("solves-up"),
+];
+const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
+	...solvesControls,
+	share,
 	element<HTMLButtonElement>("use-share"),
+	element<HTMLButtonElement>("use-no-limit"),
+	element<HTMLButtonElement>("use-share-not-unlimited"),
 	logFile,
 	attempts,
 	backoff,
@@ -50,16 +57,18 @@ const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
 	endpoint,
 ];
 
-let view: SettingsView;
+let view: Awaited<ReturnType<SettingsBridge["view"]>>;
 let chosenFolder: string | undefined;
 let shownHistory = false;
 let shownGitPath = "";
 let shownSolves = "";
 let shownShare = "";
-let useShare = false;
+/** `undefined` keeps what the document holds. */
+let chosenMemory: "share" | "unlimited" | undefined;
 let shownLevel = "";
 let shownLogFile = true;
 let shownUsage = false;
+let shownProductTips = true;
 let shownAttempts = "";
 let shownBackoff = "";
 let shownBackoffRate = "";
@@ -70,6 +79,17 @@ let saving = false;
 
 function formatGigabytes(bytes: number): string {
 	return `${(bytes / GB).toFixed(1)} GB`;
+}
+
+/** A hand-set limit beside no limit, or a no limit that is not a boolean, shows as no
+ * limit, with the backend's refusal on it. */
+function shownMemory(): "share" | "fixed" | "unlimited" {
+	if (view.settings["compute.solve_memory_unlimited"] !== false) {
+		return "unlimited";
+	}
+	return view.settings["compute.solve_memory_limit_bytes"] === undefined
+		? "share"
+		: "fixed";
 }
 
 function isEditable(): boolean {
@@ -107,8 +127,14 @@ function changes(): Partial<OwnedSettings> {
 	if (share.value !== shownShare) {
 		changed["compute.solve_memory_fraction"] = share.valueAsNumber / 100;
 	}
-	if (useShare) {
-		changed["compute.solve_memory_limit_bytes"] = undefined;
+	if (chosenMemory !== undefined) {
+		if (view.settings["compute.solve_memory_limit_bytes"] !== undefined) {
+			changed["compute.solve_memory_limit_bytes"] = undefined;
+		}
+		const unlimited = chosenMemory === "unlimited";
+		if (unlimited !== view.settings["compute.solve_memory_unlimited"]) {
+			changed["compute.solve_memory_unlimited"] = unlimited;
+		}
 	}
 	if (logFile.checked !== shownLogFile) {
 		changed["logging.file"] = logFile.checked ? undefined : null;
@@ -192,13 +218,15 @@ function icon(): SVGSVGElement {
 
 function render(): void {
 	const readOnly = !isEditable();
-	const hasLimit =
-		!useShare &&
-		view.settings["compute.solve_memory_limit_bytes"] !== undefined;
-	shareRow.hidden = hasLimit;
-	fixedRow.hidden = !hasLimit;
+	const memory = chosenMemory ?? shownMemory();
+	shareRow.hidden = memory !== "share";
+	fixedRow.hidden = memory !== "fixed";
+	unlimitedRow.hidden = memory !== "unlimited";
 	for (const control of controls) {
 		control.disabled = readOnly || saving;
+	}
+	for (const control of solvesControls) {
+		control.disabled ||= memory === "unlimited";
 	}
 	renderStorage(readOnly);
 	renderDiagnostics(readOnly);
@@ -221,21 +249,29 @@ function render(): void {
 		errors["compute.solve_memory_limit_bytes"],
 		"error",
 	);
+	const unlimitedError = errors["compute.solve_memory_unlimited"];
+	showMessage(
+		"unlimited-control",
+		unlimitedError ?? (memory === "unlimited" ? NO_LIMIT_WARNING : undefined),
+		unlimitedError === undefined ? "warning" : "error",
+	);
 	const valid = Object.keys(errors).length === 0;
 	each.hidden =
-		checked === undefined ||
+		checked?.solveBytes === undefined ||
 		errors["durable.worker_concurrency"] !== undefined ||
 		errors["compute.solve_memory_fraction"] !== undefined ||
 		errors["compute.solve_memory_limit_bytes"] !== undefined;
-	if (checked !== undefined) {
+	if (checked?.solveBytes !== undefined) {
 		each.textContent = `Each solve may use up to ${formatGigabytes(checked.solveBytes)}.`;
 	}
+	productTips.disabled = saving;
+	const configChanged = Object.keys(changes()).length > 0;
 	save.disabled =
-		readOnly ||
 		saving ||
-		!valid ||
 		!warning.hidden ||
-		Object.keys(changes()).length === 0;
+		(configChanged
+			? readOnly || !valid
+			: productTips.checked === shownProductTips);
 	element<HTMLButtonElement>("cancel").disabled = saving;
 }
 
@@ -389,7 +425,7 @@ async function load(): Promise<void> {
 	shownShare = String(
 		Math.round(settings["compute.solve_memory_fraction"] * 1000) / 10,
 	);
-	useShare = false;
+	chosenMemory = undefined;
 	solves.value = shownSolves;
 	solves.max = String(machine.cpus);
 	share.value = shownShare;
@@ -407,6 +443,8 @@ async function load(): Promise<void> {
 	logFile.checked = shownLogFile;
 	shownUsage = settings["telemetry.enabled"] === true;
 	usage.checked = shownUsage;
+	shownProductTips = view.productTips;
+	productTips.checked = shownProductTips;
 	shownEndpoint = settings["telemetry.endpoint"] ?? "";
 	endpoint.value = shownEndpoint;
 	shownAttempts = String(settings["durable.max_attempts"]);
@@ -427,6 +465,14 @@ async function submit(when: "ask" | "now" | "when finished"): Promise<void> {
 	render();
 	let result: SaveResult;
 	try {
+		if (productTips.checked !== shownProductTips) {
+			await bridge.setProductTips(productTips.checked);
+			shownProductTips = productTips.checked;
+			if (Object.keys(changes()).length === 0) {
+				window.close();
+				return;
+			}
+		}
 		result =
 			when === "when finished"
 				? await bridge.saveWhenFinished(changes())
@@ -533,15 +579,29 @@ solves.addEventListener("input", () => void recheck());
 share.addEventListener("input", () => void recheck());
 element("solves-down").addEventListener("click", () => step(-1));
 element("solves-up").addEventListener("click", () => step(1));
-element("use-share").addEventListener("click", () => {
-	useShare = true;
+function chooseMemory(memory: "share" | "unlimited", focus: HTMLElement): void {
+	chosenMemory = memory;
+	if (memory === "unlimited") {
+		solves.value = "1";
+	}
 	render();
-	share.focus();
+	focus.focus();
 	void recheck();
-});
+}
+
+element("use-share").addEventListener("click", () =>
+	chooseMemory("share", share),
+);
+element("use-share-not-unlimited").addEventListener("click", () =>
+	chooseMemory("share", share),
+);
+element("use-no-limit").addEventListener("click", () =>
+	chooseMemory("unlimited", element("use-share-not-unlimited")),
+);
 element("open-file").addEventListener("click", () => void bridge.openFile());
 element("open-logs").addEventListener("click", () => void bridge.openLogs());
 logLevel.addEventListener("change", () => void recheck());
+productTips.addEventListener("change", render);
 for (const box of [logFile, usage]) {
 	box.addEventListener("change", () => void recheck());
 }

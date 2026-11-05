@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -62,7 +63,7 @@ import type {
 } from '../model';
 
 
-export const getGetCapabilitiesResponseMock = (overrideResponse: Partial<Extract<Capabilities, object>> = {}): Capabilities => ({network_history: {is_available: faker.datatype.boolean(), reason: faker.helpers.arrayElement(['configured','git-not-installed'] as const), detail: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse})
+export const getGetCapabilitiesResponseMock = (overrideResponse: Partial<Extract<Capabilities, object>> = {}): Capabilities => ({network_history: {is_available: faker.datatype.boolean(), reason: faker.helpers.arrayElement(['configured','git-not-installed','storage-keeps-no-measures'] as const), detail: faker.string.alpha({length: {min: 10, max: 20}})}, run_measures: {is_available: faker.datatype.boolean(), reason: faker.helpers.arrayElement(['configured','git-not-installed','storage-keeps-no-measures'] as const), detail: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse})
 
 export const getGetVersionResponseNewerReleaseMock = (overrideResponse: Partial<NewerRelease> = {}): NewerRelease => ({...{version: faker.string.alpha({length: {min: 10, max: 20}}), tag: faker.string.alpha({length: {min: 10, max: 20}}), url: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});
 

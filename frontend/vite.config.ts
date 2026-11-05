@@ -36,7 +36,13 @@ const config = defineConfig(({ mode }) => ({
 			output: {
 				codeSplitting: {
 					// ag-grid changes rarely, so it gets its own chunk and stays cached across app deploys. It still loads on first visit.
-					groups: [{ name: "ag-grid", test: /node_modules[\\/]ag-grid-/ }],
+					groups: [
+						{ name: "ag-grid", test: /node_modules[\\/]ag-grid-/ },
+						{
+							name: "antlr",
+							test: /node_modules[\\/]antlr4(ng|-c3)[\\/]|src[\\/]lib[\\/]expressions[\\/]generated[\\/]/,
+						},
+					],
 				},
 			},
 		},
@@ -47,11 +53,19 @@ const config = defineConfig(({ mode }) => ({
 		env: { TZ: "UTC" },
 		globals: true,
 		setupFiles: ["./src/test/setup.ts"],
+		// A worker per core starves the grid and dialog tests of CPU when another suite
+		// runs beside them, and they then pass their 5-second limit.
+		maxWorkers: "50%",
 		exclude: ["node_modules/**", "dist/**", "e2e/**"],
 		coverage: {
 			provider: "v8",
 			include: ["src/**"],
-			exclude: ["src/sdk/generated/**", "src/routeTree.gen.ts", "src/test/**"],
+			exclude: [
+				"src/sdk/generated/**",
+				"src/lib/expressions/generated/**",
+				"src/routeTree.gen.ts",
+				"src/test/**",
+			],
 		},
 	},
 }));

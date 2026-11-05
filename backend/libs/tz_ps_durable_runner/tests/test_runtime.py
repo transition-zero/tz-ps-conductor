@@ -23,8 +23,13 @@ from tz_ps_durable_runner import (
     stop_durable_runtime,
 )
 from tz_ps_durable_runner.errors import ImportStepsNotBoundError
-from tz_ps_durable_runner.runtime import QUEUE_NAME, find_solve_queue, import_durably
-from tz_ps_models import NetworkRef, RecordResult
+from tz_ps_durable_runner.runtime import (
+    IMPORT_QUEUE_NAME,
+    QUEUE_NAME,
+    find_solve_queue,
+    import_durably,
+)
+from tz_ps_models import NewVersionTarget, RecordResult, StoredVersionInput
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -49,7 +54,10 @@ def test_launching_twice_is_harmless(runtime_for: Any, recording_work: WorkFacto
 
 
 def test_a_second_launch_rebinds_the_worker(
-    runtime_for: Any, network: NetworkRef, recording_work: WorkFactory, jobs_url: str
+    runtime_for: Any,
+    stored_version: StoredVersionInput,
+    recording_work: WorkFactory,
+    jobs_url: str,
 ) -> None:
     stale = recording_work()
     start_durable_runtime(runtime_for(stale))
@@ -61,7 +69,7 @@ def test_a_second_launch_rebinds_the_worker(
             DiscardedDispatches(jobs_url),
             DurableConfig().retry_policy,
             DurableConfig().storage_retry_policy,
-        ).submit_solve("job-rebind", network, {})
+        ).submit_solve("job-rebind", stored_version, NewVersionTarget(), {})
         assert rebuilt.called.wait(timeout=_TIMEOUT_SECONDS)
         assert stale.calls == []
     finally:
@@ -70,7 +78,7 @@ def test_a_second_launch_rebinds_the_worker(
 
 def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
     runtime_for: Any,
-    network: NetworkRef,
+    stored_version: StoredVersionInput,
     recording_work: WorkFactory,
     jobs_url: str,
     postgresql_url: str,
@@ -90,7 +98,7 @@ def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
             DiscardedDispatches(jobs_url),
             DurableConfig().retry_policy,
             DurableConfig().storage_retry_policy,
-        ).submit_solve("job-postgresql", network, {})
+        ).submit_solve("job-postgresql", stored_version, NewVersionTarget(), {})
         assert work.called.wait(timeout=_TIMEOUT_SECONDS)
     finally:
         stop_durable_runtime()
@@ -191,6 +199,27 @@ def test_a_later_start_takes_its_own_concurrency(
         queue = find_solve_queue()
         assert queue is not None
         assert queue.worker_concurrency == later.worker_concurrency
+    finally:
+        stop_durable_runtime()
+
+
+def test_the_import_queue_takes_its_own_concurrency(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    config = DurableConfig(worker_concurrency=1, import_concurrency=3)
+
+    # Act
+    start_durable_runtime(runtime_for(recording_work(), config=config))
+
+    # Assert
+    try:
+        import_queue = DBOS.retrieve_queue(IMPORT_QUEUE_NAME)
+        assert import_queue is not None
+        assert import_queue.worker_concurrency == 3
+        solve_queue = find_solve_queue()
+        assert solve_queue is not None
+        assert solve_queue.worker_concurrency == 1
     finally:
         stop_durable_runtime()
 

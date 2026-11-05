@@ -71,6 +71,8 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype, or takes series capability away (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
+| `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
+| `make grammar-check` | Verify the committed parser matches the grammar (CI drift check). |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
@@ -118,6 +120,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. Update
   `COVERAGE.md` only when a run shows that a gap closed or changed. Do not record the date
   or commit of a run in it.
+- **A test in `tests/` that waits on a solve, an import or a child process waits through
+  `tests/support/waits.py`** (`wait_until`, `TIMEOUT_SECONDS`), never a deadline of its
+  own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
+  something did not happen by waiting it out.
 - **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
   never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
   folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
@@ -236,10 +242,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   each call. `clear_dependencies()` is the only way to start over, and exists for tests.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called from
   the transport's shutdown path and from `clear_dependencies()`.
-- **One `Persistence` holds the warehouse, the run store and the import store.**
-  `get_persistence()` builds it once through `datawarehouse.build_persistence`;
-  `get_warehouse()`, `get_import_store()` and the runner's run store read their part of
-  it. For a `POSTGRESQL` warehouse all three share one engine, so
+- **One `Persistence` holds the warehouse and every store: runs, imports, workflow runs and
+  heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
+  `get_warehouse()`, `get_import_store()`, `get_workflow_run_store()` and the runner's run
+  store read their part of it. For a `POSTGRESQL` warehouse every part shares one engine, so
   `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
@@ -269,11 +275,15 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `updates.check_releases`. The OpenTelemetry SDK's own `OTEL_*` variables stay live, so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values
-  down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
-  `SolverDependencies`. The solver log's settings in `durable` reach the run store as one
-  `LogCap` and the solver as `SolverDependencies.log_poll_seconds`, never through
-  `StorageConfig`, `SolveRequest` or the sink. `durable.cancel_poll_seconds` reaches the
-  solve process as `SolveProcessSettings.poll_seconds`, apart from the log poll.
+  down: `DuckdbLimits` to each warehouse adapter and to `SolvedNetworkWriter`,
+  `SolveLimits` inside `SolverDependencies`. The solver log's settings in `durable` reach
+  the run store as one `LogCap` and the solver as `SolverDependencies.log_poll_seconds`,
+  never through `StorageConfig`, `SolveRequest` or the sink. `durable.cancel_poll_seconds`
+  reaches the solve process as `SolveProcessSettings.poll_seconds`, apart from the log poll.
+- **A config value stays inside the package whose code reads it.** A caller in another
+  package holds an object built at the root with the value inside, never the value
+  itself: `HandoverSpace` takes a `SolvedNetworkWriter`, not `DuckdbLimits` (owner,
+  2026-11-02).
 - **The frontend's `MAX_IMPORT_BYTES` repeats the default of
   `http_server.max_import_bytes`,** so a raised limit reaches only an API client. Change
   both together.
@@ -330,7 +340,8 @@ section keeps only what none of them states.
   instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the
   default `LogCap` (1,000 head and 9,000 tail lines), so a whole log takes about one read.
 - **A `tz_ps_http` schema that reuses a domain model puts it on the wire** (`RunLogLine`,
-  `NetworkRef`, `SolveOption`), so a change to that model is a contract change.
+  `NetworkRef`), so a change to that model is a contract change. `SolveOption` is the
+  exception: its wire type subclasses it to make `description` opt-in.
 - **A route holding a network builds `ComponentTypeSpellings` from that network's
   framework, never from a mapping flattened across frameworks:** flattened, a second
   framework declaring the same `url_token` would silently win. Do not memoise one on a
@@ -339,6 +350,15 @@ section keeps only what none of them states.
   `Framework.revision`; a body that also depends on the machine digests that as well, as
   `solve-options` adds `SolveOptions.revision`. The headers are set by hand, so a new
   framework read answers through `_respond_unless_unchanged`.
+- **A part of a body that few readers need is opt-in through a boolean query parameter
+  named for it,** as `?descriptions=true` is on `list_framework_component_types`,
+  `get_framework_component_type` and `list_framework_solve_options`. Without it the
+  property is left out of the body, never sent as null, and the contract makes it
+  optional: the schema field is `str | SkipJsonSchema[None]` with
+  `Field(exclude_if=...)`, as `OptInDescription` is. The read's `ETag` digests the
+  parameter too, as `_build_described_etag` does, with a marker for the absent and the
+  present form alike, because the body moves with it and the ETag of an earlier body
+  must match neither.
 - **`GET /capabilities` answers from the running server, never from the config.**
   `dependencies.build_capabilities()` reads the warehouse the server opened
   (`NetworkWarehouse.keeps_history`), since the server may fall back from what the config
@@ -430,10 +450,11 @@ section keeps only what none of them states.
 - **One read per shape.** `NetworkWarehouse` has no plain `get`; an adapter that wants
   the model alone uses a private helper. Versions are listed through `list_versions` and
   its filters, on `NetworkWarehouse`, `Project` and `Network`; there is no `list_solves`.
-- **`update` takes its content as one union** (`NetworkModel | SolveResult |
-  SeriesChange | TimestepsChange | ConstraintsChange | None`), so each form carries its
-  own facts and no call can pass a wrong combination. The `NetworkWarehouse.update`
-  docstring is the contract.
+- **`update` takes its content as one union,** `VersionContent` (`NetworkModel |
+  SolveResult | StepSave | TimestepsChange | ConstraintsChange | DerivedValuesChange |
+  ComponentsChange | None`), so each form carries its own facts and no call can pass a
+  wrong combination. A series change goes through `write_series` instead. The
+  `NetworkWarehouse.update` docstring is the contract.
 - **Each port has an async form with the same methods as coroutines,** and a rule is
   written once, on the sync form.
   - **A sync PostgreSQL call past its limit raises `StorageTimeoutError`; the async form
@@ -500,6 +521,113 @@ The run and job contracts are the `RunStore` docstrings
 - **A solver in the calling process may ignore `SolveRequest.cancellation`,** and its
   solve then runs to its end. Only `LocalProcessSolver` kills its process on a cancel.
 
+### Workflow runs
+
+The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
+
+- **A run uses only the steps a `tz_ps_workflow.steps` entry point announces.** An entry
+  point names a module, and `tz_ps_workflow._registry.discover_steps` imports each once per
+  process and collects every top-level `@step` function defined there, not one it imports.
+  A module that fails to import is logged and kept as broken. `Workflow.run` refuses, before
+  anything runs, a step of a broken module (`StepPackageBrokenError`, with the cause), a step
+  of a module no entry point announces (`UnknownStepError`), and a step whose name two
+  modules announce (`DuplicateStepNameError`, naming both packages); `list_steps` leaves the
+  last kind out. `add_step` checks none of these, so a workflow can be built and written
+  before its package is installed. `tz_ps_testing` announces `tz_ps_testing.workflow_steps`,
+  and the workflow tests install a package of their own with `install_step_package`.
+- **`@step` wraps the function**, and `functools.wraps` keeps the `__module__` and
+  `__name__` the generated module imports it by. A call with `id=` is a step of the active
+  run, and one outside a run raises `StepOutsideRunError`; a call with no `id` is a plain
+  call, for a test of the step. `@step` refuses a return type that is not a `Network`, a
+  plain value, or a frozen pydantic model whose fields are of these; a type it cannot yet
+  resolve is checked again at `add_step`.
+- **The engine runs the generated module, on a thread and an event loop of its own.**
+  `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with no
+  version becomes the current version, a saved `Network` becomes the version it holds,
+  and a `Network` with unsaved changes is `UnsavedNetworkError`), executes the text
+  `build_module_text` gives, and answers a `WorkflowRun` at once. The entry function runs
+  through `asyncio.to_thread`, and each step call goes back to the loop: an async step through
+  `StepRecorder.run_async_step`, a sync step through `asyncio.to_thread` and
+  `StepRecorder.run_step`, because the DBOS form of a sync step refuses a running loop. The
+  thread starts in a copy of the caller's context, so a context variable reaches each step.
+  `get_current_step` gives a built-in step its run id and step key.
+- **A run is recorded in the workflow run store** (`WorkflowRunStore`): the run's
+  `WorkflowRunStatus`, its code hash, the JSON of each variable's value and its solve
+  params, and one `StepRecord` for each step, with its error type and message when it
+  failed.
+  `Workflow.run` creates the record before it answers, and `get_status` and
+  `list_step_statuses` read the store. `await run` waits for the end whatever the outcome:
+  it wakes on the end in this process, and reads the store each second, as another process
+  can end the run. A step key has one part for each loop around the step,
+  `<loop key>/<pass>/`, then the step id, as `outer/2/inner/3/solve`. Passes count from 1,
+  and a condition adds no part.
+  `InProcessStepRecorder` (`tz_ps_ports`) keeps nothing, so a run stops with its process.
+- **Step statuses go to the store in batches.** `RunReport` holds each change, and the
+  engine writes the batch when a RECORD step starts, when it ends, and when the run ends.
+  So a running solve shows as `running`, and a stop loses only the statuses of RECOMPUTE
+  steps since the last write, which a replay writes again. The run's end is recorded even
+  when the last batch cannot be written, and `await run` then raises the store's error. The
+  code hash is the SHA-256 of the generated text, in hex, with no `sha256:` prefix, so it
+  can name an object.
+- **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
+  warehouse's database (PostgreSQL revision 0004), and in `jobs.sqlite` for every other kind
+  (SQLite revisions 0012 to 0015). The `workflow_runs`, `workflow_steps` and
+  `executor_heartbeats` tables are behind `WorkflowRunStore` and `ExecutorHeartbeatStore`,
+  built by `build_workflow_run_store(storage)` and `build_heartbeat_store(storage)`, and
+  reached through `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged
+  and left out of `list_steps`. `record_steps` writes 100 rows in one statement on SQLite,
+  because a row binds 8 values and an old SQLite takes 999, and 4,000 on PostgreSQL, because
+  asyncpg takes 32,767.
+- **`loop_until` runs the passes in the module's own thread, and a loop has a row of its
+  own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
+  `OnLimit.STOP` loop raises the private `PassLimitReachedError`, which ends every loop
+  around it as `not_converged` and the run as `not_converged`; the rows of the last pass
+  stay. A pass limit below 1 is `InvalidPassLimitError`, checked when the loop starts.
+- **`solve` is a handover run of the runner, and writes no version.** It calls
+  `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
+  does, before it writes the input. The input and the target are under
+  `workflow-run/<run_id>/<step key>/input/` and `.../output/`, and the idempotency key is
+  `workflow:<run_id>:<step key>`, so a replay writes the same objects and gets the same run.
+  It answers a `SolveResult`: `is_feasible`, `detail`, `objective`, `run_id` and `network`.
+  With `OnInfeasible.CONTINUE`, an `INFEASIBLE` outcome is a result whose `network` is the
+  input network with the status `infeasible`. Every other failed solve raises
+  `SolveFailedError`. `objective` is `float | None`, because a solve that is not feasible has
+  none, so the builder refuses an order on it. An option that `params` leaves unchosen takes
+  the run's `solve_params` for the network's framework (decision 32 of the design). The run
+  keys them by the registered framework name, because a stored network can spell it in
+  another case (`pypsa` for `PyPSA`).
+- **A step whose output is a `FeasibilityReport` with `is_feasible` False is `infeasible`,**
+  and its `StepRecord.detail` holds the reason. `SolveResult` is the one such output.
+- **A change is a plain value of a step argument, and a `NetworkRef` is a plain value.**
+  A change holds one plain value that is not a collection, or a reference, which the
+  generated module writes as `Add(step_mw)`. `StepCall.list_values` gives a change's value
+  after the change, so the read set, the loop variables and the imports see the reference
+  inside it. A `NetworkRef` is written as `NetworkRef(project=..., name=...)`, so
+  `as_new_network` can name a network that does not exist yet; a `NetworkRef` variable
+  cannot, because a run pins it.
+- **`Workflow.load_module` reads a generated module back into its graph.** It takes any
+  layout and refuses every other module with `NotGeneratedCodeError`, whose `line` and
+  `column` count from 1. The parse reads the module in source order into parsed steps, and
+  then builds the graph with the builder's own calls. A builder error becomes
+  `NotGeneratedCodeError` at the part that the builder call read, with the builder's error as
+  its cause; decision 31 of the design records it. Then it generates the module again and
+  compares the two syntax trees, so only the layout, the comments and the order of the
+  imports can differ. A refusal names the first part outside the grammar. The exception is a
+  part that the graph decides, such as the place of `id=` among the keywords: the comparison
+  finds it, and only when nothing else refuses. The builder reads the steps of a pass
+  function at its loop call, so a builder refusal there comes before one later in the
+  workflow function. One `UserWarning` lists each comment but the
+  header, because the next `write` removes them. `parse_generated_text` is the strict check
+  of recovery: the text must equal the generated text, byte for byte.
+- **The parser imports only the modules that a `tz_ps_workflow.steps` entry point
+  announces.** `discover_step_modules` reads the entry points once per process and imports
+  nothing, and `discover_steps` imports those modules and no other. Before it imports any
+  module, the parser refuses a line `from M import ...` unless an entry point announces `M`,
+  or `M` is `tz_ps_models` (`NetworkRef`), `tz_ps_composer` (`Network`) or `tz_ps_workflow`
+  (`Finished`, `LoopResult`, `NextPass`, `OnLimit`, `loop_until`). From an announced module
+  it takes a step that the module defines, or a class that the module holds. A run refuses a
+  step of any other module with `UnknownStepError`, so the two refuse the same modules.
+
 ### Network file imports
 
 Design: `docs/specs/2026-10-09-network-file-import-design.md`.
@@ -536,9 +664,10 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
 
 - **A solver writes the objective and the solve time into the output document's
   `metadata`, under `OBJECTIVE` and `SOLVE_TIME` (`tz_ps_models.run_result`),** and each
-  custom constraint's result under `build_constraint_binding_key` and
-  `build_constraint_dual_key`. The runner reads them only from the version the run
-  authored, never off the solve.
+  single-row custom constraint's result under `build_constraint_binding_key` and
+  `build_constraint_dual_key`. A constraint with a row per cell writes its result to the
+  run values instead (`RunValueKind.DUAL` and `BINDING`), and no metadata key. The runner
+  reads them only from the version the run authored, never off the solve.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since.
@@ -573,6 +702,11 @@ DuckDB binds that solver alone.
     again after the solver returns or raises. A solve can write its output handover
     after the cancel's delete.
   - The start-up sweep (`discard_orphan_handovers`), for each job that is gone or ended.
+- **A run's `HandoverInput` and `HandoverTarget` belong to their caller, and no action
+  deletes them.** `Runner.solve` refuses a key whose first segment is `handover` in any
+  case, because a disk that ignores case puts `Handover/` in the folder the sweep empties.
+- **A handover run writes its target and no version, in the publish, not the solve
+  step,** so a storage failure retries the write and a replay does not solve again.
 - **A handover is a copy of the numbers, never a reference to where a version keeps
   them:** git holds series as blobs, and a remote solve cannot reach the warehouse's disk.
 - **No `.nc` file passes between packages.** A reader opens one only through
@@ -587,9 +721,10 @@ DuckDB binds that solver alone.
   PyPSA's `_optimize_call.py` reads only declared names, and Calliope fails the run naming
   the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
   the other.
-- **Add no memory bound for the results response:** a results route answers JSON, so it
-  makes a Python object per number by design. Below it, a version's load holds its series
-  as arrays, with no Python object per number.
+- **Add no memory bound for the whole results response:** a results route answers JSON, so
+  it makes a Python object per number by design. `GET …/results?series=false` leaves out
+  each series of more than one value and reads none of them, and `tests/test_series_read_memory.py` bounds it. Below the
+  whole form, a version's load holds its series as arrays, with no Python object per number.
   `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` bounds the load, and
   `tests/test_series_read_memory.py` bounds the input series read.
 
@@ -597,6 +732,11 @@ DuckDB binds that solver alone.
 
 - **Write no new code that splits a series between document and parquet:**
   `_series_codec.build_version_to_write` does it.
+- **A solve into a handover writes its target at `HANDOVER_INLINE_LIMIT`,** in the format
+  of an input handover, so a later solve can read it.
+- **A network held in memory goes into a handover through `write_network_handover`, and
+  back through `read_network_handover`,** both through `_handover_codec`, so the format has
+  one implementation.
 
 #### The warehouse write
 
@@ -617,12 +757,13 @@ DuckDB binds that solver alone.
 - **An inline series spells a non-finite number as a string** of `NON_FINITE_BY_SPELLING`,
   whatever spelling the stored document held: a bare `NaN` token and `null` read back, and
   the next write spells them as strings.
-- **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write and a read to a
-  cost for each value.** A child process writes about one million and about ten million
-  values through `NetworkWarehouse.add`, and the test limits the growth of its RSS for each
-  added value. RSS, because `tracemalloc` does not see what numpy and DuckDB hold. A read is
-  measured in a child of its own, after the write's child, because a read in the writing
-  process reuses the memory the write released and measures too low.
+- **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write, a read and an
+  edit to a cost for each value, on every warehouse kind.** A child process writes about one
+  million and about ten million values through `NetworkWarehouse.add`, and the test limits
+  the median, over three such pairs, of the growth of its RSS for each added value (owner,
+  2026-11-03). RSS, because `tracemalloc` does not see what numpy and DuckDB hold. A read, and an edit that saves the whole network, are each measured
+  in a child of their own, after the write's child, because a call in the writing process
+  reuses the memory the write released and measures too low.
 
 #### The warehouse read
 
@@ -630,7 +771,8 @@ DuckDB binds that solver alone.
   `ParquetSeriesReader.read_values` give one read-only array for each series, through
   `_series_arrays.read_series_arrays`. `_series_codec.parse_stored_network` gives the arrays
   and the stored document to `NetworkModel.parse_with_series_values`, which copies each array
-  into the model.
+  into the model. The PostgreSQL warehouse gives each part of the series to
+  `NetworkAwaitingSeries` instead, so it holds one part beside the model's copy.
 - **The values come back in parts of `PART_VALUE_COUNT` rows of one file.** Each part goes
   straight to its place in one array, at the series' start plus its timestep index, so DuckDB
   neither sorts the values nor holds them all. The filters on `filename` and
@@ -707,6 +849,10 @@ test skips it (owner, 2026-10-23).
 
 **Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
 of the domain, so it takes no row.
+
+**Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
+of a function that has the `@step` decorator, and of no other function. A step that leads
+with a verb of the table keeps the meaning of that row.
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
 there is nothing that can be absent. The column answers one question only: what the call
@@ -949,6 +1095,16 @@ above and stand as they are.
   `NotFound` by the rule above. Known deviation.
 - **`pt` and `ct` survive as comprehension variables** in `tz_ps_models/framework.py`
   and `component.py`. Do not copy them.
+- **`Var` keeps its short name.** It names a variable of a workflow in the fluent API of
+  `tz_ps_workflow`, as in `Var("base")`. Decision 25 of
+  `docs/specs/2026-10-22-workflow-fluent-api-design.md` records it. Do not read it as
+  licence for a second abbreviation.
+- **`step` keeps its noun name.** It is the decorator that makes a function a workflow step,
+  as in `@step(name="workflow.load", version=1)`. `tests/test_function_verbs.py` names it in
+  `_EXCEPTIONS`.
+- **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
+  `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
+  part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
 
 ## Coding practices
 

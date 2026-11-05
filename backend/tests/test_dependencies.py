@@ -25,7 +25,15 @@ from tz_ps_datawarehouse import build_persistence as build_real_persistence
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
-from tz_ps_models import Config, ObjectKey, ProjectModel
+from tz_ps_models import (
+    Config,
+    NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
+    ProjectModel,
+    StoredVersionInput,
+    VersionId,
+)
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 from tz_ps_runner import Runner
 from tz_ps_testing.paths import BACKEND
@@ -503,7 +511,14 @@ class TestGetRunner:
 
     def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
         before = get_runner()
-        job_id = before.runs.submit(RunRequest()).job_id
+        job_id = before.runs.submit(
+            RunRequest(
+                input=StoredVersionInput(
+                    network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+                ),
+                target=NewVersionTarget(),
+            )
+        ).job_id
 
         clear_dependencies()
 
@@ -798,7 +813,9 @@ def test_logging_is_configured_before_frameworks_are_discovered(
     monkeypatch.setattr(
         dependencies,
         "build_persistence",
-        lambda: Persistence(Warehouse(Mock(), Mock()), Mock(), Mock(), stop=lambda: None),
+        lambda: Persistence(
+            Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
+        ),
     )
     monkeypatch.setattr(dependencies, "build_runner", lambda: object())
     monkeypatch.setattr(dependencies, "_persistence", None)
@@ -936,6 +953,28 @@ class TestTheSolveProcesses:
         settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
 
         assert settings.memory_limit_bytes == 8 * 1024**3
+
+    def test_a_document_with_no_solve_limit_limits_no_solve_process_and_tells_the_solver_the_memory(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 32 * 1024**3)
+        sections = {
+            "compute": {"solve_memory_unlimited": True},
+            "durable": {"worker_concurrency": 1},
+        }
+        _use_config(monkeypatch, write_config, tmp_path, sections)
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        settings = build_solve_process_settings(storage)
+        limits = build_solver_dependencies(storage, build_object_store(storage)).limits
+
+        # Assert
+        assert settings.memory_limit_bytes is None
+        assert limits is not None
+        assert limits.solve_memory_limit_bytes is None
+        assert limits.visible_memory_bytes == 32 * 1024**3
 
     def test_a_document_without_a_solve_limit_shares_the_visible_memory_between_the_solves(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig

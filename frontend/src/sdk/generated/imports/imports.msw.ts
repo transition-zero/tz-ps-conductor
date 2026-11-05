@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -56,10 +57,12 @@ import {
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
 import type {
+  ImportNetworkBody,
   NetworkImport
 } from '../model';
 
@@ -71,8 +74,8 @@ import {
 export { getImportNetworkResponseMock, getGetImportResponseMock } from './imports.faker.ts';
 
 
-export const getImportNetworkMockHandler = (overrideResponse?: NetworkImport | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<NetworkImport> | NetworkImport), options?: RequestHandlerOptions) => {
-  return http.post('*/projects/:project/networks\\:import', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+export const getImportNetworkMockHandler = (overrideResponse?: NetworkImport | ((info: Parameters<HttpResponseResolver<{ project: string }, ImportNetworkBody>>[0]) => Promise<NetworkImport> | NetworkImport), options?: RequestHandlerOptions) => {
+  return http.post<{ project: string }, ImportNetworkBody>('*/projects/:project/networks\\:import', async (info: Parameters<HttpResponseResolver<{ project: string }, ImportNetworkBody>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -83,8 +86,8 @@ export const getImportNetworkMockHandler = (overrideResponse?: NetworkImport | (
   }, options)
 }
 
-export const getGetImportMockHandler = (overrideResponse?: NetworkImport | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkImport> | NetworkImport), options?: RequestHandlerOptions) => {
-  return http.get('*/imports/:id', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetImportMockHandler = (overrideResponse?: NetworkImport | ((info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => Promise<NetworkImport> | NetworkImport), options?: RequestHandlerOptions) => {
+  return http.get<{ id: string }>('*/imports/:id', async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

@@ -9,7 +9,8 @@ via git plumbing. Every write that moves current also publishes it through
 network is readable there with no separate step; a write that does not move current -
 a run's version a person's save overtook - publishes nothing. Version metadata (title,
 description, parent) still lives only in the commit message and commit graph - the
-mirror carries none of it but ``authoring_import_id``, which a replayed import reads
+mirror carries none of it but the ``authoring_import_id`` and the ``authoring_step`` of
+the version that created the network, which a replayed import or workflow step reads
 under NON_VERSIONED to find the network it saved.
 
 Construction reconciles the mirror in both directions:
@@ -31,12 +32,14 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple, TypeVar
 
 from pydantic import ValidationError
 from tz_ps_models import (
+    AuthoringStep,
     ComponentSelection,
     CopiedFrom,
     FloatArray,
@@ -51,23 +54,40 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunAttempt,
+    RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
     VersionId,
     VersionInfo,
     build_document_with_constraints,
+    build_document_with_derived_values,
     document_without_results,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._components_change import (
+    build_document_with_components,
+    build_parent_holdings,
+    is_kept_in_place,
+    list_renamed_series,
+    validate_components_change,
+)
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound._run_values import (
+    RUN_VALUES_FILE,
+    copy_run_values,
+    read_run_value_names,
+    read_run_value_table,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
@@ -79,15 +99,13 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_without_removed_series,
     parse_partition_pairs,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
 from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     _git_network_rename,
     _git_rename,
     _json_network_rename,
-)
-from tz_ps_datawarehouse.adapters.outbound.git_document_store._input_series import (
-    write_input_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
     NetworkMirror,
@@ -111,6 +129,13 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate impo
     has_git_project,
     project_lock,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._record_cache import RecordCache
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
+    build_selected_inputs,
+    build_selected_outputs,
+    list_held_outputs,
+    write_selected_series,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -126,11 +151,16 @@ from tz_ps_datawarehouse.errors import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     ConstraintsChange,
+    DerivedValuesChange,
     NetworkWarehouse,
     SeriesChange,
+    SeriesWriteResult,
     SolveResult,
+    StepSave,
     TimestepsChange,
+    VersionContent,
     build_network_as_written,
     list_selected_versions,
     validate_network_name,
@@ -189,7 +219,12 @@ class _Save:
     """The run that produced this version, or None when a person saved it."""
 
     attempt_id: str | None = None
-    """The attempt that produced this version, which is what the replay ref names."""
+
+    replay_id: str | None = None
+    """What the replay ref names: the attempt of a run's version, or the step of a workflow
+    step's version."""
+
+    authoring_step: AuthoringStep | None = None
 
     restored_from: str | None = None
 
@@ -210,13 +245,25 @@ class _Save:
 
     kept_timesteps: tuple[int, ...] | None = None
 
+    series_sources: Mapping[SeriesIdentity, SeriesIdentity] = field(default_factory=dict)
+    """The series whose rows a renamed component's series takes from ``carried_from``."""
+
     keeps_parent_partitions: bool = False
-    """The document is the parent's with no series changed, so the version carries the
-    parent's partition blobs and the mirror keeps its own files."""
+    """The document renames no series of the parent's partitions, and drops none from a
+    partition it still names, so the version carries the parent's partition blobs and the
+    mirror keeps its own files."""
+
+    keeps_parent_run_values: bool = False
+    """With ``keeps_parent_partitions``, the version carries the parent's run values file
+    too, so it keeps the parent's results whole."""
 
     copied_from: CopiedFrom | None = None
 
     authoring_import_id: str | None = None
+
+    run_values: Path | None = None
+    """The version's run values file, unpacked from the handover, or None when it holds
+    none."""
 
     @property
     def status(self) -> str:
@@ -243,7 +290,7 @@ class _WriteRequest:
     differently."""
 
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
+    content: VersionContent | SeriesChange
     status: NetworkStatus | None
     title: str
     description: str
@@ -267,8 +314,21 @@ class _WriteRequest:
 
     @property
     def series_values(self) -> dict[SeriesIdentity, FloatArray]:
+        network = self.whole_network
+        return {} if network is None else dict(network.iterate_series_values())
+
+    @property
+    def whole_network(self) -> NetworkModel | None:
+        if isinstance(self.content, StepSave):
+            return self.content.network
         if isinstance(self.content, NetworkModel):
-            return dict(self.content.iterate_series_values())
+            return self.content
+        return None
+
+    @property
+    def series_sources(self) -> dict[SeriesIdentity, SeriesIdentity]:
+        if isinstance(self.content, ComponentsChange):
+            return list_renamed_series(self.content)
         return {}
 
     @property
@@ -278,6 +338,14 @@ class _WriteRequest:
     @property
     def attempt_id(self) -> str | None:
         return self.authored_by.attempt_id if self.authored_by is not None else None
+
+    @property
+    def authoring_step(self) -> AuthoringStep | None:
+        return self.content.authored_by if isinstance(self.content, StepSave) else None
+
+    @property
+    def replay_id(self) -> str | None:
+        return _find_replay_id(self.key, self.content)
 
 
 # SHA-1 or SHA-256, lower case, as git prints it.
@@ -293,10 +361,10 @@ def _build_segments(key: NetworkKey) -> tuple[str, str]:
     return encode_project_segment(key.project), encode_segment(key.name)
 
 
-def _build_attempt_ref(attempt_id: str) -> str:
-    """The ref naming the version one attempt authored. Written in the same transaction
-    as the version ref, so a replayed publish finds it in one call instead of scanning
-    every version.
+def _build_attempt_ref(replay_id: str) -> str:
+    """The ref naming the version one attempt or one workflow step authored. Written in the
+    same transaction as the version ref, so a replayed publish finds it in one call instead
+    of scanning every version.
 
     Keyed by the attempt rather than by the run: a retry is a second attempt at the same
     run, and it must be able to author the version its predecessor failed to.
@@ -304,7 +372,35 @@ def _build_attempt_ref(attempt_id: str) -> str:
     The id is encoded like every other name a ref carries, so no id can be illegal.
     """
     prefix = GitJsonNetworkWarehouse.build_attempt_refs_prefix()
-    return f"{prefix}{encode_segment(attempt_id)}"
+    return f"{prefix}{encode_segment(replay_id)}"
+
+
+def _find_replay_id(key: NetworkKey, content: VersionContent | SeriesChange) -> str | None:
+    """What one write is replayed under: a run's attempt, or a workflow step's save of one
+    network, because one step can save more than one network."""
+    if isinstance(content, SolveResult):
+        return content.authored_by.attempt_id
+    if isinstance(content, StepSave):
+        step = content.authored_by
+        identity = (encode_segment(step.workflow_run_id), encode_segment(step.step_key))
+        # A run id or a step key can hold a "/", and no attempt id holds one.
+        return "/".join(("workflow-step", *identity, *_build_segments(key)))
+    return None
+
+
+def _find_step_the_mirror_keeps(
+    step: AuthoringStep | None, parent_sha: str | None
+) -> AuthoringStep | None:
+    """JsonNetworkWarehouse keeps a step only on the version that created the network."""
+    return step if parent_sha is None else None
+
+
+def _find_run_values(write_request: _WriteRequest, scratch: Path) -> Path | None:
+    content = write_request.content
+    if not isinstance(content, SolveResult) or content.handover is None:
+        return None
+    unpacked = scratch / RUN_VALUES_FILE
+    return unpacked if copy_run_values(content.handover.run_values, unpacked) else None
 
 
 def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetadata) -> VersionInfo:
@@ -320,12 +416,21 @@ def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetada
         status=NetworkStatus(metadata.status),
         copied_from=metadata.copied_from,
         authoring_import_id=metadata.authoring_import_id,
+        authoring_step=metadata.authoring_step,
     )
 
 
 class GitJsonNetworkWarehouse(NetworkWarehouse):
     @property
     def keeps_history(self) -> bool:
+        return True
+
+    @property
+    def keeps_run_values(self) -> bool:
+        return True
+
+    @property
+    def has_unique_version_ids(self) -> bool:
         return True
 
     def __init__(
@@ -340,6 +445,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
         self._root = root
         self._reads = _git.CachedReads(root)
+        self._records = RecordCache()
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
@@ -438,6 +544,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """Call under ``self._mirror.hold(key)``. The commit's own document and its own
         parquet, copied across. Reading the version instead would put every stored number
         into Python to write a document the commit already holds."""
+        metadata = self._reads.read_commit_metadata(commit_sha)
         with TemporaryDirectory() as scratch:
             mtime_ns = self._mirror.save_network(
                 key,
@@ -446,9 +553,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 carried_from=_git.extract_series(
                     self._root, commit_sha, Path(scratch), self._limits
                 ),
-                authoring_import_id=self._reads.read_commit_metadata(
-                    commit_sha
-                ).authoring_import_id,
+                authoring_import_id=metadata.authoring_import_id,
+                run_values=_git.find_run_values(self._root, commit_sha, Path(scratch)),
+                authoring_step=_find_step_the_mirror_keeps(
+                    metadata.authoring_step, metadata.parent_sha
+                ),
             )
         _git.record_mirror_publish(
             self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
@@ -506,12 +615,22 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     self._publish_onto_held_partitions(key, save, committed.commit_sha)
                 elif advanced:
                     self._publish_committed(key, save, committed)
-        return _Written(
-            _build_version_info_from_commit(
-                committed.commit_sha, self._reads.read_commit_metadata(committed.commit_sha)
-            ),
-            advanced,
+        info = _build_version_info_from_commit(
+            committed.commit_sha, self._reads.read_commit_metadata(committed.commit_sha)
         )
+        self._set_committed_record(name, committed, info)
+        return _Written(info, advanced)
+
+    def _set_committed_record(
+        self, name_segment: str, committed: _Committed, info: VersionInfo
+    ) -> None:
+        created_at = self._reads.read_root_commit_date(committed.commit_sha)
+        try:
+            record = build_record(committed.document, created_at=created_at, version=info)
+        except (KeyError, TypeError, ValueError):
+            # The refs already name this version, so the next read reports it, not the save.
+            return
+        self._records.set_record(committed.commit_sha, name_segment, record)
 
     def _publish_committed(self, key: NetworkKey, save: _Save, committed: _Committed) -> None:
         """Call under ``self._mirror.hold(key)``."""
@@ -522,6 +641,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             committed.partitions,
             created_at=self._reads.read_root_commit_date(committed.commit_sha),
             authoring_import_id=save.authoring_import_id,
+            run_values=save.run_values,
+            authoring_step=_find_step_the_mirror_keeps(save.authoring_step, save.parent_sha),
         )
         _git.record_mirror_publish(
             self._root, _git.build_network_mirror_ref(project, name), mtime_ns, committed.commit_sha
@@ -543,7 +664,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         ):
             self._publish_version(key, project, name, commit_sha)
             return
-        mtime_ns = self._mirror.save_network_onto_held_partitions(key, save.document)
+        mtime_ns = self._mirror.save_network_onto_held_partitions(
+            key, save.document, keeps_run_values=save.keeps_parent_run_values
+        )
         _git.record_mirror_publish(self._root, ref, mtime_ns, commit_sha)
 
     def _read_refs_of(
@@ -632,9 +755,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 _git.UNBORN,
             )
         ]
-        if save.attempt_id is not None:
+        if save.replay_id is not None:
             updates.append(
-                _git.RefUpdate(_build_attempt_ref(save.attempt_id), commit_sha, _git.UNBORN)
+                _git.RefUpdate(_build_attempt_ref(save.replay_id), commit_sha, _git.UNBORN)
             )
         if save.parent_sha is not None:
             # A no-op update, for the effect of its expected value: the parent's sha is
@@ -685,6 +808,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             restored_from=save.restored_from,
             identity=self._reads.read_commit_identity(),
             authoring_import_id=save.authoring_import_id,
+            authoring_step=save.authoring_step,
         )
         return _Committed(commit_sha, document, partitions)
 
@@ -694,7 +818,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """The tree, and the document it holds."""
         if save.keeps_parent_partitions and save.parent_sha is not None:
             tree_sha = _git.write_network_tree_over_partitions(
-                self._root, name_segment, save.document, save.parent_sha
+                self._root,
+                name_segment,
+                save.document,
+                save.parent_sha,
+                keeps_run_values=save.keeps_parent_run_values,
             )
             return tree_sha, save.document
         version_to_write = build_version_without_removed_series(
@@ -711,6 +839,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             partitions,
             save.carried_from,
             save.kept_timesteps,
+            save.series_sources,
+            save.run_values,
         )
         return tree_sha, version_to_write.document
 
@@ -741,11 +871,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         description: str = "",
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo:
         validate_version_text(title, description)
         return self._write_after_any_pending_rename(
             lambda: self._add_to_an_existing_project(
-                network, title, description, copied_from, authoring_import_id
+                network, title, description, copied_from, authoring_import_id, authoring_step
             )
         )
 
@@ -756,6 +887,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         description: str,
         copied_from: CopiedFrom | None,
         authoring_import_id: str | None,
+        authoring_step: AuthoringStep | None,
     ) -> VersionInfo:
         with project_lock(self._root, network.project_name):
             refs = self._read_refs_of(
@@ -777,6 +909,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 description=description,
                 copied_from=copied_from,
                 authoring_import_id=authoring_import_id,
+                authoring_step=authoring_step,
                 refs=refs,
             )
 
@@ -789,6 +922,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         copied_from: CopiedFrom | None = None,
         refs: _git.RefSnapshot | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo:
         """Create the first version of a network record.
 
@@ -813,6 +947,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 series_values=dict(network.iterate_series_values()),
                 copied_from=copied_from,
                 authoring_import_id=authoring_import_id,
+                authoring_step=authoring_step,
             ),
         ).info
         logger.info(
@@ -823,12 +958,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | SeriesChange
-        | TimestepsChange
-        | ConstraintsChange
-        | None,
+        content: VersionContent,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -840,7 +970,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         validate_update_arguments(content, status, parent_version_id, expected_version_id)
         validate_version_text(title, description)
         write_request = _WriteRequest(key, content, status, title, description, restored_from)
-        if not isinstance(content, SolveResult):
+        replay_id = _find_replay_id(key, content)
+        if replay_id is None:
             return self._write_after_any_pending_rename(
                 lambda: self._write_version_appended_by_a_person(
                     write_request, parent_version_id, expected_version_id
@@ -848,9 +979,73 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
         return self._write_after_any_pending_rename(
             lambda: self._write_version_appended_by_a_run(
-                write_request, parent_version_id, content.authored_by
+                write_request, parent_version_id, replay_id
             )
         )
+
+    def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult:
+        validate_version_text(title, description)
+        write_request = _WriteRequest(key, change, None, title, description)
+        return self._write_after_any_pending_rename(
+            lambda: self._write_series_appended_by_a_person(
+                write_request, change, expected_version_id
+            )
+        )
+
+    def _write_series_appended_by_a_person(
+        self,
+        write_request: _WriteRequest,
+        change: SeriesChange,
+        expected_version_id: VersionId | None,
+    ) -> SeriesWriteResult:
+        key = write_request.key
+        refs = self._read_refs_of(key, VersionId.LATEST)
+        guard = self._build_tip_guard(key, None, refs)
+        _, name = _build_segments(key)
+        document = self._build_document_for_write(write_request, name, guard.expected)
+        reader = ValidatedSeriesReader.build_for_document(
+            key,
+            document,
+            ParquetSeriesReader(change.series_to_write, self._limits, self._max_inline_length),
+            change.removed_series,
+        )
+        with TemporaryDirectory() as scratch:
+            carried = self._build_carried_series(
+                write_request, document, guard.expected, Path(scratch)
+            )
+            comparison = read_series_comparison(document, reader, carried, change.removed_series)
+            if not comparison.changed:
+                logger.info(
+                    "a series change to network %r (project %r) changed nothing",
+                    key.name,
+                    key.project,
+                )
+                current = _build_version_info_from_commit(
+                    guard.expected, self._reads.read_commit_metadata(guard.expected)
+                )
+                return SeriesWriteResult(current, False, comparison.changed, comparison.unchanged)
+            self._build_tip_guard(key, expected_version_id, refs)
+            save = _Save(
+                document,
+                write_request.title,
+                write_request.description,
+                guard.expected,
+                current=guard,
+                reader=reader.build_narrowed(comparison.changed),
+                carried_from=carried,
+                removed_series=change.removed_series & comparison.changed,
+            )
+            written = self._write_version(key, save)
+        _log_the_person_write(key, written)
+        return SeriesWriteResult(written.info, True, comparison.changed, comparison.unchanged)
 
     def _write_version_appended_by_a_person(
         self,
@@ -862,33 +1057,28 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         guard = self._build_tip_guard(write_request.key, expected_version_id, refs)
         parent_sha = self._find_parent_sha(write_request.key, guard, parent_version_id, refs)
         written = self._write_version_and_publish(write_request, parent_sha, guard)
-        self._log_the_write(write_request.key, written, write_request.authored_by)
+        self._log_the_write(write_request, written)
         return written.info
 
     def _write_version_appended_by_a_run(
-        self, write_request: _WriteRequest, parent_version_id: VersionId, authored_by: RunAttempt
+        self, write_request: _WriteRequest, parent_version_id: VersionId, replay_id: str
     ) -> VersionInfo:
+        """A workflow step's save goes this way too, replayed under its step."""
         refs = self._read_refs_of(write_request.key, parent_version_id)
         if self._find_current_sha(write_request.key, refs) is None:
             raise_logged(logger, NetworkNotFoundError(write_request.key))
-        already = self._find_version_this_attempt_wrote(authored_by.attempt_id)
+        already = self._find_version_this_attempt_wrote(replay_id)
         if already is not None:
-            logger.info(
-                "attempt %s already authored a version; writing nothing", authored_by.attempt_id
-            )
+            logger.info("%s already authored a version; writing nothing", replay_id)
             return already
         parent_sha = self._get_version_sha(write_request.key, parent_version_id, refs)
         guard = self._build_tip_guard_advancing_from(write_request.key, parent_sha)
-        written = self._write_version_once(write_request, parent_sha, guard, authored_by)
-        self._log_the_write(write_request.key, written, authored_by)
+        written = self._write_version_once(write_request, parent_sha, guard, replay_id)
+        self._log_the_write(write_request, written)
         return written.info
 
     def _write_version_once(
-        self,
-        write_request: _WriteRequest,
-        parent_sha: str,
-        guard: _TipGuard,
-        authored_by: RunAttempt,
+        self, write_request: _WriteRequest, parent_sha: str, guard: _TipGuard, replay_id: str
     ) -> _Written:
         """The lookup above runs before the per-network lock, so two replays of one
         attempt both read no version and both try to create the attempt ref unborn. The
@@ -897,13 +1087,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         try:
             return self._write_version_and_publish(write_request, parent_sha, guard)
         except GitCommandError:
-            written = self._find_version_this_attempt_wrote(authored_by.attempt_id)
+            written = self._find_version_this_attempt_wrote(replay_id)
             if written is None:
                 raise
-            logger.info(
-                "attempt %s authored a version while this call waited; writing nothing",
-                authored_by.attempt_id,
-            )
+            logger.info("%s authored a version while this call waited; writing nothing", replay_id)
             return _Written(written, advanced=False)
 
     def _build_tip_guard_advancing_from(self, key: NetworkKey, parent_sha: str) -> _TipGuard:
@@ -930,6 +1117,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """
         _, name = _build_segments(write_request.key)
         document = self._build_document_for_write(write_request, name, parent_sha)
+        keeps_parent_partitions = self._can_keep_parent_partitions(
+            write_request, name, parent_sha, document
+        )
         with TemporaryDirectory() as scratch:
             save = _Save(
                 document,
@@ -939,17 +1129,37 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 current=current,
                 authoring_run_id=write_request.run_id,
                 attempt_id=write_request.attempt_id,
+                replay_id=write_request.replay_id,
+                authoring_step=write_request.authoring_step,
                 restored_from=write_request.restored_from,
                 reader=self._build_incoming_series_reader(write_request, document),
                 series_values=write_request.series_values,
-                carried_from=self._build_carried_series(
-                    write_request, document, parent_sha, Path(scratch)
-                ),
+                carried_from=None
+                if keeps_parent_partitions
+                else self._build_carried_series(write_request, document, parent_sha, Path(scratch)),
                 removed_series=write_request.removed_series,
                 kept_timesteps=write_request.kept_timesteps,
-                keeps_parent_partitions=isinstance(write_request.content, ConstraintsChange),
+                series_sources=write_request.series_sources,
+                keeps_parent_partitions=keeps_parent_partitions,
+                keeps_parent_run_values=isinstance(write_request.content, DerivedValuesChange),
+                run_values=_find_run_values(write_request, Path(scratch)),
             )
             return self._write_version(write_request.key, save)
+
+    def _can_keep_parent_partitions(
+        self,
+        write_request: _WriteRequest,
+        name_segment: str,
+        parent_sha: str,
+        document: dict[str, Any],
+    ) -> bool:
+        content = write_request.content
+        if isinstance(content, ConstraintsChange | DerivedValuesChange):
+            return True
+        if not isinstance(content, ComponentsChange):
+            return False
+        parent = self._read_document_at_commit(name_segment, parent_sha)
+        return is_kept_in_place(document_without_results(parent), document, content)
 
     def _build_document_for_write(
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
@@ -965,40 +1175,34 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
     ) -> dict[str, Any]:
         content = write_request.content
-        if isinstance(content, NetworkModel):
-            written = build_network_as_written(write_request.key, content, write_request.status)
+        network = write_request.whole_network
+        if network is not None:
+            written = build_network_as_written(write_request.key, network, write_request.status)
             return written.serialize_with_series_lengths()
         parent = self._read_document_at_commit(name_segment, parent_sha)
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
+        if isinstance(content, DerivedValuesChange):
+            return build_document_with_derived_values(parent, content.derived_values)
         # A series change is an edit, so it clears the last solve as every other edit does.
         cleared = document_without_results(parent)
         if isinstance(content, TimestepsChange):
             return build_document_with_kept_timesteps(cleared, content.keep_indices)
         if isinstance(content, ConstraintsChange):
             return build_document_with_constraints(cleared, content.constraints)
+        if isinstance(content, ComponentsChange):
+            validate_components_change(write_request.key, content, build_parent_holdings(parent))
+            return build_document_with_components(parent, content)
         return cleared
 
     def _build_incoming_series_reader(
         self, write_request: _WriteRequest, document: dict[str, Any]
     ) -> SeriesReader | None:
-        """The parquet whose series this version takes: a solve's, or a person's change.
-
-        A change is checked against ``document`` first, which is the version being
-        written, so a series is refused against what the network will hold. Raises
-        SeriesChangeRefusedError when it refuses the change.
-        """
+        """The parquet of a solve's output, whose series this version takes."""
         content = write_request.content
         if isinstance(content, SolveResult) and content.handover is not None:
             return ParquetSeriesReader(
                 content.handover.series, self._limits, self._max_inline_length
-            )
-        if isinstance(content, SeriesChange):
-            reader = ParquetSeriesReader(
-                content.series_to_write, self._limits, self._max_inline_length
-            )
-            return ValidatedSeriesReader.build_for_document(
-                write_request.key, document, reader, content.removed_series
             )
         return None
 
@@ -1007,9 +1211,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> StoredSeries | None:
         """The parent version's parquet, unpacked from its commit, narrowed to the
         partitions the new document still names. A whole model holds every number it
-        names, so it carries nothing forward, and a constraints change carries the parent's
-        partitions by their blobs."""
-        if isinstance(write_request.content, (NetworkModel, ConstraintsChange)):
+        names, so it carries nothing forward."""
+        if isinstance(write_request.content, NetworkModel | StepSave):
             return None
         return _git.extract_series(
             self._root,
@@ -1019,16 +1222,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             wanted=parse_partition_pairs(document),
         )
 
-    def _log_the_write(
-        self, key: NetworkKey, written: _Written, authored_by: RunAttempt | None
-    ) -> None:
+    def _log_the_write(self, write_request: _WriteRequest, written: _Written) -> None:
+        key, authored_by = write_request.key, write_request.authored_by
+        if write_request.authoring_step is not None:
+            _log_the_step_save(key, write_request.authoring_step, written)
+            return
         if authored_by is None:
-            logger.info(
-                "updated network %r (project %r) to version %d",
-                key.name,
-                key.project,
-                written.info.version_number,
-            )
+            _log_the_person_write(key, written)
             return
         logger.info(
             "run %s authored version %d of network %r (project %r); current version %s",
@@ -1059,20 +1259,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> NetworkRecord:
-        _, name = _build_segments(key)
-        commit_sha = self._get_commit_sha(key, version_id)
-        record = self._read_record_at_commit(name, commit_sha)
-        with TemporaryDirectory() as scratch:
-            stored = _git.extract_series(self._root, commit_sha, Path(scratch), self._limits)
-            write_input_series(
-                target,
-                self._read_document_at_commit(name, commit_sha),
-                stored,
-                self._limits,
-                selection,
-            )
+        record = self._write_selected_series(
+            key, target, version_id, partial(build_selected_inputs, selection=selection)
+        )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
-        return record if record.key == key else record.model_copy(update={"key": key})
+        return record
 
     def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1080,6 +1271,50 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         read = self._read_document(key, version_id, None)
         logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
         return SeriesIndex(read.record, read.series)
+
+    def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        record = self._write_selected_series(
+            key, target, version_id, partial(build_selected_outputs, selection=selection)
+        )
+        logger.debug("wrote the output series of network %r (project %r)", key.name, key.project)
+        return record
+
+    def get_output_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        read = self._read_document(key, version_id, None)
+        logger.debug("listed the output series of network %r (project %r)", key.name, key.project)
+        return SeriesIndex(read.record, tuple(list_held_outputs(dict(read.document))))
+
+    def _write_selected_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        version_id: VersionId | None,
+        select: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> NetworkRecord:
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        document = self._read_document_at_commit(name, commit_sha)
+        record = self._build_record_at_commit(name, commit_sha, document)
+        selected = select(document)
+        with TemporaryDirectory() as scratch:
+            stored = _git.extract_series(
+                self._root,
+                commit_sha,
+                Path(scratch),
+                self._limits,
+                wanted=parse_partition_pairs(selected),
+            )
+            write_selected_series(target, selected, stored, self._limits)
+        return record if record.key == key else record.model_copy(update={"key": key})
 
     def get_document(
         self,
@@ -1127,8 +1362,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return guard.expected
         return self._get_version_sha(key, parent_version_id, refs)
 
-    def _find_version_this_attempt_wrote(self, attempt_id: str) -> VersionInfo | None:
-        commit_sha = _git.find_ref_sha(self._root, _build_attempt_ref(str(attempt_id)))
+    def _find_version_this_attempt_wrote(self, replay_id: str) -> VersionInfo | None:
+        commit_sha = _git.find_ref_sha(self._root, _build_attempt_ref(replay_id))
         if commit_sha is None:
             return None
         return _build_version_info_from_commit(
@@ -1245,11 +1480,23 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
 
     def _read_record_at_commit(self, name_segment: str, commit_sha: str) -> NetworkRecord:
+        record = self._records.find_record(commit_sha, name_segment)
+        if record is not None:
+            return record
         return self._build_record_at_commit(
             name_segment, commit_sha, self._read_document_at_commit(name_segment, commit_sha)
         )
 
     def _build_record_at_commit(
+        self, name_segment: str, commit_sha: str, document: dict[str, Any]
+    ) -> NetworkRecord:
+        record = self._records.find_record(commit_sha, name_segment)
+        if record is None:
+            record = self._build_record_from_document(name_segment, commit_sha, document)
+            self._records.set_record(commit_sha, name_segment, record)
+        return record
+
+    def _build_record_from_document(
         self, name_segment: str, commit_sha: str, document: dict[str, Any]
     ) -> NetworkRecord:
         created_at = self._reads.read_root_commit_date(commit_sha)
@@ -1270,6 +1517,32 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         content = self._reads.read_blob_at_path(commit_sha, f"{name_segment}.json")
         document: dict[str, Any] = json.loads(content)
         return document
+
+    def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        commit_sha = self._get_commit_sha(key, version_id)
+        with TemporaryDirectory() as scratch:
+            names = read_run_value_names(
+                _git.find_run_values(self._root, commit_sha, Path(scratch)), self._limits
+            )
+        logger.debug("listed the run values of network %r (project %r)", key.name, key.project)
+        return names
+
+    def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        with TemporaryDirectory() as scratch:
+            table = read_run_value_table(
+                _git.find_run_values(self._root, commit_sha, Path(scratch)),
+                self._read_document_at_commit(name, commit_sha),
+                query,
+                self._limits,
+            )
+        logger.debug("read the run values of network %r (project %r)", key.name, key.project)
+        return table
 
     def list_versions(
         self,
@@ -1494,3 +1767,24 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
+
+
+def _log_the_person_write(key: NetworkKey, written: _Written) -> None:
+    logger.info(
+        "updated network %r (project %r) to version %d",
+        key.name,
+        key.project,
+        written.info.version_number,
+    )
+
+
+def _log_the_step_save(key: NetworkKey, step: AuthoringStep, written: _Written) -> None:
+    logger.info(
+        "workflow run %s step %r saved version %d of network %r (project %r); current version %s",
+        step.workflow_run_id,
+        step.step_key,
+        written.info.version_number,
+        key.name,
+        key.project,
+        "advanced" if written.advanced else "unchanged",
+    )

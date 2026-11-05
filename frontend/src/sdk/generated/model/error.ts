@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -71,8 +72,9 @@ export interface Error {
      * Located failures, present on `/problems/validation-failed`,
      * `/problems/invalid-component-attributes`,
      * `/problems/invalid-uploaded-series`,
-     * `/problems/invalid-network-values` and
-     * `/problems/invalid-constraints`. The location is a dotted body
+     * `/problems/invalid-network-values`,
+     * `/problems/invalid-constraints` and
+     * `/problems/invalid-derived-values`. The location is a dotted body
      * field path, or the `ComponentType.name.attribute` identifier of a
      * refused series or of a value that makes the network invalid.
      */

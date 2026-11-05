@@ -6,6 +6,7 @@ import math
 import warnings
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence, Set
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, NamedTuple, overload
@@ -25,6 +26,7 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
+from pydantic_core import InitErrorDetails
 from pydantic_core.core_schema import (
     SerializerFunctionWrapHandler,
     ValidatorFunctionWrapHandler,
@@ -47,10 +49,17 @@ from tz_ps_models.constraints import (
     list_syntax_problems,
     normalise_constraints,
 )
+from tz_ps_models.derived_values import (
+    DerivedValue,
+    list_derived_syntax_problems,
+    normalise_derived_values,
+    serialize_derived_values,
+)
 from tz_ps_models.errors import (
     ConstraintsNotSupportedError,
     Inconsistency,
     InvalidConstraintsError,
+    InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     MalformedParameterError,
     SeriesLengthMismatchError,
@@ -264,6 +273,20 @@ class NetworkModel(NamedModel):
     def _serialize_constraints(self, data: tuple[CustomConstraint, ...]) -> list[dict[str, Any]]:
         return _serialize_constraint_list(data)
 
+    derived_values: tuple[DerivedValue, ...] = Field(
+        default=(),
+        description="Formulas over a solved run's results, in the modeller's order.",
+    )
+
+    @field_validator("derived_values", mode="before")
+    @classmethod
+    def _normalise_derived_values(cls, value: Any) -> tuple[DerivedValue, ...]:
+        return normalise_derived_values(value)
+
+    @field_serializer("derived_values")
+    def _serialize_derived_values(self, data: tuple[DerivedValue, ...]) -> list[dict[str, Any]]:
+        return serialize_derived_values(data)
+
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
     def __eq__(self, other: object) -> bool:
@@ -279,6 +302,8 @@ class NetworkModel(NamedModel):
             if self.timesteps != other.timesteps:
                 return False
             if self.constraints != other.constraints:
+                return False
+            if self.derived_values != other.derived_values:
                 return False
             if len(self._components) != len(other._components):
                 return False
@@ -307,6 +332,11 @@ class NetworkModel(NamedModel):
             update = {**update, "timesteps": normalise_timesteps(update["timesteps"])}
         if update is not None and "constraints" in update:
             update = {**update, "constraints": normalise_constraints(update["constraints"])}
+        if update is not None and "derived_values" in update:
+            update = {
+                **update,
+                "derived_values": normalise_derived_values(update["derived_values"]),
+            }
         return super().model_copy(update=update, deep=deep)
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
@@ -349,7 +379,7 @@ class NetworkModel(NamedModel):
             if isinstance(c, ComponentModel):
                 components.append(c)
             elif isinstance(c, dict):
-                built = _load_component(fw, c)
+                built = load_component(fw, c)
                 if not isinstance(built, ComponentModel):
                     raise TypeError(
                         f"component factory must return ComponentModel, got {type(built)}"
@@ -521,18 +551,9 @@ class NetworkModel(NamedModel):
         """The model of a document that ``serialize_with_series_lengths`` wrote, whose series
         take their values from ``series_values``. Raises SeriesLengthMismatchError for a series
         whose values are absent or hold another count."""
-        parameters = document.get("parameters")
-        if not isinstance(parameters, (list, tuple)):
-            return cls.model_validate(document)
-        return cls.model_validate(
-            {
-                **document,
-                "parameters": [
-                    _build_parameter_with_values(parameter, series_values)
-                    for parameter in parameters
-                ],
-            }
-        )
+        awaiting = NetworkAwaitingSeries.parse(document)
+        awaiting.add_series_values(series_values)
+        return awaiting.build_network()
 
     def iterate_series_values(self) -> Iterator[tuple[SeriesIdentity, FloatArray]]:
         """The array each series holds, with no copy."""
@@ -717,6 +738,20 @@ class NetworkModel(NamedModel):
         ]
         if errors:
             raise InvalidConstraintsError(errors)
+
+    def validate_derived_values(self) -> None:
+        """Raise InvalidDerivedValuesError listing every error the framework's
+        ``list_derived_value_problems`` finds, warnings left out. A network whose framework is not
+        registered is checked against the shared grammar alone."""
+        if not self.derived_values:
+            return
+        if Framework.is_registered(self.framework_name):
+            found = self.framework.list_derived_value_problems(self, self.derived_values)
+        else:
+            found = list_derived_syntax_problems(self.derived_values, self.framework_name)
+        errors = [problem for problem in found if problem.severity is ProblemSeverity.ERROR]
+        if errors:
+            raise InvalidDerivedValuesError(errors)
 
     def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
         """Every problem of ``constraints`` on this network, warnings included, and how
@@ -1031,11 +1066,141 @@ class NetworkModel(NamedModel):
         ]
 
 
+class _AwaitedSeries(NamedTuple):
+    length: int
+    body: dict[str, Any]
+    """The serialized parameter less its component identity and its length."""
+
+
+class NetworkAwaitingSeries:
+    """A network parsed from a document that ``NetworkModel.serialize_with_series_lengths``
+    wrote, whose series take their values in parts. Each part's arrays are copied into the
+    network as they arrive, so a reader need not hold every value beside the network's copy."""
+
+    def __init__(
+        self, network: NetworkModel, awaited: dict[SeriesIdentity, _AwaitedSeries]
+    ) -> None:
+        self._network = network
+        self._awaited = awaited
+        self._added: set[SeriesIdentity] = set()
+
+    @classmethod
+    def parse(cls, document: Mapping[str, Any]) -> NetworkAwaitingSeries:
+        """Raises ValidationError, as ``NetworkModel.model_validate`` does, for a document
+        no network can be read from."""
+        parameters = document.get("parameters")
+        if not isinstance(parameters, (list, tuple)):
+            return cls(NetworkModel.model_validate(document), {})
+        inline = [parameter for parameter in parameters if not _is_held_apart(parameter)]
+        network = NetworkModel.model_validate({**document, "parameters": inline})
+        awaited: dict[SeriesIdentity, _AwaitedSeries] = {}
+        with _validate_as_the_model_does():
+            for parameter in parameters:
+                if _is_held_apart(parameter):
+                    _add_awaited_series(awaited, parameter)
+        return cls(network, awaited)
+
+    def add_series_values(self, series_values: Mapping[SeriesIdentity, FloatArray]) -> None:
+        """A series the document does not hold apart is left out. Raises
+        SeriesLengthMismatchError for one that holds another count, and ValidationError, as
+        ``NetworkModel.model_validate`` does, for one the network cannot take or that an
+        earlier call added."""
+        for identity, values in series_values.items():
+            if identity in self._added:
+                with _validate_as_the_model_does():
+                    raise _build_duplicate(identity)
+            awaited = self._awaited.pop(identity, None)
+            if awaited is None:
+                continue
+            if values.size != awaited.length:
+                raise _build_length_mismatch(identity, values.size, awaited.length)
+            with _validate_as_the_model_does():
+                self._add_series_parameter(identity, {**awaited.body, "values": values})
+            self._added.add(identity)
+
+    def _add_series_parameter(self, identity: SeriesIdentity, body: Mapping[str, Any]) -> None:
+        key = ComponentKey(name=identity.component_name, component_type=identity.component_type)
+        component = self._network.find_component(key)
+        if component is None:
+            raise ValueError(
+                f"no component {key.name!r} of type {key.component_type!r} to attach a parameter to"
+            )
+        component.add_serialized_parameter(body)
+
+    def build_network(self) -> NetworkModel:
+        """Raises SeriesLengthMismatchError for a series no part held."""
+        missing = next(iter(self._awaited.items()), None)
+        if missing is not None:
+            identity, awaited = missing
+            raise _build_length_mismatch(identity, 0, awaited.length)
+        network = self._network
+        if network.status is NetworkStatus.NOT_RUN and not network.metadata:
+            # The model's validator dropped the outputs before these series arrived.
+            network._drop_every_output()
+        return network
+
+
+@contextmanager
+def _validate_as_the_model_does() -> Iterator[None]:
+    """A ValueError as the ValidationError the model's own validator makes of it, so a
+    caller that reads an unreadable document as corrupt still does."""
+    try:
+        yield
+    except ValidationError:
+        raise
+    except ValueError as refused:
+        raise ValidationError.from_exception_data(
+            NetworkModel.__name__,
+            [
+                InitErrorDetails(
+                    type="value_error", loc=("parameters",), input=None, ctx={"error": refused}
+                )
+            ],
+        ) from refused
+
+
+def _is_held_apart(parameter: object) -> bool:
+    """An entry that is not a mapping stays in the document, for the model to refuse."""
+    return isinstance(parameter, Mapping) and _LENGTH in parameter
+
+
+def _add_awaited_series(
+    awaited: dict[SeriesIdentity, _AwaitedSeries], parameter: Mapping[str, Any]
+) -> None:
+    identity = SeriesIdentity(
+        str(parameter.get("component_type", "")),
+        str(parameter.get("component_name", "")),
+        str(parameter.get("attribute", "")),
+    )
+    if identity in awaited:
+        raise _build_duplicate(identity)
+    identity_keys = ("component_type", "component_name", _LENGTH)
+    body = {key: value for key, value in parameter.items() if key not in identity_keys}
+    awaited[identity] = _AwaitedSeries(int(parameter[_LENGTH]), body)
+
+
+def _build_duplicate(identity: SeriesIdentity) -> ValueError:
+    return ValueError(
+        f"duplicate parameter for attribute {identity.attribute!r} on component "
+        f"{identity.component_name!r}"
+    )
+
+
+def _build_length_mismatch(
+    identity: SeriesIdentity, found: int, length: int
+) -> SeriesLengthMismatchError:
+    return SeriesLengthMismatchError(
+        f"series {identity.attribute!r} of {identity.component_type} "
+        f"{identity.component_name!r} holds {found} value(s), and the document says {length}"
+    )
+
+
 def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     """A stored network document with the last solve's outputs taken out.
 
     What ``NetworkModel.clear_results`` does, for a caller that holds the stored JSON
-    and never builds the model.
+    and never builds the model. Each kept parameter, and each component that holds no
+    output, is the document's own dict, not a copy.
     """
     framework = _framework_of(document)
     cleared = {
@@ -1047,6 +1212,16 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     if "components" in document:
         cleared["components"] = _components_without_outputs(framework, document["components"])
     return cleared
+
+
+def build_results_only_document(document: Mapping[str, Any]) -> dict[str, Any]:
+    """A stored network document whose parameters are only the last solve's outputs.
+
+    Its components are kept whole, so every output still names a component it holds. On a
+    framework this deployment does not register it holds no parameter, as
+    ``document_without_results`` then keeps every one.
+    """
+    return {**document, "parameters": list_output_parameters(document)}
 
 
 def build_document_with_constraints(
@@ -1065,7 +1240,7 @@ def _serialize_constraint_list(constraints: Sequence[CustomConstraint]) -> list[
 
 _LENGTH = "length"
 
-_STORAGE_TAGS = ("form", _LENGTH)
+STORAGE_TAGS = ("form", _LENGTH)
 """What a warehouse adds to a parameter it stores (``NetworkDocument.document``), which a
 ``Parameter`` refuses as an extra field."""
 
@@ -1077,7 +1252,7 @@ def parse_network_without_series(document: Mapping[str, Any]) -> NetworkModel:
         {
             **document,
             "parameters": [
-                {key: value for key, value in parameter.items() if key not in _STORAGE_TAGS}
+                {key: value for key, value in parameter.items() if key not in STORAGE_TAGS}
                 for parameter in _parameters_of(document)
                 if parameter.get("value_kind") in (ValueKind.CONSTANT, ValueKind.CURVE)
             ],
@@ -1096,7 +1271,7 @@ def _parameters_without_outputs(
     ]
 
 
-def _load_component(framework: Framework, raw: dict[str, Any]) -> ComponentModel:
+def load_component(framework: Framework, raw: dict[str, Any]) -> ComponentModel:
     """Loading is lenient where building is strict: a part the framework does not declare
     loads as a generic component, so the rest of the network stays typed and the part is
     kept on the next save."""
@@ -1158,11 +1333,12 @@ def _component_without_outputs(
     component_type = framework.find_component_type(str(component.get("component_type", "")))
     if component_type is None:
         return component
-    return {
-        attribute: value
-        for attribute, value in component.items()
-        if not component_type.is_output_attribute(attribute)
-    }
+    outputs = [
+        attribute for attribute in component if component_type.is_output_attribute(attribute)
+    ]
+    if not outputs:
+        return component
+    return {attribute: value for attribute, value in component.items() if attribute not in outputs}
 
 
 def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -1205,6 +1381,12 @@ def list_output_parameters(document: Mapping[str, Any]) -> list[Mapping[str, Any
         for parameter in _parameters_of(document)
         if _names_an_output(framework, parameter)
     ]
+
+
+def list_input_parameters(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """What ``document_without_results`` keeps of the parameters. Each entry is the
+    document's own dict."""
+    return _parameters_without_outputs(_framework_of(document), document)
 
 
 def list_component_keys(document: Mapping[str, Any]) -> set[tuple[str, str]]:
@@ -1313,6 +1495,8 @@ class NetworkRecord(BaseModel):
 
     constraints: tuple[CustomConstraint, ...] = ()
 
+    derived_values: tuple[DerivedValue, ...] = ()
+
     component_counts: dict[str, int] = Field(default_factory=dict)
     """Keyed by ``component_type`` as stored, whose casing an importer chooses, so two
     keys can name one declared type."""
@@ -1370,29 +1554,6 @@ def _serialize_series_as_length(parameter: Parameter) -> dict[str, Any]:
         serialized: dict[str, Any] = parameter.model_dump(mode="json")
         return serialized
     return {"attribute": parameter.attribute, _LENGTH: parameter.values.size}
-
-
-def _build_parameter_with_values(
-    parameter: object, series_values: Mapping[SeriesIdentity, FloatArray]
-) -> object:
-    """An entry that is not a mapping passes as it is, for the model to refuse."""
-    if not isinstance(parameter, Mapping) or _LENGTH not in parameter:
-        return parameter
-    identity = SeriesIdentity(
-        str(parameter.get("component_type", "")),
-        str(parameter.get("component_name", "")),
-        str(parameter.get("attribute", "")),
-    )
-    values = series_values.get(identity)
-    found = 0 if values is None else values.size
-    if values is None or found != parameter[_LENGTH]:
-        raise SeriesLengthMismatchError(
-            f"series {identity.attribute!r} of {identity.component_type} "
-            f"{identity.component_name!r} holds {found} value(s), and the document says "
-            f"{parameter[_LENGTH]}"
-        )
-    body = {key: value for key, value in parameter.items() if key != _LENGTH}
-    return {**body, "values": values}
 
 
 def _build_parameter_header(key: ComponentKey, parameter: Parameter) -> bytes:

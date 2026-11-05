@@ -8,14 +8,17 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
 from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
 
 if TYPE_CHECKING:
     from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import LoopBoundEngine
+    from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 
 
 def build_persistence(storage: StorageConfig, log_cap: LogCap | None = None) -> Persistence:
@@ -28,11 +31,16 @@ def build_persistence(storage: StorageConfig, log_cap: LogCap | None = None) -> 
         warehouse=warehouse,
         run_store=build_run_store(storage, cap),
         import_store=build_import_store(storage),
+        workflow_run_store=build_workflow_run_store(storage),
+        heartbeat_store=build_heartbeat_store(storage),
         stop=warehouse.stop,
     )
 
 
 def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Persistence:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
+        build_postgresql_heartbeat_store,
+    )
     from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import (
         build_postgresql_import_store,
     )
@@ -41,6 +49,9 @@ def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Pe
     )
     from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
         build_postgresql_warehouse,
+    )
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
+        build_postgresql_workflow_run_store,
     )
 
     started = _start_postgresql_engine(storage)
@@ -51,6 +62,8 @@ def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Pe
             ),
             run_store=build_postgresql_run_store(started, log_cap),
             import_store=build_postgresql_import_store(started),
+            workflow_run_store=build_postgresql_workflow_run_store(started),
+            heartbeat_store=build_postgresql_heartbeat_store(started),
             stop=started.stop,
         )
     except BaseException:
@@ -66,6 +79,12 @@ def _start_postgresql_engine(storage: StorageConfig) -> LoopBoundEngine:
 
 def build_warehouse(storage: StorageConfig) -> Warehouse:
     return _WAREHOUSE_BUILDERS[storage.warehouse_kind](storage)
+
+
+def build_solved_network_writer(storage: StorageConfig) -> SolvedNetworkWriter:
+    from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
+
+    return SolvedNetworkWriter(storage.duckdb_limits)
 
 
 def build_async_warehouse(storage: StorageConfig) -> AsyncWarehouse:
@@ -113,6 +132,42 @@ def build_async_import_store(storage: StorageConfig) -> AsyncImportStore:
     from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedImportStore
 
     return ThreadedImportStore(build_import_store(storage))
+
+
+def build_workflow_run_store(storage: StorageConfig) -> WorkflowRunStore:
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_postgresql_workflow_run_store(storage)
+    from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
+        SqliteWorkflowRunStore,
+    )
+
+    return SqliteWorkflowRunStore(storage.jobs_url)
+
+
+def build_heartbeat_store(storage: StorageConfig) -> ExecutorHeartbeatStore:
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_postgresql_heartbeat_store(storage)
+    from tz_ps_datawarehouse.adapters.outbound.sqlite.heartbeat_store import (
+        SqliteExecutorHeartbeatStore,
+    )
+
+    return SqliteExecutorHeartbeatStore(storage.jobs_url)
+
+
+def _build_postgresql_workflow_run_store(storage: StorageConfig) -> WorkflowRunStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
+        build_postgresql_workflow_run_store,
+    )
+
+    return build_postgresql_workflow_run_store(_start_postgresql_engine(storage))
+
+
+def _build_postgresql_heartbeat_store(storage: StorageConfig) -> ExecutorHeartbeatStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
+        build_postgresql_heartbeat_store,
+    )
+
+    return build_postgresql_heartbeat_store(_start_postgresql_engine(storage))
 
 
 def build_async_run_store(

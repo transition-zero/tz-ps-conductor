@@ -31,18 +31,14 @@ def duckdb_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="session")
 def matplotlib_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One matplotlib config and cache folder for each test process: matplotlib builds
-    its font cache under the home, and building it again for each test that solves takes
-    about 20 seconds on a Mac."""
+    """One matplotlib config folder for each test process: PyPSA imports matplotlib, which
+    builds its font cache under the home, about 14 seconds a solve process on a Mac."""
     return tmp_path_factory.mktemp("matplotlib")
 
 
 @pytest.fixture(autouse=True)
 def isolated_home(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    duckdb_folder: Path,
-    matplotlib_folder: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, duckdb_folder: Path, matplotlib_folder: Path
 ) -> Path:
     """Config defaults resolve through expanduser, so a test that builds the real
     dependencies without a `storage` section would otherwise read and write the
@@ -109,14 +105,16 @@ def postgresql_url(postgresql_server: URL) -> Iterator[str]:
 
 @pytest.fixture()
 def answered_numbers() -> Iterator[list[str]]:
-    """Every statement whose answer held the column of series numbers, ``values``."""
+    """Every statement whose answer held series numbers: the column ``values``, or its binary
+    form, which the PostgreSQL warehouse labels ``series_bytes``."""
     from sqlalchemy import event
     from sqlalchemy.engine import Engine
 
     statements: list[str] = []
+    watched = {"values", "series_bytes"}
 
     def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
-        if "values" in [column[0] for column in cursor.description or ()]:
+        if watched.intersection(column[0] for column in cursor.description or ()):
             statements.append(statement)
 
     event.listen(Engine, "after_cursor_execute", record)
@@ -167,7 +165,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
     # Imported inside the body, not at module scope: this module is a pytest11 plugin
     # and so loads for every suite in the workspace, including ones with no durable
     # dependency at all.
-    from tz_ps_datawarehouse import StorageConfig, build_run_store
+    from tz_ps_datawarehouse import StorageConfig, build_run_store, build_solved_network_writer
     from tz_ps_durable_runner import (
         DbosExecutor,
         DurableConfig,
@@ -198,7 +196,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
             # The port, not an adapter: only tz_ps_composer may name one, and this
             # runtime and its solver share one process, so a store in memory serves.
-            handover=HandoverSpace(InMemoryObjectStore()),
+            handover=HandoverSpace(InMemoryObjectStore(), build_solved_network_writer(storage)),
         )
         start_durable_runtime(
             DurableRuntime(

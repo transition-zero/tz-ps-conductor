@@ -8,7 +8,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
 from tz_ps_models import (
+    AuthoringStep,
     FloatArray,
     NetworkKey,
     NetworkModel,
@@ -45,6 +47,19 @@ existed has none."""
 
 AUTHORING_IMPORT_KEY = "authoring_import_id"
 
+RUN_VALUES_KEY = "run_values"
+"""The record key naming its run values file. A record with none holds no run values."""
+
+AUTHORING_STEP_KEY = "authoring_step"
+
+
+def parse_authoring_step(payload: Mapping[str, Any], path: Path) -> AuthoringStep | None:
+    held = payload.get(AUTHORING_STEP_KEY)
+    try:
+        return None if held is None else AuthoringStep.model_validate(held)
+    except ValidationError as unreadable:
+        raise CorruptRecordError(path) from unreadable
+
 
 @dataclass(frozen=True)
 class SplitRecord:
@@ -60,10 +75,14 @@ class SplitRecord:
     """Without it a version built on a stored document names numbers that nothing
     holds."""
 
-    def serialize(self, series_name: str, version_id: str) -> str:
+    def serialize(
+        self, series_name: str, version_id: str, run_values_name: str | None = None
+    ) -> str:
         """The document as it is written, naming the directory that holds its
-        partitions and the version it is."""
+        partitions, its run values file when it has one, and the version it is."""
         record = {**self.payload, SERIES_KEY: series_name, VERSION_KEY: version_id}
+        if run_values_name is not None:
+            record[RUN_VALUES_KEY] = run_values_name
         return json.dumps(record, indent=2) + "\n"
 
 
@@ -76,6 +95,7 @@ def build_split_record(
     removed_series: frozenset[SeriesIdentity] = frozenset(),
     kept_timesteps: tuple[int, ...] | None = None,
     series_values: Mapping[SeriesIdentity, FloatArray] | None = None,
+    series_sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
 ) -> SplitRecord:
     """The same split a ``StoredNetwork`` dump makes, for a caller holding the document
     itself: the warehouse authors a run's version without ever building the model.
@@ -96,7 +116,10 @@ def build_split_record(
         version_to_write.series_values,
         version_to_write.series_to_copy_from_update,
         SeriesToCopy.build_if_any(
-            carried_from, version_to_write.series_to_copy_from_previous_version, kept_timesteps
+            carried_from,
+            version_to_write.series_to_copy_from_previous_version,
+            kept_timesteps,
+            series_sources,
         ),
     )
 
@@ -192,6 +215,7 @@ def build_record(
         timesteps=tuple(str(label) for label in document.get("timesteps") or ()),
         description=str(document.get("description") or ""),
         constraints=tuple(document.get("constraints") or ()),
+        derived_values=tuple(document.get("derived_values") or ()),
         component_counts=_count_components_by_type(document),
     )
 
@@ -204,3 +228,8 @@ def _count_components_by_type(document: Mapping[str, Any]) -> dict[str, int]:
             if component.get("component_type")
         )
     )
+
+
+def find_run_values_name(payload: dict[str, Any]) -> str | None:
+    name = payload.get(RUN_VALUES_KEY)
+    return name if isinstance(name, str) else None

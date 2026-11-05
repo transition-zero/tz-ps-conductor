@@ -1,7 +1,7 @@
 name: Backend tests
 
 # The backend's tests on one platform, once per Python the caller names: the unit suites
-# in two shards, and the acceptance scenarios with git and SQLite and, on Linux, with
+# in two parts of two shards each, and the acceptance scenarios with git and SQLite and, on Linux, with
 # PostgreSQL. backend.yml calls it for a pull request and a push to main, and
 # nightly-release.yml for the nightly, so the two cannot drift apart.
 #
@@ -12,6 +12,10 @@ name: Backend tests
 # once. bdd-postgresql is the exception: on the `calliope_python` leg it installs Calliope
 # and runs every scenario, as tests/postgresql_expected_failures.txt names some Calliope
 # ones.
+#
+# The `memory` tests run in a job of their own, and only when the caller asks for it:
+# the nightly does, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
+# run in neither; mutation-tests.yml runs them weekly.
 on:
   workflow_call:
     inputs:
@@ -27,6 +31,10 @@ on:
         description: The one Python whose leg installs Calliope; empty for none
         type: string
         default: ""
+      memory:
+        description: Whether to run the memory tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,13 +66,17 @@ jobs:
         # outgrew its 30 minutes and Windows runs four times as long. `tests` must
         # --ignore every file another shard or job runs, or that file runs twice.
         suite:
-          - libs -m "not calliope"
-          - tests --ignore=tests/test_features.py -m "not calliope"
+          - libs -m "not calliope and not memory and not mutation_kit"
+          - tests --ignore=tests/test_features.py -m "not calliope and not memory and not mutation_kit"
+        # A runner has two cores, so a suite splits across runners rather than workers.
+        # The Mac runs one job at a time, where a split only queues. --shard is defined
+        # in tests/conftest.py.
+        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/2", "2/2"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -84,7 +96,10 @@ jobs:
         # Coverage is measured on Linux only, and each shard reports only its own
         # part of it.
         # `--durations` names the slowest tests, so a slowdown is traced from the log.
-        run: uv run pytest ${{ matrix.suite }} -n logical --durations=30 ${{ runner.os == 'Linux' && '--cov' || '' }}
+        run: >-
+          uv run pytest ${{ matrix.suite }} -n logical --durations=30
+          ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
+          ${{ runner.os == 'Linux' && '--cov' || '' }}
 
   # The acceptance scenarios, with git as the default and the versioned warehouse, and
   # SQLite holding the runs.
@@ -97,15 +112,15 @@ jobs:
       fail-fast: false
       matrix:
         python: ${{ fromJSON(inputs.pythons) }}
-        # On Windows the scenarios run in two halves: whole, they take most of an hour,
-        # because every git call the warehouse makes starts a process and a process
-        # start there costs about 30 ms. --shard is defined in tests/conftest.py.
-        shard: ${{ fromJSON(inputs.os == 'windows-latest' && '["1/2", "2/2"]' || '[""]') }}
+        # Whole, the scenarios take about half an hour on Linux and most of an hour on
+        # Windows, where every git call the warehouse makes starts a process and a
+        # process start costs about 30 ms.
+        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/4", "2/4", "3/4", "4/4"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -137,11 +152,12 @@ jobs:
       fail-fast: false
       matrix:
         python: ${{ fromJSON(inputs.pythons) }}
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -157,6 +173,7 @@ jobs:
       - name: Test
         run: >-
           uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n logical --durations=30
+          --shard=${{ matrix.shard }}
           ${{ matrix.python != inputs.calliope_python && '-m "not calliope"' || '' }}
 
   # Every Calliope test, on the one leg that installs Calliope.
@@ -170,7 +187,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -184,3 +201,34 @@ jobs:
       # The suite's whole testpaths, so a Calliope test anywhere in tests/ or libs/ runs.
       - name: Test
         run: uv run pytest -m calliope -n logical --durations=30 ${{ runner.os == 'Linux' && '--cov' || '' }}
+
+  # Every memory test but the Calliope ones, on the legs whose caller asks for them.
+  memory:
+    if: inputs.memory
+    runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.pythons) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          --no-install-package calliope
+
+      - name: Test
+        run: uv run pytest -m "memory and not calliope" -n logical --durations=30

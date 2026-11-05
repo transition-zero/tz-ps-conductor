@@ -15,6 +15,7 @@ import {
 	readProblem,
 } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { formatCount, plural } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
@@ -214,7 +215,7 @@ function EditTimeAxis({
 	};
 
 	return (
-		<div className="grid gap-4">
+		<div className="grid min-w-0 gap-4">
 			<DialogHeader>
 				<DialogTitle>Edit time axis</DialogTitle>
 				<DialogDescription>
@@ -380,6 +381,7 @@ function ReplaceForm({
 					}
 					return;
 				}
+				track("timesteps_changed", { count: labels.length });
 				await settle(queryClient, network);
 				toast.success(`Replaced the time axis of ${network.name}.`);
 				onDone();
@@ -396,7 +398,7 @@ function ReplaceForm({
 				event.preventDefault();
 				void form.handleSubmit();
 			}}
-			className="grid gap-4"
+			className="grid min-w-0 gap-4"
 		>
 			{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
 			<TimeAxisFields
@@ -493,6 +495,7 @@ function SliceForm({
 					}
 					return;
 				}
+				track("timesteps_changed", { count: keep.length });
 				await settle(queryClient, network);
 				toast.success(
 					`Sliced ${network.name} to ${plural(keep.length, "timestep")}.`,

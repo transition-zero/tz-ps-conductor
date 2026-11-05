@@ -33,6 +33,7 @@ KEYFRAME_TABLES = {"keyframe", "keyframe_component", "keyframe_value"}
 STAGING_TABLES = {"staging_value"}
 RUN_STORE_TABLES = {"runs", "jobs", "run_log_lines", "run_log_restarts"}
 IMPORT_STORE_TABLES = {"imports"}
+WORKFLOW_RUN_STORE_TABLES = {"workflow_runs", "workflow_steps", "executor_heartbeats"}
 ALEMBIC_VERSION = "alembic_version"
 EVERY_TABLE = (
     SPINE_TABLES
@@ -41,6 +42,7 @@ EVERY_TABLE = (
     | STAGING_TABLES
     | RUN_STORE_TABLES
     | IMPORT_STORE_TABLES
+    | WORKFLOW_RUN_STORE_TABLES
     | {ALEMBIC_VERSION}
 )
 _BLOCKED_SECONDS = 0.5
@@ -239,9 +241,10 @@ _INSERT_KEYFRAME = text(
 _INSERT_VERSION = text(
     "INSERT INTO version (network_id, version_number, parent_version_number, ancestors,"
     " keyframe_id, changes_since_keyframe, title, created_at, last_accessed_at,"
-    " status, framework_name, network_description, metadata, timesteps, constraints)"
+    " status, framework_name, network_description, metadata, timesteps, constraints,"
+    " derived_values)"
     " VALUES (:network_id, :number, :parent, :ancestors, :keyframe_id, 0, 'save', now(),"
-    " now(), 'not_run', 'pypsa', '', '{}', '{}', '[]')"
+    " now(), 'not_run', 'pypsa', '', '{}', '{}', '[]', '[]')"
 )
 
 

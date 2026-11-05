@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -53,15 +54,15 @@
  */
 
 export type GetRunLogParams = {
-/**
- * The `seq` of the last line already read.
- * @minimum 0
- */
-after?: number;
-/**
- * The most lines one page holds. Outside its bounds is a 422.
- * @minimum 1
- * @maximum 10000
- */
-limit?: number;
+  /**
+   * The `seq` of the last line already read.
+   * @minimum 0
+   */
+  after?: number;
+  /**
+   * The most lines one page holds. Outside its bounds is a 422.
+   * @minimum 1
+   * @maximum 10000
+   */
+  limit?: number;
 };

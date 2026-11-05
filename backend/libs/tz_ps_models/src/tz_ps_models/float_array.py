@@ -115,6 +115,8 @@ def normalise_metadata_value(value: Any) -> Any:
 
 def is_same_value(left: object, right: object) -> bool:
     """NaN equals NaN and -0.0 equals 0.0, in an array, a number or a mapping of them."""
+    if left is right:
+        return True
     if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
         return (
             isinstance(left, np.ndarray)

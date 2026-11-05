@@ -89,7 +89,7 @@ Design items 2–4 are built in part 1's PR, not in the settings window's.
 | --- | --- |
 | Storage | Data folder (path, Change…, Show in Finder); version history On/Off; Git program (path, Choose…), when set or when no git is installed |
 | Solving | Solves at once (stepper, 1–n); memory for all solves (% of the machine's memory, with "of 32 GB"); the line "Each solve may use up to X GB" |
-| Diagnostics | Write a log file On/Off; Open Logs; log file detail (Errors, Warnings, Info, Debug); send telemetry On/Off |
+| Diagnostics | Write a log file On/Off; Open Logs; log file detail (Errors, Warnings, Info, Debug); send telemetry On/Off; product tips and surveys On/Off, a desktop preference that saves at once and restarts nothing |
 | Advanced | Telemetry endpoint; under "When a solve fails": tries, first wait (seconds), multiply each wait by |
 
 - **Buttons:** Cancel and Save and apply. Save is disabled until something changes.
@@ -167,6 +167,13 @@ and after the number of parallel solves changes.
    - **When the file sets `compute.solve_memory_limit_bytes` by hand,** the memory control
      shows that value as fixed, "set in the config file", with a **Use a share of memory**
      button that removes the key.
+   - **No limit** (#1315), a button beside the share, writes
+     `compute.solve_memory_unlimited: true` and removes a hand-set
+     `solve_memory_limit_bytes`, which the backend refuses beside it. It also sets
+     **Solves at once** to 1 and disables it, since the backend refuses no limit beside
+     more than one solve. The control then shows "No limit", warns that a large solve may
+     use swap and take a long time, and offers **Use a share of memory**; the "Each solve
+     may use up to" line is hidden.
    - The builder reads `logging.file`'s sub-keys (`path`, `level`) from
      `FileLoggingConfig`.
    - Two keys mean something different missing and set:

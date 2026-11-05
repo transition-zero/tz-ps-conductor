@@ -88,6 +88,8 @@ interface DataGridProps<TRow> {
 	exportColumnar?: (rows: TRow[]) => unknown;
 	// False leaves a row the grid shows out of every export.
 	exportRow?: (row: TRow) => boolean;
+	// Called once an Export menu download has been made.
+	onExport?: (format: "csv" | "json") => void;
 	fitRows?: boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
@@ -123,8 +125,9 @@ interface DataGridProps<TRow> {
 	// Ctrl/Cmd+Z in a cell that is not being edited; an editor keeps the key for its
 	// own text.
 	onUndo?: () => void;
-	// The selected rectangle, or undefined once it ends, after each change to it. Not
-	// called for a single focused cell that was never selected as a range.
+	// The selected rectangle, or else the focused cell, after each change to either:
+	// the cells the menu, Delete and Ctrl/Cmd+C act on. Undefined only when no cell
+	// that takes a range is focused.
 	onCellRangeChange?: (range: CellRange | undefined) => void;
 }
 
@@ -278,6 +281,7 @@ export function DataGrid<TRow>({
 	exportJson = (row) => row,
 	exportColumnar,
 	exportRow,
+	onExport,
 	fitRows = false,
 	rowClasses,
 	first,
@@ -544,6 +548,7 @@ export function DataGrid<TRow>({
 													(rows) => rows.map(exportJson),
 													exportRow,
 												);
+												onExport?.("json");
 											}
 										}}
 									>
@@ -560,6 +565,7 @@ export function DataGrid<TRow>({
 														exportColumnar,
 														exportRow,
 													);
+													onExport?.("json");
 												}
 											}}
 										>
@@ -577,6 +583,7 @@ export function DataGrid<TRow>({
 													false,
 													exportRow,
 												);
+												onExport?.("csv");
 											}
 										}}
 									>
@@ -593,6 +600,7 @@ export function DataGrid<TRow>({
 													true,
 													exportRow,
 												);
+												onExport?.("csv");
 											}
 										}}
 									>

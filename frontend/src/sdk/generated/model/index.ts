@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -54,11 +55,16 @@
 
 export * from './appVersion.ts';
 export * from './appVersionChannel.ts';
+export * from './attributeKind.ts';
 export * from './capabilities.ts';
 export * from './capability.ts';
 export * from './capabilityReason.ts';
+export * from './cellRow.ts';
+export * from './cellValues.ts';
+export * from './cellValuesDimensionsItem.ts';
 export * from './changedComponent.ts';
 export * from './changedConstraint.ts';
+export * from './changedDerivedValue.ts';
 export * from './changedSeries.ts';
 export * from './checkedConstraint.ts';
 export * from './comparedComponent.ts';
@@ -94,9 +100,20 @@ export * from './curveSupport.ts';
 export * from './deleteComponentParams.ts';
 export * from './deleteNetworkSeriesItemParams.ts';
 export * from './deleteProjectParams.ts';
+export * from './derivedValue.ts';
+export * from './derivedValueCellRow.ts';
+export * from './derivedValueCells.ts';
+export * from './derivedValueCellsDimensionsItem.ts';
+export * from './derivedValueComparison.ts';
+export * from './derivedValueResult.ts';
+export * from './derivedValueResults.ts';
 export * from './descriptionComparison.ts';
+export * from './descriptionsParameter.ts';
 export * from './error.ts';
 export * from './errorErrorsItem.ts';
+export * from './expressionPreview.ts';
+export * from './expressionPreviewRequest.ts';
+export * from './expressionPreviewRequestMode.ts';
 export * from './extendedFloat.ts';
 export * from './failureReason.ts';
 export * from './fieldChange.ts';
@@ -105,6 +122,11 @@ export * from './fieldReference.ts';
 export * from './framework.ts';
 export * from './frameworkPage.ts';
 export * from './getComponentReferrersParams.ts';
+export * from './getFrameworkComponentTypeParams.ts';
+export * from './getNetworkDerivedValueResultsParams.ts';
+export * from './getNetworkOutputSeriesIndexParams.ts';
+export * from './getNetworkOutputSeriesItemParams.ts';
+export * from './getNetworkOutputSeriesParams.ts';
 export * from './getNetworkParams.ts';
 export * from './getNetworkResultsParams.ts';
 export * from './getNetworkSeriesIndexParams.ts';
@@ -119,21 +141,26 @@ export * from './importNetworkBody.ts';
 export * from './importNetworkParams.ts';
 export * from './importStatus.ts';
 export * from './incomingReference.ts';
-export * from './listAllComponentsParams.ts';
 export * from './listComponentsParams.ts';
+export * from './listFrameworkComponentTypesParams.ts';
+export * from './listFrameworkSolveOptionsParams.ts';
 export * from './listNetworkVersionsParams.ts';
 export * from './listNetworkVersionsStatus.ts';
 export * from './listProjectsParams.ts';
 export * from './listRunsParams.ts';
 export * from './loadFailureReason.ts';
+export * from './measureQuery.ts';
+export * from './measureQueryFilters.ts';
+export * from './measureRow.ts';
+export * from './measureRowGroup.ts';
+export * from './measureValues.ts';
+export * from './measureValuesDimensionsItem.ts';
 export * from './network.ts';
 export * from './networkComponentCounts.ts';
-export * from './networkComponents.ts';
-export * from './networkComponentsComponents.ts';
-export * from './networkComponentsComponentsItem.ts';
 export * from './networkConstraints.ts';
 export * from './networkCopy.ts';
 export * from './networkCreate.ts';
+export * from './networkDerivedValues.ts';
 export * from './networkImport.ts';
 export * from './networkMetadata.ts';
 export * from './networkPage.ts';
@@ -144,6 +171,8 @@ export * from './networkSeriesIndex.ts';
 export * from './networkSeriesIndexSeries.ts';
 export * from './networkSeriesItem.ts';
 export * from './networkSeriesSeries.ts';
+export * from './networkSeriesWrite.ts';
+export * from './networkSeriesWriteStatus.ts';
 export * from './networkStatus.ts';
 export * from './networkTimesteps.ts';
 export * from './networkUpdate.ts';
@@ -156,6 +185,7 @@ export * from './newerRelease.ts';
 export * from './pageLimitParameter.ts';
 export * from './pageOffsetParameter.ts';
 export * from './portFamily.ts';
+export * from './previewedComponent.ts';
 export * from './problemSeverity.ts';
 export * from './project.ts';
 export * from './projectCreate.ts';
@@ -172,6 +202,7 @@ export * from './runLogAttempt.ts';
 export * from './runLogLine.ts';
 export * from './runLogLineSource.ts';
 export * from './runLogPage.ts';
+export * from './runMeasures.ts';
 export * from './runNetwork.ts';
 export * from './runPage.ts';
 export * from './runResults.ts';
@@ -179,7 +210,9 @@ export * from './runResultsOutputs.ts';
 export * from './runSolveParams.ts';
 export * from './runStatus.ts';
 export * from './seriesComparison.ts';
+export * from './seriesCsvSelection.ts';
 export * from './seriesPatch.ts';
+export * from './seriesRef.ts';
 export * from './seriesSupport.ts';
 export * from './seriesValues.ts';
 export * from './seriesWriteDescriptionParameter.ts';
@@ -196,7 +229,6 @@ export * from './timestepsSlice.ts';
 export * from './timestepsSummary.ts';
 export * from './updateNetworkSeriesParams.ts';
 export * from './valueType.ts';
-export * from './versionedComponent.ts';
 export * from './versionRestore.ts';
 export * from './writeNetworkSeriesItemParams.ts';
 export * from './writeWarning.ts';

@@ -13,6 +13,7 @@ from typing import Any
 import pypsa
 from tz_ps_models import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     SOLVE_TIME,
     ComponentModel,
     ComponentType,
@@ -78,6 +79,7 @@ class SolveMeasurements:
     constraints: Mapping[str, float | bool] = field(default_factory=dict)
     """Each custom constraint's dual and whether it binds, under the network metadata keys
     ``tz_ps_models`` names."""
+    objective_constant: float = 0.0
 
 
 def build_solved_network(
@@ -102,6 +104,7 @@ def _build_output_document(
         metadata={
             **outcome.constraints,
             OBJECTIVE: outcome.objective,
+            OBJECTIVE_CONSTANT: outcome.objective_constant,
             SOLVE_TIME: outcome.seconds,
         },
         timesteps=[str(snapshot) for snapshot in solved.snapshots],

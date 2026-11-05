@@ -27,8 +27,9 @@ from tz_ps_ports import ObjectStore
 
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import build_object_store, get_warehouse
+from tz_ps_composer.series_patch_lines import iterate_item_lines, iterate_series_lines
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.memory]
 
 TIMESTEP_COUNT = 8_760
 """One year of hourly values, which is the size #208 §11 names."""
@@ -191,4 +192,49 @@ def _calculate_written_value_count(network: NetworkModel) -> int:
         len(parameter.values)
         for component in network.components
         for parameter in component.parameters
+    )
+
+
+LONG_SERIES_VALUES = 1_000_000
+"""About 20 MB of value text in one series, so a copy of it stands out from the noise."""
+
+_COPIES_OF_THE_SERIES = 3
+"""The buffer the body is read into and the one copy staged from it, with room to spare.
+Joining the series into its line, or slicing it again, would pass three copies."""
+
+
+@pytest.mark.parametrize("is_an_item", [False, True], ids=["patch", "item"])
+def test_one_long_series_is_held_twice_at_most_while_it_is_staged(
+    tmp_path: Path, is_an_item: bool
+) -> None:
+    """The warehouse's own write is left out: it holds the network's timesteps, which
+    grow with the series."""
+    # Arrange
+    values = [_EIGHTEEN_CHARACTER_VALUE] * LONG_SERIES_VALUES
+    text_bytes = len(json.dumps(values))
+    body = tmp_path / "long.json"
+    content = {"values": values} if is_an_item else {"generators": {"p_max_pu": {"gen_0": values}}}
+    body.write_text(json.dumps(content), encoding="utf-8")
+    del values, content
+    key = _build_key("long")
+    lines = (
+        iterate_item_lines(key, "generators", "p_max_pu", "gen_0", _iterate_chunks(body))
+        if is_an_item
+        else iterate_series_lines(key, _iterate_chunks(body))
+    )
+
+    # Act
+    tracemalloc.start()
+    try:
+        with (tmp_path / "batch.json").open("wb") as stream:
+            for line in lines:
+                for part in line:
+                    stream.write(part)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    # Assert
+    assert peak < _COPIES_OF_THE_SERIES * text_bytes, (
+        f"a series of {text_bytes} bytes of text peaked at {peak} bytes"
     )

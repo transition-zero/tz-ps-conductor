@@ -27,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import NetworkKey, ProjectRecord, SeriesIdentity
+from tz_ps_models import AuthoringStep, NetworkKey, ProjectRecord, SeriesIdentity
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -81,6 +81,8 @@ class NetworkMirror:
         removed_series: frozenset[SeriesIdentity] = frozenset(),
         kept_timesteps: tuple[int, ...] | None = None,
         authoring_import_id: str | None = None,
+        run_values: Path | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``created_at`` is the record's own creation time (its
         root commit's date on the git side), used only if this write turns out to be a
@@ -90,7 +92,7 @@ class NetworkMirror:
         A document and not a `NetworkModel`, because a version built from a solve or from
         a series change never builds one. ``reader``, ``carried_from``,
         ``removed_series`` and ``kept_timesteps`` say where that version's numbers are, as
-        `build_split_record` reads them.
+        `build_split_record` reads them. ``run_values`` is the version's run values file.
 
         Returns the mirror's resulting mtime, for the caller to record as this write's
         publish marker.
@@ -107,6 +109,8 @@ class NetworkMirror:
                 removed_series,
                 kept_timesteps,
                 authoring_import_id,
+                run_values=run_values,
+                authoring_step=authoring_step,
             )
             return int(path.stat().st_mtime_ns)
 
@@ -118,6 +122,8 @@ class NetworkMirror:
         *,
         created_at: datetime,
         authoring_import_id: str | None = None,
+        run_values: Path | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``document`` and ``partitions`` are what a commit
         holds: the mirror copies the files, so it holds the commit's bytes rather than a
@@ -126,18 +132,29 @@ class NetworkMirror:
         with record_lock(path):
             held = StoredNetwork.created_at_in(path) if path.exists() else created_at
             self._warehouse._write_document_over_partitions(
-                path, document, held, partitions, authoring_import_id
+                path,
+                document,
+                held,
+                partitions,
+                authoring_import_id,
+                run_values=run_values,
+                authoring_step=authoring_step,
             )
             return int(path.stat().st_mtime_ns)
 
-    def save_network_onto_held_partitions(self, key: NetworkKey, document: dict[str, Any]) -> int:
+    def save_network_onto_held_partitions(
+        self, key: NetworkKey, document: dict[str, Any], *, keeps_run_values: bool = False
+    ) -> int:
         """Call under ``hold(key)``, and only while the mirror record holds the version
         ``document`` was built from, whose partitions it keeps. Returns as ``save_network``
         does."""
         path = build_network_record_path(self._root, key.project, key.name)
         with record_lock(path):
             self._warehouse._write_document_onto_held_partitions(
-                path, document, StoredNetwork.created_at_in(path)
+                path,
+                document,
+                StoredNetwork.created_at_in(path),
+                keeps_run_values=keeps_run_values,
             )
             return int(path.stat().st_mtime_ns)
 

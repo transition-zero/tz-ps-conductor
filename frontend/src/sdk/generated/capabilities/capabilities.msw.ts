@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -56,6 +57,7 @@ import {
   http
 } from 'msw';
 import type {
+  HttpResponseResolver,
   RequestHandlerOptions
 } from 'msw';
 
@@ -72,8 +74,8 @@ import {
 export { getGetCapabilitiesResponseMock, getGetVersionResponseMock } from './capabilities.faker.ts';
 
 
-export const getGetCapabilitiesMockHandler = (overrideResponse?: Capabilities | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<Capabilities> | Capabilities), options?: RequestHandlerOptions) => {
-  return http.get('*/capabilities', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetCapabilitiesMockHandler = (overrideResponse?: Capabilities | ((info: Parameters<HttpResponseResolver>[0]) => Promise<Capabilities> | Capabilities), options?: RequestHandlerOptions) => {
+  return http.get('*/capabilities', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
@@ -84,8 +86,8 @@ export const getGetCapabilitiesMockHandler = (overrideResponse?: Capabilities | 
   }, options)
 }
 
-export const getGetVersionMockHandler = (overrideResponse?: AppVersion | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<AppVersion> | AppVersion), options?: RequestHandlerOptions) => {
-  return http.get('*/version', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+export const getGetVersionMockHandler = (overrideResponse?: AppVersion | ((info: Parameters<HttpResponseResolver>[0]) => Promise<AppVersion> | AppVersion), options?: RequestHandlerOptions) => {
+  return http.get('*/version', async (info: Parameters<HttpResponseResolver>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

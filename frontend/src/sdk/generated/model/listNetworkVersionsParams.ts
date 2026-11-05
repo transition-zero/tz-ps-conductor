@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -54,20 +55,12 @@
 import type { ListNetworkVersionsStatus } from './listNetworkVersionsStatus.ts';
 
 export type ListNetworkVersionsParams = {
-/**
- * True for the versions a run wrote, false for the versions a person saved.
- */
-solved?: boolean;
-/**
- * The versions whose solve made this of them.
- */
-status?: ListNetworkVersionsStatus;
-/**
- * The version that run authored.
- */
-run_id?: string;
-/**
- * The versions derived from this one.
- */
-parent_version_id?: string;
+  /** True for the versions a run wrote, false for the versions a person saved. */
+  solved?: boolean;
+  /** The versions whose solve made this of them. */
+  status?: ListNetworkVersionsStatus;
+  /** The version that run authored. */
+  run_id?: string;
+  /** The versions derived from this one. */
+  parent_version_id?: string;
 };

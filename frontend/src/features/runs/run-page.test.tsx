@@ -11,6 +11,7 @@ import type { RunResults } from "#/sdk/generated/model/runResults";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
+	getGetNetworkOutputSeriesIndexMockHandler,
 	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
@@ -48,6 +49,7 @@ import {
 import { FakeLog } from "#/test/run-log";
 import { stat } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
 const PAGE = `/runs/${ID}`;
@@ -127,19 +129,21 @@ const RESULTS: RunResults = {
 	outputs: { generators: { p: { "ES1-solar": [1, 2] } } },
 };
 
-// A version's outputs come from its results, never its component bodies: one value
-// per snapshot, and a constant such as p_nom_opt as one number.
+// A version's constants come from its results without series, never its component
+// bodies: a constant such as p_nom_opt is one number.
 const VERSION_RESULTS: NetworkResults = {
 	version_id: "v-10",
 	authoring_run_id: ID,
 	objective: 1_234_567_890.12,
 	snapshots: ["t1", "t2", "t3"],
 	outputs: {
-		generators: {
-			p_nom_opt: { "ES1-solar": 6912, "ES1-ccgt": 3600 },
-			p: { "ES1-solar": [1, 2, 3], "ES1-ccgt": [4, 5, 6] },
-		},
+		generators: { p_nom_opt: { "ES1-solar": 6912, "ES1-ccgt": 3600 } },
 	},
+};
+
+const OUTPUT_INDEX = {
+	version_id: "v-10",
+	series: { generators: { p: { "ES1-solar": 3, "ES1-ccgt": 3 } } },
 };
 
 afterEach(() => {
@@ -209,6 +213,7 @@ function arrangeNetwork({
 		}),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-10", series: {} }),
 		getGetNetworkResultsMockHandler(VERSION_RESULTS),
+		getGetNetworkOutputSeriesIndexMockHandler(OUTPUT_INDEX),
 		getGetNetworkVersionMockHandler(
 			version(10, "Results of run 3f2a91c4", {
 				version_id: "v-10",
@@ -276,6 +281,21 @@ test("a queued run names itself, its status, the network and version it solves, 
 	);
 	expect(screen.getByText("submitted 7 Oct 2026 14:02:11")).toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: /Run again/ })).toBeNull();
+});
+
+test("the breadcrumbs mark only the run's id as the current page, under a plain Runs", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(QUEUED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	const trail = screen.getByRole("navigation", { name: "breadcrumb" });
+	const current = trail.querySelectorAll('[aria-current="page"]');
+	expect([...current].map((crumb) => crumb.textContent)).toEqual([ID]);
+	expect(within(trail).getByText("Runs")).not.toHaveAttribute("role");
 });
 
 function solveOptions() {
@@ -597,6 +617,67 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("checkbox")).toBeNull();
 });
 
+test("the solved grid and the constraints read the results without series, and no output series", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const resultReads: URL[] = [];
+	const seriesReads: URL[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name/results", ({ request }) => {
+			resultReads.push(new URL(request.url));
+			return HttpResponse.json(VERSION_RESULTS);
+		}),
+		http.get(
+			"*/projects/:project/networks/:name/results/series",
+			({ request }) => {
+				seriesReads.push(new URL(request.url));
+				return HttpResponse.json({});
+			},
+		),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+	await within(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p")),
+	).findByText("Series · 3");
+
+	// Assert
+	expect(resultReads.length).toBeGreaterThan(0);
+	for (const read of resultReads) {
+		expect(read.searchParams.get("series")).toBe("false");
+		expect(read.searchParams.get("version")).toBe("v-10");
+	}
+	expect(seriesReads).toEqual([]);
+});
+
+test("an output series of one value shows its value in the cell, and a longer one a series chip", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	server.use(
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: { generators: { p: { "ES1-solar": 5 } } },
+		}),
+		getGetNetworkOutputSeriesIndexMockHandler({
+			version_id: "v-10",
+			series: { generators: { p: { "ES1-solar": 1, "ES1-ccgt": 3 } } },
+		}),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+	const longer = await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p"));
+
+	// Assert
+	expect(longer).toHaveTextContent("Series · 3");
+	const single = screen.getByTestId(gridTestId.cell("ES1-solar", "p"));
+	expect(single).toHaveTextContent("5");
+	expect(single).not.toHaveTextContent("Series");
+});
+
 test("an output a solved component holds no value for shows a dash, not its default, while an unset input shows its default", async () => {
 	// Arrange
 	arrangeNetwork();
@@ -621,7 +702,7 @@ test("an output a solved component holds no value for shows a dash, not its defa
 		),
 		getGetNetworkResultsMockHandler({
 			...VERSION_RESULTS,
-			outputs: { generators: { p_nom_opt: { "ES1-solar": [6912] } } },
+			outputs: { generators: { p_nom_opt: { "ES1-solar": 6912 } } },
 		}),
 	);
 
@@ -660,7 +741,7 @@ test("an output a solved component holds no value for sorts with the empty cells
 		),
 		getGetNetworkResultsMockHandler({
 			...VERSION_RESULTS,
-			outputs: { generators: { p_nom_opt: { "ES1-solar": [-5] } } },
+			outputs: { generators: { p_nom_opt: { "ES1-solar": -5 } } },
 		}),
 	);
 	await renderRun(`${PAGE}?type=generators`);
@@ -712,10 +793,13 @@ test("the solved grid shows each output family member a row or a series holds, a
 			...VERSION_RESULTS,
 			outputs: {
 				techs: {
-					"flow_cap[carriers=power]": { ccgt: [10] },
-					"flow_out[carriers=power]": { ccgt: [1, 2, 3] },
+					"flow_cap[carriers=power]": { ccgt: 10 },
 				},
 			},
+		}),
+		getGetNetworkOutputSeriesIndexMockHandler({
+			version_id: "v-10",
+			series: { techs: { "flow_out[carriers=power]": { ccgt: 3 } } },
 		}),
 	);
 
@@ -879,6 +963,67 @@ describe("Constraints", () => {
 		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
 	});
 
+	test("a constraint with a row per cell shows how many of its cells bind", async () => {
+		// Arrange
+		const byHour = (values: number[]) => ({
+			dimensions: ["time" as const],
+			rows: [
+				{
+					component_type: null,
+					component: null,
+					total: values.reduce((sum, value) => sum + value, 0),
+					values,
+				},
+			],
+		});
+		arrangeConstraints([
+			{
+				name: "Hourly wind",
+				dual: byHour([4, 0, 2]),
+				binding: byHour([1, 0, 1]),
+			},
+		]);
+
+		// Act
+		await renderRun();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const row = within(table).getByRole("row", { name: /Hourly wind/ });
+		expect(within(row).getByText("Binding in 2 of 3")).toBeInTheDocument();
+		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
+	});
+
+	test("a gap where a component holds no cell is not counted as a cell", async () => {
+		// Arrange
+		const wind = (values: (number | null)[]) => ({
+			dimensions: ["components" as const, "time" as const],
+			rows: [
+				{
+					component_type: "Generator",
+					component: "wind",
+					total: values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
+					values,
+				},
+			],
+		});
+		arrangeConstraints([
+			{
+				name: "Wind cap",
+				dual: wind([-50, null, 0]),
+				binding: wind([1, null, 0]),
+			},
+		]);
+
+		// Act
+		await renderRun();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const row = within(table).getByRole("row", { name: /Wind cap/ });
+		expect(within(row).getByText("Binding in 1 of 2")).toBeInTheDocument();
+	});
+
 	test("a run with no constraints shows no table", async () => {
 		// Arrange
 		arrangeConstraints([]);
@@ -905,10 +1050,50 @@ describe("Solved series", () => {
 		return within(await screen.findByRole("dialog"));
 	}
 
-	test("a generator's p chip opens a read-only panel with its statistics, naming the run's version, and Download CSV writes the series", async () => {
+	test("an output's series count opens every generator's p, read-only, at the run's version", async () => {
 		// Arrange
 		arrangeNetwork();
 		arrangeRun(SUCCEEDED);
+		const { router } = await renderRun(`${PAGE}?type=generators`);
+		const header = within(
+			await screen.findByTestId(gridTestId.headerCell("p")),
+		);
+
+		// Act
+		await userEvent.click(
+			await header.findByRole("link", { name: "2 series" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base/components/generators/series",
+			),
+		);
+		expect(router.state.location.search).toEqual({
+			attribute: "p",
+			version: "v-10",
+		});
+	});
+
+	test("a generator's p chip opens a read-only panel with its statistics read from the output series at the run's version, and Download CSV writes the series", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		const reads: (string | null)[] = [];
+		server.use(
+			http.get(
+				"*/projects/:project/networks/:name/results/series/generators/p/ES1-solar",
+				({ request }) => {
+					reads.push(new URL(request.url).searchParams.get("version"));
+					return HttpResponse.json({
+						version_id: "v-10",
+						timesteps: ["t1", "t2", "t3"],
+						values: [5, 7, 9],
+					});
+				},
+			),
+		);
 		await renderRun(`${PAGE}?type=generators`);
 
 		// Act
@@ -931,12 +1116,13 @@ describe("Solved series", () => {
 			"href",
 			`/runs/${ID}`,
 		);
-		expect(stat(sheet, "Min")).toHaveTextContent("1");
-		expect(stat(sheet, "Max")).toHaveTextContent("3");
-		expect(stat(sheet, "Mean")).toHaveTextContent("2");
+		expect(stat(sheet, "Min")).toHaveTextContent("5");
+		expect(stat(sheet, "Max")).toHaveTextContent("9");
+		expect(stat(sheet, "Mean")).toHaveTextContent("7");
+		expect(new Set(reads)).toEqual(new Set(["v-10"]));
 		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
 			"href",
-			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p?version=v-10",
+			"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p&version=v-10",
 		);
 		for (const name of [
 			"Load from CSV",
@@ -952,7 +1138,7 @@ describe("Solved series", () => {
 			"ES1-solar-p.csv",
 		]);
 		expect(await downloads[0]?.text).toBe(
-			["timestep,p [MW]", "t1,1", "t2,2", "t3,3"].join("\r\n"),
+			["timestep,p [MW]", "t1,5", "t2,7", "t3,9"].join("\r\n"),
 		);
 	});
 
@@ -1008,7 +1194,7 @@ describe("Solved series", () => {
 		}
 		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
 			"href",
-			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu?version=v-10",
+			"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p_max_pu&version=v-10",
 		);
 	});
 
@@ -1100,9 +1286,7 @@ describe("Solved series", () => {
 		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu"));
 
 		// Assert
-		expect(
-			screen.queryByRole("button", { name: /^Add a .* series for/ }),
-		).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
 	});
 });
 
@@ -1806,5 +1990,134 @@ describe("Cancel run", () => {
 		expect(
 			await screen.findByText("Run 3f2a91c4 was not found."),
 		).toBeInTheDocument();
+	});
+});
+
+describe("usage events", () => {
+	const exports = captureDownloads();
+
+	test("a run seen to succeed sends run_ended once, with the outcome and no name", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeResults();
+		const reads = arrangeRun(RUNNING, SUCCEEDED);
+		await renderRun();
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await waitFor(() => expect(reads).toHaveLength(2));
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(
+			await screen.findByText(/^Succeeded · objective/),
+		).toBeInTheDocument();
+		expect(track.mock.calls.filter(([event]) => event === "run_ended")).toEqual(
+			[["run_ended", { outcome: "succeeded" }]],
+		);
+	});
+
+	test("a run seen to fail as infeasible sends run_ended as infeasible, with its reason", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const track = startUserpilot();
+		arrangeNetwork();
+		const reads = arrangeRun(RUNNING, FAILED);
+		await renderRun();
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await waitFor(() => expect(reads).toHaveLength(2));
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(track.mock.calls.filter(([event]) => event === "run_ended")).toEqual(
+			[["run_ended", { outcome: "infeasible", reason: "infeasible" }]],
+		);
+	});
+
+	test("moving from a running run to one that has already failed sends no run_ended", async () => {
+		// Arrange
+		const track = startUserpilot();
+		const other = "9a8b7c6d-1111-4222-8333-444455556666";
+		arrangeNetwork();
+		server.use(
+			http.get("*/runs/:id", ({ params }) =>
+				HttpResponse.json(
+					params.id === other ? { ...FAILED, id: other } : RUNNING,
+				),
+			),
+		);
+		const { router } = await renderRun();
+
+		// Act
+		await act(() =>
+			router.navigate({ to: "/runs/$id", params: { id: other } }),
+		);
+
+		// Assert
+		expect(await screen.findByText(/^Failed · infeasible/)).toBeInTheDocument();
+		expect(track).not.toHaveBeenCalledWith("run_ended", expect.anything());
+	});
+
+	test("a finished run opened, or reloaded, sends no run_ended", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeResults();
+		arrangeRun(SUCCEEDED);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(
+			await screen.findByRole("tab", { name: "Results", selected: true }),
+		).toBeInTheDocument();
+		expect(track).not.toHaveBeenCalledWith("run_ended", expect.anything());
+	});
+
+	test("choosing a tab sends results_tab_opened with the tab", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		await renderRun();
+
+		// Act
+		await userEvent.click(tab("Log"));
+
+		// Assert
+		expect(track).toHaveBeenCalledTimes(1);
+		expect(track).toHaveBeenCalledWith("results_tab_opened", { tab: "log" });
+	});
+
+	test("a CSV export of a solved type sends results_downloaded with the type, and a JSON export sends nothing", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		await renderRun();
+		await screen.findByTestId(gridTestId.cell("ES1", "v_nom"));
+		const exportAs = async (item: string) => {
+			await userEvent.click(screen.getByRole("button", { name: "Export" }));
+			await userEvent.click(
+				await screen.findByRole("menuitem", { name: item }),
+			);
+		};
+
+		// Act
+		await exportAs("JSON");
+		expect(track).not.toHaveBeenCalled();
+		await exportAs("CSV (selected columns)");
+
+		// Assert
+		await waitFor(() => expect(exports).toHaveLength(2));
+		expect(track).toHaveBeenCalledTimes(1);
+		expect(track).toHaveBeenCalledWith("results_downloaded", {
+			table: "buses",
+		});
 	});
 });

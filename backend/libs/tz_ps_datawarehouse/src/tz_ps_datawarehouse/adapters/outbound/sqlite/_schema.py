@@ -5,7 +5,19 @@ neither.
 
 from __future__ import annotations
 
-from sqlalchemy import Column, Float, Index, Integer, MetaData, String, Table, Text
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Float,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    false,
+)
 
 METADATA = MetaData()
 
@@ -16,21 +28,30 @@ RUNS = Table(
     # autoincrements on SQLite.
     Column("sequence", Integer, primary_key=True, autoincrement=True),
     Column("run_id", String, nullable=False, unique=True),
+    # Each field of a run's input and target is a column of its own, and a kind's columns
+    # are null for every other kind.
+    Column("input_kind", String, nullable=False),
     # Which stored network and version the solve is for, spelled out rather than kept
     # as a serialized NetworkRef: listing a network's runs compares these, and against
     # JSON that comparison would stop matching every stored row the day NetworkRef
-    # gains a field. All three are set together, or all three are null for a model
-    # that was never saved.
+    # gains a field. All three are set together, or all three are null for a handover
+    # input.
     Column("network_project", String, nullable=True),
     Column("network_name", String, nullable=True),
     Column("network_version_id", String, nullable=True),
+    Column("input_framework", String, nullable=True),
+    Column("input_topology_key", String, nullable=True),
+    Column("input_series_key", String, nullable=True),
+    Column("target_kind", String, nullable=False),
+    Column("target_topology_key", String, nullable=True),
+    Column("target_series_key", String, nullable=True),
     Column("solve_params_json", Text, nullable=False),
     Column("created_at", String, nullable=False),
     # Set once the results are readable, so this being present is what says a run
     # produced results.
     Column("finished_at", String, nullable=True),
     # The network version this run authored. Null until it reaches a terminal
-    # outcome, and for a solve of a model that was never saved.
+    # outcome, and for a run with no ``NewVersionTarget``.
     Column("output_version_id", String, nullable=True),
     # Text, because an objective no float can hold is kept as its ExtendedFloat sentinel,
     # and SQLite stores a NaN REAL as NULL.
@@ -115,4 +136,44 @@ IMPORTS = Table(
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", String, nullable=True),
     Column("warnings", Text, nullable=True),
+)
+
+WORKFLOW_RUNS = Table(
+    "workflow_runs",
+    METADATA,
+    Column("run_id", String, primary_key=True),
+    Column("code_hash", String, nullable=False),
+    Column("values_json", Text, nullable=False),
+    Column("status", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("started_at", String, nullable=True),
+    Column("finished_at", String, nullable=True),
+    Column("note", Text, nullable=True),
+    # The durable executor that runs the run; a take-over moves it with a guarded write.
+    Column("executor_id", String, nullable=True),
+    Column("steps_json", Text, nullable=False, server_default="[]"),
+    Column("solve_params_json", Text, nullable=False, server_default="{}"),
+    Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
+)
+
+EXECUTOR_HEARTBEATS = Table(
+    "executor_heartbeats",
+    METADATA,
+    Column("executor_id", String, primary_key=True),
+    Column("beat_at", Float, nullable=False),
+)
+
+WORKFLOW_STEPS = Table(
+    "workflow_steps",
+    METADATA,
+    Column("sequence", Integer, primary_key=True, autoincrement=True),
+    Column("run_id", String, nullable=False),
+    Column("step_key", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("started_at", String, nullable=False),
+    Column("finished_at", String, nullable=True),
+    Column("error_type", String, nullable=True),
+    Column("error_message", Text, nullable=True),
+    Column("detail", Text, nullable=True),
+    UniqueConstraint("run_id", "step_key"),
 )

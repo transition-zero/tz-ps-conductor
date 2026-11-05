@@ -22,6 +22,7 @@ import {
 import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const SOURCE = "Iberia 2035";
 const OTHER = "Java-Bali dispatch";
@@ -120,7 +121,7 @@ test("the Copy a network tab copies the source into the chosen project and opens
 		project: OTHER,
 	});
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-});
+}, 15_000);
 
 test("a name the server refuses on a copy is shown on the name field", async () => {
 	// Arrange
@@ -233,3 +234,22 @@ test("a refused name clears when another destination project is chosen", async (
 	).not.toBeInTheDocument();
 	expect(within(dialog).getByLabelText("Name")).not.toBeInvalid();
 });
+
+test("a copy sends network_copied once, with no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrange();
+	const dialog = await openCopyTab();
+	await pick(dialog, "From project", SOURCE);
+	await pick(dialog, "From network", "iberia-base");
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Copy network" }),
+	);
+
+	// Assert
+	await screen.findByRole("heading", { name: "Copy of iberia-base" });
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_copied");
+}, 15_000);

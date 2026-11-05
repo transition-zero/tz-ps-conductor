@@ -7,13 +7,23 @@ import asyncio
 import threading
 from collections.abc import Mapping
 
-from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse, RunStore
+from tz_ps_datawarehouse import (
+    NetworkWarehouse,
+    ProjectWarehouse,
+    RunRequest,
+    RunStore,
+)
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     OBJECTIVE,
     JobStatus,
     NetworkModel,
     NetworkRef,
+    NewVersionTarget,
     Outcome,
+    RunInput,
+    RunTarget,
+    StoredVersionInput,
 )
 from tz_ps_ports import NetworkHandover, ObjectStore, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, Runner, SolveRun
@@ -43,11 +53,13 @@ class _ThreadedExecutor:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         worker = self.worker
         assert worker is not None
         threading.Thread(
-            target=_drive, args=(worker, SolveTask(job_id, network, params, 1)), daemon=True
+            target=_drive, args=(worker, SolveTask(job_id, input, target, params, 1)), daemon=True
         ).start()
 
 
@@ -62,7 +74,9 @@ class _RemoteQueueExecutor:
     def cancel_solve(self, job_id: str) -> None:
         return None
 
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         pass
 
 
@@ -80,6 +94,7 @@ def test_await_wakes_on_the_completion_event_without_polling(
     projects: ProjectWarehouse,
     stored_network: NetworkRef,
     handover_store: ObjectStore,
+    handover_writer: SolvedNetworkWriter,
 ) -> None:
     executor = _ThreadedExecutor()
     runner = Runner(
@@ -87,14 +102,22 @@ def test_await_wakes_on_the_completion_event_without_polling(
         networks=networks,
         projects=projects,
         executor=executor,
-        handover=HandoverSpace(handover_store),
+        handover=HandoverSpace(handover_store, handover_writer),
     )
     executor.worker = runner.worker
     runner.solvers.add_solver(_Solver())
 
     async def solve_and_await() -> SolveRun:
         # An hour-long poll interval: only the completion event can wake this in time.
-        run = SolveRun(run_id=runner.solve(stored_network, {}), runner=runner, poll_seconds=3600)
+        run = SolveRun(
+            run_id=runner.solve(
+                RunRequest(
+                    input=StoredVersionInput(network=stored_network), target=NewVersionTarget()
+                )
+            ),
+            runner=runner,
+            poll_seconds=3600,
+        )
         return await asyncio.wait_for(_awaited(run), timeout=_AWAIT_TIMEOUT_SECONDS)
 
     run = asyncio.run(solve_and_await())
@@ -109,6 +132,7 @@ def test_await_survives_the_completion_landing_on_another_replica(
     projects: ProjectWarehouse,
     stored_network: NetworkRef,
     handover_store: ObjectStore,
+    handover_writer: SolvedNetworkWriter,
 ) -> None:
     # Two runners on one pair of stores stand in for two copies of the service
     # sharing a database. One copy submits the solve and awaits it; the "job done"
@@ -119,19 +143,25 @@ def test_await_survives_the_completion_landing_on_another_replica(
         networks=networks,
         projects=projects,
         executor=_RemoteQueueExecutor(),
-        handover=HandoverSpace(handover_store),
+        handover=HandoverSpace(handover_store, handover_writer),
     )
     notified = Runner(
         run_store=run_store,
         networks=networks,
         projects=projects,
         executor=_RemoteQueueExecutor(),
-        handover=HandoverSpace(handover_store),
+        handover=HandoverSpace(handover_store, handover_writer),
     )
 
     async def await_while_the_other_replica_is_notified() -> SolveRun:
         run = SolveRun(
-            run_id=submitting.solve(stored_network, {}), runner=submitting, poll_seconds=0.01
+            run_id=submitting.solve(
+                RunRequest(
+                    input=StoredVersionInput(network=stored_network), target=NewVersionTarget()
+                )
+            ),
+            runner=submitting,
+            poll_seconds=0.01,
         )
         waiting = asyncio.ensure_future(_awaited(run))
         await asyncio.sleep(0.05)

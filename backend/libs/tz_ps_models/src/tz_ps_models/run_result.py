@@ -5,6 +5,7 @@ input and an output stay distinguishable once written.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from enum import StrEnum
 
 from pydantic import (
     BaseModel,
@@ -21,6 +22,10 @@ from tz_ps_models.parameter import Parameter
 from tz_ps_models.series_table import SolvedSeriesFile
 
 OBJECTIVE = "objective"
+OBJECTIVE_CONSTANT = "objective_constant"
+"""PyPSA's fixed part of the objective, which ``OBJECTIVE`` leaves out when the run sets
+``include_objective_constant``; their sum is the total. Zero otherwise, as ``OBJECTIVE``
+then already holds the total. A solver whose framework has none writes no key."""
 SOLVE_TIME = "solve_time"
 
 _CONSTRAINT_DUAL_PREFIX = "constraint_dual:"
@@ -50,12 +55,42 @@ class RunAttribute(BaseModel):
         return serialize_json_number(value) if info.mode_is_json() else value
 
 
+class Dimension(StrEnum):
+    COMPONENTS = "components"
+    TIME = "time"
+
+
+class CellRow(BaseModel):
+    """One component's cells, or the only row of a value with no components. ``values``
+    are per timestep, aligned to the run's, where the value varies over time, with None
+    for a cell the solve held no row for; ``total`` is their sum, or the value itself
+    where it does not."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    component_type: str | None
+    component: str | None
+    total: float
+    values: tuple[float | None, ...] | None
+
+
+class CellValues(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    dimensions: tuple[Dimension, ...]
+    rows: tuple[CellRow, ...]
+
+
 class ConstraintResult(BaseModel):
+    """A constraint with one row reports a number and a flag. One with a row per cell
+    reports both by cell: a binding cell holds 1 and any other 0, so a total counts the
+    cells that bind."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str
-    dual: float | None
-    binding: bool
+    dual: float | CellValues | None
+    binding: bool | CellValues
 
 
 class RunResult(BaseModel):
