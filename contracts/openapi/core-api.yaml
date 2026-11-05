@@ -958,7 +958,13 @@ components:
 
     DerivedValueResults:
       type: object
-      required: [version_id, authoring_run_id, timesteps, derived_values]
+      required:
+        - version_id
+        - authoring_run_id
+        - timesteps
+        - derived_values
+        - measures_computing
+        - measures_unavailable
       properties:
         version_id:
           type: string
@@ -972,6 +978,20 @@ components:
           type: array
           items: {$ref: '#/components/schemas/DerivedValueResult'}
           description: In the order the network lists them.
+        measures_computing:
+          type: array
+          items: {type: string}
+          description: >-
+            Read for a run, the measures its framework declares that its version
+            does not hold yet, which the measures backfill is still to compute; a
+            derived value reading one finds no rows of it until then. Empty when
+            read for a network's version.
+        measures_unavailable:
+          type: array
+          items: {$ref: '#/components/schemas/UnavailableMeasure'}
+          description: >-
+            Read for a run, as `RunMeasures.measures_unavailable` says. Empty when
+            read for a network's version.
 
     DerivedValueResult:
       type: object
@@ -2529,7 +2549,7 @@ components:
 
     RunMeasures:
       type: object
-      required: [run_id, timesteps, group_by, measures]
+      required: [run_id, timesteps, group_by, measures, measures_computing, measures_unavailable]
       properties:
         run_id: {type: string}
         timesteps:
@@ -2542,6 +2562,39 @@ components:
         measures:
           type: array
           items: {$ref: '#/components/schemas/MeasureValues'}
+        measures_computing:
+          type: array
+          items: {type: string}
+          description: >-
+            The measures the run's framework declares that its version does not
+            hold yet. The measures backfill computes them; until then each answers
+            no rows.
+        measures_unavailable:
+          type: array
+          items: {$ref: '#/components/schemas/UnavailableMeasure'}
+          description: >-
+            The measures the run's version does not hold that the measures
+            backfill could not work out. Each answers no rows, and the backfill
+            does not try it again until a release changes how measures are worked
+            out.
+
+    UnavailableMeasure:
+      type: object
+      required: [name, reason, detail]
+      properties:
+        name: {type: string}
+        reason:
+          type: string
+          enum: [backfill-failed]
+          description: >-
+            Why the measure is unavailable, as a fixed slug to match on.
+            `backfill-failed`: the measures backfill could not work it out from
+            the run's results.
+        detail:
+          type: string
+          description: >-
+            A sentence a client may show a user, with the failure. It may be
+            reworded, so do not match on it.
 
     MeasureValues:
       type: object
@@ -5948,7 +6001,9 @@ paths:
         Sums the measures the run's solve computed per component into the groups
         the body names, keeping the components its filters match, and answers
         each measure with its unit. A run whose solve computed no measures
-        answers each measure with no rows. Writes nothing.
+        answers each measure with no rows, and `measures_computing` names each
+        one the measures backfill is still to compute, or `measures_unavailable`
+        each one it could not work out, with why. Writes nothing.
       requestBody:
         required: true
         content:

@@ -227,6 +227,8 @@ export * from './standardTypeValues.ts';
 export * from './timestepsComparison.ts';
 export * from './timestepsSlice.ts';
 export * from './timestepsSummary.ts';
+export * from './unavailableMeasure.ts';
+export * from './unavailableMeasureReason.ts';
 export * from './updateNetworkSeriesParams.ts';
 export * from './valueType.ts';
 export * from './versionRestore.ts';
