@@ -102,7 +102,7 @@ function spanned(
 	const start = utf16Offset(text, from);
 	const end = utf16Offset(text, to);
 	return {
-		from: factor.start?.start ?? 0,
+		from,
 		to: (factor.stop?.stop ?? -1) + 1,
 		reference: {
 			start,
