@@ -172,7 +172,10 @@ class _Calculation:
 
     def _build_collapsed(self, function: str, cells: Cells, over: str | None) -> Cells:
         axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
-        weights = self._source.timestep_weights if cells.has_time else np.ones(1)
+        if cells.has_time and 1 in axes:
+            weights = self._source.timestep_weights
+        else:
+            weights = np.ones(cells.values.shape[1])
         weighted = np.where(cells.is_held, weights[np.newaxis, :], 0.0)
         count = weighted.sum(axis=axes, keepdims=True)
         match function:
