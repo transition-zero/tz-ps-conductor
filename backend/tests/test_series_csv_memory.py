@@ -23,7 +23,7 @@ from tz_ps_composer import Project
 from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.series_csv import ROW_BLOCK
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.memory]
 
 GENERATORS = 20
 
