@@ -57,12 +57,32 @@ def build_solved_frames(
 ) -> tuple[SolvedFrame, ...]:
     """Raises a solver error naming the first row that no component of ``model`` holds."""
     placed = rows.assign(**{_COMPONENT_NAME: _list_component_names(rows, model)})
-    return tuple(
-        SolvedFrame(str(component_type), str(attribute), _build_frame(group, timesteps))
-        for (component_type, attribute), group in placed.groupby(
-            [_COMPONENT_TYPE, _ATTRIBUTE], sort=True
+    frames = []
+    for (component_type, attribute), group in placed.groupby(
+        [_COMPONENT_TYPE, _ATTRIBUTE], sort=True
+    ):
+        _validate_placement(str(component_type), str(attribute), group, len(timesteps))
+        frames.append(
+            SolvedFrame(str(component_type), str(attribute), _build_frame(group, timesteps))
         )
-    )
+    return tuple(frames)
+
+
+def _validate_placement(
+    component_type: str, attribute: str, group: pd.DataFrame, timestep_count: int
+) -> None:
+    # Without it, a repeated row raises pandas' ValueError in the pivot, and the reindex
+    # drops a row past the last timestep without a word.
+    repeated = group[group.duplicated([_COMPONENT_NAME, _TIMESTEP_INDEX])]
+    outside = group[(group[_TIMESTEP_INDEX] < 0) | (group[_TIMESTEP_INDEX] >= timestep_count)]
+    for rows, problem in ((repeated, "twice"), (outside, f"of {timestep_count}")):
+        if not rows.empty:
+            name, index = rows.iloc[0][_COMPONENT_NAME], rows.iloc[0][_TIMESTEP_INDEX]
+            raise SolveError(
+                FailureReason.SOLVER_ERROR,
+                f"the Sienna runtime wrote {attribute} for {component_type} {name!r} at "
+                f"timestep {index} {problem}",
+            )
 
 
 def _list_component_names(rows: pd.DataFrame, model: NetworkModel) -> list[str]:

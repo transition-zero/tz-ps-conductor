@@ -96,3 +96,31 @@ def test_a_row_no_component_holds_fails_the_solve_naming_it(
     # Assert
     assert raised.value.reason is FailureReason.SOLVER_ERROR
     assert f"{component_type} {component_name!r}" in (raised.value.detail or "")
+
+
+def _with_last_index(rows: pd.DataFrame, index: int) -> pd.DataFrame:
+    changed = rows.copy()
+    changed.loc[changed.index[-1], "timestep_index"] = index
+    return changed
+
+
+@pytest.mark.parametrize(
+    ("last_index", "named"),
+    [(2, "timestep 2 twice"), (len(_TIMESTEPS), f"timestep {len(_TIMESTEPS)}")],
+    ids=["repeated", "past-the-last"],
+)
+def test_a_misplaced_row_fails_the_solve_naming_its_component(
+    every_type: Network, last_index: int, named: str
+) -> None:
+    # Arrange
+    rows = _with_last_index(_rows("Line", "plant-hub", "flow"), last_index)
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        build_solved_frames(rows, every_type.model, _TIMESTEPS)
+
+    # Assert
+    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    detail = raised.value.detail or ""
+    assert "flow for Line 'plant-hub'" in detail
+    assert named in detail

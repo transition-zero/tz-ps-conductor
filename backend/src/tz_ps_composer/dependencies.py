@@ -412,6 +412,7 @@ def build_solver_dependencies(
         memory.build_limits(storage.resolved_root_path),
         get_config(DurableConfig).log_poll_seconds,
         get_config(ComputeConfig).build_runtime_allowances(memory),
+        storage_root=storage.resolved_root_path,
     )
 
 

@@ -173,8 +173,10 @@ def test_the_runtime_container_solves_c_sys5_under_its_own_memory_limit(tmp_path
     try:
         handover = LocalProcessSolver(_Inner(), settings).solve(request)
     finally:
-        is_oom_killed = container.is_oom_killed(name)
-        container.discard(name)
+        try:
+            is_oom_killed = container.is_oom_killed(name)
+        finally:
+            container.discard(name)
 
     # Assert
     assert handover is request.output_handover

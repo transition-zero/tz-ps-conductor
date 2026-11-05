@@ -87,6 +87,11 @@ class SolverDependencies:
     """The config document's section named for the solver's framework, as written. The
     solver checks it: no other package knows what a framework's settings are."""
 
+    storage_root: Path | None = None
+    """The same in the API process and in each of its solve processes, unlike
+    ``limits.spill_directory``. A solver that leaves a runtime outside its process names
+    its owner with it, so the API process can find what a solve process left."""
+
 
 class SolverLog(Protocol):
     def write(self, lines: Sequence[LogLine]) -> None:
