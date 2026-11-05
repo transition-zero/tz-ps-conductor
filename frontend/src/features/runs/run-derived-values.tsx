@@ -1,7 +1,7 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { seriesHeader } from "#/features/series/csv";
 import { saveFile } from "#/lib/save-file";
@@ -18,7 +18,14 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
-import { CellsTable, formatCell, scaleFor, writeCsv } from "./cells";
+import {
+	formatCell,
+	keyColumn,
+	scaleFor,
+	ValuesGrid,
+	valueColumn,
+	writeCsv,
+} from "./cells";
 import { RUN_POLL_MS } from "./run-status";
 import { StillComputing, Unavailable } from "./still-computing";
 
@@ -142,6 +149,8 @@ function DerivedValue({
 	);
 }
 
+const NO_VALUES: Cell[] = [];
+
 function cellsOf({ rows }: DerivedValueCells) {
 	return rows.flatMap((row) => row.values ?? [row.total]);
 }
@@ -159,13 +168,17 @@ function Shaped({
 }) {
 	const scale = scaleFor(unit, cellsOf(value));
 	const header = scale.unit === "" ? "Value" : scale.unit;
+	const exportHeader = seriesHeader(
+		name,
+		scale.unit === "" ? null : scale.unit,
+	);
 	const byComponent = value.dimensions.includes("components");
 	const overTime = value.dimensions.includes("time");
 	if (byComponent && overTime) {
 		return (
 			<ComponentSeries
-				name={name}
 				header={header}
+				exportHeader={exportHeader}
 				divisor={scale.divisor}
 				value={value}
 				timesteps={timesteps}
@@ -175,25 +188,21 @@ function Shaped({
 	if (overTime) {
 		return (
 			<Series
-				name={name}
 				header={header}
+				exportHeader={exportHeader}
 				divisor={scale.divisor}
-				values={value.rows[0]?.values ?? []}
+				values={value.rows[0]?.values ?? NO_VALUES}
 				timesteps={timesteps}
 			/>
 		);
 	}
 	if (byComponent) {
 		return (
-			<CellsTable
-				label={name}
-				corner="Component"
-				columns={[{ key: "value", header }]}
-				rows={value.rows.map((row) => ({
-					key: row.component ?? "",
-					head: row.component,
-					cells: [formatCell(row.total, scale.divisor)],
-				}))}
+			<ByComponent
+				header={header}
+				exportHeader={exportHeader}
+				divisor={scale.divisor}
+				rows={value.rows}
 			/>
 		);
 	}
@@ -209,43 +218,92 @@ function Shaped({
 	);
 }
 
-function Series({
-	name,
+type Cell = DerivedValueCells["rows"][number]["total"];
+type ComponentRow = DerivedValueCells["rows"][number];
+
+interface Shown {
+	header: string;
+	exportHeader: string;
+	divisor: number;
+}
+
+const componentOf = (row: ComponentRow) => row.component ?? "";
+
+function ByComponent({
 	header,
+	exportHeader,
+	divisor,
+	rows,
+}: Shown & { rows: ComponentRow[] }) {
+	const columns = useMemo(
+		() => [
+			keyColumn<ComponentRow>({
+				colId: "component",
+				headerName: "Component",
+				key: (row) => row.component,
+			}),
+			valueColumn<ComponentRow>({
+				colId: "value",
+				headerName: header,
+				exportHeader,
+				divisor,
+				cell: (row) => row.total,
+			}),
+		],
+		[header, exportHeader, divisor],
+	);
+	return <ValuesGrid columns={columns} rows={rows} rowId={componentOf} />;
+}
+
+interface TimestepRow {
+	timestep: string;
+	value: Cell | undefined;
+}
+
+const timestepOf = (row: TimestepRow) => row.timestep;
+
+function Series({
+	header,
+	exportHeader,
 	divisor,
 	values,
 	timesteps,
-}: {
-	name: string;
-	header: string;
-	divisor: number;
-	values: readonly DerivedValueCells["rows"][number]["total"][];
+}: Shown & {
+	values: readonly Cell[];
 	timesteps: readonly string[];
 }) {
-	return (
-		<CellsTable
-			label={name}
-			corner="Timestep"
-			columns={[{ key: "value", header }]}
-			rows={timesteps.map((timestep, index) => ({
-				key: timestep,
-				head: timestep,
-				cells: [formatCell(values[index], divisor)],
-			}))}
-		/>
+	const columns = useMemo(
+		() => [
+			keyColumn<TimestepRow>({
+				colId: "timestep",
+				headerName: "Timestep",
+				key: (row) => row.timestep,
+			}),
+			valueColumn<TimestepRow>({
+				colId: "value",
+				headerName: header,
+				exportHeader,
+				divisor,
+				cell: (row) => row.value,
+			}),
+		],
+		[header, exportHeader, divisor],
 	);
+	const rows = useMemo(
+		() =>
+			timesteps.map((timestep, index) => ({ timestep, value: values[index] })),
+		[timesteps, values],
+	);
+	return <ValuesGrid columns={columns} rows={rows} rowId={timestepOf} />;
 }
 
 function ComponentSeries({
-	name,
 	header,
+	exportHeader,
 	divisor,
 	value,
 	timesteps,
-}: {
-	name: string;
-	header: string;
-	divisor: number;
+}: Shown & {
 	value: DerivedValueCells;
 	timesteps: readonly string[];
 }) {
@@ -275,10 +333,10 @@ function ComponentSeries({
 				</SelectContent>
 			</Select>
 			<Series
-				name={name}
 				header={header}
+				exportHeader={exportHeader}
 				divisor={divisor}
-				values={row?.values ?? []}
+				values={row?.values ?? NO_VALUES}
 				timesteps={timesteps}
 			/>
 		</div>

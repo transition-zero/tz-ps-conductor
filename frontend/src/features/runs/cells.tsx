@@ -1,6 +1,6 @@
-import { cn } from "cn";
 import Papa from "papaparse";
 import type { ReactNode } from "react";
+import { DataGrid, type DataGridColumn } from "#/lib/data-grid";
 import { formatNumber } from "#/lib/format-number";
 import { guardFormula } from "#/lib/formula-guard";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
@@ -97,6 +97,79 @@ export function writeCsv(
 	});
 }
 
+export function valueColumn<TRow>({
+	colId,
+	headerName,
+	headerSubtitle,
+	exportHeader,
+	divisor,
+	cell,
+}: {
+	colId: string;
+	headerName: string;
+	headerSubtitle?: string;
+	exportHeader: string;
+	divisor: number;
+	cell: (row: TRow) => ExtendedFloat | null | undefined;
+}): DataGridColumn<TRow> {
+	return {
+		colId,
+		headerName,
+		headerSubtitle,
+		exportHeader,
+		numeric: true,
+		flex: 1,
+		minWidth: 120,
+		valueGetter: ({ data }) => (data === undefined ? null : cell(data)),
+		valueFormatter: ({ value }) => formatCell(value, divisor),
+	};
+}
+
+export function keyColumn<TRow>({
+	colId,
+	headerName,
+	key,
+}: {
+	colId: string;
+	headerName: string;
+	key: (row: TRow) => string | null;
+}): DataGridColumn<TRow> {
+	return {
+		colId,
+		headerName,
+		pinned: "left",
+		flex: 1,
+		minWidth: 140,
+		valueGetter: ({ data }) => (data === undefined ? null : key(data)),
+		valueFormatter: ({ value }) => value ?? "—",
+	};
+}
+
+// Up to this many rows the grid is as tall as they are; beyond it, it scrolls.
+const FIT_ROWS = 10;
+
+export function ValuesGrid<TRow>({
+	columns,
+	rows,
+	rowId,
+}: {
+	columns: DataGridColumn<TRow>[];
+	rows: TRow[];
+	rowId: (row: TRow) => string;
+}) {
+	const fit = rows.length <= FIT_ROWS;
+	const grid = (
+		<DataGrid
+			columns={columns}
+			rows={rows}
+			rowId={rowId}
+			fitRows={fit}
+			cellRange
+		/>
+	);
+	return fit ? grid : <div className="flex h-96 flex-col">{grid}</div>;
+}
+
 export interface CellsColumn {
 	key: string;
 	header: ReactNode;
@@ -113,70 +186,35 @@ export function CellsTable({
 	corner,
 	columns,
 	rows,
-	compact = false,
 }: {
 	label: string;
 	corner: string;
 	columns: readonly CellsColumn[];
 	rows: readonly CellsRow[];
-	compact?: boolean;
 }) {
-	const cell = compact ? "pe-3" : "px-3 py-1.5";
 	return (
-		<div
-			className={cn(
-				"overflow-auto",
-				!compact && "max-h-96 rounded-xl bg-card ring-1 ring-foreground/10",
-			)}
-		>
-			<table
-				aria-label={label}
-				className={cn(
-					"whitespace-nowrap",
-					compact ? "text-xs" : "w-full text-sm",
-				)}
-			>
-				<thead
-					className={cn(
-						!compact && "sticky top-0 bg-card text-muted-foreground text-xs",
-					)}
-				>
+		<div className="overflow-auto">
+			<table aria-label={label} className="whitespace-nowrap text-xs">
+				<thead>
 					<tr>
-						<th
-							className={cn(
-								cell,
-								"text-start",
-								compact
-									? "font-medium"
-									: "py-2 font-normal uppercase tracking-wide",
-							)}
-						>
-							{corner}
-						</th>
+						<th className="pe-3 text-start font-medium">{corner}</th>
 						{columns.map((column) => (
-							<th
-								key={column.key}
-								className={cn(
-									cell,
-									"text-end",
-									compact ? "font-medium" : "py-2 font-normal",
-								)}
-							>
+							<th key={column.key} className="pe-3 text-end font-medium">
 								{column.header}
 							</th>
 						))}
 					</tr>
 				</thead>
-				<tbody className={cn("tabular-nums", compact && "font-mono")}>
+				<tbody className="font-mono tabular-nums">
 					{rows.map((row) => (
-						<tr key={row.key} className={cn(!compact && "border-t")}>
-							<th scope="row" className={cn(cell, "text-start font-normal")}>
+						<tr key={row.key}>
+							<th scope="row" className="pe-3 text-start font-normal">
 								{row.head}
 							</th>
 							{row.cells.map((value, index) => (
 								<td
 									key={columns[index]?.key ?? index}
-									className={cn(cell, "text-end")}
+									className="pe-3 text-end"
 								>
 									{value}
 								</td>

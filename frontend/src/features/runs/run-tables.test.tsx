@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
 import type { MeasureQuery } from "#/sdk/generated/model/measureQuery";
@@ -133,22 +134,56 @@ async function renderTab(tab: "measures" | "derived-values") {
 	return rendered;
 }
 
-function rowsOf(table: HTMLElement) {
-	return within(table)
-		.getAllByRole("row")
-		.slice(1)
-		.map((row) =>
-			[
-				...within(row).queryAllByRole("rowheader"),
-				...within(row).getAllByRole("cell"),
-			].map((cell) => cell.textContent),
-		);
+async function findGrid(region?: string) {
+	const scope =
+		region === undefined
+			? screen
+			: within(await screen.findByRole("region", { name: region }));
+	const grid = await scope.findByRole("grid");
+	await waitFor(() => {
+		expect(grid.querySelector("[row-id]")).not.toBeNull();
+		expect(headersOf(grid)).not.toContain("");
+	});
+	return grid;
 }
 
-function headersOf(table: HTMLElement) {
-	return within(table)
-		.getAllByRole("columnheader")
-		.map((header) => header.textContent);
+// Display order, by each header's and row's index; a pinned column's cells sit in a
+// row element of their own.
+function headersOf(scope: HTMLElement = document.body) {
+	return [...scope.querySelectorAll<HTMLElement>("[role=columnheader]")]
+		.sort(
+			(a, b) =>
+				Number(a.getAttribute("aria-colindex")) -
+				Number(b.getAttribute("aria-colindex")),
+		)
+		.map((header) => header.textContent?.trim());
+}
+
+function rowsOf(scope: HTMLElement = document.body) {
+	const columns = [
+		...scope.querySelectorAll<HTMLElement>("[role=columnheader][col-id]"),
+	]
+		.sort(
+			(a, b) =>
+				Number(a.getAttribute("aria-colindex")) -
+				Number(b.getAttribute("aria-colindex")),
+		)
+		.map((header) => header.getAttribute("col-id") ?? "");
+	const rows = new Map<string, number>();
+	for (const row of scope.querySelectorAll<HTMLElement>("[row-id]")) {
+		rows.set(
+			row.getAttribute("row-id") ?? "",
+			Number(row.getAttribute("row-index")),
+		);
+	}
+	return [...rows]
+		.sort(([, a], [, b]) => a - b)
+		.map(([rowId]) =>
+			columns.map(
+				(colId) =>
+					within(scope).getByTestId(gridTestId.cell(rowId, colId)).textContent,
+			),
+		);
 }
 
 describe("Measures", () => {
@@ -161,7 +196,7 @@ describe("Measures", () => {
 
 		// Act
 		await renderTab("measures");
-		const table = await screen.findByRole("table", { name: "Measures" });
+		const table = await findGrid();
 
 		// Assert
 		expect(queries[0]).toEqual({
@@ -196,7 +231,7 @@ describe("Measures", () => {
 
 		// Act
 		await renderTab("measures");
-		const table = await screen.findByRole("table", { name: "Measures" });
+		const table = await findGrid();
 
 		// Assert
 		expect(headersOf(table)).toContain("flow_cappower");
@@ -220,7 +255,7 @@ describe("Measures", () => {
 				: measures(),
 		);
 		await renderTab("measures");
-		await screen.findByRole("table", { name: "Measures" });
+		await findGrid();
 
 		// Act
 		await userEvent.click(screen.getByRole("combobox", { name: "Group by" }));
@@ -230,15 +265,18 @@ describe("Measures", () => {
 
 		// Assert
 		await waitFor(() =>
-			expect(
-				headersOf(screen.getByRole("table", { name: "Measures" })),
-			).toEqual(["Carrier", "optimal_capacityGW"]),
+			expect(headersOf(screen.getByRole("grid"))).toEqual([
+				"Carrier",
+				"optimal_capacityGW",
+			]),
 		);
 		expect(queries.at(-1)).toEqual({ group_by: ["carrier"], filters: {} });
-		expect(rowsOf(screen.getByRole("table", { name: "Measures" }))).toEqual([
-			["—", "0.01"],
-			["gas", "3.6"],
-		]);
+		await waitFor(() =>
+			expect(rowsOf(screen.getByRole("grid"))).toEqual([
+				["—", "0.01"],
+				["gas", "3.6"],
+			]),
+		);
 	});
 
 	test("a filter offers the values a key takes and keeps the ones chosen", async () => {
@@ -258,7 +296,7 @@ describe("Measures", () => {
 				: measures(),
 		);
 		await renderTab("measures");
-		await screen.findByRole("table", { name: "Measures" });
+		await findGrid();
 
 		// Act
 		await userEvent.click(screen.getByRole("combobox", { name: "Carrier" }));
@@ -278,7 +316,7 @@ describe("Measures", () => {
 		arrangeRun();
 		arrangeMeasures();
 		await renderTab("measures");
-		await screen.findByRole("table", { name: "Measures" });
+		await findGrid();
 
 		// Act
 		await userEvent.click(screen.getByRole("button", { name: "Download CSV" }));
@@ -307,7 +345,7 @@ describe("Measures", () => {
 
 		// Act
 		await renderTab("measures");
-		const table = await screen.findByRole("table", { name: "Measures" });
+		const table = await findGrid();
 
 		// Assert
 		expect(screen.getByText("supply is still being computed.")).toBeVisible();
@@ -328,7 +366,7 @@ describe("Measures", () => {
 			]),
 		);
 		await renderTab("measures");
-		await screen.findByRole("table", { name: "Measures" });
+		await findGrid();
 
 		// Act
 		await act(() => vi.advanceTimersByTimeAsync(15_000));
@@ -363,7 +401,7 @@ describe("Measures", () => {
 		expect(
 			await screen.findByText("This storage keeps no measures."),
 		).toBeVisible();
-		expect(screen.queryByRole("table", { name: "Measures" })).toBeNull();
+		expect(screen.queryByRole("grid")).toBeNull();
 		expect(queries).toEqual([]);
 	});
 
@@ -454,7 +492,7 @@ describe("Derived values", () => {
 		).toBeVisible();
 		expect(wind.getByText("1.2345")).toBeVisible();
 		expect(wind.getByText("GWh")).toBeVisible();
-		expect(wind.queryByRole("table")).toBeNull();
+		expect(wind.queryByRole("grid")).toBeNull();
 	});
 
 	test("a value per component shows a table by component", async () => {
@@ -476,7 +514,7 @@ describe("Derived values", () => {
 
 		// Act
 		await renderTab("derived-values");
-		const table = await screen.findByRole("table", { name: "Capacity factor" });
+		const table = await findGrid("Capacity factor");
 
 		// Assert
 		expect(headersOf(table)).toEqual(["Component", "p.u."]);
@@ -509,7 +547,7 @@ describe("Derived values", () => {
 
 		// Act
 		await renderTab("derived-values");
-		const table = await screen.findByRole("table", { name: "Price" });
+		const table = await findGrid("Price");
 
 		// Assert
 		expect(headersOf(table)).toEqual(["Timestep", "currency/MWh"]);
@@ -518,6 +556,46 @@ describe("Derived values", () => {
 			["t2", "—"],
 			["t3", "∞"],
 		]);
+	});
+
+	test("sorting a value orders it by number, not as text", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Price",
+				unit: "currency/MWh",
+				value: {
+					dimensions: ["time"],
+					rows: [
+						{
+							component_type: null,
+							component: null,
+							total: 12,
+							values: [9, 12, "-Infinity"],
+						},
+					],
+				},
+			}),
+		]);
+		await renderTab("derived-values");
+		const table = await findGrid("Price");
+
+		// Act
+		await userEvent.click(
+			within(
+				within(table).getByTestId(gridTestId.headerCell("value")),
+			).getByText("currency/MWh"),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(rowsOf(table)).toEqual([
+				["t3", "−∞"],
+				["t1", "9"],
+				["t2", "12"],
+			]),
+		);
 	});
 
 	test("a value per component and timestep shows the chosen component's series", async () => {
@@ -537,7 +615,7 @@ describe("Derived values", () => {
 			}),
 		]);
 		await renderTab("derived-values");
-		await screen.findByRole("table", { name: "Output" });
+		await findGrid("Output");
 
 		// Act
 		await userEvent.click(screen.getByRole("combobox", { name: "Component" }));
@@ -546,7 +624,9 @@ describe("Derived values", () => {
 		);
 
 		// Assert
-		const table = screen.getByRole("table", { name: "Output" });
+		const table = within(
+			screen.getByRole("region", { name: "Output" }),
+		).getByRole("grid");
 		expect(headersOf(table)).toEqual(["Timestep", "GW"]);
 		expect(rowsOf(table)).toEqual([
 			["t1", "1"],
@@ -597,7 +677,7 @@ describe("Derived values", () => {
 			}),
 		]);
 		await renderTab("derived-values");
-		await screen.findByRole("table", { name: "Output" });
+		await findGrid("Output");
 
 		// Act
 		await userEvent.click(
@@ -638,7 +718,7 @@ describe("Derived values", () => {
 			}),
 		]);
 		await renderTab("derived-values");
-		await screen.findByRole("table", { name: "Price" });
+		await findGrid("Price");
 
 		// Act
 		await userEvent.click(
@@ -690,7 +770,9 @@ describe("Derived values", () => {
 				screen.queryByText("supply is still being computed."),
 			).not.toBeInTheDocument(),
 		);
-		const table = screen.getByRole("table", { name: "Output" });
+		const table = within(
+			screen.getByRole("region", { name: "Output" }),
+		).getByRole("grid");
 		expect(rowsOf(table)).toEqual([
 			["t1", "1"],
 			["t2", "2"],

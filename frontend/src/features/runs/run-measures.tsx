@@ -5,7 +5,7 @@ import {
 	useQuery,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { readProblem } from "#/features/forms/problem";
 import { seriesHeader } from "#/features/series/csv";
@@ -32,7 +32,13 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
-import { formatCell, scaleFor, writeCsv } from "./cells";
+import {
+	keyColumn,
+	scaleFor,
+	ValuesGrid,
+	valueColumn,
+	writeCsv,
+} from "./cells";
 import { RUN_POLL_MS } from "./run-status";
 import { StillComputing, Unavailable } from "./still-computing";
 
@@ -289,61 +295,46 @@ function isOverTime(measure: MeasureValues) {
 	return measure.dimensions.includes("time");
 }
 
+interface GroupRow {
+	key: string;
+	group: Group;
+	totals: (number | undefined)[];
+}
+
+const groupRowId = (row: GroupRow) => row.key;
+
 function MeasuresGrid({ measures }: { measures: Measures }) {
-	const { keys, rows, totals } = tabulate(measures);
-	const scales = measures.measures.map((measure, index) =>
-		scaleFor(measure.unit, totals[index]?.values() ?? []),
-	);
-	return (
-		<div className="max-h-[32rem] overflow-auto rounded-xl bg-card ring-1 ring-foreground/10">
-			<table aria-label="Measures" className="w-full whitespace-nowrap text-sm">
-				<thead className="sticky top-0 bg-card text-muted-foreground text-xs">
-					<tr>
-						{keys.map((key) => (
-							<th
-								key={key}
-								scope="col"
-								className="px-3 py-2 text-start font-normal uppercase tracking-wide"
-							>
-								{keyLabel(key)}
-							</th>
-						))}
-						{measures.measures.map((measure, index) => (
-							<th
-								key={measure.name}
-								scope="col"
-								className="px-3 py-2 text-end font-normal"
-							>
-								<span className="block font-mono text-foreground">
-									{measure.name}
-								</span>
-								<span className="block">
-									{scales[index]?.unit}
-									{isOverTime(measure) && " · total over time"}
-								</span>
-							</th>
-						))}
-					</tr>
-				</thead>
-				<tbody className="tabular-nums">
-					{rows.map(([key, group]) => (
-						<tr key={key} className="border-t">
-							{group.map((value, index) => (
-								<td key={keys[index]} className="px-3 py-1.5">
-									{value ?? "—"}
-								</td>
-							))}
-							{measures.measures.map((measure, index) => (
-								<td key={measure.name} className="px-3 py-1.5 text-end">
-									{formatCell(totals[index]?.get(key), scales[index]?.divisor)}
-								</td>
-							))}
-						</tr>
-					))}
-				</tbody>
-			</table>
-		</div>
-	);
+	const { columns, rows } = useMemo(() => {
+		const { keys, rows, totals } = tabulate(measures);
+		return {
+			columns: [
+				...keys.map((key, index) =>
+					keyColumn<GroupRow>({
+						colId: `group:${key}`,
+						headerName: keyLabel(key),
+						key: (row) => row.group[index] ?? null,
+					}),
+				),
+				...measures.measures.map((measure, index) => {
+					const scale = scaleFor(measure.unit, totals[index]?.values() ?? []);
+					return valueColumn<GroupRow>({
+						colId: `measure:${measure.name}`,
+						headerName: measure.name,
+						headerSubtitle: `${scale.unit}${isOverTime(measure) ? " · total over time" : ""}`,
+						exportHeader: seriesHeader(measure.name, scale.unit),
+						divisor: scale.divisor,
+						cell: (row) => row.totals[index],
+					});
+				}),
+			],
+			rows: rows.map(([key, group]) => ({
+				key,
+				group,
+				totals: totals.map((byGroup) => byGroup.get(key)),
+			})),
+		};
+	}, [measures]);
+	return <ValuesGrid columns={columns} rows={rows} rowId={groupRowId} />;
 }
 
 function measuresCsv(measures: Measures): string {
