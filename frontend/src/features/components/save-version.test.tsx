@@ -818,6 +818,28 @@ describe("the series draft", () => {
 		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(stale);
 	});
 
+	test("a series draft saved after the components sends series_edited once, with the component type", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrange(() => written());
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
+		const patches = capturePatches();
+		storeSeriesDraft("v-8");
+		storeDraft([updateCcgt(3450)]);
+		await renderComponentGrid();
+		const dialog = await openSave();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		await screen.findByText("Saved v9.");
+		expect(patches).toHaveLength(1);
+		expect(
+			track.mock.calls.filter(([event]) => event === "series_edited"),
+		).toEqual([["series_edited", { component_type: "generators" }]]);
+	});
+
 	test("a refused series save keeps the series draft on the new version, and says so", async () => {
 		// Arrange
 		arrange(() => written());

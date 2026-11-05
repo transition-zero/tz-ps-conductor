@@ -6,20 +6,24 @@ type Rest<E extends UsageEventName> = UsageEvents[E] extends undefined
 	? []
 	: [properties: UsageEvents[E]];
 
-function isSendable(properties: Record<string, unknown>): boolean {
-	return Object.entries(properties).every(([key, value]) => {
-		if (value === undefined) {
-			return true;
-		}
-		if (typeof value === "number") {
-			return Number.isFinite(value);
-		}
-		if (typeof value !== "string") {
-			return false;
-		}
-		const closed = CLOSED_VALUES[key];
-		return closed === undefined ? TOKEN.test(value) : closed.includes(value);
-	});
+function isSendable(value: unknown, key: string): boolean {
+	if (value === undefined) {
+		return true;
+	}
+	if (typeof value === "number") {
+		return Number.isFinite(value);
+	}
+	if (typeof value !== "string") {
+		return false;
+	}
+	const closed = CLOSED_VALUES[key];
+	return closed === undefined ? TOKEN.test(value) : closed.includes(value);
+}
+
+function refusedKey(properties: Record<string, unknown>): string | undefined {
+	return Object.keys(properties).find(
+		(key) => !isSendable(properties[key], key),
+	);
 }
 
 /** Sends nothing until Userpilot has started, and drops an event rather than queue
@@ -34,10 +38,16 @@ export function track<E extends UsageEventName>(
 		if (!userpilot?.initialized) {
 			return;
 		}
-		if (
-			properties !== undefined &&
-			!isSendable(properties as Record<string, unknown>)
-		) {
+		const refused =
+			properties === undefined
+				? undefined
+				: refusedKey(properties as Record<string, unknown>);
+		if (refused !== undefined) {
+			if (import.meta.env.DEV) {
+				console.warn(
+					`Usage event ${event} dropped: property ${refused} is not a closed value, token or number.`,
+				);
+			}
 			return;
 		}
 		if (properties === undefined) {

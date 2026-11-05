@@ -48,6 +48,7 @@ export interface UsageEvents {
 	run_ended: { outcome: Outcome; reason?: Token };
 	results_tab_opened: { tab: ResultsTab };
 	results_downloaded: { table: Token };
+	run_log_downloaded: undefined;
 	runs_compared: { run_count: number };
 	series_view_opened: undefined;
 	versions_compared: undefined;
