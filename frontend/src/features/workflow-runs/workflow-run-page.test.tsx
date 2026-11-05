@@ -249,7 +249,7 @@ test("the description of a step shows while the pointer is on its name", async (
 	);
 });
 
-test("a node with keyboard focus has its step's description", async () => {
+test("the node of a step has the step's description as its accessible description", async () => {
 	// Arrange
 	turnBetaModeOn();
 	answerRun();
@@ -308,6 +308,40 @@ test("a step that reads a node other than the one above it has an edge from that
 	expect(
 		screen.getAllByRole("img", { name: "Solve (solve) to Finished when" }),
 	).toHaveLength(1);
+});
+
+test("a step in a branch that reads a node outside its condition has an edge from that node", async () => {
+	// Arrange
+	turnBetaModeOn();
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{ kind: "step", id: "load", step: "workflow.load" },
+		{ kind: "step", id: "solve", step: "workflow.solve" },
+		{
+			kind: "condition",
+			id: "solved",
+			condition: { $output: "solve", attributes: ["is_feasible"] },
+			// biome-ignore lint/suspicious/noThenProperty: the contract names a condition's first branch `then`.
+			then: [
+				{
+					kind: "step",
+					id: "save",
+					step: "workflow.save",
+					input: { $output: "load" },
+				},
+			],
+			otherwise: [],
+		},
+	];
+	answerRun(graph);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(
+		screen.getByRole("img", { name: "Load (load) to Save (save)" }),
+	).toBeInTheDocument();
 });
 
 test("the variables of the run show above the graph, with the values it started with", async () => {

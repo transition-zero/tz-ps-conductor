@@ -44,14 +44,14 @@ export function ShellBreadcrumbs() {
 		to: "/projects/$project/networks/$name/components/$type/series",
 	});
 	const workflowRun = matchRoute({ to: "/workflow-runs/$id" });
-	const networkRun = id !== undefined && workflowRun === false;
+	const isNetworkRun = id !== undefined && workflowRun === false;
 	const isWorkflowsOn = useIsBetaOn("workflows");
 
 	return (
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
-					{networkRun ? (
+					{isNetworkRun ? (
 						<span className="px-2 py-1 font-semibold text-foreground">
 							Runs
 						</span>
@@ -63,7 +63,7 @@ export function ShellBreadcrumbs() {
 						</BreadcrumbLink>
 					)}
 				</BreadcrumbItem>
-				{networkRun && (
+				{isNetworkRun && (
 					<Crumb>
 						<CrumbPage>{id}</CrumbPage>
 					</Crumb>

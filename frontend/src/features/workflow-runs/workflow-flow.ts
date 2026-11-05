@@ -33,44 +33,48 @@ const BRANCHES = [
 
 interface Scope {
 	descriptions: WorkflowRunGraphStepDescriptions;
-	links: FlowLink[];
 	// The id of the loop whose body holds the node.
 	loop: string | undefined;
+}
+
+interface BuiltItem<Item extends FlowItem> {
+	item: Item;
+	links: FlowLink[];
 }
 
 export function buildWorkflowFlow(
 	form: WorkflowForm,
 	descriptions: WorkflowRunGraphStepDescriptions,
 ): WorkflowFlow {
-	const scope: Scope = { descriptions, links: [], loop: undefined };
-	const items = buildColumn(form.steps, undefined, scope);
-	return { items, links: scope.links };
+	return buildColumn(form.steps, undefined, { descriptions, loop: undefined });
 }
 
 function buildColumn(
 	nodes: readonly WorkflowNode[],
 	first: FlowItem | undefined,
 	scope: Scope,
-): FlowItem[] {
+): WorkflowFlow {
 	const items: FlowItem[] = first === undefined ? [] : [first];
+	const links: FlowLink[] = [];
 	for (const node of nodes) {
-		const item = buildItem(node, scope);
-		linkReads(item.id, readValuesOf(node), items.at(-1)?.id, scope);
+		const { item, links: inner } = buildItem(node, scope);
+		const above = items.at(-1)?.id;
+		links.push(...inner, ...listReadLinks(node, item.id, above, scope.loop));
 		items.push(item);
 	}
-	return items;
+	return { items, links };
 }
 
-function buildItem(node: WorkflowNode, scope: Scope): FlowItem {
+function buildItem(node: WorkflowNode, scope: Scope): BuiltItem<FlowItem> {
 	switch (node.kind) {
 		case "step":
-			return buildStep(node, scope);
+			return { item: buildStep(node, scope), links: [] };
 		case "loop_until":
 			return buildLoop(node, scope);
 		case "condition":
 			return buildCondition(node, scope);
 		case "finished_when":
-			return buildFinishedWhen(node, scope);
+			return { item: buildFinishedWhen(node, scope), links: [] };
 	}
 }
 
@@ -95,24 +99,31 @@ function buildStep(node: WorkflowStepNode, scope: Scope): FlowBox {
 	};
 }
 
-function buildLoop(node: WorkflowLoopUntilNode, scope: Scope): FlowGroup {
+function buildLoop(
+	node: WorkflowLoopUntilNode,
+	scope: Scope,
+): BuiltItem<FlowGroup> {
 	const input: FlowNote = {
 		kind: "note",
 		id: `${node.id}${LOOP_INPUT}`,
 		label: "Loop input",
 		title: "Loop input",
 	};
+	const body = buildColumn(node.body, input, { ...scope, loop: node.id });
 	return {
-		kind: "group",
-		id: node.id,
-		label: `Loop until (${node.id})`,
-		title: "Loop until",
-		aside: node.id,
-		lines: [
-			line("max_passes", node.max_passes),
-			line("on_limit", node.on_limit),
-		],
-		columns: [buildColumn(node.body, input, { ...scope, loop: node.id })],
+		item: {
+			kind: "group",
+			id: node.id,
+			label: `Loop until (${node.id})`,
+			title: "Loop until",
+			aside: node.id,
+			lines: [
+				line("max_passes", node.max_passes),
+				line("on_limit", node.on_limit),
+			],
+			columns: [body.items],
+		},
+		links: body.links,
 	};
 }
 
@@ -130,15 +141,22 @@ function buildFinishedWhen(
 	};
 }
 
-function buildCondition(node: WorkflowConditionNode, scope: Scope): FlowGroup {
+function buildCondition(
+	node: WorkflowConditionNode,
+	scope: Scope,
+): BuiltItem<FlowGroup> {
+	const branches = BRANCHES.map((branch) => buildBranch(node, branch, scope));
 	return {
-		kind: "group",
-		id: node.id,
-		label: `If (${node.id})`,
-		title: "If",
-		aside: node.id,
-		lines: [line("condition", node.condition)],
-		columns: BRANCHES.map((branch) => [buildBranch(node, branch, scope)]),
+		item: {
+			kind: "group",
+			id: node.id,
+			label: `If (${node.id})`,
+			title: "If",
+			aside: node.id,
+			lines: [line("condition", node.condition)],
+			columns: branches.map(({ item }) => [item]),
+		},
+		links: branches.flatMap(({ links }) => links),
 	};
 }
 
@@ -146,7 +164,7 @@ function buildBranch(
 	condition: WorkflowConditionNode,
 	{ key, title }: (typeof BRANCHES)[number],
 	scope: Scope,
-): FlowGroup {
+): BuiltItem<FlowGroup> {
 	const id = `${condition.id}:${key}`;
 	const steps = buildColumn(condition[key], undefined, scope);
 	const empty: FlowNote = {
@@ -156,16 +174,34 @@ function buildBranch(
 		title: "No steps",
 	};
 	return {
-		kind: "group",
-		id,
-		label: `${title} (${condition.id})`,
-		title,
-		columns: [steps.length > 0 ? steps : [empty]],
+		item: {
+			kind: "group",
+			id,
+			label: `${title} (${condition.id})`,
+			title,
+			columns: [steps.items.length > 0 ? steps.items : [empty]],
+		},
+		links: steps.links,
 	};
 }
 
 function line(name: string, value: WorkflowValue | null | undefined): FlowLine {
 	return { name, value: formatWorkflowValue(value ?? null) };
+}
+
+function listReadLinks(
+	node: WorkflowNode,
+	id: string,
+	above: string | undefined,
+	loop: string | undefined,
+): FlowLink[] {
+	const reads = listReads(readValuesOf(node));
+	const sources = new Set(reads.outputs);
+	if (reads.isLoopInputRead && loop !== undefined) {
+		sources.add(`${loop}${LOOP_INPUT}`);
+	}
+	sources.delete(above ?? "");
+	return [...sources].map((from) => ({ from, to: id }));
 }
 
 function readValuesOf(
@@ -180,22 +216,5 @@ function readValuesOf(
 			return [node.condition];
 		case "finished_when":
 			return [node.condition, node.value];
-	}
-}
-
-function linkReads(
-	id: string,
-	values: (WorkflowValue | null | undefined)[],
-	above: string | undefined,
-	scope: Scope,
-) {
-	const reads = listReads(values);
-	const sources = new Set(reads.outputs);
-	if (reads.isLoopInputRead && scope.loop !== undefined) {
-		sources.add(`${scope.loop}${LOOP_INPUT}`);
-	}
-	sources.delete(above ?? "");
-	for (const from of sources) {
-		scope.links.push({ from, to: id });
 	}
 }
