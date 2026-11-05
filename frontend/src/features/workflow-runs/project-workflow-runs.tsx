@@ -40,11 +40,15 @@ export function ProjectWorkflowRuns({ project }: { project: string }) {
 	return (
 		<PageSection title="Workflow runs" className="shrink-0">
 			<RunList runs={runs} />
-			{runs.data !== undefined && runs.data.total > PAGE_SIZE && (
+			{hasPages(page, runs.data) && (
 				<RunPager page={page} runs={runs.data} onPage={setPage} />
 			)}
 		</PageSection>
 	);
+}
+
+function hasPages(page: number, runs: WorkflowRunPage | undefined): boolean {
+	return page > 0 || (runs !== undefined && runs.total > PAGE_SIZE);
 }
 
 function RunList({ runs }: { runs: UseQueryResult<WorkflowRunPage> }) {
@@ -116,19 +120,23 @@ function RunPager({
 	onPage,
 }: {
 	page: number;
-	runs: WorkflowRunPage;
+	runs: WorkflowRunPage | undefined;
 	onPage: (page: number) => void;
 }) {
-	const isLast = (page + 1) * PAGE_SIZE >= runs.total;
+	const isLast = runs === undefined || (page + 1) * PAGE_SIZE >= runs.total;
 	return (
 		<nav
 			aria-label="Pages of workflow runs"
 			className="flex items-center justify-between gap-2 text-sm"
 		>
 			<span className="text-muted-foreground">
-				{formatCount(runs.offset + 1)} to{" "}
-				{formatCount(runs.offset + runs.items.length)} of{" "}
-				{formatCount(runs.total)}
+				{runs !== undefined && (
+					<>
+						{formatCount(runs.offset + 1)} to{" "}
+						{formatCount(runs.offset + runs.items.length)} of{" "}
+						{formatCount(runs.total)}
+					</>
+				)}
 			</span>
 			<div className="flex items-center gap-1.5">
 				<Button

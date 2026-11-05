@@ -189,12 +189,12 @@ test("a run shows when it started, and how long it took once it ended", async ()
 	turnBetaModeOn();
 	arrangeDemo();
 	arrangeRuns([
-		workflowRun("run-3", {
+		workflowRun("run-4", {
 			status: "queued",
 			submitted_at: "2026-11-21T08:30:00Z",
 			started_at: null,
 		}),
-		workflowRun("run-2", {
+		workflowRun("run-3", {
 			status: "running",
 			started_at: "2026-11-20T09:00:01Z",
 		}),
@@ -308,6 +308,42 @@ test("Previous shows the page before", async () => {
 
 	// Assert
 	await waitFor(() => expect(pager).toHaveTextContent("1 to 10 of 12"));
+	expect((await shownRunNames())[0]).toBe("run 12");
+});
+
+test("a page that cannot be read keeps Previous, which shows the page before", async () => {
+	// Arrange
+	turnBetaModeOn();
+	arrangeDemo();
+	arrangeTwelveRuns();
+	server.use(
+		http.get("*/projects/:project/workflow-runs", ({ request }) =>
+			new URL(request.url).searchParams.get("offset") === "10"
+				? problemResponse(
+						503,
+						"storage-unavailable",
+						"The store is unreachable.",
+					)
+				: undefined,
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+	await userEvent.click(
+		within(await runPager()).getByRole("button", { name: "Next" }),
+	);
+	await within(await runsSection()).findByText(
+		"The workflow runs could not be read.",
+	);
+
+	// Act
+	await userEvent.click(
+		within(await runPager()).getByRole("button", { name: "Previous" }),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await runPager()).toHaveTextContent("1 to 10 of 12"),
+	);
 	expect((await shownRunNames())[0]).toBe("run 12");
 });
 
