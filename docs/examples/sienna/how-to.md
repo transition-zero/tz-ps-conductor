@@ -84,6 +84,11 @@ To add a component, use `net.add_component("ThermalStandard", "Gas 1", bus="node
 
 ```python
 run = await net.solve()                       # in a notebook
+```
+
+To let the model use slack variables, pass an option in the same call instead:
+
+```python
 run = await net.solve(params={"use_slacks": True})
 ```
 
