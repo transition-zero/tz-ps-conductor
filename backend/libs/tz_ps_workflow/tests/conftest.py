@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tz_ps_composer.dependencies import clear_dependencies
+
 _NOTEBOOK_CELL = """\
 from enum import Enum
 
@@ -115,3 +117,12 @@ def _write_module(site: Path, module: str, source: str) -> None:
         folder.mkdir(exist_ok=True)
         (folder / "__init__.py").touch()
     site.joinpath(*packages, f"{leaf}.py").write_text(source, encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def _release_the_ambient_dependencies() -> Iterator[None]:
+    """A run reads and writes the workflow run store under this test's home, which the next
+    test must not inherit."""
+    clear_dependencies()
+    yield
+    clear_dependencies()

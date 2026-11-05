@@ -272,6 +272,16 @@ def _list_filter_errors(declared: ComponentType, wanted: Filter) -> list[Finding
     if found is not None:
         value_type = found.value_type
     key = wanted.key if wanted.step is None else f"{wanted.key}.{wanted.step}"
+    if (
+        found is not None
+        and found.kind is AttributeKind.INPUT
+        and found.series_support is not SeriesSupport.NONE
+    ):
+        message = (
+            f"`{key}` can hold a value per timestep, so it can't select components. "
+            "A filter keeps or drops a whole component."
+        )
+        return [(message, wanted.position, ProblemSeverity.ERROR)]
     if wanted.operator in _COMPARISONS and value_type is ValueType.STRING:
         message = f"`{key}` is text, so it can't be compared with `{wanted.operator}`."
         return [(message, wanted.position, ProblemSeverity.ERROR)]

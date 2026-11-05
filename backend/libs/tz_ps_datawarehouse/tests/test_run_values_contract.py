@@ -15,6 +15,7 @@ from tz_ps_datawarehouse import (
     VersionNotFoundError,
 )
 from tz_ps_models import (
+    RUN_VALUES_COLUMNS,
     ComponentModel,
     NetworkKey,
     NetworkModel,
@@ -32,10 +33,10 @@ from tz_ps_models import (
 KEY = NetworkKey(project="acme", name="baseline")
 
 ROWS = [
-    ("measure", "supply", "Generator", "gas", None, 900.0),
-    ("measure", "supply", "Generator", "gas", 0, 500.0),
-    ("measure", "supply", "Generator", "gas", 1, 400.0),
-    ("measure", "capex", "Generator", "gas", None, 1000.0),
+    ("measure", "supply", "Generator", "gas", "north", None, 900.0),
+    ("measure", "supply", "Generator", "gas", "north", 0, 500.0),
+    ("measure", "supply", "Generator", "gas", "north", 1, 400.0),
+    ("measure", "capex", "Generator", "gas", "north", None, 1000.0),
 ]
 
 NAMES = [
@@ -63,9 +64,12 @@ def _solve(
     stored: NetworkWarehouse,
     build_solved_handover: Callable[..., Any],
     run_values: list[tuple[Any, ...]] | None = ROWS,
+    columns: tuple[str, ...] = RUN_VALUES_COLUMNS,
 ) -> VersionInfo:
     parent = stored.get_record(KEY).version.version_id
-    solved = build_solved_handover(status=NetworkStatus.SUCCEEDED, run_values=run_values)
+    solved = build_solved_handover(
+        status=NetworkStatus.SUCCEEDED, run_values=run_values, run_values_columns=columns
+    )
     return stored.update(
         KEY,
         SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1"), solved.handover),
@@ -193,31 +197,43 @@ class TestAVersionHistory:
 
 
 MEASURED_ROWS = [
+    ("measure", "supply", "Generator", "gas_north", "north", None, 40.0),
+    ("measure", "supply", "Generator", "gas_north", "north", 0, 15.0),
+    ("measure", "supply", "Generator", "gas_north", "north", 1, 25.0),
+    ("measure", "supply", "Generator", "gas_south", "south", None, 6.0),
+    ("measure", "supply", "Generator", "gas_south", "south", 0, 2.0),
+    ("measure", "supply", "Generator", "gas_south", "south", 1, 4.0),
+    ("measure", "supply", "Generator", "wind_north", "north", None, 10.0),
+    ("measure", "supply", "Generator", "wind_north", "north", 0, 7.0),
+    ("measure", "supply", "Generator", "wind_north", "north", 1, 3.0),
+    ("measure", "supply", "Link", "north_south", "north", None, 0.4),
+    ("measure", "supply", "Link", "north_south", "north", 0, 0.1),
+    ("measure", "supply", "Link", "north_south", "north", 1, 0.3),
+    ("measure", "supply", "Link", "north_south", "south", None, 0.6),
+    ("measure", "supply", "Link", "north_south", "south", 0, 0.4),
+    ("measure", "supply", "Link", "north_south", "south", 1, 0.2),
+    ("measure", "capex", "Generator", "gas_north", "north", None, 100.0),
+    ("measure", "capex", "Generator", "gas_south", "south", None, 50.0),
+]
+
+COLUMNS_WITHOUT_A_BUS = tuple(column for column in RUN_VALUES_COLUMNS if column != "bus")
+"""As every solve on main before this column wrote them."""
+
+ROWS_WITHOUT_A_BUS = [
     ("measure", "supply", "Generator", "gas_north", None, 40.0),
-    ("measure", "supply", "Generator", "gas_north", 0, 15.0),
-    ("measure", "supply", "Generator", "gas_north", 1, 25.0),
     ("measure", "supply", "Generator", "gas_south", None, 6.0),
-    ("measure", "supply", "Generator", "gas_south", 0, 2.0),
-    ("measure", "supply", "Generator", "gas_south", 1, 4.0),
-    ("measure", "supply", "Generator", "wind_north", None, 10.0),
-    ("measure", "supply", "Generator", "wind_north", 0, 7.0),
-    ("measure", "supply", "Generator", "wind_north", 1, 3.0),
     ("measure", "supply", "Link", "north_south", None, 1.0),
-    ("measure", "supply", "Link", "north_south", 0, 0.5),
-    ("measure", "supply", "Link", "north_south", 1, 0.5),
-    ("measure", "capex", "Generator", "gas_north", None, 100.0),
-    ("measure", "capex", "Generator", "gas_south", None, 50.0),
 ]
 
 
 SPARSE_CELL_ROWS = [
-    ("binding", "cap", "Generator", "gas_north", None, 1.0),
-    ("binding", "cap", "Generator", "gas_north", 1, 1.0),
-    ("binding", "cap", "Generator", "gas_south", None, 1.0),
-    ("binding", "cap", "Generator", "gas_south", 0, 1.0),
-    ("binding", "cap", "Generator", "gas_south", 1, 0.0),
-    ("binding", "cap", "Generator", "wind_north", None, 1.0),
-    ("binding", "cap", "Generator", "wind_north", 1, 1.0),
+    ("binding", "cap", "Generator", "gas_north", None, None, 1.0),
+    ("binding", "cap", "Generator", "gas_north", None, 1, 1.0),
+    ("binding", "cap", "Generator", "gas_south", None, None, 1.0),
+    ("binding", "cap", "Generator", "gas_south", None, 0, 1.0),
+    ("binding", "cap", "Generator", "gas_south", None, 1, 0.0),
+    ("binding", "cap", "Generator", "wind_north", None, None, 1.0),
+    ("binding", "cap", "Generator", "wind_north", None, 1, 1.0),
 ]
 
 
@@ -278,24 +294,59 @@ class TestAReadOfTheRunValues:
         table = stored.read_run_values(KEY, query, version_id=measured.version_id)
 
         assert table.groups == (
-            RunValueGroup("supply", (None, "north"), 1.0, (0.5, 0.5)),
+            RunValueGroup("supply", (None, "north"), 0.4, (0.1, 0.3)),
+            RunValueGroup("supply", (None, "south"), 0.6, (0.4, 0.2)),
             RunValueGroup("supply", ("gas", "north"), 40.0, (15.0, 25.0)),
             RunValueGroup("supply", ("gas", "south"), 6.0, (2.0, 4.0)),
             RunValueGroup("supply", ("wind", "north"), 10.0, (7.0, 3.0)),
         )
 
-    def test_a_branch_is_grouped_and_filtered_by_its_first_bus(
+    def test_a_branch_is_grouped_and_filtered_by_the_bus_of_each_port(
         self, stored: NetworkWarehouse, measured: VersionInfo
     ) -> None:
         query = RunValuesQuery(
             names=frozenset({"supply"}),
-            filters={"bus": frozenset({"north"}), "component_type": frozenset({"Link"})},
-            group_by=("bus",),
+            filters={"bus": frozenset({"south"})},
+            group_by=("component_type", "bus"),
         )
 
         table = stored.read_run_values(KEY, query, version_id=measured.version_id)
 
-        assert table.groups == (RunValueGroup("supply", ("north",), 1.0, None),)
+        assert table.groups == (
+            RunValueGroup("supply", ("Generator", "south"), 6.0, None),
+            RunValueGroup("supply", ("Link", "south"), 0.6, None),
+        )
+
+    def test_a_branch_s_ports_sum_to_its_own_total(
+        self, stored: NetworkWarehouse, measured: VersionInfo
+    ) -> None:
+        query = RunValuesQuery(
+            names=frozenset({"supply"}),
+            filters={"component_type": frozenset({"Link"})},
+            is_over_time=True,
+        )
+
+        table = stored.read_run_values(KEY, query, version_id=measured.version_id)
+
+        assert table.groups == (RunValueGroup("supply", ("Link", "north_south"), 1.0, (0.5, 0.5)),)
+
+    def test_a_file_written_without_a_bus_column_reads_each_component_s_own_bus(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        stored.update(KEY, _measured_network(), "the input the solve read")
+        solved = _solve(stored, build_solved_handover, ROWS_WITHOUT_A_BUS, COLUMNS_WITHOUT_A_BUS)
+        query = RunValuesQuery(names=frozenset({"supply"}), group_by=("bus",))
+
+        # Act
+        table = stored.read_run_values(KEY, query, version_id=solved.version_id)
+
+        # Assert
+        assert table.groups == (
+            RunValueGroup("supply", (None,), 1.0, None),
+            RunValueGroup("supply", ("north",), 40.0, None),
+            RunValueGroup("supply", ("south",), 6.0, None),
+        )
 
     def test_a_filter_keeps_the_components_holding_one_of_its_values(
         self, stored: NetworkWarehouse, measured: VersionInfo

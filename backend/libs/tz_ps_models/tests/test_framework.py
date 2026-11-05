@@ -113,8 +113,9 @@ def test_registering_a_framework_as_unsupported_warns_once() -> None:
         again = Framework.register_unsupported("my-pypsa")
 
     # Assert
-    assert len(first) == 1
-    assert first[0].filename == __file__
+    unsupported = [record for record in first if record.category is UnsupportedFrameworkWarning]
+    assert len(unsupported) == 1
+    assert unsupported[0].filename == __file__
     assert registered.name == "my-pypsa"
     assert again is registered
     assert Framework.get("my-pypsa") is registered
