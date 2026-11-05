@@ -25,7 +25,7 @@ def _measures_url(framework: str) -> str:
 
 
 def _split(listed: str) -> list[str]:
-    return [item.strip() for item in listed.split(",") if item.strip()]
+    return [entry.strip() for entry in listed.split(",") if entry.strip()]
 
 
 @when(parsers.parse('the measures of framework "{framework}" are read'))
