@@ -11,6 +11,7 @@ import pypsa
 import pytest
 from tz_ps_models import NetworkModel, ObjectKey
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_solver_pypsa._measures import build_measure_values
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
@@ -32,6 +33,12 @@ MEASURES = (
 )
 
 OVER_TIME = ("supply", "withdrawal", "opex", "revenue")
+
+CAPACITIES = ("optimal_capacity", "installed_capacity")
+
+SOLVE_NOISE = 1e-4
+"""The stored values and PyPSA's come from two solves. A branch's revenue at each port is
+thousands, and the ports cancel to a total near zero, where the solves differ by 1e-5."""
 
 
 def _solve(model: NetworkModel) -> NetworkHandover:
@@ -78,21 +85,26 @@ def test_each_measure_s_total_matches_pypsa_s_statistics(
 ) -> None:
     # Arrange
     handover, network = solved
-    expected = getattr(network.statistics, measure)(groupby=False, nice_names=False).dropna()
+    expected = getattr(network.statistics, measure)(
+        groupby=False, nice_names=False, drop_zero=False
+    ).dropna()
+    if measure in CAPACITIES:
+        expected = expected.drop("Store", level="component")
 
     # Act
     stored = _read(
         handover,
-        "SELECT component_type, component_name, value FROM read_parquet('handover://run_values') "
-        "WHERE kind = 'measure' AND name = ? AND timestep_index IS NULL",
+        "SELECT component_type, component_name, sum(value) "
+        "FROM read_parquet('handover://run_values') "
+        "WHERE kind = 'measure' AND name = ? AND timestep_index IS NULL GROUP BY ALL",
         measure,
     )
 
     # Assert
     assert {(row[0], row[1]): row[2] for row in stored} == pytest.approx(
-        {key: float(value) for key, value in expected.items()}
+        {key: float(value) for key, value in expected.items()}, abs=SOLVE_NOISE
     )
-    assert sum(row[2] for row in stored) == pytest.approx(float(expected.sum()))
+    assert sum(row[2] for row in stored) == pytest.approx(float(expected.sum()), abs=SOLVE_NOISE)
 
 
 @requires_pypsa
@@ -103,7 +115,7 @@ def test_an_over_time_measure_s_timesteps_match_pypsa_s_statistics(
     # Arrange
     handover, network = solved
     statistic = getattr(network.statistics, measure)
-    held = statistic(groupby=False, nice_names=False).dropna().index
+    held = statistic(groupby=False, nice_names=False, drop_zero=False).dropna().index
     over_time = statistic(groupby=False, aggregate_time=False, nice_names=False)
     expected = {
         (component_type, name, position): float(value)
@@ -116,14 +128,16 @@ def test_an_over_time_measure_s_timesteps_match_pypsa_s_statistics(
     # Act
     stored = _read(
         handover,
-        "SELECT component_type, component_name, timestep_index, value "
+        "SELECT component_type, component_name, timestep_index, sum(value) "
         "FROM read_parquet('handover://run_values') "
-        "WHERE name = ? AND timestep_index IS NOT NULL",
+        "WHERE name = ? AND timestep_index IS NOT NULL GROUP BY ALL",
         measure,
     )
 
     # Assert
-    assert {(row[0], row[1], row[2]): row[3] for row in stored} == pytest.approx(expected)
+    assert {(row[0], row[1], row[2]): row[3] for row in stored} == pytest.approx(
+        expected, abs=SOLVE_NOISE
+    )
 
 
 @requires_pypsa
@@ -141,3 +155,85 @@ def test_a_static_measure_holds_its_total_alone(
     )
 
     assert found == [(0,)]
+
+
+@requires_pypsa
+def test_a_generator_that_did_not_run_has_a_supply_of_zero(
+    solved: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    # Arrange
+    handover, _ = solved
+
+    # Act
+    found = _read(
+        handover,
+        "SELECT value FROM read_parquet('handover://run_values') "
+        "WHERE name = 'supply' AND component_name = 'vic_gas' AND timestep_index IS NULL",
+    )
+
+    # Assert
+    assert found == [(0.0,)]
+
+
+@requires_pypsa
+@pytest.mark.parametrize("measure", CAPACITIES)
+def test_a_store_has_no_capacity_row_since_its_capacity_is_energy(
+    solved: tuple[NetworkHandover, pypsa.Network], measure: str
+) -> None:
+    # Arrange
+    handover, _ = solved
+
+    # Act
+    found = _read(
+        handover,
+        "SELECT count(*) FROM read_parquet('handover://run_values') "
+        "WHERE name = ? AND component_type = 'Store'",
+        measure,
+    )
+
+    # Assert
+    assert found == [(0,)]
+
+
+@requires_pypsa
+@pytest.mark.parametrize("measure", MEASURES)
+def test_each_measure_by_bus_matches_pypsa_s_statistics_by_bus(
+    solved: tuple[NetworkHandover, pypsa.Network], measure: str
+) -> None:
+    # Arrange
+    handover, network = solved
+    statistic = getattr(network.statistics, measure)
+    by_bus = statistic(groupby=["bus"], nice_names=False, drop_zero=False)
+    if measure in CAPACITIES:
+        by_bus = by_bus.drop("Store", level="component")
+    expected = by_bus.groupby(level="bus").sum()
+
+    # Act
+    stored = _read(
+        handover,
+        "SELECT bus, sum(value) FROM read_parquet('handover://run_values') "
+        "WHERE name = ? AND timestep_index IS NULL GROUP BY bus",
+        measure,
+    )
+
+    # Assert
+    assert dict(stored) == pytest.approx(
+        {bus: float(value) for bus, value in expected.items()}, abs=SOLVE_NOISE
+    )
+
+
+@requires_pypsa
+def test_the_frame_holds_each_text_column_as_one_categorical(
+    solved: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    # Arrange
+    _, network = solved
+
+    # Act
+    frame = build_measure_values(network)
+
+    # Assert
+    texts = ("kind", "name", "component_type", "component_name", "bus")
+    assert {column: str(frame[column].dtype) for column in texts} == dict.fromkeys(
+        texts, "category"
+    )

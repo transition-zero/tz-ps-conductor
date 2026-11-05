@@ -79,6 +79,7 @@ def test_the_run_values_go_into_a_third_parquet_object_in_their_columns() -> Non
             "kind": ["measure", "measure", "measure"],
             "component_type": ["Generator"] * 3,
             "component_name": ["gen_1"] * 3,
+            "bus": ["north"] * 3,
             "timestep_index": [None, 0, 1],
             "value": [900.0, 500.0, 400.0],
         }
@@ -89,9 +90,9 @@ def test_the_run_values_go_into_a_third_parquet_object_in_their_columns() -> Non
     assert _run_values_in(handover) == (
         list(RUN_VALUES_COLUMNS),
         [
-            ("measure", "supply", "Generator", "gen_1", None, 900.0),
-            ("measure", "supply", "Generator", "gen_1", 0, 500.0),
-            ("measure", "supply", "Generator", "gen_1", 1, 400.0),
+            ("measure", "supply", "Generator", "gen_1", "north", None, 900.0),
+            ("measure", "supply", "Generator", "gen_1", "north", 0, 500.0),
+            ("measure", "supply", "Generator", "gen_1", "north", 1, 400.0),
         ],
     )
 
