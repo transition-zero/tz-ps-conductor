@@ -25,12 +25,15 @@ export function ExpressionReference({
 	mode,
 	text,
 	cursor,
+	id,
 }: {
 	network: Network;
 	mode: ExpressionMode;
 	text: string;
 	/** In UTF-16 units, as the textarea counts. */
 	cursor: number;
+	/** For the textarea's `aria-describedby`. */
+	id: string;
 }) {
 	const reference = useMemo(
 		() => referenceAt(text, cursor, mode),
@@ -74,7 +77,7 @@ export function ExpressionReference({
 			aria-label="At the cursor"
 			className="grid gap-1 rounded-lg bg-muted/50 px-3 py-2 text-sm"
 		>
-			<p>{reading}</p>
+			<p id={id}>{reading}</p>
 			{shown !== undefined && <Preview preview={shown} />}
 		</section>
 	);

@@ -6,6 +6,7 @@
     "expected": [
       { "includes": ["LPAR", "LSQB", "DOT"], "text": "`(`, `[` or `.` after a name" },
       { "includes": ["EQ"], "text": "`==`, `<=` or `>=`" },
+      { "includes": ["EOF"], "mode": "derived", "text": "`+`, `-`, `*`, `/` or the end of the expression" },
       { "includes": ["EOF"], "text": "`+`, `-`, `*`, `/` or the end of the constraint" },
       { "includes": ["ASSIGN", "NE", "LIKE"], "text": "`=`, `!=`, `in`, `not in`, `like` or a comparison after the filter key" },
       { "tokens": ["IN", "LIKE", "LPAR", "MINUS", "NOT", "NUMBER", "OVER", "RPAR", "WORD"], "text": "a value, `over=` or `)`" },

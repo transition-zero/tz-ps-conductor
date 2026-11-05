@@ -30,6 +30,7 @@ from tz_ps_workflow import Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import OnInfeasible, load, solve
 
 from tz_ps_composer import dependencies, get_object_store, get_runner
+from tz_ps_composer.dependencies import get_workflow_run_store
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -299,6 +300,15 @@ def test_a_run_answers_the_solve_params_it_started_with(tmp_path: Path) -> None:
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl", solve_params=given)
 
     assert run.solve_params == given
+
+
+def test_the_store_keeps_a_run_s_solve_params(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+    given = {tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}}
+
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl", solve_params=given)
+
+    assert get_workflow_run_store().get(run.run_id).request.solve_params == given
 
 
 def test_a_run_refuses_solve_params_its_framework_does_not_offer_before_it_starts(

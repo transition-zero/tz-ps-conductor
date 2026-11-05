@@ -63,9 +63,9 @@ DERIVED_VALUES = (
 )
 
 RUN_VALUES = [
-    ("measure", "supply", "Generator", "gas", None, 900.0),
-    ("dual", "cap", "Generator", "gas", None, -3.0),
-    ("binding", "cap", "Generator", "gas", None, 1.0),
+    ("measure", "supply", "Generator", "gas", None, None, 900.0),
+    ("dual", "cap", "Generator", "gas", None, None, -3.0),
+    ("binding", "cap", "Generator", "gas", None, None, 1.0),
 ]
 
 

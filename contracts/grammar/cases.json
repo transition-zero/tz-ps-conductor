@@ -632,28 +632,28 @@
       "text": "sum(Generator.p) <= 5",
       "refusal": {
         "position": 17,
-        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `<=`."
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`."
       }
     },
     {
       "text": "Generator.p 5",
       "refusal": {
         "position": 12,
-        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `5`."
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the expression, but found `5`."
       }
     },
     {
       "text": "Generator.p > 0",
       "refusal": {
         "position": 12,
-        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `>`."
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the expression, but found `>`."
       }
     },
     {
       "text": "Generator.p = 0",
       "refusal": {
         "position": 12,
-        "message": "Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `=`."
+        "message": "Expected `+`, `-`, `*`, `/` or the end of the expression, but found `=`."
       }
     },
     {

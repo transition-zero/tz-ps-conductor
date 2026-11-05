@@ -18,6 +18,19 @@ export function typeFieldsQueryOptions(
 	};
 }
 
+// The field a filter key reads: a type with no `bus` is filtered by its `bus0`, as the
+// API reads the key.
+export function fieldOfFilterKey(
+	fields: readonly FieldDescription[],
+	key: string,
+): FieldDescription | undefined {
+	const named = fields.find(({ name }) => name === key);
+	return (
+		named ??
+		(key === "bus" ? fields.find(({ name }) => name === "bus0") : undefined)
+	);
+}
+
 // A step follows only a reference to one component type, as the server's check does.
 export function targetOf(
 	field: FieldDescription | undefined,

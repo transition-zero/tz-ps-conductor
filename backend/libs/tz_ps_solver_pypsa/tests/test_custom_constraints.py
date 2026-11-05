@@ -608,6 +608,25 @@ def test_a_division_by_an_input_of_zero_fails_the_run_as_invalid_naming_it(
 
 
 @requires_pypsa
+def test_a_filter_on_an_input_that_can_hold_a_series_fails_the_run_as_invalid_naming_it(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    capped = ("capped", "sum(Generator[p_max_pu > 0.5].p_nom) <= 250")
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve(build_three_node_network(capped))
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert raised.value.detail == (
+        "Custom constraint `capped` does not resolve on PyPSA: `p_max_pu` can hold a value "
+        "per timestep, so it can't select components. A filter keeps or drops a whole component."
+    )
+
+
+@requires_pypsa
 @pytest.mark.parametrize(
     "expression",
     [

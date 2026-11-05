@@ -17,7 +17,14 @@ from typing import TypeVar, cast
 
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
-from tz_ps_datawarehouse import ImportStore, Persistence, StorageConfig, Warehouse, WarehouseKind
+from tz_ps_datawarehouse import (
+    ImportStore,
+    Persistence,
+    StorageConfig,
+    Warehouse,
+    WarehouseKind,
+    WorkflowRunStore,
+)
 from tz_ps_durable_runner import DbosImportExecutor, DurableConfig
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
@@ -276,6 +283,10 @@ def get_series_staging_space() -> SeriesStagingSpace:
 
 def get_import_store() -> ImportStore:
     return get_persistence().import_store
+
+
+def get_workflow_run_store() -> WorkflowRunStore:
+    return get_persistence().workflow_run_store
 
 
 def get_import_staging_space() -> ImportStagingSpace:
