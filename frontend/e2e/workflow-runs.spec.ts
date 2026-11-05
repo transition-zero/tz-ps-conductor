@@ -123,8 +123,10 @@ test("the proving workflow of milestone 1 shows each node's status during the ru
 		await expect(node(page, name)).toBeVisible();
 	}
 	await expect(node(page, "Loop until (raise-loop)")).toContainText("Running");
-	await expect(passDot(page, /^Pass \d: Running$/)).toBeVisible();
+	await expect(node(page, "Solve (solve)")).toContainText("Running");
+	await expect(passDot(page, "Pass 1: Running")).toBeVisible();
 	await expect(node(page, "Save (save)")).toContainText("Not started");
+	run.releaseFirstSolve();
 	for (const pass of [1, 2, 3, 4]) {
 		await expect(passDot(page, `Pass ${pass}: Infeasible`)).toBeVisible({
 			timeout: PASS_TIMEOUT_MS,
