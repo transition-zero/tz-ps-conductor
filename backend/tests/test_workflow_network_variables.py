@@ -6,6 +6,7 @@ from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_sta
 from tz_ps_testing.workflow_steps import load
 from tz_ps_workflow import UnsavedNetworkError, Var, Workflow
 
+from tz_ps_composer.dependencies import get_workflow_run_store
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -37,6 +38,19 @@ def test_a_run_pins_a_network_ref_with_no_version_to_the_current_version() -> No
     # Assert
     assert run.values["base"] == NetworkRef(project="acme", name="baseline", version_id=current)
     assert get_finished_run(run).get_status() is WorkflowRunStatus.SUCCEEDED
+
+
+def test_the_run_record_keeps_the_pinned_version_of_a_network_ref() -> None:
+    # Arrange
+    project = _save_two_versions()
+    current = project.get_network_record("baseline").version.version_id
+
+    # Act
+    run = get_finished_run(_build_workflow().run(base=NetworkRef(project="acme", name="baseline")))
+
+    # Assert
+    values = get_workflow_run_store().get(run.run_id).request.values
+    assert values == {"base": {"project": "acme", "name": "baseline", "version_id": current}}
 
 
 def test_a_run_keeps_a_network_ref_that_names_its_version() -> None:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 
 from tz_ps_models import (
@@ -37,12 +37,17 @@ from tz_ps_models import (
     RunView,
     SeriesIndex,
     SeriesSelection,
+    StepRecord,
     VersionId,
     VersionInfo,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore
 from tz_ps_datawarehouse.import_store import AsyncImportStore
 from tz_ps_datawarehouse.run_store import (
     AsyncDurableRunStore,
@@ -57,6 +62,7 @@ from tz_ps_datawarehouse.warehouse import (
     SeriesWriteResult,
     VersionContent,
 )
+from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore
 
 
 class SyncProjectWarehouse:
@@ -442,3 +448,66 @@ class SyncImportStore:
 
     def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
         return self._loop_thread.run_until_complete(self._store.record_outcome(import_id, outcome))
+
+
+class SyncWorkflowRunStore:
+    def __init__(self, store: AsyncWorkflowRunStore, loop_thread: EventLoopThread) -> None:
+        self._store = store
+        self._loop_thread = loop_thread
+
+    def create(
+        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+    ) -> WorkflowRunRecord:
+        return self._loop_thread.run_until_complete(
+            self._store.create(run_id, request, executor_id=executor_id)
+        )
+
+    def get(self, run_id: str) -> WorkflowRunRecord:
+        return self._loop_thread.run_until_complete(self._store.get(run_id))
+
+    def list_steps(self, run_id: str) -> list[StepRecord]:
+        return self._loop_thread.run_until_complete(self._store.list_steps(run_id))
+
+    def mark_running(self, run_id: str) -> WorkflowRunStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_running(run_id))
+
+    def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
+        self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
+
+    def list_unowned_runs(self, live_executor_ids: Collection[str]) -> list[WorkflowRunRecord]:
+        return self._loop_thread.run_until_complete(
+            self._store.list_unowned_runs(live_executor_ids)
+        )
+
+    def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_takeover(run_id, held_by, executor_id)
+        )
+
+    def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_note(run_id, held_by, note))
+
+    def record_cancel_request(self, run_id: str) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_cancel_request(run_id))
+
+    def record_outcome(
+        self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
+    ) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_outcome(run_id, held_by, status, note)
+        )
+
+
+class SyncExecutorHeartbeatStore:
+    def __init__(self, store: AsyncExecutorHeartbeatStore, loop_thread: EventLoopThread) -> None:
+        self._store = store
+        self._loop_thread = loop_thread
+
+    def record_beat(self, executor_id: str, beat_at: float) -> None:
+        self._loop_thread.run_until_complete(self._store.record_beat(executor_id, beat_at))
+
+    def list_live_executor_ids(self, since: float) -> list[str]:
+        return self._loop_thread.run_until_complete(self._store.list_live_executor_ids(since))
+
+    def discard_beats_before(self, before: float) -> None:
+        self._loop_thread.run_until_complete(self._store.discard_beats_before(before))

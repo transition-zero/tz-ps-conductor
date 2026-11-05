@@ -502,7 +502,8 @@ Options considered: a workflow run store beside the run store; inside the `RunSt
 files in the object store.
 
 **Decided:** a `WorkflowRunStore` port in `tz_ps_datawarehouse`, with a SQLite adapter in
-`jobs.sqlite` and an Alembic revision. It holds the run id, the code hash, the values of the
+`jobs.sqlite` and an Alembic revision. A `POSTGRESQL` warehouse keeps the same tables in its
+own database, as it keeps its runs (owner, 2026-11-02). It holds the run id, the code hash, the values of the
 variables, the run's status and the status of each step and each pass. Step statuses are
 written in batches. By @thomaschristopherking on 2026-10-19.
 
@@ -758,8 +759,8 @@ person who starts the run knows the machine, so the run must give them.
 - `solve_params` is a keyword of `Workflow.run`, so no variable can take that name
   (`ReservedNameError`).
 - `WorkflowRun.solve_params` answers the params that the run started with.
-- A durable run must record `solve_params` with the values of its variables, so that a replay
-  merges the same params.
+- The run store keeps `solve_params` in the run's request (`WorkflowRunRequest.solve_params`),
+  beside the values of its variables, so that a recovered run merges the same params.
 
 Choice by the builder: a step cannot ask for the solver's own default of an option that the
 run sets, because `None` means "take the run's value".
@@ -781,7 +782,8 @@ run sets, because `None` means "take the run's value".
   solve's output into a handover; the public handover codec for a `NetworkModel`; a way for
   `NetworkWarehouse.update` to write a whole `NetworkModel` under the rule of a run's save,
   with the workflow run id and step key on the version (git: a new trailer); the
-  `WorkflowRunStore` port with its SQLite adapter and revision; the heartbeat table.
+  `WorkflowRunStore` port with its SQLite and PostgreSQL adapters and revisions; the
+  heartbeat table on both.
 - `backend/libs/tz_ps_runner`: `Runner.solve` takes a `RunRequest` and refuses keys under
   `handover/`; the worker reads a `HandoverInput` in place, merges into a `HandoverTarget`
   and publishes no version for it; `ResultNotStoredError`.

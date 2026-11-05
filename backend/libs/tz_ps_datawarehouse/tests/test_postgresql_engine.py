@@ -200,6 +200,8 @@ def _start_persistence(url: str, **limits: Any) -> Iterator[Persistence]:
 _STORE_READS: dict[str, Callable[[Persistence], object]] = {
     "run-store": lambda persistence: persistence.run_store.exists("run-1"),
     "import-store": lambda persistence: persistence.import_store.list_pending_dispatches(),
+    "workflow-run-store": lambda persistence: persistence.workflow_run_store.list_unowned_runs([]),
+    "heartbeat-store": lambda persistence: persistence.heartbeat_store.list_live_executor_ids(0.0),
 }
 
 

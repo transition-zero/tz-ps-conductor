@@ -19,6 +19,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -375,4 +376,44 @@ IMPORTS = Table(
     Column("load_failure_reason", Text, nullable=True),
     # JSON text, as on SQLite, so both read it with one codec.
     Column("warnings", Text, nullable=True),
+)
+
+WORKFLOW_RUNS = Table(
+    "workflow_runs",
+    METADATA,
+    Column("run_id", Text, primary_key=True),
+    Column("code_hash", Text, nullable=False),
+    Column("values_json", Text, nullable=False),
+    Column("steps_json", Text, nullable=False),
+    Column("solve_params_json", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("note", Text, nullable=True),
+    # The durable executor that runs the run; a take-over moves it with a guarded write.
+    Column("executor_id", Text, nullable=True),
+    Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
+)
+
+WORKFLOW_STEPS = Table(
+    "workflow_steps",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("run_id", Text, nullable=False),
+    Column("step_key", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("error_type", Text, nullable=True),
+    Column("error_message", Text, nullable=True),
+    Column("detail", Text, nullable=True),
+    UniqueConstraint("run_id", "step_key"),
+)
+
+EXECUTOR_HEARTBEATS = Table(
+    "executor_heartbeats",
+    METADATA,
+    Column("executor_id", Text, primary_key=True),
+    Column("beat_at", Double, nullable=False),
 )
