@@ -367,7 +367,7 @@ test("a comparison is refused as a derived value as it is typed, and Save still 
 	// Assert
 	await waitFor(() =>
 		expect(box).toHaveAccessibleDescription(
-			"Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `<=`.",
+			"Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`.",
 		),
 	);
 	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(

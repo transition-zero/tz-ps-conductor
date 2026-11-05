@@ -1,6 +1,6 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
@@ -107,6 +107,7 @@ function DerivedValueForm({
 	const { refusal, reset, show, clear } = useRefusal<DerivedValueField>();
 	const [refused, setRefused] = useState<Refused | undefined>(undefined);
 	const [cursor, setCursor] = useState(0);
+	const readingId = useId();
 	const write = useWriteNetworkDerivedValues({
 		request: { headers: ifMatch(base.version) },
 	});
@@ -351,6 +352,7 @@ function DerivedValueForm({
 										field.handleChange(next);
 									}}
 									onCursorChange={setCursor}
+									aria-describedby={readingId}
 									problemAt={underlineAt}
 								/>
 							</FieldControl>
@@ -359,6 +361,7 @@ function DerivedValueForm({
 								mode="derived"
 								text={field.state.value}
 								cursor={cursor}
+								id={readingId}
 							/>
 						</Field>
 					);
