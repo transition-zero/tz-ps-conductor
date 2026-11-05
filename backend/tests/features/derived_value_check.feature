@@ -37,7 +37,7 @@ Feature: Checking a network's derived values as they are typed
 
     Examples:
       | case                      | expression             | position | message                                                         |
-      | a comparison              | sum(Generator.p) <= 5  | 17       | Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `<=`. |
+      | a comparison              | sum(Generator.p) <= 5  | 17       | Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`. |
       | a condition outside count | sum(Generator.p > 1)   | 4        | A condition can be used only inside `count`, `mean` or `where`. |
       | where with no value       | where(Generator.p > 1) | 0        | `where` takes a condition and one or two values.                |
 

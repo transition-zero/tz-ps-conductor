@@ -425,7 +425,7 @@ test("a shape error elsewhere in the expression, such as supply(Generator.p), sh
 	// Assert
 	await waitFor(() =>
 		expect(box).toHaveAccessibleDescription(
-			"`supply` takes components, or nothing for all of them.",
+			"P of every Generator. `supply` takes components, or nothing for all of them.",
 		),
 	);
 	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
