@@ -646,7 +646,9 @@ def test_a_failing_night_files_its_issue_only_from_a_real_run_on_main_that_ran()
     assert "needs.plan.outputs.skip!='true'" in condition
     assert job["permissions"] == {"contents": "read", "issues": "write"}
     assert all(
-        "issues" not in other.get("permissions", {}) for name, other in jobs.items() if name != plan
+        other.get("permissions", {}).get("issues") != "write"
+        for name, other in jobs.items()
+        if name != plan
     )
 
 

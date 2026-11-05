@@ -6,7 +6,8 @@ name: Accessibility audit
 # A failing audit fails the run and opens or updates its tracking issue, which is
 # labelled a11y-audit and carries a hidden marker; frontend/scripts/a11y-findings.ts
 # plans the change. A clean run closes it. Only a run from main touches issues, so a
-# dispatch from another branch is a dry run.
+# dispatch from another branch is a dry run. `alert` posts a failed run, and the first
+# good run after one, to Slack through .github/actions/ci-alert.
 on:
   schedule:
     - cron: "30 4 * * *"
@@ -153,3 +154,26 @@ jobs:
           for pid in "$RUNNER_TEMP"/servers/*.pid; do
             kill -- -"$(cat "$pid")" 2>/dev/null || true
           done
+
+  alert:
+    needs: audit
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/ci-alert
+        with:
+          workflow: Accessibility audit
+          file: a11y-audit.yml
+          needs: ${{ toJSON(needs) }}
+          label: a11y-audit
+          webhook: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          token: ${{ github.token }}

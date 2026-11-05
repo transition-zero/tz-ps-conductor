@@ -41,6 +41,9 @@ defaults:
 # Only a real nightly from main touches the issue: a dry run, from any branch, runs the
 # tests and leaves it alone (owner, 2026-10-26). A night main has not moved runs nothing
 # and leaves the issue alone.
+#
+# `alert` posts a failed run, and the first good run after one, to the same Slack channel,
+# through .github/actions/ci-alert. A dry run and a night main has not moved post nothing.
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -310,3 +313,28 @@ jobs:
               gh issue close "$number"
               ;;
           esac
+
+  alert:
+    needs: [plan, versions, mac, tests-linux, tests-windows, tests-macos, build, desktop, publish, tracking-issue]
+    if: ${{ always() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/ci-alert
+        with:
+          workflow: Nightly release
+          file: nightly-release.yml
+          needs: ${{ toJSON(needs) }}
+          skipped: ${{ needs.plan.outputs.skip == 'true' }}
+          label: nightly-tests
+          real-job: tracking-issue
+          webhook: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          token: ${{ github.token }}

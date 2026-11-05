@@ -1,0 +1,90 @@
+name: Post a scheduled run's failure or recovery to Slack
+description: >-
+  Posts when the run failed, and when it passed after the workflow's last real run on main
+  failed. With no webhook it only says so; a failed post warns and does not fail the run.
+  The caller has actions: read, checks out the repository, and runs only on main.
+
+inputs:
+  workflow:
+    description: The workflow's name in the message
+    required: true
+  file:
+    description: The workflow's file name, to list its runs
+    required: true
+  needs:
+    description: toJSON(needs) of the job that runs this action
+    required: true
+  webhook:
+    description: The Slack incoming webhook URL
+    required: false
+  label:
+    description: The label of the workflow's tracking issue
+    required: false
+  real-job:
+    description: >-
+      A job that a run with work to do runs. A passing run that skipped it is no real run,
+      and is not the previous result.
+    required: false
+  skipped:
+    description: "true when this run had nothing to do"
+    required: false
+    default: "false"
+  token:
+    description: A token that reads runs and issues
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Decide and post
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        WORKFLOW: ${{ inputs.workflow }}
+        FILE: ${{ inputs.file }}
+        NEEDS: ${{ inputs.needs }}
+        SLACK_WEBHOOK_URL: ${{ inputs.webhook }}
+        LABEL: ${{ inputs.label }}
+        REAL_JOB: ${{ inputs.real-job }}
+        SKIPPED: ${{ inputs.skipped }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        RUN_ID: ${{ github.run_id }}
+      run: |
+        if [ -z "$SLACK_WEBHOOK_URL" ]; then
+          echo "::notice::SLACK_NIGHTLY_WEBHOOK_URL is not set, so $WORKFLOW was not checked for Slack."
+          exit 0
+        fi
+        previous=""
+        gh api "repos/$GH_REPO/actions/workflows/$FILE/runs?branch=main&status=completed&per_page=30" \
+          --jq ".workflow_runs[] | select(.id != $RUN_ID and (.conclusion == \"success\" or .conclusion == \"failure\")) | \"\(.id) \(.conclusion)\"" \
+          > "$RUNNER_TEMP/runs"
+        while read -r id conclusion; do
+          if [ "$conclusion" = success ] && [ -n "$REAL_JOB" ]; then
+            ran=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
+              --jq "[.jobs[] | select(.name == \"$REAL_JOB\" and .conclusion != \"skipped\")] | length")
+            [ "$ran" = 0 ] && continue
+          fi
+          previous=$conclusion
+          break
+        done < "$RUNNER_TEMP/runs"
+        issues='[]'
+        if [ -n "$LABEL" ]; then
+          issues=$(gh issue list --label "$LABEL" --state all --limit 10 --json number,url,state)
+        fi
+        flags=()
+        if [ "$SKIPPED" = true ]; then
+          flags+=(--skipped)
+        fi
+        printf '%s' "$issues" | python3 backend/ci_scripts/ci_alert.py \
+          --workflow "$WORKFLOW" --run-url "$RUN_URL" --needs "$NEEDS" --previous "$previous" \
+          "${flags[@]}" > "$RUNNER_TEMP/alert.json"
+        if [ ! -s "$RUNNER_TEMP/alert.json" ]; then
+          echo "$WORKFLOW needs no Slack message."
+          exit 0
+        fi
+        if ! curl --fail --silent --show-error --max-time 30 \
+          -H 'Content-type: application/json' \
+          --data @"$RUNNER_TEMP/alert.json" "$SLACK_WEBHOOK_URL"; then
+          echo "::warning::Posting the $WORKFLOW result to Slack failed."
+        fi
