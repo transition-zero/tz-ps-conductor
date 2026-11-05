@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_ports import ProvisioningError
+from tz_ps_solver_sienna import provisioning
 from tz_ps_solver_sienna.provisioning import SubprocessRunner
 
 
@@ -198,3 +199,14 @@ def test_a_command_that_cannot_start_is_a_provisioning_error(tmp_path: Path) -> 
     # Act / Assert
     with pytest.raises(ProvisioningError, match="no-such-juliaup"):
         SubprocessRunner().run([str(missing), "--version"])
+
+
+def test_a_captured_command_that_hangs_is_a_provisioning_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(provisioning, "CAPTURED_COMMAND_TIMEOUT_SECONDS", 0.2)
+
+    # Act / Assert
+    with pytest.raises(ProvisioningError, match="did not answer"):
+        SubprocessRunner().read_output([sys.executable, "-c", "import time; time.sleep(30)"])
