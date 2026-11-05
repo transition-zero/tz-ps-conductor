@@ -4,9 +4,10 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { createContext, use, useState } from "react";
 import { RunLink, runFacts } from "#/features/networks/latest-run";
 import { projectLabel } from "#/features/projects/reserved-project";
+import type { DataGridCellProps, DataGridColumn } from "#/lib/data-grid";
 import { formatCount } from "#/lib/format-number";
 import { shortId } from "#/lib/short-id";
 import type { Run } from "#/sdk/generated/model/run";
@@ -20,12 +21,114 @@ import {
 	PageHeaderHeading,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { ValuesGrid, valueColumn } from "./cells";
 import { runComparisonSearch } from "./run-comparison";
 import { formatObjective } from "./run-format";
 import { RunPill } from "./run-status";
 
 const PAGE_SIZE = 50;
 const MAX_COMPARED = 10;
+
+const ChosenContext = createContext<{
+	isChosen: (run: Run) => boolean;
+	toggle: (run: Run, checked: boolean) => void;
+	full: boolean;
+}>({ isChosen: () => false, toggle: () => {}, full: false });
+
+function ChooseCell({ data: run }: DataGridCellProps<Run>) {
+	const { isChosen, toggle, full } = use(ChosenContext);
+	return run?.status === "succeeded" ? (
+		<Checkbox
+			aria-label={`Choose run ${shortId(run.id)}`}
+			checked={isChosen(run)}
+			disabled={!isChosen(run) && full}
+			onCheckedChange={(checked) => toggle(run, checked === true)}
+		/>
+	) : null;
+}
+
+function NetworkCell({ data: run }: DataGridCellProps<Run>) {
+	if (run === undefined) {
+		return null;
+	}
+	return run.network == null ? (
+		shortId(run.id)
+	) : (
+		<Link
+			to="/projects/$project/networks/$name"
+			params={{ project: run.network.project, name: run.network.name }}
+			className="text-link"
+		>
+			{run.network.name}
+		</Link>
+	);
+}
+
+const COLUMNS: DataGridColumn<Run>[] = [
+	{
+		colId: "choose",
+		headerName: "Choose",
+		cellRenderer: ChooseCell,
+		sortable: false,
+		exported: false,
+		width: 100,
+	},
+	{
+		colId: "status",
+		headerName: "Status",
+		valueGetter: ({ data }) => data?.status,
+		cellRenderer: ({ data }: DataGridCellProps<Run>) =>
+			data ? <RunPill run={data} /> : null,
+		width: 150,
+	},
+	{
+		colId: "network",
+		headerName: "Network",
+		valueGetter: ({ data }) =>
+			data && (data.network == null ? shortId(data.id) : data.network.name),
+		cellRenderer: NetworkCell,
+		cellClass: "font-mono",
+		flex: 1,
+		minWidth: 160,
+	},
+	{
+		colId: "project",
+		headerName: "Project",
+		valueGetter: ({ data }) =>
+			data?.network == null ? "—" : projectLabel(data.network.project),
+		flex: 1,
+		minWidth: 140,
+	},
+	{
+		colId: "when",
+		headerName: "When",
+		valueGetter: ({ data }) =>
+			data && (data.finished_at ?? data.started_at ?? data.submitted_at),
+		valueFormatter: ({ data }) => (data ? runFacts(data) : ""),
+		cellClass: "text-muted-foreground",
+		flex: 1,
+		minWidth: 220,
+	},
+	valueColumn<Run>({
+		colId: "objective",
+		headerName: "Objective",
+		exportHeader: "Objective",
+		cell: (run) => run.objective,
+		format: (cell) => (cell == null ? "—" : formatObjective(cell)),
+	}),
+	{
+		colId: "run",
+		headerName: "Run",
+		valueGetter: ({ data }) => data?.id,
+		cellRenderer: ({ data }: DataGridCellProps<Run>) =>
+			data ? <RunLink run={data} /> : null,
+		sortable: false,
+		exported: false,
+		width: 160,
+	},
+];
+
+const runId = (run: Run) => run.id;
 
 function runsQueryOptions(offset: number) {
 	return {
@@ -82,91 +185,20 @@ export function RunsPage() {
 			) : (
 				page !== undefined && (
 					<>
-						<div className="overflow-auto rounded-xl bg-card ring-1 ring-foreground/10">
-							<table
-								aria-label="Runs"
-								className="w-full whitespace-nowrap text-sm"
-							>
-								<thead className="text-muted-foreground text-xs">
-									<tr>
-										<th scope="col" className="w-0 px-3 py-2">
-											<span className="sr-only">Choose</span>
-										</th>
-										{[
-											"Status",
-											"Network",
-											"Project",
-											"When",
-											"Objective",
-											"",
-										].map((heading) => (
-											<th
-												key={heading}
-												scope="col"
-												className="px-3 py-2 text-start font-normal uppercase tracking-wide"
-											>
-												{heading}
-											</th>
-										))}
-									</tr>
-								</thead>
-								<tbody>
-									{page.items.map((run) => (
-										<tr key={run.id} className="border-t">
-											<td className="px-3 py-1.5">
-												{run.status === "succeeded" && (
-													<Checkbox
-														aria-label={`Choose run ${shortId(run.id)}`}
-														checked={isChosen(run)}
-														disabled={
-															!isChosen(run) && chosen.length >= MAX_COMPARED
-														}
-														onCheckedChange={(checked) =>
-															toggle(run, checked === true)
-														}
-													/>
-												)}
-											</td>
-											<td className="px-3 py-1.5">
-												<RunPill run={run} />
-											</td>
-											<td className="px-3 py-1.5 font-mono">
-												{run.network == null ? (
-													shortId(run.id)
-												) : (
-													<Link
-														to="/projects/$project/networks/$name"
-														params={{
-															project: run.network.project,
-															name: run.network.name,
-														}}
-														className="text-link"
-													>
-														{run.network.name}
-													</Link>
-												)}
-											</td>
-											<td className="px-3 py-1.5">
-												{run.network == null
-													? "—"
-													: projectLabel(run.network.project)}
-											</td>
-											<td className="px-3 py-1.5 text-muted-foreground">
-												{runFacts(run)}
-											</td>
-											<td className="px-3 py-1.5 tabular-nums">
-												{run.objective == null
-													? "—"
-													: formatObjective(run.objective)}
-											</td>
-											<td className="px-3 py-1.5 text-end">
-												<RunLink run={run} />
-											</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
-						</div>
+						<ChosenContext
+							value={{
+								isChosen,
+								toggle,
+								full: chosen.length >= MAX_COMPARED,
+							}}
+						>
+							<ValuesGrid
+								columns={COLUMNS}
+								rows={page.items}
+								rowId={runId}
+								height="h-[32rem]"
+							/>
+						</ChosenContext>
 						{page.total > PAGE_SIZE && (
 							<div className="flex items-center justify-end gap-2 text-sm">
 								<span className="text-muted-foreground">

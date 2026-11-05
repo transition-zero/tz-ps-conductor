@@ -11,6 +11,7 @@ import {
 	run,
 	runPage,
 } from "#/test/fixtures";
+import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { renderWithRouter, screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
 
@@ -41,9 +42,27 @@ describe("Runs page", () => {
 		await renderWithRouter({ initialLocation: "/runs" });
 
 		// Assert
-		const table = await screen.findByRole("table", { name: "Runs" });
-		expect(within(table).getAllByRole("row")).toHaveLength(RUNS.length + 1);
-		expect(within(table).getByText("nordic-wind")).toBeVisible();
+		const table = await findGrid();
+		expect(headersOf(table)).toEqual([
+			"Choose",
+			"Status",
+			"Network",
+			"Project",
+			"When",
+			"Objective",
+			"Run",
+		]);
+		expect(rowsOf(table).map((cells) => cells[2])).toEqual([
+			"iberia-base",
+			"nordic-wind",
+			"iberia-base",
+		]);
+		expect(
+			within(table).getByRole("link", { name: "nordic-wind" }),
+		).toHaveAttribute("href", "/projects/Nordics/networks/nordic-wind");
+		expect(
+			within(table).getAllByRole("link", { name: /View (results|log)/ }),
+		).toHaveLength(RUNS.length);
 	});
 
 	test("two finished runs chosen open their comparison, in the order chosen", async () => {
@@ -69,7 +88,7 @@ describe("Runs page", () => {
 			}),
 		);
 		await renderWithRouter({ initialLocation: "/runs" });
-		const table = await screen.findByRole("table", { name: "Runs" });
+		const table = await findGrid();
 		const compare = screen.getByRole("button", { name: "Compare" });
 		expect(compare).toBeDisabled();
 		expect(
@@ -109,7 +128,7 @@ describe("Runs page", () => {
 		);
 		server.use(getListRunsMockHandler(runPage(many)));
 		await renderWithRouter({ initialLocation: "/runs" });
-		const table = await screen.findByRole("table", { name: "Runs" });
+		const table = await findGrid();
 		const boxes = within(table).getAllByRole("checkbox");
 
 		// Act
