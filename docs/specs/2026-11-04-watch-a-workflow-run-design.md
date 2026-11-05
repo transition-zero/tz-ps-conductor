@@ -115,8 +115,9 @@ Out of scope, and the milestone that adds it:
 
 This is the workflow of milestone 1, as its proving notebook builds and runs it
 (`docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`, sections 2 and 3,
-milestone 1 stack, #1169), with the changes of decisions 3 and 24. The notebook writes to
-the default storage root, as the desktop app does.
+milestone 1 stack, #1169), with the changes of decisions 3 and 24. The notebook writes to a
+temporary storage root, as every example notebook does. To watch its run in the browser,
+point the server at that root.
 
 ```python
 from tz_ps_composer import Project
