@@ -14,6 +14,7 @@ from tz_ps_workflow._graph import (
     Step,
     StepCall,
     WorkflowGraph,
+    iterate_loops_in_pass,
 )
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._step_keys import build_pass_key, build_step_key_in_pass, find_pass_number
@@ -168,7 +169,7 @@ class _Walk:
         yield from self.iterate_block(after, finished.build_skipped_place())
 
     def _holds_stopped_loop(self, loop: LoopStep, place: _Place) -> bool:
-        inner_loops = _iterate_loops_in_pass(loop.steps)
+        inner_loops = iterate_loops_in_pass(loop.steps)
         return any(self._has_stopped_run(inner, place) for inner in inner_loops)
 
     def _has_stopped_run(self, loop: LoopStep, place: _Place) -> bool:
@@ -223,15 +224,6 @@ def _can_run_without_record(steps: Iterable[Step]) -> bool:
         and (_can_run_without_record(step.then) or _can_run_without_record(step.otherwise))
         for step in steps
     )
-
-
-def _iterate_loops_in_pass(steps: Iterable[Step]) -> Iterator[LoopStep]:
-    """Not a loop inside one of these loops, which runs in a pass of its own."""
-    for step in steps:
-        if isinstance(step, LoopStep):
-            yield step
-        elif isinstance(step, ConditionStep):
-            yield from _iterate_loops_in_pass((*step.then, *step.otherwise))
 
 
 def _build_blocks_around_finish_check(
