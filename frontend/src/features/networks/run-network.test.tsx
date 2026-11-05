@@ -1745,3 +1745,32 @@ test("a run the server refuses sends no run_started", async () => {
 	await screen.findByText("The network has no buses.");
 	expect(track).not.toHaveBeenCalled();
 });
+
+test("a run started from the network page and never opened sends run_ended once, when the page's poll sees it finish", async () => {
+	// Arrange
+	pollEveryTick();
+	const track = startUserpilot();
+	const posted = arrangeCreate();
+	arrangeNetwork({ landed: () => posted.length > 0 });
+	arrangeRuns([], [RUNNING], [SUCCEEDED]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(track).not.toHaveBeenCalledWith("run_ended", expect.anything());
+
+	// Act
+	await tick();
+	await tick();
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Succeeded");
+	await tick(20_000);
+	expect(track.mock.calls.filter(([event]) => event === "run_ended")).toEqual([
+		["run_ended", { outcome: "succeeded" }],
+	]);
+});

@@ -12,7 +12,6 @@ import {
 } from "#/features/capabilities/capabilities";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
-import type { Outcome } from "#/features/product-tips/events";
 import { track } from "#/features/product-tips/track";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
@@ -142,15 +141,6 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 		seen.current = run;
 		const ended =
 			before.id === run.id && isInFlight(before) && !isInFlight(run);
-		if (ended) {
-			track("run_ended", {
-				outcome:
-					run.failure_reason === "infeasible"
-						? "infeasible"
-						: (run.status as Outcome),
-				...(run.failure_reason != null && { reason: run.failure_reason }),
-			});
-		}
 		if (run.network != null && ended) {
 			void invalidateLanded(queryClient, run.network.project, run.network.name);
 		}
