@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import {
+	AppMark,
 	BusGlyph,
 	CheckIcon,
 	ChevronDownIcon,
@@ -14,9 +15,10 @@ import {
 	TransformerGlyph,
 	XIcon,
 } from "@transitionzero/ui/icons";
-import { expect } from "storybook/test";
+import { expect, within } from "storybook/test";
 
 const GLYPHS = {
+	AppMark,
 	BusGlyph,
 	LineGlyph,
 	LinkGlyph,
@@ -72,5 +74,31 @@ export const Color: Story = {
 
 		await expect(path).not.toBeNull();
 		await expect(getComputedStyle(path as Element).fill).toBe("rgb(255, 0, 0)");
+	},
+};
+
+export const Mark: Story = {
+	render: () => (
+		<div className="flex items-center gap-4 text-foreground">
+			<AppMark size={32} />
+			<AppMark size={32} color="rgb(255, 0, 0)" aria-hidden="true" />
+		</div>
+	),
+	play: async ({ canvasElement }) => {
+		const mark = within(canvasElement).getByRole("img", {
+			name: "TransitionZero",
+		});
+		const hidden = canvasElement.querySelector(
+			"svg[aria-hidden]",
+		) as SVGSVGElement;
+
+		await expect(
+			getComputedStyle(mark.querySelector("path") as Element).fill,
+		).toBe(getComputedStyle(canvasElement.firstElementChild as Element).color);
+		await expect(hidden).not.toHaveAttribute("role");
+		await expect(hidden).not.toHaveAttribute("aria-label");
+		await expect(
+			getComputedStyle(hidden.querySelector("path") as Element).fill,
+		).toBe("rgb(255, 0, 0)");
 	},
 };
