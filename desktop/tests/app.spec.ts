@@ -1156,7 +1156,7 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 	await warning.getByRole("button", { name: "Apply when they finish" }).click();
 
 	// Assert
-	await expect(settings.getByRole("status")).toHaveText(
+	await expect(settings.locator("#pending")).toHaveText(
 		"Settings are waiting to apply. 2 solves are running.",
 		{ timeout: 5_000 },
 	);
@@ -1167,7 +1167,7 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 	expect(backendPids()).toHaveLength(1);
 	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
 	await expect.poll(() => backendPids().length).toBe(2);
-	await expect(settings.getByRole("status")).toBeHidden();
+	await expect(settings.locator("#pending")).toBeHidden();
 	await expect(page.getByText("fake backend")).toBeVisible();
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(documentsStarted().at(-1)).toMatchObject({
@@ -1223,7 +1223,7 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 		.getByRole("alertdialog")
 		.getByRole("button", { name: "Apply when they finish" })
 		.click();
-	await expect(settings.getByRole("status")).toContainText("waiting to apply", {
+	await expect(settings.locator("#pending")).toContainText("waiting to apply", {
 		timeout: 5_000,
 	});
 	await settings.close();
