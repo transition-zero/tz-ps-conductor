@@ -123,6 +123,19 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 			}),
 		],
 	}),
+	links: componentTypeDescription("Link", "links", {
+		fields: [
+			field("bus0", {
+				value_type: "string",
+				references: fieldReference("Bus"),
+			}),
+			field("bus1", {
+				value_type: "string",
+				references: fieldReference("Bus"),
+			}),
+			field("p_nom", { kind: "variable", unit: "MW" }),
+		],
+	}),
 	generators: componentTypeDescription("Generator", "generators", {
 		fields: [
 			field("bus", { value_type: "string", references: fieldReference("Bus") }),
@@ -149,6 +162,7 @@ function serveTypes() {
 			componentTypeSummaryPage([
 				componentTypeSummary("Bus", "buses"),
 				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Link", "links"),
 			]),
 		),
 		getGetFrameworkComponentTypeMockHandler(
@@ -374,6 +388,29 @@ test("in a filter, a key naming a component is offered as bus → Bus, and after
 	// Assert
 	await waitFor(() =>
 		expect(optionLabels()).toEqual(["name", "carrier", "bus→ Bus"]),
+	);
+	await userEvent.type(box, "bus.");
+	await waitFor(() => expect(optionTexts()).toEqual(["carrier", "v_nom"]));
+});
+
+test("in a link's filter, bus is offered as bus → Bus, and after its dot the fields of the Bus", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(Link[[");
+
+	// Assert
+	await waitFor(() =>
+		expect(optionLabels()).toEqual([
+			"name",
+			"carrier",
+			"bus→ Bus",
+			"bus0→ Bus",
+			"bus1→ Bus",
+		]),
 	);
 	await userEvent.type(box, "bus.");
 	await waitFor(() => expect(optionTexts()).toEqual(["carrier", "v_nom"]));

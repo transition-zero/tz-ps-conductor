@@ -23,7 +23,11 @@ import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Textarea } from "#/ui/components/textarea";
-import { targetOf, typeFieldsQueryOptions } from "./expression-fields";
+import {
+	fieldOfFilterKey,
+	targetOf,
+	typeFieldsQueryOptions,
+} from "./expression-fields";
 
 const DIMENSIONS = ["components", "time"];
 
@@ -89,10 +93,11 @@ export function ConstraintEditor({
 		completion?.kind === "attribute" || completion?.kind === "key"
 			? completion.step
 			: undefined;
-	const target =
-		step === undefined
-			? undefined
-			: targetOf(fields?.find(({ name }) => name === step));
+	const stepField =
+		completion?.kind === "key"
+			? fieldOfFilterKey(fields ?? [], step ?? "")
+			: fields?.find(({ name }) => name === step);
+	const target = step === undefined ? undefined : targetOf(stepField);
 	const targetFields = useQuery(
 		typeFieldsQueryOptions(network.framework, types.data, target),
 	).data?.fields;
@@ -307,7 +312,7 @@ function offersOf(
 		const held = quantities.filter(({ type }) => type === completion.type);
 		const keys = [...new Set(held.flatMap(({ filter_keys }) => filter_keys))];
 		return offersFor(completion, keys).map((text) => {
-			const target = targetOf(fields.find(({ name }) => name === text));
+			const target = targetOf(fieldOfFilterKey(fields, text));
 			return target === undefined ? { text } : { text, hint: `→ ${target}` };
 		});
 	}
