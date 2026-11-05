@@ -30,6 +30,7 @@ const READ_ONLY_LABELS: Partial<AriaLabelConfig> = {
 
 const FIT_VIEW = { padding: 0.1, maxZoom: 1 };
 
+// The graph fills its parent, so the parent must have a height of its own.
 export function FlowGraph({
 	label,
 	items,

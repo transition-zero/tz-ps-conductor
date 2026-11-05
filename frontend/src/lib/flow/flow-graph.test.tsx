@@ -73,18 +73,46 @@ test("a box's description shows while the pointer is on its title, and describes
 	expect(solve).toHaveAccessibleDescription("Solves the network.");
 });
 
-test("the full text of a line's value shows while the pointer is on it", async () => {
+test("a box's tooltip shows the full text of its title with its description", async () => {
 	// Arrange
 	renderGraph();
-	const load = screen.getByRole("group", { name: "Load (load)" });
-	const value = within(load).getByText("base");
+	const solve = screen.getByRole("group", { name: "Solve (solve)" });
 
 	// Act
-	await userEvent.hover(value);
+	await userEvent.hover(within(solve).getByText("Solve"));
 
 	// Assert
-	expect(value).toHaveAttribute("title", "base");
+	expect(await screen.findByText("Solves the network.")).toBeVisible();
+	const shown = screen
+		.getAllByText("Solve")
+		.filter((title) => !solve.contains(title));
+	expect(shown).toHaveLength(1);
+	expect(shown[0]).toBeVisible();
 });
+
+test.each([
+	["a box's title", "Change (raise)", "Change"],
+	["a box's aside", "Load (load)", "load"],
+	["a line's name", "Load (load)", "input"],
+	["a line's value", "Load (load)", "base"],
+	["a note's title", "Loop input", "Loop input"],
+	["a group's title", "Loop until (raise-loop)", "Loop until"],
+])(
+	"the full text of %s shows while the pointer is on it",
+	async (_part, node, text) => {
+		// Arrange
+		renderGraph();
+		const cut = within(screen.getByRole("group", { name: node })).getByText(
+			text,
+		);
+
+		// Act
+		await userEvent.hover(cut);
+
+		// Assert
+		expect(cut).toHaveAttribute("title", text);
+	},
+);
 
 test("a group holds the nodes of its body", () => {
 	// Arrange
