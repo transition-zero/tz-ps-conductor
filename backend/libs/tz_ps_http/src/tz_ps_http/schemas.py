@@ -13,12 +13,15 @@ from pydantic import (
     JsonValue,
     RootModel,
     ValidationError,
+    field_validator,
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import AttributeKind
+from tz_ps_expressions import AttributeKind, find_measure
 from tz_ps_models import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
@@ -891,3 +894,40 @@ class RunResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+
+
+class MeasureQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    measures: list[str] = []
+    group_by: list[str] = [COMPONENT_TYPE_KEY, COMPONENT_KEY]
+    filters: dict[str, list[str]] = {}
+    over_time: bool = False
+
+    @field_validator("measures")
+    @classmethod
+    def _validate_declared_measures(cls, measures: list[str]) -> list[str]:
+        unknown = [name for name in measures if find_measure(name) is None]
+        if unknown:
+            raise ValueError(f"no measure is called {', '.join(map(repr, unknown))}")
+        return measures
+
+
+class MeasureRow(BaseModel):
+    group: dict[str, str | None]
+    total: float
+    values: list[float] | None
+
+
+class MeasureValues(BaseModel):
+    name: str
+    unit: str
+    dimensions: list[str]
+    rows: list[MeasureRow]
+
+
+class RunMeasures(BaseModel):
+    run_id: str
+    timesteps: list[str]
+    group_by: list[str]
+    measures: list[MeasureValues]

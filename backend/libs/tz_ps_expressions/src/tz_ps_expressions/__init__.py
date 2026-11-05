@@ -37,10 +37,20 @@ from tz_ps_expressions.errors import (
     ConstraintSyntaxError,
 )
 from tz_ps_expressions.kinds import AttributeKind
+from tz_ps_expressions.measures import (
+    MEASURES,
+    Measure,
+    find_measure,
+    list_framework_measures,
+)
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "MEASURES",
+    "Measure",
+    "find_measure",
+    "list_framework_measures",
     "AttributeFacts",
     "AttributeKind",
     "COMPONENTS",

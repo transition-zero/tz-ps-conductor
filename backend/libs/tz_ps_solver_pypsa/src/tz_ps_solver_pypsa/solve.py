@@ -6,6 +6,7 @@ import gc
 import logging
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -22,6 +23,7 @@ from tz_ps_solver_pypsa._custom_constraints import (
 )
 from tz_ps_solver_pypsa._input_handover import read_input_handover
 from tz_ps_solver_pypsa._limits_as_bounds import update_limits_as_bounds
+from tz_ps_solver_pypsa._measures import build_measure_values
 from tz_ps_solver_pypsa._optimize_call import (
     build_optimize_arguments,
     build_solver_banner,
@@ -95,11 +97,10 @@ def solve_handover(
         outcome.objective,
         outcome.seconds,
     )
-    write_output_handover(
-        request.output_handover,
-        build_solved_network(read.model, read.network, outcome),
-        limits,
-    )
+    solved = build_solved_network(read.model, read.network, outcome)
+    if request.output_handover.run_values is not None:
+        solved = replace(solved, run_values=build_measure_values(read.network))
+    write_output_handover(request.output_handover, solved, limits)
 
 
 def _get_objective(pypsa_network: pypsa.Network) -> float:

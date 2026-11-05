@@ -62,9 +62,11 @@ import type {
 } from 'msw';
 
 import type {
+  MeasureQuery,
   Run,
   RunCreate,
   RunLogPage,
+  RunMeasures,
   RunPage,
   RunResults
 } from '../model';
@@ -75,10 +77,11 @@ import {
   getGetRunLogResponseMock,
   getGetRunResponseMock,
   getGetRunResultsResponseMock,
-  getListRunsResponseMock
+  getListRunsResponseMock,
+  getQueryRunMeasuresResponseMock
 } from './runs.faker.ts';
 
-export { getCreateRunResponseMock, getListRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock } from './runs.faker.ts';
+export { getCreateRunResponseMock, getListRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock, getQueryRunMeasuresResponseMock } from './runs.faker.ts';
 
 
 export const getCreateRunMockHandler = (overrideResponse?: Run | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }, RunCreate>>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
@@ -152,11 +155,24 @@ export const getGetRunResultsMockHandler = (overrideResponse?: RunResults | ((in
       })
   }, options)
 }
+
+export const getQueryRunMeasuresMockHandler = (overrideResponse?: RunMeasures | ((info: Parameters<HttpResponseResolver<{ id: string }, MeasureQuery>>[0]) => Promise<RunMeasures> | RunMeasures), options?: RequestHandlerOptions) => {
+  return http.post<{ id: string }, MeasureQuery>('*/runs/:id/measures\\:query', async (info: Parameters<HttpResponseResolver<{ id: string }, MeasureQuery>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getQueryRunMeasuresResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getRunsMock = () => [
   getCreateRunMockHandler(),
   getListRunsMockHandler(),
   getGetRunMockHandler(),
   getCancelRunMockHandler(),
   getGetRunLogMockHandler(),
-  getGetRunResultsMockHandler()
+  getGetRunResultsMockHandler(),
+  getQueryRunMeasuresMockHandler()
 ]

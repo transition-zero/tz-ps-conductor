@@ -25,6 +25,7 @@ from tz_ps_datawarehouse import (
     ProjectHasNetworksError,
     ReservedProjectError,
     RunNotFoundError,
+    RunValuesNotKeptError,
     SeriesChangeRefusedError,
     StorageUnwritableError,
     UnknownResultError,
@@ -547,6 +548,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkRenameNotSupportedError: Problem(
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
+    RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")

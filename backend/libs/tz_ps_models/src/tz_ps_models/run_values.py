@@ -3,6 +3,8 @@ computed and, later, the per-cell duals of its constraints."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import NamedTuple
 
@@ -11,6 +13,7 @@ RUN_VALUES_COLUMNS = (
     "name",
     "component_type",
     "component_name",
+    "bus",
     "timestep_index",
     "value",
 )
@@ -19,6 +22,11 @@ RUN_VALUES_COLUMNS = (
 ``timestep_index`` is NULL on the row holding a value's total over the horizon, and a
 value that does not vary over time has that row alone. ``component_type`` and
 ``component_name`` are NULL on a value that belongs to no component.
+
+``bus`` is the bus the row's value is at, as the framework attributes it. A component
+can have one row per bus, as a branch's supply has one per port, and its rows then sum
+to its own value. ``bus`` is NULL where the writer gave none, and a file written before
+the column existed lacks it.
 """
 
 
@@ -32,3 +40,49 @@ class RunValueName(NamedTuple):
 
     kind: RunValueKind
     name: str
+
+
+COMPONENT_TYPE_KEY = "component_type"
+
+COMPONENT_KEY = "component"
+
+
+@dataclass(frozen=True)
+class RunValuesQuery:
+    """Which run values a read keeps, and how it groups them.
+
+    A key in ``filters`` or ``group_by`` is ``COMPONENT_TYPE_KEY``, ``COMPONENT_KEY`` or
+    an attribute the components hold as one value, such as ``carrier``, read as text.
+    ``bus`` reads each row's own ``bus``, so a branch counts at the bus of each port as
+    the framework attributes it, and a row with none reads its component's ``bus``. A
+    row whose key reads nothing groups under None, and no filter keeps it. ``filters``
+    keeps the rows that read one of the values given under every key.
+    An empty ``names`` keeps every name.
+    """
+
+    kind: RunValueKind = RunValueKind.MEASURE
+    names: frozenset[str] = frozenset()
+    filters: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    group_by: tuple[str, ...] = (COMPONENT_TYPE_KEY, COMPONENT_KEY)
+    is_over_time: bool = False
+    """Whether each group carries its values per timestep beside its total."""
+
+
+@dataclass(frozen=True)
+class RunValueGroup:
+    """The sum of one run value over the components of one group."""
+
+    name: str
+    group: tuple[str | None, ...]
+    """One value per key of the query's ``group_by``, in its order."""
+    total: float
+    values: tuple[float, ...] | None
+    """Per timestep, or None when the query asked for none or the value does not vary
+    over time."""
+
+
+@dataclass(frozen=True)
+class RunValueTable:
+    framework_name: str
+    timesteps: tuple[str, ...]
+    groups: tuple[RunValueGroup, ...]

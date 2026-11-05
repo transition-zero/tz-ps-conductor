@@ -32,6 +32,8 @@ from tz_ps_models import (
     RunLog,
     RunMeasurements,
     RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     RunView,
     SeriesIndex,
     SeriesSelection,
@@ -269,6 +271,13 @@ class SyncNetworkWarehouse:
     ) -> list[RunValueName]:
         return self._loop_thread.run_until_complete(
             self._networks.list_run_value_names(key, version_id=version_id)
+        )
+
+    def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_run_values(key, query, version_id=version_id)
         )
 
     def list_versions(

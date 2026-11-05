@@ -2216,6 +2216,106 @@ components:
         - unreadable_content
         - load_failed
 
+    MeasureQuery:
+      type: object
+      additionalProperties: false
+      description: |
+        Which measures to read and how to group them. A key in `group_by` or
+        `filters` is `component_type`, `component` (the component's name) or an
+        attribute each component holds as one value, such as `carrier` or
+        `bus`, read as text. A component that does not hold it groups under
+        null, and no filter keeps it.
+      properties:
+        measures:
+          type: array
+          items: {type: string}
+          default: []
+          description: >-
+            The measures to read, each one a framework declares. Empty reads
+            every measure the run's framework provides.
+        group_by:
+          type: array
+          items: {type: string}
+          default: [component_type, component]
+          description: The keys each row is grouped by, in order.
+        filters:
+          type: object
+          additionalProperties:
+            type: array
+            items: {type: string}
+          default: {}
+          description: >-
+            Keeps the components holding one of the values listed under every
+            key.
+        over_time:
+          type: boolean
+          default: false
+          description: >-
+            Whether a measure that varies over time answers each group's
+            values per timestep beside its total.
+
+    RunMeasures:
+      type: object
+      required: [run_id, timesteps, group_by, measures]
+      properties:
+        run_id: {type: string}
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The labels a row's `values` are indexed by.
+        group_by:
+          type: array
+          items: {type: string}
+        measures:
+          type: array
+          items: {$ref: '#/components/schemas/MeasureValues'}
+
+    MeasureValues:
+      type: object
+      required: [name, unit, dimensions, rows]
+      properties:
+        name: {type: string}
+        unit:
+          type: string
+          description: >-
+            The base unit every value is in: `MW`, `MWh` or `currency`. The
+            server never converts it.
+        dimensions:
+          type: array
+          items:
+            type: string
+            enum: [components, time]
+          description: >-
+            `components` alone for a measure that does not vary over time, and
+            `components` and `time` for one that does.
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/MeasureRow'}
+          description: One per group, sorted by the group's values, null first.
+
+    MeasureRow:
+      type: object
+      required: [group, total, values]
+      properties:
+        group:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: 'null'
+          description: The group's value under each key of `group_by`.
+        total:
+          type: number
+          description: The sum over the group's components and the whole horizon.
+        values:
+          oneOf:
+            - type: array
+              items: {type: number}
+            - type: 'null'
+          description: >-
+            Per timestep, when `over_time` was asked and the measure varies
+            over time; otherwise null.
+
     RunResults:
       type: object
       description: |
@@ -5373,6 +5473,56 @@ paths:
             either. It writes its result to a handover, not to a network version, so
             no result is stored for this route to read, in any state of the run
             (`/problems/result-not-stored`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/measures:query:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: query_run_measures
+      summary: Query the measures a completed run computed, grouped and filtered.
+      description: |
+        Sums the measures the run's solve computed per component into the groups
+        the body names, keeping the components its filters match, and answers
+        each measure with its unit. A run whose solve computed no measures
+        answers each measure with no rows. Writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MeasureQuery'}
+      responses:
+        '200':
+          description: The measures.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunMeasures'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The run has no results to read, as `GET /runs/{id}/results` answers:
+            `/problems/run-unfinished`, `/problems/run-cancelled` or
+            `/problems/results-expired`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The body is not valid, such as a measure no framework declares.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The server's storage keeps no measures
+            (`/problems/measures-not-kept`); `GET /capabilities` says so as
+            `run_measures`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

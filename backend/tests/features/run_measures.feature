@@ -1,0 +1,80 @@
+# Bound to tests/steps/run_measures.py and run by tests/test_features.py.
+#
+# The two-bus network: wind at north supplies 20 MW, the cheaper gas at north the other
+# 20 MW, 10 MW of which the link carries to south, where the dearer gas stays off. Over
+# two timesteps, gas at north supplies 40 MWh and the wind 40 MWh.
+
+Feature: Query the measures a run computed
+
+  Scenario Outline: A query by carrier and bus sums the component rows on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the run's "supply" is queried by component
+    Then the API answers 200
+    And the "supply" is in "MWh" over "components, time"
+    And generator "gas_north" has a "supply" of 40.0
+    When the run's "supply" is queried by "carrier, bus" where "carrier" is "gas"
+    Then the API answers 200
+    And group "gas, north" has a "supply" of 40.0
+    And every "supply" group's "carrier" is "gas"
+    And each group's "supply" is the sum of its components' rows
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: A branch supplies the bus it delivers into, and withdraws from the one it draws on
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the run's "supply" is queried by "bus" where "component_type" is "Link"
+    Then the API answers 200
+    And group "south" has a "supply" of 20.0
+    And group "north" has a "supply" of 0.0
+    When the run's "withdrawal" is queried by "bus" where "component_type" is "Link"
+    Then the API answers 200
+    And group "north" has a "withdrawal" of 20.0
+    And group "south" has a "withdrawal" of 0.0
+
+  Scenario: A unit that did not run supplied nothing, and its group answers zero
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the run's "supply" is queried by "bus" where "carrier" is "gas"
+    Then the API answers 200
+    And group "south" has a "supply" of 0.0
+
+  Scenario: A query over time answers each group's values per timestep
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the run's "supply" is queried by "carrier" over time
+    Then the API answers 200
+    And the measures name the timesteps "t0, t1"
+    And group "wind" has a "supply" of 20.0 then 20.0
+
+  Scenario: A static measure has no values per timestep
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the run's "installed_capacity" is queried by "carrier" over time
+    Then the API answers 200
+    And the "installed_capacity" is in "MW" over "components"
+    And group "wind" has an "installed_capacity" of 20.0 and no values per timestep
+
+  Scenario: A query naming no measure answers every measure the framework provides
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When every measure of the run is queried
+    Then the API answers 200
+    And the measures are "optimal_capacity, installed_capacity, supply, withdrawal, capex, opex, revenue"
+
+  Scenario: A measure no framework declares is refused
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the run's "sunshine" is queried by component
+    Then the API answers 422
+    And the problem is a "validation-failed"
+
+  Scenario: The measures of a run that does not exist are not found
+    Given a running API against an empty warehouse
+    When the measures of run "no-such-run" are queried
+    Then the API answers 404
+    And the problem is a "run-not-found"
