@@ -139,7 +139,7 @@ class _Walk:
 
     def _iterate_finished_pass(self, loop: LoopStep, place: _Place) -> Iterator[NodeState]:
         """The "finished when" test ended the loop in this pass, so no step after it ran."""
-        before, after = _split_at_finish_check(loop.body)
+        before, after = _build_blocks_around_finish_check(loop.body)
         yield from self.iterate_block(before, place, is_passed=True)
         yield from self.iterate_block(after, place.build_skipped_place(), is_passed=True)
 
@@ -201,7 +201,7 @@ def _can_run_without_row(steps: Iterable[Step]) -> bool:
     )
 
 
-def _split_at_finish_check(
+def _build_blocks_around_finish_check(
     body: Sequence[Step | FinishCheck],
 ) -> tuple[list[Step], list[Step]]:
     position = next(
