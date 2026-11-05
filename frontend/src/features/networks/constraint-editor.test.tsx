@@ -379,6 +379,23 @@ test("in a filter, a key naming a component is offered as bus → Bus, and after
 	await waitFor(() => expect(optionTexts()).toEqual(["carrier", "v_nom"]));
 });
 
+test("the reference at the cursor is the textarea's description, so it is read on focus", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(box, 'sum(Generator[carrier="gas"].p) <= 5');
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			'Active power (MW) of each Generator whose carrier is "gas", at each timestep. A variable.',
+		),
+	);
+});
+
 test("the reference at the cursor reads in words, its filters and steps included", async () => {
 	// Arrange
 	serveNetwork();

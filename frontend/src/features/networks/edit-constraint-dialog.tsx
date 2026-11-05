@@ -1,7 +1,7 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
@@ -132,6 +132,7 @@ function ConstraintForm({
 	const { refusal, reset, show, clear } = useRefusal<ConstraintField>();
 	const [refused, setRefused] = useState<Refused | undefined>(undefined);
 	const [cursor, setCursor] = useState(0);
+	const readingId = useId();
 	const write = useWriteNetworkConstraints({
 		request: { headers: ifMatch(base.version) },
 	});
@@ -389,6 +390,7 @@ function ConstraintForm({
 										field.handleChange(next);
 									}}
 									onCursorChange={setCursor}
+									aria-describedby={readingId}
 									problemAt={underlineAt}
 								/>
 							</FieldControl>
@@ -425,6 +427,7 @@ function ConstraintForm({
 								mode="constraint"
 								text={field.state.value}
 								cursor={cursor}
+								id={readingId}
 							/>
 						</Field>
 					);
