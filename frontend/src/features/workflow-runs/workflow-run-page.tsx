@@ -38,6 +38,7 @@ import { WorkflowRunCode } from "./workflow-run-code";
 import {
 	isWorkflowRunInFlight,
 	NodeStatusPill,
+	secondsTaken,
 	WorkflowRunPill,
 	workflowRunName,
 } from "./workflow-run-status";
@@ -162,11 +163,8 @@ function describeRunTime(run: WorkflowRun): ReactNode {
 	if (isWorkflowRunInFlight(run)) {
 		return <Elapsed since={run.started_at} />;
 	}
-	return run.finished_at === null
-		? null
-		: formatElapsed(
-				(Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1_000,
-			);
+	const seconds = secondsTaken(run);
+	return seconds === undefined ? null : formatElapsed(seconds);
 }
 
 function RunGraph({ id }: { id: string }) {

@@ -44,30 +44,29 @@ export function markStatus<Item extends FlowBox | FlowGroup>(
 	if (node === undefined) {
 		return item;
 	}
-	const reason =
-		node.detail === null ? [] : [{ name: "reason", value: node.detail }];
 	return {
 		...item,
 		status: describeNodeStatus(node.status),
-		lines: [...(item.lines ?? []), ...reason],
+		...(node.detail !== null && { reason: node.detail }),
 	};
 }
 
 export function enterLoop(
 	place: RunPlace | undefined,
-	loop: WorkflowRunNode | undefined,
+	loopNode: WorkflowRunNode | undefined,
 ): LoopPasses | undefined {
-	if (place === undefined || loop === undefined) {
+	if (place === undefined || loopNode === undefined) {
 		return undefined;
 	}
 	const { nodes, selected, onSelect } = place.statuses;
-	const passes = nodes.passes.filter((pass) => pass.loop_key === loop.step_key);
-	const shown = choosePass(passes, selected[loop.step_key]);
+	const loopKey = loopNode.step_key;
+	const passes = nodes.passes.filter((pass) => pass.loop_key === loopKey);
+	const shown = choosePass(passes, selected[loopKey]);
 	if (shown === undefined) {
 		return undefined;
 	}
 	return {
-		strip: buildStrip(passes, shown, (pass) => onSelect(loop.step_key, pass)),
+		strip: buildStrip(passes, shown, (pass) => onSelect(loopKey, pass)),
 		body: { statuses: place.statuses, passes: [...place.passes, shown] },
 	};
 }

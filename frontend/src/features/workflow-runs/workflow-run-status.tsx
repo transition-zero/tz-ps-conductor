@@ -40,6 +40,15 @@ export function isWorkflowRunInFlight(
 	return run?.status === "queued" || run?.status === "running";
 }
 
+export function secondsTaken(
+	run: Pick<WorkflowRun, "started_at" | "finished_at">,
+): number | undefined {
+	if (run.started_at === null || run.finished_at === null) {
+		return undefined;
+	}
+	return (Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1_000;
+}
+
 export function describeNodeStatus(status: NodeStatus): FlowStatus {
 	return {
 		tone: TONE[status],

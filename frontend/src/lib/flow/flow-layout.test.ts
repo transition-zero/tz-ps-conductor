@@ -186,3 +186,20 @@ test("a link is an edge beside the column, and a link to a node not drawn is non
 			]),
 	).toEqual([["start", "raise", "link-in", "start to raise"]]);
 });
+
+test("a reason counts as one more line of its node", () => {
+	// Arrange
+	const items: FlowItem[] = [
+		{ ...box("check", 1), reason: "the network has no Generator 'gas'" },
+		{ ...box("solve"), reason: "infeasible" },
+	];
+
+	// Act
+	const nodes = placed(items);
+
+	// Assert
+	expect(nodes).toEqual([
+		{ id: "check", parentId: undefined, x: 0, y: 0, width: 288, height: 88 },
+		{ id: "solve", parentId: undefined, x: 0, y: 120, width: 288, height: 68 },
+	]);
+});

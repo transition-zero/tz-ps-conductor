@@ -71,7 +71,7 @@ function passesOf(loop: string) {
 	return within(node(loop)).getByRole("group", { name: "Passes" });
 }
 
-function chosenPassOf(loop: string) {
+function selectedPassOf(loop: string) {
 	return within(passesOf(loop)).getByRole("button", { pressed: true });
 }
 
@@ -104,6 +104,7 @@ function answerRunReads(...answers: WorkflowRun[]) {
 
 afterEach(() => {
 	vi.useRealTimers();
+	vi.restoreAllMocks();
 });
 
 interface Box {
@@ -708,6 +709,45 @@ test("a failed node shows its reason", async () => {
 	expect(within(node("Load (load)")).queryByText("reason")).toBeNull();
 });
 
+test("a failed step shows its reason after its arguments, apart from an argument named reason", async () => {
+	// Arrange
+	turnBetaModeOn();
+	const errors = vi.spyOn(console, "error");
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			keywords: { reason: "by hand" },
+		},
+	];
+	answerRun(graph);
+	answerNodes(
+		workflowRunNodes({
+			status: "failed",
+			nodes: [
+				workflowRunNode("load", {
+					status: "failed",
+					detail: "the network has no Generator 'gas'",
+				}),
+			],
+			passes: [],
+		}),
+	);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(
+		within(node("Load (load)"))
+			.getAllByRole("definition")
+			.map((value) => value.textContent),
+	).toEqual(['"by hand"', "the network has no Generator 'gas'"]);
+	expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
+});
+
 test("while a run is in progress, the running pass is selected, and the body's nodes show its statuses", async () => {
 	// Arrange
 	turnBetaModeOn();
@@ -723,7 +763,12 @@ test("while a run is in progress, the running pass is selected, and the body's n
 			.getAllByRole("button")
 			.map((pass) => pass.getAttribute("aria-label")),
 	).toEqual(["Pass 1: Infeasible", "Pass 2: Running"]);
-	expect(chosenPassOf("Loop until (raise-loop)")).toHaveAccessibleName(
+	expect(
+		within(passesOf("Loop until (raise-loop)"))
+			.getAllByRole("button")
+			.map(toneOf),
+	).toEqual(["warning", "active"]);
+	expect(selectedPassOf("Loop until (raise-loop)")).toHaveAccessibleName(
 		"Pass 2: Running",
 	);
 	expect(
@@ -749,7 +794,7 @@ test("a pass the modeller selects sets the statuses of the body's nodes, with th
 	);
 
 	// Assert
-	expect(chosenPassOf("Loop until (raise-loop)")).toHaveAccessibleName(
+	expect(selectedPassOf("Loop until (raise-loop)")).toHaveAccessibleName(
 		"Pass 1: Infeasible",
 	);
 	const solve = within(node("Solve (solve)"));
@@ -797,7 +842,7 @@ test("once the run ends, the last pass is selected", async () => {
 	await openRunPage();
 
 	// Assert
-	expect(chosenPassOf("Loop until (raise-loop)")).toHaveAccessibleName(
+	expect(selectedPassOf("Loop until (raise-loop)")).toHaveAccessibleName(
 		"Pass 2: Succeeded",
 	);
 	expect(within(node("Solve (solve)")).getByText("Succeeded")).toBeVisible();
@@ -880,7 +925,7 @@ test("a loop inside a loop has a strip for the passes inside the selected pass o
 
 	// Assert
 	expect(innerPasses()).toEqual(["Pass 1: Infeasible", "Pass 2: Succeeded"]);
-	expect(chosenPassOf("Loop until (inner)")).toHaveAccessibleName(
+	expect(selectedPassOf("Loop until (inner)")).toHaveAccessibleName(
 		"Pass 2: Succeeded",
 	);
 	expect(within(node("Solve (solve)")).getByText("Succeeded")).toBeVisible();
@@ -930,6 +975,8 @@ test("the header shows the status of the run and its time, which counts while th
 	await openRunPage();
 	expect(screen.getByText("Running")).toBeVisible();
 	expect(screen.getByText(/^4[23]s$/)).toBeVisible();
+	await act(() => vi.advanceTimersByTimeAsync(3_000));
+	expect(screen.getByText(/^4[56]s$/)).toBeVisible();
 
 	// Act
 	await act(() => vi.advanceTimersByTimeAsync(5_000));

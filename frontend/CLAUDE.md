@@ -223,7 +223,7 @@ them is a review finding. Paths are under `src/`.
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |
-| A workflow run's status as a pill; a node's or a step's; its name, or "Unnamed run" | `WorkflowRunPill`, `NodeStatusPill`, `workflowRunName` | `features/workflow-runs/workflow-run-status` |
+| A workflow run's status as a pill; a node's or a step's, or its tone, word and pulse; its name, or "Unnamed run"; whether it is in flight; the seconds it took | `WorkflowRunPill`, `NodeStatusPill`, `describeNodeStatus`, `workflowRunName`, `isWorkflowRunInFlight`, `secondsTaken` | `features/workflow-runs/workflow-run-status` |
 | A workflow's JSON form as a graph; a value of the form as a modeller writes it | `WorkflowGraph`, `formatWorkflowValue` | `features/workflow-runs/workflow-graph`, `workflow-values` |
 | A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
@@ -247,7 +247,7 @@ them is a review finding. Paths are under `src/`.
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
 | A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; one series by its own labels, `fitSeries` | `features/series/fit` |
-| A read-only graph of boxes, notes and groups, each placed below the one before it, a group's columns side by side inside it, a link drawn beside the column | `FlowGraph`, `FlowItem`, `FlowLink` | `lib/flow/flow-graph`, `flow-layout` |
+| A read-only graph of boxes, notes and groups, each placed below the one before it, a group's columns side by side inside it, a link drawn beside the column; a status pill in the header of a box or a group, a reason below its lines, and a strip of selectable dots below a group's lines | `FlowGraph`, `FlowItem`, `FlowLink`, `FlowStatus`, `FlowStrip` | `lib/flow/flow-graph`, `flow-layout` |
 | A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a `highlight` band over a range of steps, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |

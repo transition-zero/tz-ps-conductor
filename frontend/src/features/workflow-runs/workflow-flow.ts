@@ -123,12 +123,12 @@ function buildLoop(
 		label: "Loop input",
 		title: "Loop input",
 	};
-	const run = findRunNode(scope.run, node.id);
-	const passes = enterLoop(scope.run, run);
+	const loopNode = findRunNode(scope.run, node.id);
+	const loopPasses = enterLoop(scope.run, loopNode);
 	const body = buildColumn(node.body, input, {
 		...scope,
 		loop: node.id,
-		run: passes?.body,
+		run: loopPasses?.body,
 	});
 	const group: FlowGroup = {
 		kind: "group",
@@ -140,10 +140,10 @@ function buildLoop(
 			line("max_passes", node.max_passes),
 			line("on_limit", node.on_limit),
 		],
-		...(passes !== undefined && { strip: passes.strip }),
+		...(loopPasses !== undefined && { strip: loopPasses.strip }),
 		columns: [body.items],
 	};
-	return { item: markStatus(group, run), links: body.links };
+	return { item: markStatus(group, loopNode), links: body.links };
 }
 
 // The finished-when test has no id in the form, and its loop has at most one.

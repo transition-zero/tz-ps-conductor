@@ -15,7 +15,11 @@ import { getListWorkflowRunsQueryOptions } from "#/sdk/generated/workflow-runs/w
 import { PageSection } from "#/ui/components/page-header";
 import { Pager } from "#/ui/components/pager";
 import { Skeleton } from "#/ui/components/skeleton";
-import { WorkflowRunPill, workflowRunName } from "./workflow-run-status";
+import {
+	secondsTaken,
+	WorkflowRunPill,
+	workflowRunName,
+} from "./workflow-run-status";
 
 const PAGE_SIZE = 10;
 
@@ -105,13 +109,6 @@ function RunTimes({ run }: { run: WorkflowRun }) {
 			{seconds !== undefined && ` · took ${formatSolveTime(seconds)}`}
 		</span>
 	);
-}
-
-function secondsTaken(run: WorkflowRun): number | undefined {
-	if (run.started_at === null || run.finished_at === null) {
-		return undefined;
-	}
-	return (Date.parse(run.finished_at) - Date.parse(run.started_at)) / 1_000;
 }
 
 function RunPager({

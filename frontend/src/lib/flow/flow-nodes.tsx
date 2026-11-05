@@ -33,7 +33,7 @@ function BoxNode({ data }: NodeProps<FlowBoxNode>) {
 				aside={data.aside}
 				status={data.status}
 			/>
-			<Lines lines={data.lines} />
+			<Lines lines={data.lines} reason={data.reason} />
 			<Handles />
 		</div>
 	);
@@ -56,7 +56,7 @@ function FrameNode({ data }: NodeProps<FlowGroupNode>) {
 				aside={data.aside}
 				status={data.status}
 			/>
-			<Lines lines={data.lines} />
+			<Lines lines={data.lines} reason={data.reason} />
 			<Strip strip={data.strip} />
 			<Handles />
 		</div>
@@ -127,27 +127,40 @@ function CutText({ text, className }: { text: string; className?: string }) {
 	);
 }
 
-function Lines({ lines = [] }: { lines: readonly FlowLine[] | undefined }) {
-	if (lines.length === 0) {
+function Lines({
+	lines = [],
+	reason,
+}: {
+	lines: readonly FlowLine[] | undefined;
+	reason: string | undefined;
+}) {
+	if (lines.length === 0 && reason === undefined) {
 		return null;
 	}
 	return (
 		<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-3 pb-2 text-xs leading-5">
 			{lines.map(({ name, value }) => (
-				<div key={name} className="contents">
-					<dt
-						className="truncate text-muted-foreground"
-						title={name}
-						style={HOVERABLE}
-					>
-						{name}
-					</dt>
-					<dd className="truncate font-mono" title={value} style={HOVERABLE}>
-						{value}
-					</dd>
-				</div>
+				<Line key={name} name={name} value={value} />
 			))}
+			{reason !== undefined && <Line name="reason" value={reason} />}
 		</dl>
+	);
+}
+
+function Line({ name, value }: FlowLine) {
+	return (
+		<div className="contents">
+			<dt
+				className="truncate text-muted-foreground"
+				title={name}
+				style={HOVERABLE}
+			>
+				{name}
+			</dt>
+			<dd className="truncate font-mono" title={value} style={HOVERABLE}>
+				{value}
+			</dd>
+		</div>
 	);
 }
 

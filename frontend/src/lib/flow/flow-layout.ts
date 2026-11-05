@@ -46,6 +46,7 @@ export interface FlowBox {
 	aside?: string;
 	status?: FlowStatus;
 	lines?: readonly FlowLine[];
+	reason?: string;
 }
 
 export interface FlowNote {
@@ -64,6 +65,7 @@ export interface FlowGroup {
 	aside?: string;
 	status?: FlowStatus;
 	lines?: readonly FlowLine[];
+	reason?: string;
 	strip?: FlowStrip;
 	columns: readonly (readonly FlowItem[])[];
 }
@@ -207,13 +209,12 @@ function measureColumn(items: readonly FlowItem[]): Size {
 
 function headerHeight(item: FlowBox | FlowGroup): number {
 	const hasStrip = item.kind === "group" && item.strip !== undefined;
-	return (
-		HEADER_HEIGHT + linesHeight(item.lines) + (hasStrip ? STRIP_HEIGHT : 0)
-	);
+	return HEADER_HEIGHT + linesHeight(item) + (hasStrip ? STRIP_HEIGHT : 0);
 }
 
-function linesHeight(lines: readonly FlowLine[] = []): number {
-	return lines.length === 0 ? 0 : lines.length * LINE_HEIGHT + LINES_PADDING;
+function linesHeight({ lines = [], reason }: FlowBox | FlowGroup): number {
+	const count = lines.length + (reason === undefined ? 0 : 1);
+	return count === 0 ? 0 : count * LINE_HEIGHT + LINES_PADDING;
 }
 
 function sum(values: readonly number[]): number {
