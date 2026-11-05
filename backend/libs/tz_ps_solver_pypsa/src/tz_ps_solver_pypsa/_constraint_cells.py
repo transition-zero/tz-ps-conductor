@@ -265,6 +265,11 @@ class CellBuilder:
             expression = expression * -efficiency
         elif attribute == "p1" and component_type in ("Line", "Transformer"):
             expression = -expression
+        losses = dict(self._network.model.variables.items()).get(f"{component_type}-loss")
+        if component_type == "Line" and attribute in ("p0", "p1") and losses is not None:
+            # PyPSA writes half of a line's loss onto each end's reported flow, and
+            # leaves a transformer's off both.
+            expression = expression + 0.5 * losses.sel({NAME: solved})
         return build_addition(_build_reindexed(expression, names), fixed)
 
     def _read_input(

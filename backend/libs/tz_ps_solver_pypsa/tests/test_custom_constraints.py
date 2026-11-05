@@ -302,6 +302,35 @@ def test_a_branch_flow_is_held_at_every_snapshot(
 
 
 @requires_pypsa
+@pytest.mark.parametrize(
+    ("attribute", "bound"), [("p0", ">= -5"), ("p1", "<= 5")], ids=["near end", "far end"]
+)
+def test_a_line_flow_is_held_with_its_losses(
+    build_three_node_network: Callable[..., NetworkModel], attribute: str, bound: str
+) -> None:
+    """Unconstrained, the tie carries about 9.8 from SA to VIC at one snapshot."""
+    # Arrange
+    # The buses keep v_nom 1. With s_nom 10 the first of two tangents sits at a flow of 5,
+    # where the loss is r × 25, 0.1 MW.
+    lossy = {**_TIE_LINE, "s_nom": 10.0, "r": 0.004}
+    flow = ("flow", f'sum(Line[bus0="VIC"].{attribute}, over=components) {bound}')
+    request = replace(
+        _request_for(build_three_node_network(flow, extra=(lossy,))),
+        params={"transmission_losses": 2},
+    )
+
+    # Act
+    written = PyPSASolver(SolverDependencies(object_store=InMemoryObjectStore())).solve(request)
+
+    # Assert
+    near = _series_of(written, "Line", "p0", "tie")
+    far = _series_of(written, "Line", "p1", "tie")
+    assert max(p0 + p1 for p0, p1 in zip(near, far, strict=True)) > 1e-6
+    reported = [-p0 for p0 in near] if attribute == "p0" else far
+    assert max(reported) == pytest.approx(5.0, abs=1e-6)
+
+
+@requires_pypsa
 def test_an_inactive_component_is_left_out(
     build_three_node_network: Callable[..., NetworkModel],
 ) -> None:
