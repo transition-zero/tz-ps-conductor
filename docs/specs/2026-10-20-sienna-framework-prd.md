@@ -730,16 +730,19 @@ Feature: Writing a Sienna network file
   from the frontend. The clean-machine path is a checkout, `make serve SIENNA=1` and
   `tz-ps-composer provision sienna`, because the Sienna packages are not in the release
   wheel.
-- **Tutorial notebook.** `c_sys5` run end to end under `docs/examples/sienna/`, tested in
-  CI as the other example notebooks are. RTS-GMLC as a round-trip example (import, edit,
-  write; it does not solve in this release), run nightly.
+- **Tutorial notebook.** `c_sys5` run end to end under `docs/examples/sienna/`, tested
+  on a machine where the solver runtime is provisioned. The nightly sienna-runtime
+  workflow runs it, and no pull request job does, because a provision takes about 25
+  minutes. RTS-GMLC as a round-trip example (import, edit, write; it does not solve in
+  this release), run nightly.
 - **Reference.** The thirteen component types and their attributes, the units
   convention and why Composer does not check it, which carried types refuse a run, how
   forecasts are carried, and how the runtime is provisioned on a laptop and in the
   `-sienna` image.
 - **Known differences.** Where a Sienna result and a PyPSA result for the same system
-  differ, and why, starting with storage end state (free in Sienna, cyclic by default in
-  PyPSA) and thermal minimums (always on in Sienna, none in PyPSA unless set).
+  differ, and why, starting with storage end state (free in Sienna; free by default in
+  PyPSA, and cyclic only when `cyclic_state_of_charge` is set) and thermal minimums
+  (always on in Sienna, none in PyPSA unless set).
 
 </details>
 

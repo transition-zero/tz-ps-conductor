@@ -189,6 +189,14 @@ Feature: Solving a Sienna network
     Then the new version has no output series and no objective
     And the solved Sienna version still reads back its results
 
+  # The c_sys5 example notebook builds both frames, so this runs it.
+  @julia
+  Scenario: Results frames compare the Sienna and PyPSA solves of one system
+    Given c_sys5 solved as a Sienna network and as a PyPSA network
+    When the benchmark engineer builds a results frame for each
+    Then both frames have a generator active power column per generator
+    And the frames join on snapshot and generator name
+
   Scenario: A julia on PATH with the project instantiated counts as provisioned
     Given no Composer-provisioned Sienna runtime, and a julia on PATH with the runtime project instantiated
     And c_sys5 imported and saved as a Sienna network

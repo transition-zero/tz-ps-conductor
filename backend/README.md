@@ -484,6 +484,11 @@ below it. Where that memory comes from depends on how the runtime runs:
 `sienna.container_cli` names the container CLI to use. Without it, Composer looks for
 `docker` on `PATH`, then `podman`.
 
+In the Sienna image, a Sienna solve counts as two processes for this sum: the solve process
+and the Julia runtime it starts. Each is under `solve_memory_limit_bytes`, so one solve can
+hold up to about twice the limit. On `c_sys5` the runtime alone peaks at about 2.2 GiB. See
+[the Sienna reference](../docs/examples/sienna/reference.md#memory).
+
 `compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
 and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap,
 where the machine has it, and can take a long time; without swap, or inside a container

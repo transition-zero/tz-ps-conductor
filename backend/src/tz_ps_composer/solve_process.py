@@ -20,6 +20,7 @@ from tz_ps_composer.dependencies import (
     build_object_store,
     discover_frameworks,
     get_config,
+    read_solver_config,
 )
 from tz_ps_composer.logging_config import configure_forwarded_logging
 
@@ -43,7 +44,7 @@ def _build_from_the_registry(
     storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
     dependencies = _build_solver_dependencies(storage, directory)
-    registry = SolverRegistry(dependencies)
+    registry = SolverRegistry(dependencies, read_config=read_solver_config)
     registry.discover_framework(request.framework)
     solver = registry.get_solver(request.framework)
     _load_solve_runtime(request.framework)

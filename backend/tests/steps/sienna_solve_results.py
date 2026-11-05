@@ -8,45 +8,33 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 import subprocess
 import sys
-import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import OBJECTIVE, SOLVE_TIME
-from tz_ps_ports import SolverDependencies
-from tz_ps_solver_sienna import SiennaSolver
-from tz_ps_solver_sienna.container import IMAGE_PROJECT, MOUNT, ContainerRuntime
-from tz_ps_solver_sienna.runtime import PROJECT as RUNTIME_PROJECT
-from tz_ps_solver_sienna.runtime import Runtime, find_runtime
-from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tests.steps.sienna_networks import FRAMEWORK, NETWORK, PROJECT
 from tests.steps.sienna_solve import SiennaSolveContext, configure, wait_for_the_outcome
 from tests.support import sienna_fixtures as fixtures
 from tests.support.sienna_files import C_SYS5, SiennaSystem, read_c_sys5
-from tests.support.sienna_provisioned import NOT_PROVISIONED, report_no_runtime
+from tests.support.sienna_provisioned import (
+    build_runtime_environment,
+    hold_the_runtime,
+    is_runtime_provisioned,
+    report_no_runtime,
+    solve_directly,
+)
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import clear_dependencies, get_config, get_runner
 
-# Read when the module is imported, before the autouse isolated_home fixture points HOME at
-# an empty directory, which would hide Julia's default depot under the real home.
-_PROVISIONED_HOME = Path.home()
-_PROVISIONED_PATH = os.environ.get("PATH", "")
-_PROVISIONED_DEPOT_PATH = os.environ.get("JULIA_DEPOT_PATH")
-_LOCK = Path(tempfile.gettempdir()) / "tz-ps-composer-sienna-runtime.lock"
-_DIRECT_SOLVE = Path(__file__).resolve().parents[1] / "support" / "sienna_direct_solve.jl"
-_DIRECT_TIMEOUT_SECONDS = 900.0
-_DIRECT_FLAGS = ("--startup-file=no", "--compiled-modules=existing", "--pkgimages=existing")
 _RELATIVE = 1e-6
 _ABSOLUTE = 1e-6
 _DISPATCH = "active_power_dispatch"
@@ -90,39 +78,8 @@ def sienna_results_context(tmp_path: Path) -> SiennaResultsContext:
 
 @pytest.fixture
 def one_sienna_runtime_at_a_time() -> Iterator[None]:
-    if sys.platform == "win32":
+    with hold_the_runtime():
         yield
-        return
-    import fcntl
-
-    with _LOCK.open("w") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(held, fcntl.LOCK_UN)
-
-
-def _find_provisioned_runtime() -> Runtime | None:
-    return find_runtime(
-        RUNTIME_PROJECT,
-        path=_PROVISIONED_PATH,
-        depot_path=_PROVISIONED_DEPOT_PATH,
-        user_home=_PROVISIONED_HOME,
-    )
-
-
-def _find_provisioned_container() -> ContainerRuntime | None:
-    """The pinned image, through the container CLI on the PATH the tests started with."""
-    with mock.patch.dict(os.environ, {"PATH": _PROVISIONED_PATH}):
-        return SiennaSolver(SolverDependencies(InMemoryObjectStore())).find_container_runtime()
-
-
-def _build_provisioned_depot_path() -> str:
-    """The depots ``find_runtime`` searched, named outright, so a runtime started under the
-    scenario's home still finds the packages in the default depot of the real one."""
-    named = [entry for entry in (_PROVISIONED_DEPOT_PATH or "").split(os.pathsep) if entry]
-    return os.pathsep.join([*named, str(_PROVISIONED_HOME / ".julia")])
 
 
 def _is_within_parity(value: float, reference: float) -> bool:
@@ -180,64 +137,6 @@ def _read_inputs(network: Network) -> dict[tuple[str, str, str], object]:
     }
 
 
-def _solve_directly(document: Path, scratch: Path, *, use_slacks: bool) -> dict[str, Any]:
-    # Not beside the document, which may be a committed fixture.
-    output = scratch / "direct.json"
-    slacks = "true" if use_slacks else "false"
-    runtime = _find_provisioned_runtime()
-    if runtime is not None:
-        command = [
-            str(runtime.julia),
-            *_DIRECT_FLAGS,
-            f"--project={RUNTIME_PROJECT}",
-            str(_DIRECT_SOLVE),
-            str(document),
-            slacks,
-            str(output),
-        ]
-    else:
-        command = _build_direct_container_command(document, scratch, slacks)
-    completed = subprocess.run(
-        command,
-        env={
-            **os.environ,
-            "HOME": str(_PROVISIONED_HOME),
-            "JULIA_DEPOT_PATH": _build_provisioned_depot_path(),
-        },
-        capture_output=True,
-        text=True,
-        timeout=_DIRECT_TIMEOUT_SECONDS,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr[-4000:]
-    loaded: dict[str, Any] = json.loads(output.read_text(encoding="utf-8"))
-    return loaded
-
-
-def _build_direct_container_command(document: Path, scratch: Path, slacks: str) -> list[str]:
-    container = _find_provisioned_container()
-    assert container is not None, NOT_PROVISIONED
-    return [
-        container.cli,
-        "run",
-        "--rm",
-        "--init",
-        "--pull=never",
-        *container.build_user_mapping(),
-        f"--volume={document.parent}:/sienna-document:ro",
-        f"--volume={_DIRECT_SOLVE.parent}:/sienna-support:ro",
-        f"--volume={scratch}:{MOUNT}",
-        container.pins.reference,
-        "julia",
-        *_DIRECT_FLAGS,
-        f"--project={IMAGE_PROJECT}",
-        f"/sienna-support/{_DIRECT_SOLVE.name}",
-        f"/sienna-document/{document.name}",
-        slacks,
-        f"{MOUNT}/direct.json",
-    ]
-
-
 def _read_held_run(context: SiennaSolveContext) -> Network:
     return _read_solved(context.held_run)
 
@@ -269,10 +168,10 @@ def _collect_dispatch(outputs: Outputs) -> dict[str, list[float]]:
 def _(one_sienna_runtime_at_a_time: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """The solver finds the provisioned runtime as it would outside the test: a julia through
     PATH and JULIA_DEPOT_PATH, or else the pinned image through the container CLI on PATH."""
-    if _find_provisioned_runtime() is None and _find_provisioned_container() is None:
+    if not is_runtime_provisioned():
         report_no_runtime()
-    monkeypatch.setenv("PATH", _PROVISIONED_PATH)
-    monkeypatch.setenv("JULIA_DEPOT_PATH", _build_provisioned_depot_path())
+    for name, value in build_runtime_environment().items():
+        monkeypatch.setenv(name, value)
 
 
 @given(parsers.parse("solve parameters with use_slacks {slacks}"))
@@ -470,7 +369,7 @@ def _direct(context: SiennaResultsContext, document: Path | None = None) -> dict
     if context.direct is None:
         source = document or context.document
         assert source is not None
-        context.direct = _solve_directly(source, context.scratch, use_slacks=context.use_slacks)
+        context.direct = solve_directly(source, context.scratch, use_slacks=context.use_slacks)
     return context.direct
 
 

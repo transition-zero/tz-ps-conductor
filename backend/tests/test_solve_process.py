@@ -7,7 +7,7 @@ import json
 import logging
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -52,9 +52,15 @@ class _Registry:
         self.solver = _UnsolvedSolver()
         self.dependencies: list[SolverDependencies] = []
         self.discovered: list[str] = []
+        self.read_config: Callable[[str], Mapping[str, object]] | None = None
 
-    def __call__(self, dependencies: SolverDependencies) -> _Registry:
+    def __call__(
+        self,
+        dependencies: SolverDependencies,
+        read_config: Callable[[str], Mapping[str, object]] | None = None,
+    ) -> _Registry:
         self.dependencies.append(dependencies)
+        self.read_config = read_config
         return self
 
     def discover_framework(self, framework: str) -> None:
@@ -177,6 +183,20 @@ class TestBuildPreparedSolve:
         # Assert
         (dependencies,) = registry.dependencies
         assert dependencies.runtime_allowances.solve_memory_limit_bytes == limit
+
+    def test_the_solver_reads_its_frameworks_section_of_the_config(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        section = {"start_up_seconds": 600}
+        monkeypatch.setenv(ENV_VAR, json.dumps({"sienna": section}))
+
+        # Act
+        _, registry, _ = _build_with(monkeypatch, tmp_path)
+
+        # Assert
+        assert registry.read_config is not None
+        assert registry.read_config("sienna") == section
 
     def test_the_solver_is_told_the_storage_root_the_api_gives_its_solvers(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

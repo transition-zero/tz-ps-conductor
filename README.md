@@ -24,8 +24,8 @@ options for executing models.
   conversion between models.
 - **Run fully locally.** A developer can install, run and complete a full workflow on their own machine
   without cloud resources. PyPSA and Calliope need nothing else. Sienna needs a container runtime, such
-  as Docker Desktop or Podman, and one image pull. The tool should work on Windows, ARM Mac and Linux
-  easily.
+  as Docker Desktop or Podman, and one image pull. While the image is private, the pull needs a login to
+  GHCR. The tool should work on Windows, ARM Mac and Linux easily.
 - **Python native.** All backend code will be developed in Python.
 - Has both a CLI (via Python) and UI (React-based front-end).
 

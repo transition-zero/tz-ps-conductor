@@ -89,6 +89,15 @@ def test_the_sizing_rule_states_the_sienna_runtime_minimum() -> None:
     assert f"`{MINIMUM_SOLVE_MEMORY_LIMIT_BYTES}`" in section
 
 
+def test_the_sizing_rule_counts_two_processes_for_a_sienna_solve() -> None:
+    # Act
+    section = _read_section(_SIZING_SECTION)
+
+    # Assert
+    assert "two processes" in section
+    assert "2.2 GiB" in section
+
+
 def _build_c_sys5_run_directory(directory: Path) -> Path:
     directory.mkdir()
     document = json.loads(_C_SYS5.read_text(encoding="utf-8"))

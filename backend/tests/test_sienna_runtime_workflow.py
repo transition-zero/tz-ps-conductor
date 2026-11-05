@@ -74,6 +74,7 @@ def test_the_solves_leg_provisions_the_runtime_and_solves_through_composer() -> 
     assert "-m julia" in _runs(solves)[memory]
     assert "-m julia" in _runs(solves)[features]
     assert solves["env"][RUNTIME_REQUIRED_VARIABLE] == "1"
+    assert not any("tests/test_examples_notebooks.py" in run for run in _runs(solves))
 
 
 def test_the_solves_leg_logs_in_to_ghcr_before_it_provisions_the_runtime() -> None:
