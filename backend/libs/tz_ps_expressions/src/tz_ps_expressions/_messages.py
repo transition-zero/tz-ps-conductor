@@ -29,19 +29,27 @@ def list_functions(group: str) -> frozenset[str]:
     return frozenset(_load_table()["functions"][group])
 
 
-def build_syntax_message(expected: frozenset[str], previous: str | None, found: str | None) -> str:
+def build_syntax_message(
+    expected: frozenset[str], previous: str | None, found: str | None, mode: str
+) -> str:
     """``expected`` and ``previous`` are token names as the grammar spells them, the end of
     the text as ``END_TOKEN``; ``found`` is the text of the token refused, None at the end.
-    The first entry of the table whose every condition holds names what was expected."""
+    ``mode`` is ``constraint`` or ``derived``. The first entry of the table whose every
+    condition holds names what was expected."""
     syntax = _load_table()["syntax"]
-    entry = next(entry for entry in syntax["expected"] if _is_match(entry, expected, previous))
+    entry = next(
+        entry for entry in syntax["expected"] if _is_match(entry, expected, previous, mode)
+    )
     found_text = syntax["end"] if found is None else _build_text(syntax["found"], {"text": found})
     return _build_text(syntax["message"], {"expected": entry["text"], "found": found_text})
 
 
-def _is_match(entry: Mapping[str, Any], expected: frozenset[str], previous: str | None) -> bool:
+def _is_match(
+    entry: Mapping[str, Any], expected: frozenset[str], previous: str | None, mode: str
+) -> bool:
     return (
-        ("includes" not in entry or set(entry["includes"]) <= expected)
+        entry.get("mode", mode) == mode
+        and ("includes" not in entry or set(entry["includes"]) <= expected)
         and ("tokens" not in entry or frozenset(entry["tokens"]) == expected)
         and ("after" not in entry or entry["after"] == previous)
     )

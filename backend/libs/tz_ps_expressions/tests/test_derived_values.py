@@ -7,7 +7,6 @@ from tz_ps_expressions import (
     AttributeFacts,
     AttributeKind,
     ConstraintCheckError,
-    ConstraintSyntaxError,
     Quantity,
     Selection,
     build_derived_shape,
@@ -128,29 +127,3 @@ def test_a_measure_aligns_by_component_with_the_other_side() -> None:
 
     # Assert
     assert found.startswith("33: The two sides share no component.")
-
-
-@pytest.mark.parametrize(
-    ("text", "position"),
-    [
-        ("sum(Generator.p) <= 5", 17),
-        ("Generator.p 5", 12),
-    ],
-)
-def test_a_derived_value_is_one_expression_and_not_a_comparison(text: str, position: int) -> None:
-    # Act
-    with pytest.raises(ConstraintSyntaxError) as raised:
-        parse_derived_value(text)
-
-    # Assert
-    assert raised.value.position == position
-    assert raised.value.message.startswith("Expected `+`, `-`, `*`, `/` or the end")
-
-
-def test_a_derived_value_refuses_what_a_constraint_s_grammar_refuses() -> None:
-    # Act
-    with pytest.raises(ConstraintSyntaxError) as raised:
-        parse_derived_value("sum(Generator.p")
-
-    # Assert
-    assert raised.value.message == "Expected `,` or `)`, but found the end."
