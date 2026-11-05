@@ -218,9 +218,10 @@ them is a review finding. Paths are under `src/`.
 | Saving a `Blob` as a file | `saveFile` | `lib/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
-| A read-only grid of values, as tall as its rows up to ten, then scrolling; a column of values scaled by a divisor, sorted by number, or of a key with a gap as "—" | `ValuesGrid`, `valueColumn`, `keyColumn` | `features/runs/cells` |
+| A read-only grid of values, as tall as its rows up to ten, then scrolling; a column of values scaled by a divisor or formatted its own way, sorted by number, or of a key with a gap as "—"; a grid of values by shape, by component or by timestep, whose value over both shows a chosen component's timesteps | `ValuesGrid`, `valueColumn`, `keyColumn`, `ShapedGrid` | `features/runs/cells` |
 | A value or gap as text, a column's unit scaled with k, M, G or T (only `W`, `Wh` and `currency`), and a CSV of text and values in base units | `formatCell`, `scaleFor`, `writeCsv` | `features/runs/cells` |
-| A table of values by component or by timestep, `compact` for a preview beside an editor; one by shape, whose value over both shows a chosen component's timesteps | `CellsTable`, `ShapedTable` | `features/runs/cells` |
+| A small inline table of values, for a preview beside an editor | `CellsTable` | `features/runs/cells` |
+| A grid's cells as text, in the order it shows them, once it has rendered (tests) | `findGrid`, `headersOf`, `rowsOf` | `test/grid-text` |
 | The measures a run's results still wait on, and those they cannot have, with why | `StillComputing`, `Unavailable` | `features/runs/still-computing` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |

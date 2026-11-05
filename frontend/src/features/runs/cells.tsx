@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import Papa from "papaparse";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { DataGrid, type DataGridColumn } from "#/lib/data-grid";
 import { formatNumber } from "#/lib/format-number";
 import { guardFormula } from "#/lib/formula-guard";
@@ -109,27 +109,36 @@ export function valueColumn<TRow>({
 	colId,
 	headerName,
 	headerSubtitle,
+	headerEnd,
 	exportHeader,
-	divisor,
+	divisor = 1,
+	format,
 	cell,
 }: {
 	colId: string;
 	headerName: string;
 	headerSubtitle?: string;
+	headerEnd?: ReactNode;
 	exportHeader: string;
-	divisor: number;
+	divisor?: number;
+	// In place of formatCell scaled by `divisor`.
+	format?: (cell: ExtendedFloat | null | undefined, row: TRow) => string;
 	cell: (row: TRow) => ExtendedFloat | null | undefined;
 }): DataGridColumn<TRow> {
 	return {
 		colId,
 		headerName,
 		headerSubtitle,
+		headerEnd,
 		exportHeader,
 		numeric: true,
 		flex: 1,
 		minWidth: 170,
 		valueGetter: ({ data }) => (data === undefined ? null : cell(data)),
-		valueFormatter: ({ value }) => formatCell(value, divisor),
+		valueFormatter: ({ value, data }) =>
+			format === undefined || data === undefined
+				? formatCell(value, divisor)
+				: format(value, data),
 	};
 }
 
@@ -196,70 +205,35 @@ export function CellsTable({
 	corner,
 	columns,
 	rows,
-	compact = false,
 }: {
 	label: string;
 	corner: string;
 	columns: readonly CellsColumn[];
 	rows: readonly CellsRow[];
-	compact?: boolean;
 }) {
-	const cell = compact ? "pe-3" : "px-3 py-1.5";
 	return (
-		<div
-			className={cn(
-				"overflow-auto",
-				!compact && "max-h-96 rounded-xl bg-card ring-1 ring-foreground/10",
-			)}
-		>
-			<table
-				aria-label={label}
-				className={cn(
-					"whitespace-nowrap",
-					compact ? "text-xs" : "w-full text-sm",
-				)}
-			>
-				<thead
-					className={cn(
-						!compact && "sticky top-0 bg-card text-muted-foreground text-xs",
-					)}
-				>
+		<div className="overflow-auto">
+			<table aria-label={label} className="whitespace-nowrap text-xs">
+				<thead>
 					<tr>
-						<th
-							className={cn(
-								cell,
-								"text-start",
-								compact
-									? "font-medium"
-									: "py-2 font-normal uppercase tracking-wide",
-							)}
-						>
-							{corner}
-						</th>
+						<th className="pe-3 text-start font-medium">{corner}</th>
 						{columns.map((column) => (
-							<th
-								key={column.key}
-								className={cn(
-									cell,
-									"text-end",
-									compact ? "font-medium" : "py-2 font-normal",
-								)}
-							>
+							<th key={column.key} className="pe-3 text-end font-medium">
 								{column.header}
 							</th>
 						))}
 					</tr>
 				</thead>
-				<tbody className={cn("tabular-nums", compact && "font-mono")}>
+				<tbody className="font-mono tabular-nums">
 					{rows.map((row) => (
-						<tr key={row.key} className={cn(!compact && "border-t")}>
-							<th scope="row" className={cn(cell, "text-start font-normal")}>
+						<tr key={row.key}>
+							<th scope="row" className="pe-3 text-start font-normal">
 								{row.head}
 							</th>
 							{row.cells.map((value, index) => (
 								<td
 									key={columns[index]?.key ?? index}
-									className={cn(cell, "text-end")}
+									className="pe-3 text-end"
 								>
 									{value}
 								</td>
@@ -282,69 +256,93 @@ export interface ShapedRow {
 
 export interface ShapedColumn {
 	key: string;
-	header: ReactNode;
+	headerName: string;
+	headerSubtitle?: string;
+	headerEnd?: ReactNode;
+	exportHeader: string;
 	rows: readonly ShapedRow[];
 	format: (cell: Cell | undefined) => string;
 }
 
 export type Dimension = "components" | "time";
 
-/** Rows by component, or by timestep; a value over both shows one chosen component's timesteps. */
-export function ShapedTable({
-	label,
+interface ShapedGridRow {
+	key: string;
+	cells: (Cell | undefined)[];
+}
+
+const shapedRowId = (row: ShapedGridRow) => row.key;
+
+// Rows by component, or by timestep; a value over both shows one chosen component's
+// timesteps. Pass `columns` memoised, as DataGrid's own columns are.
+export function ShapedGrid({
 	dimensions,
 	timesteps,
 	columns,
 }: {
-	label: string;
 	dimensions: readonly Dimension[];
 	timesteps: readonly string[];
 	columns: readonly ShapedColumn[];
 }) {
 	const byComponent = dimensions.includes("components");
 	const overTime = dimensions.includes("time");
-	const components = [
-		...new Set(
-			columns.flatMap((column) =>
-				column.rows.map((row) => row.component ?? ""),
+	const components = useMemo(
+		() => [
+			...new Set(
+				columns.flatMap((column) =>
+					column.rows.map((row) => row.component ?? ""),
+				),
 			),
-		),
-	];
+		],
+		[columns],
+	);
 	const [picked, setPicked] = useState("");
 	const chosen = components.includes(picked) ? picked : (components[0] ?? "");
-	const rowOf = (column: ShapedColumn) =>
-		byComponent
-			? column.rows.find((row) => (row.component ?? "") === chosen)
-			: column.rows[0];
-	const table = (
-		<CellsTable
-			label={label}
-			corner={overTime ? "Timestep" : "Component"}
-			columns={columns}
-			rows={
-				overTime
-					? timesteps.map((timestep, index) => ({
-							key: timestep,
-							head: timestep,
-							cells: columns.map((column) =>
-								column.format(rowOf(column)?.values?.[index]),
-							),
-						}))
-					: components.map((component) => ({
-							key: component,
-							head: component,
-							cells: columns.map((column) =>
-								column.format(
-									column.rows.find((row) => (row.component ?? "") === component)
-										?.total,
-								),
-							),
-						}))
-			}
-		/>
+	const rows = useMemo((): ShapedGridRow[] => {
+		const rowOf = (column: ShapedColumn) =>
+			byComponent
+				? column.rows.find((row) => (row.component ?? "") === chosen)
+				: column.rows[0];
+		return overTime
+			? timesteps.map((timestep, index) => ({
+					key: timestep,
+					cells: columns.map((column) => rowOf(column)?.values?.[index]),
+				}))
+			: components.map((component) => ({
+					key: component,
+					cells: columns.map(
+						(column) =>
+							column.rows.find((row) => (row.component ?? "") === component)
+								?.total,
+					),
+				}));
+	}, [columns, components, timesteps, overTime, byComponent, chosen]);
+	const gridColumns = useMemo(
+		() => [
+			keyColumn<ShapedGridRow>({
+				colId: overTime ? "timestep" : "component",
+				headerName: overTime ? "Timestep" : "Component",
+				key: (row) => (row.key === "" ? null : row.key),
+			}),
+			...columns.map((column, index) =>
+				valueColumn<ShapedGridRow>({
+					colId: column.key,
+					headerName: column.headerName,
+					headerSubtitle: column.headerSubtitle,
+					headerEnd: column.headerEnd,
+					exportHeader: column.exportHeader,
+					format: (cell) => column.format(cell),
+					cell: (row) => row.cells[index],
+				}),
+			),
+		],
+		[columns, overTime],
+	);
+	const grid = (
+		<ValuesGrid columns={gridColumns} rows={rows} rowId={shapedRowId} />
 	);
 	if (!(byComponent && overTime)) {
-		return table;
+		return grid;
 	}
 	return (
 		<div className="flex flex-col gap-2">
@@ -367,7 +365,7 @@ export function ShapedTable({
 					))}
 				</SelectContent>
 			</Select>
-			{table}
+			{grid}
 		</div>
 	);
 }

@@ -37,6 +37,7 @@ import {
 	run,
 	version,
 } from "#/test/fixtures";
+import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -946,16 +947,20 @@ describe("Constraints", () => {
 		};
 	}
 
-	function rowsOf(table: HTMLElement) {
-		return within(table)
-			.getAllByRole("row")
-			.slice(1)
-			.map((row) =>
-				[
-					...within(row).queryAllByRole("rowheader"),
-					...within(row).getAllByRole("cell"),
-				].map((cell) => cell.textContent),
-			);
+	function cellOf(scope: HTMLElement, rowId: string, colId: string) {
+		return within(scope).getByTestId(gridTestId.cell(rowId, colId));
+	}
+
+	async function openCells(name: string) {
+		const table = await findGrid("Constraints");
+		await userEvent.click(
+			within(cellOf(table, name, "cells")).getByRole("button", {
+				name: "Cells",
+			}),
+		);
+		const sheet = await screen.findByRole("dialog");
+		await waitFor(() => expect(sheet.querySelector("[row-id]")).not.toBeNull());
+		return sheet;
 	}
 
 	async function renderConstraints() {
@@ -971,17 +976,14 @@ describe("Constraints", () => {
 
 		// Act
 		await renderConstraints();
-		const table = await screen.findByRole("table", { name: "Constraints" });
+		const table = await findGrid("Constraints");
 
 		// Assert
-		const binding = within(table).getByRole("row", { name: /Link cap/ });
-		const slack = within(table).getByRole("row", { name: /Spare/ });
-		expect(within(binding).getByText("Link cap")).toBeInTheDocument();
-		expect(within(binding).getByText("-12.5")).toBeInTheDocument();
-		expect(within(binding).getByText("Binding")).toBeInTheDocument();
-		expect(within(slack).getByText("Spare")).toBeInTheDocument();
-		expect(within(slack).getByText("0")).toBeInTheDocument();
-		expect(within(slack).queryByText("Binding")).toBeNull();
+		expect(headersOf(table)).toEqual(["Name", "Dual", "Binding", "Cells"]);
+		expect(rowsOf(table)).toEqual([
+			["Link cap", "-12.5", "Binding", ""],
+			["Spare", "0", "", ""],
+		]);
 	});
 
 	test("a constraint with no dual, as in a mixed-integer solve, shows a dash", async () => {
@@ -990,11 +992,10 @@ describe("Constraints", () => {
 
 		// Act
 		await renderConstraints();
-		const table = await screen.findByRole("table", { name: "Constraints" });
+		const table = await findGrid("Constraints");
 
 		// Assert
-		const row = within(table).getByRole("row", { name: /Link cap/ });
-		expect(within(row).getAllByRole("cell")[0]).toHaveTextContent("—");
+		expect(cellOf(table, "Link cap", "dual")).toHaveTextContent("—");
 	});
 
 	test("a constraint with a row per timestep says in how many hours it binds", async () => {
@@ -1009,11 +1010,12 @@ describe("Constraints", () => {
 
 		// Act
 		await renderConstraints();
-		const table = await screen.findByRole("table", { name: "Constraints" });
+		const table = await findGrid("Constraints");
 
 		// Assert
-		const row = within(table).getByRole("row", { name: /Hourly wind/ });
-		expect(within(row).getByText("Binding in 2 of 3 hours")).toBeVisible();
+		expect(cellOf(table, "Hourly wind", "binding")).toHaveTextContent(
+			"Binding in 2 of 3 hours",
+		);
 	});
 
 	test("a constraint with a row per component says in how many components it binds", async () => {
@@ -1037,11 +1039,12 @@ describe("Constraints", () => {
 
 		// Act
 		await renderConstraints();
-		const table = await screen.findByRole("table", { name: "Constraints" });
+		const table = await findGrid("Constraints");
 
 		// Assert
-		const row = within(table).getByRole("row", { name: /Each cap/ });
-		expect(within(row).getByText("Binding in 1 of 2 components")).toBeVisible();
+		expect(cellOf(table, "Each cap", "binding")).toHaveTextContent(
+			"Binding in 1 of 2 components",
+		);
 	});
 
 	test("a per-cell constraint's cells show each timestep's dual and whether it binds", async () => {
@@ -1054,18 +1057,12 @@ describe("Constraints", () => {
 			},
 		]);
 		await renderConstraints();
-		const table = await screen.findByRole("table", { name: "Constraints" });
 
 		// Act
-		await userEvent.click(
-			within(within(table).getByRole("row", { name: /Hourly wind/ })).getByRole(
-				"button",
-				{ name: "Cells" },
-			),
-		);
+		const cells = await openCells("Hourly wind");
 
 		// Assert
-		const cells = await screen.findByRole("table", { name: "Hourly wind" });
+		expect(headersOf(cells)).toEqual(["Timestep", "Dual", "Binding"]);
 		expect(rowsOf(cells)).toEqual([
 			["t1", "4", "Binding"],
 			["t2", "0", ""],
@@ -1086,13 +1083,11 @@ describe("Constraints", () => {
 			},
 		]);
 		await renderConstraints();
-		const table = await screen.findByRole("table", { name: "Constraints" });
 
 		// Act
-		await userEvent.click(within(table).getByRole("button", { name: "Cells" }));
+		const cells = await openCells("Each hour");
 
 		// Assert
-		const cells = await screen.findByRole("table", { name: "Each hour" });
 		expect(
 			screen.getByRole("combobox", { name: "Component" }),
 		).toHaveTextContent("G0");
@@ -1124,11 +1119,9 @@ describe("Constraints", () => {
 			},
 		]);
 		await renderConstraints();
-		const table = await screen.findByRole("table", { name: "Constraints" });
-		await userEvent.click(within(table).getByRole("button", { name: "Cells" }));
 
 		// Act
-		const cells = await screen.findByRole("table", { name: "Wind cap" });
+		const cells = await openCells("Wind cap");
 		await userEvent.click(
 			await screen.findByRole("button", { name: "Download CSV" }),
 		);
@@ -1166,8 +1159,7 @@ describe("Constraints", () => {
 			},
 		]);
 		await renderConstraints();
-		const table = await screen.findByRole("table", { name: "Constraints" });
-		await userEvent.click(within(table).getByRole("button", { name: "Cells" }));
+		await openCells("Each hour");
 
 		// Act
 		await userEvent.click(
@@ -1214,17 +1206,11 @@ describe("Constraints", () => {
 
 		// Act
 		await renderConstraints();
-		const table = await screen.findByRole("table", {
-			name: "Global constraints",
-		});
+		const table = await findGrid("Global constraints");
 
 		// Assert
 		await waitFor(() =>
-			expect(
-				within(table)
-					.getAllByRole("columnheader")
-					.map((header) => header.textContent),
-			).toEqual(["Name", "Dualcurrency/constant"]),
+			expect(headersOf(table)).toEqual(["Name", "Dualcurrency/constant"]),
 		);
 		expect(rowsOf(table)).toEqual([
 			["co2_limit", "-12.5"],
@@ -1255,11 +1241,12 @@ describe("Constraints", () => {
 
 		// Act
 		await renderConstraints();
-		const table = await screen.findByRole("table", { name: "Constraints" });
+		const table = await findGrid("Constraints");
 
 		// Assert
-		const row = within(table).getByRole("row", { name: /Wind cap/ });
-		expect(within(row).getByText("Binding in 1 of 2 cells")).toBeVisible();
+		expect(cellOf(table, "Wind cap", "binding")).toHaveTextContent(
+			"Binding in 1 of 2 cells",
+		);
 	});
 
 	test("a run with no constraints says so", async () => {
@@ -1271,7 +1258,7 @@ describe("Constraints", () => {
 
 		// Assert
 		expect(await screen.findByText("No constraints.")).toBeVisible();
-		expect(screen.queryByRole("table", { name: "Constraints" })).toBeNull();
+		expect(screen.queryByRole("grid")).toBeNull();
 	});
 });
 

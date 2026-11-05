@@ -18,6 +18,7 @@ import {
 } from "#/sdk/generated/runs/runs.msw";
 import { captureDownloads } from "#/test/download";
 import { capabilities, network, run, version } from "#/test/fixtures";
+import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -132,58 +133,6 @@ async function renderTab(tab: "measures" | "derived-values") {
 	});
 	await screen.findByRole("heading", { level: 1 });
 	return rendered;
-}
-
-async function findGrid(region?: string) {
-	const scope =
-		region === undefined
-			? screen
-			: within(await screen.findByRole("region", { name: region }));
-	const grid = await scope.findByRole("grid");
-	await waitFor(() => {
-		expect(grid.querySelector("[row-id]")).not.toBeNull();
-		expect(headersOf(grid)).not.toContain("");
-	});
-	return grid;
-}
-
-// Display order, by each header's and row's index; a pinned column's cells sit in a
-// row element of their own.
-function headersOf(scope: HTMLElement = document.body) {
-	return [...scope.querySelectorAll<HTMLElement>("[role=columnheader]")]
-		.sort(
-			(a, b) =>
-				Number(a.getAttribute("aria-colindex")) -
-				Number(b.getAttribute("aria-colindex")),
-		)
-		.map((header) => header.textContent?.trim());
-}
-
-function rowsOf(scope: HTMLElement = document.body) {
-	const columns = [
-		...scope.querySelectorAll<HTMLElement>("[role=columnheader][col-id]"),
-	]
-		.sort(
-			(a, b) =>
-				Number(a.getAttribute("aria-colindex")) -
-				Number(b.getAttribute("aria-colindex")),
-		)
-		.map((header) => header.getAttribute("col-id") ?? "");
-	const rows = new Map<string, number>();
-	for (const row of scope.querySelectorAll<HTMLElement>("[row-id]")) {
-		rows.set(
-			row.getAttribute("row-id") ?? "",
-			Number(row.getAttribute("row-index")),
-		);
-	}
-	return [...rows]
-		.sort(([, a], [, b]) => a - b)
-		.map(([rowId]) =>
-			columns.map(
-				(colId) =>
-					within(scope).getByTestId(gridTestId.cell(rowId, colId)).textContent,
-			),
-		);
 }
 
 describe("Measures", () => {

@@ -1,11 +1,12 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
 	type VersionRef,
 	versionBodyQueryOptions,
 } from "#/features/versions/version-body";
-import { formatCount, formatNumber } from "#/lib/format-number";
+import type { DataGridCellProps, DataGridColumn } from "#/lib/data-grid";
+import { formatCount } from "#/lib/format-number";
 import { saveFile } from "#/lib/save-file";
 import type { CellValues, ConstraintResult } from "#/sdk/generated/model";
 import { getGetNetworkResultsQueryOptions } from "#/sdk/generated/networks/networks";
@@ -19,12 +20,19 @@ import {
 	SheetHeader,
 	SheetTitle,
 } from "#/ui/components/sheet";
-import { formatCell, ShapedTable, writeCsv } from "./cells";
+import {
+	formatCell,
+	keyColumn,
+	type ShapedColumn,
+	ShapedGrid,
+	ValuesGrid,
+	valueColumn,
+	writeCsv,
+} from "./cells";
 
 const GLOBAL_CONSTRAINTS = "global_constraints";
 
-const HEAD = "px-3 py-2 font-normal";
-const CELL = "px-3 py-1.5";
+const constraintName = (constraint: ConstraintResult) => constraint.name;
 
 export function RunConstraints({
 	runId,
@@ -52,57 +60,7 @@ export function RunConstraints({
 		<div className="flex flex-col gap-4">
 			{constraints.length > 0 && (
 				<PageSection title="Constraints">
-					<div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
-						<table aria-label="Constraints" className="w-full text-sm">
-							<thead className="text-muted-foreground text-xs uppercase tracking-wide">
-								<tr>
-									<th scope="col" className={`${HEAD} text-start`}>
-										Name
-									</th>
-									<th scope="col" className={`${HEAD} text-end`}>
-										Dual
-									</th>
-									<th scope="col" className={`${HEAD} text-start`}>
-										<span className="sr-only">Binding</span>
-									</th>
-									<th scope="col" className={HEAD}>
-										<span className="sr-only">Cells</span>
-									</th>
-								</tr>
-							</thead>
-							<tbody>
-								{constraints.map((constraint) => (
-									<tr key={constraint.name} className="border-t">
-										<th
-											scope="row"
-											className={`${CELL} text-start font-mono font-normal`}
-										>
-											{constraint.name}
-										</th>
-										<td className={`${CELL} text-end tabular-nums`}>
-											{typeof constraint.dual === "number"
-												? formatNumber(constraint.dual)
-												: "—"}
-										</td>
-										<td className={CELL}>
-											<BindingSummary binding={constraint.binding} />
-										</td>
-										<td className={`${CELL} text-end`}>
-											{typeof constraint.binding !== "boolean" && (
-												<Button
-													variant="outline"
-													size="sm"
-													onClick={() => setOpen(constraint)}
-												>
-													Cells
-												</Button>
-											)}
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
+					<ConstraintsGrid constraints={constraints} onOpen={setOpen} />
 				</PageSection>
 			)}
 			{Object.keys(mu).length > 0 && (
@@ -123,6 +81,59 @@ export function RunConstraints({
 				</SheetContent>
 			</Sheet>
 		</div>
+	);
+}
+
+function ConstraintsGrid({
+	constraints,
+	onOpen,
+}: {
+	constraints: ConstraintResult[];
+	onOpen: (constraint: ConstraintResult) => void;
+}) {
+	const columns = useMemo(
+		(): DataGridColumn<ConstraintResult>[] => [
+			{
+				...keyColumn<ConstraintResult>({
+					colId: "name",
+					headerName: "Name",
+					key: constraintName,
+				}),
+				cellClass: "font-mono",
+			},
+			valueColumn<ConstraintResult>({
+				colId: "dual",
+				headerName: "Dual",
+				exportHeader: "dual",
+				cell: ({ dual }) => (typeof dual === "number" ? dual : null),
+			}),
+			{
+				colId: "binding",
+				headerName: "Binding",
+				sortable: false,
+				flex: 1,
+				minWidth: 220,
+				cellRenderer: ({ data }: DataGridCellProps<ConstraintResult>) =>
+					data !== undefined && <BindingSummary binding={data.binding} />,
+			},
+			{
+				colId: "cells",
+				headerName: "Cells",
+				sortable: false,
+				width: 110,
+				cellRenderer: ({ data }: DataGridCellProps<ConstraintResult>) =>
+					data !== undefined &&
+					typeof data.binding !== "boolean" && (
+						<Button variant="outline" size="sm" onClick={() => onOpen(data)}>
+							Cells
+						</Button>
+					),
+			},
+		],
+		[onOpen],
+	);
+	return (
+		<ValuesGrid columns={columns} rows={constraints} rowId={constraintName} />
 	);
 }
 
@@ -158,6 +169,8 @@ const formatBinding = (cell: unknown) =>
 			? "Binding"
 			: "";
 
+const NO_ROWS: CellValues["rows"] = [];
+
 function ConstraintCells({
 	runId,
 	constraint: { name, dual, binding },
@@ -167,10 +180,32 @@ function ConstraintCells({
 	constraint: ConstraintResult;
 	timesteps: readonly string[];
 }) {
+	const duals = typeof dual === "object" && dual !== null ? dual.rows : NO_ROWS;
+	const columns = useMemo(
+		(): ShapedColumn[] =>
+			typeof binding === "boolean"
+				? []
+				: [
+						{
+							key: "dual",
+							headerName: "Dual",
+							exportHeader: "dual",
+							rows: duals,
+							format: (cell) => formatCell(cell),
+						},
+						{
+							key: "binding",
+							headerName: "Binding",
+							exportHeader: "binding",
+							rows: binding.rows,
+							format: formatBinding,
+						},
+					],
+		[duals, binding],
+	);
 	if (typeof binding === "boolean") {
 		return null;
 	}
-	const duals = typeof dual === "object" && dual !== null ? dual.rows : [];
 	return (
 		<>
 			<SheetHeader className="flex-row items-center justify-between gap-3 pe-12">
@@ -192,24 +227,10 @@ function ConstraintCells({
 				</Button>
 			</SheetHeader>
 			<div className="min-h-0 overflow-auto px-4 pb-4">
-				<ShapedTable
-					label={name}
+				<ShapedGrid
 					dimensions={binding.dimensions}
 					timesteps={timesteps}
-					columns={[
-						{
-							key: "dual",
-							header: "Dual",
-							rows: duals,
-							format: (cell) => formatCell(cell),
-						},
-						{
-							key: "binding",
-							header: "Binding",
-							rows: binding.rows,
-							format: formatBinding,
-						},
-					]}
+					columns={columns}
 				/>
 			</div>
 		</>
@@ -248,6 +269,13 @@ function cellsCsv(
 	);
 }
 
+interface GlobalRow {
+	name: string;
+	dual: number | null;
+}
+
+const globalName = (row: GlobalRow) => row.name;
+
 function GlobalConstraints({
 	solved,
 	mu,
@@ -265,41 +293,37 @@ function GlobalConstraints({
 		enabled: framework !== undefined,
 	});
 	const unit = type.data?.fields.find(({ name }) => name === "mu")?.unit;
+	const rows = useMemo(
+		() =>
+			Object.entries(mu).map(([name, value]) => ({
+				name,
+				dual: typeof value === "number" ? value : null,
+			})),
+		[mu],
+	);
+	const columns = useMemo(
+		(): DataGridColumn<GlobalRow>[] => [
+			{
+				...keyColumn<GlobalRow>({
+					colId: "name",
+					headerName: "Name",
+					key: globalName,
+				}),
+				cellClass: "font-mono",
+			},
+			valueColumn<GlobalRow>({
+				colId: "dual",
+				headerName: "Dual",
+				headerSubtitle: unit ?? undefined,
+				exportHeader: unit == null ? "dual" : `dual [${unit}]`,
+				cell: (row) => row.dual,
+			}),
+		],
+		[unit],
+	);
 	return (
 		<PageSection title="Global constraints">
-			<div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
-				<table aria-label="Global constraints" className="w-full text-sm">
-					<thead className="text-muted-foreground text-xs">
-						<tr>
-							<th
-								scope="col"
-								className={`${HEAD} text-start uppercase tracking-wide`}
-							>
-								Name
-							</th>
-							<th scope="col" className={`${HEAD} text-end`}>
-								<span className="block uppercase tracking-wide">Dual</span>
-								{unit != null && <span className="block">{unit}</span>}
-							</th>
-						</tr>
-					</thead>
-					<tbody>
-						{Object.entries(mu).map(([name, value]) => (
-							<tr key={name} className="border-t">
-								<th
-									scope="row"
-									className={`${CELL} text-start font-mono font-normal`}
-								>
-									{name}
-								</th>
-								<td className={`${CELL} text-end tabular-nums`}>
-									{typeof value === "number" ? formatNumber(value) : "—"}
-								</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</div>
+			<ValuesGrid columns={columns} rows={rows} rowId={globalName} />
 		</PageSection>
 	);
 }
