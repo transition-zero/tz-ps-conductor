@@ -23,6 +23,8 @@ import type { SolveOptionPage } from "#/sdk/generated/model/solveOptionPage";
 import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
 import type { WorkflowRunGraph } from "#/sdk/generated/model/workflowRunGraph";
 import type { WorkflowRunPage } from "#/sdk/generated/model/workflowRunPage";
+import type { WorkflowRunStep } from "#/sdk/generated/model/workflowRunStep";
+import type { WorkflowRunStepPage } from "#/sdk/generated/model/workflowRunStepPage";
 
 export function project(
 	name: string,
@@ -371,6 +373,27 @@ export function workflowRunGraph(
 		},
 		...overrides,
 	};
+}
+
+export function workflowRunStep(
+	stepKey: string,
+	overrides: Partial<WorkflowRunStep> = {},
+): WorkflowRunStep {
+	return {
+		step_key: stepKey,
+		status: "succeeded",
+		started_at: "2026-11-20T09:00:02Z",
+		finished_at: "2026-11-20T09:00:03Z",
+		detail: null,
+		...overrides,
+	};
+}
+
+export function workflowRunStepPage(
+	items: WorkflowRunStep[],
+	{ total = items.length }: { total?: number } = {},
+): WorkflowRunStepPage {
+	return { items, total, limit: 200, offset: 0 };
 }
 
 export function networkImport(

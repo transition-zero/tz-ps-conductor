@@ -18,5 +18,6 @@ export const Route = createFileRoute("/_shell/workflow-runs/$id")({
 
 function WorkflowRunRoute() {
 	const { id } = Route.useParams();
-	return <WorkflowRunPage id={id} />;
+	const load = Route.useLoaderData();
+	return <WorkflowRunPage id={id} load={load} />;
 }

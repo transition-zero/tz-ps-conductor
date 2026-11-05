@@ -1,59 +1,103 @@
+import { WarningIcon } from "@phosphor-icons/react";
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { isBetaOn, useIsBetaOn } from "#/features/beta/beta-mode";
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom, ShellNotFound } from "#/features/shell/shell-not-found";
 import type { WorkflowRunGraphValues } from "#/sdk/generated/model/workflowRunGraphValues";
+import type { WorkflowRunStepPage } from "#/sdk/generated/model/workflowRunStepPage";
 import type { WorkflowValue } from "#/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "#/sdk/generated/model/workflowVariable";
 import {
 	getGetWorkflowRunGraphSuspenseQueryOptions,
 	getGetWorkflowRunSuspenseQueryOptions,
+	getListWorkflowRunStepsSuspenseQueryOptions,
 } from "#/sdk/generated/workflow-runs/workflow-runs";
+import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
 	PageBody,
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
 	PageHeaderTitle,
+	PageSection,
 } from "#/ui/components/page-header";
 import { WorkflowGraph } from "./workflow-graph";
-import { WorkflowRunPill, workflowRunName } from "./workflow-run-status";
+import { WorkflowRunCode } from "./workflow-run-code";
+import {
+	NodeStatusPill,
+	WorkflowRunPill,
+	workflowRunName,
+} from "./workflow-run-status";
 import { formatWorkflowValue } from "./workflow-values";
+
+const UNREADABLE = "workflow-run-unreadable";
+
+// The server's reason for a run whose code it cannot read.
+export interface WorkflowRunLoad {
+	unreadable?: string;
+}
+
+// The most steps one page of GET /workflow-runs/{id}/steps holds.
+const STEPS_LIMIT = 200;
+
+function stepsQueryOptions(id: string) {
+	return getListWorkflowRunStepsSuspenseQueryOptions(id, {
+		limit: STEPS_LIMIT,
+	});
+}
 
 export async function loadWorkflowRunPage(
 	queryClient: QueryClient,
 	id: string,
-): Promise<void> {
+): Promise<WorkflowRunLoad> {
 	if (!isBetaOn("workflows")) {
 		throw notFound();
 	}
 	try {
-		await Promise.all([
-			queryClient.ensureQueryData(getGetWorkflowRunSuspenseQueryOptions(id)),
-			queryClient.ensureQueryData(
-				getGetWorkflowRunGraphSuspenseQueryOptions(id),
-			),
-		]);
+		await queryClient.ensureQueryData(
+			getGetWorkflowRunSuspenseQueryOptions(id),
+		);
+		await queryClient.ensureQueryData(
+			getGetWorkflowRunGraphSuspenseQueryOptions(id),
+		);
+		return {};
 	} catch (error) {
-		throw notFoundFrom(error, { workflowRun: id });
+		return loadUnreadableRun(queryClient, id, error);
 	}
 }
 
-export function WorkflowRunPage({ id }: { id: string }) {
+async function loadUnreadableRun(
+	queryClient: QueryClient,
+	id: string,
+	error: unknown,
+): Promise<WorkflowRunLoad> {
+	const problem = readProblem(error);
+	if (problem === undefined || problemSlug(problem) !== UNREADABLE) {
+		throw notFoundFrom(error, { workflowRun: id });
+	}
+	await queryClient.ensureQueryData(stepsQueryOptions(id));
+	return { unreadable: problem.detail };
+}
+
+export function WorkflowRunPage({
+	id,
+	load,
+}: {
+	id: string;
+	load: WorkflowRunLoad;
+}) {
 	return useIsBetaOn("workflows") ? (
-		<WorkflowRunView id={id} />
+		<WorkflowRunView id={id} load={load} />
 	) : (
 		<ShellNotFound />
 	);
 }
 
-function WorkflowRunView({ id }: { id: string }) {
+function WorkflowRunView({ id, load }: { id: string; load: WorkflowRunLoad }) {
 	const { data: run } = useSuspenseQuery(
 		getGetWorkflowRunSuspenseQueryOptions(id),
-	);
-	const { data: graph } = useSuspenseQuery(
-		getGetWorkflowRunGraphSuspenseQueryOptions(id),
 	);
 	return (
 		<PageBody>
@@ -65,20 +109,86 @@ function WorkflowRunView({ id }: { id: string }) {
 					<WorkflowRunPill run={run} />
 				</PageHeaderActions>
 			</PageHeader>
+			{load.unreadable === undefined ? (
+				<RunGraph id={id} />
+			) : (
+				<UnreadableRun id={id} reason={load.unreadable} />
+			)}
+		</PageBody>
+	);
+}
+
+function RunGraph({ id }: { id: string }) {
+	const { data: graph } = useSuspenseQuery(
+		getGetWorkflowRunGraphSuspenseQueryOptions(id),
+	);
+	return (
+		<>
 			<RunVariables
 				variables={graph.workflow.variables}
 				values={graph.values}
 			/>
-			<section
-				aria-label="Graph"
-				className="min-h-96 flex-1 overflow-hidden rounded-md border"
+			<div className="grid min-h-96 flex-1 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4">
+				<section
+					aria-label="Graph"
+					className="min-h-0 overflow-hidden rounded-md border"
+				>
+					<WorkflowGraph
+						form={graph.workflow}
+						descriptions={graph.step_descriptions}
+					/>
+				</section>
+				<WorkflowRunCode code={graph.code} />
+			</div>
+		</>
+	);
+}
+
+function UnreadableRun({ id, reason }: { id: string; reason: string }) {
+	const { data: steps } = useSuspenseQuery(stepsQueryOptions(id));
+	return (
+		<>
+			<Alert variant="destructive">
+				<WarningIcon />
+				<AlertTitle>The server cannot read the code of this run</AlertTitle>
+				<AlertDescription>{reason}</AlertDescription>
+			</Alert>
+			<PageSection title="Steps" className="shrink-0">
+				<RunSteps steps={steps} />
+			</PageSection>
+		</>
+	);
+}
+
+function RunSteps({ steps }: { steps: WorkflowRunStepPage }) {
+	if (steps.items.length === 0) {
+		return (
+			<p className="text-muted-foreground text-sm">No step has started.</p>
+		);
+	}
+	return (
+		<>
+			<ul
+				aria-label="Steps"
+				className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-3 rounded-md border bg-background text-sm"
 			>
-				<WorkflowGraph
-					form={graph.workflow}
-					descriptions={graph.step_descriptions}
-				/>
-			</section>
-		</PageBody>
+				{steps.items.map((step) => (
+					<li
+						key={step.step_key}
+						className="col-span-full grid grid-cols-subgrid items-center justify-items-start border-b px-3 py-2 last:border-b-0"
+					>
+						<span className="font-mono text-xs">{step.step_key}</span>
+						<NodeStatusPill status={step.status} />
+						<span className="text-muted-foreground">{step.detail}</span>
+					</li>
+				))}
+			</ul>
+			{steps.total > steps.items.length && (
+				<p className="text-muted-foreground text-sm">
+					The first {steps.items.length} of {steps.total} steps.
+				</p>
+			)}
+		</>
 	);
 }
 
