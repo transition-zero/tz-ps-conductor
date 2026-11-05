@@ -91,6 +91,26 @@ Feature: Reading the graph of a workflow run, and the status of each node
       | raise-loop/1/raise | raise      | 1      | not_started |                                      |
       | save               | save       |        | not_started |                                      |
 
+  Scenario: A node in the path of a condition that the run did not take reads skipped
+    Given workflow run "branched" of a workflow whose condition chooses a cheaper or a dearer gas cost is stored
+    And workflow run "branched" starts
+    And workflow run "branched" records these steps
+      | step_key | status    | error_type | error_message | detail |
+      | load     | succeeded |            |               |        |
+      | count    | succeeded |            |               |        |
+      | cheaper  | succeeded |            |               |        |
+    And workflow run "branched" ends "succeeded"
+    When the nodes of workflow run "branched" are read
+    Then the API answers 200
+    And the nodes read the run as "succeeded"
+    And the node listing reads
+      | step_key | step_id | passes | status    | detail |
+      | load     | load    |        | succeeded |        |
+      | count    | count   |        | succeeded |        |
+      | is-many  | is-many |        | succeeded |        |
+      | cheaper  | cheaper |        | succeeded |        |
+      | dearer   | dearer  |        | skipped   |        |
+
   Scenario: A second poll of the nodes answers 304 while nothing changed
     Given workflow run "watched" of the raise-gas workflow is stored in project "Demo"
     And workflow run "watched" records these steps

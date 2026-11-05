@@ -13,8 +13,13 @@ from pydantic import JsonValue
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import NetworkRef, VersionId, WorkflowRunRequest
 from tz_ps_testing.workflow_runs import RAISE_GAS_FORM, build_raise_gas_workflow, write_run_code
-from tz_ps_testing.workflow_steps import load, set_description
-from tz_ps_workflow import Var, Workflow, list_steps
+from tz_ps_testing.workflow_steps import (
+    calculate_component_count,
+    load,
+    set_description,
+    set_marginal_cost,
+)
+from tz_ps_workflow import Branch, Output, Var, Workflow, list_steps
 
 from tests.steps.api_lifecycle import LifecycleContext, _body
 from tests.steps.framework_description import FrameworkReadContext, _first_etag, _send
@@ -138,6 +143,36 @@ def _(
     base = NetworkRef(project="Demo", name="base", version_id=VersionId("9a3f11"))
     values: dict[str, JsonValue] = {"base": base.model_dump(mode="json")}
     stored = _StoredRun(label, "Demo", "keyed", _build_code(workflow, tmp_path), values)
+    _store_run(workflow_run_reads_context, workflow_run_graph_context, stored)
+
+
+@given(
+    parsers.parse(
+        'workflow run "{label}" of a workflow whose condition chooses a cheaper or a dearer gas '
+        "cost is stored"
+    )
+)
+def _(
+    workflow_run_reads_context: WorkflowRunReadsContext,
+    workflow_run_graph_context: WorkflowRunGraphContext,
+    tmp_path: Path,
+    label: str,
+) -> None:
+    workflow = (
+        Workflow("branched")
+        .add_variable("base", NetworkRef)
+        .add_step("load", load, Var("base"))
+        .add_step("count", calculate_component_count, component_type="Generator")
+        .add_condition(
+            "is-many",
+            Output("count") > 1,
+            then=Branch().add_step("cheaper", set_marginal_cost, Output("load"), "gas", 10.0),
+            otherwise=Branch().add_step("dearer", set_marginal_cost, Output("load"), "gas", 90.0),
+        )
+    )
+    base = NetworkRef(project="Demo", name="base", version_id=VersionId("9a3f11"))
+    values: dict[str, JsonValue] = {"base": base.model_dump(mode="json")}
+    stored = _StoredRun(label, "Demo", "branched", _build_code(workflow, tmp_path), values)
     _store_run(workflow_run_reads_context, workflow_run_graph_context, stored)
 
 
