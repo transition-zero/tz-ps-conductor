@@ -714,6 +714,10 @@ _SOLVE = '    solve(cheap_gas_output, id="solve")\n'
 _TEST = "    if gas_price > 50.0:\n"
 _OTHERWISE = "    else:\n        if_expensive_output = load_output\n"
 _PASS_DEF = "def raise_loop_pass(loop_input: Network, step_mw: float)"
+_PAST_THE_RECURSION_LIMIT = 2_000
+"""Above Python's default recursion limit of 1,000, and below the 3,000 levels that
+``ast.parse`` builds on Windows in CPython 3.13 (``Py_C_RECURSION_LIMIT``): past that, the
+module fails to parse at all."""
 _SAVE = '    save(raise_loop_output, as_new_version_of=base, id="save")\n'
 
 _ENTRY_FUNCTION = _RAISE_GAS[
@@ -869,7 +873,7 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     "a private field after more fields than the recursion limit": _Edit(
         _CHEAP_GAS,
         _SOLVE,
-        f'    solve(cheap_gas_output{".x" * 5_000}._model, id="solve")\n',
+        f'    solve(cheap_gas_output{".x" * _PAST_THE_RECURSION_LIMIT}._model, id="solve")\n',
         "cheap_gas_output.x",
     ),
     "more attributes than the Python parser can nest": _Edit(
@@ -902,7 +906,10 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         _PRICE_CHECK, _TEST, f"    if {'not ' * 500}gas_price > 50.0:\n", "if not"
     ),
     "more negations than the recursion limit": _Edit(
-        _PRICE_CHECK, _TEST, f"    if {'not ' * 3_000}gas_price > 50.0:\n", "if not"
+        _PRICE_CHECK,
+        _TEST,
+        f"    if {'not ' * _PAST_THE_RECURSION_LIMIT}gas_price > 50.0:\n",
+        "if not",
     ),
     "an elif": _Edit(
         _PRICE_CHECK,
