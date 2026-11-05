@@ -3,6 +3,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
+import { isBetaOn, useIsBetaOn } from "#/features/beta/beta-mode";
 import { toastProblem } from "#/features/forms/problem";
 import { NetworksGrid } from "#/features/networks/networks-grid";
 import {
@@ -10,6 +11,10 @@ import {
 	NewNetworkButton,
 } from "#/features/networks/new-network-dialog";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import {
+	ProjectWorkflowRuns,
+	prefetchProjectWorkflowRuns,
+} from "#/features/workflow-runs/project-workflow-runs";
 import {
 	getListNetworksSuspenseQueryOptions,
 	getListNetworkVersionsQueryOptions,
@@ -36,6 +41,9 @@ export async function loadProjectPage(
 	queryClient: QueryClient,
 	project: string,
 ): Promise<void> {
+	if (isBetaOn("workflows")) {
+		prefetchProjectWorkflowRuns(queryClient, project);
+	}
 	try {
 		const [, networks] = await Promise.all([
 			queryClient.ensureQueryData(getGetProjectSuspenseQueryOptions(project)),
@@ -61,6 +69,7 @@ export function ProjectPage({ project }: { project: string }) {
 	);
 	const updateProject = useUpdateProject();
 	const reserved = isReservedProject(project);
+	const isWorkflowsOn = useIsBetaOn("workflows");
 
 	const describe = async (description: string) => {
 		try {
@@ -106,6 +115,7 @@ export function ProjectPage({ project }: { project: string }) {
 				</PageHeaderActions>
 			</PageHeader>
 			<NetworksGrid project={project} networks={networks.items} />
+			{isWorkflowsOn && <ProjectWorkflowRuns key={project} project={project} />}
 		</PageBody>
 	);
 }

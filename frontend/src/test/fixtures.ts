@@ -20,6 +20,8 @@ import type { Run } from "#/sdk/generated/model/run";
 import type { RunPage } from "#/sdk/generated/model/runPage";
 import type { SolveOption } from "#/sdk/generated/model/solveOption";
 import type { SolveOptionPage } from "#/sdk/generated/model/solveOptionPage";
+import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
+import type { WorkflowRunPage } from "#/sdk/generated/model/workflowRunPage";
 
 export function project(
 	name: string,
@@ -230,6 +232,33 @@ export function runPage(
 	{ total = items.length }: { total?: number } = {},
 ): RunPage {
 	return { items, total, limit: 50, offset: 0 };
+}
+
+export function workflowRun(
+	id: string,
+	overrides: Partial<WorkflowRun> = {},
+): WorkflowRun {
+	return {
+		id,
+		name: "raise-gas",
+		project: "Demo",
+		status: "running",
+		note: null,
+		submitted_at: "2026-11-20T09:00:00Z",
+		started_at: "2026-11-20T09:00:01Z",
+		finished_at: null,
+		...overrides,
+	};
+}
+
+export function workflowRunPage(
+	items: WorkflowRun[],
+	{
+		total = items.length,
+		offset = 0,
+	}: { total?: number; offset?: number } = {},
+): WorkflowRunPage {
+	return { items, total, limit: 10, offset };
 }
 
 export function networkImport(

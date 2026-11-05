@@ -27,6 +27,10 @@ import {
 	getRunsMock,
 } from "#/sdk/generated/runs/runs.msw";
 import {
+	getListWorkflowRunsMockHandler,
+	getWorkflowRunsMock,
+} from "#/sdk/generated/workflow-runs/workflow-runs.msw";
+import {
 	capabilities,
 	framework,
 	frameworkPage,
@@ -35,6 +39,7 @@ import {
 	pypsaConstraintVocabulary,
 	pypsaSolveOptions,
 	runPage,
+	workflowRunPage,
 } from "./fixtures";
 
 export const server = setupServer(
@@ -72,6 +77,8 @@ export const server = setupServer(
 	// The generated runs have random statuses, and a network page polls while its
 	// latest run is in progress; the API starts with none.
 	getListRunsMockHandler(runPage([])),
+	// The generated workflow runs are random; the API starts with none.
+	getListWorkflowRunsMockHandler(workflowRunPage([])),
 	// The generated log has random lines and cursors, and the Log tab polls it until
 	// it is complete; a run here has written nothing.
 	getGetRunLogMockHandler({
@@ -86,4 +93,5 @@ export const server = setupServer(
 	...getComponentsMock(),
 	...getRegistryMock(),
 	...getRunsMock(),
+	...getWorkflowRunsMock(),
 );

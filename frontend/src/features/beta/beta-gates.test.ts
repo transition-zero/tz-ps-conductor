@@ -6,7 +6,7 @@ import { BETA_FEATURES, type BetaFeature } from "./beta-mode";
 
 // A name stays here until the change that builds its first part gates it; the test then
 // fails until the name leaves this list.
-const NOT_GATED_YET: readonly BetaFeature[] = ["workflows"];
+const NOT_GATED_YET: readonly BetaFeature[] = [];
 
 const GATES = new Set(["isBetaOn", "useIsBetaOn"]);
 const SWITCH_READER = "useIsBetaModeOn";

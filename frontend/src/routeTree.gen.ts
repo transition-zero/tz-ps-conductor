@@ -14,6 +14,7 @@ import { Route as ShellRouteImport } from './routes/_shell'
 import { Route as ShellSplatRouteImport } from './routes/_shell/$'
 import { Route as ShellProjectsIndexRouteImport } from './routes/_shell/projects/index'
 import { Route as ShellRunsIdRouteImport } from './routes/_shell/runs/$id'
+import { Route as ShellWorkflowRunsIdRouteImport } from './routes/_shell/workflow-runs/$id'
 import { Route as ShellProjectsProjectIndexRouteImport } from './routes/_shell/projects/$project/index'
 import { Route as ShellProjectsProjectNetworksNameRouteImport } from './routes/_shell/projects/$project/networks/$name'
 import { Route as ShellProjectsProjectNetworksNameIndexRouteImport } from './routes/_shell/projects/$project/networks/$name/index'
@@ -47,6 +48,11 @@ const ShellProjectsIndexRoute = ShellProjectsIndexRouteImport.update({
 const ShellRunsIdRoute = ShellRunsIdRouteImport.update({
   id: '/runs/$id',
   path: '/runs/$id',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellWorkflowRunsIdRoute = ShellWorkflowRunsIdRouteImport.update({
+  id: '/workflow-runs/$id',
+  path: '/workflow-runs/$id',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellProjectsProjectIndexRoute =
@@ -116,6 +122,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof ShellSplatRoute
   '/runs/$id': typeof ShellRunsIdRoute
+  '/workflow-runs/$id': typeof ShellWorkflowRunsIdRoute
   '/projects/': typeof ShellProjectsIndexRoute
   '/projects/$project/': typeof ShellProjectsProjectIndexRoute
   '/projects/$project/networks/$name': typeof ShellProjectsProjectNetworksNameRouteWithChildren
@@ -132,6 +139,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof ShellSplatRoute
   '/runs/$id': typeof ShellRunsIdRoute
+  '/workflow-runs/$id': typeof ShellWorkflowRunsIdRoute
   '/projects': typeof ShellProjectsIndexRoute
   '/projects/$project': typeof ShellProjectsProjectIndexRoute
   '/projects/$project/networks/$name/components': typeof ShellProjectsProjectNetworksNameComponentsRouteWithChildren
@@ -149,6 +157,7 @@ export interface FileRoutesById {
   '/_shell': typeof ShellRouteWithChildren
   '/_shell/$': typeof ShellSplatRoute
   '/_shell/runs/$id': typeof ShellRunsIdRoute
+  '/_shell/workflow-runs/$id': typeof ShellWorkflowRunsIdRoute
   '/_shell/projects/': typeof ShellProjectsIndexRoute
   '/_shell/projects/$project/': typeof ShellProjectsProjectIndexRoute
   '/_shell/projects/$project/networks/$name': typeof ShellProjectsProjectNetworksNameRouteWithChildren
@@ -167,6 +176,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/runs/$id'
+    | '/workflow-runs/$id'
     | '/projects/'
     | '/projects/$project/'
     | '/projects/$project/networks/$name'
@@ -183,6 +193,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/runs/$id'
+    | '/workflow-runs/$id'
     | '/projects'
     | '/projects/$project'
     | '/projects/$project/networks/$name/components'
@@ -199,6 +210,7 @@ export interface FileRouteTypes {
     | '/_shell'
     | '/_shell/$'
     | '/_shell/runs/$id'
+    | '/_shell/workflow-runs/$id'
     | '/_shell/projects/'
     | '/_shell/projects/$project/'
     | '/_shell/projects/$project/networks/$name'
@@ -252,6 +264,13 @@ declare module '@tanstack/react-router' {
       path: '/runs/$id'
       fullPath: '/runs/$id'
       preLoaderRoute: typeof ShellRunsIdRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/workflow-runs/$id': {
+      id: '/_shell/workflow-runs/$id'
+      path: '/workflow-runs/$id'
+      fullPath: '/workflow-runs/$id'
+      preLoaderRoute: typeof ShellWorkflowRunsIdRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/projects/$project/': {
@@ -378,6 +397,7 @@ const ShellProjectsProjectNetworksNameRouteWithChildren =
 interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
   ShellRunsIdRoute: typeof ShellRunsIdRoute
+  ShellWorkflowRunsIdRoute: typeof ShellWorkflowRunsIdRoute
   ShellProjectsIndexRoute: typeof ShellProjectsIndexRoute
   ShellProjectsProjectIndexRoute: typeof ShellProjectsProjectIndexRoute
   ShellProjectsProjectNetworksNameRoute: typeof ShellProjectsProjectNetworksNameRouteWithChildren
@@ -386,6 +406,7 @@ interface ShellRouteChildren {
 const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
   ShellRunsIdRoute: ShellRunsIdRoute,
+  ShellWorkflowRunsIdRoute: ShellWorkflowRunsIdRoute,
   ShellProjectsIndexRoute: ShellProjectsIndexRoute,
   ShellProjectsProjectIndexRoute: ShellProjectsProjectIndexRoute,
   ShellProjectsProjectNetworksNameRoute:
