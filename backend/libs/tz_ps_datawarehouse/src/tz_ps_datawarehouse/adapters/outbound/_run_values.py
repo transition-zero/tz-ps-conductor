@@ -26,7 +26,7 @@ from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 if TYPE_CHECKING:
     import duckdb
 
-RUN_VALUES_FILE = "run_held.parquet"
+RUN_VALUES_FILE = "run_values.parquet"
 
 _COMPONENTS = "components"
 

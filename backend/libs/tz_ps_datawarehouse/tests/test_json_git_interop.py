@@ -344,6 +344,29 @@ class TestTheGitWarehouseWritesWhatJsonReads:
             RunValueName(RunValueKind.MEASURE, "capex")
         ]
 
+    def test_a_solve_s_commit_names_its_run_values_file_as_every_earlier_release_did(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        created = git.networks.add(_solvable(), "v1")
+        solved = build_solved_handover(
+            run_values=[("measure", "capex", "Generator", "gas", None, 10.0)]
+        )
+
+        # Act
+        info = git.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1"), solved.handover),
+            "run output",
+            parent_version_id=created.version_id,
+        )
+
+        # Assert
+        listed = _git._run_git(["ls-tree", "-r", "--name-only", info.version_id], cwd=tmp_path)
+        assert "run_values.parquet" in {Path(line).name for line in listed.decode().splitlines()}
+
     def test_a_successful_run_a_person_overtook_leaves_the_json_record(
         self, tmp_path: Path, build_solved_handover: Callable[..., Any]
     ) -> None:
