@@ -190,8 +190,21 @@ test("a link is an edge beside the column, and a link to a node not drawn is non
 test("a reason counts as one more line of its node", () => {
 	// Arrange
 	const items: FlowItem[] = [
-		{ ...box("check", 1), reason: "the network has no Generator 'gas'" },
-		{ ...box("solve"), reason: "infeasible" },
+		{
+			kind: "box",
+			id: "check",
+			label: "check",
+			title: "check",
+			lines: [{ name: "network", value: "load" }],
+			reason: "the network has no Generator 'gas'",
+		},
+		{
+			kind: "box",
+			id: "solve",
+			label: "solve",
+			title: "solve",
+			reason: "infeasible",
+		},
 	];
 
 	// Act
