@@ -17,6 +17,7 @@ import {
 	stat,
 } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const PROJECT = "Iberia 2035";
 const BASE = network(PROJECT, "iberia-base", {
@@ -541,4 +542,34 @@ test("a copy the server reports as not created says Nothing changed", async () =
 	// Assert
 	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
 	expect(writes).toHaveLength(1);
+});
+
+test("a copied series sends series_edited once, with the component type and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrange({
+		"iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } },
+		"iberia-high-re": { generators: { p_max_pu: { "ES1-wind": 3 } } },
+	});
+	serveSource(
+		"iberia-high-re",
+		"p_max_pu",
+		"ES1-wind",
+		[0.1, 0.2, 0.3],
+		"a1b2c3d4e5f6",
+	);
+	const writes = captureWrites();
+	const dialog = await openCopy();
+	await choose(dialog, "Network", "iberia-high-re");
+	await waitFor(() => expect(stat(dialog, "Mean")).toHaveTextContent("0.2"));
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("series_edited", {
+		component_type: "generators",
+	});
 });

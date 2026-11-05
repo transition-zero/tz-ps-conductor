@@ -34,6 +34,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const IMPORTED = network("Sandbox", "example_3", {
 	component_counts: { buses: 3, generators: 4 },
@@ -985,4 +986,58 @@ test("an import that brought constraints in does not say that a .nc file carries
 	});
 	await waitFor(() => expect(summary).toHaveTextContent("Bus3"));
 	expect(summary).not.toHaveTextContent("aren't carried");
+});
+
+test("a landed import sends network_imported once, succeeded, with no name", async () => {
+	// Arrange
+	pollEveryTick();
+	const track = startUserpilot();
+	arrangeImport(QUEUED, RUNNING, SUCCEEDED);
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+	await tick();
+
+	// Assert
+	await screen.findByRole("heading", { name: "example_3" });
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "succeeded",
+	});
+});
+
+test("a failed import sends network_imported once, failed, with its reason", async () => {
+	// Arrange
+	pollEveryTick();
+	const track = startUserpilot();
+	arrangeImport(
+		QUEUED,
+		networkImport("i-1", {
+			status: "failed",
+			finished_at: "2026-10-09T09:00:02Z",
+			failure_reason: "network-file-unreadable",
+			load_failure_reason: "unreadable_content",
+			error: "Could not read example_3.nc: NetCDF: Unknown file format",
+		}),
+	);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	await within(dialog).findByRole("alert");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "network-file-unreadable",
+	});
 });

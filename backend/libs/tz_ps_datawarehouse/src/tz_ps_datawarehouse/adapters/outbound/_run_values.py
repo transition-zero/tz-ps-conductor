@@ -1,0 +1,206 @@
+"""A version's run values: one parquet file in ``RUN_VALUES_COLUMNS``, which the file-backed
+warehouses keep beside the version's series and copy across without reading."""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from tz_ps_models import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
+    RunValueGroup,
+    RunValueKind,
+    RunValueName,
+    RunValuesQuery,
+    RunValueTable,
+)
+from tz_ps_ports import ObjectNotFoundError, StoredObject
+
+from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
+from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+
+if TYPE_CHECKING:
+    import duckdb
+
+RUN_VALUES_FILE = "run_values.parquet"
+
+_COMPONENTS = "components"
+
+_IDENTITY_FIELDS = {COMPONENT_TYPE_KEY: "component_type", COMPONENT_KEY: "name"}
+
+_BUS = "bus"
+
+
+def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bool:
+    """Whether ``source`` held run values, which are then at ``destination``. A handover
+    written before run values existed holds no such object, and that is not a fault."""
+    if source is None:
+        return False
+    if isinstance(source, Path):
+        if not source.is_file():
+            return False
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        return True
+    try:
+        stream = source.open_for_read()
+    except ObjectNotFoundError:
+        return False
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with stream, destination.open("wb") as written:
+        shutil.copyfileobj(stream, written)
+    return True
+
+
+def read_run_value_names(path: Path | None, limits: DuckdbLimits) -> list[RunValueName]:
+    if path is None or not path.is_file():
+        return []
+    with _open_connection(limits) as connection:
+        rows = connection.execute(
+            "SELECT DISTINCT kind, name "
+            f"FROM read_parquet({encode_sql_literal(path.as_posix())}) ORDER BY kind, name"
+        ).fetchall()
+    return [RunValueName(RunValueKind(kind), str(name)) for kind, name in rows]
+
+
+def read_run_value_table(
+    path: Path | None, document: Mapping[str, Any], query: RunValuesQuery, limits: DuckdbLimits
+) -> RunValueTable:
+    """The query answered off one version's run values file and its stored document, from
+    which a component's grouping and filter values are read."""
+    framework_name = str(document.get("framework_name") or "")
+    timesteps = tuple(str(label) for label in document.get("timesteps") or ())
+    groups: tuple[RunValueGroup, ...] = ()
+    if path is not None and path.is_file():
+        groups = _read_groups(path, document, query, limits)
+    return RunValueTable(framework_name, timesteps, groups)
+
+
+def _read_groups(
+    path: Path, document: Mapping[str, Any], query: RunValuesQuery, limits: DuckdbLimits
+) -> tuple[RunValueGroup, ...]:
+    keys = list(dict.fromkeys([*query.group_by, *query.filters]))
+    columns = {key: f"key_{position}" for position, key in enumerate(keys)}
+    timestep_count = len(document.get("timesteps") or ())
+    with _open_connection(limits) as connection:
+        _create_component_table(connection, document, keys, columns)
+        source = _build_held_source(connection, path)
+        statement, parameters = _build_group_query(source, query, columns, timestep_count)
+        rows = connection.execute(statement, parameters).fetchall()
+    return tuple(
+        RunValueGroup(
+            name=str(row[0]),
+            group=tuple(None if value is None else str(value) for value in row[1:-2]),
+            total=float(row[-2]),
+            values=None
+            if row[-1] is None
+            else tuple(None if value is None else float(value) for value in row[-1]),
+        )
+        for row in rows
+    )
+
+
+def _create_component_table(
+    connection: duckdb.DuckDBPyConnection,
+    document: Mapping[str, Any],
+    keys: list[str],
+    columns: Mapping[str, str],
+) -> None:
+    """One row per component, holding the text of each key the query names. The identity
+    keys read the component's own type and name."""
+    declared = ["component_type", "component_name", *(columns[key] for key in keys)]
+    connection.execute(
+        f"CREATE TABLE {_COMPONENTS} ({', '.join(f'{column} VARCHAR' for column in declared)})"
+    )
+    rows = [
+        (
+            str(component.get("component_type")),
+            str(component.get("name")),
+            *(_read_key_text(component, key) for key in keys),
+        )
+        for component in document.get("components") or ()
+    ]
+    if rows:
+        connection.executemany(
+            f"INSERT INTO {_COMPONENTS} VALUES ({', '.join('?' * len(declared))})", rows
+        )
+
+
+def _read_key_text(component: Mapping[str, Any], key: str) -> str | None:
+    held = component.get(_IDENTITY_FIELDS.get(key, key))
+    if isinstance(held, bool) or not isinstance(held, (str, int, float)):
+        return None
+    return str(held)
+
+
+def _build_held_source(connection: duckdb.DuckDBPyConnection, path: Path) -> str:
+    """A file solved before rows carried a bus reads as if each row's bus were NULL."""
+    literal = encode_sql_literal(path.as_posix())
+    (held,) = connection.execute(
+        "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [path.as_posix(), _BUS]
+    ).fetchone() or (0,)
+    if held:
+        return f"read_parquet({literal})"
+    return f"(SELECT *, NULL::VARCHAR AS {_BUS} FROM read_parquet({literal}))"
+
+
+def _read_key_column(key: str, columns: Mapping[str, str]) -> str:
+    component_column = f"{_COMPONENTS}.{columns[key]}"
+    if key == _BUS:
+        return f"coalesce(held.{_BUS}, {component_column})"
+    return component_column
+
+
+def _build_group_query(
+    source: str, query: RunValuesQuery, columns: Mapping[str, str], timestep_count: int
+) -> tuple[str, list[Any]]:
+    """Each component's rows are summed into its group per timestep, then each group's
+    timesteps are gathered in order beside its total. A group that varies over time
+    holds every timestep of the axis, with NULL where none of its components holds a row,
+    so each value stays in its timestep's place."""
+    grouped = [columns[key] for key in query.group_by]
+    conditions = ["held.kind = ?"]
+    parameters: list[Any] = [query.kind.value]
+    if query.names:
+        conditions.append("list_contains(?, held.name)")
+        parameters.append(sorted(query.names))
+    for key, kept in query.filters.items():
+        conditions.append(f"list_contains(?, {_read_key_column(key, columns)})")
+        parameters.append(sorted(kept))
+    if not query.is_over_time:
+        conditions.append("held.timestep_index IS NULL")
+    selected = "".join(
+        f", {_read_key_column(key, columns)} AS {columns[key]}" for key in query.group_by
+    )
+    group_columns = "".join(f", {column}" for column in grouped)
+    over_time_columns = "".join(f", over_time.{column}" for column in grouped)
+    same_group = "".join(
+        f" AND summed.{column} IS NOT DISTINCT FROM over_time.{column}" for column in grouped
+    )
+    statement = (
+        f"WITH joined AS (SELECT held.name, held.timestep_index, held.value{selected} "
+        f"FROM {source} AS held "
+        f"LEFT JOIN {_COMPONENTS} ON {_COMPONENTS}.component_type = held.component_type "
+        f"AND {_COMPONENTS}.component_name = held.component_name "
+        f"WHERE {' AND '.join(conditions)}), "
+        f"summed AS (SELECT name{group_columns}, timestep_index, sum(value) AS value "
+        f"FROM joined GROUP BY ALL), "
+        f"over_time AS (SELECT DISTINCT name{group_columns} FROM summed "
+        "WHERE timestep_index IS NOT NULL), "
+        f"padded AS (SELECT name{group_columns}, timestep_index, value FROM summed "
+        "WHERE timestep_index IS NULL "
+        f"UNION ALL SELECT over_time.name{over_time_columns}, axis.timestep_index, summed.value "
+        f"FROM over_time CROSS JOIN range({int(timestep_count)}) AS axis(timestep_index) "
+        "LEFT JOIN summed ON summed.timestep_index = axis.timestep_index "
+        f"AND summed.name = over_time.name{same_group}) "
+        f"SELECT name{group_columns}, "
+        "sum(value) FILTER (WHERE timestep_index IS NULL) AS total, "
+        "list(value ORDER BY timestep_index) FILTER (WHERE timestep_index IS NOT NULL) "
+        f"FROM padded GROUP BY ALL "
+        f"ORDER BY name{''.join(f', {column} NULLS FIRST' for column in grouped)}"
+    )
+    return statement, parameters

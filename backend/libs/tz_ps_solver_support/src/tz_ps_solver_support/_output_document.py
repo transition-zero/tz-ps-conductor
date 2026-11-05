@@ -25,6 +25,9 @@ class SolvedFrame:
 class SolvedNetwork:
     document: dict[str, Any]
     frames: tuple[SolvedFrame, ...]
+    run_values: DataFrame | None = None
+    """A long frame holding a column for each of ``RUN_VALUES_COLUMNS``, in any order, or
+    None for a solve that computed none."""
 
 
 @dataclass(frozen=True)

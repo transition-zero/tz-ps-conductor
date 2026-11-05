@@ -20,6 +20,7 @@ import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
 from tz_ps_models import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     SOLVE_TIME,
     ComponentKey,
     FailureReason,
@@ -298,6 +299,35 @@ def test_solve_reports_the_dispatch_and_the_objective() -> None:
     assert _series_of(written, "Generator", "p", "gen_1") == pytest.approx([500.0])
     # 500 MW at a marginal cost of 10.
     assert _topology_of(written)["metadata"][OBJECTIVE] == pytest.approx(5000.0)
+
+
+def _expandable_from_existing_capacity() -> NetworkModel:
+    """200 MW already built at a capital cost of 100, so PyPSA's constant is 20,000."""
+    model = _single_bus_network(generator_capacity=200)
+    generator = model.find_component(ComponentKey(name="gen_1", component_type="Generator"))
+    assert generator is not None
+    generator.p_nom_extendable = True
+    generator.capital_cost = 100
+    return model
+
+
+@requires_pypsa
+def test_solve_stores_the_constant_pypsa_took_out_of_the_objective() -> None:
+    request = replace(
+        _request_for(_expandable_from_existing_capacity()),
+        params={"include_objective_constant": True},
+    )
+
+    metadata = _topology_of(_solver().solve(request))["metadata"]
+
+    assert metadata[OBJECTIVE_CONSTANT] == pytest.approx(20_000.0)
+
+
+@requires_pypsa
+def test_solve_stores_an_objective_constant_of_nothing_by_default() -> None:
+    metadata = _topology_of(_written_by(_expandable_from_existing_capacity()))["metadata"]
+
+    assert metadata[OBJECTIVE_CONSTANT] == 0.0
 
 
 @requires_pypsa

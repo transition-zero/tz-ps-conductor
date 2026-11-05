@@ -254,8 +254,9 @@ components:
             Located failures, present on `/problems/validation-failed`,
             `/problems/invalid-component-attributes`,
             `/problems/invalid-uploaded-series`,
-            `/problems/invalid-network-values` and
-            `/problems/invalid-constraints`. The location is a dotted body
+            `/problems/invalid-network-values`,
+            `/problems/invalid-constraints` and
+            `/problems/invalid-derived-values`. The location is a dotted body
             field path, or the `ComponentType.name.attribute` identifier of a
             refused series or of a value that makes the network invalid.
           items:
@@ -268,7 +269,8 @@ components:
                 type: integer
                 minimum: 0
                 description: >-
-                  On `/problems/invalid-constraints`, the 0-based offset of the
+                  On `/problems/invalid-constraints` and
+                  `/problems/invalid-derived-values`, the 0-based offset of the
                   character at fault in the expression the location names, counted
                   in Unicode code points.
 
@@ -376,6 +378,12 @@ components:
             The custom constraints a solve applies, in the order they were written.
             Read at the version this body reports, like `metadata`, since a change
             to them saves a new version.
+        derived_values:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValue'}
+          description: >-
+            The formulas over a solved run's results this network holds, in the order
+            they were written. Read at the version this body reports, like `metadata`.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}
@@ -400,6 +408,30 @@ components:
             Unique within the network, ignoring case, as network names are. No
             leading or trailing whitespace.
         expression: {type: string, minLength: 1}
+        description:
+          type: string
+          description: Left out, it is empty.
+
+    DerivedValue:
+      type: object
+      additionalProperties: false
+      required: [name, expression]
+      description: |
+        A formula over a solved run's results, such as
+        `sum(supply(Generator[carrier="wind"]) * Generator.bus.marginal_price) / sum(supply(Generator[carrier="wind"]))`.
+        It is one expression, not a comparison, and may read inputs, solved values,
+        results and the measures the network's framework provides.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: >-
+            Unique within the network, ignoring case. No leading or trailing
+            whitespace.
+        expression: {type: string, minLength: 1}
+        unit:
+          type: string
+          description: A free-text label, never checked or converted. Left out, it is empty.
         description:
           type: string
           description: Left out, it is empty.
@@ -505,7 +537,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history]
+      required: [network_history, run_measures]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -518,6 +550,13 @@ components:
             not, a write replaces the one version it keeps, so an earlier
             version, and a run's results on it, cannot be read once a later
             write lands.
+        run_measures:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether the server keeps the measures each run computes, such as a
+            component's supply or capex. When it does not, a solve still
+            succeeds, and its measures and per-cell constraint duals cannot be
+            read.
 
     AppVersion:
       type: object
@@ -576,12 +615,14 @@ components:
         is_available: {type: boolean}
         reason:
           type: string
-          enum: [configured, git-not-installed]
+          enum: [configured, git-not-installed, storage-keeps-no-measures]
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
             `git-not-installed`: the configuration named no storage kind and git
             is not on the path, so the server keeps one version of each network.
+            `storage-keeps-no-measures`: the storage the server runs on has
+            nowhere to keep a run's measures yet.
         detail:
           type: string
           description: >-
@@ -592,7 +633,8 @@ components:
 
     NetworkVersionComparison:
       type: object
-      required: [from, to, timesteps, description, components, series, constraints, summary]
+      required:
+        [from, to, timesteps, description, components, series, constraints, derived_values, summary]
       description: |
         What differs between two versions of a network, read from the
         versions' stored documents. Neither version's results are compared, and
@@ -613,6 +655,7 @@ components:
           additionalProperties: {$ref: '#/components/schemas/ComponentTypeComparison'}
         series: {$ref: '#/components/schemas/SeriesComparison'}
         constraints: {$ref: '#/components/schemas/ConstraintComparison'}
+        derived_values: {$ref: '#/components/schemas/DerivedValueComparison'}
         summary: {$ref: '#/components/schemas/ComparisonSummary'}
 
     TimestepsComparison:
@@ -769,6 +812,38 @@ components:
           items: {$ref: '#/components/schemas/FieldChange'}
           description: Each of `expression` and `description` that differs, by field name.
 
+    DerivedValueComparison:
+      type: object
+      required: [added, removed, changed]
+      description: |
+        The derived values each version holds, matched by name as the constraints
+        are. Each list is ordered by name.
+      properties:
+        added:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValue'}
+          description: In `to` and not in `from`.
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValue'}
+          description: In `from` and not in `to`.
+        changed:
+          type: array
+          items: {$ref: '#/components/schemas/ChangedDerivedValue'}
+          description: In both, with a different expression, unit or description.
+
+    ChangedDerivedValue:
+      type: object
+      required: [name, fields]
+      properties:
+        name: {type: string}
+        fields:
+          type: array
+          items: {$ref: '#/components/schemas/FieldChange'}
+          description: >-
+            Each of `expression`, `unit` and `description` that differs, by field
+            name.
+
     ComparisonSummary:
       type: object
       required: [added, removed, changed]
@@ -821,16 +896,210 @@ components:
       properties:
         name: {type: string}
         dual:
-          type: [number, 'null']
+          oneOf:
+            - type: number
+            - $ref: '#/components/schemas/CellValues'
+            - type: 'null'
           description: >-
             The constraint's shadow price: how much the objective would change
-            if its right-hand side rose by one. Null for a mixed-integer solve,
-            which has no duals.
+            if its right-hand side rose by one. A number for a constraint with
+            one row, and a value per cell for one with a row per component or
+            timestep. Null for a mixed-integer solve, which has no duals.
         binding:
-          type: boolean
+          oneOf:
+            - type: boolean
+            - $ref: '#/components/schemas/CellValues'
           description: >-
             Whether the solve holds the constraint at its bound, within the
-            solver's tolerance. An equality always binds.
+            solver's tolerance. An equality always binds. For a constraint with
+            a row per cell, each cell holds 1 where it binds and 0 where it does
+            not, so a row's `total` counts the timesteps that bind.
+
+    CellValues:
+      type: object
+      description: >-
+        A value per cell of component and timestep. A cell with no row in the
+        solve, such as one holding only fixed values, is left out.
+      required: [dimensions, rows]
+      properties:
+        dimensions:
+          type: array
+          items:
+            type: string
+            enum: [components, time]
+          description: >-
+            Which of the two the value varies over. With no `components`,
+            there is one row, whose component is null.
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/CellRow'}
+          description: One per component, sorted by type and name.
+
+    CellRow:
+      type: object
+      required: [component_type, component, total, values]
+      properties:
+        component_type: {type: [string, 'null']}
+        component: {type: [string, 'null']}
+        total:
+          type: number
+          description: >-
+            The sum of `values`, or the value itself when it does not vary over
+            time.
+        values:
+          oneOf:
+            - type: array
+              items: {type: [number, 'null']}
+            - type: 'null'
+          description: >-
+            Per timestep, aligned to the results' `snapshots`, when the value
+            varies over time; otherwise null. A cell the solve held no row for,
+            as one a fixed component leaves, is null in its timestep's place.
+
+    DerivedValueResults:
+      type: object
+      required: [version_id, authoring_run_id, timesteps, derived_values]
+      properties:
+        version_id:
+          type: string
+          description: The version whose results were read.
+        authoring_run_id: {type: [string, 'null']}
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The labels each row's `values` are aligned to.
+        derived_values:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValueResult'}
+          description: In the order the network lists them.
+
+    DerivedValueResult:
+      type: object
+      required: [name, expression, unit, description, value, problem]
+      properties:
+        name: {type: string}
+        expression: {type: string}
+        unit: {type: string}
+        description: {type: string}
+        value:
+          oneOf:
+            - $ref: '#/components/schemas/DerivedValueCells'
+            - type: 'null'
+          description: Null where `problem` says why it could not be worked out.
+        problem:
+          oneOf:
+            - $ref: '#/components/schemas/ConstraintCheckProblem'
+            - type: 'null'
+
+    DerivedValueCells:
+      type: object
+      description: >-
+        A derived value by shape, as `CellValues` gives a constraint's: a number
+        is one row with no dimension, and a value per component has a row per
+        component the expression selects, in the order the network sorts them.
+      required: [dimensions, rows]
+      properties:
+        dimensions:
+          type: array
+          items:
+            type: string
+            enum: [components, time]
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValueCellRow'}
+
+    DerivedValueCellRow:
+      type: object
+      description: >-
+        As `CellRow`, where a cell that holds no value, such as a
+        component the version lacks, is null.
+      required: [component_type, component, total, values]
+      properties:
+        component_type: {type: [string, 'null']}
+        component: {type: [string, 'null']}
+        total:
+          oneOf:
+            - $ref: '#/components/schemas/ExtendedFloat'
+            - type: 'null'
+          description: >-
+            The sum of the row's values that are not null, or the value itself
+            when it does not vary over time; null when the row holds none.
+        values:
+          oneOf:
+            - type: array
+              items:
+                oneOf:
+                  - $ref: '#/components/schemas/ExtendedFloat'
+                  - type: 'null'
+            - type: 'null'
+          description: >-
+            Per timestep, aligned to `timesteps`, when the value varies over
+            time; otherwise null.
+
+    ExpressionPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [mode, reference]
+      properties:
+        mode:
+          type: string
+          enum: [constraint, derived]
+          description: >-
+            Which language the reference is read in. A constraint reads an input's
+            values and refuses a result; a derived value also reads an output's.
+        reference:
+          type: string
+          minLength: 1
+          description: >-
+            An expression whose first reference, such as
+            `Generator[carrier="gas"].p` or the selection a measure takes, is
+            previewed.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 5
+          description: How many components, and how many timesteps, to show.
+
+    ExpressionPreview:
+      type: object
+      required: [version_id, timesteps, matched, components, value, problem]
+      properties:
+        version_id:
+          type: string
+          description: >-
+            The version read: in the derived mode, the one holding the latest
+            results where there is one, and the current version otherwise.
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The first `limit` timesteps, which each row's `values` are aligned to.
+        matched:
+          type: integer
+          description: How many components the reference matches.
+        components:
+          type: array
+          items: {$ref: '#/components/schemas/PreviewedComponent'}
+          description: The first `limit` of them, in the order the network sorts them.
+        value:
+          oneOf:
+            - $ref: '#/components/schemas/DerivedValueCells'
+            - type: 'null'
+          description: >-
+            The first components' values. Null for a selection, and for a variable
+            or a result in a constraint or before a solve.
+        problem:
+          oneOf:
+            - $ref: '#/components/schemas/ConstraintCheckProblem'
+            - type: 'null'
+          description: What the mode refuses in the reference, in place of a preview.
+
+    PreviewedComponent:
+      type: object
+      required: [component_type, component]
+      properties:
+        component_type: {type: string}
+        component: {type: string}
 
     SeriesPatch:
       type: object
@@ -1067,6 +1336,19 @@ components:
           description: |
             The network's new custom constraints, replacing every one it holds, kept
             in the order given. Their names must be distinct, ignoring case. Empty
+            removes them all.
+
+    NetworkDerivedValues:
+      type: object
+      additionalProperties: false
+      required: [derived_values]
+      properties:
+        derived_values:
+          type: array
+          items: {$ref: '#/components/schemas/DerivedValue'}
+          description: |
+            The network's new derived values, replacing every one it holds, kept in
+            the order given. Their names must be distinct, ignoring case. Empty
             removes them all.
 
     ConstraintCheck:
@@ -2207,6 +2489,106 @@ components:
         - unreadable_content
         - load_failed
 
+    MeasureQuery:
+      type: object
+      additionalProperties: false
+      description: |
+        Which measures to read and how to group them. A key in `group_by` or
+        `filters` is `component_type`, `component` (the component's name) or an
+        attribute each component holds as one value, such as `carrier` or
+        `bus`, read as text. A component that does not hold it groups under
+        null, and no filter keeps it.
+      properties:
+        measures:
+          type: array
+          items: {type: string}
+          default: []
+          description: >-
+            The measures to read, each one a framework declares. Empty reads
+            every measure the run's framework provides.
+        group_by:
+          type: array
+          items: {type: string}
+          default: [component_type, component]
+          description: The keys each row is grouped by, in order.
+        filters:
+          type: object
+          additionalProperties:
+            type: array
+            items: {type: string}
+          default: {}
+          description: >-
+            Keeps the components holding one of the values listed under every
+            key.
+        over_time:
+          type: boolean
+          default: false
+          description: >-
+            Whether a measure that varies over time answers each group's
+            values per timestep beside its total.
+
+    RunMeasures:
+      type: object
+      required: [run_id, timesteps, group_by, measures]
+      properties:
+        run_id: {type: string}
+        timesteps:
+          type: array
+          items: {type: string}
+          description: The labels a row's `values` are indexed by.
+        group_by:
+          type: array
+          items: {type: string}
+        measures:
+          type: array
+          items: {$ref: '#/components/schemas/MeasureValues'}
+
+    MeasureValues:
+      type: object
+      required: [name, unit, dimensions, rows]
+      properties:
+        name: {type: string}
+        unit:
+          type: string
+          description: >-
+            The base unit every value is in: `MW`, `MWh` or `currency`. The
+            server never converts it.
+        dimensions:
+          type: array
+          items:
+            type: string
+            enum: [components, time]
+          description: >-
+            `components` alone for a measure that does not vary over time, and
+            `components` and `time` for one that does.
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/MeasureRow'}
+          description: One per group, sorted by the group's values, null first.
+
+    MeasureRow:
+      type: object
+      required: [group, total, values]
+      properties:
+        group:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: string
+              - type: 'null'
+          description: The group's value under each key of `group_by`.
+        total:
+          type: number
+          description: The sum over the group's components and the whole horizon.
+        values:
+          oneOf:
+            - type: array
+              items: {type: number}
+            - type: 'null'
+          description: >-
+            Per timestep, when `over_time` was asked and the measure varies
+            over time; otherwise null.
+
     RunResults:
       type: object
       description: |
@@ -3001,6 +3383,85 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/derived-values:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    put:
+      tags: [networks]
+      operationId: write_network_derived_values
+      summary: Replace a network's derived values.
+      description: |
+        Saves a new version holding the derived values sent, in place of every one
+        the network held. The inputs are unchanged, so the new version keeps the
+        results of the version it follows: its status, outputs, metadata and run
+        values, and `GET …/results` with no `version` answers it. The list the
+        network already holds writes nothing, and the body reports the current
+        version, whatever `If-Match` says.
+
+        Each expression is checked against the shared grammar and the network's
+        framework before anything is written, and the whole list is refused when one
+        holds an error.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkDerivedValues'}
+      responses:
+        '200':
+          description: The version holding the derived values.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            An expression does not parse, is a comparison, names a type, an attribute,
+            a filter key or a function the network's framework does not offer, or
+            calls a measure that framework does not provide
+            (`/problems/invalid-derived-values`): `errors` holds one entry per error,
+            located as `body.derived_values.<n>.expression`, with the `position` of
+            the character at fault, and `detail` names the derived values. Or a
+            validation error (`validation-failed`): the body names no derived values,
+            or names another field, a name is blank or repeated ignoring case, an
+            expression is empty, a derived value names another field, or the
+            `If-Match` is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/constraints:check:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -3048,6 +3509,43 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot read its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/expressions:preview:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: preview_network_expression
+      summary: Preview what a reference in an expression reads.
+      description: |
+        What the first reference in `reference` reads on the network, as an editor
+        shows it: the components it matches, and the first `limit` components'
+        values over the first `limit` timesteps where its mode reads one. A
+        constraint reads an input's values; a derived value also reads an output's,
+        from the version holding the latest results. A reference the mode refuses
+        answers its problem. Writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExpressionPreviewRequest'}
+      responses:
+        '200':
+          description: The preview.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ExpressionPreview'}
+        '404':
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The body is not valid.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -4174,6 +4672,44 @@ paths:
             changed since it, as a slice changes it, or once a restore lies between it
             and the current version, so a sliced or restored network answers this
             until it is solved again.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/derived-values:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_derived_value_results
+      summary: The version's derived values, worked out from its results.
+      description: |
+        The version's own derived values, worked out from the results of the solve
+        that wrote it. With no `version`, the version `GET …/results` answers. A
+        derived value that cannot be worked out answers its problem in place of a
+        value. Only the series and measures each expression names are read.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the one holding the latest results.
+      responses:
+        '200':
+          description: The derived values.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DerivedValueResults'}
+        '404':
+          description: Project, network or version not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version carries no results (`/problems/network-not-solved`), as
+            `GET …/results` answers.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -5364,6 +5900,89 @@ paths:
             either. It writes its result to a handover, not to a network version, so
             no result is stored for this route to read, in any state of the run
             (`/problems/result-not-stored`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/derived-values:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [runs]
+      operationId: get_run_derived_values
+      summary: The network's current derived values, worked out from a run's results.
+      description: |
+        The network's current derived values, worked out from the results of the
+        run, so a formula edited since shows on every past run. A derived value
+        that cannot be worked out on the run's version, such as one naming a
+        measure the server does not keep, answers its problem in place of a value.
+      responses:
+        '200':
+          description: The derived values.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DerivedValueResults'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The run has no results to read, as `GET /runs/{id}/results` answers:
+            `/problems/run-unfinished`, `/problems/run-cancelled` or
+            `/problems/results-expired`; or its version holds no successful solve
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/measures:query:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: query_run_measures
+      summary: Query the measures a completed run computed, grouped and filtered.
+      description: |
+        Sums the measures the run's solve computed per component into the groups
+        the body names, keeping the components its filters match, and answers
+        each measure with its unit. A run whose solve computed no measures
+        answers each measure with no rows. Writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MeasureQuery'}
+      responses:
+        '200':
+          description: The measures.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunMeasures'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The run has no results to read, as `GET /runs/{id}/results` answers:
+            `/problems/run-unfinished`, `/problems/run-cancelled` or
+            `/problems/results-expired`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The body is not valid, such as a measure no framework declares.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The server's storage keeps no measures
+            (`/problems/measures-not-kept`); `GET /capabilities` says so as
+            `run_measures`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

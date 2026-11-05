@@ -1,0 +1,362 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+import tz_ps_pypsa
+from tz_ps_datawarehouse import RunRequest, StorageConfig
+from tz_ps_models import (
+    FailureReason,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    InvalidSolveParamsError,
+    LogSource,
+    NetworkRef,
+    NetworkStatus,
+    ObjectKey,
+    StepRecord,
+    StepStatus,
+    UnknownFrameworkError,
+    WorkflowRunStatus,
+)
+from tz_ps_ports import NetworkHandover, ObjectStore, SolveError, SolverDependencies, SolveRequest
+from tz_ps_runner import SolverRegistry
+from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_steps import append_solve_result
+from tz_ps_workflow import Var, Workflow, WorkflowRun
+from tz_ps_workflow.steps import OnInfeasible, load, solve
+
+from tz_ps_composer import dependencies, get_object_store, get_runner
+from tz_ps_composer.dependencies import get_workflow_run_store
+from tz_ps_composer.network import Network
+from tz_ps_composer.project import Project
+
+_HOURS = 24
+
+
+def _save_one_bus(gas_mw: float) -> None:
+    """One bus, 24 hours, a load that peaks at 100 MW, and one gas generator."""
+    Project.create("Demo")
+    network = Network(name="one-bus", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.project_name = "Demo"
+    network.timesteps = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS))
+    network.add_component("Bus", "bus")
+    load_mw = [60.0 + 40.0 * (hour == 18) for hour in range(_HOURS)]
+    network.add_component("Load", "demand", bus="bus", p_set=load_mw)
+    network.add_component("Generator", "gas", bus="bus", p_nom=gas_mw, marginal_cost=50.0)
+    network.save(title="v1")
+
+
+def _build_one_solve(**solve_arguments: object) -> Workflow:
+    return (
+        Workflow("one-solve")
+        .add_variable("base", NetworkRef)
+        .add_variable("kept", str)
+        .add_step("load", load, Var("base"))
+        .add_step("solve", solve, **solve_arguments)
+        .add_step("keep", append_solve_result, path=Var("kept"))
+    )
+
+
+def _run(workflow: Workflow, kept: Path, **run_arguments: Any) -> WorkflowRun:
+    return get_finished_run(
+        workflow.run(
+            base=NetworkRef(project="Demo", name="one-bus"), kept=str(kept), **run_arguments
+        )
+    )
+
+
+def _read_kept(kept: Path) -> dict[str, Any]:
+    (line,) = kept.read_text(encoding="utf-8").splitlines()
+    result: dict[str, Any] = json.loads(line)
+    return result
+
+
+def _get_step(run: WorkflowRun, step_key: str) -> StepRecord:
+    return next(record for record in run.list_step_statuses() if record.step_key == step_key)
+
+
+def _build_keys(prefix: str) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
+
+
+def _list_keys_under(prefix: str) -> list[str]:
+    return sorted(get_object_store().iterate_keys_under(ObjectKey(prefix)))
+
+
+def test_a_feasible_solve_answers_its_objective_and_the_solved_network(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+
+    # Act
+    run = _run(_build_one_solve(), kept)
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert list_step_keys_and_statuses(run) == [
+        ("load", StepStatus.SUCCEEDED),
+        ("solve", StepStatus.SUCCEEDED),
+        ("keep", StepStatus.SUCCEEDED),
+    ]
+    result = _read_kept(kept)
+    # 23 hours at 60 MW and one at 100 MW, at 50 per MWh.
+    assert (result["is_feasible"], result["detail"]) == (True, None)
+    assert result["objective"] == pytest.approx(50.0 * (23 * 60.0 + 100.0))
+    assert result["network"]["status"] == NetworkStatus.SUCCEEDED.value
+    assert result["network"]["objective"] == pytest.approx(result["objective"])
+
+
+def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    prefix = f"workflow-run/{run.run_id}/solve"
+    assert _list_keys_under(prefix) == [
+        f"{prefix}/input/series.parquet",
+        f"{prefix}/input/topology.json",
+        f"{prefix}/output/series.parquet",
+        f"{prefix}/output/topology.json",
+    ]
+
+
+def test_an_infeasible_solve_with_continue_is_a_result_that_keeps_its_reason(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=30.0)
+    kept = tmp_path / "kept.jsonl"
+
+    # Act
+    run = _run(_build_one_solve(on_infeasible=OnInfeasible.CONTINUE), kept)
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert list_step_keys_and_statuses(run) == [
+        ("load", StepStatus.SUCCEEDED),
+        ("solve", StepStatus.INFEASIBLE),
+        ("keep", StepStatus.SUCCEEDED),
+    ]
+    result = _read_kept(kept)
+    assert (result["is_feasible"], result["objective"]) == (False, None)
+    assert "infeasible" in result["detail"]
+    assert _get_step(run, "solve").detail == result["detail"]
+    assert result["network"] == {"status": NetworkStatus.INFEASIBLE.value, "objective": None}
+
+
+def test_an_infeasible_solve_s_result_names_a_run_whose_log_holds_the_solver_output(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=30.0)
+    kept = tmp_path / "kept.jsonl"
+
+    # Act
+    _run(_build_one_solve(on_infeasible=OnInfeasible.CONTINUE), kept)
+
+    # Assert
+    log = get_runner().runs.read_log(_read_kept(kept)["run_id"], limit=1000)
+    solver_lines = [line.text for line in log.lines if line.source is LogSource.SOLVER]
+    assert any("infeasible" in text.lower() for text in solver_lines)
+
+
+def test_an_infeasible_solve_fails_the_run_by_default(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=30.0)
+    kept = tmp_path / "kept.jsonl"
+
+    # Act
+    run = _run(_build_one_solve(), kept)
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    failed = _get_step(run, "solve")
+    assert (failed.status, failed.error_type) == (StepStatus.FAILED, "SolveFailedError")
+    assert failed.error_message is not None and "infeasible" in failed.error_message
+    assert not kept.exists()
+
+
+class _TimingOutSolver:
+    framework = tz_ps_pypsa.FRAMEWORK_NAME
+
+    def is_provisioned(self) -> bool:
+        return True
+
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        raise SolveError(FailureReason.TIMED_OUT, detail="HiGHS stopped at its time limit")
+
+
+def _build_timing_out_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRegistry:
+    solvers = SolverRegistry(SolverDependencies(object_store))
+    solvers.add_solver(_TimingOutSolver())
+    return solvers
+
+
+def test_a_timed_out_solve_with_continue_fails_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    monkeypatch.setattr(dependencies, "build_solvers", _build_timing_out_solvers)
+    kept = tmp_path / "kept.jsonl"
+
+    # Act
+    run = _run(_build_one_solve(on_infeasible=OnInfeasible.CONTINUE), kept)
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    failed = _get_step(run, "solve")
+    assert (failed.status, failed.error_type) == (StepStatus.FAILED, "SolveFailedError")
+    assert failed.error_message is not None and "timed_out" in failed.error_message
+    assert not kept.exists()
+
+
+def test_a_solve_with_params_the_framework_does_not_declare_fails_before_it_writes_a_handover(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+
+    # Act
+    run = _run(_build_one_solve(params={"no_such_option": 1}), tmp_path / "kept.jsonl")
+
+    # Assert
+    failed = _get_step(run, "solve")
+    assert (failed.status, failed.error_type) == (StepStatus.FAILED, "InvalidSolveParamsError")
+    assert _list_keys_under(f"workflow-run/{run.run_id}") == []
+
+
+def test_a_solve_with_declared_params_passes_them_to_its_run(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+
+    # Act
+    _run(_build_one_solve(params={"threads": 1}), kept)
+
+    # Assert
+    assert get_runner().get_run(_read_kept(kept)["run_id"]).solve_params == {"threads": 1}
+
+
+def test_a_replayed_submission_of_the_solve_gets_the_same_run(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+    run = _run(_build_one_solve(), kept)
+    prefix = f"workflow-run/{run.run_id}/solve"
+    framework = Project.get("Demo").get_network("one-bus").framework_name
+    request = RunRequest(
+        input=HandoverInput(framework=framework, keys=_build_keys(f"{prefix}/input")),
+        target=HandoverTarget(keys=_build_keys(f"{prefix}/output")),
+    )
+
+    # Act
+    replayed = get_runner().solve(request, idempotency_key=f"workflow:{run.run_id}:solve")
+
+    # Assert
+    assert replayed == _read_kept(kept)["run_id"]
+
+
+def test_a_solve_takes_the_run_s_solve_params_for_its_framework(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+
+    # Act
+    _run(_build_one_solve(), kept, solve_params={tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}})
+
+    # Assert
+    assert get_runner().get_run(_read_kept(kept)["run_id"]).solve_params == {"threads": 1}
+
+
+def test_a_solve_s_own_params_win_over_the_run_s(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+    run_params = {"threads": 2, "transmission_losses": 1}
+
+    # Act
+    _run(
+        _build_one_solve(params={"threads": 1}),
+        kept,
+        solve_params={tz_ps_pypsa.FRAMEWORK_NAME: run_params},
+    )
+
+    # Assert
+    solve_params = get_runner().get_run(_read_kept(kept)["run_id"]).solve_params
+    assert solve_params == {"threads": 1, "transmission_losses": 1}
+
+
+def test_a_run_answers_the_solve_params_it_started_with(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+    given = {tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}}
+
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl", solve_params=given)
+
+    assert run.solve_params == given
+
+
+def test_the_store_keeps_a_run_s_solve_params(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+    given = {tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}}
+
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl", solve_params=given)
+
+    assert get_workflow_run_store().get(run.run_id).request.solve_params == given
+
+
+def test_a_run_refuses_solve_params_its_framework_does_not_offer_before_it_starts(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    workflow = _build_one_solve()
+
+    # Act
+    with pytest.raises(InvalidSolveParamsError) as refused:
+        workflow.run(
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(tmp_path / "kept.jsonl"),
+            solve_params={tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 0}},
+        )
+
+    # Assert
+    assert [failure.param for failure in refused.value.failures] == [
+        f"{tz_ps_pypsa.FRAMEWORK_NAME}.threads"
+    ]
+    assert _list_keys_under("workflow-run") == []
+
+
+def test_a_run_refuses_solve_params_for_a_framework_nothing_registers(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+    workflow = _build_one_solve()
+
+    with pytest.raises(UnknownFrameworkError):
+        workflow.run(
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(tmp_path / "kept.jsonl"),
+            solve_params={"no-such-framework": {}},
+        )
+
+
+def test_a_run_refuses_two_solve_params_keys_that_name_one_framework(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    workflow = _build_one_solve()
+
+    # Act
+    with pytest.raises(InvalidSolveParamsError) as refused:
+        workflow.run(
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(tmp_path / "kept.jsonl"),
+            solve_params={"PyPSA": {"threads": 1}, "pypsa": {"threads": 2}},
+        )
+
+    # Assert
+    assert [failure.param for failure in refused.value.failures] == ["pypsa"]

@@ -61,6 +61,8 @@ from tz_ps_models import (
     Parameter,
     ProjectModel,
     RunAttempt,
+    RunValueKind,
+    RunValueName,
     SeriesIdentity,
 )
 from tz_ps_ports import NetworkHandover
@@ -219,6 +221,34 @@ class TestTheImportLeavesItsSource:
             refs.current
         ]
 
+    def test_a_run_s_values_survive_the_import_and_a_mirror_republish(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        json = _json_pair(tmp_path)
+        json.projects.create(ProjectModel(name="acme"))
+        created = json.networks.add(_solvable(), "v1")
+        solved = build_solved_handover(
+            run_values=[("measure", "capex", "Generator", "gas", "north", None, 10.0)]
+        )
+        json.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1"), solved.handover),
+            "run output",
+            parent_version_id=created.version_id,
+        )
+        expected = [RunValueName(RunValueKind.MEASURE, "capex")]
+
+        # Act
+        git = _git_pair(tmp_path)
+
+        # Assert
+        assert git.networks.list_run_value_names(KEY) == expected
+        _strip_the_mirror(tmp_path, KEY)
+        republished = _git_pair(tmp_path)
+        assert republished.networks.list_run_value_names(KEY) == expected
+        assert JsonNetworkWarehouse(tmp_path).list_run_value_names(KEY) == expected
+
     def test_the_project_it_imported_is_still_readable_on_json(self, tmp_path: Path) -> None:
         _json_pair(tmp_path).projects.create(ProjectModel(name="acme", description="kept"))
 
@@ -292,6 +322,50 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
         assert mirrored.network.status is NetworkStatus.SUCCEEDED
         assert _solved_values(mirrored.network) == (1.5, 2.5, 3.5)
+
+    def test_a_successful_run_publishes_its_run_values_where_json_reads_them(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        created = git.networks.add(_solvable(), "v1")
+        solved = build_solved_handover(
+            run_values=[("measure", "capex", "Generator", "gas", "north", None, 10.0)]
+        )
+
+        git.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1"), solved.handover),
+            "run output",
+            parent_version_id=created.version_id,
+        )
+
+        assert JsonNetworkWarehouse(tmp_path).list_run_value_names(KEY) == [
+            RunValueName(RunValueKind.MEASURE, "capex")
+        ]
+
+    def test_a_solve_s_commit_names_its_run_values_file_as_every_earlier_release_did(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        created = git.networks.add(_solvable(), "v1")
+        solved = build_solved_handover(
+            run_values=[("measure", "capex", "Generator", "gas", "north", None, 10.0)]
+        )
+
+        # Act
+        info = git.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1"), solved.handover),
+            "run output",
+            parent_version_id=created.version_id,
+        )
+
+        # Assert
+        listed = _git._run_git(["ls-tree", "-r", "--name-only", info.version_id], cwd=tmp_path)
+        assert "run_values.parquet" in {Path(line).name for line in listed.decode().splitlines()}
 
     def test_a_successful_run_a_person_overtook_leaves_the_json_record(
         self, tmp_path: Path, build_solved_handover: Callable[..., Any]

@@ -42,6 +42,7 @@ import {
 import { FitSection } from "./fit-section";
 import type { SeriesAddress } from "./series-read";
 import { SaveProblems, SeriesWriteDialog, useSeriesSave } from "./series-save";
+import { trackSeriesWritten } from "./track-series";
 
 export const MAX_BYTES = 50_000_000;
 
@@ -233,6 +234,7 @@ function LoadSeries({
 				if (outcome === "unchanged") {
 					toast("Nothing changed.");
 				} else if (outcome === "saved") {
+					trackSeriesWritten("series_uploaded", [address.type]);
 					toast.success(`Loaded ${attribute} for ${component}.`);
 				}
 				if (outcome !== "refused") {

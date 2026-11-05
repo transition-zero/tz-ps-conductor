@@ -128,6 +128,13 @@ function environment(
 async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
 	const root = path.join(scratch, "root");
 	const userData = path.join(scratch, "user-data");
+	if (packaged !== undefined) {
+		mkdirSync(userData, { recursive: true });
+		writeFileSync(
+			path.join(userData, "preferences.json"),
+			JSON.stringify({ productTipsNoticeShown: true }),
+		);
+	}
 	const { executablePath, args } = commandLine(userData);
 	const { app, stdout } = await launchReadingStdout({
 		executablePath,
@@ -260,6 +267,10 @@ test("gives the page the desktop bridge and no Node", async () => {
 			updates: Object.keys(
 				(window as { desktop?: { updates?: object } }).desktop?.updates ?? {},
 			).sort(),
+			productTips: Object.keys(
+				(window as { desktop?: { productTips?: object } }).desktop
+					?.productTips ?? {},
+			).sort(),
 		},
 		require: typeof (window as { require?: unknown }).require,
 		process: typeof (window as { process?: unknown }).process,
@@ -276,6 +287,7 @@ test("gives the page the desktop bridge and no Node", async () => {
 				"restartToInstall",
 				"setChannel",
 			],
+			productTips: ["onTokenChange", "stop", "token"],
 		},
 		require: "undefined",
 		process: "undefined",
@@ -1607,6 +1619,60 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 	expect(readSettingsFile()).toEqual({
 		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
 	});
+	await app.close();
+});
+
+test("Product tips and surveys is on until turned off, which saves at once and restarts nothing", async () => {
+	// Arrange
+	const { app, userData, backendPids } = await launchOnFakeBackend({});
+	const pids = backendPids();
+	const settings = await openSettings(app, "Diagnostics");
+	const tips = settings.getByRole("checkbox", {
+		name: "Product tips and surveys",
+	});
+	await expect(tips).toBeChecked();
+
+	// Act
+	await tips.uncheck();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(
+		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
+	).toMatchObject({ productTips: false, productTipsNoticeShown: true });
+	expect(readSettingsFile()).toEqual({});
+	expect(backendPids()).toEqual(pids);
+	await app.close();
+});
+
+test("a build with no Userpilot token gives the page none, and no request reaches Userpilot", async () => {
+	// Arrange
+	const { app, page } = await launchOnFakeBackend({});
+	const failed = page.waitForEvent("requestfailed", (request) =>
+		request.url().includes("userpilot.io"),
+	);
+
+	const token = await page.evaluate(() =>
+		(
+			window as unknown as {
+				desktop: { productTips: { token(): Promise<string | undefined> } };
+			}
+		).desktop.productTips.token(),
+	);
+	test.skip(token !== undefined, "A release build carries the token");
+
+	// Act
+	await page.evaluate(() => {
+		const script = document.createElement("script");
+		script.src = "https://js.userpilot.io/sdk/latest.js";
+		document.head.append(script);
+	});
+
+	// Assert
+	expect(token).toBeUndefined();
+	expect((await failed).failure()?.errorText).toBe(
+		"net::ERR_BLOCKED_BY_CLIENT",
+	);
 	await app.close();
 });
 

@@ -34,6 +34,7 @@ import {
 } from "#/test/render";
 import { LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const PAGE =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators/series";
@@ -706,4 +707,18 @@ test("an unknown type whose own reads fail before the type list arrives still re
 
 	// Assert
 	expect(await screen.findByText("Page not found")).toBeInTheDocument();
+});
+
+test("opening the series view sends series_view_opened once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSet();
+
+	// Act
+	await renderSet();
+	await cell(1, "ES1-solar");
+
+	// Assert
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("series_view_opened");
 });

@@ -1,4 +1,4 @@
-"""What a solve produced, written into the two objects of the output handover."""
+"""What a solve produced, written into the objects of the output handover."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from typing import Any
 import duckdb
 import numpy as np
 from pandas import DataFrame
-from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
-from tz_ps_models import SERIES_COLUMNS
+from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, RUN_VALUES_URL, SERIES_URL
+from tz_ps_models import RUN_VALUES_COLUMNS, SERIES_COLUMNS
 from tz_ps_ports import NetworkHandover, SolveLimits
 
 from tz_ps_solver_support._duckdb import (
@@ -29,6 +29,18 @@ _NO_ROWS = (
 """A solve that produced no series still writes the object, because the warehouse groups
 it to discover which series the handover holds and does not ask whether it is there."""
 
+_RUN_VALUE_TYPES = {
+    "kind": "VARCHAR",
+    "name": "VARCHAR",
+    "component_type": "VARCHAR",
+    "component_name": "VARCHAR",
+    "bus": "VARCHAR",
+    "timestep_index": "INTEGER",
+    "value": "DOUBLE",
+}
+
+_REGISTERED_RUN_VALUES = "solved_run_values"
+
 
 def write_output_handover(
     handover: NetworkHandover, solved: SolvedNetwork, limits: SolveLimits | None
@@ -37,6 +49,8 @@ def write_output_handover(
         _write_topology(handover, solved.document)
         with open_connection(handover, limits) as connection:
             _write_series(connection, solved.frames)
+            if handover.run_values is not None:
+                _write_run_values(connection, solved.run_values)
     except Exception as error:
         # A write through a handover commits when its stream closes, so a half
         # written object outlives the failure unless this takes it back out.
@@ -60,6 +74,25 @@ def _write_series(connection: duckdb.DuckDBPyConnection, frames: tuple[SolvedFra
     connection.execute(
         f"COPY ({_build_every_frame_query(frames, index)}) "
         f"TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
+    )
+
+
+def _write_run_values(connection: duckdb.DuckDBPyConnection, run_values: DataFrame | None) -> None:
+    """Written whether or not the solve computed any, so that a version's empty set of run
+    values reads apart from one written before they existed."""
+    if run_values is None:
+        projection = ", ".join(
+            f"NULL::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
+        )
+        query = f"SELECT {projection} WHERE false"
+    else:
+        connection.register(_REGISTERED_RUN_VALUES, run_values)
+        projection = ", ".join(
+            f"{name}::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
+        )
+        query = f"SELECT {projection} FROM {_REGISTERED_RUN_VALUES}"
+    connection.execute(
+        f"COPY ({query}) TO {encode_sql_literal(RUN_VALUES_URL)} ({PARQUET_COPY_OPTIONS})"
     )
 
 

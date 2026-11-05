@@ -502,7 +502,8 @@ Options considered: a workflow run store beside the run store; inside the `RunSt
 files in the object store.
 
 **Decided:** a `WorkflowRunStore` port in `tz_ps_datawarehouse`, with a SQLite adapter in
-`jobs.sqlite` and an Alembic revision. It holds the run id, the code hash, the values of the
+`jobs.sqlite` and an Alembic revision. A `POSTGRESQL` warehouse keeps the same tables in its
+own database, as it keeps its runs (owner, 2026-11-02). It holds the run id, the code hash, the values of the
 variables, the run's status and the status of each step and each pass. Step statuses are
 written in batches. By @thomaschristopherking on 2026-10-19.
 
@@ -729,6 +730,41 @@ The comment of 2026-10-23 on this issue gives the cost of each option.
 the builder's error as its cause. So every refused file gives one error type with a position.
 By @thomaschristopherking on 2026-10-23, in the build session.
 
+### 32. Solve params for the whole run: **Decided**
+
+Raised by #964 on 2026-11-02. Some solve options control the machine and not the model, for
+example `threads`. A workflow author must not have to set them on each `solve` step. The
+person who starts the run knows the machine, so the run must give them.
+
+**Decided** with @thomaschristopherking on 2026-11-02, in the build session:
+
+- `Workflow.run` takes `solve_params`, a mapping from a framework name to that framework's
+  solve params: `wf.run(base=..., solve_params={"PyPSA": {"threads": 8}})`. The names of the
+  options are not the same in each framework, and a solve step learns its framework only when
+  it runs, so the key is the framework.
+- Every option can be a default of the run. A step can set any option, `threads` included, and
+  its value wins.
+- An option that a step leaves out, or sets to `None`, takes the run's value. A mapping, such
+  as `solver_options`, merges key by key, so a step can set `presolve` and keep the run's
+  `parallel`.
+- A run's value whose `applies_when` fails on the merged params is left out. For example, the
+  run's `threads` does not go to a step that chooses another solver. A step's own value stays,
+  so the check refuses it.
+- `Workflow.run` checks each framework's params against that framework's options before
+  anything runs, and raises `InvalidSolveParamsError` at `<framework>.<option>`. A framework
+  that nothing registers raises `UnknownFrameworkError`. Two keys that name one framework, in
+  another case, are refused.
+- The run keys the params by the registered framework name, because a stored network can spell
+  its framework in another case.
+- `solve_params` is a keyword of `Workflow.run`, so no variable can take that name
+  (`ReservedNameError`).
+- `WorkflowRun.solve_params` answers the params that the run started with.
+- The run store keeps `solve_params` in the run's request (`WorkflowRunRequest.solve_params`),
+  beside the values of its variables, so that a recovered run merges the same params.
+
+Choice by the builder: a step cannot ask for the solver's own default of an option that the
+run sets, because `None` means "take the run's value".
+
 ## Changes by package
 
 - New `backend/libs/tz_ps_workflow`: the `Workflow` builder, the graph, the code generator,
@@ -737,7 +773,7 @@ By @thomaschristopherking on 2026-10-23, in the build session.
   engine that satisfies `WorkflowRuns`. A row in the layers contract above `tz_ps_composer`,
   a `root_packages` entry and a release manifest entry.
 - `backend/libs/tz_ps_models`: `HandoverKeys`, `RunInput`, `RunTarget`, and `Run` with an
-  input and a target; `WorkflowRunStatus` and `StepStatus`.
+  input and a target; `WorkflowRunStatus` and `StepStatus`; `SolveOptions.build_merged_params`.
 - `backend/libs/tz_ps_ports`: `NetworkHandoverRecord` replaced by `HandoverKeys`;
   `Executor.submit_solve` and `SolveTask` with the new request; the `StepRecorder` and
   `WorkflowRuns` ports.
@@ -746,7 +782,8 @@ By @thomaschristopherking on 2026-10-23, in the build session.
   solve's output into a handover; the public handover codec for a `NetworkModel`; a way for
   `NetworkWarehouse.update` to write a whole `NetworkModel` under the rule of a run's save,
   with the workflow run id and step key on the version (git: a new trailer); the
-  `WorkflowRunStore` port with its SQLite adapter and revision; the heartbeat table.
+  `WorkflowRunStore` port with its SQLite and PostgreSQL adapters and revisions; the
+  heartbeat table on both.
 - `backend/libs/tz_ps_runner`: `Runner.solve` takes a `RunRequest` and refuses keys under
   `handover/`; the worker reads a `HandoverInput` in place, merges into a `HandoverTarget`
   and publishes no version for it; `ResultNotStoredError`.
@@ -761,6 +798,18 @@ By @thomaschristopherking on 2026-10-23, in the build session.
 - `backend/CLAUDE.md`: `Var` under "The exceptions to every rule above".
 - `docs/examples`: the proving workflow's notebook.
 - `backend/tests/features`: the workflow scenarios.
+
+## What each part leaves to a later part
+
+Each note names a fault that a part found in a package that no open sub-issue reaches.
+
+- **#964: a PyPSA solve stopped by its time limit counts as a success.** HiGHS answers
+  `('ok', 'time_limit')` when it reaches `time_limit`. `tz_ps_solver_pypsa/solve.py`
+  checks the status alone (`status != _OPTIMAL_STATUS`), so it never reaches
+  `_as_failure_reason`, and the run records a success. So a `solve` step with
+  `OnInfeasible.CONTINUE` answers such a solve as feasible, against #964 decision 2. The fix
+  must also check the termination condition. The test of a `TIMED_OUT` solve uses a stand-in
+  solver for this reason.
 
 ## Test plan
 
@@ -786,6 +835,9 @@ By @thomaschristopherking on 2026-10-23, in the build session.
 | An infeasible pass keeps its reason and its diagnostic output | BDD: infeasibility diagnostics |
 | A network with no `gas` generator fails at the check, before any solve | BDD: loops and conditions |
 | A workflow with one load, one solve and one save runs | BDD: a single solve |
+| A solve takes the run's solve params for its framework, and its own params win | `backend/tests/test_workflow_solve.py` |
+| A run refuses solve params that its framework does not offer, before it starts | the same |
+| A merge leaves out a run's value where its condition fails | `tz_ps_models` solve options tests |
 | A run killed during the solve of pass 3 continues after a restart, and solves no pass again | durable tests, in a child process that is killed and started again |
 | A recovered RECOMPUTE step runs again, and a recorded step does not | the same, counting the calls to each step |
 | Recovery refuses stored code that does not parse as generated code | engine tests |

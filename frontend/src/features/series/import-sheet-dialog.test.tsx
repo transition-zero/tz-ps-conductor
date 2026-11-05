@@ -11,6 +11,7 @@ import {
 	within,
 } from "#/test/render";
 import { capturePatches, serveTypeSeries } from "#/test/series";
+import { startUserpilot } from "#/test/usage-events";
 import { ImportSheetDialog } from "./import-sheet-dialog";
 
 let restoreBox = () => {};
@@ -284,4 +285,23 @@ test("a server refusal is shown and keeps the dialog open", async () => {
 	expect(await dialog.findByText("p_max_pu is bad.")).toBeInTheDocument();
 	expect(patches).toHaveLength(1);
 	expect(dialog.getByRole("button", { name: "Import 2 series" })).toBeEnabled();
+});
+
+test("an imported sheet sends series_uploaded once, with the component type and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrange();
+	const dialog = await choose(SHEET, "winter.csv");
+	await dialog.findByRole("list", { name: "Columns" });
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 series" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("series_uploaded", {
+		component_type: "generators",
+	});
 });

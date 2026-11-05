@@ -99,6 +99,25 @@ class SolveOptions(BaseModel):
             }
         )
 
+    def build_merged_params(
+        self, defaults: Mapping[str, JsonValue], chosen: Mapping[str, JsonValue]
+    ) -> dict[str, JsonValue]:
+        """``chosen`` over ``defaults``, a mapping key by key. A default is left out where
+        its ``applies_when`` fails on the merged params, but a chosen value is kept, so that
+        ``validate_params`` refuses it."""
+        merged: dict[str, JsonValue] = {
+            name: value for name, value in defaults.items() if value is not None
+        }
+        for name, value in chosen.items():
+            if value is not None:
+                merged[name] = self._build_merged_value(name, merged.get(name), value)
+        applicable = {name for name in merged if self._is_applicable(name, merged)}
+        return {
+            name: value if name in applicable else chosen[name]
+            for name, value in merged.items()
+            if name in applicable or chosen.get(name) is not None
+        }
+
     def validate_params(self, params: Mapping[str, JsonValue]) -> None:
         """A ``None`` value is the option left unchosen. Every failure is reported, in
         location order."""
@@ -133,6 +152,21 @@ class SolveOptions(BaseModel):
                 expected = " or ".join(repr(allowed) for allowed in condition.values)
                 message = f"applies only when {condition.option} is {expected}"
                 yield from (SolveParamFailure(location, message) for location in locations)
+
+    def _build_merged_value(self, name: str, default: JsonValue, chosen: JsonValue) -> JsonValue:
+        option = self.find_option(name)
+        is_mapping = option is not None and option.value_type is SolveOptionType.MAPPING
+        if is_mapping and isinstance(default, dict) and isinstance(chosen, dict):
+            return {**default, **chosen}
+        return chosen
+
+    def _is_applicable(self, name: str, params: Mapping[str, JsonValue]) -> bool:
+        option = self.find_option(name)
+        conditions = () if option is None else option.applies_when
+        return all(
+            self._find_effective_value(condition.option, params) in condition.values
+            for condition in conditions
+        )
 
     def _find_effective_value(self, name: str, params: Mapping[str, JsonValue]) -> JsonValue:
         chosen = params.get(name)

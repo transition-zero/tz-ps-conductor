@@ -43,12 +43,15 @@ class TestWhereTheObjectsSit:
             series=ObjectKey("handover/job-7/1/input/series.parquet"),
         )
 
-    def test_the_output_sits_under_its_own_segment(self, space: HandoverSpace) -> None:
+    def test_the_output_sits_under_its_own_segment_with_its_run_values(
+        self, space: HandoverSpace
+    ) -> None:
         record = space.build_output_handover("job-7", 1).as_record()
 
         assert record == HandoverKeys(
             topology=ObjectKey("handover/job-7/1/output/topology.json"),
             series=ObjectKey("handover/job-7/1/output/series.parquet"),
+            run_values=ObjectKey("handover/job-7/1/output/run_values.parquet"),
         )
 
     def test_two_attempts_of_one_job_do_not_share_a_key(self, space: HandoverSpace) -> None:

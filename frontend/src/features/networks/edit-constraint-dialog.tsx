@@ -1,13 +1,14 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal } from "#/features/forms/names";
 import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { syntaxRefusal } from "#/lib/expressions/syntax";
 import type { Constraint } from "#/sdk/generated/model/constraint";
@@ -42,6 +43,7 @@ import {
 	warningsOf,
 } from "./constraint-check";
 import { ConstraintEditor } from "./constraint-editor";
+import { ExpressionReference } from "./expression-reference";
 
 type ConstraintField = "name" | "description" | "expression";
 
@@ -130,6 +132,8 @@ function ConstraintForm({
 	const [reloadError, setReloadError] = useState<string | undefined>(undefined);
 	const { refusal, reset, show, clear } = useRefusal<ConstraintField>();
 	const [refused, setRefused] = useState<Refused | undefined>(undefined);
+	const [cursor, setCursor] = useState(0);
+	const readingId = useId();
 	const write = useWriteNetworkConstraints({
 		request: { headers: ifMatch(base.version) },
 	});
@@ -194,6 +198,12 @@ function ConstraintForm({
 					});
 				} catch (error) {
 					const problem = readProblem(error);
+					if (problem?.status === 422 || problem?.status === 409) {
+						track("save_refused", {
+							what: "constraints",
+							reason: problemSlug(problem),
+						});
+					}
 					if (
 						problem !== undefined &&
 						problemSlug(problem) === "precondition-failed"
@@ -224,6 +234,7 @@ function ConstraintForm({
 					}
 					return;
 				}
+				track("constraints_saved", { count: constraints.length });
 				await settle(queryClient, network);
 				toast.success(`Saved constraint ${next.name}.`);
 				onDone();
@@ -386,6 +397,8 @@ function ConstraintForm({
 										clear("expression");
 										field.handleChange(next);
 									}}
+									onCursorChange={setCursor}
+									aria-describedby={readingId}
 									problemAt={underlineAt}
 								/>
 							</FieldControl>
@@ -417,6 +430,13 @@ function ConstraintForm({
 									))}
 								</ul>
 							)}
+							<ExpressionReference
+								network={network}
+								mode="constraint"
+								text={field.state.value}
+								cursor={cursor}
+								id={readingId}
+							/>
 						</Field>
 					);
 				}}

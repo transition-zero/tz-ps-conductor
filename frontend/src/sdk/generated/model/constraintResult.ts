@@ -52,17 +52,15 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { CellValues } from './cellValues.ts';
 
 /**
  * What a solve made of one custom constraint.
  */
 export interface ConstraintResult {
   name: string;
-  /**
-     * The constraint's shadow price: how much the objective would change if its right-hand side rose by one. Null for a mixed-integer solve, which has no duals.
-     * @nullable
-     */
-  dual: number | null;
-  /** Whether the solve holds the constraint at its bound, within the solver's tolerance. An equality always binds. */
-  binding: boolean;
+  /** The constraint's shadow price: how much the objective would change if its right-hand side rose by one. A number for a constraint with one row, and a value per cell for one with a row per component or timestep. Null for a mixed-integer solve, which has no duals. */
+  dual: number | CellValues | null;
+  /** Whether the solve holds the constraint at its bound, within the solver's tolerance. An equality always binds. For a constraint with a row per cell, each cell holds 1 where it binds and 0 where it does not, so a row's `total` counts the timesteps that bind. */
+  binding: boolean | CellValues;
 }

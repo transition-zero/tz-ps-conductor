@@ -393,5 +393,12 @@ const NETWORK_HISTORY = {
 export function capabilities(
 	history: keyof typeof NETWORK_HISTORY = "kept",
 ): Capabilities {
-	return { network_history: { ...NETWORK_HISTORY[history] } };
+	return {
+		network_history: { ...NETWORK_HISTORY[history] },
+		run_measures: {
+			is_available: true,
+			reason: "configured",
+			detail: "This storage keeps the measures each run computes.",
+		},
+	};
 }

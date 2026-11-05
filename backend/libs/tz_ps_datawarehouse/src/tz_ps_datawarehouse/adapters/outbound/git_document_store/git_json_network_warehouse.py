@@ -54,12 +54,16 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunAttempt,
+    RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
     VersionId,
     VersionInfo,
     build_document_with_constraints,
+    build_document_with_derived_values,
     document_without_results,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
@@ -78,6 +82,12 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     write_both_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound._run_values import (
+    RUN_VALUES_FILE,
+    copy_run_values,
+    read_run_value_names,
+    read_run_value_table,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
@@ -143,6 +153,7 @@ from tz_ps_datawarehouse.errors import (
 from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
+    DerivedValuesChange,
     NetworkWarehouse,
     SeriesChange,
     SeriesWriteResult,
@@ -242,9 +253,17 @@ class _Save:
     partition it still names, so the version carries the parent's partition blobs and the
     mirror keeps its own files."""
 
+    keeps_parent_run_values: bool = False
+    """With ``keeps_parent_partitions``, the version carries the parent's run values file
+    too, so it keeps the parent's results whole."""
+
     copied_from: CopiedFrom | None = None
 
     authoring_import_id: str | None = None
+
+    run_values: Path | None = None
+    """The version's run values file, unpacked from the handover, or None when it holds
+    none."""
 
     @property
     def status(self) -> str:
@@ -376,6 +395,14 @@ def _find_step_the_mirror_keeps(
     return step if parent_sha is None else None
 
 
+def _find_run_values(write_request: _WriteRequest, scratch: Path) -> Path | None:
+    content = write_request.content
+    if not isinstance(content, SolveResult) or content.handover is None:
+        return None
+    unpacked = scratch / RUN_VALUES_FILE
+    return unpacked if copy_run_values(content.handover.run_values, unpacked) else None
+
+
 def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetadata) -> VersionInfo:
     return VersionInfo(
         version_id=VersionId(commit_sha),
@@ -396,6 +423,10 @@ def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetada
 class GitJsonNetworkWarehouse(NetworkWarehouse):
     @property
     def keeps_history(self) -> bool:
+        return True
+
+    @property
+    def keeps_run_values(self) -> bool:
         return True
 
     @property
@@ -523,6 +554,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     self._root, commit_sha, Path(scratch), self._limits
                 ),
                 authoring_import_id=metadata.authoring_import_id,
+                run_values=_git.find_run_values(self._root, commit_sha, Path(scratch)),
                 authoring_step=_find_step_the_mirror_keeps(
                     metadata.authoring_step, metadata.parent_sha
                 ),
@@ -609,6 +641,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             committed.partitions,
             created_at=self._reads.read_root_commit_date(committed.commit_sha),
             authoring_import_id=save.authoring_import_id,
+            run_values=save.run_values,
             authoring_step=_find_step_the_mirror_keeps(save.authoring_step, save.parent_sha),
         )
         _git.record_mirror_publish(
@@ -631,7 +664,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         ):
             self._publish_version(key, project, name, commit_sha)
             return
-        mtime_ns = self._mirror.save_network_onto_held_partitions(key, save.document)
+        mtime_ns = self._mirror.save_network_onto_held_partitions(
+            key, save.document, keeps_run_values=save.keeps_parent_run_values
+        )
         _git.record_mirror_publish(self._root, ref, mtime_ns, commit_sha)
 
     def _read_refs_of(
@@ -783,7 +818,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """The tree, and the document it holds."""
         if save.keeps_parent_partitions and save.parent_sha is not None:
             tree_sha = _git.write_network_tree_over_partitions(
-                self._root, name_segment, save.document, save.parent_sha
+                self._root,
+                name_segment,
+                save.document,
+                save.parent_sha,
+                keeps_run_values=save.keeps_parent_run_values,
             )
             return tree_sha, save.document
         version_to_write = build_version_without_removed_series(
@@ -801,6 +840,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             save.carried_from,
             save.kept_timesteps,
             save.series_sources,
+            save.run_values,
         )
         return tree_sha, version_to_write.document
 
@@ -1101,6 +1141,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 kept_timesteps=write_request.kept_timesteps,
                 series_sources=write_request.series_sources,
                 keeps_parent_partitions=keeps_parent_partitions,
+                keeps_parent_run_values=isinstance(write_request.content, DerivedValuesChange),
+                run_values=_find_run_values(write_request, Path(scratch)),
             )
             return self._write_version(write_request.key, save)
 
@@ -1112,7 +1154,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         document: dict[str, Any],
     ) -> bool:
         content = write_request.content
-        if isinstance(content, ConstraintsChange):
+        if isinstance(content, ConstraintsChange | DerivedValuesChange):
             return True
         if not isinstance(content, ComponentsChange):
             return False
@@ -1140,6 +1182,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         parent = self._read_document_at_commit(name_segment, parent_sha)
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
+        if isinstance(content, DerivedValuesChange):
+            return build_document_with_derived_values(parent, content.derived_values)
         # A series change is an edit, so it clears the last solve as every other edit does.
         cleared = document_without_results(parent)
         if isinstance(content, TimestepsChange):
@@ -1473,6 +1517,32 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         content = self._reads.read_blob_at_path(commit_sha, f"{name_segment}.json")
         document: dict[str, Any] = json.loads(content)
         return document
+
+    def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        commit_sha = self._get_commit_sha(key, version_id)
+        with TemporaryDirectory() as scratch:
+            names = read_run_value_names(
+                _git.find_run_values(self._root, commit_sha, Path(scratch)), self._limits
+            )
+        logger.debug("listed the run values of network %r (project %r)", key.name, key.project)
+        return names
+
+    def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        with TemporaryDirectory() as scratch:
+            table = read_run_value_table(
+                _git.find_run_values(self._root, commit_sha, Path(scratch)),
+                self._read_document_at_commit(name, commit_sha),
+                query,
+                self._limits,
+            )
+        logger.debug("read the run values of network %r (project %r)", key.name, key.project)
+        return table
 
     def list_versions(
         self,

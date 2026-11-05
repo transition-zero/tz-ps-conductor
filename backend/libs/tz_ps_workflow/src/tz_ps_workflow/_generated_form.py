@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import os
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
@@ -40,6 +41,18 @@ def validate_generated_form(source: Source, parts: ModuleParts, generated: str) 
         raise source.build_refusal(difference.given, difference.build_reason(generated_source))
 
 
+def validate_generated_text(text: str, generated: str) -> None:
+    if text == generated:
+        return
+    end = len(os.path.commonprefix([text, generated]))
+    line_start = text.rfind("\n", 0, end) + 1
+    raise NotGeneratedCodeError(
+        text.count("\n", 0, end) + 1,
+        end - line_start + 1,
+        "the module differs from the text that tz_ps_workflow generates for its workflow",
+    )
+
+
 def _validate_imports(source: Source, given: ModuleParts, expected: ModuleParts) -> None:
     expected_names = {(module, alias.name) for module, alias in _iterate_aliases(expected)}
     for module, alias in _iterate_aliases(given):
@@ -65,50 +78,58 @@ def _iterate_aliases(parts: ModuleParts) -> Iterator[tuple[str, ast.alias]]:
 def _find_function_difference(
     given: Sequence[ast.FunctionDef], expected: Sequence[ast.FunctionDef]
 ) -> _Difference | None:
+    """The earliest difference in the module, whatever field of a node holds it: a function
+    holds its body before its decorators and its return annotation."""
+    differences = _iterate_function_differences(given, expected)
+    return min(differences, key=_build_position_key, default=None)
+
+
+def _iterate_function_differences(
+    given: Sequence[ast.FunctionDef], expected: Sequence[ast.FunctionDef]
+) -> Iterator[_Difference]:
     for given_function, expected_function in zip(given, expected, strict=False):
         anchor = _Difference(given_function, expected_function)
-        found = _find_difference(given_function, expected_function, anchor)
-        if found is not None:
-            return found
+        yield from _iterate_differences(given_function, expected_function, anchor)
     if len(given) > len(expected):
-        return _Difference(given[len(expected)], None)
-    return None
+        yield _Difference(given[len(expected)], None)
 
 
-def _find_difference(given: object, expected: object, anchor: _Difference) -> _Difference | None:
+def _iterate_differences(
+    given: object, expected: object, anchor: _Difference
+) -> Iterator[_Difference]:
     if isinstance(given, ast.AST):
-        return _find_node_difference(given, expected, anchor)
-    if isinstance(given, list) and isinstance(expected, list):
-        return _find_list_difference(given, expected, anchor)
-    return None if (type(given), given) == (type(expected), expected) else anchor
+        yield from _iterate_node_differences(given, expected, anchor)
+    elif isinstance(given, list) and isinstance(expected, list):
+        yield from _iterate_list_differences(given, expected, anchor)
+    elif (type(given), given) != (type(expected), expected):
+        yield anchor
 
 
-def _find_node_difference(
+def _iterate_node_differences(
     given: ast.AST, expected: object, anchor: _Difference
-) -> _Difference | None:
+) -> Iterator[_Difference]:
     if isinstance(given, POSITIONED_NODES):
         anchor = _Difference(given, expected)
     if type(given) is not type(expected):
-        return anchor
+        yield anchor
+        return
     for field in given._fields:
-        found = _find_difference(
+        yield from _iterate_differences(
             getattr(given, field, None), getattr(expected, field, None), anchor
         )
-        if found is not None:
-            return found
-    return None
 
 
-def _find_list_difference(
+def _iterate_list_differences(
     given: list[object], expected: list[object], anchor: _Difference
-) -> _Difference | None:
+) -> Iterator[_Difference]:
     for given_element, expected_element in zip(given, expected, strict=False):
-        found = _find_difference(given_element, expected_element, anchor)
-        if found is not None:
-            return found
+        yield from _iterate_differences(given_element, expected_element, anchor)
     if len(given) > len(expected):
         extra = given[len(expected)]
-        return _Difference(extra, None) if isinstance(extra, POSITIONED_NODES) else anchor
-    if len(given) < len(expected):
-        return replace(anchor, expected=expected[len(given)])
-    return None
+        yield _Difference(extra, None) if isinstance(extra, POSITIONED_NODES) else anchor
+    elif len(given) < len(expected):
+        yield replace(anchor, expected=expected[len(given)])
+
+
+def _build_position_key(difference: _Difference) -> tuple[int, int]:
+    return difference.given.lineno, difference.given.col_offset

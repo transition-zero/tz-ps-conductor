@@ -37,6 +37,7 @@ _SENSE_REFUSALS = {
 }
 _ESCAPE = re.compile(r"""\\(["'\\])""")
 NAME_KEY = "name"
+_AFTER_A_VALUE = frozenset({END_TOKEN, "PLUS", "MINUS", "STAR", "SLASH"})
 
 
 @dataclass(frozen=True)
@@ -77,20 +78,44 @@ thread pool."""
 
 def parse_constraint(text: str) -> ParsedConstraint:
     with _ANTLR_LOCK:
-        tokens = CommonTokenStream(ExpressionLexer(InputStream(text)))
-        tokens.fill()
-        _validate_tokens(tokens.tokens)
-        parser = ExpressionParser(tokens)
-        parser.removeErrorListeners()
-        listener = _FirstErrorListener()
-        parser.addErrorListener(listener)
+        tokens, parser, listener = _start_parse(text)
         try:
             tree = parser.constraint()
         except _StopParseError:
             assert listener.error is not None
-            raise _build_first_refusal(tokens, listener.error) from None
+            raise _build_first_refusal(tokens, listener.error, "constraint") from None
     _raise_first_refusal(list(_iterate_refusals(tree)))
     return _build_constraint(tree)
+
+
+def parse_derived_value(text: str) -> Expression:
+    """A derived value is one expression, so a comparison after it is refused where it
+    starts, as text after its end."""
+    with _ANTLR_LOCK:
+        tokens, parser, listener = _start_parse(text)
+        try:
+            tree = parser.expression()
+        except _StopParseError:
+            assert listener.error is not None
+            raise _build_first_refusal(tokens, listener.error, "derived") from None
+    _raise_first_refusal(list(_iterate_refusals(tree)))
+    following = tokens.LT(1)
+    if following.type != Token.EOF:
+        raise _build_syntax_refusal(
+            tokens, _SyntaxError(following, _AFTER_A_VALUE, tree), "derived"
+        )
+    return _build_expression(tree)
+
+
+def _start_parse(text: str) -> tuple[CommonTokenStream, Any, _FirstErrorListener]:
+    tokens = CommonTokenStream(ExpressionLexer(InputStream(text)))
+    tokens.fill()
+    _validate_tokens(tokens.tokens)
+    parser = ExpressionParser(tokens)
+    parser.removeErrorListeners()
+    listener = _FirstErrorListener()
+    parser.addErrorListener(listener)
+    return tokens, parser, listener
 
 
 def _validate_tokens(tokens: list[Any]) -> None:
@@ -106,10 +131,12 @@ def _validate_tokens(tokens: list[Any]) -> None:
             )
 
 
-def _build_first_refusal(tokens: CommonTokenStream, error: _SyntaxError) -> ConstraintSyntaxError:
+def _build_first_refusal(
+    tokens: CommonTokenStream, error: _SyntaxError, mode: str
+) -> ConstraintSyntaxError:
     """The refusal that comes first in the text: the syntax error, or a sense or a
     coefficient before it that the grammar takes but a constraint refuses."""
-    refusals = [*_iterate_refusals(error.tree), _build_syntax_refusal(tokens, error)]
+    refusals = [*_iterate_refusals(error.tree), _build_syntax_refusal(tokens, error, mode)]
     return min(refusals, key=lambda refusal: refusal.position)
 
 
@@ -140,13 +167,15 @@ def _iterate_refusals(node: Any) -> Iterator[ConstraintSyntaxError]:
             yield from _iterate_refusals(child)
 
 
-def _build_syntax_refusal(tokens: CommonTokenStream, error: _SyntaxError) -> ConstraintSyntaxError:
+def _build_syntax_refusal(
+    tokens: CommonTokenStream, error: _SyntaxError, mode: str
+) -> ConstraintSyntaxError:
     found = error.token
     position = found.start
     previous = tokens.get(found.tokenIndex - 1).type if found.tokenIndex > 0 else None
     previous_name = None if previous is None else ExpressionParser.symbolicNames[previous]
     text = None if found.type == Token.EOF else found.text
-    message = build_syntax_message(error.expected, previous_name, text)
+    message = build_syntax_message(error.expected, previous_name, text, mode)
     return ConstraintSyntaxError(message, position)
 
 

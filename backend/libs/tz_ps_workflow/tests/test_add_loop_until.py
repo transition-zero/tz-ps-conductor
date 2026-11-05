@@ -5,7 +5,6 @@ from collections.abc import Callable
 
 import pytest
 from tz_ps_models import NetworkRef
-from tz_ps_testing.builtin_step_stand_ins import OnInfeasible, solve
 from tz_ps_testing.workflow_steps import (
     build_unchanged_network,
     calculate_component_count,
@@ -34,7 +33,16 @@ from tz_ps_workflow import (
     Var,
     Workflow,
 )
-from tz_ps_workflow.steps import Add, Set, check_predicate, load, save, update_component
+from tz_ps_workflow.steps import (
+    Add,
+    OnInfeasible,
+    Set,
+    check_predicate,
+    load,
+    save,
+    solve,
+    update_component,
+)
 
 _LITERAL_STEPS = """\
 from typing import Literal

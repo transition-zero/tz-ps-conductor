@@ -34,6 +34,7 @@ from tz_ps_models import (
     ComponentSelection,
     CopiedFrom,
     CustomConstraint,
+    DerivedValue,
     NamedModel,
     NetworkAlias,
     NetworkDiff,
@@ -47,6 +48,9 @@ from tz_ps_models import (
     ProjectModel,
     ProjectRecord,
     RunAttempt,
+    RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -147,6 +151,14 @@ class ConstraintsChange:
 
 
 @dataclass(frozen=True)
+class DerivedValuesChange:
+    """The content of a version a person authored by replacing the derived values. It is
+    no change to the inputs, so the version keeps its parent's results."""
+
+    derived_values: tuple[DerivedValue, ...]
+
+
+@dataclass(frozen=True)
 class PutComponent:
     """A component a person's version holds under its key, in place of any component the
     parent holds there."""
@@ -175,6 +187,7 @@ VersionContent: TypeAlias = (
     | StepSave
     | TimestepsChange
     | ConstraintsChange
+    | DerivedValuesChange
     | ComponentsChange
     | None
 )
@@ -408,6 +421,12 @@ class NetworkWarehouse(Protocol):
         ...
 
     @property
+    def keeps_run_values(self) -> bool:
+        """Whether a run's version keeps the run values its handover holds. Where False, a
+        solve still succeeds and its run values are dropped."""
+        ...
+
+    @property
     def has_unique_version_ids(self) -> bool:
         """Whether a version id, once given, never names other content. False where a
         network deleted and added again under its name gives its earlier ids again
@@ -459,7 +478,7 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of six
+        ``content`` says where the new version's content comes from, in one of seven
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
         document. A ``StepSave`` is stored as it stands too, under the rule of a run's
         save below. A ``SolveResult`` is a run's version: its handover names two objects in
@@ -472,18 +491,23 @@ class NetworkWarehouse(Protocol):
         the parent cut to the timesteps it keeps, every series with it, again with the
         outputs dropped; parquet is filtered and renumbered parquet to parquet, and
         indexes that are empty, not strictly increasing or past the parent's axis raise
+        ValueError before anything is written. A ``DerivedValuesChange`` is the parent's
+        document with its derived values replaced and everything else kept, its outputs,
+        its run values, its metadata and its status included, so the parent's results stay
+        the results of the new version; nothing a series holds is read or written, and a
+        name held twice raises
         ValueError before anything is written. A ``ConstraintsChange`` is the parent's
         document with its constraints replaced and its outputs dropped; the parent's input
-        partitions are carried as they are, neither read nor written again, and a name
-        held twice raises ValueError before anything is written. A ``ComponentsChange`` is
-        the parent's document with its outputs dropped, each component it removes taken out
-        with its series, each component it puts written in place of any the parent holds
-        under that key, and the network description it names; a put component holds the
-        input series ``kept_series`` names, renamed to its key, and no other. No series
-        number is read or written: the kept series are copied inside storage. The change is
-        built against ``parent_version_id``, so a backend that keeps one version raises
-        VersionConflictError when the stored version is not that one. A change that does
-        not fit its parent raises ComponentsChangeRefusedError, naming every reason, before
+        partitions are carried as they are, neither read nor written again, and a name held
+        twice raises ValueError before anything is written. A ``ComponentsChange`` is the
+        parent's document with its outputs dropped, each component it removes taken out with
+        its series, each component it puts written in place of any the parent holds under
+        that key, and the network description it names; a put component holds the input
+        series ``kept_series`` names, renamed to its key, and no other. No series number is
+        read or written: the kept series are copied inside storage. The change is built
+        against ``parent_version_id``, so a backend that keeps one version raises
+        VersionConflictError when the stored version is not that one. A change that does not
+        fit its parent raises ComponentsChangeRefusedError, naming every reason, before
         anything is written. None is the parent with its outputs dropped. A call giving
         neither numbers nor ``status`` asks for nothing and raises ValueError.
 
@@ -636,7 +660,8 @@ class NetworkWarehouse(Protocol):
         object in ``SERIES_COLUMNS``, and answer that version's record.
 
         Every input series the selection keeps is written, whether the version holds it
-        in its document or apart from it; no output a solve wrote is. An implementer
+        in its document or apart from it; an output a solve wrote is written only where
+        the selection ``includes_results``. An implementer
         copies parquet to parquet, so none of a stored series' numbers becomes a Python
         object, and reads the record and the series in one step, so the record names the
         version the series came from. A version holding no such series writes an object
@@ -758,6 +783,36 @@ class NetworkWarehouse(Protocol):
 
         Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
         version_id does not exist for a known key — the same two ``get_version`` raises.
+        """
+        ...
+
+    def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        """The run values one stored version holds, each kind and name once, sorted: read
+        at ``version_id``, or at the current version by default.
+
+        Only a run's version holds any, and only those its handover held; every other
+        write keeps none, so an edit drops them as it drops the outputs. An implementer
+        reads the names off the version's run values file and builds no ``NetworkModel``.
+
+        Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
+        NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        """The run values one stored version holds, kept and grouped as ``query`` says,
+        with the version's framework and time axis. A version holding none answers no
+        groups.
+
+        The groups are sorted by name and then by their group values, None first. An
+        implementer sums parquet in place, and reads a component's grouping and filter
+        values off the version's stored document; it builds no ``NetworkModel``.
+
+        Raises as ``list_run_value_names`` does.
         """
         ...
 
@@ -899,6 +954,9 @@ class AsyncNetworkWarehouse(Protocol):
     def keeps_history(self) -> bool: ...
 
     @property
+    def keeps_run_values(self) -> bool: ...
+
+    @property
     def has_unique_version_ids(self) -> bool: ...
 
     async def add(
@@ -984,6 +1042,14 @@ class AsyncNetworkWarehouse(Protocol):
     async def get_record(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkRecord: ...
+
+    async def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]: ...
+
+    async def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable: ...
 
     async def list_versions(
         self,
