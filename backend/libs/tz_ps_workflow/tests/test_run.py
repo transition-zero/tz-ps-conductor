@@ -38,7 +38,8 @@ from tz_ps_workflow import (
     loop_until,
 )
 
-from tz_ps_composer.dependencies import get_object_store
+from tz_ps_composer import ProjectNotFoundError
+from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
 
 _ARITHMETIC_STEPS = """\
 import asyncio
@@ -319,6 +320,21 @@ def test_a_project_that_is_not_text_is_refused_before_anything_runs(
 
     # Assert
     assert _list_stored_modules() == []
+
+
+def test_a_project_that_does_not_exist_is_refused_before_anything_runs(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    # Act
+    with pytest.raises(ProjectNotFoundError, match="'Dmeo'"):
+        workflow.run(project="Dmeo", start=1.0, path="out.txt")
+
+    # Assert
+    assert _list_stored_modules() == []
+    assert get_workflow_run_store().list_unowned_runs(()) == []
 
 
 def test_a_value_of_another_type_is_refused(steps: types.ModuleType) -> None:

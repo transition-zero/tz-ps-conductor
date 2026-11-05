@@ -129,6 +129,14 @@ def _release_the_ambient_dependencies() -> Iterator[None]:
     clear_dependencies()
 
 
+@pytest.fixture(autouse=True)
+def _create_the_run_project(request: pytest.FixtureRequest) -> None:
+    """Only a module that names RUN_PROJECT starts runs, and the storage that the project
+    creates leaks SQLite connections, which warn inside a later test."""
+    if hasattr(request.module, "RUN_PROJECT"):
+        request.getfixturevalue("run_project")
+
+
 @pytest.fixture
 def quick_take_over(monkeypatch: pytest.MonkeyPatch) -> float:
     """Sets a short beat and take-over limit, and answers the limit in seconds."""

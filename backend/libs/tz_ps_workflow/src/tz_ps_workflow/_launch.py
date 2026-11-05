@@ -7,6 +7,7 @@ from uuid import uuid4
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
 
+from tz_ps_composer import Project
 from tz_ps_composer.dependencies import (
     get_object_store,
     get_runner,
@@ -89,6 +90,7 @@ def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
 def _validate_project(project: object) -> str:
     if not isinstance(project, str):
         raise TypeMismatchError(f"the run names the project {project!r}, which is not a str")
+    Project.get(project)
     return project
 
 

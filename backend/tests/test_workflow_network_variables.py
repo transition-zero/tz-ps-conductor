@@ -10,7 +10,7 @@ from tz_ps_composer.dependencies import get_workflow_run_store
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
-pytestmark = pytest.mark.usefixtures("acme_framework")
+pytestmark = pytest.mark.usefixtures("acme_framework", "run_project")
 
 
 def _build_workflow() -> Workflow:
