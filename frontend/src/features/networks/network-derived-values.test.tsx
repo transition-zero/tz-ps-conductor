@@ -524,3 +524,89 @@ test("a preview the server refuses shows its message", async () => {
 	);
 	expect(within(reading).queryByRole("table")).not.toBeInTheDocument();
 });
+
+test("a refusal underlines the position the server gives, not the syntax check's", async () => {
+	// Arrange
+	const state = serveDerivedValues([]);
+	server.use(
+		http.put(DERIVED_VALUES, async ({ request }) => {
+			state.written.push({ ifMatch: null, body: await request.json() });
+			return problemResponse(
+				422,
+				"invalid-derived-values",
+				"Mean price is not a derived value.",
+				{
+					errors: [
+						{
+							location: "body.derived_values.0.expression",
+							message: "`Generator.p_nim` is not an attribute.",
+							position: 10,
+						},
+					],
+				},
+			);
+		}),
+	);
+	const { dialog } = await openAddDialog();
+	await fillDialog(dialog, {
+		name: "Mean price",
+		expression: "Generator.p_nim * 2",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(dialog).getByTestId("expression-underline"),
+		).toHaveTextContent("p_nim"),
+	);
+});
+
+test("after a 412 and Reload, Save sends the version Reload fetched", async () => {
+	// Arrange
+	const state = serveDerivedValues([FACTOR]);
+	let refuse = true;
+	server.use(
+		http.put(DERIVED_VALUES, async ({ request }) => {
+			state.written.push({
+				ifMatch: request.headers.get("If-Match"),
+				body: await request.json(),
+			});
+			if (refuse) {
+				refuse = false;
+				return problemResponse(
+					412,
+					"precondition-failed",
+					"The network changed.",
+				);
+			}
+			return HttpResponse.json(version(10, "Saved derived values"));
+		}),
+	);
+	const { dialog } = await openAddDialog();
+	await fillDialog(dialog, {
+		name: "Mean price",
+		expression: PRICE.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await within(dialog).findByText("iberia-base changed since you opened it.");
+	state.network = { ...state.network, version_id: "v-9" };
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await waitFor(() =>
+		expect(
+			within(dialog).queryByText("iberia-base changed since you opened it."),
+		).not.toBeInTheDocument(),
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	await screen.findByText("Saved derived value Mean price.");
+	expect(state.written.map(({ ifMatch }) => ifMatch)).toEqual([
+		'"v-7"',
+		'"v-9"',
+	]);
+});
