@@ -1,3 +1,4 @@
+import { ArrowSquareOutIcon } from "@phosphor-icons/react";
 import {
 	keepPreviousData,
 	type QueryClient,
@@ -6,13 +7,13 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { useMemo, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { runFacts } from "#/features/networks/latest-run";
 import { projectLabel } from "#/features/projects/reserved-project";
+import type { DataGridColumn } from "#/lib/data-grid";
 import { shortId } from "#/lib/short-id";
 import type { ComparedDerivedValue } from "#/sdk/generated/model/comparedDerivedValue";
-import type { ComparedMeasure } from "#/sdk/generated/model/comparedMeasure";
 import type { ComparedRun } from "#/sdk/generated/model/comparedRun";
 import type { DerivedValueCellRow } from "#/sdk/generated/model/derivedValueCellRow";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
@@ -46,7 +47,16 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
-import { formatCell, type Scale, ShapedTable, scaleFor } from "./cells";
+import {
+	formatCell,
+	keyColumn,
+	type Scale,
+	type ShapedColumn,
+	ShapedGrid,
+	scaleFor,
+	ValuesGrid,
+	valueColumn,
+} from "./cells";
 import { BY_COMPONENT, groupKeys, keyLabel, TYPE } from "./run-measures";
 import { RUN_POLL_MS } from "./run-status";
 import { StillComputing, Unavailable } from "./still-computing";
@@ -220,27 +230,87 @@ function runLabel({ run }: ComparedRun): string {
 	return run.network?.name ?? shortId(run.id);
 }
 
-function RunHeader({ compared }: { compared: ComparedRun }) {
-	const { run } = compared;
+function runSubtitle({ run }: ComparedRun): string {
+	return `${run.network == null ? shortId(run.id) : projectLabel(run.network.project)} · ${runFacts(run)}`;
+}
+
+function RunLink({ compared }: { compared: ComparedRun }) {
 	return (
-		<>
-			<Link
-				to="/runs/$id"
-				params={{ id: run.id }}
-				search={{ tab: "results" }}
-				className="block font-medium font-mono text-link"
-			>
-				{runLabel(compared)}
-			</Link>
-			<span className="block">
-				{run.network == null
-					? shortId(run.id)
-					: projectLabel(run.network.project)}
-				{" · "}
-				{runFacts(run)}
-			</span>
-		</>
+		<Link
+			to="/runs/$id"
+			params={{ id: compared.run.id }}
+			search={{ tab: "results" }}
+			aria-label={`Open ${runLabel(compared)}`}
+			className="text-link"
+		>
+			<ArrowSquareOutIcon />
+		</Link>
 	);
+}
+
+// A run's column header: its network, its project and when it ran, and a link to it.
+function runHeader(compared: ComparedRun) {
+	return {
+		headerName: runLabel(compared),
+		headerSubtitle: runSubtitle(compared),
+		headerEnd: <RunLink compared={compared} />,
+		exportHeader: runLabel(compared),
+	};
+}
+
+// A row of one value per run, taking one scale across the runs.
+interface ComparedRow {
+	key: string;
+	name: string;
+	unit: string;
+	group: (string | null)[];
+	cells: Cell[];
+	divisor: number;
+	absent: boolean[];
+}
+
+const comparedRowId = (row: ComparedRow) => row.key;
+
+function comparedColumns(
+	nameHeader: string,
+	keys: readonly string[],
+	runs: readonly ComparedRun[],
+): DataGridColumn<ComparedRow>[] {
+	return [
+		{
+			...keyColumn<ComparedRow>({
+				colId: "name",
+				headerName: nameHeader,
+				key: (row) => row.name,
+			}),
+			cellClass: "font-mono",
+		},
+		{
+			colId: "unit",
+			headerName: "Unit",
+			width: 200,
+			valueGetter: ({ data }) => data?.unit,
+			cellClass: "text-muted-foreground",
+		},
+		...keys.map((key, index) =>
+			keyColumn<ComparedRow>({
+				colId: `group:${key}`,
+				headerName: keyLabel(key),
+				key: (row) => row.group[index] ?? null,
+			}),
+		),
+		...runs.map((compared, index) => ({
+			...valueColumn<ComparedRow>({
+				colId: `run:${compared.run.id}`,
+				...runHeader(compared),
+				cell: (row) => row.cells[index],
+				format: (cell, row) =>
+					row.absent[index] ? "Not provided" : formatCell(cell, row.divisor),
+			}),
+			cellClass: (row: ComparedRow | undefined) =>
+				row?.absent[index] ? "text-muted-foreground text-xs" : undefined,
+		})),
+	];
 }
 
 function Notes({ comparison }: { comparison: RunComparison }) {
@@ -271,125 +341,41 @@ function Notes({ comparison }: { comparison: RunComparison }) {
 	);
 }
 
-function TableShell({
-	label,
-	runs,
-	corner,
-	children,
-}: {
-	label: string;
-	runs: readonly ComparedRun[];
-	corner: readonly string[];
-	children: ReactNode;
-}) {
-	return (
-		<div className="max-h-[32rem] overflow-auto rounded-xl bg-card ring-1 ring-foreground/10">
-			<table aria-label={label} className="w-full whitespace-nowrap text-sm">
-				<thead className="sticky top-0 bg-card text-muted-foreground text-xs">
-					<tr>
-						{corner.map((heading) => (
-							<th
-								key={heading}
-								scope="col"
-								className="px-3 py-2 text-start font-normal uppercase tracking-wide"
-							>
-								{heading}
-							</th>
-						))}
-						{runs.map((compared) => (
-							<th
-								key={compared.run.id}
-								scope="col"
-								className="px-3 py-2 text-end font-normal"
-							>
-								<RunHeader compared={compared} />
-							</th>
-						))}
-					</tr>
-				</thead>
-				<tbody className="tabular-nums">{children}</tbody>
-			</table>
-		</div>
-	);
-}
-
-function NameHead({ name, unit }: { name: string; unit: string }) {
-	return (
-		<th scope="row" className="px-3 py-1.5 text-start font-normal">
-			<span className="font-mono">{name}</span>
-			{unit !== "" && (
-				<span className="ms-2 text-muted-foreground text-xs">{unit}</span>
-			)}
-		</th>
-	);
-}
-
 function MeasuresTable({ comparison }: { comparison: RunComparison }) {
 	const { runs, group_by: keys, measures } = comparison;
+	const columns = useMemo(
+		() => comparedColumns("Measure", keys, runs),
+		[keys, runs],
+	);
+	const rows = useMemo(
+		() =>
+			measures.flatMap((measure) =>
+				measure.rows.map((row): ComparedRow => {
+					const cells = row.cells.map((cell) => cell?.total ?? null);
+					const scale = scaleFor(measure.unit, cells);
+					return {
+						key: `${measure.name} ${JSON.stringify(row.group)}`,
+						name: measure.name,
+						unit: `${scale.unit}${measure.dimensions.includes("time") ? " · total over time" : ""}`,
+						group: keys.map((key) => row.group[key] ?? null),
+						cells,
+						divisor: scale.divisor,
+						absent: runs.map(({ run }) => measure.absent_from.includes(run.id)),
+					};
+				}),
+			),
+		[measures, keys, runs],
+	);
 	if (measures.length === 0) {
 		return <p className="text-muted-foreground text-sm">No measures.</p>;
 	}
 	return (
-		<TableShell
-			label="Measures"
-			runs={runs}
-			corner={["Measure", ...keys.map(keyLabel)]}
-		>
-			{measures.flatMap((measure) =>
-				measure.rows.map((row) => (
-					<MeasureRow
-						key={`${measure.name} ${JSON.stringify(row.group)}`}
-						measure={measure}
-						keys={keys}
-						group={row.group}
-						cells={row.cells.map((cell) => cell?.total ?? null)}
-						runs={runs}
-					/>
-				)),
-			)}
-		</TableShell>
-	);
-}
-
-function MeasureRow({
-	measure,
-	keys,
-	group,
-	cells,
-	runs,
-}: {
-	measure: ComparedMeasure;
-	keys: readonly string[];
-	group: Record<string, string | null>;
-	cells: readonly (number | null)[];
-	runs: readonly ComparedRun[];
-}) {
-	const scale = scaleFor(measure.unit, cells);
-	return (
-		<tr className="border-t">
-			<NameHead
-				name={measure.name}
-				unit={`${scale.unit}${measure.dimensions.includes("time") ? " · total over time" : ""}`}
-			/>
-			{keys.map((key) => (
-				<th
-					key={key}
-					scope="row"
-					className="px-3 py-1.5 text-start font-normal"
-				>
-					{group[key] ?? "—"}
-				</th>
-			))}
-			{runs.map((compared, index) => (
-				<td key={compared.run.id} className="px-3 py-1.5 text-end">
-					{measure.absent_from.includes(compared.run.id) ? (
-						<span className="text-muted-foreground text-xs">Not provided</span>
-					) : (
-						formatCell(cells[index], scale.divisor)
-					)}
-				</td>
-			))}
-		</tr>
+		<ValuesGrid
+			columns={columns}
+			rows={rows}
+			rowId={comparedRowId}
+			height="h-[32rem]"
+		/>
 	);
 }
 
@@ -429,8 +415,36 @@ function isOverTime({ results }: ComparedDerivedValue): boolean {
 	return results.some((result) => result?.value?.dimensions.includes("time"));
 }
 
+const NO_KEYS: string[] = [];
+
 function DerivedValues({ comparison }: { comparison: RunComparison }) {
 	const { runs, derived_values: values, timesteps } = comparison;
+	const columns = useMemo(
+		() => comparedColumns("Derived value", NO_KEYS, runs),
+		[runs],
+	);
+	const rows = useMemo(
+		() =>
+			values.flatMap((value) => {
+				const unit = sharedUnit(value);
+				return derivedRows(value, runs.length).map((row): ComparedRow => {
+					const scale = scaleFor(unit, row.cells);
+					return {
+						key: `${value.name} ${row.key}`,
+						name:
+							row.component === null
+								? value.name
+								: `${value.name} · ${row.component}`,
+						unit: `${scale.unit}${isOverTime(value) ? " · total over time" : ""}`,
+						group: [],
+						cells: row.cells,
+						divisor: scale.divisor,
+						absent: runs.map(() => false),
+					};
+				});
+			}),
+		[values, runs],
+	);
 	if (values.length === 0) {
 		return <p className="text-muted-foreground text-sm">No derived values.</p>;
 	}
@@ -445,34 +459,12 @@ function DerivedValues({ comparison }: { comparison: RunComparison }) {
 	);
 	return (
 		<div className="flex flex-col gap-4">
-			<TableShell label="Derived values" runs={runs} corner={["Derived value"]}>
-				{values.flatMap((value) => {
-					const unit = sharedUnit(value);
-					return derivedRows(value, runs.length).map((row) => {
-						const scale = scaleFor(unit, row.cells);
-						return (
-							<tr key={`${value.name} ${row.key}`} className="border-t">
-								<NameHead
-									name={
-										row.component === null
-											? value.name
-											: `${value.name} · ${row.component}`
-									}
-									unit={`${scale.unit}${isOverTime(value) ? " · total over time" : ""}`}
-								/>
-								{row.cells.map((cell, index) => (
-									<td
-										key={runs[index]?.run.id ?? index}
-										className="px-3 py-1.5 text-end"
-									>
-										{formatCell(cell, scale.divisor)}
-									</td>
-								))}
-							</tr>
-						);
-					});
-				})}
-			</TableShell>
+			<ValuesGrid
+				columns={columns}
+				rows={rows}
+				rowId={comparedRowId}
+				height="h-[32rem]"
+			/>
 			{problems.map((problem) => (
 				<p key={problem} className="text-destructive text-sm">
 					{problem}
@@ -502,15 +494,34 @@ function OverTime({
 	runs: readonly ComparedRun[];
 	timesteps: readonly string[];
 }) {
-	const dimensions =
-		value.results.find((result) => result?.value != null)?.value?.dimensions ??
-		[];
+	const dimensions = useMemo(
+		() =>
+			value.results.find((result) => result?.value != null)?.value
+				?.dimensions ?? [],
+		[value],
+	);
 	const unit = sharedUnit(value);
 	const scale: Scale = scaleFor(
 		unit,
 		value.results.flatMap((result) =>
 			(result?.value?.rows ?? []).flatMap((row) => row.values ?? []),
 		),
+	);
+	const columns = useMemo(
+		() =>
+			runs.map((compared, index): ShapedColumn => {
+				const result = value.results[index];
+				const isSameShape =
+					JSON.stringify(result?.value?.dimensions) ===
+					JSON.stringify(dimensions);
+				return {
+					key: `run:${compared.run.id}`,
+					...runHeader(compared),
+					rows: isSameShape ? (result?.value?.rows ?? []).map(toShapedRow) : [],
+					format: (cell) => formatCell(cell, scale.divisor),
+				};
+			}),
+		[runs, value, dimensions, scale.divisor],
 	);
 	return (
 		<section
@@ -523,24 +534,10 @@ function OverTime({
 					{scale.unit}
 				</span>
 			</h3>
-			<ShapedTable
-				label={value.name}
+			<ShapedGrid
 				dimensions={dimensions}
 				timesteps={timesteps}
-				columns={runs.map((compared, index) => {
-					const result = value.results[index];
-					const isSameShape =
-						JSON.stringify(result?.value?.dimensions) ===
-						JSON.stringify(dimensions);
-					return {
-						key: compared.run.id,
-						header: <RunHeader compared={compared} />,
-						rows: isSameShape
-							? (result?.value?.rows ?? []).map(toShapedRow)
-							: [],
-						format: (cell) => formatCell(cell, scale.divisor),
-					};
-				})}
+				columns={columns}
 			/>
 		</section>
 	);

@@ -8,8 +8,15 @@ import type { RunComparison } from "#/sdk/generated/model/runComparison";
 import type { RunComparisonQuery } from "#/sdk/generated/model/runComparisonQuery";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { capabilities, pypsaConstraintVocabulary, run } from "#/test/fixtures";
+import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const FIRST = "11111111-aaaa-4bbb-8ccc-000000000001";
@@ -92,11 +99,26 @@ function answer(
 	return asked;
 }
 
-function cellsOf(table: HTMLElement, rowName: RegExp) {
-	const row = within(table).getByRole("row", { name: rowName });
-	return within(row)
-		.getAllByRole("cell")
-		.map((cell) => cell.textContent);
+// The grid's columns are the name, any group keys and the unit, then one per run.
+function rowNamed(grid: HTMLElement, name: RegExp) {
+	const row = rowsOf(grid).find((cells) => name.test(cells[0] ?? ""));
+	expect(row).toBeDefined();
+	return row ?? [];
+}
+
+function cellsOf(grid: HTMLElement, name: RegExp) {
+	return rowNamed(grid, name).slice(-RUNS.length);
+}
+
+// The totals grid comes first in its section, before any value over time.
+async function firstGrid(region: string) {
+	const section = await screen.findByRole("region", { name: region });
+	return waitFor(() => {
+		const grid = within(section).getAllByRole("grid")[0];
+		expect(grid?.querySelector("[row-id]")).not.toBeNull();
+		expect(headersOf(grid)).not.toContain("");
+		return grid as HTMLElement;
+	});
 }
 
 describe("Run comparison page", () => {
@@ -118,17 +140,16 @@ describe("Run comparison page", () => {
 		await renderWithRouter({ initialLocation: PAGE });
 
 		// Assert
-		const table = await screen.findByRole("table", { name: "Derived values" });
+		const table = await firstGrid("Derived values");
+		expect(headersOf(table)).toEqual([
+			"Derived value",
+			"Unit",
+			expect.stringContaining("iberia-base"),
+			expect.stringContaining("iberia-high"),
+		]);
 		expect(
-			within(table)
-				.getAllByRole("columnheader")
-				.map((cell) => cell.textContent),
-		).toEqual(
-			expect.arrayContaining([
-				expect.stringContaining("iberia-base"),
-				expect.stringContaining("iberia-high"),
-			]),
-		);
+			within(table).getByRole("link", { name: "Open iberia-high" }),
+		).toHaveAttribute("href", expect.stringContaining(`/runs/${SECOND}`));
 		expect(cellsOf(table, /^total/)).toEqual(["80", "90"]);
 		expect(cellsOf(table, /^wind/)).toEqual(["40", "—"]);
 		expect(asked[0]?.runs).toEqual([FIRST, SECOND]);
@@ -172,14 +193,10 @@ describe("Run comparison page", () => {
 		await renderWithRouter({ initialLocation: PAGE });
 
 		// Assert
-		const table = await screen.findByRole("table", { name: "Measures" });
-		expect(
-			within(table).getByRole("row", { name: /^supply/ }),
-		).toHaveTextContent("TWh");
+		const table = await findGrid("Measures");
+		expect(rowNamed(table, /^supply/)[1]).toBe("TWh · total over time");
 		expect(cellsOf(table, /^supply/)).toEqual(["0.4", "2"]);
-		expect(
-			within(table).getByRole("row", { name: /^optimal_capacity/ }),
-		).toHaveTextContent("MW");
+		expect(rowNamed(table, /^optimal_capacity/)[1]).toBe("MW");
 		expect(cellsOf(table, /^optimal_capacity/)).toEqual(["300", "450"]);
 	});
 
@@ -206,7 +223,7 @@ describe("Run comparison page", () => {
 		await renderWithRouter({ initialLocation: PAGE });
 
 		// Assert
-		const table = await screen.findByRole("table", { name: "Measures" });
+		const table = await findGrid("Measures");
 		expect(cellsOf(table, /^revenue/)).toEqual(["120", "Not provided"]);
 	});
 
@@ -242,7 +259,7 @@ describe("Run comparison page", () => {
 			}),
 		);
 		await renderWithRouter({ initialLocation: PAGE });
-		await screen.findByRole("table", { name: "Measures" });
+		await findGrid("Measures");
 
 		// Act
 		await userEvent.click(screen.getByRole("combobox", { name: "Group by" }));
@@ -251,12 +268,13 @@ describe("Run comparison page", () => {
 		);
 
 		// Assert
-		const table = await screen.findByRole("table", { name: "Measures" });
-		expect(
-			await within(table).findByRole("row", { name: /wind/ }),
-		).toBeVisible();
-		expect(cellsOf(table, /wind/)).toEqual(["10", "5"]);
-		expect(cellsOf(table, /gas/)).toEqual(["20", "—"]);
+		const table = await findGrid("Measures");
+		await waitFor(() =>
+			expect(rowsOf(table)).toEqual([
+				["optimal_capacity", "gas", "MW", "20", "—"],
+				["optimal_capacity", "wind", "MW", "10", "5"],
+			]),
+		);
 		expect(asked.at(-1)?.group_by).toEqual(["carrier"]);
 	});
 
@@ -286,9 +304,11 @@ describe("Run comparison page", () => {
 				"The runs are on different time axes, so values per timestep are left out.",
 			),
 		).toBeVisible();
-		const table = screen.getByRole("table", { name: "Derived values" });
+		const table = await firstGrid("Derived values");
 		expect(cellsOf(table, /^hourly/)).toEqual(["80", "120"]);
-		expect(screen.queryByRole("table", { name: "hourly" })).toBeNull();
+		expect(
+			screen.queryByRole("region", { name: "hourly over time" }),
+		).toBeNull();
 	});
 
 	test("runs on one time axis show a value over time by timestep", async () => {
@@ -311,9 +331,11 @@ describe("Run comparison page", () => {
 		await renderWithRouter({ initialLocation: PAGE });
 
 		// Assert
-		const table = await screen.findByRole("table", { name: "hourly" });
-		expect(cellsOf(table, /^t0/)).toEqual(["40", "30"]);
-		expect(cellsOf(table, /^t1/)).toEqual(["40", "50"]);
+		const table = await findGrid("hourly over time");
+		expect(rowsOf(table)).toEqual([
+			["t0", "40", "30"],
+			["t1", "40", "50"],
+		]);
 		expect(
 			screen.queryByText(
 				"The runs are on different time axes, so values per timestep are left out.",
