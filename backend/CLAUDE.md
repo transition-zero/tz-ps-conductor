@@ -291,9 +291,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   only the code that opens a connection knows that format. The warehouse's cap
   (`storage.duckdb_memory_limit_bytes`) and the solve side's (`compute.memory_limit_bytes`)
   are separate settings.
-- **The memory limits must fit the machine:** `durable.worker_concurrency` times
+- **The memory limits must fit the machine:** `durable.worker_concurrency` plus one times
   `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
-  limit.
+  limit. The one is the measures backfill's process, which runs on a queue of its own
+  beside the solves and takes the solve limit (`MEASURES_BACKFILL_PROCESSES`).
 
 ### Errors
 
@@ -492,8 +493,9 @@ The run and job contracts are the `RunStore` docstrings
 - **`RunStore.create_job` does not check that the run exists.** No route reaches it;
   give it that guard before one does.
 - **Bump `APPLICATION_VERSION` (`tz_ps_durable_runner/runtime.py`) when a step, a
-  parameter, or a type a step returns changes in `solve_durably` or `import_durably`,**
-  a type another package owns included (`ImportOutcome`, `NetworkFileWarning`). DBOS
+  parameter, or a type a step returns changes in `solve_durably`, `import_durably` or
+  `write_missing_measures_durably`,** a type another package owns included (`ImportOutcome`,
+  `NetworkFileWarning`, `MeasuresWritten`). DBOS
   recovers only a workflow whose version matches, replays by step position and
   deserializes the recorded arguments and results, so a change without a bump replays
   into the wrong step or raises `TypeError`. A change inside a step, such as the solve

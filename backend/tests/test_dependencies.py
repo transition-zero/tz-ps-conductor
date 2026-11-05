@@ -976,7 +976,7 @@ class TestTheSolveProcesses:
         assert limits.solve_memory_limit_bytes is None
         assert limits.visible_memory_bytes == 32 * 1024**3
 
-    def test_a_document_without_a_solve_limit_shares_the_visible_memory_between_the_solves(
+    def test_a_document_without_a_solve_limit_shares_the_visible_memory_with_the_backfill(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
         # Arrange
@@ -988,7 +988,7 @@ class TestTheSolveProcesses:
         settings = build_solve_process_settings(storage)
 
         # Assert
-        assert settings.memory_limit_bytes == 6_871_947_673
+        assert settings.memory_limit_bytes == 5_497_558_138
 
     def test_a_document_without_a_query_limit_gives_a_quarter_of_the_solve_limit(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig

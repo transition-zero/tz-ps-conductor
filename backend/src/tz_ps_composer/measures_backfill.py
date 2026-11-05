@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
+from enum import StrEnum
+from typing import NamedTuple
 
 from tz_ps_datawarehouse import NetworkWarehouse
 from tz_ps_durable_runner import APPLICATION_VERSION
@@ -24,6 +26,29 @@ from tz_ps_composer.errors import MeasuresNotWorkedOutError
 logger = logging.getLogger(__name__)
 
 _PAGE = 200
+
+
+class UnavailableMeasureReason(StrEnum):
+    """Why a run holds no values of a measure it lacks and no backfill is still to add.
+    A client matches on the value, so a member's value never changes."""
+
+    BACKFILL_FAILED = "backfill-failed"
+
+
+class MeasureStatus(NamedTuple):
+    computing: list[str]
+    failed: list[MeasureFailure]
+
+
+def read_measure_status(
+    networks: NetworkWarehouse, key: NetworkKey, version: VersionId
+) -> MeasureStatus:
+    """Both lists from one read, so a measure is in at most one of them."""
+    unheld, failed = _read_unheld_measures(networks, key, version)
+    return MeasureStatus(
+        [measure for measure in unheld if measure not in failed],
+        [failed[measure] for measure in sorted(unheld) if measure in failed],
+    )
 
 
 def list_missing_measures(

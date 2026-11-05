@@ -25,7 +25,12 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     WorkflowRunStore,
 )
-from tz_ps_durable_runner import DbosImportExecutor, DurableConfig
+from tz_ps_durable_runner import (
+    DbosImportExecutor,
+    DurableConfig,
+    get_measures_backfill_result,
+    submit_measures_backfill,
+)
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
 from tz_ps_models.framework import Framework
@@ -34,6 +39,7 @@ from tz_ps_ports import (
     FileLoader,
     ImportExecutor,
     ImportSteps,
+    MeasuresWritten,
     ObjectStore,
     SolverDependencies,
 )
@@ -219,6 +225,14 @@ def get_runner() -> Runner:
         if _runner is None:
             _runner = build_runner()
         return _runner
+
+
+def run_measures_backfill() -> list[MeasuresWritten]:
+    """Gives each run the measures its framework declares and its version lacks, and
+    answers what each run gained. Starting the runner queues a backfill already; this
+    waits for the one that lists the runs after the call."""
+    get_runner()
+    return get_measures_backfill_result(submit_measures_backfill())
 
 
 def stop_runner() -> None:

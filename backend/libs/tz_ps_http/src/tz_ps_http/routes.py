@@ -101,6 +101,7 @@ from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import build_capabilities
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.measures_backfill import read_measure_status
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
 from tz_ps_composer.series_csv import WideSeriesCsv
@@ -131,7 +132,11 @@ from tz_ps_http.errors import (
     PreconditionFailedError,
     UnsupportedMediaTypeError,
 )
-from tz_ps_http.measures import build_run_measures, build_run_values_query
+from tz_ps_http.measures import (
+    build_run_measures,
+    build_run_values_query,
+    build_unavailable_measures,
+)
 from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
 from tz_ps_http.results import build_constraint_results, build_outputs, get_objective
 
@@ -3108,14 +3113,20 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
         "Sums the measures the run's solve computed per component into the groups the "
         "body names, keeping the components its filters match, and answers each "
         "measure with its unit. A run whose solve computed no measures answers each "
-        "measure with no rows."
+        "measure with no rows, and a measure the measures backfill is still to compute "
+        "is named in `measures_computing`, or in `measures_unavailable`, with why, when "
+        "the backfill could not work it out."
     ),
 )
 def query_run_measures(
     run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
 ) -> schemas.RunMeasures:
+    key, version = runner.get_authored_version(run_id)
+    status = read_measure_status(runner.networks, key, version)
     table = runner.read_run_values(run_id, build_run_values_query(body))
-    return build_run_measures(run_id, body, table)
+    return build_run_measures(
+        run_id, body, table, status.computing, build_unavailable_measures(status.failed)
+    )
 
 
 @router.get(
@@ -3137,12 +3148,15 @@ def get_run_derived_values(
     holder = projects.get(key.project)
     latest = holder.get_network_record(key.name).derived_values
     try:
+        status = read_measure_status(runner.networks, key, version)
         results = holder.calculate_derived_values(
             key.name, version_id=version, derived_values=latest
         )
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
-    return build_derived_value_results(results)
+    return build_derived_value_results(
+        results, status.computing, build_unavailable_measures(status.failed)
+    )
 
 
 _RUN_STATUS_BY_JOB_STATUS = {

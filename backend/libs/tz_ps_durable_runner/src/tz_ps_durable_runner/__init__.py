@@ -12,7 +12,12 @@ import logging
 
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import SystemDatabaseMismatchError
-from tz_ps_durable_runner.executor import DbosExecutor, DbosImportExecutor
+from tz_ps_durable_runner.executor import (
+    DbosExecutor,
+    DbosImportExecutor,
+    get_measures_backfill_result,
+    submit_measures_backfill,
+)
 from tz_ps_durable_runner.runtime import (
     APP_NAME,
     APPLICATION_VERSION,
@@ -38,8 +43,10 @@ __all__ = [
     "RetryPolicy",
     "SystemDatabaseMismatchError",
     "build_workflows_url",
+    "get_measures_backfill_result",
     "mark_stranded_jobs_failed",
     "start_durable_runtime",
     "stop_durable_runtime",
+    "submit_measures_backfill",
     "submit_stranded_imports",
 ]
