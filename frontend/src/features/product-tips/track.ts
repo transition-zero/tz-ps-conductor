@@ -27,8 +27,9 @@ function refusedKey(properties: Record<string, unknown>): string | undefined {
 }
 
 /** Sends nothing until Userpilot has started, and drops an event rather than queue
- * it. A property that is a number or a closed value passes; any other string is a
- * name or text, and the whole event is dropped. */
+ * it. A number passes; a string of a key with a closed list must be on it, and a
+ * string of any other key need only look like a lower-case token. That shape check
+ * does not keep names out: the caller must never pass one in an open key. */
 export function track<E extends UsageEventName>(
 	event: E,
 	...[properties]: Rest<E>
