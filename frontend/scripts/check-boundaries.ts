@@ -18,6 +18,7 @@ export type Rule =
 	| "ui-data-fetching"
 	| "grid-import"
 	| "chart-import"
+	| "flow-import"
 	| "styles-import"
 	| "msw-unhandled"
 	| "react-is";
@@ -59,6 +60,12 @@ const CONFINED = [
 		names: "uplot",
 		package: /^uplot(\/|$)/,
 		wrapper: "lib/chart",
+	},
+	{
+		rule: "flow-import",
+		names: "@xyflow/*",
+		package: /^@xyflow\//,
+		wrapper: "lib/flow",
 	},
 ] as const;
 

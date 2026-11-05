@@ -51,6 +51,7 @@ const CLEAN: Tree = {
 	"src/lib/format.ts": `import { cn } from "#/ui/lib/utils";\nimport { customFetch } from "../sdk/client";`,
 	"src/lib/data-grid/data-grid.tsx": `import { AgGridReact } from "ag-grid-react";\nimport type { ColDef } from "ag-grid-community";`,
 	"src/lib/chart/line-chart.tsx": `import uPlot from "uplot";\nimport "uplot/dist/uPlot.min.css";`,
+	"src/lib/flow/flow-graph.tsx": `import { ReactFlow } from "@xyflow/react";\nimport "@xyflow/react/dist/style.css";`,
 	"src/ui/styles.css": `@import "tailwindcss";\n@import "shadcn/tailwind.css";`,
 	"src/ui/lib/utils.ts": `export { cn } from "cn";`,
 	"src/ui/components/button.tsx": `import { Button as B } from "@base-ui/react/button";\nimport { cn } from "../lib/utils";`,
@@ -564,6 +565,28 @@ describe.each<[string, Rule, string, Tree]>([
 		{
 			"src/features/shared/row.tsx": `import "uplot/dist/uPlot.min.css";`,
 		},
+	],
+	[
+		"a feature importing React Flow",
+		"flow-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import { ReactFlow } from "@xyflow/react";`,
+		},
+	],
+	[
+		"a feature importing a React Flow stylesheet",
+		"flow-import",
+		"src/features/shared/row.tsx",
+		{
+			"src/features/shared/row.tsx": `import "@xyflow/react/dist/style.css";`,
+		},
+	],
+	[
+		"a lib module beside the wrapper importing React Flow's system package",
+		"flow-import",
+		"src/lib/format.ts",
+		{ "src/lib/format.ts": `import { getBezierPath } from "@xyflow/system";` },
 	],
 	[
 		"a lib module beside the wrapper importing ag-grid",
