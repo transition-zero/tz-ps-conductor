@@ -352,3 +352,90 @@ def test_a_batch_larger_than_one_statement_takes_is_recorded_in_order(
 
     # Assert
     assert store.list_steps(_RUN) == steps
+
+
+def _create_in_project(store: WorkflowRunStore, run_id: str, project: str | None) -> None:
+    request = _REQUEST.model_copy(update={"project": project, "workflow_name": "raise-gas"})
+    store.create(run_id, request, executor_id="executor-1")
+
+
+def test_the_runs_of_a_project_are_listed_newest_first_and_no_run_of_another_project(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_in_project(store, "first", "Demo")
+    _create_in_project(store, "elsewhere", "Other")
+    _create_in_project(store, "second", "Demo")
+
+    # Act
+    listed = store.list("Demo")
+
+    # Assert
+    assert listed == [store.get("second"), store.get("first")]
+
+
+def test_a_window_of_the_runs_of_a_project_skips_offset_and_holds_at_most_limit(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    for run_id in ("first", "second", "third"):
+        _create_in_project(store, run_id, "Demo")
+
+    # Act
+    listed = store.list("Demo", offset=1, limit=1)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["second"]
+
+
+def test_the_count_of_the_runs_of_a_project_holds_every_window(store: WorkflowRunStore) -> None:
+    # Arrange
+    for run_id in ("first", "second", "third"):
+        _create_in_project(store, run_id, "Demo")
+    _create_in_project(store, "elsewhere", "Other")
+
+    # Act
+    count = store.read_count("Demo")
+
+    # Assert
+    assert count == 3
+
+
+def test_a_run_that_names_no_project_is_in_the_list_of_no_project(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_in_project(store, "old", None)
+    _create_in_project(store, "named", "Demo")
+
+    # Act
+    listed = [run.run_id for project in ("Demo", "") for run in store.list(project)]
+
+    # Assert
+    assert listed == ["named"]
+    assert (store.read_count("Demo"), store.read_count("")) == (1, 0)
+
+
+def test_two_runs_created_at_one_time_take_one_order_on_every_page(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    for run_id in ("a", "b"):
+        write_workflow_run_row(
+            {
+                "run_id": run_id,
+                "project": "Demo",
+                "code_hash": "hash",
+                "values_json": "{}",
+                "steps_json": "[]",
+                "solve_params_json": "{}",
+                "status": WorkflowRunStatus.QUEUED.value,
+                "created_at": _STARTED,
+            }
+        )
+
+    # Act
+    pages = [store.list("Demo", offset=offset, limit=1) for offset in (0, 1)]
+
+    # Assert
+    assert [run.run_id for page in pages for run in page] == ["b", "a"]

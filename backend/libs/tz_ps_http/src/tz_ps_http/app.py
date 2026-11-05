@@ -29,6 +29,7 @@ from tz_ps_datawarehouse import (
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
@@ -396,6 +397,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
+    WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
         404, "component-type-not-found", "Component type not found"

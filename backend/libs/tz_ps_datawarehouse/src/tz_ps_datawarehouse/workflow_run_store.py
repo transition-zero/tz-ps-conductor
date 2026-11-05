@@ -74,6 +74,21 @@ class WorkflowRunStore(Protocol):
         when ``note`` holds the NUL character, writing nothing either way."""
         ...
 
+    # Anything annotated `list[...]` must sit above `def list`, here and in every
+    # implementer: after it, `list` in an annotation resolves to the method.
+    def list(
+        self, project: str, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]:
+        """The runs of ``project``, newest first, skipping ``offset`` and holding at most
+        ``limit``. A run that names no project is in no list. An implementer must take the
+        window in the query, and must put runs created at one time in the same order in
+        every window."""
+        ...
+
+    def read_count(self, project: str) -> int:
+        """How many runs ``list`` holds for ``project`` across every window."""
+        ...
+
 
 class AsyncWorkflowRunStore(Protocol):
     """Each method keeps the contract that ``WorkflowRunStore`` documents for its namesake."""
@@ -105,3 +120,9 @@ class AsyncWorkflowRunStore(Protocol):
     async def record_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
     ) -> RecordResult: ...
+
+    async def list(
+        self, project: str, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]: ...
+
+    async def read_count(self, project: str) -> int: ...

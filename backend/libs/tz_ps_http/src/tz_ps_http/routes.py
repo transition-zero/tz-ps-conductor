@@ -24,6 +24,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     VersionNotFoundError,
     Warehouse,
+    WorkflowRunStore,
 )
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
@@ -57,6 +58,7 @@ from tz_ps_models import (
     RunInput,
     SeriesIndex,
     SolveOption,
+    StepRecord,
     StorableText,
     StoredVersionInput,
     UnknownComponentTypeError,
@@ -65,6 +67,7 @@ from tz_ps_models import (
     ValueShapeError,
     VersionId,
     VersionInfo,
+    WorkflowRunRecord,
     list_incoming_references,
     list_negative_capacities,
     validate_storable_text,
@@ -97,7 +100,7 @@ from tz_ps_composer import (
 from tz_ps_composer.capabilities import Capabilities
 from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
-from tz_ps_composer.dependencies import build_capabilities
+from tz_ps_composer.dependencies import build_capabilities, get_workflow_run_store
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
@@ -152,6 +155,10 @@ def get_import_executor_dependency() -> ImportExecutor:
     return get_import_executor()
 
 
+def get_workflow_run_store_dependency() -> WorkflowRunStore:
+    return get_workflow_run_store()
+
+
 def build_capabilities_dependency() -> Capabilities:
     return build_capabilities()
 
@@ -202,6 +209,7 @@ ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]
 ImportStoreDep = Annotated[ImportStore, Depends(get_import_store_dependency)]
 ImportStagingSpaceDep = Annotated[ImportStagingSpace, Depends(get_import_staging_space_dependency)]
 ImportExecutorDep = Annotated[ImportExecutor, Depends(get_import_executor_dependency)]
+WorkflowRunStoreDep = Annotated[WorkflowRunStore, Depends(get_workflow_run_store_dependency)]
 
 
 def build_network_imports_dependency(
@@ -240,6 +248,7 @@ ComponentNameSegment = Annotated[str, Path(min_length=1), AfterValidator(validat
 SeriesAttributeSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
 RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
+WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]
@@ -3033,6 +3042,104 @@ def _build_failure_reason(outcome: Outcome) -> str:
     # A solver is allowed to fail without saying why in words, so fall back to the name
     # of the failure category. Without this a failed run would report no error at all.
     return "unknown error" if outcome.failure_reason is None else outcome.failure_reason.value
+
+
+# -- workflow runs -----------------------------------------------------------
+
+
+@router.get(
+    "/projects/{project}/workflow-runs",
+    operation_id="list_workflow_runs",
+    response_model=schemas.WorkflowRunPage,
+    responses=schemas.build_problem_responses(422),
+    tags=["workflow-runs"],
+    description=(
+        "One page of the workflow runs that name the project, newest first. A run keeps the "
+        "project name that it started with, so a name that the warehouse does not hold lists "
+        "the runs that name it, and a run that names no project is in no list."
+    ),
+)
+def list_workflow_runs(
+    project: ProjectSegment,
+    store: WorkflowRunStoreDep,
+    limit: PageLimit = 50,
+    offset: PageOffset = 0,
+) -> schemas.WorkflowRunPage:
+    records = store.list(project, offset=offset, limit=limit)
+    return schemas.WorkflowRunPage(
+        items=[_build_workflow_run_resource(record) for record in records],
+        total=store.read_count(project),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/workflow-runs/{id}",
+    operation_id="get_workflow_run",
+    response_model=schemas.WorkflowRun,
+    responses=schemas.build_problem_responses(404),
+    tags=["workflow-runs"],
+)
+def get_workflow_run(
+    run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep
+) -> schemas.WorkflowRun:
+    return _build_workflow_run_resource(store.get(run_id))
+
+
+@router.get(
+    "/workflow-runs/{id}/steps",
+    operation_id="list_workflow_run_steps",
+    response_model=schemas.WorkflowRunStepPage,
+    responses={**schemas.build_problem_responses(404, 422), **_NOT_MODIFIED},
+    tags=["workflow-runs"],
+    description=(
+        "One page of the steps and the loops that the run started, in the order that the run "
+        "first recorded each. The ETag is a digest of the page, so a poll with `If-None-Match` "
+        "answers 304 while nothing on the page changed."
+    ),
+)
+def list_workflow_run_steps(
+    run_id: WorkflowRunIdSegment,
+    store: WorkflowRunStoreDep,
+    response: Response,
+    limit: PageLimit = 50,
+    offset: PageOffset = 0,
+    if_none_match: IfNoneMatch = None,
+) -> schemas.WorkflowRunStepPage | Response:
+    steps = store.list_steps(run_id)
+    body = schemas.WorkflowRunStepPage(
+        items=[_build_workflow_run_step(step) for step in steps[offset : offset + limit]],
+        total=len(steps),
+        limit=limit,
+        offset=offset,
+    )
+    etag = _build_etag(_hash_revisions([body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowRun:
+    project = record.request.project
+    return schemas.WorkflowRun(
+        id=record.run_id,
+        name=record.request.workflow_name,
+        project=None if project is None else serialize_project_name(project),
+        status=record.status,
+        note=record.state.note,
+        submitted_at=record.created_at,
+        started_at=record.started_at,
+        finished_at=record.finished_at,
+    )
+
+
+def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
+    return schemas.WorkflowRunStep(
+        step_key=step.step_key,
+        status=step.status,
+        started_at=step.started_at,
+        finished_at=step.finished_at,
+        detail=step.reason,
+    )
 
 
 # -- shared ------------------------------------------------------------------

@@ -52,6 +52,13 @@ class StepRecord(BaseModel):
     error_message: StorableText | None = None
     detail: StorableText | None = None
 
+    @property
+    def reason(self) -> str | None:
+        """What a modeller reads of a failed or an infeasible step."""
+        if self.status is StepStatus.FAILED:
+            return self.error_message
+        return self.detail
+
 
 def _validate_storable_values(values: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     _validate_storable_json(dict(values))

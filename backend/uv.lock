@@ -3734,6 +3734,7 @@ dependencies = [
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-runner" },
+    { name = "tz-ps-workflow" },
     { name = "uvicorn" },
 ]
 
@@ -3772,6 +3773,7 @@ requires-dist = [
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
+    { name = "tz-ps-workflow", editable = "libs/tz_ps_workflow" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 provides-extras = ["pypsa", "calliope", "git", "postgresql"]

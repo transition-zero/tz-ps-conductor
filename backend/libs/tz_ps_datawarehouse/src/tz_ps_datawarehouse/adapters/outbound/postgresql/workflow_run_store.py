@@ -163,6 +163,18 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         logger.info("workflow run %r ended %s", run_id, status.value)
         return RecordResult.APPLIED
 
+    async def list(
+        self, project: str, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]:
+        statement = STATEMENTS.build_project_runs_query(project, offset, limit)
+        async with self._engine.connect() as connection:
+            return [build_workflow_run(row) for row in await connection.execute(statement)]
+
+    async def read_count(self, project: str) -> int:
+        statement = STATEMENTS.build_project_run_count_query(project)
+        async with self._engine.connect() as connection:
+            return int((await connection.execute(statement)).scalar_one())
+
 
 async def _get_run(connection: AsyncConnection, run_id: str) -> WorkflowRunRecord:
     row = (await connection.execute(STATEMENTS.build_run_query(run_id))).one_or_none()

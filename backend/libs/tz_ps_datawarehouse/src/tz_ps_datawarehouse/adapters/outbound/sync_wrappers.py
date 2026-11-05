@@ -488,6 +488,16 @@ class SyncWorkflowRunStore:
             self._store.record_outcome(run_id, held_by, status, note)
         )
 
+    def list(
+        self, project: str, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]:
+        return self._loop_thread.run_until_complete(
+            self._store.list(project, offset=offset, limit=limit)
+        )
+
+    def read_count(self, project: str) -> int:
+        return self._loop_thread.run_until_complete(self._store.read_count(project))
+
 
 class SyncExecutorHeartbeatStore:
     def __init__(self, store: AsyncExecutorHeartbeatStore, loop_thread: EventLoopThread) -> None:

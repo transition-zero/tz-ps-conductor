@@ -146,6 +146,18 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         logger.info("workflow run %r ended %s", run_id, status.value)
         return RecordResult.APPLIED
 
+    def list(
+        self, project: str, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]:
+        statement = STATEMENTS.build_project_runs_query(project, offset, limit)
+        with self._engine.connect() as connection:
+            return [build_workflow_run(row) for row in connection.execute(statement)]
+
+    def read_count(self, project: str) -> int:
+        statement = STATEMENTS.build_project_run_count_query(project)
+        with self._engine.connect() as connection:
+            return int(connection.execute(statement).scalar_one())
+
 
 def _get_run(connection: Connection, run_id: str) -> WorkflowRunRecord:
     row = connection.execute(STATEMENTS.build_run_query(run_id)).one_or_none()

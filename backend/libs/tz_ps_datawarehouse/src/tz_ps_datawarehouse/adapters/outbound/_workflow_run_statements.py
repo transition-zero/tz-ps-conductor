@@ -80,6 +80,20 @@ class WorkflowRunStatements:
         steps = self._steps
         return select(steps).where(steps.c.run_id == run_id).order_by(steps.c.sequence)
 
+    def build_project_runs_query(self, project: str, offset: int, limit: int | None) -> Select[Any]:
+        runs = self._runs
+        return (
+            select(runs)
+            .where(runs.c.project == project)
+            .order_by(runs.c.created_at.desc(), runs.c.run_id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+
+    def build_project_run_count_query(self, project: str) -> Select[Any]:
+        runs = self._runs
+        return select(func.count()).select_from(runs).where(runs.c.project == project)
+
     def build_unowned_query(self, live_executor_ids: Collection[str]) -> Select[Any]:
         runs = self._runs
         owner = runs.c.executor_id
