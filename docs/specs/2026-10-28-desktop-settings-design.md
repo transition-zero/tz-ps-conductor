@@ -89,7 +89,7 @@ Design items 2–4 are built in part 1's PR, not in the settings window's.
 | --- | --- |
 | Storage | Data folder (path, Change…, Show in Finder); version history On/Off; Git program (path, Choose…), when set or when no git is installed |
 | Solving | Solves at once (stepper, 1–n); memory for all solves (% of the machine's memory, with "of 32 GB"); the line "Each solve may use up to X GB" |
-| Diagnostics | Write a log file On/Off; Open Logs; log file detail (Errors, Warnings, Info, Debug); send telemetry On/Off |
+| Diagnostics | Write a log file On/Off; Open Logs; log file detail (Errors, Warnings, Info, Debug); send telemetry On/Off; product tips and surveys On/Off, a desktop preference that saves at once and restarts nothing |
 | Advanced | Telemetry endpoint; under "When a solve fails": tries, first wait (seconds), multiply each wait by |
 
 - **Buttons:** Cancel and Save and apply. Save is disabled until something changes.
