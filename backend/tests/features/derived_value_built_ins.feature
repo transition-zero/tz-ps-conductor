@@ -15,7 +15,7 @@ Feature: The built-in derived values
     When the derived values of the network are replaced with [{"name": "cf", "expression": "capacity_factor(Generator)"}, {"name": "solar_value", "expression": "market_value(Generator[\"sa_solar\"])"}, {"name": "gas_curtailed", "expression": "curtailment(Generator[carrier=\"gas\"])"}, {"name": "curtailed", "expression": "sum(curtailment(Generator))"}]
     And the derived values of the run are calculated
     Then the API answers 200
-    And derived value "cf" holds "sa_solar: 0.4666667" over "components"
+    And derived value "cf" holds "sa_gas: 0, sa_solar: 0.4666667" over "components"
     And derived value "solar_value" is the number 21.428571
     And derived value "gas_curtailed" holds "sa_gas: 200 then 200 then 200, vic_gas: 0 then 0 then 0" over "components, time"
     And derived value "curtailed" is the number 600
