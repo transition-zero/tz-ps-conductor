@@ -1,16 +1,83 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { turnBetaModeOff, turnBetaModeOn } from "#/features/beta/beta-mode";
-import { getGetWorkflowRunMockHandler } from "#/sdk/generated/workflow-runs/workflow-runs.msw";
-import { workflowRun } from "#/test/fixtures";
+import type { WorkflowRunGraph } from "#/sdk/generated/model/workflowRunGraph";
+import {
+	getGetWorkflowRunGraphMockHandler,
+	getGetWorkflowRunMockHandler,
+} from "#/sdk/generated/workflow-runs/workflow-runs.msw";
+import { workflowRun, workflowRunGraph } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { act, renderWithRouter, screen } from "#/test/render";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
-const PAGE = "/workflow-runs/3f2a9c0d5e";
+const ID = "3f2a9c0d5e";
+const PAGE = `/workflow-runs/${ID}`;
 
 function breadcrumbs() {
 	return screen.getByRole("navigation", { name: "breadcrumb" });
+}
+
+function answerRun(graph: WorkflowRunGraph = workflowRunGraph(ID)) {
+	server.use(
+		getGetWorkflowRunMockHandler(workflowRun(ID)),
+		getGetWorkflowRunGraphMockHandler(graph),
+	);
+}
+
+async function openRunPage() {
+	await renderWithRouter({ initialLocation: PAGE });
+	return screen.findByRole("application", { name: "Workflow raise-gas" });
+}
+
+function node(name: string) {
+	return screen.getByRole("group", { name });
+}
+
+interface Box {
+	left: number;
+	top: number;
+	right: number;
+	bottom: number;
+}
+
+// React Flow places each node by a translate in its style, in graph units.
+function boxOf(element: HTMLElement): Box {
+	const [left = Number.NaN, top = Number.NaN] = (
+		element.style.transform.match(/-?[\d.]+/g) ?? []
+	).map(Number);
+	return {
+		left,
+		top,
+		right: left + Number.parseFloat(element.style.width),
+		bottom: top + Number.parseFloat(element.style.height),
+	};
+}
+
+function boxNamed(name: string): Box {
+	return boxOf(node(name));
+}
+
+function isTopToBottom(boxes: Box[]): boolean {
+	return boxes.every(
+		(box, index) => index === 0 || box.top > (boxes[index - 1]?.bottom ?? 0),
+	);
+}
+
+function isInside(inner: Box, outer: Box): boolean {
+	return (
+		inner.left >= outer.left &&
+		inner.right <= outer.right &&
+		inner.top >= outer.top &&
+		inner.bottom <= outer.bottom
+	);
 }
 
 test("the run page is not found, and reads no run, while beta mode is off", async () => {
@@ -19,7 +86,7 @@ test("the run page is not found, and reads no run, while beta mode is off", asyn
 	server.use(
 		getGetWorkflowRunMockHandler(({ request }) => {
 			asked.push(request.url);
-			return workflowRun("3f2a9c0d5e");
+			return workflowRun(ID);
 		}),
 	);
 
@@ -62,6 +129,208 @@ test("the run page is not found once beta mode turns off", async () => {
 	expect(breadcrumbs()).toHaveTextContent(/^Projects$/);
 });
 
+test("the workflow of milestone 1 draws in order, with its loop as a group that holds solve and change", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const loop = boxNamed("Loop until (raise-loop)");
+	const column = [
+		"Load (load)",
+		"Check (check-gas)",
+		"Loop until (raise-loop)",
+		"Save (save)",
+	].map(boxNamed);
+	const body = ["Solve (solve)", "Finished when", "Change (raise)"].map(
+		boxNamed,
+	);
+	const outside = ["Load (load)", "Check (check-gas)", "Save (save)"].map(
+		boxNamed,
+	);
+	expect(isTopToBottom(column)).toBe(true);
+	expect(isTopToBottom(body)).toBe(true);
+	expect(body.map((box) => isInside(box, loop))).toEqual([true, true, true]);
+	expect(outside.map((box) => isInside(box, loop))).toEqual([
+		false,
+		false,
+		false,
+	]);
+});
+
+test("a condition draws as a group that holds its two branches side by side, and an empty branch says so", async () => {
+	// Arrange
+	turnBetaModeOn();
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{
+			kind: "condition",
+			id: "cheap-enough",
+			condition: {
+				$compare: {
+					left: { $output: "load", attributes: ["objective"] },
+					operator: "<",
+					right: 1000,
+				},
+			},
+			// biome-ignore lint/suspicious/noThenProperty: the contract names a condition's first branch `then`.
+			then: [{ kind: "step", id: "save", step: "workflow.save" }],
+			otherwise: [],
+		},
+	];
+	answerRun(graph);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const condition = boxNamed("If (cheap-enough)");
+	const then = boxNamed("Then (cheap-enough)");
+	const otherwise = boxNamed("Otherwise (cheap-enough)");
+	expect(
+		within(node("If (cheap-enough)")).getByText("load.objective < 1000"),
+	).toBeVisible();
+	expect([isInside(then, condition), isInside(otherwise, condition)]).toEqual([
+		true,
+		true,
+	]);
+	expect(then.top).toBe(otherwise.top);
+	expect(then.right).toBeLessThan(otherwise.left);
+	expect(isInside(boxNamed("Save (save)"), then)).toBe(true);
+	expect(isInside(boxNamed("No steps"), otherwise)).toBe(true);
+});
+
+test("a step with no label shows its name", async () => {
+	// Arrange
+	turnBetaModeOn();
+	const graph = workflowRunGraph(ID);
+	graph.step_descriptions["workflow.save"] = {
+		version: 1,
+		label: null,
+		group: "Storage",
+		description: null,
+	};
+	answerRun(graph);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const save = node("workflow.save (save)");
+	expect(within(save).getByText("workflow.save")).toBeVisible();
+	expect(screen.queryByText("Save")).not.toBeInTheDocument();
+});
+
+test("the description of a step shows while the pointer is on its name", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+	await openRunPage();
+	const name = within(node("Solve (solve)")).getByText("Solve");
+	expect(screen.queryByText("Solves the network.")).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.hover(name);
+
+	// Assert
+	expect(await screen.findByText("Solves the network.")).toBeVisible();
+	await userEvent.unhover(name);
+	await waitFor(() =>
+		expect(screen.queryByText("Solves the network.")).not.toBeInTheDocument(),
+	);
+});
+
+test("a node with keyboard focus has its step's description", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(node("Change (raise)")).toHaveAccessibleDescription(
+		"Changes one value of one component.",
+	);
+});
+
+test("each argument of a step shows on its node, a reference as a modeller writes it", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const change = within(node("Change (raise)"));
+	expect(change.getAllByRole("term").map((term) => term.textContent)).toEqual([
+		"input",
+		"component_type",
+		"name",
+		"p_nom",
+	]);
+	expect(
+		change.getAllByRole("definition").map((value) => value.textContent),
+	).toEqual(["loop input", '"Generator"', '"gas"', "+ step_mw"]);
+	expect(within(node("Load (load)")).getByText("base")).toBeVisible();
+	expect(
+		within(node("Finished when")).getByText("solve.network"),
+	).toBeVisible();
+	expect(
+		within(node("Loop until (raise-loop)")).getByText("max_passes", {
+			selector: "dd",
+		}),
+	).toBeVisible();
+});
+
+test("a step that reads a node other than the one above it has an edge from that node", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(
+		screen.getByRole("img", { name: "Loop input to Change (raise)" }),
+	).toBeInTheDocument();
+	expect(
+		screen.getAllByRole("img", { name: "Solve (solve) to Finished when" }),
+	).toHaveLength(1);
+});
+
+test("the variables of the run show above the graph, with the values it started with", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const variables = screen.getByRole("list", { name: "Variables" });
+	expect(
+		within(variables)
+			.getAllByRole("listitem")
+			.map((item) => item.textContent),
+	).toEqual([
+		"base = Demo / short-of-supply",
+		"step_mw = 20",
+		"max_passes = 10",
+	]);
+});
+
 test("a missing run shows that the workflow run is not found, naming it", async () => {
 	// Arrange
 	turnBetaModeOn();
@@ -85,4 +354,26 @@ test("a missing run shows that the workflow run is not found, naming it", async 
 			selector: "[data-slot=empty-description]",
 		}),
 	).toBeInTheDocument();
+});
+
+test("the breadcrumbs lead to the project of the run, and name the run", async () => {
+	// Arrange
+	turnBetaModeOn();
+	answerRun();
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const trail = breadcrumbs();
+	expect(within(trail).getByRole("link", { name: "Demo" })).toHaveAttribute(
+		"href",
+		"/projects/Demo",
+	);
+	expect(await within(trail).findByText("raise-gas")).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	expect(within(trail).queryByText("Runs")).not.toBeInTheDocument();
+	expect(within(trail).queryByText(ID)).not.toBeInTheDocument();
 });

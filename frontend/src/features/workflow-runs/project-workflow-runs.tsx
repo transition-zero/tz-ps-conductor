@@ -15,7 +15,7 @@ import { getListWorkflowRunsQueryOptions } from "#/sdk/generated/workflow-runs/w
 import { PageSection } from "#/ui/components/page-header";
 import { Pager } from "#/ui/components/pager";
 import { Skeleton } from "#/ui/components/skeleton";
-import { WorkflowRunPill } from "./workflow-run-status";
+import { WorkflowRunPill, workflowRunName } from "./workflow-run-status";
 
 const PAGE_SIZE = 10;
 
@@ -88,7 +88,7 @@ function RunRow({ run }: { run: WorkflowRun }) {
 				params={{ id: run.id }}
 				className="max-w-full truncate font-medium hover:underline"
 			>
-				{run.name ?? "Unnamed run"}
+				{workflowRunName(run)}
 			</Link>
 			<WorkflowRunPill run={run} />
 			<RunTimes run={run} />

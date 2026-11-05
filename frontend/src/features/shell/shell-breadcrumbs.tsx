@@ -9,11 +9,13 @@ import type { ReactElement, ReactNode } from "react";
 import { useIsBetaOn } from "#/features/beta/beta-mode";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { projectLabel } from "#/features/projects/reserved-project";
+import { workflowRunName } from "#/features/workflow-runs/workflow-run-status";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 } from "#/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import { getGetWorkflowRunQueryOptions } from "#/sdk/generated/workflow-runs/workflow-runs";
 import {
 	Breadcrumb,
 	BreadcrumbItem,
@@ -26,10 +28,9 @@ import { NetworkPicker, TypePicker } from "./network-picker";
 import { ProjectPicker } from "./project-picker";
 
 export function ShellBreadcrumbs() {
-	const { project, name, type, version } = useParams({
+	const { project, name, type, id, version } = useParams({
 		strict: false,
 	});
-	const id = useShownRunId();
 	const pathname = useLocation({ select: (l) => l.pathname });
 	const matchRoute = useMatchRoute();
 	const versions = matchRoute({
@@ -42,12 +43,15 @@ export function ShellBreadcrumbs() {
 	const seriesSet = matchRoute({
 		to: "/projects/$project/networks/$name/components/$type/series",
 	});
+	const workflowRun = matchRoute({ to: "/workflow-runs/$id" });
+	const networkRun = id !== undefined && workflowRun === false;
+	const isWorkflowsOn = useIsBetaOn("workflows");
 
 	return (
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
-					{id !== undefined ? (
+					{networkRun ? (
 						<span className="px-2 py-1 font-semibold text-foreground">
 							Runs
 						</span>
@@ -59,10 +63,13 @@ export function ShellBreadcrumbs() {
 						</BreadcrumbLink>
 					)}
 				</BreadcrumbItem>
-				{id !== undefined && (
+				{networkRun && (
 					<Crumb>
 						<CrumbPage>{id}</CrumbPage>
 					</Crumb>
+				)}
+				{workflowRun !== false && isWorkflowsOn && (
+					<WorkflowRunCrumbs id={workflowRun.id} />
 				)}
 				{project !== undefined && (
 					<Crumb>
@@ -172,13 +179,29 @@ export function ShellBreadcrumbs() {
 	);
 }
 
-// While beta mode is off, a workflow run's page is not found, so it shows no run crumbs.
-function useShownRunId(): string | undefined {
-	const { id } = useParams({ strict: false });
-	const matchRoute = useMatchRoute();
-	const isWorkflowsOn = useIsBetaOn("workflows");
-	const isWorkflowRun = matchRoute({ to: "/workflow-runs/$id" }) !== false;
-	return isWorkflowRun && !isWorkflowsOn ? undefined : id;
+function WorkflowRunCrumbs({ id }: { id: string }) {
+	const { data: run } = useQuery(getGetWorkflowRunQueryOptions(id));
+	if (run === undefined) {
+		return null;
+	}
+	return (
+		<>
+			{run.project !== null && (
+				<Crumb>
+					<BreadcrumbLink
+						render={
+							<Link to="/projects/$project" params={{ project: run.project }} />
+						}
+					>
+						{projectLabel(run.project)}
+					</BreadcrumbLink>
+				</Crumb>
+			)}
+			<Crumb>
+				<CrumbPage>{workflowRunName(run)}</CrumbPage>
+			</Crumb>
+		</>
+	);
 }
 
 function Crumb({ children }: { children: ReactNode }) {

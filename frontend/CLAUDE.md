@@ -223,7 +223,8 @@ them is a review finding. Paths are under `src/`.
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |
-| A workflow run's status as a pill | `WorkflowRunPill` | `features/workflow-runs/workflow-run-status` |
+| A workflow run's status as a pill; its name, or "Unnamed run" | `WorkflowRunPill`, `workflowRunName` | `features/workflow-runs/workflow-run-status` |
+| A workflow's JSON form as a graph; a value of the form as a modeller writes it | `WorkflowGraph`, `formatWorkflowValue` | `features/workflow-runs/workflow-graph`, `workflow-values` |
 | A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
