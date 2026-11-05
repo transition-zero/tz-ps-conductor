@@ -274,7 +274,7 @@ def _(lifecycle_context: LifecycleContext, name: str, project: str, status: str,
 def _(lifecycle_context: LifecycleContext) -> None:
     run = _body(lifecycle_context)
     record = get_workflow_run_store().get(run["id"])
-    read = [_parse_time(run[time]) for time in ("submitted_at", "started_at", "finished_at")]
+    read = [_parse_time(run[key]) for key in ("submitted_at", "started_at", "finished_at")]
     assert None not in read, run
     assert read == [record.created_at, record.started_at, record.finished_at], run
 

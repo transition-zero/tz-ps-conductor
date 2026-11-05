@@ -26,6 +26,7 @@ from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     build_workflow_run,
     log_refused_end,
     parse_step_or_none,
+    parse_workflow_run_or_none,
 )
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
     WorkflowRunStatements,
@@ -168,7 +169,9 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
     ) -> list[WorkflowRunRecord]:
         statement = STATEMENTS.build_project_runs_query(project, offset, limit)
         async with self._engine.connect() as connection:
-            return [build_workflow_run(row) for row in await connection.execute(statement)]
+            rows = await connection.execute(statement)
+            runs = [parse_workflow_run_or_none(row) for row in rows]
+        return [run for run in runs if run is not None]
 
     async def read_count(self, project: str) -> int:
         statement = STATEMENTS.build_project_run_count_query(project)

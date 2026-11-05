@@ -34,6 +34,9 @@ _STARTED = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
 
 _ENDED = _STARTED + timedelta(seconds=5)
 
+# The ids sort in no order of creation, so a list that orders by run_id fails.
+_RUNS_IN_ORDER_OF_CREATION = ("b", "c", "a")
+
 
 @pytest.fixture
 def store(workflow_run_store: WorkflowRunStore) -> WorkflowRunStore:
@@ -359,33 +362,64 @@ def _create_in_project(store: WorkflowRunStore, run_id: str, project: str | None
     store.create(run_id, request, executor_id="executor-1")
 
 
+def _build_run_row(run_id: str, created_at: datetime) -> dict[str, Any]:
+    return {
+        "run_id": run_id,
+        "project": "Demo",
+        "code_hash": "hash",
+        "values_json": "{}",
+        "steps_json": "[]",
+        "solve_params_json": "{}",
+        "status": WorkflowRunStatus.QUEUED.value,
+        "created_at": created_at,
+    }
+
+
+def _write_runs_in_order_of_creation(write_row: Callable[[dict[str, Any]], None]) -> None:
+    for seconds, run_id in enumerate(_RUNS_IN_ORDER_OF_CREATION):
+        write_row(_build_run_row(run_id, _STARTED + timedelta(seconds=seconds)))
+
+
 def test_the_runs_of_a_project_are_listed_newest_first_and_no_run_of_another_project(
-    store: WorkflowRunStore,
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
 ) -> None:
     # Arrange
-    _create_in_project(store, "first", "Demo")
-    _create_in_project(store, "elsewhere", "Other")
-    _create_in_project(store, "second", "Demo")
+    _write_runs_in_order_of_creation(write_workflow_run_row)
+    write_workflow_run_row({**_build_run_row("elsewhere", _ENDED), "project": "Other"})
 
     # Act
     listed = store.list("Demo")
 
     # Assert
-    assert listed == [store.get("second"), store.get("first")]
+    assert listed == [store.get(run_id) for run_id in ("a", "c", "b")]
 
 
 def test_a_window_of_the_runs_of_a_project_skips_offset_and_holds_at_most_limit(
-    store: WorkflowRunStore,
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
 ) -> None:
     # Arrange
-    for run_id in ("first", "second", "third"):
-        _create_in_project(store, run_id, "Demo")
+    _write_runs_in_order_of_creation(write_workflow_run_row)
 
     # Act
     listed = store.list("Demo", offset=1, limit=1)
 
     # Assert
-    assert [run.run_id for run in listed] == ["second"]
+    assert [run.run_id for run in listed] == ["c"]
+
+
+def test_a_run_that_a_newer_vocabulary_wrote_is_left_out_of_the_list_but_counted(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_run_row("readable", _STARTED))
+    write_workflow_run_row({**_build_run_row("newer", _ENDED), "status": "paused"})
+
+    # Act
+    listed = store.list("Demo")
+
+    # Assert
+    assert [run.run_id for run in listed] == ["readable"]
+    assert store.read_count("Demo") == 2
 
 
 def test_the_count_of_the_runs_of_a_project_holds_every_window(store: WorkflowRunStore) -> None:
@@ -421,18 +455,7 @@ def test_two_runs_created_at_one_time_take_one_order_on_every_page(
 ) -> None:
     # Arrange
     for run_id in ("a", "b"):
-        write_workflow_run_row(
-            {
-                "run_id": run_id,
-                "project": "Demo",
-                "code_hash": "hash",
-                "values_json": "{}",
-                "steps_json": "[]",
-                "solve_params_json": "{}",
-                "status": WorkflowRunStatus.QUEUED.value,
-                "created_at": _STARTED,
-            }
-        )
+        write_workflow_run_row(_build_run_row(run_id, _STARTED))
 
     # Act
     pages = [store.list("Demo", offset=offset, limit=1) for offset in (0, 1)]

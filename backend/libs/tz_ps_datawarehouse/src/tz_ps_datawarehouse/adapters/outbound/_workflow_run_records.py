@@ -65,6 +65,14 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
     )
 
 
+def parse_workflow_run_or_none(row: Row[Any]) -> WorkflowRunRecord | None:
+    try:
+        return build_workflow_run(row)
+    except ValueError as unreadable:
+        logger.error("workflow run %r is unreadable: %s", row.run_id, unreadable)
+        return None
+
+
 def parse_step_or_none(row: Row[Any]) -> StepRecord | None:
     """A step that a newer vocabulary wrote is logged and left out, so it does not fail
     the listing."""

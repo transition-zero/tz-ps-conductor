@@ -23,6 +23,7 @@ from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     build_workflow_run,
     log_refused_end,
     parse_step_or_none,
+    parse_workflow_run_or_none,
 )
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
     WorkflowRunStatements,
@@ -151,7 +152,8 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
     ) -> list[WorkflowRunRecord]:
         statement = STATEMENTS.build_project_runs_query(project, offset, limit)
         with self._engine.connect() as connection:
-            return [build_workflow_run(row) for row in connection.execute(statement)]
+            runs = [parse_workflow_run_or_none(row) for row in connection.execute(statement)]
+        return [run for run in runs if run is not None]
 
     def read_count(self, project: str) -> int:
         statement = STATEMENTS.build_project_run_count_query(project)

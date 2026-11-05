@@ -80,13 +80,14 @@ class WorkflowRunStore(Protocol):
         self, project: str, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:
         """The runs of ``project``, newest first, skipping ``offset`` and holding at most
-        ``limit``. A run that names no project is in no list. An implementer must take the
-        window in the query, and must put runs created at one time in the same order in
-        every window."""
+        ``limit``. A run that names no project is in no list. A run that a newer vocabulary
+        wrote is logged and left out, so a window can hold fewer than ``limit``. An
+        implementer must take the window in the query, and must put runs created at one
+        time in the same order in every window."""
         ...
 
     def read_count(self, project: str) -> int:
-        """How many runs ``list`` holds for ``project`` across every window."""
+        """How many runs name ``project``, with each run that ``list`` leaves out."""
         ...
 
 

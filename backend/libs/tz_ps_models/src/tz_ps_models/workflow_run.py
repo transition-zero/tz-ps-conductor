@@ -54,7 +54,6 @@ class StepRecord(BaseModel):
 
     @property
     def reason(self) -> str | None:
-        """What a modeller reads of a failed or an infeasible step."""
         if self.status is StepStatus.FAILED:
             return self.error_message
         return self.detail
