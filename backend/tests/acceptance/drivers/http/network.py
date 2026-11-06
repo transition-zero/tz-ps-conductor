@@ -209,7 +209,10 @@ class HttpNetworkDriver:
         compared = response.json()
         snapshots = compared["timesteps"]["from"]["count"]
         expected = {"values": [{"value": value, "snapshots": snapshots}], "other_snapshots": 0}
-        for weighting in compared["snapshot_weightings"]["weightings"]:
+        weightings = compared["snapshot_weightings"]["weightings"]
+        if not weightings:
+            raise AssertionError("expected the comparison to list snapshot weightings, found none")
+        for weighting in weightings:
             if weighting["from"] != expected:
                 raise AssertionError(
                     f"expected the version before to weigh each snapshot {value:g} in "
