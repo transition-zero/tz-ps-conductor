@@ -268,6 +268,18 @@ Not taken: a solve of `elec_s_37_ec_lcopt_Co2L-3H`, #1025's second criterion. A 
 
 An import of a file whose snapshot weightings are all 1 stores nothing different from today (decision 1). A scenario in sub-issue 4 checks what the modeller sees: every weighting reads 1, the import gives no warning, and a comparison shows no change to the weightings. Decided by @jed72 on 2026-11-06.
 
+### 13. How the Python API gives the slice warning - Decided
+
+Decision 10 says the server works the slice warning out, so the UI and the Python API both get it. Over HTTP, the slice response gains `warnings` (`WriteWarning`). The Python API has no way to return a warning from a write today: `Project.slice_timesteps` returns `VersionInfo`, and `WriteWarning` is an HTTP schema in `tz_ps_http`. Found while building sub-issue 2 (#1554).
+
+- **Option A: the slice returns a result that holds the version and the warnings.** The warning is a value the caller can test. Every caller of `Project.slice_timesteps` changes, and other writes would then differ from the slice.
+- **Option B: the slice raises a Python warning with `warnings.warn`, and the route catches it.** This is how `UndeclaredComponentWarning` reaches a notebook today. The route must catch it with `warnings.catch_warnings`, which changes process-wide state and is not safe when two requests run at the same time.
+- **Option C: a domain query works the warning out; the route maps it to `WriteWarning`, and the Python API raises it with `warnings.warn`.** The route already builds component write warnings this way, from `list_negative_capacities` and `list_unresolved_references`. A notebook sees the warning as it sees `UndeclaredComponentWarning`. Nothing catches warnings in the server, and no return type changes.
+
+**Recommendation:** C. It follows both existing precedents, and one query is the single place the rule lives.
+
+Decided: C, as recommended. Decided by @jed72 on 2026-11-06.
+
 ## Changes by package
 
 - `backend/tests/acceptance/`: the support code of decision 8, and the features, DSL and drivers below.
