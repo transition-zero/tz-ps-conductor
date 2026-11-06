@@ -1,6 +1,7 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import {
 	type VersionRef,
 	versionBodyQueryOptions,
@@ -34,6 +35,9 @@ const GLOBAL_CONSTRAINTS = "global_constraints";
 
 const constraintName = (constraint: ConstraintResult) => constraint.name;
 
+const hasCells = ({ binding }: ConstraintResult) =>
+	typeof binding !== "boolean";
+
 export function RunConstraints({
 	runId,
 	solved,
@@ -47,6 +51,9 @@ export function RunConstraints({
 			series: false,
 		}),
 	);
+	const {
+		data: { run_measures: runValues },
+	} = useSuspenseQuery(capabilitiesQueryOptions());
 	const [open, setOpen] = useState<ConstraintResult>();
 	if (results.data === undefined) {
 		return null;
@@ -60,7 +67,14 @@ export function RunConstraints({
 		<div className="flex flex-col gap-4">
 			{constraints.length > 0 && (
 				<PageSection title="Constraints">
-					<ConstraintsGrid constraints={constraints} onOpen={setOpen} />
+					{!runValues.is_available && constraints.some(hasCells) && (
+						<p className="text-muted-foreground text-sm">{runValues.detail}</p>
+					)}
+					<ConstraintsGrid
+						constraints={constraints}
+						cellsKept={runValues.is_available}
+						onOpen={setOpen}
+					/>
 				</PageSection>
 			)}
 			{Object.keys(mu).length > 0 && (
@@ -86,9 +100,11 @@ export function RunConstraints({
 
 function ConstraintsGrid({
 	constraints,
+	cellsKept,
 	onOpen,
 }: {
 	constraints: ConstraintResult[];
+	cellsKept: boolean;
 	onOpen: (constraint: ConstraintResult) => void;
 }) {
 	const columns = useMemo(
@@ -122,24 +138,25 @@ function ConstraintsGrid({
 				sortable: false,
 				width: 110,
 				cellRenderer: ({ data }: DataGridCellProps<ConstraintResult>) =>
+					cellsKept &&
 					data !== undefined &&
-					typeof data.binding !== "boolean" && (
+					hasCells(data) && (
 						<Button variant="outline" size="sm" onClick={() => onOpen(data)}>
 							Cells
 						</Button>
 					),
 			},
 		],
-		[onOpen],
+		[cellsKept, onOpen],
 	);
 	return (
 		<ValuesGrid columns={columns} rows={constraints} rowId={constraintName} />
 	);
 }
 
-function noun(dimensions: CellValues["dimensions"]) {
+function noun(dimensions: CellValues["dimensions"], count: number) {
 	if (!dimensions.includes("components")) {
-		return "hours";
+		return count === 1 ? "timestep" : "timesteps";
 	}
 	return dimensions.includes("time") ? "cells" : "components";
 }
@@ -157,7 +174,7 @@ function BindingSummary({ binding }: Pick<ConstraintResult, "binding">) {
 	return (
 		<Badge variant={binds === 0 ? "outline" : "secondary"}>
 			Binding in {formatCount(binds)} of {formatCount(cells)}{" "}
-			{noun(binding.dimensions)}
+			{noun(binding.dimensions, cells)}
 		</Badge>
 	);
 }

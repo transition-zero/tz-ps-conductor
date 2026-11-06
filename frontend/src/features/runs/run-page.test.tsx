@@ -998,7 +998,7 @@ describe("Constraints", () => {
 		expect(cellOf(table, "Link cap", "dual")).toHaveTextContent("—");
 	});
 
-	test("a constraint with a row per timestep says in how many hours it binds", async () => {
+	test("a constraint with a row per timestep says in how many timesteps it binds", async () => {
 		// Arrange
 		arrangeConstraints([
 			{
@@ -1014,8 +1014,64 @@ describe("Constraints", () => {
 
 		// Assert
 		expect(cellOf(table, "Hourly wind", "binding")).toHaveTextContent(
-			"Binding in 2 of 3 hours",
+			"Binding in 2 of 3 timesteps",
 		);
+	});
+
+	test("a constraint with one timestep says timestep, not timesteps", async () => {
+		// Arrange
+		arrangeConstraints([
+			{
+				name: "Single",
+				dual: { dimensions: ["time"], rows: [byHour([4])] },
+				binding: { dimensions: ["time"], rows: [byHour([1])] },
+			},
+		]);
+
+		// Act
+		await renderConstraints();
+		const table = await findGrid("Constraints");
+
+		// Assert
+		expect(cellOf(table, "Single", "binding")).toHaveTextContent(
+			"Binding in 1 of 1 timestep",
+		);
+		expect(cellOf(table, "Single", "binding")).not.toHaveTextContent(
+			"timesteps",
+		);
+	});
+
+	test("on storage that keeps no run values a per-cell constraint says why and offers no cells, while a single-row one keeps its dual", async () => {
+		// Arrange
+		arrangeConstraints([
+			{ name: "Link cap", dual: -12.5, binding: true },
+			{
+				name: "Hourly wind",
+				dual: null,
+				binding: { dimensions: ["time"], rows: [] },
+			},
+		]);
+		server.use(
+			getGetCapabilitiesMockHandler({
+				...capabilities(),
+				run_measures: {
+					is_available: false,
+					reason: "storage-keeps-no-measures",
+					detail: "This storage keeps no run values.",
+				},
+			}),
+		);
+
+		// Act
+		await renderConstraints();
+		const table = await findGrid("Constraints");
+
+		// Assert
+		expect(screen.getByText("This storage keeps no run values.")).toBeVisible();
+		expect(cellOf(table, "Link cap", "dual")).toHaveTextContent("-12.5");
+		expect(
+			within(cellOf(table, "Hourly wind", "cells")).queryByRole("button"),
+		).toBeNull();
 	});
 
 	test("a constraint with a row per component says in how many components it binds", async () => {
