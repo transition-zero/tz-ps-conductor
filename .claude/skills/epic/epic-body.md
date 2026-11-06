@@ -52,6 +52,8 @@ this body links to it.
 - **Scope:** <what is in, what is not>
 - **Acceptance criteria:**
   - <criterion>
+- **Design source:** <frontend-next work only: the design prototype's files, `D` numbers
+  and any `poc/*` branch that draw this sub-issue's screens; drop the line otherwise>
 - **Depends on:** none
 - **Size:** <S|M|L>
 
@@ -71,5 +73,7 @@ Rules for the body:
   but the answer is the owner's. That is the Decisions rule in the root `CLAUDE.md`.
 - **There is no sub-issue for the spec alone.** Sub-issue 1 commits the spec beside its
   own work.
+- **A frontend-next sub-issue names its design source.** The design prototype's location
+  is kept out of the repo, so the sub-issue is where a builder finds the screens it draws.
 - **Sub-issues are in build order,** and each is one reviewable PR, or 2–3 stacked PRs
   if it grows past about 600–800 lines of non-test code.
