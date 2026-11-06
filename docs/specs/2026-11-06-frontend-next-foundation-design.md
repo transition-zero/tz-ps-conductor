@@ -253,8 +253,8 @@ All sixteen were decided by the owner on 6 Nov 2026.
 
 - The root `make dev` (`Makefile:12-19`) runs three processes under its existing
   `trap 'kill 0'`: `make -C backend serve` (:8080), `make -C frontend dev` (:3000) and
-  `make -C frontend-next dev` (:3001). Its comment names both frontend ports.
-- `frontend-next`'s Vite config sets `server.port: 3001` (no `strictPort`) and proxies
+  `make -C frontend-next dev` (:5173). Its comment names both frontend ports.
+- `frontend-next`'s Vite config sets `server.port: 5173` (no `strictPort`) and proxies
   `/api` to `VITE_API_PROXY_TARGET ?? "http://localhost:8080"`, as
   `frontend/vite.config.ts:17-27` does.
 - The root `install`, `lint`, `test` and `check` targets cover both trees.
@@ -361,7 +361,7 @@ and the prototype's location.
 | --- | --- |
 | `frontend-next.yml` `check` and `frontend-next-e2e.yml` green on `main` | the workflows' runs on `main` after rung 4 merges |
 | Root `make check` passes with both trees | `make check` locally and in each rung's PR |
-| `make install` then `make dev` serves :3000 and :3001; :3001 shows the capabilities and the toggle switches light and dark in Figtree | manual on a fresh clone; the smoke spec covers the capabilities in both themes |
+| `make install` then `make dev` serves :3000 and :5173; :5173 shows the capabilities and the toggle switches light and dark in Figtree | manual on a fresh clone; the smoke spec covers the capabilities in both themes |
 | The index shows the server's capabilities | the index route's Vitest + MSW test |
 | `pnpm dlx shadcn add <primitive>` writes under `src/ui/components/` and passes Biome and `tsc` with no edits | manual in rung 3's PR, the result recorded in its description |
 | `make -C frontend-next lint` fails on a raw colour or arbitrary value outside `src/ui`, a Phosphor import, a layer break | `scripts/biome-lint.test.ts` and `layers.test.ts` |

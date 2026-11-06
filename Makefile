@@ -10,8 +10,8 @@ install:
 	$(MAKE) -C frontend-next install
 	$(MAKE) -C desktop install
 
-# The dev servers: backend on :8080, frontend on :3000 and frontend-next on :3001.
-# Each frontend proxies the API's paths to the backend, so use :3000 or :3001;
+# The dev servers: backend on :8080, frontend on :3000 and frontend-next on :5173.
+# Each frontend proxies the API's paths to the backend, so use :3000 or :5173;
 # :8080 serves no app. `kill 0` takes down the whole process group, so Ctrl-C stops
 # all three.
 dev:

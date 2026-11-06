@@ -43,7 +43,7 @@ concrete demands it.
 
 ## Commands
 
-- `make -C frontend-next install`, then `dev` (:3001), `lint`, `typecheck`, `test`,
+- `make -C frontend-next install`, then `dev` (:5173), `lint`, `typecheck`, `test`,
   `build`, or `check` for all four and the build.
 - `vite dev` and `vite build` regenerate the route tree; `make routes` is for when
   neither has run.

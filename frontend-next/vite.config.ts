@@ -17,7 +17,7 @@ function apiProxy(mode: string): Record<string, ProxyOptions> {
 
 const config = defineConfig(({ mode }) => ({
 	resolve: { tsconfigPaths: true },
-	server: { port: 3001, proxy: apiProxy(mode) },
+	server: { port: 5173, proxy: apiProxy(mode) },
 	plugins: [
 		tailwindcss(),
 		tanstackRouter({ target: "react", autoCodeSplitting: true }),
