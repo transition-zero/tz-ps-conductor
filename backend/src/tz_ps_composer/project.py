@@ -1021,29 +1021,46 @@ class Project:
         title: str,
         description: str = "",
         expected_version_id: VersionId | None = None,
+        snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
     ) -> VersionInfo:
         """Replace the time axis of one of this project's networks, as the
         ``Network.timesteps`` setter does, dropping the results. Labels that name the
         timesteps already held, by ``find_unmatched_timestep``, write nothing and answer the
         current version.
 
+        A new axis weighs each snapshot 1, unless ``snapshot_weightings`` names other
+        values, which are set as the ``Network.snapshot_weightings`` setter sets them.
+        With the axis already held, ``snapshot_weightings`` is written as
+        ``update_snapshot_weightings`` writes it.
+
         Whether a series is in the way is read off the document, so a refusal loads no
         number. A stale ``expected_version_id`` raises VersionConflictError before that
         check, so a client re-reads before it is told about series it may not see.
-        Raises TimestepsHaveSeriesError while the network holds an input series, and
-        otherwise what ``save_network`` raises.
+        Raises TimestepsHaveSeriesError while the network holds an input series,
+        InvalidSnapshotWeightingsError before anything is written, and otherwise what
+        ``save_network`` raises.
         """
         index = self.get_series_index(name)
         current = index.record.version.version_id
         held = index.record.timesteps
         if len(timesteps) == len(held) and find_unmatched_timestep(timesteps, held) is None:
-            return index.record.version
+            if snapshot_weightings is None:
+                return index.record.version
+            return self.update_snapshot_weightings(
+                name,
+                snapshot_weightings,
+                title=title,
+                description=description,
+                expected_version_id=expected_version_id,
+            )
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(index.record.key, expected_version_id, current)
         if index.series:
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
         network = self.get_network(name)
         network.timesteps = timesteps
+        if snapshot_weightings is not None:
+            network.snapshot_weightings = snapshot_weightings
         # Guarded on the version the series check read, so a series written since
         # refuses the save rather than being dropped by it.
         return self.save_network(

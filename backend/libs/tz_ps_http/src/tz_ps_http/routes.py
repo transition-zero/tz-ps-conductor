@@ -79,6 +79,7 @@ from tz_ps_models import (
     list_negative_capacities,
     validate_storable_text,
 )
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
 from tz_ps_runner import Runner
@@ -141,7 +142,9 @@ from tz_ps_composer.version_comparison import (
     DerivedValueComparison,
     FieldChange,
     SeriesComparison,
+    SnapshotWeightingsComparison,
     VersionComparison,
+    WeightingSummary,
 )
 from tz_ps_http import schemas
 from tz_ps_http.comparisons import RunReading, build_run_comparison
@@ -636,7 +639,9 @@ def _update_network_description(
         "Replace the network's time axis, saving a new version, while it holds no input "
         "series. While it holds any, every change is refused; an output a solve wrote does "
         "not count, and the results of the previous version are dropped, as they are for "
-        "any other edit. The axis it already holds writes nothing."
+        "any other edit. The axis it already holds writes nothing. A new axis weighs each "
+        "snapshot 1 unless `snapshot_weightings` names other values; with the axis already "
+        "held, they replace its weightings."
     ),
 )
 def write_network_timesteps(
@@ -655,6 +660,11 @@ def write_network_timesteps(
             title="replace timesteps",
             description=_build_request_note(request),
             expected_version_id=if_match,
+            snapshot_weightings=(
+                None
+                if body.snapshot_weightings is None
+                else _build_weighting_values(body.snapshot_weightings)
+            ),
         )
     _set_etag(response, info.version_id)
     return _build_version_resource(info)
@@ -691,6 +701,74 @@ def write_network_constraints(
         )
     _set_etag(response, info.version_id)
     return _build_version_resource(info)
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/snapshot-weightings",
+    operation_id="get_network_snapshot_weightings",
+    response_model=schemas.NetworkSnapshotWeightings,
+    responses=schemas.build_problem_responses(404, 500, 503),
+    tags=["networks"],
+    description=(
+        "Every snapshot weighting the network's framework declares, with one value for "
+        "each snapshot."
+    ),
+)
+def get_network_snapshot_weightings(
+    project: ProjectSegment, name: NetworkNameSegment, response: Response, projects: ProjectsDep
+) -> schemas.NetworkSnapshotWeightings:
+    network = _get_network_without_series_values(project, name, projects)
+    version_id = _get_version_id(network)
+    _set_etag(response, version_id)
+    return schemas.NetworkSnapshotWeightings(
+        version_id=version_id,
+        weightings={
+            weighting: list(values) for weighting, values in network.snapshot_weightings.items()
+        },
+    )
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/snapshot-weightings",
+    operation_id="write_network_snapshot_weightings",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's snapshot weightings with the set sent, saving a new version. "
+        "A weighting left out is 1 at every snapshot. The results of the previous version "
+        "are dropped, as they are for any other edit. The weightings it already holds write "
+        "nothing."
+    ),
+)
+def write_network_snapshot_weightings(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.SnapshotWeightings,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_snapshot_weightings(
+            name,
+            _build_weighting_values(body.weightings),
+            title="replace snapshot weightings",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+def _build_weighting_values(sent: schemas.WeightingValuesByName) -> dict[str, list[float]]:
+    return {
+        weighting: [
+            NON_FINITE_BY_SPELLING[value] if isinstance(value, str) else value for value in values
+        ]
+        for weighting, values in sent.items()
+    }
 
 
 @router.put(
@@ -853,13 +931,14 @@ def preview_network_expression(
 @router.post(
     "/projects/{project}/networks/{name}/timesteps:slice",
     operation_id="slice_network_timesteps",
-    response_model=schemas.NetworkVersion,
+    response_model=schemas.TimestepsSliceWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
     tags=["networks"],
     description=(
-        "Keep only the timesteps named, in axis order, and cut every series to them, "
-        "saving one new version that holds no results. Keeping every label writes "
-        "nothing."
+        "Keep only the timesteps named, in axis order, and cut every series and snapshot "
+        "weighting to them, saving one new version that holds no results. Keeping every "
+        "label writes nothing. `warnings` names what the version answered holds that a "
+        "solve may not expect."
     ),
 )
 def slice_network_timesteps(
@@ -870,7 +949,7 @@ def slice_network_timesteps(
     response: Response,
     projects: ProjectsDep,
     if_match: IfMatch = None,
-) -> schemas.NetworkVersion:
+) -> schemas.TimestepsSliceWrite:
     holder = projects.get(project)
     with _validate_if_match(if_match):
         info = holder.slice_timesteps(
@@ -880,8 +959,23 @@ def slice_network_timesteps(
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
+    sliced = holder.get_network_without_series_values(name, version_id=info.version_id)
     _set_etag(response, info.version_id)
-    return _build_version_resource(info)
+    return schemas.TimestepsSliceWrite(
+        **_build_version_resource(info).model_dump(),
+        warnings=_list_part_year_warnings(sliced),
+    )
+
+
+def _list_part_year_warnings(network: Network) -> list[schemas.WriteWarning]:
+    found = network.model.find_part_year_investment()
+    if found is None:
+        return []
+    return [
+        schemas.WriteWarning(
+            type="part-year-investment", location=found.location, message=found.message
+        )
+    ]
 
 
 @router.delete(
@@ -1537,6 +1631,7 @@ def _build_comparison_resource(comparison: VersionComparison) -> schemas.Network
         series=_build_series_comparison(comparison.series),
         constraints=_build_constraint_comparison(comparison.constraints),
         derived_values=_build_derived_value_comparison(comparison.derived_values),
+        snapshot_weightings=_build_snapshot_weightings_comparison(comparison.snapshot_weightings),
         summary=schemas.ComparisonSummary(
             added=sum(len(compared.added) for compared in components.values()),
             removed=sum(len(compared.removed) for compared in components.values()),
@@ -1578,6 +1673,33 @@ def _build_derived_value_comparison(
             )
             for changed in compared.changed
         ],
+    )
+
+
+def _build_snapshot_weightings_comparison(
+    compared: SnapshotWeightingsComparison,
+) -> schemas.SnapshotWeightingsComparison:
+    return schemas.SnapshotWeightingsComparison(
+        changed=compared.changed,
+        weightings=[
+            schemas.ComparedWeighting(
+                name=weighting.name,
+                changed=weighting.changed,
+                from_summary=_build_weighting_summary(weighting.from_summary),
+                to_summary=_build_weighting_summary(weighting.to_summary),
+            )
+            for weighting in compared.weightings
+        ],
+    )
+
+
+def _build_weighting_summary(summary: WeightingSummary) -> schemas.WeightingSummary:
+    return schemas.WeightingSummary(
+        values=[
+            schemas.WeightingValue(value=held.value, snapshots=held.snapshots)
+            for held in summary.values
+        ],
+        other_snapshots=summary.other_snapshots,
     )
 
 

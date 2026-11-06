@@ -2,7 +2,3 @@
 # under the reason it fails. Each of their scenarios is a strict expected failure, so a
 # scenario that starts to pass fails the run until its line goes. The format is in
 # tests/support/expected_failures.py.
-
-## the http driver does not reach snapshot weightings yet (#1530)
-snapshot_weightings.feature
-snapshot_weightings_before_this_epic.feature

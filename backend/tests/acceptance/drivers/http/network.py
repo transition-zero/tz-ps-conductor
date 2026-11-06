@@ -1,18 +1,38 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import httpx
+
+from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots
+from tests.support.waits import wait_until
 
 if TYPE_CHECKING:
     from tests.acceptance.drivers.interfaces import SeriesKey, Weighting
     from tests.acceptance.dsl.templates import NetworkTemplate
 
-_NOT_YET = "the http driver does not reach snapshot weightings yet"
+_PYTHON_ONLY = "the http driver has no network object to change before a save"
+_IMPORT_ENDED = {"succeeded", "failed"}
+_SPELLING_BY_NON_FINITE = {math.inf: "Infinity", -math.inf: "-Infinity"}
 
 
 class HttpNetworkDriver:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url
+        self._api = f"{base_url}api"
+        self._project = ""
+        self._name = ""
+        self._framework = ""
+        self._copy_name: str | None = None
+        self._series: dict[SeriesKey, tuple[float, ...]] = {}
+        self._url_tokens: dict[str, str] = {}
+        self._versions_before: list[str] = []
+        self._refusals: list[str] | None = None
+        self._comparison: dict[str, Any] | None = None
+        self._slice_warnings: list[str] = []
 
     def has_network(
         self,
@@ -22,96 +42,379 @@ class HttpNetworkDriver:
         snapshots: Sequence[str],
         components: Sequence[tuple[str, str, dict[str, object]]],
     ) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._create_network(project, network, framework, snapshots)
+        for component_type, name, attributes in components:
+            self._add_component(component_type, name, attributes)
 
     def has_network_from_template(
         self, project: str, network: str, template: NetworkTemplate
     ) -> None:
-        raise NotImplementedError(_NOT_YET)
+        if not isinstance(template, BuiltTemplate):
+            self._import_network(project, network, template.framework, template.path)
+            return
+        self._create_network(
+            project,
+            network,
+            template.framework,
+            build_snapshots(template.snapshots, template.spacing_hours),
+        )
+        for component in template.components:
+            self._add_component(component.component_type, component.name, component.attributes)
+        if template.weightings:
+            self._write_weightings(
+                {name: [value] * template.snapshots for name, value in template.weightings.items()}
+            )
 
     def has_network_from_before(
         self, project: str, network: str, series: Mapping[SeriesKey, Sequence[float]]
     ) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._project = project
+        self._name = network
+        self._framework = self._read_network(network)["framework"]
+        self._series = {key: tuple(values) for key, values in series.items()}
 
     def has_series(
         self, component_type: str, component: str, attribute: str, values: Sequence[float]
     ) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._write_series(component_type, component, attribute, values)
+        self._series[(component_type, component, attribute)] = tuple(values)
 
     def has_weighting(self, name: str, values: Weighting) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._write_weightings({name: self._expand(values)})
 
     def has_all_weightings(self, value: float) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._write_weightings(self._expand_all(value))
 
     def read(self) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._read_network(self._name)
 
     def has_description_changed(self, description: str) -> None:
-        raise NotImplementedError(_NOT_YET)
+        raise NotImplementedError("the HTTP driver does not yet send a version read")
 
     def set_weighting(self, name: str, values: Weighting) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._start_action()
+        response = self._send(
+            "PUT",
+            f"{self._network_path()}/snapshot-weightings",
+            json={"weightings": {name: _spell(self._expand(values))}},
+        )
+        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
+            self._refusals = [error["message"] for error in response.json().get("errors", [])]
+            return
+        _expect(response, httpx.codes.OK)
 
     def set_all_weightings(self, value: float, *, unsaved: bool = False) -> None:
-        raise NotImplementedError(_NOT_YET)
+        if unsaved:
+            raise NotImplementedError(_PYTHON_ONLY)
+        self._start_action()
+        self._write_weightings(self._expand_all(value))
 
     def slice(self, keep: Sequence[int]) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._start_action()
+        timesteps = self._read_network(self._name)["timesteps"]
+        response = self._send(
+            "POST",
+            f"{self._network_path()}/timesteps:slice",
+            json={"keep": [timesteps[position - 1] for position in keep]},
+        )
+        _expect(response, httpx.codes.OK)
+        self._slice_warnings = [warning["message"] for warning in response.json()["warnings"]]
 
     def replace_time_axis(self, snapshots: Sequence[str], weightings: float | None) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._start_action()
+        body: dict[str, object] = {"timesteps": list(snapshots)}
+        if weightings is not None:
+            body["snapshot_weightings"] = {
+                name: [weightings] * len(snapshots) for name in self._read_weightings(self._name)
+            }
+        _expect(self._send("PUT", f"{self._network_path()}/timesteps", json=body), httpx.codes.OK)
 
     def compare_last_two_versions(self) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._start_action()
+        versions = self._list_versions()
+        response = self._send(
+            "GET",
+            f"{self._network_path()}/versions:compare",
+            params={"from": versions[-2], "to": versions[-1]},
+        )
+        _expect(response, httpx.codes.OK)
+        self._comparison = response.json()
 
     def restore_previous_version(self) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._start_action()
+        previous = self._list_versions()[-2]
+        response = self._send(
+            "POST", f"{self._network_path()}/versions/{previous}:restore", json={}
+        )
+        _expect(response, httpx.codes.OK)
 
     def copy(self, to_name: str) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._start_action()
+        response = self._send("POST", f"{self._network_path()}:copy", json={"name": to_name})
+        _expect(response, httpx.codes.CREATED)
+        self._copy_name = to_name
 
     def save(self) -> None:
-        raise NotImplementedError(_NOT_YET)
+        raise NotImplementedError(_PYTHON_ONLY)
 
     def confirm_weighting(self, name: str, values: Weighting) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._confirm_weightings(self._name, {name: self._expand(values)})
 
     def confirm_all_weightings(self, value: float) -> None:
-        raise NotImplementedError(_NOT_YET)
+        self._confirm_weightings(self._name, self._expand_all(value))
 
     def confirm_copy_weightings(self, value: float) -> None:
-        raise NotImplementedError(_NOT_YET)
+        if self._copy_name is None:
+            raise AssertionError("expected a copy of the network, found none")
+        held = self._read_weightings(self._copy_name)
+        self._confirm_weightings(
+            self._copy_name, {name: [value] * len(values) for name, values in held.items()}
+        )
 
     def confirm_series_unchanged(self, component_type: str | None, component: str | None) -> None:
-        raise NotImplementedError(_NOT_YET)
+        response = self._send("GET", f"{self._network_path()}/series")
+        _expect(response, httpx.codes.OK)
+        held = response.json()["series"]
+        for key, expected in self._series.items():
+            held_type, held_name, attribute = key
+            if component is not None and (held_type, held_name) != (component_type, component):
+                continue
+            values = held.get(self._get_url_token(held_type), {}).get(attribute, {}).get(held_name)
+            actual = None if values is None else tuple(float(value) for value in values)
+            if actual != expected:
+                raise AssertionError(f"expected {key} to hold {expected}, found {actual}")
 
     def confirm_new_version(self) -> None:
-        raise NotImplementedError(_NOT_YET)
+        found = len(self._list_versions())
+        if found != len(self._versions_before) + 1:
+            raise AssertionError(
+                f"expected one new version after {len(self._versions_before)}, found {found}"
+            )
 
     def confirm_no_new_version(self) -> None:
-        raise NotImplementedError(_NOT_YET)
+        found = len(self._list_versions())
+        if found != len(self._versions_before):
+            raise AssertionError(
+                f"expected {len(self._versions_before)} versions still, found {found}"
+            )
 
     def confirm_previous_version_weightings(self, value: float) -> None:
-        raise NotImplementedError(_NOT_YET)
+        versions = self._list_versions()
+        response = self._send(
+            "GET",
+            f"{self._network_path()}/versions:compare",
+            params={"from": versions[-2], "to": versions[-1]},
+        )
+        _expect(response, httpx.codes.OK)
+        compared = response.json()
+        snapshots = compared["timesteps"]["from"]["count"]
+        expected = {"values": [{"value": value, "snapshots": snapshots}], "other_snapshots": 0}
+        for weighting in compared["snapshot_weightings"]["weightings"]:
+            if weighting["from"] != expected:
+                raise AssertionError(
+                    f"expected the version before to weigh each snapshot {value:g} in "
+                    f"{weighting['name']!r}, found {weighting['from']}"
+                )
 
     def confirm_slice_warned(self, text: str) -> None:
-        raise NotImplementedError(_NOT_YET)
+        if text not in self._slice_warnings:
+            raise AssertionError(
+                f"expected the slice to warn {text!r}, found {self._slice_warnings}"
+            )
 
     def confirm_comparison_changed(
         self, weighting: str, from_summary: str, to_summary: str
     ) -> None:
-        raise NotImplementedError(_NOT_YET)
+        compared = {entry["name"]: entry for entry in self._list_compared_weightings()}
+        entry = compared.get(weighting)
+        if entry is None:
+            raise AssertionError(
+                f"expected the comparison to list {weighting!r}, found {list(compared)}"
+            )
+        found = (entry["changed"], _describe(entry["from"]), _describe(entry["to"]))
+        if found != (True, from_summary, to_summary):
+            raise AssertionError(
+                f"expected {weighting!r} changed from {from_summary!r} to {to_summary!r}, "
+                f"found changed={found[0]} from {found[1]!r} to {found[2]!r}"
+            )
 
     def confirm_comparison_unchanged(self, weightings: Sequence[str] | None) -> None:
-        raise NotImplementedError(_NOT_YET)
+        compared = self._list_compared_weightings()
+        if not compared:
+            raise AssertionError(
+                "expected the comparison to list the snapshot weightings, found none"
+            )
+        listed = {entry["name"]: entry for entry in compared}
+        for name in listed if weightings is None else weightings:
+            entry = listed.get(name)
+            if entry is None or entry["changed"]:
+                raise AssertionError(f"expected {name!r} listed unchanged, found {entry}")
 
     def confirm_refused(self, reason: str) -> None:
-        raise NotImplementedError(_NOT_YET)
+        if self._refusals is None:
+            raise AssertionError(f"expected a refusal because {reason}, found none")
+        if reason not in self._refusals:
+            raise AssertionError(f"expected a refusal because {reason}, found {self._refusals}")
 
     def confirm_refused_as_stale(self) -> None:
-        raise NotImplementedError(_NOT_YET)
+        raise NotImplementedError("the HTTP driver does not yet send a version read")
 
     def confirm_not_refused(self) -> None:
-        raise NotImplementedError(_NOT_YET)
+        raise NotImplementedError("the HTTP driver does not yet send a version read")
+
+    def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
+        return httpx.request(method, f"{self._api}{path}", **arguments)
+
+    def _network_path(self, name: str | None = None) -> str:
+        return f"/projects/{self._project}/networks/{self._name if name is None else name}"
+
+    def _create_network(
+        self, project: str, network: str, framework: str, snapshots: Sequence[str]
+    ) -> None:
+        _expect(self._send("POST", "/projects", json={"name": project}), httpx.codes.CREATED)
+        self._project, self._name, self._framework = project, network, framework
+        body = {"name": network, "framework": framework, "timesteps": list(snapshots)}
+        response = self._send("POST", f"/projects/{project}/networks", json=body)
+        _expect(response, httpx.codes.CREATED)
+
+    def _import_network(self, project: str, network: str, framework: str, path: Path) -> None:
+        _expect(self._send("POST", "/projects", json={"name": project}), httpx.codes.CREATED)
+        self._project, self._name, self._framework = project, network, framework
+        with path.open("rb") as file:
+            response = self._send(
+                "POST",
+                f"/projects/{project}/networks:import",
+                params={"name": network, "framework": framework},
+                files={"file": (path.name, file)},
+            )
+        _expect(response, httpx.codes.ACCEPTED)
+        imported = f"/imports/{response.json()['id']}"
+        ended: dict[str, Any] = {}
+
+        def has_ended() -> bool:
+            read = self._send("GET", imported)
+            _expect(read, httpx.codes.OK)
+            ended.update(read.json())
+            return ended["status"] in _IMPORT_ENDED
+
+        wait_until(has_ended, f"the import of {path.name}")
+        if ended["status"] != "succeeded":
+            raise AssertionError(f"expected the import of {path.name} to succeed, found {ended}")
+
+    def _add_component(
+        self, component_type: str, name: str, attributes: Mapping[str, object]
+    ) -> None:
+        values = {key: value for key, value in attributes.items() if not isinstance(value, list)}
+        response = self._send(
+            "POST",
+            f"{self._network_path()}/components/{self._get_url_token(component_type)}",
+            json={"component_type": component_type, "name": name, **values},
+        )
+        _expect(response, httpx.codes.CREATED)
+        for attribute, series in attributes.items():
+            if isinstance(series, list):
+                self._write_series(component_type, name, attribute, series)
+
+    def _write_series(
+        self, component_type: str, component: str, attribute: str, values: Sequence[float]
+    ) -> None:
+        body = {self._get_url_token(component_type): {attribute: {component: list(values)}}}
+        _expect(self._send("PATCH", f"{self._network_path()}/series", json=body), httpx.codes.OK)
+
+    def _get_url_token(self, component_type: str) -> str:
+        if not self._url_tokens:
+            response = self._send("GET", f"/frameworks/{self._framework}/component-types")
+            _expect(response, httpx.codes.OK)
+            self._url_tokens = {
+                summary["component_type"]: summary["url_token"]
+                for summary in response.json()["items"]
+            }
+        return self._url_tokens[component_type]
+
+    def _write_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
+        response = self._send(
+            "PUT",
+            f"{self._network_path()}/snapshot-weightings",
+            json={"weightings": {name: _spell(values) for name, values in weightings.items()}},
+        )
+        _expect(response, httpx.codes.OK)
+
+    def _read_network(self, name: str) -> dict[str, Any]:
+        response = self._send("GET", self._network_path(name))
+        _expect(response, httpx.codes.OK)
+        found: dict[str, Any] = response.json()
+        return found
+
+    def _read_weightings(self, name: str) -> dict[str, list[float]]:
+        response = self._send("GET", f"{self._network_path(name)}/snapshot-weightings")
+        _expect(response, httpx.codes.OK)
+        weightings: dict[str, list[float]] = response.json()["weightings"]
+        return weightings
+
+    def _list_versions(self) -> list[str]:
+        response = self._send("GET", f"{self._network_path()}/versions")
+        _expect(response, httpx.codes.OK)
+        return [version["version_id"] for version in response.json()["items"]]
+
+    def _list_compared_weightings(self) -> list[dict[str, Any]]:
+        if self._comparison is None:
+            raise AssertionError("expected a comparison of two versions, found none")
+        weightings: list[dict[str, Any]] = self._comparison["snapshot_weightings"]["weightings"]
+        return weightings
+
+    def _start_action(self) -> None:
+        self._versions_before = self._list_versions()
+
+    def _count_snapshots(self) -> int:
+        return len(self._read_network(self._name)["timesteps"])
+
+    def _expand(self, values: Weighting) -> list[float]:
+        if isinstance(values, Sequence):
+            return [float(value) for value in values]
+        return [float(values)] * self._count_snapshots()
+
+    def _expand_all(self, value: float) -> dict[str, list[float]]:
+        return {name: self._expand(value) for name in self._read_weightings(self._name)}
+
+    def _confirm_weightings(self, name: str, expected: Mapping[str, Sequence[float]]) -> None:
+        held = self._read_weightings(name)
+        for weighting, values in expected.items():
+            found = held.get(weighting)
+            if found is None or not _match(found, values):
+                raise AssertionError(
+                    f"expected the {weighting} weighting {list(values)}, found {found}"
+                )
+
+
+def _expect(response: httpx.Response, status: int) -> None:
+    if response.status_code != status:
+        raise AssertionError(
+            f"expected {response.request.method} {response.request.url.path} to answer "
+            f"{status}, found {response.status_code}: {response.text}"
+        )
+
+
+def _spell(values: Sequence[float]) -> list[float | str]:
+    """JSON holds no NaN or infinity as a number, so the API takes them as strings."""
+    return [
+        "NaN" if math.isnan(value) else _SPELLING_BY_NON_FINITE.get(value, value)
+        for value in values
+    ]
+
+
+def _match(found: Sequence[float], expected: Sequence[float]) -> bool:
+    return len(found) == len(expected) and all(
+        math.isclose(left, right) for left, right in zip(found, expected, strict=True)
+    )
+
+
+def _describe(summary: Mapping[str, Any]) -> str:
+    parts = [
+        f"{value:g} on {snapshots} snapshot{'' if snapshots == 1 else 's'}"
+        for value, snapshots in (
+            (entry["value"], entry["snapshots"]) for entry in summary["values"]
+        )
+    ]
+    if summary["other_snapshots"]:
+        parts.append(f"other values on {summary['other_snapshots']} snapshots")
+    return ", ".join(parts)
