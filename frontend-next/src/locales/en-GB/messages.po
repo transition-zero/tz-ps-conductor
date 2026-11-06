@@ -7,6 +7,6 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
-#: src/routes/_shell/index.tsx:10
+#: src/routes/_shell/index.tsx
 msgid "Composer"
 msgstr "Composer"

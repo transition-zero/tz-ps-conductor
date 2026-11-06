@@ -8,7 +8,6 @@
   "scripts": {
     "dev": "vite dev",
     "generate-routes": "tsr generate",
-    "extract": "lingui extract",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
@@ -31,6 +30,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.5",
     "@lingui/cli": "^6.12.0",
+    "@lingui/format-po": "^6.12.0",
     "@lingui/vite-plugin": "^6.12.0",
     "@tanstack/router-cli": "^1.167.46",
     "@tanstack/router-plugin": "^1.168.48",
