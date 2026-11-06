@@ -8,7 +8,7 @@ import {
 	versionBodyQueryOptions,
 } from "#/features/versions/version-body";
 import type { DataGridCellProps, DataGridColumn } from "#/lib/data-grid";
-import { formatCount } from "#/lib/format-number";
+import { formatCount, plural } from "#/lib/format-number";
 import { saveFile } from "#/lib/save-file";
 import type { CellValues, ConstraintResult } from "#/sdk/generated/model";
 import { getGetNetworkResultsQueryOptions } from "#/sdk/generated/networks/networks";
@@ -166,11 +166,13 @@ function ConstraintsGrid({
 	);
 }
 
-function noun(dimensions: CellValues["dimensions"], count: number) {
+function cellsOf(dimensions: CellValues["dimensions"], count: number) {
 	if (!dimensions.includes("components")) {
-		return count === 1 ? "timestep" : "timesteps";
+		return plural(count, "timestep");
 	}
-	return dimensions.includes("time") ? "cells" : "components";
+	return dimensions.includes("time")
+		? plural(count, "cell")
+		: plural(count, "component");
 }
 
 function BindingSummary({ binding }: Pick<ConstraintResult, "binding">) {
@@ -185,8 +187,7 @@ function BindingSummary({ binding }: Pick<ConstraintResult, "binding">) {
 	);
 	return (
 		<Badge variant={binds === 0 ? "outline" : "secondary"}>
-			Binding in {formatCount(binds)} of {formatCount(cells)}{" "}
-			{noun(binding.dimensions, cells)}
+			Binding in {formatCount(binds)} of {cellsOf(binding.dimensions, cells)}
 		</Badge>
 	);
 }

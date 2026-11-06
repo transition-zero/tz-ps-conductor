@@ -1112,6 +1112,76 @@ describe("Constraints", () => {
 		);
 	});
 
+	test("a constraint with one component says component, not components", async () => {
+		// Arrange
+		const perComponent = (total: number) => ({
+			dimensions: ["components" as const],
+			rows: [
+				{ component_type: "Generator", component: "G0", total, values: null },
+			],
+		});
+		arrangeConstraints([
+			{ name: "Lone cap", dual: perComponent(3), binding: perComponent(1) },
+		]);
+
+		// Act
+		await renderConstraints();
+		const table = await findGrid("Constraints");
+
+		// Assert
+		expect(cellOf(table, "Lone cap", "binding")).toHaveTextContent(
+			/^Binding in 1 of 1 component$/,
+		);
+	});
+
+	test("a constraint with one cell says cell, not cells", async () => {
+		// Arrange
+		const oneCell = (value: number) => ({
+			dimensions: ["components" as const, "time" as const],
+			rows: [
+				{
+					component_type: "Generator",
+					component: "wind",
+					total: value,
+					values: [value],
+				},
+			],
+		});
+		arrangeConstraints([
+			{ name: "Lone cell", dual: oneCell(-5), binding: oneCell(1) },
+		]);
+
+		// Act
+		await renderConstraints();
+		const table = await findGrid("Constraints");
+
+		// Assert
+		expect(cellOf(table, "Lone cell", "binding")).toHaveTextContent(
+			/^Binding in 1 of 1 cell$/,
+		);
+	});
+
+	test("a count of thousands of timesteps is grouped", async () => {
+		// Arrange
+		const hours = Array.from({ length: 8760 }, () => 1);
+		arrangeConstraints([
+			{
+				name: "Year",
+				dual: { dimensions: ["time"], rows: [byHour(hours)] },
+				binding: { dimensions: ["time"], rows: [byHour(hours)] },
+			},
+		]);
+
+		// Act
+		await renderConstraints();
+		const table = await findGrid("Constraints");
+
+		// Assert
+		expect(cellOf(table, "Year", "binding")).toHaveTextContent(
+			"Binding in 8,760 of 8,760 timesteps",
+		);
+	});
+
 	test("a per-cell constraint's cells show each timestep's dual and whether it binds", async () => {
 		// Arrange
 		arrangeConstraints([
