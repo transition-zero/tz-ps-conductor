@@ -46,6 +46,13 @@ export type DescribeAttribute = (
 	attribute: string,
 ) => AttributeWords | undefined;
 
+export interface MeasureWords {
+	unit: string;
+	overTime: boolean;
+}
+
+export type DescribeMeasure = (measure: string) => MeasureWords | undefined;
+
 /**
  * The reference the cursor is in, else the last before it, else the first; none while
  * the text does not parse.
@@ -156,18 +163,21 @@ const PHRASES: Record<string, string> = {
 	">=": "is at least",
 };
 
-/** The reference in words, with what `wordsFor` says of its attribute. */
+/** The reference in words, with what `wordsFor` says of its attribute and `measureFor` of its measure. */
 export function readReference(
 	reference: ReferenceAt,
 	wordsFor: DescribeAttribute,
+	measureFor: DescribeMeasure = () => undefined,
 ): string {
 	const subject = subjectOf(reference.type, reference.filters);
 	if (reference.attribute === undefined) {
-		return sentence(
-			reference.measure === undefined
-				? subject
-				: `${reference.measure} of ${subject}`,
-		);
+		if (reference.measure === undefined) {
+			return sentence(subject);
+		}
+		const words = measureFor(reference.measure);
+		const unit = words === undefined ? "" : ` (${words.unit})`;
+		const time = words?.overTime ? ", at each timestep" : "";
+		return sentence(`${reference.measure}${unit} of ${subject}${time}`);
 	}
 	const target =
 		reference.step === undefined

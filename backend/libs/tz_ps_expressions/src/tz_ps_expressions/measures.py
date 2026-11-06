@@ -17,6 +17,7 @@ MEGAWATT_HOUR = "MWh"
 CURRENCY = "currency"
 PER_UNIT = "p.u."
 CURRENCY_PER_MEGAWATT_HOUR = "currency/MWh"
+HOUR = "h"
 
 # Calliope fixes no units, so a model may be in kW or GWh; its registry names them in words.
 POWER = "power"
@@ -36,6 +37,8 @@ class Measure:
     """Each framework's name lowercased, as the framework registry keys it."""
     is_priced: bool = False
     """Worked out from prices, so a framework that reports none cannot provide it."""
+    is_per_component: bool = True
+    """False for one number for the whole run."""
     framework_units: Mapping[str, str] = field(default_factory=dict, hash=False)
     """The unit on a framework that reports its own, keyed as ``frameworks`` is."""
 
@@ -44,6 +47,8 @@ class Measure:
 
     @property
     def dimensions(self) -> tuple[str, ...]:
+        if not self.is_per_component:
+            return ()
         return (COMPONENTS, TIME) if self.is_over_time else (COMPONENTS,)
 
 
@@ -83,8 +88,12 @@ def find_measure(name: str) -> Measure | None:
 
 
 def list_framework_measures(framework: str) -> list[Measure]:
+    return _list_provided(MEASURES, framework)
+
+
+def _list_provided(declared: tuple[Measure, ...], framework: str) -> list[Measure]:
     normalised = framework.strip().lower()
-    return [measure for measure in MEASURES if normalised in measure.frameworks]
+    return [measure for measure in declared if normalised in measure.frameworks]
 
 
 BUILT_INS = (
@@ -106,3 +115,22 @@ supply. A component a measure holds no row of, or whose divisor is zero, is a ga
 
 def find_built_in(name: str) -> Measure | None:
     return next((built_in for built_in in BUILT_INS if built_in.name == name), None)
+
+
+RUN_LEVEL_BUILT_INS = (
+    Measure("hours", HOUR, False, frozenset({PYPSA, CALLIOPE}), is_per_component=False),
+    Measure(
+        "objective",
+        CURRENCY,
+        False,
+        frozenset({PYPSA, CALLIOPE}),
+        is_per_component=False,
+        framework_units={CALLIOPE: COST},
+    ),
+)
+"""Declared for their units alone: the checker and the evaluator handle ``hours()`` and
+``objective()`` by name, as the grammar's ``run_level`` functions."""
+
+
+def list_framework_built_ins(framework: str) -> list[Measure]:
+    return _list_provided((*BUILT_INS, *RUN_LEVEL_BUILT_INS), framework)

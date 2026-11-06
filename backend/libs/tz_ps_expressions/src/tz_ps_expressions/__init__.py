@@ -58,6 +58,7 @@ from tz_ps_expressions.measures import (
     Measure,
     find_built_in,
     find_measure,
+    list_framework_built_ins,
     list_framework_measures,
 )
 
@@ -69,6 +70,7 @@ __all__ = [
     "find_built_in",
     "Measure",
     "find_measure",
+    "list_framework_built_ins",
     "list_framework_measures",
     "AttributeFacts",
     "AttributeKind",

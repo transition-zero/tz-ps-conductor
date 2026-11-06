@@ -12,7 +12,10 @@ import {
 	getGetNetworkVersionMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
-import { getGetFrameworkConstraintVocabularyMockHandler } from "#/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkConstraintVocabularyMockHandler,
+	getGetFrameworkMeasuresMockHandler,
+} from "#/sdk/generated/registry/registry.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
 	getGetRunMockHandler,
@@ -652,6 +655,69 @@ describe("Derived values", () => {
 			["t2", "2"],
 			["t3", "3"],
 		]);
+	});
+
+	test("each measure and built-in a derived value calls shows its unit", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Firm share",
+				expression:
+					'sum(supply(Generator)) / sum(supply(Generator[carrier="gas"])) * mean(capacity_factor(Generator)) / hours()',
+			}),
+		]);
+
+		// Act
+		await renderTab("derived-values");
+		await screen.findByRole("region", { name: "Firm share" });
+
+		// Assert
+		const units = await section("Firm share").findByRole("list", {
+			name: "Units",
+		});
+		expect(
+			within(units)
+				.getAllByRole("listitem")
+				.map((item) => item.textContent),
+		).toEqual(["supply MWh", "capacity_factor p.u.", "hours h"]);
+	});
+
+	test("a Calliope derived value shows the framework's own word for each unit", async () => {
+		// Arrange
+		arrangeRun();
+		server.use(
+			getGetFrameworkMeasuresMockHandler({
+				measures: [
+					{
+						name: "supply",
+						unit: "energy",
+						dimensions: ["components", "time"],
+					},
+				],
+				built_ins: [{ name: "objective", unit: "cost", dimensions: [] }],
+			}),
+		);
+		arrangeDerived([
+			derived({
+				name: "Cost per energy",
+				expression: "objective() / sum(supply(Generator))",
+			}),
+		]);
+
+		// Act
+		await renderTab("derived-values");
+		await screen.findByRole("region", { name: "Cost per energy" });
+
+		// Assert
+		const units = await section("Cost per energy").findByRole("list", {
+			name: "Units",
+		});
+		expect(
+			within(units)
+				.getAllByRole("listitem")
+				.map((item) => item.textContent),
+		).toEqual(["objective cost", "supply energy"]);
 	});
 
 	test("a derived value that cannot be worked out shows its problem", async () => {
