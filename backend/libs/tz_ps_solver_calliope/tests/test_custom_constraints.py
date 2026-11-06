@@ -377,6 +377,40 @@ def test_hours_and_a_mean_over_time_compile(build_solve_request: Any) -> None:
     assert _metadata(written)[build_constraint_binding_key("peaker_mean")] is True
 
 
+@pytest.mark.parametrize("function", ["sum", "mean"])
+def test_a_collapse_over_sides_holding_different_cells_adds_only_the_shared_cells(
+    build_solve_request: Any, function: str
+) -> None:
+    # Arrange
+    model = _build_network(
+        (
+            "shared",
+            f'{function}(TechNode[techs in ("ccgt", "peaker")].flow_cap'
+            ' + TechNode[techs="peaker"].flow_cap) >= 80',
+        )
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _flow_cap(written, "peaker") == pytest.approx(40.0, abs=1e-6)
+    assert _flow_cap(written, "ccgt") == pytest.approx(60.0, abs=1e-6)
+
+
+def test_a_sum_of_hours_alone_fails_the_run_as_invalid(build_solve_request: Any) -> None:
+    # Arrange
+    model = _build_network(("hours_only", "sum(hours()) <= 1"))
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve(model, build_solve_request)
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert "`hours_only`" in str(raised.value)
+
+
 def _build_heat_and_power_network(*constraints: tuple[str, str]) -> NetworkModel:
     """A CHP turns gas into electricity and heat; a grid and a boiler back each up at a
     higher cost. Each demand is 25 in every timestep."""
