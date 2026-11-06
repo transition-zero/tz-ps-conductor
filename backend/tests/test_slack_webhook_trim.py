@@ -32,7 +32,7 @@ def _post(kind: str, webhook: str, tmp_path: Path) -> tuple[list[str] | None, st
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     called = tmp_path / "curl-args"
-    (bin_dir / "curl").write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$@" > "{called}"\n')
+    (bin_dir / "curl").write_text(f'#!/bin/sh\nprintf \'%s\\000\' "$@" > "{called}"\n')
     (bin_dir / "gh").write_text(f"#!/bin/sh\ncat <<'JSON'\n{_RELEASE}\nJSON\n")
     for tool in bin_dir.iterdir():
         tool.chmod(0o755)
@@ -57,7 +57,7 @@ def _post(kind: str, webhook: str, tmp_path: Path) -> tuple[list[str] | None, st
         text=True,
         check=True,
     )
-    args = called.read_text().split("\n") if called.exists() else None
+    args = called.read_bytes().decode().split("\0")[:-1] if called.exists() else None
     return args, completed.stdout + completed.stderr
 
 
@@ -74,7 +74,7 @@ def test_a_webhook_pasted_with_stray_whitespace_is_posted_to_the_trimmed_url(
 
     # Assert
     assert args is not None
-    assert url in args
+    assert args[-1] == url
 
 
 @pytest.mark.parametrize("kind", ["alert", "announce"])
