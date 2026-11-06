@@ -16,7 +16,7 @@ from tests.acceptance.drivers.factory import (
 from tests.acceptance.dsl.root import Dsl
 from tests.acceptance.support.alias import build_aliases
 from tests.acceptance.support.server import ComposerServer, OwnServers, start_server
-from tests.acceptance.support.warehouses import WarehouseFromBefore, restore_warehouse_from_before
+from tests.acceptance.support.warehouses import WarehouseFromBefore, write_warehouse_from_before
 from tests.support.expected_failures import read_expected_failures
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
@@ -121,6 +121,6 @@ def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
             if kind is WarehouseFromBefore.POSTGRESQL
             else None
         )
-        return restore_warehouse_from_before(kind, tmp_path / "warehouse", url)
+        return write_warehouse_from_before(kind, tmp_path / "warehouse", url)
 
     return Dsl(aliases, None, start_own_server, restore_warehouse)
