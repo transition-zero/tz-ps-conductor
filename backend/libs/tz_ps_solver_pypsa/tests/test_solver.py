@@ -25,6 +25,7 @@ from tz_ps_models import (
     ComponentKey,
     FailureReason,
     Framework,
+    InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
     LogLine,
     LogSource,
@@ -134,6 +135,19 @@ def test_export_carries_a_per_timestep_series_over() -> None:
 
     varying = pypsa_network.components["Load"].dynamic["p_set"]["load_1"]
     assert [float(value) for value in varying] == pytest.approx([100.0, 200.0, 150.0])
+
+
+@requires_pypsa
+def test_export_refuses_a_weighting_whose_count_is_not_the_snapshot_count() -> None:
+    # Arrange
+    model = _single_bus_network(generator_capacity=2000)
+    model.timesteps = ("2024-01-01", "2024-01-02")
+    model.set_snapshot_weightings({"objective": [3.0, 3.0]})
+    model.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")
+
+    # Act / Assert
+    with pytest.raises(InvalidSnapshotWeightingsError, match="2 values for 3 snapshots"):
+        build_pypsa_network(model)
 
 
 @requires_pypsa
