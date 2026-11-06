@@ -2,6 +2,8 @@
 
 Epic: [#1100](https://github.com/transition-zero/tz-ps-composer/issues/1100). Its sub-issues are #1110–#1113.
 
+**Revised 2026-11-06 by @jdunkerley:** JSON import and export of components were removed, from the component import and from every data grid's Export menu, so both now take and write CSV only. A CSV cannot carry per-component series or curves, which the owner accepted, and an old JSON export no longer re-imports. The component import no longer reads a columnar object. `expandColumnar` remains, for the Add component sheet's multi-name add.
+
 ## Goal and scope
 
 Create or update several components of one type from one **columnar** description: `name` is a list, and every other attribute is either one value, applied to every name, or a list with one value per name. It reaches the user in two places:

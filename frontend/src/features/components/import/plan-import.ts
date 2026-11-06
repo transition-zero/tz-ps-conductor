@@ -1,5 +1,4 @@
 import { readValue } from "#/features/series/csv";
-import { formatCount, plural } from "#/lib/format-number";
 import { unguardFormula } from "#/lib/formula-guard";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
@@ -67,8 +66,6 @@ export interface ImportTarget {
 	/** The type's rows with the draft laid over them, as `overlayRows` gives them. */
 	rows: readonly DraftRow[];
 	series: TypeSeries;
-	/** How many timesteps the network has, which a series array must match. */
-	timesteps: number;
 	references: ReferenceNames;
 	/** Why no series array can go into the series draft; each is then left out with it. */
 	seriesRefusal?: string;
@@ -80,10 +77,7 @@ const FALSE = new Set(["false", "0", "no"]);
 
 const EXPORT_LABEL = /^(series · \S+|curve · \d+ points?)$/i;
 
-const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
-
 // The x coordinates a curve's keys may be written as, as the server reads them.
-const BREAKPOINT = /^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/;
 
 type Cell = { skip: true } | Parsed | { series: ExtendedFloat[] };
 
@@ -129,135 +123,24 @@ function readCsvCell(
 	}
 }
 
-function checkJsonValue(field: FieldDescription, value: unknown): Parsed {
-	switch (field.value_type) {
-		case "bool":
-			return typeof value === "boolean"
-				? { value }
-				: { error: "Enter true or false." };
-		case "int":
-			return Number.isInteger(value)
-				? { value }
-				: { error: "Enter a whole number." };
-		case "float":
-			return (typeof value === "number" && Number.isFinite(value)) ||
-				(typeof value === "string" &&
-					takesNonFinite(field) &&
-					NON_FINITE.includes(value))
-				? { value }
-				: numberError(field);
-		default:
-			return typeof value === "string" ? { value } : { error: "Enter text." };
-	}
-}
-
 const isSetValue = (value: unknown) => value !== undefined && value !== null;
-
-const isSeriesValue = (value: unknown) =>
-	(typeof value === "number" && Number.isFinite(value)) ||
-	(typeof value === "string" && NON_FINITE.includes(value));
-
-function readSeriesArray(
-	field: FieldDescription,
-	raw: readonly unknown[],
-	timesteps: number,
-): Cell {
-	if (!isSeriesCapable(field)) {
-		return { error: "This field takes no series." };
-	}
-	if (raw.length !== timesteps) {
-		return {
-			error: `The series has ${plural(raw.length, "value")}; the network has ${plural(timesteps, "timestep")}.`,
-		};
-	}
-	const bad = raw.findIndex((value) => !isSeriesValue(value));
-	return bad === -1
-		? { series: raw as ExtendedFloat[] }
-		: {
-				error: `Value ${formatCount(bad + 1)} of the series is not a number.`,
-			};
-}
-
-function readCurve(field: FieldDescription, raw: object): Cell {
-	if (field.curve === null) {
-		return { error: "This field takes no curve." };
-	}
-	const points = Object.entries(raw);
-	if (points.length < 2) {
-		return { error: "A curve needs at least two points." };
-	}
-	const xs = new Set<number>();
-	for (const [x, y] of points) {
-		if (!BREAKPOINT.test(x)) {
-			return { error: `The curve's point ${x} is not a number.` };
-		}
-		if (xs.has(Number(x))) {
-			return { error: `The curve gives the point ${x} twice.` };
-		}
-		xs.add(Number(x));
-		if (typeof y !== "number" || !Number.isFinite(y)) {
-			return { error: `The curve's value at ${x} is not a number.` };
-		}
-	}
-	const ys = points.map(([, y]) => y as number);
-	if (field.curve.one_sign && ys.some((y) => y > 0) && ys.some((y) => y < 0)) {
-		return { error: "The curve's values cross zero." };
-	}
-	return { value: raw as Record<string, number> };
-}
-
-// The server writes a curve's x as a float, so `"1"` comes back as `"1.0"`.
-function sameCurve(raw: unknown, current: unknown): boolean {
-	const points = (value: unknown) =>
-		typeof value === "object" && value !== null && !Array.isArray(value)
-			? new Map(Object.entries(value).map(([x, y]) => [Number(x), y]))
-			: undefined;
-	const read = points(raw);
-	const held = points(current);
-	return (
-		read !== undefined &&
-		held !== undefined &&
-		read.size === held.size &&
-		[...read].every(([x, y]) => held.get(x) === y)
-	);
-}
 
 function readCell(
 	file: ComponentFile,
 	field: FieldDescription,
-	raw: unknown,
-	current: unknown,
-	timesteps: number,
+	raw: string,
 ): Cell {
-	if (file.format === "csv") {
-		const cell = String(raw);
-		const text = unguardFormula(cell.trim());
-		if (text === "" || EXPORT_LABEL.test(text)) {
-			return SKIP;
-		}
-		if (field.curve !== null && text.startsWith("{")) {
-			return { error: "A curve is read only from a JSON file." };
-		}
-		if (isSeriesCapable(field) && text.startsWith("[")) {
-			return { error: "A series is read only from a JSON file." };
-		}
-		return readCsvCell(field, cell, text, file.delimiter);
-	}
-	if (sameValue(raw, current) || (raw === null && !isSetValue(current))) {
+	const text = unguardFormula(raw.trim());
+	if (text === "" || EXPORT_LABEL.test(text)) {
 		return SKIP;
 	}
-	if (raw === null) {
-		return { value: null };
+	if (field.curve !== null && text.startsWith("{")) {
+		return { error: "A curve cannot be imported from a CSV." };
 	}
-	if (Array.isArray(raw)) {
-		return readSeriesArray(field, raw, timesteps);
+	if (isSeriesCapable(field) && text.startsWith("[")) {
+		return { error: "A series cannot be imported from a CSV." };
 	}
-	if (sameCurve(raw, current)) {
-		return SKIP;
-	}
-	return typeof raw === "object"
-		? readCurve(field, raw)
-		: checkJsonValue(field, raw);
+	return readCsvCell(field, raw, text, file.delimiter);
 }
 
 function nameOf(raw: unknown): {
@@ -373,7 +256,6 @@ interface PlanContext {
 	file: ComponentFile;
 	description: ComponentTypeDescription;
 	series: TypeSeries;
-	timesteps: number;
 	references: ReferenceNames;
 	seriesRefusal: string | undefined;
 	allowed: Map<string, Allowed | undefined>;
@@ -425,14 +307,7 @@ function planValues(
 	problems: string[],
 	warnings: string[],
 ): PlannedValues {
-	const {
-		file,
-		series: held,
-		timesteps,
-		fields,
-		required,
-		seriesRefusal,
-	} = context;
+	const { file, series: held, fields, required, seriesRefusal } = context;
 	const values: Record<string, ImportValue> = {};
 	const series: Record<string, ExtendedFloat[]> = {};
 	const leans: Lean[] = [];
@@ -443,7 +318,7 @@ function planValues(
 			continue;
 		}
 		const current = target?.body[field.name];
-		const cell = readCell(file, field, raw, current, timesteps);
+		const cell = readCell(file, field, raw);
 		if ("skip" in cell) {
 			continue;
 		}
@@ -569,14 +444,7 @@ function typeProblem(
  */
 export function planImport(
 	file: ComponentFile,
-	{
-		description,
-		rows,
-		series,
-		timesteps,
-		references,
-		seriesRefusal,
-	}: ImportTarget,
+	{ description, rows, series, references, seriesRefusal }: ImportTarget,
 	choice: ExistingChoice,
 ): ImportPlan | { problem: string } {
 	const mapped = mapColumns(description, file.headers, {
@@ -594,7 +462,6 @@ export function planImport(
 		file,
 		description,
 		series,
-		timesteps,
 		references,
 		seriesRefusal,
 		allowed: new Map(),

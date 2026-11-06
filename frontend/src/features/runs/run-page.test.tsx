@@ -2094,7 +2094,7 @@ describe("usage events", () => {
 		expect(track).toHaveBeenCalledWith("results_tab_opened", { tab: "log" });
 	});
 
-	test("a CSV export of a solved type sends results_downloaded with the type, and a JSON export sends nothing", async () => {
+	test("a CSV export of a solved type sends results_downloaded with the type", async () => {
 		// Arrange
 		const track = startUserpilot();
 		arrangeNetwork();
@@ -2109,12 +2109,10 @@ describe("usage events", () => {
 		};
 
 		// Act
-		await exportAs("JSON");
-		expect(track).not.toHaveBeenCalled();
 		await exportAs("CSV (selected columns)");
 
 		// Assert
-		await waitFor(() => expect(exports).toHaveLength(2));
+		await waitFor(() => expect(exports).toHaveLength(1));
 		expect(track).toHaveBeenCalledTimes(1);
 		expect(track).toHaveBeenCalledWith("results_downloaded", {
 			table: "buses",

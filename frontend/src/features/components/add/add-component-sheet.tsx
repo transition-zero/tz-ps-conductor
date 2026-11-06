@@ -39,9 +39,9 @@ import {
 	type Parsed,
 	parseValue,
 } from "../grid/values";
-import { expandColumnar } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular, typeLabel } from "../type-label";
+import { expandColumnar } from "./expand-columnar";
 import { MOST_NAMES, type NameEntry, NamesField } from "./names-field";
 import { constraintAdvisories, type Messages } from "./sense-warning";
 import {

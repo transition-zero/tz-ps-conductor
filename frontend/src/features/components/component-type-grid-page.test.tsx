@@ -494,7 +494,7 @@ describe("export", () => {
 		expect(text.split(/\r?\n/)[0]).toBe(
 			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost"',
 		);
-		const file = readComponents(text, "csv");
+		const file = readComponents(text);
 		if ("problem" in file) {
 			throw new Error(file.problem);
 		}
@@ -504,7 +504,6 @@ describe("export", () => {
 				description: GENERATOR,
 				rows: overlayRows(draft, "generators", "Generator", saved),
 				series: SOLAR_SERIES.generators ?? {},
-				timesteps: 0,
 				references: { components: new Map(), standard: new Map() },
 			},
 			"update",
@@ -524,158 +523,6 @@ describe("export", () => {
 		);
 		expect(planned.rows).toHaveLength(4);
 		expect(planned.warnings).toEqual([]);
-	});
-
-	test("a columnar JSON export writes a shared value once, and plans as all unchanged when read back", async () => {
-		// Arrange
-		const saved = [
-			...GENERATORS,
-			component("Generator", "ES1-wind", { bus: "ES1", location: "=SUM(A1)" }),
-			component("Generator", "ES1-old", { bus: "ES1", location: "Faro" }),
-		];
-		const ccgt = { type: "generators", name: "ES1-ccgt" };
-		const draft = deleteComponent(
-			createComponent(
-				editField(
-					editField(emptyDraft("v-8"), ccgt, "p_nom", 3500, saved[1]),
-					ccgt,
-					"marginal_cost",
-					null,
-					saved[1],
-				),
-				"generators",
-				{ name: "ES1-new", bus: "ES1", location: "'+quoted" },
-			),
-			{ type: "generators", name: "ES1-old" },
-			{ cascade: false, referrers: [] },
-			[],
-		);
-		storeDraft([...draft.entries]);
-		arrange({ rows: saved });
-		await renderComponentGrid();
-		await screen.findByTestId(gridTestId.cell("ES1-old", "bus"));
-
-		// Act
-		await exportAs("JSON (columnar)");
-
-		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(downloads[0]?.fileName).toMatch(/\.json$/);
-		const text = (await downloads[0]?.text) ?? "";
-		const object = JSON.parse(text);
-		expect(object.bus).toBe("ES1");
-		expect(object.name).toHaveLength(4);
-		expect(object.p_nom).toHaveLength(4);
-		const file = readComponents(text, "json");
-		if ("problem" in file) {
-			throw new Error(file.problem);
-		}
-		const planned = planImport(
-			file,
-			{
-				description: GENERATOR,
-				rows: overlayRows(draft, "generators", "Generator", saved),
-				series: SOLAR_SERIES.generators ?? {},
-				timesteps: 0,
-				references: { components: new Map(), standard: new Map() },
-			},
-			"update",
-		);
-		if ("problem" in planned) {
-			throw new Error(planned.problem);
-		}
-		expect(
-			planned.rows.map(({ state, problems }) => [state, problems]),
-		).toEqual(Array(4).fill(["unchanged", []]));
-		expect(planned.warnings).toEqual([]);
-	});
-
-	test("a columnar JSON export writes one object, with a list for each property that differs on a series field, and plans as all unchanged when read back", async () => {
-		// Arrange
-		const description = componentTypeDescription("Generator", "generators", {
-			fields: [
-				field("bus", { value_type: "string", required: true }),
-				field("p_nom", { default: 0 }),
-				field("marginal_cost", { default: 0, series_support: "optional" }),
-			],
-		});
-		const rows = [
-			component("Generator", "gen_A", {
-				bus: "zone_1",
-				p_nom: 140.0,
-				marginal_cost: 7.5,
-			}),
-			component("Generator", "gen_B", {
-				bus: "zone_1",
-				p_nom: 285.0,
-				marginal_cost: 6.0,
-			}),
-			component("Generator", "gen_C", {
-				bus: "zone_2",
-				p_nom: 90.0,
-				marginal_cost: 14.0,
-			}),
-			component("Generator", "gen_D", {
-				bus: "zone_3",
-				p_nom: 85.0,
-				marginal_cost: 10.0,
-			}),
-		];
-		arrange({ description, rows, series: {}, timesteps: ["t1", "t2", "t3"] });
-		await renderComponentGrid();
-		await screen.findByTestId(gridTestId.cell("gen_D", "bus"));
-
-		// Act
-		await exportAs("JSON (columnar)");
-
-		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		const text = (await downloads[0]?.text) ?? "";
-		expect(JSON.parse(text)).toEqual({
-			name: ["gen_A", "gen_B", "gen_C", "gen_D"],
-			component_type: "Generator",
-			bus: ["zone_1", "zone_1", "zone_2", "zone_3"],
-			p_nom: [140, 285, 90, 85],
-			marginal_cost: [7.5, 6, 14, 10],
-		});
-		const file = readComponents(text, "json");
-		if ("problem" in file) {
-			throw new Error(file.problem);
-		}
-		const planned = planImport(
-			file,
-			{
-				description,
-				rows: overlayRows(emptyDraft("v-8"), "generators", "Generator", rows),
-				series: {},
-				timesteps: 3,
-				references: { components: new Map(), standard: new Map() },
-			},
-			"update",
-		);
-		if ("problem" in planned) {
-			throw new Error(planned.problem);
-		}
-		expect(
-			planned.rows.map(({ state, problems }) => [state, problems]),
-		).toEqual(Array(4).fill(["unchanged", []]));
-	});
-
-	test("JSON holds each row's component body", async () => {
-		// Arrange
-		arrange();
-		await renderComponentGrid();
-		await screen.findByTestId(gridTestId.cell("ES1-solar", "bus"));
-
-		// Act
-		await exportAs("JSON");
-
-		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(downloads[0]?.fileName).toMatch(/\.json$/);
-		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual(
-			expect.arrayContaining(GENERATORS),
-		);
 	});
 });
 

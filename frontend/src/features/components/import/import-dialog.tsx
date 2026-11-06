@@ -59,10 +59,7 @@ const MAX_ROWS = 5000;
 
 const MAX_BYTES = 5_000_000;
 
-const ACCEPT = [".csv", ".json"];
-
-const COLUMNAR_EXAMPLE =
-	'{"name": ["G1", "G2"], "carrier": "gas", "p_nom": [100, 250]}';
+const ACCEPT = [".csv"];
 
 export interface ImportScope {
 	project: string;
@@ -74,7 +71,6 @@ export interface ImportScope {
 	tokens: ReadonlyMap<string, string>;
 	rows: readonly DraftRow[];
 	series: TypeSeries;
-	timesteps: number;
 }
 
 interface ImportValues {
@@ -107,7 +103,7 @@ const isChoice = (value: unknown): value is ExistingChoice =>
 function fileProblem(file: File): string | undefined {
 	const lower = file.name.toLowerCase();
 	if (!ACCEPT.some((extension) => lower.endsWith(extension))) {
-		return "Choose a .csv or .json file.";
+		return "Choose a .csv file.";
 	}
 	return file.size > MAX_BYTES
 		? "The file is over 5 MB, the most an import takes."
@@ -121,10 +117,7 @@ async function readFile(file: File): Promise<ComponentFileRead> {
 	} catch {
 		return { problem: "Could not read the file. Choose it again." };
 	}
-	const read = readComponents(
-		text,
-		file.name.toLowerCase().endsWith(".json") ? "json" : "csv",
-	);
+	const read = readComponents(text);
 	return "problem" in read || read.rows.length <= MAX_ROWS
 		? read
 		: {
@@ -229,7 +222,6 @@ function ImportForm({
 	tokens,
 	rows,
 	series,
-	timesteps,
 	over,
 	receive,
 	dropped,
@@ -283,13 +275,12 @@ function ImportForm({
 								description,
 								rows,
 								series,
-								timesteps,
 								references: known,
 								seriesRefusal,
 							},
 							choice,
 						),
-		[description, rows, series, timesteps],
+		[description, rows, series],
 	);
 	const defaultValues: ImportValues = {
 		file: undefined,
@@ -428,9 +419,8 @@ function ImportForm({
 			<DialogHeader>
 				<DialogTitle>Import {typeLabel(type)}</DialogTitle>
 				<DialogDescription>
-					Rows from a CSV or JSON file go into your draft, one{" "}
-					{singular(componentType)} a row, matched by name. Nothing is saved
-					until you save the draft.
+					Rows from a CSV file go into your draft, one {singular(componentType)}{" "}
+					a row, matched by name. Nothing is saved until you save the draft.
 				</DialogDescription>
 			</DialogHeader>
 			<div
@@ -455,7 +445,7 @@ function ImportForm({
 							/>
 						</FieldControl>
 						<FieldMessage
-							description={`A name column, then a column per field, headed by its attribute name as an export writes it. A JSON object may list several names, each value then shared or listed for each name: ${COLUMNAR_EXAMPLE}. At most ${formatCount(MAX_ROWS)} components and 5 MB.`}
+							description={`A name column, then a column per field, headed by its attribute name as an export writes it. At most ${formatCount(MAX_ROWS)} components and 5 MB.`}
 						/>
 					</Field>
 					{planned !== undefined && counts !== undefined && (

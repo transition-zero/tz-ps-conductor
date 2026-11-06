@@ -231,8 +231,7 @@ them is a review finding. Paths are under `src/`.
 | A column of values from a CSV | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
 | A CSV text cell guarded against formulas; every CSV writer and reader uses it | `guardFormula`, `unguardFormula` | `lib/formula-guard` |
 | A component file read into rows | `readComponents` | `features/components/import/read-components` |
-| Many names from one value or one per name each, as the import and the Add sheet both mean it | `expandColumnar` | `features/components/import/read-components` |
-| A type's components as columnar JSON, which reads back as all unchanged | `columnarBodies` | `features/components/grid/columnar-export` |
+| Many names from one value or one per name each, as the Add sheet's multi-name add means it | `expandColumnar` | `features/components/add/expand-columnar` |
 | A component file's headers matched to a type's fields | `mapColumns` | `features/components/import/map-columns` |
 | A component file planned row by row | `planImport` | `features/components/import/plan-import` |
 | The names a type's references may take | `referencedTypes`, `referenceNames` | `features/components/import/reference-names` |
