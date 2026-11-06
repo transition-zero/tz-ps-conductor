@@ -2610,8 +2610,9 @@ components:
         unit:
           type: string
           description: >-
-            The base unit every value is in: `MW`, `MWh` or `currency`. The
-            server never converts it.
+            The run's framework's unit for the measure: `MW`, `MWh` or `currency`
+            on PyPSA, and `power`, `energy` or `cost` on Calliope. Calliope fixes
+            no units. The server never converts the values.
         dimensions:
           type: array
           items:
