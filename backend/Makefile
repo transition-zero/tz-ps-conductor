@@ -32,7 +32,7 @@ test:
 # traceback for that. Serial, not -n auto: interleaved worker output would make
 # the Given/When/Then report unreadable.
 test-bdd:
-	uv run pytest tests/test_features.py -vv --gherkin-terminal-reporter
+	uv run pytest tests/test_features.py tests/acceptance -vv --gherkin-terminal-reporter
 
 # The acceptance scenarios on PostgreSQL, as the `bdd-postgresql` CI job runs them.
 test-bdd-postgresql:

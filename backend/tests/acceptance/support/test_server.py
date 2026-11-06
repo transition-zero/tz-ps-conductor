@@ -1,0 +1,94 @@
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from tz_ps_testing.paths import BACKEND
+
+from tests.acceptance.dsl.root import Dsl
+
+_PROBE = "tests/acceptance/support/probes/server_probe.py"
+_OUTPUT_VARIABLE = "ACCEPTANCE_PROBE_OUTPUT"
+_ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
+
+
+def _run_probe(output: Path, *arguments: str) -> list[dict[str, Any]]:
+    """Runs the probe's two scenarios in a pytest of their own, with its coverage data
+    under `output`, so it never touches the data of a run that measures this one."""
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", _PROBE, "-p", "no:cacheprovider", *arguments],
+        cwd=BACKEND,
+        env={
+            **os.environ,
+            _OUTPUT_VARIABLE: str(output),
+            "COVERAGE_FILE": str(output / ".coverage"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == pytest.ExitCode.OK, result.stdout + result.stderr
+    return [
+        json.loads((output / f"{scenario}.json").read_text(encoding="utf-8"))
+        for scenario in ("first", "second")
+    ]
+
+
+@pytest.mark.slow
+def test_two_workers_run_two_servers_whose_coverage_is_combined(tmp_path: Path) -> None:
+    # Arrange
+    report = tmp_path / "coverage.json"
+
+    # Act
+    records = _run_probe(tmp_path, "-n", "2", "--cov", f"--cov-report=json:{report}")
+
+    # Assert
+    assert records[0]["pid"] != records[1]["pid"]
+    routes = json.loads(report.read_text(encoding="utf-8"))["files"][_ROUTES]["functions"]
+    assert routes["list_projects"]["executed_lines"]
+    assert routes["list_frameworks"]["executed_lines"]
+
+
+@pytest.mark.slow
+def test_two_scenarios_on_two_workers_alias_one_name_differently(tmp_path: Path) -> None:
+    # Act
+    first, second = _run_probe(tmp_path, "-n", "2")
+
+    # Assert
+    assert first["alias"] != second["alias"]
+    assert first["alias"] == first["alias_again"]
+    assert second["alias"] == second["alias_again"]
+
+
+@pytest.mark.slow
+def test_the_worker_server_keeps_its_warehouse_in_postgresql_under_the_option(
+    tmp_path: Path,
+) -> None:
+    # Act
+    records = _run_probe(tmp_path, "--versioned-warehouse=postgresql")
+
+    # Assert
+    assert [record["warehouse_kind"] for record in records] == ["POSTGRESQL", "POSTGRESQL"]
+    assert records[0]["pid"] == records[1]["pid"]
+
+
+@pytest.mark.http_only
+@pytest.mark.own_server
+def test_an_own_server_scenario_reaches_only_the_server_it_starts(
+    dsl: Dsl, request: pytest.FixtureRequest, tmp_path: Path
+) -> None:
+    # Arrange
+    with pytest.raises(RuntimeError):
+        _ = dsl.drivers
+
+    # Act
+    dsl.start_own_server({"root_path": str(tmp_path / "warehouse"), "warehouse_kind": "GIT"})
+
+    # Assert
+    url = dsl.drivers.network.base_url  # type: ignore[attr-defined]
+    assert httpx.get(f"{url}api/projects").status_code == httpx.codes.OK
+    assert "acceptance_server" not in request.fixturenames

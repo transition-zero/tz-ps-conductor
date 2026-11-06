@@ -113,6 +113,9 @@ markers = [
     "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
     "memory: bounds what an operation holds in memory; CI runs it nightly, not on a pull request",
     "mutation_kit: tests the mutation kit; CI runs it weekly in mutation-tests.yml",
+    "python_only: an acceptance scenario for the Python API only; skipped under ACCEPTANCE_PROTOCOL=http",
+    "http_only: an acceptance scenario for the HTTP API only; skipped under ACCEPTANCE_PROTOCOL=python",
+    "own_server: an acceptance scenario that starts its own server on a warehouse it names",
 ]
 
 [tool.ruff]
@@ -463,6 +466,8 @@ source = [
     "tz_ps_workflow",
 ]
 branch = true
+# Each acceptance server writes a data file of its own, which pytest-cov combines.
+parallel = true
 # On Python 3.14 coverage.py defaults to sys.monitoring, whose Python callbacks analyse
 # each new code object as it first runs. tracemalloc counts that, so a memory test's
 # bound (tests/test_solve_memory.py) measured coverage.py, not the code under test.
