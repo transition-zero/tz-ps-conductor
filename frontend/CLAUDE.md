@@ -147,7 +147,7 @@ Route loaders prefetch; components read from the cache.
   through `useFileDrop` on its `DialogContent`, ignoring a drop while the form submits.
   A drop goes through the same field and validator as the picker.
 - **`NetworkDrop` takes a `.nc` dropped on the window, and its header comment says
-  where.** The component type page takes window drops of its own, `.csv` and `.json`
+  where.** The component type page takes window drops of its own, `.csv`
   only, so a `.nc` dropped there is refused.
 - **A dialog opened from more than one place has one host in `ShellLayout`,** opened
   through a module store read with `useSyncExternalStore`, as `ImportNetworksHost` is.
