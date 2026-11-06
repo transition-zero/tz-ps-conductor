@@ -1,5 +1,6 @@
 {
 	"$schema": "https://biomejs.dev/schemas/2.6.3/schema.json",
+	"plugins": ["./layers.grit", "./layers-css.grit"],
 	"vcs": {
 		"enabled": false,
 		"clientKind": "git",
@@ -14,6 +15,7 @@
 			"**/vite.config.ts",
 			"**/orval.config.ts",
 			"**/scripts/**/*",
+			"**/layers.test.ts",
 			"**/e2e/**/*",
 			"**/playwright.config.ts",
 			"!**/src/routeTree.gen.ts",

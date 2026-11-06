@@ -1,0 +1,17 @@
+language css
+
+// The confinement in layers.grit, for a stylesheet's `@import`.
+or {
+	CssString() as $path where {
+		$filename <: r"(?:.*/)?src/.*",
+		$filename <: not r"(?:.*/)?src/lib/data-grid/.*",
+		$path <: r"[\"']ag-(?:grid|charts)-.*[\"']",
+		register_diagnostic(span=$path, message="ag-grid-* and ag-charts-* are imported only in src/lib/data-grid.")
+	},
+	CssString() as $path where {
+		$filename <: r"(?:.*/)?src/.*",
+		$filename <: not r"(?:.*/)?src/lib/chart/.*",
+		$path <: r"[\"']uplot(?:/.*)?[\"']",
+		register_diagnostic(span=$path, message="uplot is imported only in src/lib/chart.")
+	}
+}

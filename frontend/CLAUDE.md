@@ -55,16 +55,22 @@ at their locked versions during the add, so the lockfile changes only by it.
 | `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
 | `src/test`     | anything                                     |
 
-`pnpm check:boundaries` enforces these, in `make lint`; each violation names its rule.
+`layers.grit` and `layers-css.grit`, Biome plugins, enforce these in `make lint`, and
+`layers.test.ts` holds a case for each rule. Change a rule there and in this table
+together.
 
+- **The plugins match an import path as written; they do not resolve it.** A path counts
+  when it goes through `#/` or `@/`, or climbs to a layer by name (`../../lib/x`). An
+  import through any other alias escapes every rule.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
   own layer's row: a `src/ui` test may not mock `src/sdk`.
 - `src/ui` and `src/sdk` import nothing outside themselves, nor outside `src/`. They are
   packages in waiting; keep them extractable by `git mv`.
 - `src/ui` holds no data fetching and no domain types. A component that knows about a
   `Network`, a `Run` or a `Component` belongs in `src/features`.
-- A new directory under `src/` is not a layer until `scripts/check-boundaries.ts` lists
-  it. Change a rule there and in this table together.
+- `src/ui` holds only `styles.css` and flat `components/`, `hooks/` and `lib/`, which is
+  what the shadcn CLI writes. `src/sdk` holds only `client.ts` beside `generated/`.
+- A new directory under `src/` is not a layer until `layers.grit` lists it.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`; tests
   import `gridTestId` from `#/lib/data-grid/testing`.
 - `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.

@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api grammar routes check e2e e2e-visual e2e-update-snapshots a11y-audit
+.PHONY: install dev build preview lint lint-fix typecheck test test-watch coverage api grammar routes check e2e e2e-visual e2e-update-snapshots a11y-audit
 
 # `api` runs here too, so a contract that moved under you is picked up on install.
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
@@ -15,18 +15,11 @@ build:
 preview:
 	pnpm preview
 
-# The boundary check lives here rather than in a hook of its own: the root
-# `make lint` is what the required `lint.yml` job runs, so this is the one target
-# a check has to be in to gate every PR.
 lint:
 	pnpm exec biome check
-	pnpm check:boundaries
 
 lint-fix:
 	pnpm exec biome check --write
-
-boundaries:
-	pnpm check:boundaries
 
 typecheck:
 	pnpm exec tsc --noEmit
