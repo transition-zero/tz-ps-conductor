@@ -48,12 +48,16 @@ class DurableRunnerDependencies:
     import_store: ImportStore
 
 
-def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
+def start_durable_runner(
+    dependencies: DurableRunnerDependencies, *, submits_measures_backfill: bool = True
+) -> Runner:
     """Starting also fails whatever jobs the previous process left with no workflow to
     run them, which is what a bump of the pinned application version leaves behind,
     submits again the imports it stopped before enqueueing, and fails those whose workflow
     ended without an outcome. It then queues the measures backfill, which gives each run
-    the measures its framework declares and its version lacks."""
+    the measures its framework declares and its version lacks, unless
+    ``submits_measures_backfill`` is False: a caller that waits on a backfill submits its
+    own, since a second one queued behind the start-up's finds nothing left to do."""
     handover = HandoverSpace(
         dependencies.object_store, build_solved_network_writer(dependencies.storage)
     )
@@ -81,7 +85,8 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
     mark_stranded_jobs_failed(dependencies.runs, runner)
     submit_stranded_imports(dependencies.import_store, dependencies.imports)
     discard_orphan_handovers(handover, dependencies.runs)
-    _submit_the_measures_backfill(dependencies.networks)
+    if submits_measures_backfill:
+        _submit_the_measures_backfill(dependencies.networks)
     return runner
 
 

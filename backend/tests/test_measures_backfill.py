@@ -3,14 +3,15 @@ worked out in a solve process, and keeps the measures it held."""
 
 from __future__ import annotations
 
-import time
-from collections.abc import Callable
-
 import pytest
 import tz_ps_pypsa
-from dbos import DBOS
+from dbos import DBOS, WorkflowStatusString
 from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
-from tz_ps_durable_runner import APPLICATION_VERSION, get_measures_backfill_result
+from tz_ps_durable_runner import (
+    APPLICATION_VERSION,
+    get_measures_backfill_result,
+    submit_measures_backfill,
+)
 from tz_ps_durable_runner.runtime import write_missing_measures_durably
 from tz_ps_expressions import measures
 from tz_ps_models import (
@@ -27,7 +28,8 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover
 from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner
 
-from tz_ps_composer import measures_backfill
+from tests.support.waits import wait_until
+from tz_ps_composer import dependencies, measures_backfill
 from tz_ps_composer.dependencies import (
     get_config,
     get_object_store,
@@ -45,8 +47,6 @@ from tz_ps_composer.measures_backfill import (
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
-_SOLVE_TIMEOUT_SECONDS = 120.0
-
 HELD = "supply"
 
 EVERY_MEASURE = (
@@ -58,15 +58,6 @@ EVERY_MEASURE = (
     "opex",
     "revenue",
 )
-
-
-def _wait_until(predicate: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + _SOLVE_TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if predicate():
-            return
-        time.sleep(0.01)
-    raise AssertionError("condition not met within timeout")
 
 
 def _store(name: str) -> NetworkRef:
@@ -84,7 +75,7 @@ def _solve(runner: Runner, network: NetworkRef) -> str:
     run_id = runner.solve(
         RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
     )
-    _wait_until(lambda: runner.find_outcome(run_id) is not None)
+    wait_until(lambda: runner.find_outcome(run_id) is not None, "the solve's outcome")
     assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
     return run_id
 
@@ -282,6 +273,37 @@ def test_starting_the_runner_queues_a_backfill_that_gives_an_old_run_its_measure
 def test_a_backfill_run_by_hand_answers_what_each_run_gained(old_run: str) -> None:
     written = run_measures_backfill()
 
+    assert [(result.run_id, set(result.measures)) for result in written] == [
+        (old_run, set(EVERY_MEASURE))
+    ]
+
+
+def test_a_backfill_run_by_hand_answers_for_the_runs_it_finds_when_it_starts(
+    old_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stop_runner()
+
+    def submit_once_no_backfill_waits() -> str:
+        wait_until(
+            lambda: (
+                not DBOS.list_workflows(
+                    name=write_missing_measures_durably.__qualname__,
+                    status=WorkflowStatusString.ENQUEUED.value,
+                    load_input=False,
+                    load_output=False,
+                )
+            ),
+            "the queued backfill to start",
+        )
+        return submit_measures_backfill()
+
+    monkeypatch.setattr(dependencies, "submit_measures_backfill", submit_once_no_backfill_waits)
+
+    # Act
+    written = run_measures_backfill()
+
+    # Assert
     assert [(result.run_id, set(result.measures)) for result in written] == [
         (old_run, set(EVERY_MEASURE))
     ]

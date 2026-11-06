@@ -527,10 +527,10 @@ class TestGetRunner:
         assert after.runs.get_job(job_id).job_id == job_id
 
 
-def _slow_build_runner() -> Runner:
+def _slow_build_runner(*, submits_measures_backfill: bool) -> Runner:
     """Widen the build window so an unguarded get_runner() would race."""
     time.sleep(0.01)
-    return build_runner()
+    return build_runner(submits_measures_backfill=submits_measures_backfill)
 
 
 def test_get_runner_builds_one_runner_under_concurrent_first_calls(
@@ -817,7 +817,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
             Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
         ),
     )
-    monkeypatch.setattr(dependencies, "build_runner", lambda: object())
+    monkeypatch.setattr(dependencies, "build_runner", lambda **_: object())
     monkeypatch.setattr(dependencies, "_persistence", None)
     monkeypatch.setattr(dependencies, "_runner", None)
 
