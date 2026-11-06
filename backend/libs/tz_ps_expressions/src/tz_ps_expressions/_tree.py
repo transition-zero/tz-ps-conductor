@@ -30,6 +30,20 @@ class Operator(StrEnum):
     DIVIDE = "/"
 
 
+class Comparator(StrEnum):
+    EQUAL = "=="
+    NOT_EQUAL = "!="
+    LESS = "<"
+    LESS_EQUAL = "<="
+    GREATER = ">"
+    GREATER_EQUAL = ">="
+
+
+class LogicalOperator(StrEnum):
+    AND = "and"
+    OR = "or"
+
+
 @dataclass(frozen=True)
 class Filter:
     """``key = value`` and the other single-value operators hold one value; ``key in (…)``
@@ -111,7 +125,35 @@ class Call:
     over_position: int | None = None
 
 
-Expression = Number | Negation | Operation | Call | Quantity | Selection
+@dataclass(frozen=True)
+class Comparison:
+    """``position`` is where the comparator stands."""
+
+    comparator: Comparator
+    left: Expression
+    right: Expression
+    position: int
+
+
+@dataclass(frozen=True)
+class LogicalOperation:
+    """``position`` is where the operator stands."""
+
+    operator: LogicalOperator
+    left: Expression
+    right: Expression
+    position: int
+
+
+@dataclass(frozen=True)
+class LogicalNot:
+    operand: Expression
+    position: int
+
+
+Condition = Comparison | LogicalOperation | LogicalNot
+
+Expression = Number | Negation | Operation | Call | Quantity | Selection | Condition
 
 
 @dataclass(frozen=True)
@@ -155,9 +197,13 @@ def _iterate_references(node: Expression) -> Iterator[Quantity | Selection]:
     match node:
         case Quantity() | Selection():
             yield node
-        case Negation(operand=operand):
+        case Negation(operand=operand) | LogicalNot(operand=operand):
             yield from _iterate_references(operand)
-        case Operation(left=left, right=right):
+        case (
+            Operation(left=left, right=right)
+            | Comparison(left=left, right=right)
+            | LogicalOperation(left=left, right=right)
+        ):
             yield from _iterate_references(left)
             yield from _iterate_references(right)
         case Call(arguments=arguments):
@@ -200,16 +246,17 @@ def _find_new_form_position(node: Expression) -> int | None:
             )
         ):
             return None
-    return _find_start(node)
+    return find_start(node)
 
 
 def _is_number(node: Expression) -> bool:
     return isinstance(node, Number) or (isinstance(node, Negation) and _is_number(node.operand))
 
 
-def _find_start(node: Expression) -> int:
-    if isinstance(node, Operation):
-        return _find_start(node.left)
+def find_start(node: Expression) -> int:
+    """Where the text of ``node`` starts."""
+    if isinstance(node, Operation | Comparison | LogicalOperation):
+        return find_start(node.left)
     return node.position
 
 

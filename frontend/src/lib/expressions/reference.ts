@@ -10,7 +10,7 @@ import {
 	ArgumentsContext,
 	ExpressionParser,
 	FactorContext,
-	type NameContext,
+	type HeadContext,
 	type ReferenceContext,
 } from "./generated/ExpressionParser";
 import { utf16Offset } from "./position";
@@ -71,7 +71,7 @@ export function referenceAt(
 function* referencesIn(node: ParseTree): Generator<FactorContext> {
 	if (
 		node instanceof FactorContext &&
-		node.name() !== null &&
+		node.head() !== null &&
 		node.reference() !== null
 	) {
 		yield node;
@@ -92,7 +92,7 @@ function spanned(
 	factor: FactorContext,
 ): { from: number; to: number; reference: ReferenceAt } {
 	const built = buildReference(
-		factor.name() as NameContext,
+		factor.head() as HeadContext,
 		factor.reference() as ReferenceContext,
 	);
 	const call = built.kind === "selection" ? callAround(factor) : undefined;
@@ -115,7 +115,7 @@ function spanned(
 				? { step: built.step.name }
 				: {}),
 			...(built.kind === "quantity" ? { attribute: built.attribute.name } : {}),
-			...(call === undefined ? {} : { measure: call.name()?.getText() }),
+			...(call === undefined ? {} : { measure: call.head()?.getText() }),
 		},
 	};
 }

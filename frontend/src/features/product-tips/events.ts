@@ -19,7 +19,13 @@ export const SAVE_KINDS = [
 ] as const;
 export type SaveKind = (typeof SAVE_KINDS)[number];
 
-export const RESULTS_TABS = ["log", "results"] as const;
+export const RESULTS_TABS = [
+	"log",
+	"results",
+	"measures",
+	"derived-values",
+	"constraints",
+] as const;
 export type ResultsTab = (typeof RESULTS_TABS)[number];
 
 /** Each event's properties; `undefined` for one with none. Never a name or text. */

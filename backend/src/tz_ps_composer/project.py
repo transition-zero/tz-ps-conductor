@@ -494,9 +494,8 @@ class Project:
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
         record = stored.record
-        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(
-            parse_network_without_series(stored.document)
-        )
+        model = parse_network_without_series(stored.document)
+        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(model)
         if lookup is None:
             return None
         read_at = record.version.version_id
@@ -506,6 +505,7 @@ class Project:
             lambda selection: self._read_result_series(record, selection),
             lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
             is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+            metadata=model.metadata,
         )
 
     def _read_result_series(

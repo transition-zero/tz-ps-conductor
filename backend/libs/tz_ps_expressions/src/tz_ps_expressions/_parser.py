@@ -16,9 +16,14 @@ from tz_ps_expressions._generated.ExpressionParser import ExpressionParser
 from tz_ps_expressions._messages import END_TOKEN, build_refusal_message, build_syntax_message
 from tz_ps_expressions._tree import (
     Call,
+    Comparator,
+    Comparison,
     Expression,
     Filter,
     FilterOperator,
+    LogicalNot,
+    LogicalOperation,
+    LogicalOperator,
     Negation,
     Number,
     Operation,
@@ -150,6 +155,9 @@ def _iterate_refusals(node: Any) -> Iterator[ConstraintSyntaxError]:
         key = _SENSE_REFUSALS.get(node.start.type)
         if key is not None:
             yield ConstraintSyntaxError(build_refusal_message(key), node.start.start)
+    elif isinstance(node, ExpressionParser.ComparatorContext):
+        if node.start.type == ExpressionParser.ASSIGN:
+            yield ConstraintSyntaxError(build_refusal_message("single_equals"), node.start.start)
     elif isinstance(node, ExpressionParser.FactorContext):
         number = node.NUMBER()
         if number is not None and not math.isfinite(float(number.getText())):
@@ -216,12 +224,43 @@ def _build_factor(node: Any) -> Expression:
         return Negation(_build_factor(node.factor()), first.start)
     if node.NUMBER() is not None:
         return Number(float(first.text), first.start)
-    if node.expression() is not None:
-        return _build_expression(node.expression())
-    name = node.name()
+    if node.condition() is not None:
+        return _build_condition(node.condition())
+    name = node.head()
     if node.arguments() is not None:
         return _build_call(name, node.arguments())
     return _build_reference(name, node.reference())
+
+
+def _build_condition(node: Any) -> Expression:
+    """A ``condition`` or a ``conjunction``: operands joined by ``or`` or ``and``, left to
+    right. One with no operator is its operand."""
+    children = list(node.getChildren())
+    built = _build_logical_operand(children[0])
+    for operator, operand in zip(children[1::2], children[2::2], strict=True):
+        built = LogicalOperation(
+            LogicalOperator(operator.getText()),
+            built,
+            _build_logical_operand(operand),
+            operator.symbol.start,
+        )
+    return built
+
+
+def _build_logical_operand(node: Any) -> Expression:
+    if isinstance(node, ExpressionParser.ConjunctionContext):
+        return _build_condition(node)
+    if node.NOT() is not None:
+        return LogicalNot(_build_logical_operand(node.inversion()), node.start.start)
+    comparison = node.comparison()
+    sides = comparison.expression()
+    left = _build_expression(sides[0])
+    if comparison.comparator() is None:
+        return left
+    comparator = comparison.comparator()
+    return Comparison(
+        Comparator(comparator.getText()), left, _build_expression(sides[1]), comparator.start.start
+    )
 
 
 def _build_call(name: Any, node: Any) -> Call:
@@ -230,7 +269,7 @@ def _build_call(name: Any, node: Any) -> Call:
     over_position: int | None = None
     for argument in node.argument():
         if argument.OVER() is None:
-            arguments.append(_build_expression(argument.expression()))
+            arguments.append(_build_condition(argument.condition()))
         else:
             over = argument.name().getText()
             over_position = argument.name().start.start
