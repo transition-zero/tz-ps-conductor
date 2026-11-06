@@ -143,7 +143,7 @@ class _Calculation:
         self._taken: _Taken | None = None
 
     @contextmanager
-    def _taking(self, taken: _Taken | None) -> Iterator[None]:
+    def _set_taken(self, taken: _Taken | None) -> Iterator[None]:
         enclosing, self._taken = self._taken, taken
         try:
             yield
@@ -212,7 +212,7 @@ class _Calculation:
         holder = next((operand for operand in operands if operand.components is not None), None)
         has_time = any(operand.has_time for operand in operands)
         components = holder.components if holder is not None else None
-        return bool((cells & _project(self._taken, components, has_time)).any())
+        return bool((cells & _build_projection(self._taken, components, has_time)).any())
 
     def _build_call(self, node: Call) -> Cells:
         match node.function:
@@ -227,8 +227,8 @@ class _Calculation:
             return self._build_measure(node)
         taken = self._taken
         if taken is not None and node.function in list_functions("collapsing"):
-            taken = _widen(taken, node.over)
-        with self._taking(taken):
+            taken = _build_widened(taken, node.over)
+        with self._set_taken(taken):
             argument = self.build(node.arguments[0])
         if isinstance(node.arguments[0], Condition) and node.function == "count":
             argument = _build_with_values(
@@ -244,12 +244,12 @@ class _Calculation:
         value is built taking only the cells the condition chooses it for."""
         condition = self.build(arguments[0])
         holds = condition.values != 0
-        with self._taking(self._narrow(condition, condition.is_held & holds)):
+        with self._set_taken(self._build_narrowed(condition, condition.is_held & holds)):
             chosen = self.build(arguments[1])
         if len(arguments) == 2:
             otherwise = _build_scalar(0.0, is_held=False)
         else:
-            with self._taking(self._narrow(condition, condition.is_held & ~holds)):
+            with self._set_taken(self._build_narrowed(condition, condition.is_held & ~holds)):
                 otherwise = self.build(arguments[2])
         condition, chosen, otherwise = _build_all_aligned(condition, chosen, otherwise)
         holds = condition.values != 0
@@ -257,14 +257,14 @@ class _Calculation:
         is_held = condition.is_held & np.where(holds, chosen.is_held, otherwise.is_held)
         return _build_from_operands(values, is_held, condition, chosen, otherwise)
 
-    def _narrow(self, condition: Cells, chosen: HeldGrid) -> _Taken:
+    def _build_narrowed(self, condition: Cells, chosen: HeldGrid) -> _Taken:
         if self._taken is None:
             return _Taken(chosen, condition.components, condition.has_time)
         components = (
             condition.components if condition.components is not None else self._taken.components
         )
         has_time = condition.has_time or self._taken.has_time
-        enclosing = _project(self._taken, components, has_time)
+        enclosing = _build_projection(self._taken, components, has_time)
         return _Taken(chosen & enclosing, components, has_time)
 
     def _build_collapsed(self, function: str, cells: Cells, over: str | None) -> Cells:
@@ -422,7 +422,9 @@ def _find_solved_attribute(source: ValueSource, component_type: str, attribute: 
     return attribute + _SOLVED_SUFFIX
 
 
-def _project(taken: _Taken, components: tuple[str, ...] | None, has_time: bool) -> HeldGrid:
+def _build_projection(
+    taken: _Taken, components: tuple[str, ...] | None, has_time: bool
+) -> HeldGrid:
     """``taken`` as a grid that broadcasts over cells of these dimensions. A cell feeding
     several taken cells is taken where any of them is, and a component ``taken`` does not
     name is not taken."""
@@ -438,12 +440,12 @@ def _project(taken: _Taken, components: tuple[str, ...] | None, has_time: bool) 
     return padded[[rows.get(name, len(cells)) for name in components]]
 
 
-def _widen(taken: _Taken, over: str | None) -> _Taken:
+def _build_widened(taken: _Taken, over: str | None) -> _Taken:
     """A collapse's argument is taken in every cell that it collapses into a taken cell."""
     axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
     components = None if 0 in axes else taken.components
     has_time = taken.has_time and 1 not in axes
-    return _Taken(_project(taken, components, has_time), components, has_time)
+    return _Taken(_build_projection(taken, components, has_time), components, has_time)
 
 
 def _build_aligned(left: Cells, right: Cells) -> tuple[Cells, Cells]:
