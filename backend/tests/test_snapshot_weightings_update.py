@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import pytest
+import tz_ps_pypsa
+from tz_ps_datawarehouse import VersionConflictError
+from tz_ps_models.errors import InvalidSnapshotWeightingsError
+
+from tz_ps_composer import Network, Project
+
+_FOUR = [f"2030-01-01T0{hour}:00:00" for hour in range(4)]
+_SIX = [f"2030-01-01T0{hour}:00:00" for hour in range(6)]
+
+
+def _build_network() -> Network:
+    network = Network("baseline", tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = _FOUR
+    network.add_component("Bus", "electricity")
+    network.snapshot_weightings = {"objective": [3.0] * len(_FOUR)}
+    return network
+
+
+def test_a_stale_version_conflicts_before_the_weightings_are_checked() -> None:
+    # Arrange
+    project = Project.create("acme")
+    stale = project.save_network(_build_network(), title="create").version_id
+    project.update_snapshot_weightings("baseline", {"objective": [2.0] * len(_FOUR)}, title="weigh")
+
+    # Act
+    with pytest.raises(VersionConflictError):
+        project.update_snapshot_weightings(
+            "baseline", {"objective": [-1.0]}, title="weigh", expected_version_id=stale
+        )
+
+
+def test_a_project_save_refuses_weightings_whose_count_is_not_the_snapshot_count() -> None:
+    # Arrange
+    project = Project.create("acme")
+    network = _build_network()
+    network.model.timesteps = tuple(_SIX)
+
+    # Act
+    with pytest.raises(InvalidSnapshotWeightingsError, match="4 values for 6 snapshots"):
+        project.save_network(network, title="create")
+
+    # Assert
+    assert not project.has_network("baseline")

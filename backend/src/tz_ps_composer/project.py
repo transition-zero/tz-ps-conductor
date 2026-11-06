@@ -1144,14 +1144,14 @@ class Project:
         key = NetworkKey(project=self.name, name=name)
         stored = self._warehouse.networks.get_document(key)
         current = stored.record.version.version_id
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(stored.record.key, expected_version_id, current)
         checked = _build_model_for_check(stored)
         checked.set_snapshot_weightings(weightings)
         if checked.snapshot_weightings == normalise_snapshot_weightings(
             stored.document.get("snapshot_weightings")
         ):
             return stored.record.version
-        if expected_version_id is not None and expected_version_id != current:
-            raise VersionConflictError(stored.record.key, expected_version_id, current)
         network = self.get_network(name, version_id=current)
         network.snapshot_weightings = weightings
         return self.save_network(
@@ -1248,7 +1248,9 @@ class Project:
     ) -> VersionInfo:
         """Given ``expected_version_id``, a save of a stored network lands only while that
         version is still its current one, and raises VersionConflictError otherwise. A
-        network never saved is created, as without it."""
+        network never saved is created, as without it. Raises
+        InvalidSnapshotWeightingsError, writing nothing, for a weighting whose count is not
+        the snapshot count."""
         return self._write_the_saved_version(
             network,
             title=title,
@@ -1328,6 +1330,7 @@ class Project:
                 f"network {network.name!r} was read without its series' values, so only its "
                 "own save can write it"
             )
+        network.model.validate_snapshot_weightings()
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"

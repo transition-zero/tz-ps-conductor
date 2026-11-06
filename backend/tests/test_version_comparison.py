@@ -161,7 +161,9 @@ def test_a_weighting_summary_lists_five_values_most_common_first_and_counts_the_
     project: Project,
 ) -> None:
     # Arrange
-    objective = [1.0] * 594 + [2.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    # Each value is first seen in the reverse of its frequency order, so an order of
+    # first appearance cannot pass for most common first.
+    objective = [6.0] + [5.0] * 2 + [4.0] * 3 + [3.0] * 4 + [2.0] * 5 + [1.0] * 585
     current = project.update_snapshot_weightings(
         "baseline", {"objective": objective}, title="weigh"
     ).version_id
@@ -173,10 +175,10 @@ def test_a_weighting_summary_lists_five_values_most_common_first_and_counts_the_
     compared = {entry.name: entry for entry in comparison.snapshot_weightings.weightings}
     summary = compared["objective"].to_summary
     assert [(entry.value, entry.snapshots) for entry in summary.values] == [
-        (1.0, 594),
-        (2.0, 2),
-        (3.0, 1),
-        (4.0, 1),
-        (5.0, 1),
+        (1.0, 585),
+        (2.0, 5),
+        (3.0, 4),
+        (4.0, 3),
+        (5.0, 2),
     ]
     assert summary.other_snapshots == 1
