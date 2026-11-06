@@ -67,8 +67,10 @@ concrete demands it.
 `biome.json` holds the `src/ui`, `src/sdk`, `src/lib` and `src/features` rows as one
 `noRestrictedImports` override each. Change a row there and in this table together.
 
+- **Biome bans no package that isn't installed here.** When a package is added that must
+  not be used somewhere, its ban comes with it.
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
-  it,** so each override repeats the global bans. A new global ban goes in all five.
+  it,** so a global ban goes in the top level and all four overrides.
 - **The overrides see only `@/` paths.** Cross a layer through `@/`; a relative import
   that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its

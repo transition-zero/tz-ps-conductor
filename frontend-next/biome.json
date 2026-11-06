@@ -39,31 +39,6 @@
 		"enabled": true,
 		"rules": {
 			"preset": "recommended",
-			"style": {
-				"noRestrictedImports": {
-					"level": "error",
-					"options": {
-						"patterns": [
-							{
-								"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
-								"message": "Components come from the shadcn CLI on Base UI, never Radix."
-							},
-							{
-								"group": ["@phosphor-icons/react", "@phosphor-icons/react/**"],
-								"message": "Icons are Lucide, never Phosphor."
-							},
-							{
-								"group": ["axios", "axios/**", "ky", "ky/**"],
-								"message": "Plain fetch; the SDK's customFetch is the one request path."
-							},
-							{
-								"group": ["@tanstack/react-start", "@tanstack/react-start/**"],
-								"message": "Router-only, not TanStack Start."
-							}
-						]
-					}
-				}
-			},
 			"nursery": {
 				"noTailwindArbitraryValue": "error",
 				"noTailwindRawColors": "error",
@@ -101,28 +76,6 @@
 							"level": "error",
 							"options": {
 								"patterns": [
-									{
-										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
-										"message": "Components come from the shadcn CLI on Base UI, never Radix."
-									},
-									{
-										"group": [
-											"@phosphor-icons/react",
-											"@phosphor-icons/react/**"
-										],
-										"message": "Icons are Lucide, never Phosphor."
-									},
-									{
-										"group": ["axios", "axios/**", "ky", "ky/**"],
-										"message": "Plain fetch; the SDK's customFetch is the one request path."
-									},
-									{
-										"group": [
-											"@tanstack/react-start",
-											"@tanstack/react-start/**"
-										],
-										"message": "Router-only, not TanStack Start."
-									},
 									{
 										"group": [
 											"@tanstack/react-query",
@@ -172,28 +125,6 @@
 							"options": {
 								"patterns": [
 									{
-										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
-										"message": "Components come from the shadcn CLI on Base UI, never Radix."
-									},
-									{
-										"group": [
-											"@phosphor-icons/react",
-											"@phosphor-icons/react/**"
-										],
-										"message": "Icons are Lucide, never Phosphor."
-									},
-									{
-										"group": ["axios", "axios/**", "ky", "ky/**"],
-										"message": "Plain fetch; the SDK's customFetch is the one request path."
-									},
-									{
-										"group": [
-											"@tanstack/react-start",
-											"@tanstack/react-start/**"
-										],
-										"message": "Router-only, not TanStack Start."
-									},
-									{
 										"group": ["@/ui", "@/ui/**"],
 										"message": "src/sdk may not import src/ui."
 									},
@@ -226,28 +157,6 @@
 							"options": {
 								"patterns": [
 									{
-										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
-										"message": "Components come from the shadcn CLI on Base UI, never Radix."
-									},
-									{
-										"group": [
-											"@phosphor-icons/react",
-											"@phosphor-icons/react/**"
-										],
-										"message": "Icons are Lucide, never Phosphor."
-									},
-									{
-										"group": ["axios", "axios/**", "ky", "ky/**"],
-										"message": "Plain fetch; the SDK's customFetch is the one request path."
-									},
-									{
-										"group": [
-											"@tanstack/react-start",
-											"@tanstack/react-start/**"
-										],
-										"message": "Router-only, not TanStack Start."
-									},
-									{
 										"group": ["@/features", "@/features/**"],
 										"message": "src/lib may not import src/features."
 									},
@@ -271,28 +180,6 @@
 							"level": "error",
 							"options": {
 								"patterns": [
-									{
-										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
-										"message": "Components come from the shadcn CLI on Base UI, never Radix."
-									},
-									{
-										"group": [
-											"@phosphor-icons/react",
-											"@phosphor-icons/react/**"
-										],
-										"message": "Icons are Lucide, never Phosphor."
-									},
-									{
-										"group": ["axios", "axios/**", "ky", "ky/**"],
-										"message": "Plain fetch; the SDK's customFetch is the one request path."
-									},
-									{
-										"group": [
-											"@tanstack/react-start",
-											"@tanstack/react-start/**"
-										],
-										"message": "Router-only, not TanStack Start."
-									},
 									{
 										"group": ["@/routes", "@/routes/**"],
 										"message": "src/features may not import src/routes."

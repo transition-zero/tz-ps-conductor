@@ -14,11 +14,6 @@ const RESTYLED = [
 	`);`,
 ].join("\n");
 
-const PHOSPHOR = [
-	`import { SunIcon } from "@phosphor-icons/react";`,
-	`export const Fixture = () => <SunIcon />;`,
-].join("\n");
-
 const LUCIDE = [
 	`import { SunIcon } from "lucide-react";`,
 	`export const Fixture = () => <SunIcon />;`,
@@ -83,17 +78,6 @@ test("the same file in src/ui passes", () => {
 
 	// Assert
 	expect(categories).toEqual([]);
-});
-
-test.each([
-	"src/features/projects/fixture.tsx",
-	"src/ui/components/fixture.tsx",
-])("a Phosphor icon in %s fails", (file) => {
-	// Act
-	const categories = lint(file, PHOSPHOR);
-
-	// Assert
-	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
 });
 
 test("a Lucide icon in a feature passes", () => {

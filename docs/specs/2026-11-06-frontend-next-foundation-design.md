@@ -173,7 +173,7 @@ All sixteen were decided by the owner on 6 Nov 2026.
   instead: one `noRestrictedImports` override each for `src/ui`, `src/sdk`, `src/lib` and
   `src/features`, banning the `@/` paths of the layers they may not import, plus
   `@tanstack/react-query` and the `fetch` global in `src/ui`. An override replaces the
-  top-level list, so each repeats the global bans. Dropped with the script: relative
+  top-level list, so a global ban would be repeated in each. Dropped with the script: relative
   imports across layers, the `src/test` rule, the `src/` layout, the `ag-grid`/`uplot`
   confinement, and the `react-is`, `styles.css` and MSW `setup.ts` checks.
 - **Not copied:** `fixtures.ts`, `networks.ts`, `series.ts`, `explorer.ts`, `run-log.ts`,
@@ -241,12 +241,13 @@ All sixteen were decided by the owner on 6 Nov 2026.
     `noTailwindRestyledComponents`, with the `"tailwind": { "stylesheet": "./src/ui/styles.css" }`
     key, and `scripts/biome-lint.test.ts`.
 - The rules apply with **no exemption list**, since the tree starts clean.
-- `noRestrictedImports` is flipped: Lucide allowed, `@phosphor-icons/react` banned.
+- Biome bans no package that isn't installed in `frontend-next`, so the Radix, Phosphor,
+  Lucide, `axios`/`ky` and TanStack Start bans `frontend/` carries are not copied.
 - Not taken: #1472's `check-boundaries.ts` changes (no checker here), its `ui-toolkit`
   folder and layer, its `@transitionzero/ui` alias, and Storybook.
 - #1472 is closed unmerged once this rung merges.
 
-**Decision:** as above.
+**Decision:** as above. **Amended** by the owner on 6 Nov 2026: no ban on a package that is not installed.
 
 ### 12. How does local development run both trees? — **Decided**
 
@@ -362,7 +363,7 @@ and the prototype's location.
 | `make install` then `make dev` serves :3000 and :5173; :5173 shows the capabilities and the toggle switches light and dark in Figtree | manual on a fresh clone; the smoke spec covers the capabilities in both themes |
 | The index shows the server's capabilities | the index route's Vitest + MSW test |
 | `pnpm dlx shadcn add <primitive>` writes under `src/ui/components/` and passes Biome and `tsc` with no edits | manual in rung 3's PR, the result recorded in its description |
-| `make -C frontend-next lint` fails on a raw colour or arbitrary value outside `src/ui`, a Phosphor import, a layer break | `scripts/biome-lint.test.ts` |
+| `make -C frontend-next lint` fails on a raw colour or arbitrary value outside `src/ui`, a layer break | `scripts/biome-lint.test.ts` |
 | Token and theme behaviour | `src/ui/styles.test.ts`, `src/ui/components/theme.test.tsx` |
 | A contract edit commits a regenerated `frontend-next/src/sdk/generated/` | manual in rung 2's PR: touch `core-api.yaml`, commit, show the SDK in the same commit |
 | Nothing changes under the untouched paths | `git diff --stat main...` over E0's final rung, in its PR description |
