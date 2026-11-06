@@ -49,13 +49,8 @@
 								"message": "Components come from the shadcn CLI on Base UI, never Radix."
 							},
 							{
-								"group": [
-									"lucide-react",
-									"lucide-react/**",
-									"lucide",
-									"lucide/**"
-								],
-								"message": "Icons are Phosphor, never Lucide."
+								"group": ["@phosphor-icons/react", "@phosphor-icons/react/**"],
+								"message": "Icons are Lucide, never Phosphor."
 							},
 							{
 								"group": ["axios", "axios/**", "ky", "ky/**"],
@@ -68,8 +63,16 @@
 						]
 					}
 				}
+			},
+			"nursery": {
+				"noTailwindArbitraryValue": "error",
+				"noTailwindRawColors": "error",
+				"noTailwindRestyledComponents": "error"
 			}
 		}
+	},
+	"tailwind": {
+		"stylesheet": "./src/ui/styles.css"
 	},
 	"javascript": {
 		"formatter": {
@@ -77,6 +80,18 @@
 		}
 	},
 	"overrides": [
+		{
+			"includes": ["**/src/ui/**"],
+			"linter": {
+				"rules": {
+					"nursery": {
+						"noTailwindArbitraryValue": "off",
+						"noTailwindRawColors": "off",
+						"noTailwindRestyledComponents": "off"
+					}
+				}
+			}
+		},
 		{
 			"includes": ["**/src/ui/**"],
 			"linter": {
@@ -92,12 +107,10 @@
 									},
 									{
 										"group": [
-											"lucide-react",
-											"lucide-react/**",
-											"lucide",
-											"lucide/**"
+											"@phosphor-icons/react",
+											"@phosphor-icons/react/**"
 										],
-										"message": "Icons are Phosphor, never Lucide."
+										"message": "Icons are Lucide, never Phosphor."
 									},
 									{
 										"group": ["axios", "axios/**", "ky", "ky/**"],
@@ -164,12 +177,10 @@
 									},
 									{
 										"group": [
-											"lucide-react",
-											"lucide-react/**",
-											"lucide",
-											"lucide/**"
+											"@phosphor-icons/react",
+											"@phosphor-icons/react/**"
 										],
-										"message": "Icons are Phosphor, never Lucide."
+										"message": "Icons are Lucide, never Phosphor."
 									},
 									{
 										"group": ["axios", "axios/**", "ky", "ky/**"],
@@ -220,12 +231,10 @@
 									},
 									{
 										"group": [
-											"lucide-react",
-											"lucide-react/**",
-											"lucide",
-											"lucide/**"
+											"@phosphor-icons/react",
+											"@phosphor-icons/react/**"
 										],
-										"message": "Icons are Phosphor, never Lucide."
+										"message": "Icons are Lucide, never Phosphor."
 									},
 									{
 										"group": ["axios", "axios/**", "ky", "ky/**"],
@@ -268,12 +277,10 @@
 									},
 									{
 										"group": [
-											"lucide-react",
-											"lucide-react/**",
-											"lucide",
-											"lucide/**"
+											"@phosphor-icons/react",
+											"@phosphor-icons/react/**"
 										],
-										"message": "Icons are Phosphor, never Lucide."
+										"message": "Icons are Lucide, never Phosphor."
 									},
 									{
 										"group": ["axios", "axios/**", "ky", "ky/**"],

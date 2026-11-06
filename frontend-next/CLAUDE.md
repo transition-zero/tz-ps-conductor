@@ -95,6 +95,9 @@ concrete demands it.
 
 - Add components with `pnpm dlx shadcn@latest add <component>`; they land flat in
   `src/ui/components/`. Flat directories, not atomic design.
+- **Outside `src/ui`, a class names a token from `src/ui/styles.css`.** Biome's Tailwind
+  rules reject a raw colour, an arbitrary value or a restyled component there, with no
+  exemption list; a missing token is added to `styles.css`, not worked around.
 - **A piece used a second time moves to `src/ui`.**
 - **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR to
   `main` with nothing else in it.** Another epic that needs it waits for that PR or
