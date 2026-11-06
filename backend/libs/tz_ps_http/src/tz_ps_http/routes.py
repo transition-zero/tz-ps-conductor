@@ -3122,7 +3122,10 @@ def query_run_measures(
     run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
 ) -> schemas.RunMeasures:
     key, version = runner.get_authored_version(run_id)
-    status = read_measure_status(runner.networks, key, version)
+    try:
+        status = read_measure_status(runner.networks, key, version)
+    except (NetworkNotFoundError, VersionNotFoundError) as gone:
+        raise UnknownResultError(run_id) from gone
     table = runner.read_run_values(run_id, build_run_values_query(body))
     return build_run_measures(
         run_id, body, table, status.computing, build_unavailable_measures(status.failed)

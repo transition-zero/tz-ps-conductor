@@ -79,6 +79,14 @@ Feature: Query the measures a run computed
     Then the API answers 404
     And the problem is a "run-not-found"
 
+  Scenario: The measures of a run whose version an unversioned warehouse replaced have expired
+    Given a running API against an empty unversioned warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And every measure of the run is queried
+    Then the API answers 409
+    And the problem is a "results-expired"
+
   Scenario: A run solved before its measures says they are still being computed
     Given a running API against an empty warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline" solved before measures
