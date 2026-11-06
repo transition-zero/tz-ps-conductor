@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate, build_snapshots
 from tests.acceptance.support.alias import optional
-from tests.acceptance.support.warehouses import NETWORK, PROJECT, WarehouseFromBefore
+from tests.acceptance.support.warehouses import NETWORK, PROJECT, SERIES, WarehouseFromBefore
 
 if TYPE_CHECKING:
     from tests.acceptance.dsl.root import Dsl
@@ -48,4 +48,4 @@ class ProjectDsl:
 
     def has_warehouse_from_before(self, kind: str) -> None:
         self._root.start_own_server(self._root.restore_warehouse(WarehouseFromBefore(kind)))
-        self._root.drivers.network.has_network_from_before(PROJECT, NETWORK)
+        self._root.drivers.network.has_network_from_before(PROJECT, NETWORK, SERIES)

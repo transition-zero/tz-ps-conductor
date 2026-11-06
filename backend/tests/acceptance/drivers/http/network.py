@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from tests.acceptance.drivers.interfaces import Weighting
+    from tests.acceptance.drivers.interfaces import SeriesKey, Weighting
     from tests.acceptance.dsl.templates import NetworkTemplate
 
 _NOT_YET = "the http driver does not reach snapshot weightings yet"
@@ -29,7 +29,9 @@ class HttpNetworkDriver:
     ) -> None:
         raise NotImplementedError(_NOT_YET)
 
-    def has_network_from_before(self, project: str, network: str) -> None:
+    def has_network_from_before(
+        self, project: str, network: str, series: Mapping[SeriesKey, Sequence[float]]
+    ) -> None:
         raise NotImplementedError(_NOT_YET)
 
     def has_series(

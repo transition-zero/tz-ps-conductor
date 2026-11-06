@@ -4,7 +4,7 @@ and staging space. A caller with its own goes through
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -54,6 +54,7 @@ from tz_ps_models import (
     parse_network_without_series,
 )
 from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.snapshot_weightings import normalise_snapshot_weightings
 from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -1119,6 +1120,40 @@ class Project:
             title,
             description=description,
             expected_version_id=current,
+        )
+
+    def update_snapshot_weightings(
+        self,
+        name: str,
+        weightings: Mapping[str, Sequence[float]],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the snapshot weightings of one of this project's networks, as the
+        ``Network.snapshot_weightings`` setter does, dropping the results. The weightings
+        already held write nothing and answer the current version.
+
+        A stale ``expected_version_id`` raises VersionConflictError before the weightings
+        are checked. Raises InvalidSnapshotWeightingsError before anything is written. The
+        write is guarded on the version checked, as ``update_constraints``'s is.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key)
+        current = stored.record.version.version_id
+        checked = _build_model_for_check(stored)
+        checked.set_snapshot_weightings(weightings)
+        if checked.snapshot_weightings == normalise_snapshot_weightings(
+            stored.document.get("snapshot_weightings")
+        ):
+            return stored.record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(stored.record.key, expected_version_id, current)
+        network = self.get_network(name, version_id=current)
+        network.snapshot_weightings = weightings
+        return self.save_network(
+            network, title=title, description=description, expected_version_id=current
         )
 
     def check_constraints(

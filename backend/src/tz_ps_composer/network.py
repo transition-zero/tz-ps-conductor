@@ -54,6 +54,7 @@ from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.constraints import normalise_constraints
 from tz_ps_models.derived_values import normalise_derived_values
 from tz_ps_models.parameter import ValueKind
+from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
 from tz_ps_models.values import (
     Refusal,
     build_written_value,
@@ -284,11 +285,13 @@ class Network:
         the counts and the one curve rule that needs no framework: that a curve does not
         start above 0.
 
-        Then the custom constraints, raising InvalidConstraintsError, or
+        Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
+        custom constraints, raising InvalidConstraintsError, or
         ConstraintsNotSupportedError for a framework that takes none, and then the derived
         values, raising InvalidDerivedValuesError.
         """
         self._model.validate_values()
+        self._model.validate_snapshot_weightings()
         self._model.validate_constraints()
         self._model.validate_derived_values()
 
@@ -501,6 +504,19 @@ class Network:
         self._model.constraints = normalise_constraints(constraints)
         if self._model.constraints != previous:
             self._model.clear_results()
+
+    @property
+    def snapshot_weightings(self) -> dict[str, tuple[float, ...]]:
+        """Every weighting the framework declares, each with one value per snapshot."""
+        return self._model.build_snapshot_weightings()
+
+    @snapshot_weightings.setter
+    def snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
+        """Replaces every weighting: a name left out is 1 at every snapshot. A change drops
+        the results. Raises InvalidSnapshotWeightingsError, changing nothing, for a name the
+        framework does not declare, a count that is not the snapshot count, or a value
+        that is negative or not finite."""
+        self._model.set_snapshot_weightings(weightings)
 
     @property
     def derived_values(self) -> tuple[DerivedValue, ...]:
@@ -1101,6 +1117,7 @@ class Network:
         While the network holds an input series, any change raises
         TimestepsHaveSeriesError, a subset included: every series is aligned to the axis
         by position. An output series does not hold it, and a change drops the results.
+        A change also weighs each new snapshot 1.
         """
         normalised = normalise_timesteps(timesteps)
         held_timesteps = self._model.timesteps
@@ -1110,12 +1127,13 @@ class Network:
             return
         if held := self._model.list_input_series():
             raise TimestepsHaveSeriesError(tuple(held))
+        self._model.snapshot_weightings = {}
         self._model.timesteps = normalised
         self._model.clear_results()
 
     def slice_timesteps(self, keep: Sequence[str]) -> None:
         """Keep only the timesteps labelled ``keep``, in axis order, and cut every series
-        to them. Drops the results, unless every label is kept.
+        and snapshot weighting to them. Drops the results, unless every label is kept.
 
         Raises TimestepsSliceRefusedError, changing nothing, when a label is not on the
         axis, repeats, or is out of axis order, or when ``keep`` is empty.
@@ -1134,6 +1152,9 @@ class Network:
                 component.set_parameter(
                     parameter.model_copy(update={"values": values}), check_capability=False
                 )
+        self._model.snapshot_weightings = build_kept_snapshot_weightings(
+            self._model.snapshot_weightings, kept
+        )
         self._model.timesteps = tuple(self._model.timesteps[index] for index in kept)
         self._model.clear_results()
 

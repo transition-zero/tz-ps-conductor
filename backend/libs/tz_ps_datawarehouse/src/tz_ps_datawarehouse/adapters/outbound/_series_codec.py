@@ -24,6 +24,7 @@ from tz_ps_models import (
     list_component_keys,
 )
 from tz_ps_models.float_array import build_float_array, serialize_json_numbers
+from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
@@ -70,6 +71,7 @@ _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 """Two copies can be live in one statement, so each names its own table."""
 
 _KEPT_TIMESTEPS = "kept_timesteps"
+_SNAPSHOT_WEIGHTINGS = "snapshot_weightings"
 
 _SOURCE_NAME = "source_component_name"
 
@@ -224,9 +226,9 @@ def _build_identity(parameter: dict[str, Any]) -> SeriesIdentity:
 def build_document_with_kept_timesteps(
     document: dict[str, Any], kept: Sequence[int]
 ) -> dict[str, Any]:
-    """``document`` cut to the timesteps at ``kept``: the axis, each inline series' values,
-    and each parquet series' length. The parquet itself is cut by the copy that
-    ``SeriesToCopy.kept_timesteps`` names.
+    """``document`` cut to the timesteps at ``kept``: the axis, the snapshot weightings,
+    each inline series' values, and each parquet series' length. The parquet itself is cut
+    by the copy that ``SeriesToCopy.kept_timesteps`` names.
 
     Raises ValueError when ``kept`` is empty, not strictly increasing, or runs past the
     axis: the caller maps labels to indexes, so none of these reaches a person.
@@ -235,6 +237,9 @@ def build_document_with_kept_timesteps(
     _validate_kept_timesteps(kept, len(timesteps))
     cut = deepcopy(document)
     cut["timesteps"] = [timesteps[index] for index in kept]
+    weightings = build_kept_snapshot_weightings(cut.pop(_SNAPSHOT_WEIGHTINGS, None) or {}, kept)
+    if weightings:
+        cut[_SNAPSHOT_WEIGHTINGS] = {name: list(values) for name, values in weightings.items()}
     for parameter in cut.get(_PARAMETERS, []) or []:
         if not is_a_series(parameter):
             continue

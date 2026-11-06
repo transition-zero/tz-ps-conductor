@@ -27,6 +27,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.constraints import normalise_constraints
 from tz_ps_models.derived_values import normalise_derived_values
+from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
@@ -175,6 +176,7 @@ def build_fields(document: dict[str, Any], title: str, description: str) -> Vers
         timesteps=tuple(document["timesteps"]),
         constraints=tuple(document["constraints"]),
         derived_values=tuple(document.get("derived_values") or ()),
+        snapshot_weightings=document.get("snapshot_weightings") or None,
     )
 
 
@@ -244,6 +246,7 @@ def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionF
         timesteps=tuple(parent.row.timesteps),
         constraints=tuple(parent.row.constraints),
         derived_values=tuple(parent.row.derived_values),
+        snapshot_weightings=parent.row.snapshot_weightings,
     )
 
 
@@ -394,7 +397,14 @@ async def build_sliced_change(
     change = Change(
         removed_values=(*in_parent.outputs, *in_parent.input_series), copied_values=copied
     )
-    return change, replace(_build_cleared_fields(parent, request), timesteps=tuple(kept))
+    weightings = build_kept_snapshot_weightings(
+        parent.row.snapshot_weightings or {}, sliced.keep_indices
+    )
+    return change, replace(
+        _build_cleared_fields(parent, request),
+        timesteps=tuple(kept),
+        snapshot_weightings=weightings or None,
+    )
 
 
 @dataclass(frozen=True)

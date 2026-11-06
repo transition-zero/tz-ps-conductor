@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -8,6 +8,9 @@ if TYPE_CHECKING:
 
 Weighting = float | Sequence[float]
 """One value for every snapshot, or one value for each snapshot."""
+
+SeriesKey = tuple[str, str, str]
+"""A component type, a component name and an attribute."""
 
 
 class NetworkDriver(Protocol):
@@ -29,8 +32,11 @@ class NetworkDriver(Protocol):
         self, project: str, network: str, template: NetworkTemplate
     ) -> None: ...
 
-    def has_network_from_before(self, project: str, network: str) -> None:
-        """The network is already in the warehouse, saved before snapshot weightings."""
+    def has_network_from_before(
+        self, project: str, network: str, series: Mapping[SeriesKey, Sequence[float]]
+    ) -> None:
+        """The network is already in the warehouse, saved before snapshot weightings, holding
+        ``series``."""
         ...
 
     def has_series(

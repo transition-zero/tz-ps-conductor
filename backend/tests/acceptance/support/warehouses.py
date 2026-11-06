@@ -14,6 +14,8 @@ from tz_ps_testing.paths import BACKEND
 FIXTURES = BACKEND / "tests" / "fixtures" / "before_snapshot_weightings"
 PROJECT = "before-weightings"
 NETWORK = "baseline"
+SERIES = {("Load", "demand", "p_set"): (10.0, 20.0, 30.0, 40.0)}
+"""What `ci_scripts/build_warehouses_before_snapshot_weightings.py` saved."""
 
 
 class WarehouseFromBefore(StrEnum):

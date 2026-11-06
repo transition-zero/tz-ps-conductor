@@ -155,3 +155,28 @@ def _build_bus_network(**extra: Any) -> NetworkModel:
     attributes: dict[str, Any] = {"component_type": "Bus", "name": "zone_1", **extra}
     network.set_components([ComponentModel(**attributes)])
     return network
+
+
+def test_a_weighting_summary_lists_five_values_most_common_first_and_counts_the_rest(
+    project: Project,
+) -> None:
+    # Arrange
+    objective = [1.0] * 594 + [2.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    current = project.update_snapshot_weightings(
+        "baseline", {"objective": objective}, title="weigh"
+    ).version_id
+
+    # Act
+    comparison = project.compare_versions("baseline", current, current)
+
+    # Assert
+    compared = {entry.name: entry for entry in comparison.snapshot_weightings.weightings}
+    summary = compared["objective"].to_summary
+    assert [(entry.value, entry.snapshots) for entry in summary.values] == [
+        (1.0, 594),
+        (2.0, 2),
+        (3.0, 1),
+        (4.0, 1),
+        (5.0, 1),
+    ]
+    assert summary.other_snapshots == 1
