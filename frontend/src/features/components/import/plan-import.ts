@@ -1,7 +1,6 @@
 import { readValue } from "#/features/series/csv";
 import { unguardFormula } from "#/lib/formula-guard";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { type DraftRow, sameValue } from "../draft/draft";
 import { isSeriesCapable, type TypeSeries } from "../grid/grid-fields";
@@ -21,13 +20,8 @@ export type ExistingChoice = "update" | "skip" | "rename";
 
 export type RowState = "new" | "changed" | "unchanged" | "skipped" | "refused";
 
-/** Null clears the field. A curve is an object of breakpoints to values. */
-export type ImportValue =
-	| string
-	| number
-	| boolean
-	| null
-	| Readonly<Record<string, number>>;
+/** Null clears the field. */
+export type ImportValue = string | number | boolean | null;
 
 export interface PlannedRow {
 	row: number;
@@ -40,8 +34,6 @@ export interface PlannedRow {
 	target: DraftRow | undefined;
 	/** Only what the row changes, by attribute; empty unless new or changed. */
 	values: Readonly<Record<string, ImportValue>>;
-	/** Each whole series the row writes, by attribute; they go to the series draft. */
-	series: Readonly<Record<string, readonly ExtendedFloat[]>>;
 	problems: string[];
 	warnings: string[];
 }
@@ -67,8 +59,6 @@ export interface ImportTarget {
 	rows: readonly DraftRow[];
 	series: TypeSeries;
 	references: ReferenceNames;
-	/** Why no series array can go into the series draft; each is then left out with it. */
-	seriesRefusal?: string;
 }
 
 const TRUE = new Set(["true", "1", "yes"]);
@@ -79,7 +69,7 @@ const EXPORT_LABEL = /^(series · \S+|curve · \d+ points?)$/i;
 
 // The x coordinates a curve's keys may be written as, as the server reads them.
 
-type Cell = { skip: true } | Parsed | { series: ExtendedFloat[] };
+type Cell = { skip: true } | Parsed;
 
 const SKIP: Cell = { skip: true };
 
@@ -257,7 +247,6 @@ interface PlanContext {
 	description: ComponentTypeDescription;
 	series: TypeSeries;
 	references: ReferenceNames;
-	seriesRefusal: string | undefined;
 	allowed: Map<string, Allowed | undefined>;
 	fields: [string, FieldDescription][];
 	required: FieldDescription[];
@@ -295,7 +284,6 @@ function allowedFor(
 
 interface PlannedValues {
 	values: Record<string, ImportValue>;
-	series: Record<string, ExtendedFloat[]>;
 	leans: Lean[];
 }
 
@@ -307,9 +295,8 @@ function planValues(
 	problems: string[],
 	warnings: string[],
 ): PlannedValues {
-	const { file, series: held, fields, required, seriesRefusal } = context;
+	const { file, series: held, fields, required } = context;
 	const values: Record<string, ImportValue> = {};
-	const series: Record<string, ExtendedFloat[]> = {};
 	const leans: Lean[] = [];
 	const refused = new Set<string>();
 	for (const [header, field] of fields) {
@@ -322,19 +309,7 @@ function planValues(
 		if ("skip" in cell) {
 			continue;
 		}
-		if ("series" in cell) {
-			if (seriesRefusal === undefined) {
-				series[field.name] = cell.series;
-			} else {
-				warnings.push(`${header}: ${seriesRefusal}`);
-			}
-			continue;
-		}
-		if (
-			!Array.isArray(raw) &&
-			target !== undefined &&
-			held[field.name]?.[target.key] !== undefined
-		) {
+		if (target !== undefined && held[field.name]?.[target.key] !== undefined) {
 			warnings.push(`${field.name} holds a series; left as it is.`);
 			continue;
 		}
@@ -386,16 +361,12 @@ function planValues(
 	}
 	if (target === undefined) {
 		for (const field of required) {
-			if (
-				values[field.name] === undefined &&
-				series[field.name] === undefined &&
-				!refused.has(field.name)
-			) {
+			if (values[field.name] === undefined && !refused.has(field.name)) {
 				problems.push(`${field.display_name} is required.`);
 			}
 		}
 	}
-	return { values, series, leans };
+	return { values, leans };
 }
 
 // A reference to a name the file creates holds only while that row is still new, and
@@ -418,7 +389,7 @@ function dropStrandedLeans(planned: PlannedRow[], leans: Lean[][]) {
 				(lean.required ? row.problems : row.warnings).push(lean.message);
 			}
 			if (lost.some((lean) => lean.required)) {
-				planned[index] = { ...row, state: "refused", values: {}, series: {} };
+				planned[index] = { ...row, state: "refused", values: {} };
 				stranded = true;
 			}
 		}
@@ -444,7 +415,7 @@ function typeProblem(
  */
 export function planImport(
 	file: ComponentFile,
-	{ description, rows, series, references, seriesRefusal }: ImportTarget,
+	{ description, rows, series, references }: ImportTarget,
 	choice: ExistingChoice,
 ): ImportPlan | { problem: string } {
 	const mapped = mapColumns(description, file.headers, {
@@ -463,7 +434,6 @@ export function planImport(
 		description,
 		series,
 		references,
-		seriesRefusal,
 		allowed: new Map(),
 		fields: roles.flatMap(([text, column]) =>
 			column.role === "field" ? [[text, column.field]] : [],
@@ -534,20 +504,17 @@ export function planImport(
 	const leans: Lean[][] = [];
 	const planned = landed.map(
 		({ fileRow, fileName, landing, problems, warnings }): PlannedRow => {
-			const {
-				values,
-				series,
-				leans: rowLeans,
-			} = landing.skipped || problems.length > 0
-				? { values: {}, series: {}, leans: [] }
-				: planValues(
-						context,
-						fileRow,
-						landing.target,
-						created,
-						problems,
-						warnings,
-					);
+			const { values, leans: rowLeans } =
+				landing.skipped || problems.length > 0
+					? { values: {}, leans: [] }
+					: planValues(
+							context,
+							fileRow,
+							landing.target,
+							created,
+							problems,
+							warnings,
+						);
 			leans.push(rowLeans);
 			const state: RowState =
 				problems.length > 0
@@ -556,7 +523,7 @@ export function planImport(
 						? "skipped"
 						: landing.target === undefined
 							? "new"
-							: Object.keys(values).length + Object.keys(series).length > 0
+							: Object.keys(values).length > 0
 								? "changed"
 								: "unchanged";
 			return {
@@ -567,7 +534,6 @@ export function planImport(
 				state,
 				target: landing.target,
 				values: state === "refused" ? {} : values,
-				series: state === "refused" ? {} : series,
 				problems,
 				warnings,
 			};

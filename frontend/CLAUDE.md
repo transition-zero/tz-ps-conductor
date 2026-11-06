@@ -240,7 +240,7 @@ them is a review finding. Paths are under `src/`.
 | A component file planned row by row | `planImport` | `features/components/import/plan-import` |
 | The names a type's references may take | `referencedTypes`, `referenceNames` | `features/components/import/reference-names` |
 | The port-family member a key names | `familyMember` | `features/components/grid/grid-fields` |
-| A component file's plan written into the drafts | `applyImport`, `applySeries` | `features/components/import/apply-import` |
+| A component file's plan written into the drafts | `applyImport` | `features/components/import/apply-import` |
 | Importing a type's components from a file | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
