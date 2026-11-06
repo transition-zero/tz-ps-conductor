@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from tz_ps_expressions import MEASURES, find_measure
+from tz_ps_models import Dimension, ProblemSeverity
 
 from tz_ps_http.schemas import (
     ComparedDerivedValue,
@@ -13,6 +14,7 @@ from tz_ps_http.schemas import (
     ComparedMeasureCell,
     ComparedMeasureRow,
     ComparedRun,
+    ConstraintCheckProblem,
     DerivedValueResult,
     DerivedValueResults,
     MeasureQuery,
@@ -23,6 +25,12 @@ from tz_ps_http.schemas import (
 )
 
 _Group = tuple[str | None, ...]
+
+_DIFFERENT_TIME_AXES = ConstraintCheckProblem(
+    severity=ProblemSeverity.WARNING,
+    message="Not comparable: the runs are on different time axes.",
+    position=None,
+)
 
 
 @dataclass(frozen=True)
@@ -97,7 +105,7 @@ def _build_compared_measure(
             )
     return ComparedMeasure(
         name=name,
-        unit=declared.unit,
+        units=[declared.get_unit(reading.framework) for reading in readings],
         dimensions=list(declared.dimensions),
         absent_from=[
             reading.run.id
@@ -142,14 +150,11 @@ def _build_compared_derived_value(
             ),
             None,
         )
-        results.append(
-            held if held is None or is_shared else _build_without_values_per_timestep(held)
-        )
+        results.append(held if held is None or is_shared else _build_without_time_dimension(held))
     return ComparedDerivedValue(name=name, results=results)
 
 
-def _build_without_values_per_timestep(result: DerivedValueResult) -> DerivedValueResult:
-    if result.value is None:
+def _build_without_time_dimension(result: DerivedValueResult) -> DerivedValueResult:
+    if result.value is None or Dimension.TIME not in result.value.dimensions:
         return result
-    rows = [row.model_copy(update={"values": None}) for row in result.value.rows]
-    return result.model_copy(update={"value": result.value.model_copy(update={"rows": rows})})
+    return result.model_copy(update={"value": None, "problem": _DIFFERENT_TIME_AXES})

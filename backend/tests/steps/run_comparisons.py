@@ -56,15 +56,22 @@ def _find_cells(context: LifecycleContext, measure: str, group: dict[str, str]) 
     return cells
 
 
-def _find_derived_value_rows(context: LifecycleContext, name: str) -> list[dict[str, Any] | None]:
+def _find_derived_value_results(context: LifecycleContext, name: str) -> list[Any]:
     compared = next(held for held in _body(context)["derived_values"] if held["name"] == name)
+    results: list[Any] = compared["results"]
+    return results
+
+
+def _find_derived_value_rows(
+    context: LifecycleContext, name: str, component: str | None = None
+) -> list[dict[str, Any] | None]:
     rows: list[dict[str, Any] | None] = []
-    for result in compared["results"]:
+    for result in _find_derived_value_results(context, name):
         if result is None:
             rows.append(None)
             continue
         assert result["problem"] is None, result
-        (row,) = result["value"]["rows"]
+        (row,) = [held for held in result["value"]["rows"] if held["component"] == component]
         rows.append(row)
     return rows
 
@@ -158,6 +165,26 @@ def _(lifecycle_context: LifecycleContext, name: str, listed: str) -> None:
     _assert_totals(_find_derived_value_rows(lifecycle_context, name), listed)
 
 
+@then(parsers.parse('the compared derived value "{name}" of generator "{component}" is "{listed}"'))
+def _(lifecycle_context: LifecycleContext, name: str, component: str, listed: str) -> None:
+    _assert_totals(_find_derived_value_rows(lifecycle_context, name, component), listed)
+
+
+@then(
+    parsers.parse(
+        'compared derived value "{name}" is not compared, because the runs are on different '
+        "time axes"
+    )
+)
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    results = _find_derived_value_results(lifecycle_context, name)
+    assert results
+    for result in results:
+        assert result["value"] is None, result
+        assert result["problem"]["severity"] == "warning", result
+        assert "different time axes" in result["problem"]["message"], result
+
+
 @then(parsers.parse('compared derived value "{name}" is "{listed}" over time'))
 def _(lifecycle_context: LifecycleContext, name: str, listed: str) -> None:
     rows = _find_derived_value_rows(lifecycle_context, name)
@@ -226,23 +253,21 @@ def _(lifecycle_context: LifecycleContext, labels: str) -> None:
     assert _body(lifecycle_context)["timesteps"] == _parse_names(labels)
 
 
-@then("no compared value holds values per timestep")
+@then("no compared measure holds values per timestep")
 def _(lifecycle_context: LifecycleContext) -> None:
-    body = _body(lifecycle_context)
+    measures = _body(lifecycle_context)["measures"]
     measure_values = [
         cell["values"]
-        for measure in body["measures"]
+        for measure in measures
         for row in measure["rows"]
         for cell in row["cells"]
         if cell is not None
     ]
-    derived_values = [
-        row["values"]
-        for compared in body["derived_values"]
-        for result in compared["results"]
-        if result is not None and result["value"] is not None
-        for row in result["value"]["rows"]
-    ]
     assert measure_values
-    assert derived_values
-    assert all(values is None for values in [*measure_values, *derived_values]), body
+    assert all(values is None for values in measure_values), measures
+
+
+@then(parsers.parse('the compared "{measure}" is in "{units}"'))
+def _(lifecycle_context: LifecycleContext, measure: str, units: str) -> None:
+    held = _find_measure(lifecycle_context, measure)["units"]
+    assert held == _parse_names(units), held

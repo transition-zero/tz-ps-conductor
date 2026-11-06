@@ -37,20 +37,22 @@ Feature: Compare runs across versions, networks and projects
     And the comparison holds one derived value, named "total"
     And compared derived value "total" is "80, 80"
 
-  Scenario: Runs on different time axes leave per-timestep values out
+  Scenario: Across different time axes a derived value without time compares, and one over time does not
     Given a running API against an empty warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"
     And the run is kept as "baseline"
     And a succeeded run of the two-bus network over "t0, t1, t2" in "beta"/"longer"
     And the run is kept as "longer"
-    When the derived values of network "baseline" of "acme" are replaced with [{"name": "hourly", "expression": "sum(Generator.p, over=components)"}]
-    And the derived values of network "longer" of "beta" are replaced with [{"name": "hourly", "expression": "sum(Generator.p, over=components)"}]
+    When the derived values of network "baseline" of "acme" are replaced with [{"name": "total", "expression": "sum(Generator.p)"}, {"name": "per_generator", "expression": "sum(Generator.p, over=time)"}, {"name": "hourly", "expression": "sum(Generator.p, over=components)"}]
+    And the derived values of network "longer" of "beta" are replaced with [{"name": "total", "expression": "sum(Generator.p)"}, {"name": "per_generator", "expression": "sum(Generator.p, over=time)"}, {"name": "hourly", "expression": "sum(Generator.p, over=components)"}]
     And runs "baseline, longer" are compared over time
     Then the API answers 200
     And the compared runs share no time axis
-    And no compared value holds values per timestep
+    And no compared measure holds values per timestep
     And the compared "supply" of generator "wind_north" is "40, 60"
-    And compared derived value "hourly" is "80, 120"
+    And compared derived value "total" is "80, 120"
+    And the compared derived value "per_generator" of generator "wind_north" is "40, 60"
+    And compared derived value "hourly" is not compared, because the runs are on different time axes
 
   Scenario: Runs on one time axis keep their values per timestep
     Given a running API against an empty warehouse
@@ -110,3 +112,15 @@ Feature: Compare runs across versions, networks and projects
     Then the API answers 200
     And the "revenue" is absent from "calliope" alone
     And the compared "revenue" of the whole run holds a value for "pypsa" and a gap for "calliope"
+
+  @calliope
+  Scenario: Each run's measure is in its own framework's unit
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    And a succeeded run of the two-bus network in "beta"/"pypsa"
+    And the run is kept as "pypsa"
+    When a client submits a run for the Calliope network and polls it to completion
+    Then the Calliope run succeeds
+    When the Calliope run is kept as "calliope"
+    And runs "pypsa, calliope" are compared by nothing
+    Then the API answers 200
+    And the compared "optimal_capacity" is in "MW, power"
