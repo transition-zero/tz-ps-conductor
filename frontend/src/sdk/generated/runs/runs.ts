@@ -411,7 +411,7 @@ export const getCompareRunsUrl = () => {
 /**
  * Reads each run's measures as `POST /runs/{id}/measures:query` does and its
  * network's current derived values as `GET /runs/{id}/derived-values` does,
- * then lines them up by name. Writes nothing.
+ * then lines them up by name, derived values ignoring case. Writes nothing.
  * @summary Compare the measures and derived values of completed runs.
  */
 export const compareRuns = async (runComparisonQuery: RunComparisonQuery, options?: Parameters<typeof customFetch>[1]): Promise<RunComparison> => {

@@ -71,3 +71,16 @@ Feature: Checking a network's derived values as they are typed
     And the derived values [] are checked against network "ghost" of "acme"
     Then the API answers 404
     And the problem is a "network-not-found"
+
+  Scenario: A derived values check accepts an input held only as a series, as a save does
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 10.0 then 20.0 is uploaded for generator "gas"
+    And the derived values [{"name": "set", "expression": "sum(Generator.p_set)"}] are checked against the network
+    Then the API answers 200
+    And the derived values check reports
+      """
+      {"derived_values": [{"name": "set", "problems": []}]}
+      """
+    When the derived values of the network are replaced with [{"name": "set", "expression": "sum(Generator.p_set)"}]
+    Then the API answers 200

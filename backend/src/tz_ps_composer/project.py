@@ -1126,9 +1126,7 @@ class Project:
         """Check ``derived_values`` against the current version of one of this project's
         networks, as a save would, warnings included, and write nothing. No series is read."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return parse_network_without_series(stored.document).list_derived_value_problems(
-            derived_values
-        )
+        return _build_model_for_check(stored).list_derived_value_problems(derived_values)
 
     def slice_timesteps(
         self,
