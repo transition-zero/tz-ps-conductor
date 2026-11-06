@@ -66,6 +66,21 @@ Feature: Query the measures a run computed
     Then the API answers 200
     And the measures are "optimal_capacity, installed_capacity, supply, withdrawal, capex, opex, revenue"
 
+  Scenario: A PyPSA run's measures are in MW, MWh and currency
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When every measure of the run is queried
+    Then the API answers 200
+    And the measures are in these units
+      | measure            | unit     |
+      | optimal_capacity   | MW       |
+      | installed_capacity | MW       |
+      | supply             | MWh      |
+      | withdrawal         | MWh      |
+      | capex              | currency |
+      | opex               | currency |
+      | revenue            | currency |
+
   Scenario: A measure no framework declares is refused
     Given a running API against an empty warehouse
     And a succeeded run of the two-bus network in "acme"/"baseline"

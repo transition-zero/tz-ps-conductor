@@ -12,6 +12,7 @@ import {
 	getGetNetworkVersionMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
+import { getGetFrameworkConstraintVocabularyMockHandler } from "#/sdk/generated/registry/registry.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
 	getGetRunMockHandler,
@@ -227,6 +228,43 @@ describe("Measures", () => {
 				["gas", "3.6"],
 			]),
 		);
+	});
+
+	test("on a Calliope network the keys are the measure keys, with no carriers", async () => {
+		// Arrange
+		arrangeRun();
+		server.use(
+			getGetNetworkMockHandler(
+				network("Iberia 2035", "iberia-base", {
+					framework: "Calliope",
+					version_id: "v-10",
+					timesteps: TIMESTEPS,
+				}),
+			),
+			getGetFrameworkConstraintVocabularyMockHandler({
+				quantities: [],
+				filter_keys: ["name", "nodes", "techs", "carriers"],
+				measure_keys: ["nodes", "techs"],
+			}),
+		);
+		arrangeMeasures();
+		await renderTab("measures");
+		await findGrid();
+
+		// Act
+		await userEvent.click(screen.getByRole("combobox", { name: "Group by" }));
+
+		// Assert
+		const options = await screen.findAllByRole("option");
+		expect(options.map((option) => option.textContent)).toEqual([
+			"Component",
+			"Component type",
+			"Nodes",
+			"Techs",
+		]);
+		expect(
+			screen.queryByRole("combobox", { name: "Carriers" }),
+		).not.toBeInTheDocument();
 	});
 
 	test("a filter offers the values a key takes and keeps the ones chosen", async () => {

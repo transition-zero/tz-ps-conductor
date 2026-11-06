@@ -4,7 +4,7 @@ import hashlib
 import json
 import warnings
 from abc import abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
 
 _frameworks: dict[str, Framework] = {}
+_NAME_KEY = "name"
 _discover: Callable[[], None] | None = None
 
 
@@ -186,6 +187,7 @@ class Framework(Protocol):
             "solve_options": self.solve_options.model_dump(mode="json"),
             "supports_constraints": self.supports_constraints,
             "constraint_vocabulary": self.constraint_vocabulary.model_dump(mode="json"),
+            "measure_keys": self.measure_keys,
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -225,6 +227,14 @@ class Framework(Protocol):
         """The quantities a constraint may name and the filter keys each takes, which a
         client offers as completions. Empty for a framework that publishes none."""
         return ConstraintVocabulary()
+
+    @property
+    def measure_keys(self) -> Mapping[str, tuple[str, ...]]:
+        """The keys a run's measures may be grouped and filtered by besides a component's
+        type and name, each with the component fields it reads, the first one a component
+        holds. By default each filter key of ``constraint_vocabulary`` but ``name``, read
+        from the field of its own name."""
+        return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
 
     def check_constraints(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]

@@ -46,7 +46,6 @@ import {
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
 import { CancelRunButton } from "./cancel-run";
-import { DownloadResults } from "./download-results";
 import { RunConstraints } from "./run-constraints";
 import { RunDerivedValues } from "./run-derived-values";
 import { formatMoment, formatNetworkAsRead, isInFlight } from "./run-format";
@@ -232,7 +231,6 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 							>
 								Save as new network…
 							</SaveAsNetworkButton>
-							<DownloadResults run={run} solved={offered} history={history} />
 						</PageHeaderActions>
 					)
 				)}

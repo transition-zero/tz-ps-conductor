@@ -57,8 +57,6 @@ export interface DraftRow {
 	changed: readonly string[];
 }
 
-export const componentBody = (row: DraftRow) => row.body;
-
 export function emptyDraft(baseVersion: string): Draft {
 	return { baseVersion, entries: [] };
 }

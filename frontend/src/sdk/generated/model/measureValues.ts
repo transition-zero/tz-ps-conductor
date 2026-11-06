@@ -57,7 +57,7 @@ import type { MeasureValuesDimensionsItem } from './measureValuesDimensionsItem.
 
 export interface MeasureValues {
   name: string;
-  /** The base unit every value is in: `MW`, `MWh` or `currency`. The server never converts it. */
+  /** The run's framework's unit for the measure: `MW`, `MWh` or `currency` on PyPSA, and `power`, `energy` or `cost` on Calliope. Calliope fixes no units. The server never converts the values. */
   unit: string;
   /** `components` alone for a measure that does not vary over time, and `components` and `time` for one that does. */
   dimensions: MeasureValuesDimensionsItem[];

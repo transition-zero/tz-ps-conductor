@@ -1149,7 +1149,8 @@ export const getGetFrameworkConstraintVocabularyUrl = (framework: string,) => {
  * The quantities an expression may name inside `sum(...)`, each with the filter
  * keys it takes, for a client to offer as completions. A save or a
  * `check_network_constraints` refuses anything else. Empty for a framework that
- * publishes none.
+ * publishes none. `measure_keys` names the keys a run's measures may be grouped
+ * and filtered by.
  * @summary Read what a custom constraint of a network on this framework may name.
  */
 export const getFrameworkConstraintVocabulary = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<ConstraintVocabulary> => {
