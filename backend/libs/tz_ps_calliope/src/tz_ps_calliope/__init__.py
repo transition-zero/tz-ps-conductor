@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import cache
 from typing import Any
 
@@ -22,6 +22,7 @@ from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.component_classes import CalliopeComponent, build_component_class
 from tz_ps_calliope.component_types import build_component_types
 from tz_ps_calliope.constraints import (
+    MEASURE_KEYS,
     build_constraint_vocabulary,
     count_quantity_matches,
     list_constraint_problems,
@@ -59,6 +60,10 @@ class CalliopeFramework(Framework):
     @property
     def constraint_vocabulary(self) -> ConstraintVocabulary:
         return build_constraint_vocabulary()
+
+    @property
+    def measure_keys(self) -> Mapping[str, tuple[str, ...]]:
+        return MEASURE_KEYS
 
     def check_constraints(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]

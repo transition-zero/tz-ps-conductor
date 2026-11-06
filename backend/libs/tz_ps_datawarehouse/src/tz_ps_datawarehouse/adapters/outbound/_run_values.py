@@ -15,6 +15,7 @@ from tz_ps_models import (
     COMPUTED_MEASURES_KEY,
     FAILED_MEASURES_KEY,
     RUN_VALUES_COLUMNS,
+    Framework,
     MeasureFailure,
     RunValueGroup,
     RunValueKind,
@@ -46,7 +47,7 @@ _RUN_VALUE_TYPES = {
 }
 """As a solver writes them, for a file recording only failures."""
 
-_IDENTITY_FIELDS = {COMPONENT_TYPE_KEY: "component_type", COMPONENT_KEY: "name"}
+_IDENTITY_FIELDS = {COMPONENT_TYPE_KEY: ("component_type",), COMPONENT_KEY: ("name",)}
 
 _BUS = "bus"
 
@@ -259,8 +260,10 @@ def _create_component_table(
     columns: Mapping[str, str],
 ) -> None:
     """One row per component, holding the text of each key the query names. The identity
-    keys read the component's own type and name."""
+    keys read the component's own type and name, and another key the fields the network's
+    framework names for it, or else the field of its own name."""
     declared = ["component_type", "component_name", *(columns[key] for key in keys)]
+    fields = {**_read_measure_keys(str(document.get("framework_name") or "")), **_IDENTITY_FIELDS}
     connection.execute(
         f"CREATE TABLE {_COMPONENTS} ({', '.join(f'{column} VARCHAR' for column in declared)})"
     )
@@ -268,7 +271,7 @@ def _create_component_table(
         (
             str(component.get("component_type")),
             str(component.get("name")),
-            *(_read_key_text(component, key) for key in keys),
+            *(_read_key_text(component, fields.get(key, (key,))) for key in keys),
         )
         for component in document.get("components") or ()
     ]
@@ -278,8 +281,14 @@ def _create_component_table(
         )
 
 
-def _read_key_text(component: Mapping[str, Any], key: str) -> str | None:
-    held = component.get(_IDENTITY_FIELDS.get(key, key))
+def _read_measure_keys(framework_name: str) -> Mapping[str, tuple[str, ...]]:
+    if not Framework.is_registered(framework_name):
+        return {}
+    return Framework.get(framework_name).measure_keys
+
+
+def _read_key_text(component: Mapping[str, Any], fields: tuple[str, ...]) -> str | None:
+    held = next((component[field] for field in fields if field in component), None)
     if isinstance(held, bool) or not isinstance(held, (str, int, float)):
         return None
     return str(held)

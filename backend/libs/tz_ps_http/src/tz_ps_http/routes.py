@@ -2554,7 +2554,8 @@ def _build_solve_option(option: SolveOption, descriptions: bool) -> schemas.Solv
     tags=["registry"],
     description=(
         "The quantities a custom constraint of a network on this framework may name, each "
-        "with the filter keys it takes. Empty for a framework that publishes none."
+        "with the filter keys it takes, and the keys a run's measures may be grouped and "
+        "filtered by. Empty for a framework that publishes none."
     ),
 )
 def get_framework_constraint_vocabulary(
@@ -2562,7 +2563,10 @@ def get_framework_constraint_vocabulary(
 ) -> schemas.ConstraintVocabulary | Response:
     found = _get_installed_framework(framework)
     body = schemas.ConstraintVocabulary.model_validate(
-        found.constraint_vocabulary.model_dump(mode="json")
+        {
+            **found.constraint_vocabulary.model_dump(mode="json"),
+            "measure_keys": [*found.measure_keys],
+        }
     )
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 

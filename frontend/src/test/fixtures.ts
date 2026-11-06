@@ -300,6 +300,7 @@ export function pypsaConstraintVocabulary(): ConstraintVocabulary {
 			},
 		],
 		filter_keys: two,
+		measure_keys: two.filter((key) => key !== "name"),
 	};
 }
 

@@ -25,6 +25,41 @@ Feature: Calliope's measures and the built-ins it provides
     And derived value "hours" is the number 48
     And derived value "objective" is the Calliope run's objective
 
+  Scenario: A Calliope run's measures are in Calliope's own units, unscaled
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    When a client submits a run for the Calliope network and polls it to completion
+    Then the Calliope run succeeds
+    When the Calliope run is the run read
+    And every measure of the run is queried
+    Then the API answers 200
+    And the measures are in these units
+      | measure          | unit   |
+      | optimal_capacity | power  |
+      | supply           | energy |
+      | withdrawal       | energy |
+      | capex            | cost   |
+      | opex             | cost   |
+
+  # ac, a transmission tech, holds its measures on its Tech, which is its own tech and has
+  # no one node.
+  Scenario: A Calliope run's measures group and filter by each TechNode's tech and node
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    When a client submits a run for the Calliope network and polls it to completion
+    Then the Calliope run succeeds
+    When the Calliope run is the run read
+    And the run's "withdrawal" is queried by "techs" over time
+    Then the API answers 200
+    And the "withdrawal" has one group for each of "ac, demand_power"
+    When the run's "supply" is queried by "techs" where "nodes" is "region1"
+    Then the API answers 200
+    And the "supply" has one group for each of "ccgt"
+    When the run's "supply" is queried by "nodes" where "component_type" is "TechNode"
+    Then the API answers 200
+    And the "supply" has one group for each of "region1"
+    When the run's "withdrawal" is queried by "nodes" where "techs" is "demand_power"
+    Then the API answers 200
+    And the "withdrawal" has one group for each of "region2"
+
   Scenario Outline: A Calliope network refuses <case>, which Calliope does not provide
     Given a running API against an empty warehouse
     When project "acme" is created

@@ -62,6 +62,9 @@ _CARRIER_FLAGS: Final = {
 # A one-way link has no flow out at the node it leaves, and none in at the node it reaches.
 _ONE_WAY_EXCLUDED_END: Final = {"flow_out": "link_from", "flow_in": "link_to"}
 _SINGULAR: Final = {"techs": "tech", "nodes": "node", "carriers": "carrier"}
+MEASURE_KEYS: Final = {"nodes": ("node",), "techs": ("tech", NAME_KEY)}
+"""A TechNode's own node and tech; a transmission tech's measures are on its Tech, which is
+its own tech and has no one node. No run value holds a carrier, so ``carriers`` is not one."""
 _COMPARISONS: Final = frozenset(
     {
         FilterOperator.LESS,
