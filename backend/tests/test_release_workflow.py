@@ -165,7 +165,7 @@ def test_a_nightlys_notes_start_at_the_previous_nightly() -> None:
 
     assert _compact(jobs[plan]["outputs"]["previous"]) == "${{steps.plan.outputs.previous}}"
     assert _compact(step["env"]["PREVIOUS"]) == f"${{{{needs.{plan}.outputs.previous}}}}"
-    assert '--notes-start-tag "$PREVIOUS"' in step["run"]
+    assert '-f previous_tag_name="$PREVIOUS"' in step["run"]
 
 
 def test_only_a_dry_run_plans_past_a_nightly_already_on_the_date() -> None:
@@ -550,6 +550,8 @@ def test_the_release_carries_every_desktop_file_beside_the_wheel(workflow: str) 
     assert downloads == [{"pattern": "desktop-app-*", "merge-multiple": True, "path": "desktop"}]
     assert fnmatch.fnmatch(_desktop_upload()["with"]["name"], "desktop-app-*")
     assert "dist/* desktop/*" in create
+    assert "--generate-notes" not in create
+    assert '--notes-file "$RUNNER_TEMP/notes.md"' in create
 
 
 def test_a_release_builds_the_desktop_app_on_every_platform() -> None:

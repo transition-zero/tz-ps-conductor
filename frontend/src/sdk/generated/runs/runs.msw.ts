@@ -58,6 +58,7 @@ import {
 } from 'msw';
 import type {
   HttpResponseResolver,
+  PathParams,
   RequestHandlerOptions
 } from 'msw';
 
@@ -65,6 +66,8 @@ import type {
   DerivedValueResults,
   MeasureQuery,
   Run,
+  RunComparison,
+  RunComparisonQuery,
   RunCreate,
   RunLogPage,
   RunMeasures,
@@ -74,6 +77,7 @@ import type {
 
 import {
   getCancelRunResponseMock,
+  getCompareRunsResponseMock,
   getCreateRunResponseMock,
   getGetRunDerivedValuesResponseMock,
   getGetRunLogResponseMock,
@@ -83,7 +87,7 @@ import {
   getQueryRunMeasuresResponseMock
 } from './runs.faker.ts';
 
-export { getCreateRunResponseMock, getListRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock, getGetRunDerivedValuesResponseMock, getQueryRunMeasuresResponseMock } from './runs.faker.ts';
+export { getCreateRunResponseMock, getListRunsResponseMock, getCompareRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock, getGetRunDerivedValuesResponseMock, getQueryRunMeasuresResponseMock } from './runs.faker.ts';
 
 
 export const getCreateRunMockHandler = (overrideResponse?: Run | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }, RunCreate>>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
@@ -105,6 +109,18 @@ export const getListRunsMockHandler = (overrideResponse?: RunPage | ((info: Para
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getListRunsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCompareRunsMockHandler = (overrideResponse?: RunComparison | ((info: Parameters<HttpResponseResolver<PathParams, RunComparisonQuery>>[0]) => Promise<RunComparison> | RunComparison), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, RunComparisonQuery>('*/runs\\:compare', async (info: Parameters<HttpResponseResolver<PathParams, RunComparisonQuery>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCompareRunsResponseMock(),
       { status: 200
       })
   }, options)
@@ -184,6 +200,7 @@ export const getQueryRunMeasuresMockHandler = (overrideResponse?: RunMeasures | 
 export const getRunsMock = () => [
   getCreateRunMockHandler(),
   getListRunsMockHandler(),
+  getCompareRunsMockHandler(),
   getGetRunMockHandler(),
   getCancelRunMockHandler(),
   getGetRunLogMockHandler(),

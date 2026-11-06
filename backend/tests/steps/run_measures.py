@@ -127,7 +127,7 @@ def _(
 
     with monkeypatch.context() as patched:
         patched.setattr(HandoverSpace, "build_output_handover", build_without_run_values)
-        _run_two_bus_network(lifecycle_context, project, network)
+        run_two_bus_network(lifecycle_context, project, network)
 
 
 def _build_handovers() -> HandoverSpace:
@@ -190,16 +190,17 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(networks_type, "list_measure_failures", list_after_first_read)
 
 
-def _run_two_bus_network(
+def run_two_bus_network(
     lifecycle_context: LifecycleContext,
     project: str,
     network: str,
     extra_components: Sequence[dict[str, Any]] = (),
     series_change: dict[str, Any] | None = None,
+    timesteps: Sequence[str] = ("t0", "t1"),
 ) -> None:
     client = _client(lifecycle_context)
     create_project(client, project)
-    create_network(client, project, network, timesteps=("t0", "t1"))
+    create_network(client, project, network, timesteps=timesteps)
     added = add_components(client, (*TWO_BUS_COMPONENTS, *extra_components), project, network)
     assert all(response.status_code == 201 for response in added), [
         response.json() for response in added
@@ -219,7 +220,7 @@ def _run_two_bus_network(
 
 @given(parsers.parse('a succeeded run of the two-bus network in "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
-    _run_two_bus_network(lifecycle_context, project, network)
+    run_two_bus_network(lifecycle_context, project, network)
 
 
 @given(
@@ -229,7 +230,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     )
 )
 def _(lifecycle_context: LifecycleContext, extra: str, project: str, network: str) -> None:
-    _run_two_bus_network(lifecycle_context, project, network, json.loads(extra))
+    run_two_bus_network(lifecycle_context, project, network, json.loads(extra))
 
 
 @given(
@@ -241,7 +242,7 @@ def _(lifecycle_context: LifecycleContext, extra: str, project: str, network: st
 def _(
     lifecycle_context: LifecycleContext, series: str, extra: str, project: str, network: str
 ) -> None:
-    _run_two_bus_network(lifecycle_context, project, network, json.loads(extra), json.loads(series))
+    run_two_bus_network(lifecycle_context, project, network, json.loads(extra), json.loads(series))
 
 
 @when(parsers.parse('the run\'s "{measure}" is queried by component'))
@@ -341,6 +342,21 @@ def _(lifecycle_context: LifecycleContext, labels: str) -> None:
 def _(lifecycle_context: LifecycleContext, names: str) -> None:
     answered = [held["name"] for held in _body(lifecycle_context)["measures"]]
     assert answered == _parse_names(names)
+
+
+@then("the measures are in these units")
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
+    header, *rows = datatable
+    assert header == ["measure", "unit"], header
+    answered = [[held["name"], held["unit"]] for held in _body(lifecycle_context)["measures"]]
+    assert answered == rows, answered
+
+
+@then(parsers.parse('the "{measure}" has one group for each of "{values}"'))
+def _(lifecycle_context: LifecycleContext, measure: str, values: str) -> None:
+    (key,) = _body(lifecycle_context)["group_by"]
+    groups = [row["group"][key] for row in _find_measure(lifecycle_context, measure)["rows"]]
+    assert groups == _parse_names(values), groups
 
 
 @then(parsers.parse('every "{measure}" group\'s "{key}" is "{value}"'))

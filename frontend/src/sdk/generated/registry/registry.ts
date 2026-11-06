@@ -77,6 +77,7 @@ import type {
   ConstraintVocabulary,
   Error,
   Framework,
+  FrameworkMeasures,
   FrameworkPage,
   GetFrameworkComponentTypeParams,
   ListFrameworkComponentTypesParams,
@@ -1149,7 +1150,8 @@ export const getGetFrameworkConstraintVocabularyUrl = (framework: string,) => {
  * The quantities an expression may name inside `sum(...)`, each with the filter
  * keys it takes, for a client to offer as completions. A save or a
  * `check_network_constraints` refuses anything else. Empty for a framework that
- * publishes none.
+ * publishes none. `measure_keys` names the keys a run's measures may be grouped
+ * and filtered by.
  * @summary Read what a custom constraint of a network on this framework may name.
  */
 export const getFrameworkConstraintVocabulary = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<ConstraintVocabulary> => {
@@ -1285,6 +1287,164 @@ export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<Retu
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetFrameworkConstraintVocabularySuspenseQueryOptions(framework,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetFrameworkMeasuresUrl = (framework: string,) => {
+
+
+
+
+  return `/frameworks/${encodeURIComponent(String(framework))}/measures`
+}
+
+/**
+ * Each measure and built-in a derived value on a network of this framework may
+ * call, with the base unit its values are in and its dimensions, for a client
+ * to show. Empty for a framework that provides none.
+ * @summary Read the measures and built-ins a derived value on this framework may call.
+ */
+export const getFrameworkMeasures = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<FrameworkMeasures> => {
+
+  return customFetch<FrameworkMeasures>(getGetFrameworkMeasuresUrl(framework),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFrameworkMeasuresQueryKey = (framework: string,) => {
+    return [
+    `/frameworks/${framework}/measures`
+    ] as const;
+    }
+
+
+export const getGetFrameworkMeasuresQueryOptions = <TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFrameworkMeasuresQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFrameworkMeasures>>> = ({ signal }) => getFrameworkMeasures(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetFrameworkMeasuresQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkMeasures>>>
+export type GetFrameworkMeasuresQueryError = ErrorType<void | Error>
+
+
+export function useGetFrameworkMeasures<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFrameworkMeasures>>,
+          TError,
+          Awaited<ReturnType<typeof getFrameworkMeasures>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrameworkMeasures<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFrameworkMeasures>>,
+          TError,
+          Awaited<ReturnType<typeof getFrameworkMeasures>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrameworkMeasures<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the measures and built-ins a derived value on this framework may call.
+ */
+
+export function useGetFrameworkMeasures<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFrameworkMeasuresQueryOptions(framework,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetFrameworkMeasuresSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFrameworkMeasuresQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFrameworkMeasures>>> = ({ signal }) => getFrameworkMeasures(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetFrameworkMeasuresSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkMeasures>>>
+export type GetFrameworkMeasuresSuspenseQueryError = ErrorType<void | Error>
+
+
+export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the measures and built-ins a derived value on this framework may call.
+ */
+
+export function useGetFrameworkMeasuresSuspense<TData = Awaited<ReturnType<typeof getFrameworkMeasures>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkMeasures>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFrameworkMeasuresSuspenseQueryOptions(framework,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

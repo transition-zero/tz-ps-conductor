@@ -464,6 +464,10 @@ pairing (`tz_ps_pypsa/constraints.py:112-114`), Calliope from its input and vari
 **Decided:** A, by @jdunkerley in chat (2026-10-27). The evaluator carries left-out cells as a
 mask (decision 31).
 
+A division by zero in a cell that `where` leaves out is not an error: only a cell that a
+branch takes can raise, so `where(Generator.p > 0, Generator.p_nom_opt / Generator.p, 0)`
+works (@jdunkerley, 2026-11-06).
+
 ### 25. Calliope's spelling — **Decided**
 
 - **Option A: Calliope's components, as PyPSA's.** Calliope quantities are attributes of the
@@ -670,6 +674,14 @@ Minor choices, recorded for the owner to review:
 - **A derived-values-only update counts as "no change to the inputs"** (decision 27), so
   `GET …/results` without `version` keeps answering the last solve (`core-api.yaml:4053-4058`).
   The update variant sits beside `ConstraintsChange` (`tz_ps_datawarehouse/warehouse.py:119-130`).
+- **Conditions** (decisions 5, 24):
+  - The grammar takes a condition wherever a value may stand, and the check refuses one
+    outside `count`, `mean` and `where`, so the refusal says where a condition belongs.
+  - `and` and `or` are keywords that stay usable as names, as `in` and `like` are. `not`
+    cannot start a reference, since `not (a > b)` would also read as a call of `not`.
+  - A comparison with a gap on either side is a gap, as is `and` or `or` over one.
+    `count(condition)` counts the cells it holds for, and `mean(condition)` is the share
+    of its cells it holds for, both weighted by step hours.
 
 ## Changes by package
 

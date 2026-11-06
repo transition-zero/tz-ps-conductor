@@ -26,6 +26,7 @@ from tz_ps_models import (
     AuthoringStep,
     ComponentSelection,
     ConstraintCheck,
+    ConstraintProblem,
     CopiedFrom,
     CustomConstraint,
     DerivedValue,
@@ -494,9 +495,8 @@ class Project:
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
         record = stored.record
-        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(
-            parse_network_without_series(stored.document)
-        )
+        model = parse_network_without_series(stored.document)
+        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(model)
         if lookup is None:
             return None
         read_at = record.version.version_id
@@ -506,6 +506,7 @@ class Project:
             lambda selection: self._read_result_series(record, selection),
             lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
             is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+            metadata=model.metadata,
         )
 
     def _read_result_series(
@@ -1118,6 +1119,14 @@ class Project:
         Raises ConstraintsNotSupportedError for a framework that takes none."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
         return _build_model_for_check(stored).check_constraints(constraints)
+
+    def list_derived_value_problems(
+        self, name: str, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        """Check ``derived_values`` against the current version of one of this project's
+        networks, as a save would, warnings included, and write nothing. No series is read."""
+        stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
+        return _build_model_for_check(stored).list_derived_value_problems(derived_values)
 
     def slice_timesteps(
         self,

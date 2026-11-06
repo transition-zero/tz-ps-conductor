@@ -327,13 +327,15 @@ def _reference_literal(reference: FieldReference) -> str:
 
 
 # The outputs PyPSA solves as a decision variable of the linopy model, or as a linear
-# function of one (a link's p1 is minus the efficiency times its p). Every other output is
-# a result. A line's p0 and p1 are its variable s, which no constraint compiles yet.
+# function of one (a link's p1 is minus the efficiency times its p; a line's or
+# transformer's p0 is its s and p1 is minus s). Every other output is a result.
 _VARIABLE_OUTPUTS: dict[str, frozenset[str]] = {
     "Generator": frozenset({"p"}),
+    "Line": frozenset({"p0", "p1"}),
     "Link": frozenset({"p0", "p1"}),
     "StorageUnit": frozenset({"p_dispatch", "p_store", "state_of_charge"}),
     "Store": frozenset({"e", "p"}),
+    "Transformer": frozenset({"p0", "p1"}),
 }
 
 

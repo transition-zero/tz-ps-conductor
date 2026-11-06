@@ -8,7 +8,9 @@ import type { ConstraintVocabulary } from "#/sdk/generated/model/constraintVocab
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import type { Framework } from "#/sdk/generated/model/framework";
+import type { FrameworkMeasures } from "#/sdk/generated/model/frameworkMeasures";
 import type { FrameworkPage } from "#/sdk/generated/model/frameworkPage";
+import type { MeasureDescription } from "#/sdk/generated/model/measureDescription";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import type { NetworkPage } from "#/sdk/generated/model/networkPage";
@@ -300,6 +302,30 @@ export function pypsaConstraintVocabulary(): ConstraintVocabulary {
 			},
 		],
 		filter_keys: two,
+		measure_keys: two.filter((key) => key !== "name"),
+	};
+}
+
+export function pypsaMeasures(): FrameworkMeasures {
+	const each = ["components"] as MeasureDescription["dimensions"];
+	const overTime = ["components", "time"] as MeasureDescription["dimensions"];
+	return {
+		measures: [
+			{ name: "optimal_capacity", unit: "MW", dimensions: each },
+			{ name: "installed_capacity", unit: "MW", dimensions: each },
+			{ name: "supply", unit: "MWh", dimensions: overTime },
+			{ name: "withdrawal", unit: "MWh", dimensions: overTime },
+			{ name: "capex", unit: "currency", dimensions: each },
+			{ name: "opex", unit: "currency", dimensions: overTime },
+			{ name: "revenue", unit: "currency", dimensions: overTime },
+		],
+		built_ins: [
+			{ name: "capacity_factor", unit: "p.u.", dimensions: each },
+			{ name: "curtailment", unit: "MWh", dimensions: overTime },
+			{ name: "market_value", unit: "currency/MWh", dimensions: each },
+			{ name: "hours", unit: "h", dimensions: [] },
+			{ name: "objective", unit: "currency", dimensions: [] },
+		],
 	};
 }
 

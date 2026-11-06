@@ -37,6 +37,7 @@ export function ShellBreadcrumbs() {
 	const comparing = matchRoute({
 		to: "/projects/$project/networks/$name/versions/compare",
 	});
+	const comparingRuns = matchRoute({ to: "/runs/compare" }) !== false;
 	const seriesSet = matchRoute({
 		to: "/projects/$project/networks/$name/components/$type/series",
 	});
@@ -45,10 +46,14 @@ export function ShellBreadcrumbs() {
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
-					{id !== undefined ? (
-						<span className="px-2 py-1 font-semibold text-foreground">
+					{pathname === "/runs" ? (
+						<CrumbPage>Runs</CrumbPage>
+					) : id !== undefined || comparingRuns ? (
+						<BreadcrumbLink
+							render={<Link to="/runs" activeOptions={{ exact: true }} />}
+						>
 							Runs
-						</span>
+						</BreadcrumbLink>
 					) : pathname === "/projects" ? (
 						<CrumbPage>Projects</CrumbPage>
 					) : (
@@ -60,6 +65,11 @@ export function ShellBreadcrumbs() {
 				{id !== undefined && (
 					<Crumb>
 						<CrumbPage>{id}</CrumbPage>
+					</Crumb>
+				)}
+				{comparingRuns && (
+					<Crumb>
+						<CrumbPage>Compare</CrumbPage>
 					</Crumb>
 				)}
 				{project !== undefined && (
