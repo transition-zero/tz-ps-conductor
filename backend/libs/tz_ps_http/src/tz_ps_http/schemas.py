@@ -1090,7 +1090,7 @@ class ComparedMeasureRow(BaseModel):
 
 class ComparedMeasure(BaseModel):
     name: str
-    unit: str
+    units: list[str]
     dimensions: list[str]
     absent_from: list[str]
     rows: list[ComparedMeasureRow]

@@ -3192,7 +3192,8 @@ def _calculate_run_derived_values(
         "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "
         "network's current derived values as `GET /runs/{id}/derived-values` does, then "
         "lines them up by name. A value one run lacks is a gap, and a value per timestep "
-        "is answered only when every run is on the same time axis."
+        "is answered only when every run is on the same time axis; across different axes "
+        "a derived value over time is not compared."
     ),
 )
 def compare_runs(

@@ -61,7 +61,8 @@ import type { ComparedRun } from './comparedRun.ts';
  * by name, from each run's network's current list. A value one run lacks
  * is a gap: null in that run's place. A comparison never totals anything
  * itself, and a value per timestep is answered only when every run is on
- * the same time axis.
+ * the same time axis. Across different axes a derived value over time is
+ * not compared.
  */
 export interface RunComparison {
   /** In the order the query names them; every list below is indexed alike. */

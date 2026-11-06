@@ -57,8 +57,8 @@ import type { ComparedMeasureRow } from './comparedMeasureRow.ts';
 
 export interface ComparedMeasure {
   name: string;
-  /** The base unit every value is in, as `MeasureValues.unit` says. */
-  unit: string;
+  /** One per run: the unit its values are in, as `MeasureValues.unit` says for that run's framework. */
+  units: string[];
   dimensions: ComparedMeasureDimensionsItem[];
   /** The runs whose framework does not provide the measure, so that each of their cells is a gap. */
   absent_from: string[];

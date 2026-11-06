@@ -56,6 +56,6 @@ import type { DerivedValueResult } from './derivedValueResult.ts';
 
 export interface ComparedDerivedValue {
   name: string;
-  /** One per run, worked out from that run's results; null where its network lists no derived value of the name. Where the runs do not share a time axis, each row's `values` is null. */
+  /** One per run, worked out from that run's results; null where its network lists no derived value of the name. Where the runs do not share a time axis, a result over time has a null `value` and a `warning` problem saying it is not comparable. */
   results: (DerivedValueResult | null)[];
 }

@@ -2655,7 +2655,8 @@ components:
         by name, from each run's network's current list. A value one run lacks
         is a gap: null in that run's place. A comparison never totals anything
         itself, and a value per timestep is answered only when every run is on
-        the same time axis.
+        the same time axis. Across different axes a derived value over time is
+        not compared.
       required: [runs, timesteps, group_by, measures, derived_values]
       properties:
         runs:
@@ -2706,12 +2707,15 @@ components:
 
     ComparedMeasure:
       type: object
-      required: [name, unit, dimensions, absent_from, rows]
+      required: [name, units, dimensions, absent_from, rows]
       properties:
         name: {type: string}
-        unit:
-          type: string
-          description: The base unit every value is in, as `MeasureValues.unit` says.
+        units:
+          type: array
+          items: {type: string}
+          description: >-
+            One per run: the unit its values are in, as `MeasureValues.unit`
+            says for that run's framework.
         dimensions:
           type: array
           items:
@@ -2777,7 +2781,8 @@ components:
           description: >-
             One per run, worked out from that run's results; null where its
             network lists no derived value of the name. Where the runs do not
-            share a time axis, each row's `values` is null.
+            share a time axis, a result over time has a null `value` and a
+            `warning` problem saying it is not comparable.
 
     MeasureValues:
       type: object
