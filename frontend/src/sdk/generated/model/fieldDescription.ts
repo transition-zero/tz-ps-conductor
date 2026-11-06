@@ -55,6 +55,7 @@
 import type { AttributeKind } from './attributeKind.ts';
 import type { CurveSupport } from './curveSupport.ts';
 import type { FieldReference } from './fieldReference.ts';
+import type { ParameterGroup } from './parameterGroup.ts';
 import type { SeriesSupport } from './seriesSupport.ts';
 import type { ValueType } from './valueType.ts';
 
@@ -94,4 +95,11 @@ export interface FieldDescription {
      * @nullable
      */
   default_rank: number | null;
+  /** The group a client lists the field under, or null where the framework assigns none. */
+  group: ParameterGroup | null;
+  /**
+     * For an output, the `name` of the input of the same component type that it sits after and shares a group with; null for an input, and for an output with no such input.
+     * @nullable
+     */
+  paired_input: string | null;
 }

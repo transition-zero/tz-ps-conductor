@@ -2717,6 +2717,8 @@ def _build_field_description(
         curve=_build_curve_support(parameter_type.curve),
         references=_build_field_reference(parameter_type.references),
         default_rank=parameter_type.default_rank,
+        group=parameter_type.group,
+        paired_input=parameter_type.paired_input,
     )
 
 

@@ -89,6 +89,25 @@ class ValueType(StrEnum):
     STRING = "string"
 
 
+class ParameterGroup(StrEnum):
+    """The section a client lists an attribute under, declared in column order."""
+
+    BASICS = "basics"
+    ELECTRICAL = "electrical"
+    CAPACITY = "capacity"
+    COSTS = "costs"
+    OPERATION = "operation"
+    STORAGE = "storage"
+    UNIT_COMMITMENT = "unit_commitment"
+    MAINTENANCE = "maintenance"
+    EMISSIONS = "emissions"
+    CONSTRAINT = "constraint"
+    MODEL_SETTINGS = "model_settings"
+    TIME = "time"
+    SPORES = "spores"
+    RESULTS = "results"
+
+
 class CurveSupport(BaseModel):
     """What a piecewise curve on a field varies against.
 
@@ -206,6 +225,18 @@ class ParameterType(NamedModel):
         description=(
             "Where a client shows the field by default, counting from 1 among the type's "
             "inputs or among its outputs, or None where it is shown only on request"
+        ),
+    )
+
+    group: ParameterGroup | None = Field(
+        default=None, description="The group a client lists the field under, or None where unset"
+    )
+
+    paired_input: str | None = Field(
+        default=None,
+        description=(
+            "For an output, the input of the same component type it sits after and shares a "
+            "group with, or None"
         ),
     )
 
