@@ -8,6 +8,22 @@ trees.
 The root `CLAUDE.md` holds what spans the subprojects: pre-commit, secrets, specs,
 comments and docstrings. `.github/CLAUDE.md` holds the rules every workflow follows.
 
+## Design and code
+
+Two sources, and each decides one half.
+
+- **The design prototype decides what the user sees:** layout, spacing, type, colour,
+  motion, copy and interaction. It is a separate throwaway app; each epic names its
+  location and the files that draw its screens, and its numbered `D123` comments carry
+  the designer's reasoning. Read it for behaviour, then write the code to this tree's
+  rules. Its code is unreviewed: no file, component, hook or dependency comes over from
+  it.
+- **`frontend/` decides how the code is built:** routes, state, data fetching, the SDK and
+  tests. Port from it only what can be reshaped to match the design; a `frontend/` screen
+  is never the design.
+- **A state the prototype does not draw is undesigned.** Raise it on the issue rather
+  than build it from guesswork.
+
 ## Setting things up
 
 **Router-only, not TanStack Start.** Add-ons that assume Start (deployment adapters,

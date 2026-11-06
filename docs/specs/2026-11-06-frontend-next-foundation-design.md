@@ -13,7 +13,7 @@ chassis"), the design tokens and theme, and CI. E1 (shell), E2 (Home/Projects/Ne
 and E7 (Solve) branch from `main` once E0's last rung merges; E2 and E7 depend on E0 only,
 not on E1.
 
-`frontend/` stays as it is, a prototype frontend for exercising backend features, with
+`frontend/` stays as it is, the reference frontend for exercising backend features, with
 its in-flight stacks (James D's measures, Thomas's workflow runs, Jed's Sienna). Nothing is
 mirrored between the trees, and no PR or issue on `frontend/` is touched. The desktop app,
 its nightly beta builds, the Dockerfile, the wheel and the release workflows keep building
@@ -318,15 +318,21 @@ All sixteen were decided by the owner on 6 Nov 2026.
 
 - `frontend-next/CLAUDE.md` holds only rules that hold for the new tree: the layers and
   the boundary checker, route conventions, the committed generated SDK and its hook, the
-  Tailwind token rule, the shared-primitive rule, and the 1440×900 light-and-dark
-  screenshot-pair rule for visual PRs. It copies from `frontend/CLAUDE.md` only what still
-  holds, and follows the root `CLAUDE.md` Comments rules.
+  Tailwind token rule, the shared-primitive rule, the 1440×900 light-and-dark
+  screenshot-pair rule for visual PRs, and which source decides what: the design
+  prototype decides what the user sees and its code is never ported, `frontend/` decides
+  how the code is built, and a state the prototype does not draw is raised, not built. It
+  copies from `frontend/CLAUDE.md` only what still holds, and follows the root
+  `CLAUDE.md` Comments rules.
+- The design prototype's location stays out of the repo, which will be public:
+  the epic and each later epic's issues name it, and the files that draw their screens.
 - One index line in the root `CLAUDE.md` Layout:
   `frontend-next/  # the redesign (React SPA, pnpm + Vite). See frontend-next/CLAUDE.md: its rules.`
 - The spec, `docs/specs/2026-11-06-frontend-next-foundation-design.md`, committed with
   rung 1.
 
-**Decision:** as above.
+**Decision:** as above. **Amended** by the owner on 6 Nov 2026: the design-source rule
+and the prototype's location.
 
 ## Changes by package
 
