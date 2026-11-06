@@ -82,7 +82,7 @@ function serveAxis(timesteps: string[], series: NetworkSeriesIndexSeries = {}) {
 				version_id: "v-8",
 				timesteps: body.keep,
 			};
-			return version(8, "Sliced the time axis");
+			return { ...version(8, "Sliced the time axis"), warnings: [] };
 		}),
 	);
 	return state;

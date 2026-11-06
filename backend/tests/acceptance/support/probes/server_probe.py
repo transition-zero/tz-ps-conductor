@@ -15,12 +15,12 @@ _ROUTE_BY_SCENARIO = {"first": "projects", "second": "frameworks"}
 
 
 @pytest.mark.parametrize("scenario", list(_ROUTE_BY_SCENARIO))
-def test_probe(scenario: str, dsl: Dsl, acceptance_server: ComposerServer) -> None:
-    response = httpx.get(f"{acceptance_server.url}api/{_ROUTE_BY_SCENARIO[scenario]}")
+def test_probe(scenario: str, dsl: Dsl, composer_server: ComposerServer) -> None:
+    response = httpx.get(f"{composer_server.url}api/{_ROUTE_BY_SCENARIO[scenario]}")
     response.raise_for_status()
     record = {
-        "pid": acceptance_server.pid,
-        "warehouse_kind": acceptance_server.storage["warehouse_kind"],
+        "pid": composer_server.pid,
+        "warehouse_kind": composer_server.storage["warehouse_kind"],
         "alias": dsl.alias("acme"),
         "alias_again": dsl.alias("acme"),
     }

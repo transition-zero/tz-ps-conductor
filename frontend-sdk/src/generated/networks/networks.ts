@@ -106,6 +106,7 @@ import type {
   NetworkSeriesIndex,
   NetworkSeriesItem,
   NetworkSeriesWrite,
+  NetworkSnapshotWeightings,
   NetworkSummaryPage,
   NetworkTimesteps,
   NetworkUpdate,
@@ -115,7 +116,9 @@ import type {
   SeriesCsvSelection,
   SeriesPatch,
   SeriesValues,
+  SnapshotWeightings,
   TimestepsSlice,
+  TimestepsSliceWrite,
   UpdateNetworkSeriesParams,
   VersionRestore,
   WriteNetworkSeriesItemParams
@@ -1030,6 +1033,11 @@ export const useCopyNetwork = <TError = ErrorType<Error>,
  * network already holds writes nothing, and the body reports the current
  * version, whatever `If-Match` says.
  *
+ * A new axis weighs each snapshot 1 in every snapshot weighting, unless
+ * `snapshot_weightings` names other values. With the axis the network already
+ * holds, `snapshot_weightings` replaces its weightings as
+ * `PUT …/snapshot-weightings` does, and writes nothing when they are the same.
+ *
  * While any input series is held, every change is refused: extending,
  * reordering, relabelling and cutting alike, because each series is aligned to
  * the axis by position. Remove the series first.
@@ -1112,6 +1120,276 @@ export const useWriteNetworkTimesteps = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getWriteNetworkTimestepsMutationOptions(options), queryClient);
+    }
+    export const getGetNetworkSnapshotWeightingsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/snapshot-weightings`
+}
+
+/**
+ * Every snapshot weighting the network's framework declares, with one value
+ * for each snapshot. A snapshot weighting is the number of hours one snapshot
+ * stands for in a solve. A framework that declares none answers none.
+ * @summary Read a network's snapshot weightings.
+ */
+export const getNetworkSnapshotWeightings = async (project: string,
+    name: string, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSnapshotWeightings> => {
+
+  return customFetch<NetworkSnapshotWeightings>(getGetNetworkSnapshotWeightingsUrl(project,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetNetworkSnapshotWeightingsQueryKey = (project: string,
+    name: string,) => {
+    return [
+    `/projects/${project}/networks/${name}/snapshot-weightings`
+    ] as const;
+    }
+
+
+export const getGetNetworkSnapshotWeightingsQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkSnapshotWeightingsQueryKey(project,name);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>> = ({ signal }) => getNetworkSnapshotWeightings(project,name, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetNetworkSnapshotWeightingsQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>>
+export type GetNetworkSnapshotWeightingsQueryError = ErrorType<Error>
+
+
+export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>,
+          TError,
+          Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>,
+          TError,
+          Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read a network's snapshot weightings.
+ */
+
+export function useGetNetworkSnapshotWeightings<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkSnapshotWeightingsQueryOptions(project,name,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetNetworkSnapshotWeightingsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkSnapshotWeightingsQueryKey(project,name);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>> = ({ signal }) => getNetworkSnapshotWeightings(project,name, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetNetworkSnapshotWeightingsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>>
+export type GetNetworkSnapshotWeightingsSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read a network's snapshot weightings.
+ */
+
+export function useGetNetworkSnapshotWeightingsSuspense<TData = Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSnapshotWeightings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkSnapshotWeightingsSuspenseQueryOptions(project,name,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getWriteNetworkSnapshotWeightingsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/snapshot-weightings`
+}
+
+/**
+ * Saves a new version holding the weightings sent, in place of every one the
+ * network held. A weighting the framework declares and the body leaves out is
+ * 1 at every snapshot. Its results are dropped and the network reports
+ * `not_run`, as for any other edit. The weightings the network already holds
+ * write nothing, and the body reports the current version, whatever
+ * `If-Match` says.
+ *
+ * The weightings change no timestep label, so they can be written while the
+ * network holds input series.
+ * @summary Replace a network's snapshot weightings.
+ */
+export const writeNetworkSnapshotWeightings = async (project: string,
+    name: string,
+    snapshotWeightings: SnapshotWeightings, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NetworkVersion>(getWriteNetworkSnapshotWeightingsUrl(project,name),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(snapshotWeightings)
+  }
+);}
+
+
+
+
+
+export const getWriteNetworkSnapshotWeightingsMutationKey = () => ['writeNetworkSnapshotWeightings'] as const;
+
+export const getWriteNetworkSnapshotWeightingsMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkSnapshotWeightings>>, TError,WriteNetworkSnapshotWeightingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof writeNetworkSnapshotWeightings>>, TError,WriteNetworkSnapshotWeightingsMutationVariables, TContext> => {
+
+const mutationKey = getWriteNetworkSnapshotWeightingsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof writeNetworkSnapshotWeightings>>, WriteNetworkSnapshotWeightingsMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  writeNetworkSnapshotWeightings(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WriteNetworkSnapshotWeightingsMutationResult = NonNullable<Awaited<ReturnType<typeof writeNetworkSnapshotWeightings>>>
+    export type WriteNetworkSnapshotWeightingsMutationBody = SnapshotWeightings
+    export type WriteNetworkSnapshotWeightingsMutationError = ErrorType<Error>
+    export type WriteNetworkSnapshotWeightingsMutationVariables = {project: string;name: string;data: SnapshotWeightings}
+
+    /**
+ * @summary Replace a network's snapshot weightings.
+ */
+export const useWriteNetworkSnapshotWeightings = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkSnapshotWeightings>>, TError,WriteNetworkSnapshotWeightingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof writeNetworkSnapshotWeightings>>,
+        TError,
+        WriteNetworkSnapshotWeightingsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWriteNetworkSnapshotWeightingsMutationOptions(options), queryClient);
     }
     export const getWriteNetworkConstraintsUrl = (project: string,
     name: string,) => {
@@ -1615,11 +1893,15 @@ export const usePreviewNetworkExpression = <TError = ErrorType<Error>,
  * solved again; the results of earlier versions stay readable with `version`.
  * Keeping every label writes nothing, and the body reports the current version,
  * whatever `If-Match` says. A network holding no series is sliced the same way.
+ *
+ * Each snapshot weighting keeps the value of each kept snapshot. `warnings`
+ * says what the version answered holds that a solve may not expect, such as
+ * investment costs charged for part of a year (`part-year-investment`).
  * @summary Keep some of a network's timesteps, cutting every series to them.
  */
 export const sliceNetworkTimesteps = async (project: string,
     name: string,
-    timestepsSlice: TimestepsSlice, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+    timestepsSlice: TimestepsSlice, options?: Parameters<typeof customFetch>[1]): Promise<TimestepsSliceWrite> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -1635,7 +1917,7 @@ export const sliceNetworkTimesteps = async (project: string,
     }
     return headers;
   };
-return customFetch<NetworkVersion>(getSliceNetworkTimestepsUrl(project,name),
+return customFetch<TimestepsSliceWrite>(getSliceNetworkTimestepsUrl(project,name),
   {
     ...options,
     method: 'POST',
@@ -3022,8 +3304,9 @@ export const getCompareNetworkVersionsUrl = (project: string,
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
- * the description, the custom constraints by name, and the input series by
- * identity and length. Each version's results are left out, and no series'
+ * the description, the custom constraints by name, the snapshot weightings
+ * by name, and the input series by identity and length. Each version's
+ * results are left out, and no series'
  * values are read, so this is cheap whatever the network's size.
  *
  * Comparing a version with itself answers no difference. A file-backed

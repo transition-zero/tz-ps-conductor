@@ -5,7 +5,7 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 """
 
 import json
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
@@ -16,6 +16,7 @@ from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
+from tests.acceptance.support.server import ComposerServer, start_server
 from tests.support.expected_failures import (
     build_stale_names_check,
     mark_expected_failures,
@@ -472,3 +473,34 @@ def unregister_framework(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], Non
 @pytest.fixture
 def acme_framework(register_stub_framework: Callable[[str], Framework]) -> Framework:
     return register_stub_framework("acme-fw")
+
+
+@pytest.fixture(scope="session")
+def composer_server(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[ComposerServer]:
+    """One server for each worker, on a warehouse of its own: git, or PostgreSQL under
+    `--versioned-warehouse=postgresql`."""
+    root = tmp_path_factory.mktemp("warehouse")
+    if request.config.getoption(VERSIONED_WAREHOUSE_OPTION) != POSTGRESQL:
+        with start_server(_build_storage(root, WarehouseKind.GIT)) as server:
+            yield server
+        return
+    from tz_ps_testing.postgresql import create_test_database
+
+    database = create_test_database(request.getfixturevalue("postgresql_server"))
+    url = next(database)
+    try:
+        with start_server(_build_storage(root, WarehouseKind.POSTGRESQL, url)) as server:
+            yield server
+    finally:
+        next(database, None)
+
+
+def _build_storage(
+    root: Path, kind: WarehouseKind, warehouse_url: str | None = None
+) -> dict[str, str]:
+    storage = {"root_path": str(root), "warehouse_kind": kind.value}
+    if warehouse_url is not None:
+        storage["warehouse_url"] = warehouse_url
+    return storage
