@@ -19,10 +19,8 @@ export function TypeRail({
 			type={type}
 			label="Solved components"
 			summary="Read-only · outputs highlighted"
-			onExport={(table, format) => {
-				if (format === "csv") {
-					track("results_downloaded", { table: table.toLowerCase() });
-				}
+			onExport={(table) => {
+				track("results_downloaded", { table: table.toLowerCase() });
 			}}
 			typeLink={(urlToken, props) => (
 				<Link

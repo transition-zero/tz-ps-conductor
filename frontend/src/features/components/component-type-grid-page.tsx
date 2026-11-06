@@ -52,12 +52,11 @@ import { AddComponentSheet, type SheetSource } from "./add/add-component-sheet";
 import { bulkRows } from "./bulk-cost-rows";
 import { DeleteComponentsDialog } from "./delete/delete-dialog";
 import { useDeleteComponents } from "./delete/use-delete-components";
-import { componentBody, type DraftRow, overlayRows } from "./draft/draft";
+import { type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import type { FieldHelper } from "./field-helper";
 import { planCells, toastSkipped } from "./grid/bulk-edit";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
-import { columnarBodies } from "./grid/columnar-export";
 import {
 	componentColumns,
 	DRAFT_ROW_CLASSES,
@@ -372,8 +371,8 @@ export function ComponentTypeGridPage({
 	);
 
 	useWindowDropHandler({
-		label: `Drop a .csv or .json file to import ${typeLabel(type)}`,
-		accept: [".csv", ".json"],
+		label: `Drop a .csv file to import ${typeLabel(type)}`,
+		accept: [".csv"],
 		onDrop: (dropped) => {
 			if (seriesIndex.data === undefined) {
 				toast.error(
@@ -432,8 +431,6 @@ export function ComponentTypeGridPage({
 						onPaste={writeCells}
 						filterPlaceholder="Filter rows…"
 						exportName={`${network}-${type}`}
-						exportJson={componentBody}
-						exportColumnar={(shown) => columnarBodies(shown.map(componentBody))}
 						exportRow={exportedRow}
 						onMeasured={setGridWidth}
 						selection={{ selected, onChange: select }}
@@ -558,7 +555,6 @@ export function ComponentTypeGridPage({
 					tokens={tokens}
 					rows={rows}
 					series={series}
-					timesteps={networkRead.timesteps?.length ?? 0}
 				/>
 				<AddComponentSheet
 					open={adding || sourced !== undefined}

@@ -152,7 +152,7 @@ Route loaders prefetch; components read from the cache.
   through `useFileDrop` on its `DialogContent`, ignoring a drop while the form submits.
   A drop goes through the same field and validator as the picker.
 - **`NetworkDrop` takes a `.nc` dropped on the window, and its header comment says
-  where.** The component type page takes window drops of its own, `.csv` and `.json`
+  where.** The component type page takes window drops of its own, `.csv`
   only, so a `.nc` dropped there is refused.
 - **A dialog opened from more than one place has one host in `ShellLayout`,** opened
   through a module store read with `useSyncExternalStore`, as `ImportNetworksHost` is.
@@ -241,13 +241,11 @@ them is a review finding. Paths are under `src/`.
 | A column of values from a CSV | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
 | A CSV text cell guarded against formulas; every CSV writer and reader uses it | `guardFormula`, `unguardFormula` | `lib/formula-guard` |
 | A component file read into rows | `readComponents` | `features/components/import/read-components` |
-| Many names from one value or one per name each, as the import and the Add sheet both mean it | `expandColumnar` | `features/components/import/read-components` |
-| A type's components as columnar JSON, which reads back as all unchanged | `columnarBodies` | `features/components/grid/columnar-export` |
 | A component file's headers matched to a type's fields | `mapColumns` | `features/components/import/map-columns` |
 | A component file planned row by row | `planImport` | `features/components/import/plan-import` |
 | The names a type's references may take | `referencedTypes`, `referenceNames` | `features/components/import/reference-names` |
 | The port-family member a key names | `familyMember` | `features/components/grid/grid-fields` |
-| A component file's plan written into the drafts | `applyImport`, `applySeries` | `features/components/import/apply-import` |
+| A component file's plan written into the drafts | `applyImport` | `features/components/import/apply-import` |
 | Importing a type's components from a file | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |

@@ -7,7 +7,6 @@ import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkResults } from "#/sdk/generated/model/networkResults";
 import type { Run } from "#/sdk/generated/model/run";
-import type { RunResults } from "#/sdk/generated/model/runResults";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
@@ -124,13 +123,6 @@ const ROWS: Record<string, ComponentBody[]> = {
 	buses: [component("Bus", "ES1", { v_nom: 380 })],
 };
 
-const RESULTS: RunResults = {
-	run_id: ID,
-	objective: 1_234_567_890.12,
-	snapshots: ["t1", "t2"],
-	outputs: { generators: { p: { "ES1-solar": [1, 2] } } },
-};
-
 // A version's constants come from its results without series, never its component
 // bodies: a constant such as p_nom_opt is one number.
 const VERSION_RESULTS: NetworkResults = {
@@ -224,19 +216,6 @@ function arrangeNetwork({
 		),
 	);
 	return { networkReads, componentReads, versionReads };
-}
-
-function arrangeResults(
-	answer: () => Response = () => HttpResponse.json(RESULTS),
-) {
-	const reads: string[] = [];
-	server.use(
-		http.get("*/runs/:id/results", ({ params }) => {
-			reads.push(String(params.id));
-			return answer();
-		}),
-	);
-	return reads;
 }
 
 async function renderRun(location = PAGE) {
@@ -405,7 +384,6 @@ test("a running run polls every 5 seconds, shows its elapsed time, stops polling
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	vi.setSystemTime(new Date("2026-10-07T14:04:26Z"));
 	const { versionReads } = arrangeNetwork();
-	arrangeResults();
 	const reads = arrangeRun(RUNNING, RUNNING, SUCCEEDED);
 	await renderRun();
 	expect(screen.getByText(/^Running · 2m 1\ds$/)).toBeInTheDocument();
@@ -1692,77 +1670,21 @@ describe("Solved series", () => {
 	});
 });
 
-describe("Download results (JSON)", () => {
-	const downloads = captureDownloads();
+test("a succeeded run offers no Download results (JSON) button", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
 
-	test("fetches the run's results and saves them as a JSON file", async () => {
-		// Arrange
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		const reads = arrangeResults();
-		await renderRun();
+	// Act
+	await renderRun();
 
-		// Act
-		await userEvent.click(
-			screen.getByRole("button", { name: "Download results (JSON)" }),
-		);
-
-		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(reads).toEqual([ID]);
-		expect(downloads[0]?.fileName).toBe(`run-${ID}-results.json`);
-		expect(JSON.parse(await (downloads[0]?.text ?? ""))).toEqual(RESULTS);
-	});
-
-	test("asks first when the results hold more than 5 million values", async () => {
-		// Arrange
-		arrangeNetwork({ counts: { generators: 1_999_999, buses: 1 } });
-		arrangeRun(SUCCEEDED);
-		const reads = arrangeResults();
-		await renderRun();
-
-		// Act
-		await userEvent.click(
-			screen.getByRole("button", { name: "Download results (JSON)" }),
-		);
-
-		// Assert
-		const dialog = await screen.findByRole("alertdialog");
-		expect(dialog).toHaveTextContent(
-			"This download holds about 6,000,000 values and may take a while.",
-		);
-		expect(reads).toEqual([]);
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Download" }),
-		);
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(reads).toEqual([ID]);
-	});
-
-	test("a refusal toasts the problem's detail and saves nothing", async () => {
-		// Arrange
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		arrangeResults(() =>
-			problemResponse(
-				409,
-				"results-expired",
-				"The results of this run are no longer held.",
-			),
-		);
-		await renderRun();
-
-		// Act
-		await userEvent.click(
-			screen.getByRole("button", { name: "Download results (JSON)" }),
-		);
-
-		// Assert
-		expect(
-			await screen.findByText("The results of this run are no longer held."),
-		).toBeInTheDocument();
-		expect(downloads).toEqual([]);
-	});
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Save as new network…" }),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("button", { name: "Download results (JSON)" }),
+	).toBeNull();
 });
 
 function statusPill(name: RegExp) {
@@ -1899,7 +1821,6 @@ test("a run that has not succeeded offers no save as new network", async () => {
 });
 
 describe("Storage that keeps one version", () => {
-	const downloads = captureDownloads();
 	const REPLACED =
 		"This storage keeps only the current version of each network, and a later edit replaced this run's results.";
 	const REMEDY =
@@ -1968,7 +1889,7 @@ describe("Storage that keeps one version", () => {
 		expect(await screen.findByText(`${REPLACED} ${REMEDY}`)).toBeVisible();
 	});
 
-	test("after a later edit, the run offers neither save as new network nor the download", async () => {
+	test("after a later edit, the run offers no save as new network", async () => {
 		// Arrange
 		arrangeOneVersion("one version");
 
@@ -1979,9 +1900,6 @@ describe("Storage that keeps one version", () => {
 		await screen.findByText(REPLACED);
 		expect(
 			screen.queryByRole("button", { name: "Save as new network…" }),
-		).toBeNull();
-		expect(
-			screen.queryByRole("button", { name: "Download results (JSON)" }),
 		).toBeNull();
 	});
 
@@ -2052,7 +1970,7 @@ describe("Storage that keeps one version", () => {
 		);
 		const { router } = await renderRun();
 		expect(
-			await screen.findByRole("button", { name: "Download results (JSON)" }),
+			await screen.findByRole("button", { name: "Save as new network…" }),
 		).toBeVisible();
 		current = "v-11";
 
@@ -2068,7 +1986,7 @@ describe("Storage that keeps one version", () => {
 		// Assert
 		expect(await screen.findByText(REPLACED)).toBeVisible();
 		expect(
-			screen.queryByRole("button", { name: "Download results (JSON)" }),
+			screen.queryByRole("button", { name: "Save as new network…" }),
 		).toBeNull();
 	});
 
@@ -2100,7 +2018,7 @@ describe("Storage that keeps one version", () => {
 		expect(reads).toHaveLength(2);
 	});
 
-	test("while the run's version is current, the run offers its results and names it the current version", async () => {
+	test("while the run's version is current, the run offers save as new network and names it the current version", async () => {
 		// Arrange
 		arrangeOneVersion("one version", { current: "v-10" });
 
@@ -2114,9 +2032,6 @@ describe("Storage that keeps one version", () => {
 		).toBeVisible();
 		expect(
 			screen.getByRole("button", { name: "Save as new network…" }),
-		).toBeVisible();
-		expect(
-			screen.getByRole("button", { name: "Download results (JSON)" }),
 		).toBeVisible();
 		expect(screen.queryByText(REPLACED)).toBeNull();
 	});
@@ -2159,44 +2074,6 @@ describe("Storage that keeps one version", () => {
 		// Assert
 		expect(await screen.findByText(REPLACED)).toBeVisible();
 		expect(screen.queryByText("Could not read the solved network.")).toBeNull();
-	});
-
-	test("results that expire after the page read the current version toast the note, and the run stops offering them", async () => {
-		// Arrange
-		let current = "v-10";
-		arrangeOneVersion("one version", { current: "v-10" });
-		server.use(
-			http.get("*/projects/:project/networks/:name", ({ request }) => {
-				const asked = new URL(request.url).searchParams.get("version");
-				return HttpResponse.json(
-					network("Iberia 2035", "iberia-base", {
-						version_id: asked ?? current,
-						timesteps: ["t1"],
-						component_counts: { generators: 2, buses: 1 },
-					}),
-				);
-			}),
-		);
-		arrangeResults(() => {
-			current = "v-11";
-			return problemResponse(409, "results-expired", "results are gone");
-		});
-		await renderRun();
-
-		// Act
-		await userEvent.click(
-			screen.getByRole("button", { name: "Download results (JSON)" }),
-		);
-
-		// Assert
-		expect(await screen.findAllByText(REPLACED)).not.toHaveLength(0);
-		expect(screen.queryByText("results are gone")).toBeNull();
-		await waitFor(() =>
-			expect(
-				screen.queryByRole("button", { name: "Download results (JSON)" }),
-			).toBeNull(),
-		);
-		expect(downloads).toEqual([]);
 	});
 });
 
@@ -2403,7 +2280,6 @@ describe("usage events", () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		const track = startUserpilot();
 		arrangeNetwork();
-		arrangeResults();
 		const reads = arrangeRun(RUNNING, SUCCEEDED);
 		await renderRun();
 
@@ -2468,7 +2344,6 @@ describe("usage events", () => {
 		// Arrange
 		const track = startUserpilot();
 		arrangeNetwork();
-		arrangeResults();
 		arrangeRun(SUCCEEDED);
 
 		// Act
@@ -2512,7 +2387,7 @@ describe("usage events", () => {
 		});
 	});
 
-	test("a CSV export of a solved type sends results_downloaded with the type, and a JSON export sends nothing", async () => {
+	test("a CSV export of a solved type sends results_downloaded with the type", async () => {
 		// Arrange
 		const track = startUserpilot();
 		arrangeNetwork();
@@ -2527,12 +2402,10 @@ describe("usage events", () => {
 		};
 
 		// Act
-		await exportAs("JSON");
-		expect(track).not.toHaveBeenCalled();
 		await exportAs("CSV (selected columns)");
 
 		// Assert
-		await waitFor(() => expect(exports).toHaveLength(2));
+		await waitFor(() => expect(exports).toHaveLength(1));
 		expect(track).toHaveBeenCalledTimes(1);
 		expect(track).toHaveBeenCalledWith("results_downloaded", {
 			table: "buses",
