@@ -258,15 +258,47 @@ function runHeader(compared: ComparedRun) {
 	};
 }
 
-// A row of one value per run, taking one scale across the runs.
+// A row of one value per run. Runs in one unit take one scale; where the runs' units
+// differ, `cellUnits` names each run's, and the cell shows it.
 interface ComparedRow {
 	key: string;
 	name: string;
 	unit: string;
 	group: (string | null)[];
 	cells: Cell[];
-	divisor: number;
+	divisors: number[];
+	cellUnits: string[] | null;
 	absent: boolean[];
+}
+
+const BY_RUN = "By run";
+
+function scalesByUnit(
+	units: readonly string[],
+	cells: readonly Cell[],
+): Scale[] {
+	const byUnit = new Map(
+		[...new Set(units)].map((unit) => [
+			unit,
+			scaleFor(
+				unit,
+				cells.filter((_, index) => units[index] === unit),
+			),
+		]),
+	);
+	return units.map((unit) => byUnit.get(unit) ?? { unit, divisor: 1 });
+}
+
+function formatComparedCell(
+	cell: Cell | undefined,
+	row: ComparedRow,
+	index: number,
+) {
+	const shown = formatCell(cell, row.divisors[index]);
+	const unit = row.cellUnits?.[index];
+	return unit === undefined || cell === null || cell === undefined
+		? shown
+		: `${shown} ${unit}`;
 }
 
 const comparedRowId = (row: ComparedRow) => row.key;
@@ -306,7 +338,9 @@ function comparedColumns(
 				...runHeader(compared),
 				cell: (row) => row.cells[index],
 				format: (cell, row) =>
-					row.absent[index] ? "Not provided" : formatCell(cell, row.divisor),
+					row.absent[index]
+						? "Not provided"
+						: formatComparedCell(cell, row, index),
 			}),
 			cellClass: (row: ComparedRow | undefined) =>
 				row?.absent[index] ? "text-muted-foreground text-xs" : undefined,
@@ -353,14 +387,16 @@ function MeasuresTable({ comparison }: { comparison: RunComparison }) {
 			measures.flatMap((measure) =>
 				measure.rows.map((row): ComparedRow => {
 					const cells = row.cells.map((cell) => cell?.total ?? null);
-					const scale = scaleFor(measure.unit, cells);
+					const scales = scalesByUnit(measure.units, cells);
+					const isOneUnit = new Set(measure.units).size <= 1;
 					return {
 						key: `${measure.name} ${JSON.stringify(row.group)}`,
 						name: measure.name,
-						unit: `${scale.unit}${measure.dimensions.includes("time") ? " · total over time" : ""}`,
+						unit: `${isOneUnit ? (scales[0]?.unit ?? "") : BY_RUN}${measure.dimensions.includes("time") ? " · total over time" : ""}`,
 						group: keys.map((key) => row.group[key] ?? null),
 						cells,
-						divisor: scale.divisor,
+						divisors: scales.map(({ divisor }) => divisor),
+						cellUnits: isOneUnit ? null : scales.map(({ unit }) => unit),
 						absent: runs.map(({ run }) => measure.absent_from.includes(run.id)),
 					};
 				}),
@@ -395,9 +431,14 @@ function sharedUnit({ results }: ComparedDerivedValue): string {
 	return units.size === 1 ? ([...units][0] ?? "") : "";
 }
 
+// The totals hold only values with no time dimension: a total over time of a price or a
+// share means nothing.
 function derivedRows(value: ComparedDerivedValue, width: number): DerivedRow[] {
 	const rows = new Map<string, DerivedRow>();
 	value.results.forEach((result, index) => {
+		if (result?.value?.dimensions.includes("time")) {
+			return;
+		}
 		for (const row of result?.value?.rows ?? []) {
 			const key = `${row.component_type ?? ""}\u0000${row.component ?? ""}`;
 			const held = rows.get(key) ?? {
@@ -436,10 +477,11 @@ function DerivedValues({ comparison }: { comparison: RunComparison }) {
 							row.component === null
 								? value.name
 								: `${value.name} · ${row.component}`,
-						unit: `${scale.unit}${isOverTime(value) ? " · total over time" : ""}`,
+						unit: scale.unit,
 						group: [],
 						cells: row.cells,
-						divisor: scale.divisor,
+						divisors: row.cells.map(() => scale.divisor),
+						cellUnits: null,
 						absent: runs.map(() => false),
 					};
 				});
@@ -451,13 +493,24 @@ function DerivedValues({ comparison }: { comparison: RunComparison }) {
 	}
 	const problems = values.flatMap(({ name, results }) =>
 		results.flatMap((result, index) =>
-			result?.problem == null
+			result?.problem == null || result.problem.severity === "warning"
 				? []
 				: [
 						`${name} in ${runLabel(runs[index] as ComparedRun)}: ${result.problem.message}`,
 					],
 		),
 	);
+	const warnings = [
+		...new Set(
+			values.flatMap(({ name, results }) =>
+				results.flatMap((result) =>
+					result?.problem?.severity === "warning"
+						? [`${name}: ${result.problem.message}`]
+						: [],
+				),
+			),
+		),
+	];
 	return (
 		<div className="flex flex-col gap-4">
 			<ValuesGrid
@@ -466,6 +519,11 @@ function DerivedValues({ comparison }: { comparison: RunComparison }) {
 				rowId={comparedRowId}
 				height="h-[32rem]"
 			/>
+			{warnings.map((warning) => (
+				<p key={warning} className="text-muted-foreground text-sm">
+					{warning}
+				</p>
+			))}
 			{problems.map((problem) => (
 				<p key={problem} className="text-destructive text-sm">
 					{problem}

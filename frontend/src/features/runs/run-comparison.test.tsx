@@ -71,6 +71,21 @@ function overTime(
 	};
 }
 
+function notComparable(name: string): DerivedValueResult {
+	return {
+		name,
+		expression: "sum(Generator.p, over=components)",
+		unit: "MW",
+		description: "",
+		value: null,
+		problem: {
+			severity: "warning",
+			message: "Not comparable: the runs are on different time axes.",
+			position: null,
+		},
+	};
+}
+
 function comparison(overrides: Partial<RunComparison> = {}): RunComparison {
 	return {
 		runs: RUNS,
@@ -159,7 +174,7 @@ describe("Run comparison page", () => {
 		// Arrange
 		const supply: ComparedMeasure = {
 			name: "supply",
-			unit: "MWh",
+			units: ["MWh", "MWh"],
 			dimensions: ["components", "time"],
 			absent_from: [],
 			rows: [
@@ -174,7 +189,7 @@ describe("Run comparison page", () => {
 		};
 		const capacity: ComparedMeasure = {
 			name: "optimal_capacity",
-			unit: "MW",
+			units: ["MW", "MW"],
 			dimensions: ["components"],
 			absent_from: [],
 			rows: [
@@ -204,7 +219,7 @@ describe("Run comparison page", () => {
 		// Arrange
 		const revenue: ComparedMeasure = {
 			name: "revenue",
-			unit: "currency",
+			units: ["currency", "currency"],
 			dimensions: ["components", "time"],
 			absent_from: [SECOND],
 			rows: [{ group: {}, cells: [{ total: 120, values: null }, null] }],
@@ -227,6 +242,45 @@ describe("Run comparison page", () => {
 		expect(cellsOf(table, /^revenue/)).toEqual(["120", "Not provided"]);
 	});
 
+	test("each run's measure shows its own unit, scaled only within that unit", async () => {
+		// Arrange
+		const capacity: ComparedMeasure = {
+			name: "optimal_capacity",
+			units: ["MW", "power"],
+			dimensions: ["components"],
+			absent_from: [],
+			rows: [
+				{
+					group: {},
+					cells: [
+						{ total: 300_000, values: null },
+						{ total: 2_000, values: null },
+					],
+				},
+			],
+		};
+		answer(() =>
+			comparison({
+				runs: [
+					RUNS[0] as ComparedRun,
+					compared(SECOND, "iberia-c", "calliope"),
+				],
+				measures: [capacity],
+			}),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: PAGE });
+
+		// Assert
+		const table = await findGrid("Measures");
+		expect(rowNamed(table, /^optimal_capacity/)[1]).toBe("By run");
+		expect(cellsOf(table, /^optimal_capacity/)).toEqual([
+			"300 GW",
+			"2,000 power",
+		]);
+	});
+
 	test("measures are grouped as the group-by asks", async () => {
 		// Arrange
 		const asked = answer((query) =>
@@ -235,7 +289,7 @@ describe("Run comparison page", () => {
 				measures: [
 					{
 						name: "optimal_capacity",
-						unit: "MW",
+						units: ["MW", "MW"],
 						dimensions: ["components"],
 						absent_from: [],
 						rows:
@@ -278,18 +332,19 @@ describe("Run comparison page", () => {
 		expect(asked.at(-1)?.group_by).toEqual(["carrier"]);
 	});
 
-	test("runs on different time axes show totals and say why values per timestep are left out", async () => {
+	test("on different time axes a value over time reads as not comparable, and a single number still compares", async () => {
 		// Arrange
 		answer(() =>
 			comparison({
 				timesteps: null,
 				derived_values: [
 					{
+						name: "total",
+						results: [scalar("total", 80), scalar("total", 120)],
+					},
+					{
 						name: "hourly",
-						results: [
-							overTime("hourly", null, 80),
-							overTime("hourly", null, 120),
-						],
+						results: [notComparable("hourly"), notComparable("hourly")],
 					},
 				],
 			}),
@@ -301,14 +356,44 @@ describe("Run comparison page", () => {
 		// Assert
 		expect(
 			await screen.findByText(
-				"The runs are on different time axes, so values per timestep are left out.",
+				"hourly: Not comparable: the runs are on different time axes.",
 			),
 		).toBeVisible();
 		const table = await firstGrid("Derived values");
-		expect(cellsOf(table, /^hourly/)).toEqual(["80", "120"]);
+		expect(rowsOf(table).map((cells) => cells[0])).toEqual(["total"]);
+		expect(cellsOf(table, /^total/)).toEqual(["80", "120"]);
 		expect(
 			screen.queryByRole("region", { name: "hourly over time" }),
 		).toBeNull();
+	});
+
+	test("a value over time is left out of the totals and shown by timestep", async () => {
+		// Arrange
+		answer(() =>
+			comparison({
+				derived_values: [
+					{
+						name: "total",
+						results: [scalar("total", 80), scalar("total", 80)],
+					},
+					{
+						name: "hourly",
+						results: [
+							overTime("hourly", [40, 40], 80),
+							overTime("hourly", [30, 50], 80),
+						],
+					},
+				],
+			}),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: PAGE });
+
+		// Assert
+		await findGrid("hourly over time");
+		const table = await firstGrid("Derived values");
+		expect(rowsOf(table).map((cells) => cells[0])).toEqual(["total"]);
 	});
 
 	test("runs on one time axis show a value over time by timestep", async () => {
