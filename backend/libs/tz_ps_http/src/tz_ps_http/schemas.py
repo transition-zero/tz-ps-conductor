@@ -308,6 +308,16 @@ class ConstraintCheck(BaseModel):
     """One per constraint sent, in the order sent."""
 
 
+class CheckedDerivedValue(BaseModel):
+    name: str
+    problems: list[ConstraintCheckProblem]
+
+
+class DerivedValueCheck(BaseModel):
+    derived_values: list[CheckedDerivedValue]
+    """One per derived value sent, in the order sent."""
+
+
 class TimestepsSlice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -603,6 +613,17 @@ class ConstraintVocabulary(BaseModel):
     quantities: list[ConstraintQuantity]
     filter_keys: list[str]
     measure_keys: list[str]
+
+
+class MeasureDescription(BaseModel):
+    name: str
+    unit: str
+    dimensions: list[Dimension]
+
+
+class FrameworkMeasures(BaseModel):
+    measures: list[MeasureDescription]
+    built_ins: list[MeasureDescription]
 
 
 class FrameworkPage(BaseModel):

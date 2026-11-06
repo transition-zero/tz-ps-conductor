@@ -5,12 +5,15 @@ import type { DerivedValue } from "#/sdk/generated/model/derivedValue";
 import type { ExpressionPreview } from "#/sdk/generated/model/expressionPreview";
 import type { ExpressionPreviewRequest } from "#/sdk/generated/model/expressionPreviewRequest";
 import type { Network } from "#/sdk/generated/model/network";
+import type { NetworkDerivedValues } from "#/sdk/generated/model/networkDerivedValues";
 import {
+	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
 	getPreviewNetworkExpressionMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
 import {
@@ -385,6 +388,166 @@ test("a comparison is refused as a derived value as it is typed, and Save still 
 	).toBeInTheDocument();
 });
 
+test("a shape error elsewhere in the expression, such as supply(Generator.p), shows as it is typed", async () => {
+	// Arrange
+	serveDerivedValues([PRICE]);
+	const checked: NetworkDerivedValues[] = [];
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const sent = (await request.json()) as NetworkDerivedValues;
+			checked.push(sent);
+			return {
+				derived_values: sent.derived_values.map(({ name, expression }) => ({
+					name,
+					problems:
+						expression === "supply(Generator.p)"
+							? [
+									{
+										severity: "error",
+										message:
+											"`supply` takes components, or nothing for all of them.",
+										position: 0,
+									},
+								]
+							: [],
+				})),
+			};
+		}),
+	);
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Supply",
+		expression: "supply(Generator.p)",
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			"P of every Generator. `supply` takes components, or nothing for all of them.",
+		),
+	);
+	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
+		"supply",
+	);
+	expect(checked.at(-1)).toEqual({
+		derived_values: [
+			PRICE,
+			{ name: "Supply", expression: "supply(Generator.p)" },
+		],
+	});
+});
+
+test("a warning from the check shows below the expression", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const sent = (await request.json()) as NetworkDerivedValues;
+			return {
+				derived_values: sent.derived_values.map(({ name }) => ({
+					name,
+					problems: [
+						{
+							severity: "warning",
+							message: "No Generator matches all of these filters.",
+							position: 4,
+						},
+					],
+				})),
+			};
+		}),
+	);
+	const { dialog } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Solar",
+		expression: 'sum(Generator[carrier="solar"].p)',
+	});
+
+	// Assert
+	const warnings = await within(dialog).findByRole("list", {
+		name: "Warnings",
+	});
+	expect(warnings).toHaveTextContent(
+		"No Generator matches all of these filters.",
+	);
+});
+
+test("the derived editor offers a measure and a built-in with its unit", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sup");
+
+	// Assert
+	await waitFor(() => expect(optionLabels()).toEqual(["supplyMWh"]));
+	await userEvent.keyboard("{Enter}");
+	expect(box).toHaveValue("supply(");
+	await userEvent.clear(box);
+	await userEvent.type(box, "capacity_f");
+	await waitFor(() => expect(optionLabels()).toEqual(["capacity_factorp.u."]));
+});
+
+test("the derived editor offers the measures of the network's framework alone", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [{ name: "supply", unit: "MWh", dimensions: ["components"] }],
+			built_ins: [],
+		}),
+	);
+	const { box } = await openAddDialog();
+
+	await userEvent.type(box, "sup");
+	await waitFor(() => expect(optionLabels()).toEqual(["supplyMWh"]));
+
+	// Act
+	await userEvent.clear(box);
+	await userEvent.type(box, "rev");
+
+	// Assert
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+});
+
+test("the derived editor offers a Calliope measure and the run-level built-ins in the framework's own words, unscaled", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				{ name: "supply", unit: "energy", dimensions: ["components", "time"] },
+			],
+			built_ins: [
+				{ name: "objective", unit: "cost", dimensions: [] },
+				{ name: "hours", unit: "h", dimensions: [] },
+			],
+		}),
+	);
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sup");
+
+	// Assert
+	await waitFor(() => expect(optionLabels()).toEqual(["supplyenergy"]));
+	await userEvent.clear(box);
+	await userEvent.type(box, "obj");
+	await waitFor(() => expect(optionLabels()).toEqual(["objectivecost"]));
+	await userEvent.keyboard("{Enter}");
+	expect(box).toHaveValue("objective()");
+});
+
 test("the derived editor offers every component type, and a type's results and references", async () => {
 	// Arrange
 	serveDerivedValues([]);
@@ -427,7 +590,7 @@ test("the derived editor offers the functions, and accepting one writes its call
 	expect(box).toHaveValue("count(");
 	await userEvent.clear(box);
 	await userEvent.type(box, "obj");
-	await waitFor(() => expect(optionLabels()).toEqual(["objectivefunction"]));
+	await waitFor(() => expect(optionLabels()).toEqual(["objectivecurrency"]));
 	await userEvent.keyboard("{Enter}");
 	expect(box).toHaveValue("objective()");
 });
@@ -572,11 +735,31 @@ test("a measure's selection previews the components it matches", async () => {
 	const reading = within(dialog).getByRole("region", { name: "At the cursor" });
 	await waitFor(() =>
 		expect(reading).toHaveTextContent(
-			'Capacity_factor of each Generator whose carrier is "wind".',
+			'Capacity_factor (p.u.) of each Generator whose carrier is "wind".',
 		),
 	);
 	expect(reading).toHaveTextContent("Matches 3 components");
 	expect(reading).toHaveTextContent("wind_north, wind_south and 1 more");
+});
+
+test("a measure over time reads with its unit at each timestep", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { dialog } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, { expression: "supply(Generator)" });
+
+	// Assert
+	const reading = await within(dialog).findByRole("region", {
+		name: "At the cursor",
+	});
+	await waitFor(() =>
+		expect(reading).toHaveTextContent(
+			"Supply (MWh) of every Generator, at each timestep.",
+		),
+	);
 });
 
 test("a preview the server refuses shows its message", async () => {

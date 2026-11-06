@@ -96,6 +96,14 @@ export function NetworkHistory({
 					>
 						Version history
 					</Button>
+					<Button
+						variant="outline"
+						size="xs"
+						nativeButton={false}
+						render={<Link to="/runs" />}
+					>
+						All runs
+					</Button>
 				</div>
 			}
 		>

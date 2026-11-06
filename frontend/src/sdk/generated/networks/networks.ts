@@ -79,6 +79,7 @@ import type {
   CompareNetworkVersionsParams,
   ConstraintCheck,
   DeleteNetworkSeriesItemParams,
+  DerivedValueCheck,
   DerivedValueResults,
   Error,
   ExpressionPreview,
@@ -1242,6 +1243,100 @@ export const useCheckNetworkConstraints = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getCheckNetworkConstraintsMutationOptions(options), queryClient);
+    }
+    export const getCheckNetworkDerivedValuesUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/derived-values:check`
+}
+
+/**
+ * Checks each derived value sent against the network's current version, as a
+ * save would, and answers, per derived value, its errors and warnings with
+ * their positions. A save refuses a derived value holding an error and keeps
+ * one holding only warnings. Nothing is written.
+ * @summary Check derived values against a network, writing nothing.
+ */
+export const checkNetworkDerivedValues = async (project: string,
+    name: string,
+    networkDerivedValues: NetworkDerivedValues, options?: Parameters<typeof customFetch>[1]): Promise<DerivedValueCheck> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DerivedValueCheck>(getCheckNetworkDerivedValuesUrl(project,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(networkDerivedValues)
+  }
+);}
+
+
+
+
+
+export const getCheckNetworkDerivedValuesMutationKey = () => ['checkNetworkDerivedValues'] as const;
+
+export const getCheckNetworkDerivedValuesMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkNetworkDerivedValues>>, TError,CheckNetworkDerivedValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkNetworkDerivedValues>>, TError,CheckNetworkDerivedValuesMutationVariables, TContext> => {
+
+const mutationKey = getCheckNetworkDerivedValuesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkNetworkDerivedValues>>, CheckNetworkDerivedValuesMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  checkNetworkDerivedValues(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckNetworkDerivedValuesMutationResult = NonNullable<Awaited<ReturnType<typeof checkNetworkDerivedValues>>>
+    export type CheckNetworkDerivedValuesMutationBody = NetworkDerivedValues
+    export type CheckNetworkDerivedValuesMutationError = ErrorType<Error>
+    export type CheckNetworkDerivedValuesMutationVariables = {project: string;name: string;data: NetworkDerivedValues}
+
+    /**
+ * @summary Check derived values against a network, writing nothing.
+ */
+export const useCheckNetworkDerivedValues = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkNetworkDerivedValues>>, TError,CheckNetworkDerivedValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof checkNetworkDerivedValues>>,
+        TError,
+        CheckNetworkDerivedValuesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckNetworkDerivedValuesMutationOptions(options), queryClient);
     }
     export const getPreviewNetworkExpressionUrl = (project: string,
     name: string,) => {

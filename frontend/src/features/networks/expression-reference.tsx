@@ -15,9 +15,13 @@ import {
 	getPreviewNetworkExpressionMutationKey,
 	previewNetworkExpression,
 } from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import {
+	getGetFrameworkMeasuresQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "#/sdk/generated/registry/registry";
 import { useDebounced } from "./constraint-check";
 import { targetOf, typeFieldsQueryOptions, wordsOf } from "./expression-fields";
+import { findMeasure } from "./measures";
 
 /** The reference at the cursor, in words, and a preview of what it reads. */
 export function ExpressionReference({
@@ -54,6 +58,10 @@ export function ExpressionReference({
 	const targetFields = useQuery(
 		typeFieldsQueryOptions(network.framework, types.data, target),
 	).data?.fields;
+	const measures = useQuery({
+		...getGetFrameworkMeasuresQueryOptions(network.framework),
+		enabled: reference?.measure !== undefined,
+	}).data;
 	const previewed = useDebounced(reference?.text);
 	const preview = useQuery({
 		...expressionPreviewQueryOptions(network, mode, previewed ?? ""),
@@ -67,11 +75,20 @@ export function ExpressionReference({
 	if (reference === undefined) {
 		return null;
 	}
-	const reading = readReference(reference, (type, attribute) => {
-		const held =
-			type === reference.type ? fields : type === target ? targetFields : [];
-		return wordsOf(held?.find(({ name }) => name === attribute));
-	});
+	const reading = readReference(
+		reference,
+		(type, attribute) => {
+			const held =
+				type === reference.type ? fields : type === target ? targetFields : [];
+			return wordsOf(held?.find(({ name }) => name === attribute));
+		},
+		(name) => {
+			const measure = findMeasure(measures, name);
+			return measure === undefined
+				? undefined
+				: { unit: measure.unit, overTime: measure.dimensions.includes("time") };
+		},
+	);
 	return (
 		<section
 			aria-label="At the cursor"
