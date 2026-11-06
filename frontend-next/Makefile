@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck test test-watch routes check
+.PHONY: install dev build preview lint lint-fix typecheck catalogue extract test test-watch routes check
 
 install:
 	pnpm install
@@ -14,9 +14,26 @@ preview:
 
 lint:
 	pnpm exec biome check
+	$(MAKE) catalogue
 
 lint-fix:
 	pnpm exec biome check --write
+
+# Extracts, so a stale catalogue is left up to date to commit, and fails if that
+# changed it.
+catalogue:
+	@before=$$(mktemp); \
+	cp src/locales/en-GB/messages.po "$$before"; \
+	pnpm exec lingui extract > /dev/null; \
+	if ! cmp -s "$$before" src/locales/en-GB/messages.po; then \
+		rm "$$before"; \
+		echo "src/locales/en-GB/messages.po was stale; extracted it. Commit the change."; \
+		exit 1; \
+	fi; \
+	rm "$$before"
+
+extract:
+	pnpm extract
 
 typecheck:
 	pnpm exec tsc --noEmit

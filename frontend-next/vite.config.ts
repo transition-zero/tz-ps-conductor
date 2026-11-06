@@ -1,3 +1,4 @@
+import { lingui } from "@lingui/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import viteReact from "@vitejs/plugin-react";
@@ -22,6 +23,7 @@ const config = defineConfig(({ mode }) => ({
 		tailwindcss(),
 		tanstackRouter({ target: "react", autoCodeSplitting: true }),
 		viteReact(),
+		lingui({ macroTransform: true }),
 	],
 	test: {
 		exclude: ["node_modules/**", "dist/**", "e2e/**"],
