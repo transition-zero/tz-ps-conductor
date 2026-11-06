@@ -10,6 +10,7 @@ import {
 	gridEdition,
 } from ".";
 import { gridTestId, stubGridWidth } from "./testing";
+import { gridTheme } from "./theme";
 
 interface Plant {
 	id: string;
@@ -191,6 +192,18 @@ test("a grid sized to its rows grows with them instead of scrolling", async () =
 	// Assert
 	await screen.findByTestId(gridTestId.cell("p1", "name"));
 	expect(container.querySelector(".ag-layout-auto-height")).not.toBeNull();
+});
+
+test("a grid sized to its rows has no minimum body height", () => {
+	// Act
+	const css = (
+		gridTheme as unknown as { _getParamsCss(): string }
+	)._getParamsCss();
+
+	// Assert
+	expect(css).toMatch(
+		/--ag-auto-height-min-body-height: var\(--ag-inherited-auto-height-min-body-height, 0(px)?\);/,
+	);
 });
 
 async function exportAs(item: string) {
