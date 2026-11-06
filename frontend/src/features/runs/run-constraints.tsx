@@ -40,6 +40,9 @@ const constraintName = (constraint: ConstraintResult) => constraint.name;
 const hasCells = ({ binding }: ConstraintResult) =>
 	typeof binding !== "boolean";
 
+const hasStoredCells = (constraint: ConstraintResult) =>
+	typeof constraint.binding !== "boolean" && constraint.binding.rows.length > 0;
+
 export function RunConstraints({
 	runId,
 	solved,
@@ -152,7 +155,7 @@ function ConstraintsGrid({
 				cellRenderer: ({ data }: DataGridCellProps<ConstraintResult>) =>
 					cellsKept &&
 					data !== undefined &&
-					hasCells(data) && (
+					hasStoredCells(data) && (
 						<Button variant="outline" size="sm" onClick={() => onOpen(data)}>
 							Cells
 						</Button>
@@ -178,6 +181,11 @@ function cellsOf(dimensions: CellValues["dimensions"], count: number) {
 function BindingSummary({ binding }: Pick<ConstraintResult, "binding">) {
 	if (typeof binding === "boolean") {
 		return binding && <Badge variant="secondary">Binding</Badge>;
+	}
+	if (binding.rows.length === 0) {
+		return (
+			<span className="text-muted-foreground text-sm">Duals not stored</span>
+		);
 	}
 	const binds = binding.rows.reduce((sum, row) => sum + row.total, 0);
 	const cells = binding.rows.reduce(

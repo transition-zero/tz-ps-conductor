@@ -56,3 +56,15 @@ def _(
     assert binding_row["total"] == binding, found
     (dual_row,) = found["dual"]["rows"]
     assert all(math.isfinite(value) for value in dual_row["values"]), found
+
+
+@then(parsers.parse('the Calliope run\'s results list "{name}" with no cells and no dual'))
+def _(
+    lifecycle_context: LifecycleContext,
+    calliope_solve_context: CalliopeSolveContext,
+    name: str,
+) -> None:
+    reported = _read_results(lifecycle_context, calliope_solve_context)["constraints"]
+    (found,) = [item for item in reported if item["name"] == name]
+    assert found["binding"] == {"dimensions": [], "rows": []}, found
+    assert found["dual"] is None, found

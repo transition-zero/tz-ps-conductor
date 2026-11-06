@@ -101,3 +101,11 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
     When a client submits a run for the Calliope network and polls it to completion
     Then the Calliope run succeeds
     And the Calliope run's results report "delivered" binding at 48 of 48 timesteps, with a dual at each
+
+  Scenario: A Calliope run lists a constraint it kept no per-cell values of, with no dual
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    When the constraints of the network are replaced with [{"name": "caps", "expression": "TechNode[techs=\"ccgt\"].flow_cap <= 100000"}]
+    Then the API answers 200
+    When a client submits a run for the Calliope network and polls it to completion
+    Then the Calliope run succeeds
+    And the Calliope run's results list "caps" with no cells and no dual

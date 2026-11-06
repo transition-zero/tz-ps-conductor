@@ -1405,6 +1405,27 @@ describe("Constraints", () => {
 		).toBeVisible();
 	});
 
+	test("a constraint the run kept no cells of says its duals are not stored and offers no cells", async () => {
+		// Arrange
+		arrangeConstraints([
+			{
+				name: "Carrier cap",
+				dual: null,
+				binding: { dimensions: [], rows: [] },
+			},
+		]);
+
+		// Act
+		await renderConstraints();
+		const table = await findGrid("Constraints");
+
+		// Assert
+		expect(cellOf(table, "Carrier cap", "binding")).toHaveTextContent(
+			"Duals not stored",
+		);
+		expect(within(table).queryByRole("button", { name: "Cells" })).toBeNull();
+	});
+
 	test("a run with no constraints says so", async () => {
 		// Arrange
 		arrangeConstraints([]);
