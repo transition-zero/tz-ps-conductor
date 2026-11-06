@@ -147,8 +147,8 @@ All sixteen were decided by the owner on 6 Nov 2026.
 - `components.json` aliases: `@/ui/components`, `@/ui/lib/utils`, `@/ui/lib`, `@/ui/hooks`.
 - Copied files have `#/` rewritten to `@/`: `e2e/support/seed.ts:16` and the `src/test`
   files.
-- The layer plugin matches `@/` paths as written. Consequence: an import through any other
-  alias escapes the layer rules, so none may remain.
+- The layer overrides match `@/` paths as written. Consequence: an import through any
+  other alias escapes the layer rules, so none may remain.
 - Alternative: keep `frontend/`'s two aliases (`frontend/tsconfig.json:8-9`,
   `frontend/package.json:15-17`).
 
@@ -169,14 +169,13 @@ All sixteen were decided by the owner on 6 Nov 2026.
   - `biome.json` (see decision 11).
   - The `Makefile` targets.
   - `e2e/support/server.ts` and `seed.ts` only.
-- **Not copied: `scripts/check-boundaries.ts`.** Biome holds the layer rules instead:
-  `layers.grit`, a GritQL plugin that matches import paths as written (through `@/`, or
-  relative and climbing to a layer by name), the `fetch` globals in `src/ui`, and the
-  `src/` layout; `layers.test.ts` holds a case for each. `biome.json`'s
-  `noRestrictedImports` cannot, because an override replaces a rule's options rather than
-  adding to them, so each layer would repeat every global ban. Dropped with the script:
-  the `ag-grid`/`uplot` confinement and the `react-is` check, whose packages are not
-  installed, and the `styles.css` and MSW `setup.ts` checks.
+- **Not copied: `scripts/check-boundaries.ts`.** `biome.json` holds the layer rules
+  instead: one `noRestrictedImports` override each for `src/ui`, `src/sdk`, `src/lib` and
+  `src/features`, banning the `@/` paths of the layers they may not import, plus
+  `@tanstack/react-query` and the `fetch` global in `src/ui`. An override replaces the
+  top-level list, so each repeats the global bans. Dropped with the script: relative
+  imports across layers, the `src/test` rule, the `src/` layout, the `ag-grid`/`uplot`
+  confinement, and the `react-is`, `styles.css` and MSW `setup.ts` checks.
 - **Not copied:** `fixtures.ts`, `networks.ts`, `series.ts`, `explorer.ts`, `run-log.ts`,
   `canvas.ts`, `draft.ts`, `drop.ts`, `download.ts`, `indexed-db.ts`. Each epic writes or
   ports its own.
@@ -224,8 +223,8 @@ All sixteen were decided by the owner on 6 Nov 2026.
   `tailwind.css: "src/ui/styles.css"`, and the `@/ui/...` aliases.
 - E0 adds only `button`, `tooltip` and `toast`: `button` proves that the CLI, the
   aliases and Biome agree, and the other two hold the root route's providers
-  (decision 9). The layer plugin allows `src/ui` to hold only `styles.css` and flat
-  `components/`, `hooks/` and `lib/`, which is where the aliases write.
+  (decision 9). The aliases write `src/ui` as `styles.css` and flat `components/`,
+  `hooks/` and `lib/`.
 - The new `src/ui` is built from the CLI; nothing is copied from `frontend/src/ui`.
 
 **Decision:** as above.
@@ -274,7 +273,7 @@ All sixteen were decided by the owner on 6 Nov 2026.
 - **`check` is not a required check,** as `frontend.yml`'s is not: `.github/CLAUDE.md`
   says a path-filtered job never is, since a PR that misses its filter would wait on it
   forever. The required `lint.yml` still gates `frontend-next`'s Biome, and with it
-  the layer plugin.
+  the layer rules.
 - **New `.github/workflows/frontend-next-e2e.yml`**, paths `frontend-next/**`,
   `backend/**`, `contracts/**` and itself (the idea of `e2e.yml`'s filter). It runs
   Playwright against `vite preview` plus a real backend, and never writes
@@ -321,7 +320,7 @@ All sixteen were decided by the owner on 6 Nov 2026.
 ### 16. What documentation does E0 write? — **Decided**
 
 - `frontend-next/CLAUDE.md` holds only rules that hold for the new tree: the layers and
-  the layer plugin, route conventions, the committed generated SDK and its hook, the
+  their Biome overrides, route conventions, the committed generated SDK and its hook, the
   Tailwind token rule, the shared-primitive rule, the 1440×900 light-and-dark
   screenshot-pair rule for visual PRs, and which source decides what: the design
   prototype decides what the user sees and its code is never ported, `frontend/` decides
@@ -343,8 +342,7 @@ and the prototype's location.
 - `frontend-next/` (new): the generated app, stripped; `package.json`, lockfile,
   `tsconfig.json`, `vite.config.ts`, `biome.json`, `components.json`, `orval.config.ts`,
   `playwright.config.ts`, `Makefile`, `CLAUDE.md`; `src/routes` (`__root`, `_shell`,
-  index), `src/router.tsx`, `src/sdk`, `src/test`, `src/ui`; `layers.grit` and
-  `layers.test.ts`; `scripts/biome-lint.test.ts`; `e2e/support/{server,seed}.ts` and one spec.
+  index), `src/router.tsx`, `src/sdk`, `src/test`, `src/ui`; `scripts/biome-lint.test.ts`; `e2e/support/{server,seed}.ts` and one spec.
 - Root `Makefile`: `install`, `dev`, `lint`, `test`, `check` cover both trees.
 - Root `CLAUDE.md`: one Layout line.
 - `.gitignore`: `!frontend-next/src/**/lib/` and `frontend-next`'s Playwright output.
@@ -364,7 +362,7 @@ and the prototype's location.
 | `make install` then `make dev` serves :3000 and :5173; :5173 shows the capabilities and the toggle switches light and dark in Figtree | manual on a fresh clone; the smoke spec covers the capabilities in both themes |
 | The index shows the server's capabilities | the index route's Vitest + MSW test |
 | `pnpm dlx shadcn add <primitive>` writes under `src/ui/components/` and passes Biome and `tsc` with no edits | manual in rung 3's PR, the result recorded in its description |
-| `make -C frontend-next lint` fails on a raw colour or arbitrary value outside `src/ui`, a Phosphor import, a layer break | `scripts/biome-lint.test.ts` and `layers.test.ts` |
+| `make -C frontend-next lint` fails on a raw colour or arbitrary value outside `src/ui`, a Phosphor import, a layer break | `scripts/biome-lint.test.ts` |
 | Token and theme behaviour | `src/ui/styles.test.ts`, `src/ui/components/theme.test.tsx` |
 | A contract edit commits a regenerated `frontend-next/src/sdk/generated/` | manual in rung 2's PR: touch `core-api.yaml`, commit, show the SDK in the same commit |
 | Nothing changes under the untouched paths | `git diff --stat main...` over E0's final rung, in its PR description |

@@ -1,7 +1,7 @@
 name: Frontend next
 
-# Biome, and with it the layer rules in layers.grit, is not here: lint.yml runs the
-# root `make lint`, which covers this tree already.
+# Biome, and with it the layer rules, is not here: lint.yml runs the root
+# `make lint`, which covers this tree already.
 on:
   push:
     branches: [main]

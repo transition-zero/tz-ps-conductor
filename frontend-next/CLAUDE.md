@@ -62,24 +62,24 @@ concrete demands it.
 | `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
 | `src/test`     | anything                                     |
 
-`layers.grit`, a Biome plugin, enforces these in `make lint`, and `layers.test.ts` holds
-a case for each rule. Change a rule there and in this table together.
+`biome.json` holds the `src/ui`, `src/sdk`, `src/lib` and `src/features` rows as one
+`noRestrictedImports` override each. Change a row there and in this table together.
 
-- **The plugin matches an import path as written; it does not resolve it.** A path
-  counts when it goes through `@/` or climbs to a layer by name (`../../lib/x`). The one
-  import alias is `@/`: an import through any other alias escapes every rule.
+- **An override replaces the top-level `noRestrictedImports` list rather than adding to
+  it,** so each override repeats the global bans. A new global ban goes in all five.
+- **The overrides see only `@/` paths.** Cross a layer through `@/`; a relative import
+  that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
   own layer's row: a `src/ui` test may not mock `src/sdk`.
 - `src/ui` and `src/sdk` import nothing outside themselves, nor outside `src/`. They are
   packages in waiting; keep them extractable by `git mv`.
 - `src/ui` holds no data fetching and no domain types. A component that knows about a
   `Network`, a `Run` or a `Component` belongs in `src/features`.
-- `src/ui` holds only `styles.css` and flat `components/`, `hooks/` and `lib/`, which is
-  what the shadcn CLI writes. `src/sdk` holds only `client.ts` beside `generated/`.
-- A new directory under `src/` is not a layer until `layers.grit` lists it.
+- A new directory under `src/` is not a layer until it has a row here and, if it is
+  restricted, an override.
 - `src/test/setup.ts` keeps `server.listen({ onUnhandledFrame: "error" })`, and
   `src/ui/styles.css` keeps `@import "shadcn/tailwind.css"`; generated components use its
-  utilities. Nothing checks either.
+  utilities.
 
 ## Routes
 
