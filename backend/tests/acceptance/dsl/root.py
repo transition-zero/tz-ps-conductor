@@ -6,6 +6,7 @@ from tests.acceptance.drivers.factory import Drivers
 from tests.acceptance.dsl.import_ import ImportDsl
 from tests.acceptance.dsl.network import NetworkDsl
 from tests.acceptance.dsl.project import ProjectDsl
+from tests.acceptance.dsl.run import RunDsl
 from tests.acceptance.support.alias import Aliases
 from tests.acceptance.support.warehouses import WarehouseFromBefore
 
@@ -31,6 +32,7 @@ class Dsl:
         self.project = ProjectDsl(self)
         self.network = NetworkDsl(self)
         self.import_ = ImportDsl(self)
+        self.run = RunDsl(self)
 
     @property
     def drivers(self) -> Drivers:

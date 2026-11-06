@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -18,18 +18,31 @@ class TemplateComponent:
 
 
 @dataclass(frozen=True)
+class Reference:
+    """What PyPSA answers for a template, solved by PyPSA alone."""
+
+    objective: float | None = None
+    prices: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
+    """Each bus's marginal price at each snapshot."""
+
+
+@dataclass(frozen=True)
 class BuiltTemplate:
     framework: str
     snapshots: int
     spacing_hours: int
     components: tuple[TemplateComponent, ...]
     weightings: Mapping[str, float] = field(default_factory=dict)
+    solve_params: Mapping[str, object] = field(default_factory=dict)
+    reference: Reference = field(default_factory=Reference)
 
 
 @dataclass(frozen=True)
 class FileTemplate:
     framework: str
     path: Path
+    solve_params: Mapping[str, object] = field(default_factory=dict)
+    reference: Reference = field(default_factory=Reference)
 
 
 NetworkTemplate = BuiltTemplate | FileTemplate
@@ -40,60 +53,202 @@ def build_snapshots(count: int, spacing_hours: int) -> list[str]:
     return [(first + timedelta(hours=spacing_hours * index)).isoformat() for index in range(count)]
 
 
+_THREE_HOURS = {"objective": 3, "generators": 3, "stores": 3}
+
+_GAS = TemplateComponent(
+    "Generator",
+    "gas",
+    {
+        "bus": "electricity",
+        "p_nom_extendable": True,
+        "overnight_cost": 800_000.0,
+        "discount_rate": 0.07,
+        "lifetime": 25,
+        "marginal_cost": 60.0,
+    },
+)
+_WIND = TemplateComponent(
+    "Generator",
+    "wind",
+    {
+        "bus": "electricity",
+        "p_nom_extendable": True,
+        "overnight_cost": 1_200_000.0,
+        "discount_rate": 0.07,
+        "lifetime": 25,
+        "p_max_pu": [0.9, 0.6, 0.3, 0.1, 0.2, 0.5, 0.8, 0.7],
+    },
+)
+_EXPANSION_COMPONENTS = (
+    TemplateComponent("Bus", "electricity", {}),
+    TemplateComponent(
+        "Load", "demand", {"bus": "electricity", "p_set": [50, 60, 70, 80, 90, 80, 70, 60]}
+    ),
+    _GAS,
+    _WIND,
+    TemplateComponent(
+        "Store",
+        "battery",
+        {
+            "bus": "electricity",
+            "e_nom_extendable": True,
+            "e_cyclic": True,
+            "overnight_cost": 300_000.0,
+            "discount_rate": 0.07,
+            "lifetime": 15,
+        },
+    ),
+)
+
+
+def _set_carrier(component: TemplateComponent, carrier: str) -> TemplateComponent:
+    return replace(component, attributes={**component.attributes, "carrier": carrier})
+
+
+# Every reference value below was computed once with PyPSA 1.4.0 and HiGHS 1.15.1: the
+# template built with `pypsa.Network.add`, its weightings set on `n.snapshot_weightings`,
+# and solved with `n.optimize(solver_name="highs", **solve_params)`. The objective is
+# `n.objective`, and each template's objective constant is 0.
+
 _THREE_HOURLY_EXPANSION = BuiltTemplate(
     framework="PyPSA",
     snapshots=8,
     spacing_hours=3,
-    weightings={"objective": 3, "generators": 3, "stores": 3},
+    weightings=_THREE_HOURS,
+    components=_EXPANSION_COMPONENTS,
+    reference=Reference(objective=78978.37904491925),
+)
+
+_THREE_HOURLY_CO2_LIMIT = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=8,
+    spacing_hours=3,
+    weightings=_THREE_HOURS,
+    components=(
+        TemplateComponent("Carrier", "gas", {"co2_emissions": 0.4}),
+        TemplateComponent("Carrier", "wind", {"co2_emissions": 0.0}),
+        *(
+            _set_carrier(component, component.name) if component in (_GAS, _WIND) else component
+            for component in _EXPANSION_COMPONENTS
+        ),
+        TemplateComponent(
+            "GlobalConstraint",
+            "co2_limit",
+            {
+                "type": "primary_energy",
+                "carrier_attribute": "co2_emissions",
+                "sense": "<=",
+                "constant": 90.0,
+            },
+        ),
+    ),
+    reference=Reference(objective=81433.35733069916),
+)
+
+_THREE_HOURLY_MAINTENANCE = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=8,
+    spacing_hours=3,
+    weightings=_THREE_HOURS,
+    components=(
+        TemplateComponent("Bus", "electricity", {}),
+        TemplateComponent("Load", "demand", {"bus": "electricity", "p_set": 50.0}),
+        TemplateComponent(
+            "Generator",
+            "coal",
+            {
+                "bus": "electricity",
+                "p_nom": 100.0,
+                "marginal_cost": 10.0,
+                "maintainable": True,
+                "maintenance_duration": 6.0,
+            },
+        ),
+        TemplateComponent(
+            "Generator", "gas", {"bus": "electricity", "p_nom": 100.0, "marginal_cost": 80.0}
+        ),
+    ),
+    reference=Reference(objective=33000.0),
+)
+
+_THREE_HOURLY_PIPELINE = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=8,
+    spacing_hours=3,
+    weightings=_THREE_HOURS,
+    components=(
+        TemplateComponent("Bus", "field", {}),
+        TemplateComponent("Bus", "city", {}),
+        TemplateComponent(
+            "Load", "demand", {"bus": "city", "p_set": [10, 40, 20, 70, 30, 50, 60, 15]}
+        ),
+        TemplateComponent(
+            "Generator", "well", {"bus": "field", "p_nom": 100.0, "marginal_cost": 5.0}
+        ),
+        TemplateComponent(
+            "Generator", "backup", {"bus": "city", "p_nom": 100.0, "marginal_cost": 100.0}
+        ),
+        TemplateComponent(
+            "Link", "pipeline", {"bus0": "field", "bus1": "city", "p_nom": 100.0, "delay": 6}
+        ),
+    ),
+    reference=Reference(objective=4425.0),
+)
+
+_UNEQUAL_WEIGHTINGS = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=8,
+    spacing_hours=3,
+    weightings={"objective": 2, "generators": 3, "stores": 4},
+    # PyPSA assigns no prices to a mixed-integer solve, so the commitment is linearised.
+    solve_params={"linearized_unit_commitment": True},
     components=(
         TemplateComponent("Bus", "electricity", {}),
         TemplateComponent(
-            "Load", "demand", {"bus": "electricity", "p_set": [50, 60, 70, 80, 90, 80, 70, 60]}
+            "Load", "demand", {"bus": "electricity", "p_set": [20, 80, 20, 20, 90, 85, 20, 20]}
+        ),
+        TemplateComponent(
+            "Generator",
+            "wind",
+            {"bus": "electricity", "p_nom": 40.0, "p_max_pu": [1, 0.5, 1, 1, 0.5, 0.5, 1, 1]},
         ),
         TemplateComponent(
             "Generator",
             "gas",
             {
                 "bus": "electricity",
-                "p_nom_extendable": True,
-                "overnight_cost": 800_000.0,
-                "discount_rate": 0.07,
-                "lifetime": 25,
-                "marginal_cost": 60.0,
-            },
-        ),
-        TemplateComponent(
-            "Generator",
-            "wind",
-            {
-                "bus": "electricity",
-                "p_nom_extendable": True,
-                "overnight_cost": 1_200_000.0,
-                "discount_rate": 0.07,
-                "lifetime": 25,
-                "p_max_pu": [0.9, 0.6, 0.3, 0.1, 0.2, 0.5, 0.8, 0.7],
+                "p_nom": 100.0,
+                "marginal_cost": 50.0,
+                "committable": True,
+                "p_min_pu": 0.3,
+                "start_up_cost": 500.0,
+                "shut_down_cost": 200.0,
+                "stand_by_cost": 10.0,
             },
         ),
         TemplateComponent(
             "Store",
             "battery",
-            {
-                "bus": "electricity",
-                "e_nom_extendable": True,
-                "e_cyclic": True,
-                "overnight_cost": 300_000.0,
-                "discount_rate": 0.07,
-                "lifetime": 15,
-            },
+            {"bus": "electricity", "e_nom": 30.0, "e_cyclic": True, "marginal_cost_storage": 0.5},
         ),
+    ),
+    reference=Reference(
+        objective=19114.75,
+        prices={"electricity": (0.0, 53.6, 0.0, 0.0, 50.85, 52.85, 0.0, 0.0)},
     ),
 )
 
 TEMPLATES: Mapping[str, NetworkTemplate] = {
     "model energy": FileTemplate(
-        "PyPSA", BACKEND / "tests" / "fixtures" / "pypsa_examples" / "model_energy.nc"
+        "PyPSA",
+        BACKEND / "tests" / "fixtures" / "pypsa_examples" / "model_energy.nc",
+        reference=Reference(objective=8078135675.451242),
     ),
     "three-hourly expansion": _THREE_HOURLY_EXPANSION,
+    "three-hourly CO2 limit": _THREE_HOURLY_CO2_LIMIT,
+    "three-hourly maintenance": _THREE_HOURLY_MAINTENANCE,
+    "three-hourly pipeline": _THREE_HOURLY_PIPELINE,
+    "unequal weightings": _UNEQUAL_WEIGHTINGS,
     "national scale": FileTemplate(
         "Calliope", BACKEND / "tests" / "fixtures" / "calliope" / "national_scale.nc"
     ),

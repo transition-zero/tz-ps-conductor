@@ -28,6 +28,10 @@ class ProjectDsl:
     def name(self) -> str:
         return self._root.alias(_PROJECT)
 
+    @property
+    def network_name(self) -> str:
+        return _NETWORK
+
     def has_project(self) -> None:
         self._root.drivers.import_.has_project(self.name)
 
@@ -50,6 +54,7 @@ class ProjectDsl:
         self._root.drivers.network.has_network_from_template(
             self._root.alias(_PROJECT), _NETWORK, chosen
         )
+        self._root.run.hold_template(chosen)
         if isinstance(chosen, BuiltTemplate):
             self._root.network.hold_snapshots(chosen.snapshots)
 
