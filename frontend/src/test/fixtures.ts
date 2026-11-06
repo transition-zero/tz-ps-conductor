@@ -123,6 +123,8 @@ export function field(
 		curve: null,
 		references: null,
 		default_rank: null,
+		group: null,
+		paired_input: null,
 		...overrides,
 	};
 }
