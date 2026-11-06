@@ -133,6 +133,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A fixture more than one workspace member needs goes in `libs/tz_ps_testing`,** never
   in another member's `conftest.py`. A suite's own shared fixtures go in its
   `tests/conftest.py`, not in a test module.
+- **A wrong test-suite setting raises `pytest.UsageError`** (owner, 2026-11-06): an
+  option, an environment variable or a list file such as
+  `tests/postgresql_expected_failures.txt`. The run then stops before any test, with the
+  message and no traceback. Do not add an error type of its own.
 - **The test process never resets or replaces an OpenTelemetry global provider.**
   `ProxyTracer` caches the first real tracer it resolves, so a reset leaves a module-level
   tracer bound to the old provider. A scenario that needs a process with no backend-owned

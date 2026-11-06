@@ -338,7 +338,7 @@ Each template is a small PyPSA network in `dsl/templates.py`, with its PyPSA ref
 
 Fixtures the support code gains:
 
-- a warehouse of each kind (JSON, git JSON, PostgreSQL dump) holding a network saved by the release before this epic, with 4 snapshots, a series and two versions;
+- a warehouse of each kind (JSON, git JSON, PostgreSQL dump) holding a network saved by the release before this epic, with 4 snapshots, a series and two versions (one for JSON, which keeps no version history);
 - a PyPSA file in the legacy form, with one `snapshots_weightings` variable of 3, written with `xarray` by its builder under `backend/ci_scripts/`.
 
 ### Sub-issue 2: store snapshot weightings on the network
