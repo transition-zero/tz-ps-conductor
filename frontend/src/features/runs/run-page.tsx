@@ -68,7 +68,7 @@ const RESULT_TABS = [
 	{ value: "measures", label: "Measures" },
 	{ value: "derived-values", label: "Derived values" },
 	{ value: "constraints", label: "Constraints" },
-] as const;
+] as const satisfies readonly { value: ResultsTab; label: string }[];
 
 type RunTab = ResultsTab;
 

@@ -24,6 +24,7 @@ export const RESULTS_TABS = [
 	"results",
 	"measures",
 	"derived-values",
+	"constraints",
 ] as const;
 export type ResultsTab = (typeof RESULTS_TABS)[number];
 

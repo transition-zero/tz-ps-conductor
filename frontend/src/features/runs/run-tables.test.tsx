@@ -29,6 +29,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { RUN_POLL_MS } from "./run-status";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
 const TIMESTEPS = ["t1", "t2", "t3"];
@@ -302,6 +303,37 @@ describe("Measures", () => {
 			["Generator", "ES1-ccgt", "3.6", "—"],
 			["Generator", "ES1-solar", "6.912", "—"],
 		]);
+	});
+
+	test("a measure still being computed is read again until its rows arrive, then not again", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		arrangeRun();
+		let isComputing = true;
+		const queries = arrangeMeasures(() =>
+			isComputing
+				? measures({ measures_computing: ["supply"] }, [
+						{ ...SUPPLY, rows: [] },
+					])
+				: measures({}, [SUPPLY]),
+		);
+		await renderTab("measures");
+		await screen.findByText("supply is still being computed.");
+		isComputing = false;
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByText(/still being computed/)).toBeNull(),
+		);
+		expect(rowsOf(await findGrid())).toEqual([
+			["Generator", "ES1-ccgt", "1.5"],
+			["Generator", "ES1-solar", "2.25"],
+		]);
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+		expect(queries).toHaveLength(2);
 	});
 
 	test("measures the backfill could not work out say they are unavailable and why, and are not asked for again", async () => {

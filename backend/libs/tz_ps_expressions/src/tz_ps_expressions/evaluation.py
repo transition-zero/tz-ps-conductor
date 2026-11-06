@@ -4,7 +4,8 @@ holding no value is masked, and a sum or a mean leaves it out."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -70,6 +71,16 @@ class Cells:
     has_time: bool = False
 
 
+@dataclass(frozen=True)
+class _Taken:
+    """The cells an enclosing ``where`` takes from the value being built. Only a taken cell
+    can divide by zero."""
+
+    cells: HeldGrid
+    components: tuple[str, ...] | None
+    has_time: bool
+
+
 class ValueLookup(ConstraintLookup, Protocol):
     """What a framework tells a calculation about its attributes and one network."""
 
@@ -120,7 +131,8 @@ class ValueSource(ConstraintLookup, Protocol):
 def calculate_derived_value(expression: Expression, source: ValueSource, framework: str) -> Cells:
     """Raises ``ConstraintCheckError`` where ``build_derived_shape`` refuses the expression
     on ``source``, so the cells always take the shape the check gives, and
-    ``DivisionByZeroError`` where a held cell is divided by zero."""
+    ``DivisionByZeroError`` where a held cell is divided by zero, unless it is in a cell
+    that ``where`` leaves out."""
     build_derived_shape(expression, source, framework)
     return _Calculation(source).build(expression)
 
@@ -128,6 +140,15 @@ def calculate_derived_value(expression: Expression, source: ValueSource, framewo
 class _Calculation:
     def __init__(self, source: ValueSource) -> None:
         self._source = source
+        self._taken: _Taken | None = None
+
+    @contextmanager
+    def _taking(self, taken: _Taken | None) -> Iterator[None]:
+        enclosing, self._taken = self._taken, taken
+        try:
+            yield
+        finally:
+            self._taken = enclosing
 
     def build(self, node: Expression) -> Cells:
         match node:
@@ -175,7 +196,7 @@ class _Calculation:
                 values = left.values * right.values
             case Operator.DIVIDE:
                 is_zero = right.values == 0
-                if (is_zero & is_held).any():
+                if self._is_any_taken(is_zero & is_held, left, right):
                     raise DivisionByZeroError(node.position)
                 values = np.divide(
                     left.values,
@@ -184,6 +205,14 @@ class _Calculation:
                     where=~is_zero,
                 )
         return _build_from_operands(values, is_held, left, right)
+
+    def _is_any_taken(self, cells: HeldGrid, *operands: Cells) -> bool:
+        if self._taken is None:
+            return bool(cells.any())
+        holder = next((operand for operand in operands if operand.components is not None), None)
+        has_time = any(operand.has_time for operand in operands)
+        components = holder.components if holder is not None else None
+        return bool((cells & _project(self._taken, components, has_time)).any())
 
     def _build_call(self, node: Call) -> Cells:
         match node.function:
@@ -196,7 +225,11 @@ class _Calculation:
                 return self._build_where(node.arguments)
         if node.function in list_functions("results"):
             return self._build_measure(node)
-        argument = self.build(node.arguments[0])
+        taken = self._taken
+        if taken is not None and node.function in list_functions("collapsing"):
+            taken = _widen(taken, node.over)
+        with self._taking(taken):
+            argument = self.build(node.arguments[0])
         if isinstance(node.arguments[0], Condition) and node.function == "count":
             argument = _build_with_values(
                 argument, argument.values, argument.is_held & (argument.values != 0)
@@ -207,17 +240,32 @@ class _Calculation:
 
     def _build_where(self, arguments: tuple[Expression, ...]) -> Cells:
         """With no third value, a cell the condition does not hold for is left out, so a
-        ``sum`` or ``mean`` over it reads only the cells it holds for (decision 24)."""
-        otherwise = (
-            _build_scalar(0.0, is_held=False) if len(arguments) == 2 else self.build(arguments[2])
-        )
-        condition, chosen, otherwise = _build_all_aligned(
-            self.build(arguments[0]), self.build(arguments[1]), otherwise
-        )
+        ``sum`` or ``mean`` over it reads only the cells it holds for (decision 24). Each
+        value is built taking only the cells the condition chooses it for."""
+        condition = self.build(arguments[0])
+        holds = condition.values != 0
+        with self._taking(self._narrow(condition, condition.is_held & holds)):
+            chosen = self.build(arguments[1])
+        if len(arguments) == 2:
+            otherwise = _build_scalar(0.0, is_held=False)
+        else:
+            with self._taking(self._narrow(condition, condition.is_held & ~holds)):
+                otherwise = self.build(arguments[2])
+        condition, chosen, otherwise = _build_all_aligned(condition, chosen, otherwise)
         holds = condition.values != 0
         values = np.where(holds, chosen.values, otherwise.values)
         is_held = condition.is_held & np.where(holds, chosen.is_held, otherwise.is_held)
         return _build_from_operands(values, is_held, condition, chosen, otherwise)
+
+    def _narrow(self, condition: Cells, chosen: HeldGrid) -> _Taken:
+        if self._taken is None:
+            return _Taken(chosen, condition.components, condition.has_time)
+        components = (
+            condition.components if condition.components is not None else self._taken.components
+        )
+        has_time = condition.has_time or self._taken.has_time
+        enclosing = _project(self._taken, components, has_time)
+        return _Taken(chosen & enclosing, components, has_time)
 
     def _build_collapsed(self, function: str, cells: Cells, over: str | None) -> Cells:
         axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
@@ -372,6 +420,30 @@ def _find_solved_attribute(source: ValueSource, component_type: str, attribute: 
     if solved is None or solved.kind is not AttributeKind.RESULT:
         return attribute
     return attribute + _SOLVED_SUFFIX
+
+
+def _project(taken: _Taken, components: tuple[str, ...] | None, has_time: bool) -> HeldGrid:
+    """``taken`` as a grid that broadcasts over cells of these dimensions. A cell feeding
+    several taken cells is taken where any of them is, and a component ``taken`` does not
+    name is not taken."""
+    cells = taken.cells
+    if taken.has_time and not has_time:
+        cells = cells.any(axis=1, keepdims=True)
+    if taken.components is None:
+        return cells
+    if components is None:
+        return cells.any(axis=0, keepdims=True)
+    rows = {name: row for row, name in enumerate(taken.components)}
+    padded = np.vstack([cells, np.zeros((1, cells.shape[1]), dtype=np.bool_)])
+    return padded[[rows.get(name, len(cells)) for name in components]]
+
+
+def _widen(taken: _Taken, over: str | None) -> _Taken:
+    """A collapse's argument is taken in every cell that it collapses into a taken cell."""
+    axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
+    components = None if 0 in axes else taken.components
+    has_time = taken.has_time and 1 not in axes
+    return _Taken(_project(taken, components, has_time), components, has_time)
 
 
 def _build_aligned(left: Cells, right: Cells) -> tuple[Cells, Cells]:

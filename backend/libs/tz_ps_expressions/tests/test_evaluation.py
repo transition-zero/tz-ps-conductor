@@ -197,6 +197,49 @@ def test_a_division_by_a_held_zero_is_refused_at_the_operator() -> None:
     assert refused.value.position == len("Generator.p_nom ")
 
 
+def test_where_does_not_refuse_a_division_by_zero_in_a_cell_it_leaves_out() -> None:
+    # Act
+    found = _calculate("where(Generator.p > 0, Generator.p_nom_opt / Generator.p, 0)")
+
+    # Assert
+    assert found == (("gas", "wind"), [[4.0, 40.0 / 30.0], [0.0, 1.0]])
+
+
+def test_where_refuses_a_division_by_zero_in_a_cell_it_takes() -> None:
+    # Act
+    with pytest.raises(DivisionByZeroError) as refused:
+        _calculate("where(Generator.p >= 0, Generator.p_nom_opt / Generator.p, 0)")
+
+    # Assert
+    assert refused.value.position == len("where(Generator.p >= 0, Generator.p_nom_opt ")
+
+
+def test_a_division_by_zero_in_the_other_value_is_refused_only_where_it_is_taken() -> None:
+    # Act
+    found = _calculate("where(Generator.p == 0, 0, Generator.p_nom_opt / Generator.p)")
+    with pytest.raises(DivisionByZeroError):
+        _calculate("where(Generator.p > 100, 0, Generator.p_nom_opt / Generator.p)")
+
+    # Assert
+    assert found == (("gas", "wind"), [[4.0, 40.0 / 30.0], [0.0, 1.0]])
+
+
+def test_a_where_inside_a_where_takes_only_the_cells_both_conditions_take() -> None:
+    # Act
+    found = _calculate(
+        "where(Generator.p > 0, where(hours() > 1, Generator.p_nom_opt / Generator.p, 0), 0)"
+    )
+
+    # Assert
+    assert found == (("gas", "wind"), [[4.0, 40.0 / 30.0], [0.0, 1.0]])
+
+
+def test_a_sum_inside_where_takes_every_cell_it_adds() -> None:
+    # Act
+    with pytest.raises(DivisionByZeroError):
+        _calculate("where(Generator.p > 0, sum(Generator.p_nom_opt / Generator.p), 0)")
+
+
 def test_a_division_by_a_cell_that_holds_no_value_is_a_gap() -> None:
     # Act
     found = _calculate("Generator.p_nom / Generator.marginal_cost")

@@ -464,6 +464,10 @@ pairing (`tz_ps_pypsa/constraints.py:112-114`), Calliope from its input and vari
 **Decided:** A, by @jdunkerley in chat (2026-10-27). The evaluator carries left-out cells as a
 mask (decision 31).
 
+A division by zero in a cell that `where` leaves out is not an error: only a cell that a
+branch takes can raise, so `where(Generator.p > 0, Generator.p_nom_opt / Generator.p, 0)`
+works (@jdunkerley, 2026-11-06).
+
 ### 25. Calliope's spelling — **Decided**
 
 - **Option A: Calliope's components, as PyPSA's.** Calliope quantities are attributes of the

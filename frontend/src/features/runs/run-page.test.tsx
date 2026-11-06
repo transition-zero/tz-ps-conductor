@@ -51,6 +51,7 @@ import { FakeLog } from "#/test/run-log";
 import { stat } from "#/test/series";
 import { server } from "#/test/server";
 import { startUserpilot } from "#/test/usage-events";
+import { readRunPageSearch } from "./run-page";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
 const PAGE = `/runs/${ID}`;
@@ -254,7 +255,7 @@ function timeline() {
 		.map((item) => item.textContent);
 }
 
-function tab(name: "Log" | "Results") {
+function tab(name: "Log" | "Results" | "Constraints") {
 	return screen.getByRole("tab", { name });
 }
 
@@ -516,6 +517,14 @@ test("a succeeded run opens on its Results, and ?tab=log opens its Log", async (
 		"Started14:02:12",
 		"Finished14:06:40 · 4m 28s",
 	]);
+});
+
+test("?tab=constraints is kept as the Constraints tab", () => {
+	// Act
+	const search = readRunPageSearch({ tab: "constraints" });
+
+	// Assert
+	expect(search).toEqual({ tab: "constraints" });
 });
 
 test("choosing a tab records it in the URL", async () => {
@@ -1303,6 +1312,27 @@ describe("Constraints", () => {
 		expect(cellOf(table, "Wind cap", "binding")).toHaveTextContent(
 			"Binding in 1 of 2 cells",
 		);
+	});
+
+	test("a failed read of the results shows the problem's detail", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		server.use(
+			http.get("*/projects/:project/networks/:name/results", () =>
+				problemResponse(500, "internal-error", "The store is down."),
+			),
+		);
+
+		// Act
+		await renderConstraints();
+
+		// Assert
+		expect(
+			await within(screen.getByRole("tabpanel")).findByText(
+				"The store is down.",
+			),
+		).toBeVisible();
 	});
 
 	test("a run with no constraints says so", async () => {
@@ -2373,6 +2403,22 @@ describe("usage events", () => {
 		// Assert
 		expect(track).toHaveBeenCalledTimes(1);
 		expect(track).toHaveBeenCalledWith("results_tab_opened", { tab: "log" });
+	});
+
+	test("choosing the Constraints tab sends results_tab_opened with constraints", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		await renderRun();
+
+		// Act
+		await userEvent.click(tab("Constraints"));
+
+		// Assert
+		expect(track).toHaveBeenCalledWith("results_tab_opened", {
+			tab: "constraints",
+		});
 	});
 
 	test("a CSV export of a solved type sends results_downloaded with the type, and a JSON export sends nothing", async () => {

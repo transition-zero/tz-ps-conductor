@@ -2,6 +2,7 @@ import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
+import { readProblem } from "#/features/forms/problem";
 import {
 	type VersionRef,
 	versionBodyQueryOptions,
@@ -12,6 +13,7 @@ import { saveFile } from "#/lib/save-file";
 import type { CellValues, ConstraintResult } from "#/sdk/generated/model";
 import { getGetNetworkResultsQueryOptions } from "#/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeQueryOptions } from "#/sdk/generated/registry/registry";
+import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
@@ -55,6 +57,16 @@ export function RunConstraints({
 		data: { run_measures: runValues },
 	} = useSuspenseQuery(capabilitiesQueryOptions());
 	const [open, setOpen] = useState<ConstraintResult>();
+	if (results.error !== null) {
+		return (
+			<Alert variant="destructive">
+				<AlertDescription>
+					{readProblem(results.error)?.detail ??
+						"Could not read the constraints."}
+				</AlertDescription>
+			</Alert>
+		);
+	}
 	if (results.data === undefined) {
 		return null;
 	}
