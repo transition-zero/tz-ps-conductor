@@ -30,6 +30,8 @@ Feature: Publishing what a custom constraint may name
       | Generator.p_max_pu          | input    | name, carrier, bus             |
       | Generator.marginal_cost     | input    | name, carrier, bus             |
       | Line.s_nom                  | variable | name, carrier, bus, bus0, bus1 |
+      | Line.p0                     | variable | name, carrier, bus, bus0, bus1 |
+      | Transformer.p1              | variable | name, bus, bus0, bus1          |
       | Link.p0                     | variable | name, carrier, bus, bus0, bus1 |
       | Link.p1                     | variable | name, carrier, bus, bus0, bus1 |
       | Load.p_set                  | input    | name, carrier, bus             |
@@ -37,7 +39,7 @@ Feature: Publishing what a custom constraint may name
       | StorageUnit.state_of_charge | variable | name, carrier, bus             |
       | Store.e                     | variable | name, carrier, bus             |
       | Store.e_nom                 | variable | name, carrier, bus             |
-    And the vocabulary lists none of "Generator.p_nom_opt, Generator.mu_upper, Bus.marginal_price, Line.p0, Generator.capital_cost, Generator.carrier, Generator.p_nom_extendable"
+    And the vocabulary lists none of "Generator.p_nom_opt, Generator.mu_upper, Bus.marginal_price, Line.s_nom_opt, Generator.capital_cost, Generator.carrier, Generator.p_nom_extendable"
     And the vocabulary lists each type's variables before its inputs, in the order the types are declared
     And the vocabulary's filter keys are "name, carrier, bus, bus0, bus1"
     And the vocabulary's measure keys are "carrier, bus, bus0, bus1"
