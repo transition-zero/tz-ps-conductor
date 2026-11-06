@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,10 @@ import yaml
 from tz_ps_testing.paths import BACKEND
 
 _ROOT = BACKEND.parent
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="the steps are bash scripts that only run on ubuntu-latest"
+)
 _FAILED = json.dumps({"build": {"result": "failure"}})
 _RELEASE = json.dumps({"body": "notes", "url": "https://x/r", "tagName": "t", "assets": []})
 
