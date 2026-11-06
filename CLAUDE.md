@@ -13,6 +13,7 @@ as Layout does below.
 tz-ps-composer/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md: its rules.
   frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md: its rules.
+  frontend-next/  # the redesign (React SPA, pnpm + Vite). See frontend-next/CLAUDE.md: its rules.
   desktop/       # Electron shell that runs the backend (pnpm). See desktop/CLAUDE.md:
                  # its traps and dependency rule.
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
