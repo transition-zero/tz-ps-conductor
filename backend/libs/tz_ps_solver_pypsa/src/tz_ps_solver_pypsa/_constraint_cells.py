@@ -17,7 +17,10 @@ from tz_ps_expressions import (
     AttributeFacts,
     AttributeKind,
     Call,
+    Comparison,
     Expression,
+    LogicalNot,
+    LogicalOperation,
     Negation,
     Number,
     Operation,
@@ -98,7 +101,7 @@ class CellBuilder:
                 return self._build_call(node)
             case Quantity():
                 return self._build_quantity(node)
-            case Selection():
+            case Selection() | Comparison() | LogicalOperation() | LogicalNot():
                 raise self.build_error("does not resolve on PyPSA")
 
     def build_aligned(self, left: Cells, right: Cells) -> tuple[Cells, Cells]:
@@ -148,6 +151,8 @@ class CellBuilder:
         return dividend / divisor
 
     def _build_call(self, node: Call) -> Cells:
+        if node.function == "hours":
+            return Cells(xr.DataArray(float(self._weights.sum())), {})
         argument = self.build(node.arguments[0])
         dims = _COLLAPSED.get(node.over, ())
         types = {} if NAME in dims else argument.component_types

@@ -1,10 +1,17 @@
 import { cn } from "cn";
 import Papa from "papaparse";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { DataGrid, type DataGridColumn } from "#/lib/data-grid";
 import { formatNumber } from "#/lib/format-number";
 import { guardFormula } from "#/lib/formula-guard";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/ui/components/select";
 
 const SPECIAL: Record<string, string> = {
 	Infinity: "∞",
@@ -102,27 +109,36 @@ export function valueColumn<TRow>({
 	colId,
 	headerName,
 	headerSubtitle,
+	headerEnd,
 	exportHeader,
-	divisor,
+	divisor = 1,
+	format,
 	cell,
 }: {
 	colId: string;
 	headerName: string;
 	headerSubtitle?: string;
+	headerEnd?: ReactNode;
 	exportHeader: string;
-	divisor: number;
+	divisor?: number;
+	// In place of formatCell scaled by `divisor`.
+	format?: (cell: ExtendedFloat | null | undefined, row: TRow) => string;
 	cell: (row: TRow) => ExtendedFloat | null | undefined;
 }): DataGridColumn<TRow> {
 	return {
 		colId,
 		headerName,
 		headerSubtitle,
+		headerEnd,
 		exportHeader,
 		numeric: true,
 		flex: 1,
 		minWidth: 170,
 		valueGetter: ({ data }) => (data === undefined ? null : cell(data)),
-		valueFormatter: ({ value }) => formatCell(value, divisor),
+		valueFormatter: ({ value, data }) =>
+			format === undefined || data === undefined
+				? formatCell(value, divisor)
+				: format(value, data),
 	};
 }
 
@@ -226,6 +242,130 @@ export function CellsTable({
 					))}
 				</tbody>
 			</table>
+		</div>
+	);
+}
+
+type Cell = ExtendedFloat | null;
+
+export interface ShapedRow {
+	component: string | null;
+	total: Cell;
+	values: readonly Cell[] | null;
+}
+
+export interface ShapedColumn {
+	key: string;
+	headerName: string;
+	headerSubtitle?: string;
+	headerEnd?: ReactNode;
+	exportHeader: string;
+	rows: readonly ShapedRow[];
+	format: (cell: Cell | undefined) => string;
+}
+
+export type Dimension = "components" | "time";
+
+interface ShapedGridRow {
+	key: string;
+	cells: (Cell | undefined)[];
+}
+
+const shapedRowId = (row: ShapedGridRow) => row.key;
+
+// Rows by component, or by timestep; a value over both shows one chosen component's
+// timesteps. Pass `columns` memoised, as DataGrid's own columns are.
+export function ShapedGrid({
+	dimensions,
+	timesteps,
+	columns,
+}: {
+	dimensions: readonly Dimension[];
+	timesteps: readonly string[];
+	columns: readonly ShapedColumn[];
+}) {
+	const byComponent = dimensions.includes("components");
+	const overTime = dimensions.includes("time");
+	const components = useMemo(
+		() => [
+			...new Set(
+				columns.flatMap((column) =>
+					column.rows.map((row) => row.component ?? ""),
+				),
+			),
+		],
+		[columns],
+	);
+	const [picked, setPicked] = useState("");
+	const chosen = components.includes(picked) ? picked : (components[0] ?? "");
+	const rows = useMemo((): ShapedGridRow[] => {
+		const rowOf = (column: ShapedColumn) =>
+			byComponent
+				? column.rows.find((row) => (row.component ?? "") === chosen)
+				: column.rows[0];
+		return overTime
+			? timesteps.map((timestep, index) => ({
+					key: timestep,
+					cells: columns.map((column) => rowOf(column)?.values?.[index]),
+				}))
+			: components.map((component) => ({
+					key: component,
+					cells: columns.map(
+						(column) =>
+							column.rows.find((row) => (row.component ?? "") === component)
+								?.total,
+					),
+				}));
+	}, [columns, components, timesteps, overTime, byComponent, chosen]);
+	const gridColumns = useMemo(
+		() => [
+			keyColumn<ShapedGridRow>({
+				colId: overTime ? "timestep" : "component",
+				headerName: overTime ? "Timestep" : "Component",
+				key: (row) => (row.key === "" ? null : row.key),
+			}),
+			...columns.map((column, index) =>
+				valueColumn<ShapedGridRow>({
+					colId: column.key,
+					headerName: column.headerName,
+					headerSubtitle: column.headerSubtitle,
+					headerEnd: column.headerEnd,
+					exportHeader: column.exportHeader,
+					format: (cell) => column.format(cell),
+					cell: (row) => row.cells[index],
+				}),
+			),
+		],
+		[columns, overTime],
+	);
+	const grid = (
+		<ValuesGrid columns={gridColumns} rows={rows} rowId={shapedRowId} />
+	);
+	if (!(byComponent && overTime)) {
+		return grid;
+	}
+	return (
+		<div className="flex flex-col gap-2">
+			<Select
+				value={chosen}
+				items={components.map((component) => ({
+					value: component,
+					label: component,
+				}))}
+				onValueChange={(next) => next !== null && setPicked(next)}
+			>
+				<SelectTrigger aria-label="Component" className="w-fit min-w-48">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{components.map((component) => (
+						<SelectItem key={component} value={component}>
+							{component}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			{grid}
 		</div>
 	);
 }

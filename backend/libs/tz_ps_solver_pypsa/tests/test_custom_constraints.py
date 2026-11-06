@@ -713,6 +713,20 @@ def test_a_mean_over_time_is_the_weighted_sum_over_the_count(
 
 
 @requires_pypsa
+def test_hours_is_the_horizon_s_hours(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    floor = ("floor", 'sum(Generator["vic_wind"].p) >= 10 * hours()')
+
+    # Act
+    written = _solve(build_three_node_network(floor))
+
+    # Assert
+    assert sum(_series_of(written, "Generator", "p", "vic_wind")) == pytest.approx(30.0, abs=1e-6)
+
+
+@requires_pypsa
 def test_a_row_of_fixed_values_that_holds_leaves_the_others_to_bind(
     build_three_node_network: Callable[..., NetworkModel],
 ) -> None:
