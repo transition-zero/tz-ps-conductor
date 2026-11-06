@@ -1,0 +1,78 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.5/schema.json",
+	"vcs": {
+		"enabled": false,
+		"clientKind": "git",
+		"useIgnoreFile": false
+	},
+	"files": {
+		"ignoreUnknown": false,
+		"includes": [
+			"**/src/**/*",
+			"**/.vscode/**/*",
+			"**/index.html",
+			"**/vite.config.ts",
+			"**/orval.config.ts",
+			"**/scripts/**/*",
+			"**/e2e/**/*",
+			"**/playwright.config.ts",
+			"!**/src/routeTree.gen.ts",
+			"!**/src/sdk/generated",
+			"!**/src/ui/styles.css",
+			"!**/playwright-report",
+			"!**/test-results"
+		]
+	},
+	"formatter": {
+		"enabled": true,
+		"indentStyle": "tab"
+	},
+	"assist": {
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
+		}
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended",
+			"style": {
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"patterns": [
+							{
+								"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+								"message": "Components come from the shadcn CLI on Base UI, never Radix."
+							},
+							{
+								"group": [
+									"lucide-react",
+									"lucide-react/**",
+									"lucide",
+									"lucide/**"
+								],
+								"message": "Icons are Phosphor, never Lucide."
+							},
+							{
+								"group": ["axios", "axios/**", "ky", "ky/**"],
+								"message": "Plain fetch; the SDK's customFetch is the one request path."
+							},
+							{
+								"group": ["@tanstack/react-start", "@tanstack/react-start/**"],
+								"message": "Router-only, not TanStack Start."
+							}
+						]
+					}
+				}
+			}
+		}
+	},
+	"javascript": {
+		"formatter": {
+			"quoteStyle": "double"
+		}
+	}
+}

@@ -1,0 +1,67 @@
+name: Frontend next
+
+# Biome and the boundary check are not here: lint.yml runs the root `make lint`,
+# which covers both for this tree already.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend-next/**"
+      - "!frontend-next/**/*.md"
+      - "contracts/**"
+      - ".github/workflows/frontend-next.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "frontend-next/**"
+      - "!frontend-next/**/*.md"
+      - "contracts/**"
+      - ".github/workflows/frontend-next.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: frontend-next
+
+jobs:
+  check:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 12
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: frontend-next/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: make typecheck
+
+      - name: Test
+        run: make test
+
+      # An import can resolve for tsc and vitest but not for the bundler.
+      - name: Build
+        run: make build
+
+      # The build regenerates the route tree, so a hand edit to it, or a new route
+      # whose regenerated tree was not committed, shows up here as a diff.
+      - name: Check the committed route tree matches the routes
+        run: git diff --exit-code -- src/routeTree.gen.ts
