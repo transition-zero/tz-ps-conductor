@@ -1,7 +1,7 @@
 # End-to-end journeys
 
 The design is `docs/specs/2026-10-07-end-to-end-journeys-design.md`. The suite is
-outside `src/`, so the layer rules do not apply; the rest of Biome and `tsc` do.
+outside `src/`, so the layer rules do not apply; Biome and `tsc` do.
 
 - One spec file per area; fixtures, the server, seeding and the visual helper live in
   `support/`.
