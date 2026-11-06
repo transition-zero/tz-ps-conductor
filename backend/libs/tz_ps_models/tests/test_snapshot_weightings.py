@@ -140,3 +140,48 @@ def test_a_slice_keeps_the_weighting_of_each_kept_snapshot_and_drops_one_left_al
     )
 
     assert sliced == {"objective": (2.0, 4.0)}
+
+
+def _build_investing_network(framework_name: str = "Weighted") -> NetworkModel:
+    network = _build_network(framework_name)
+    investing: dict[str, Any] = {
+        "component_type": "Generator",
+        "name": "gas",
+        "overnight_cost": 800_000.0,
+    }
+    network.add_or_replace(ComponentModel(**investing))
+    return network
+
+
+def test_a_network_that_stands_for_less_than_a_year_and_invests_charges_part_of_a_year() -> None:
+    # Arrange
+    network = _build_investing_network()
+    network.set_snapshot_weightings({"objective": [3, 3, 0, 1], "generators": [9, 9, 9, 9]})
+
+    # Act
+    found = network.find_part_year_investment()
+
+    # Assert
+    assert found is not None
+    assert found.hours == 7.0
+    assert found.message == "investment costs are charged for 7 of the year's 8760 hours"
+
+
+def test_a_network_that_stands_for_a_whole_year_charges_a_whole_year() -> None:
+    network = _build_investing_network()
+    network.set_snapshot_weightings({"objective": [2190, 2190, 2190, 2190]})
+
+    assert network.find_part_year_investment() is None
+
+
+def test_a_network_with_no_investment_cost_charges_none() -> None:
+    network = _build_network()
+    network.add_or_replace(ComponentModel(component_type="Generator", name="gas"))
+
+    assert network.find_part_year_investment() is None
+
+
+def test_a_framework_with_no_objective_weighting_charges_no_part_of_a_year() -> None:
+    network = _build_investing_network("Unweighted")
+
+    assert network.find_part_year_investment() is None

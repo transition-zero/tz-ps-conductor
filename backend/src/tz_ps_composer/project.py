@@ -4,6 +4,7 @@ and staging space. A caller with its own goes through
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -40,6 +41,7 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkStatus,
     NetworkVersion,
+    PartYearInvestmentWarning,
     ProjectModel,
     ProjectRecord,
     ReferencePreview,
@@ -1193,7 +1195,9 @@ class Project:
         VersionConflictError rather than cutting the wrong positions.
 
         Raises TimestepsSliceRefusedError, before anything is written, for a label not on
-        the axis, a repeated or out-of-order label, or an empty ``keep``.
+        the axis, a repeated or out-of-order label, or an empty ``keep``. Warns
+        PartYearInvestmentWarning after the write when
+        ``NetworkModel.find_part_year_investment`` finds one, reading no series.
         """
         record = self.get_network_record(name)
         current = record.version.version_id
@@ -1202,13 +1206,18 @@ class Project:
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
-        return self._warehouse.networks.update(
-            NetworkKey(project=self.name, name=name),
+        key = NetworkKey(project=self.name, name=name)
+        sliced = self._warehouse.networks.update(
+            key,
             TimestepsChange(kept),
             title,
             description=description,
             expected_version_id=current,
         )
+        stored = self._warehouse.networks.get_document(key, version_id=sliced.version_id)
+        if found := _build_model_for_check(stored).find_part_year_investment():
+            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
+        return sliced
 
     def _build_staging(self, framework_name: str, staging_id: str | None) -> SeriesChangeStaging:
         return self._projects.staging_space.build_staging(

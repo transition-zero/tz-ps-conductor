@@ -73,6 +73,10 @@ from tz_ps_models.references import UnresolvedReference, list_unresolved_referen
 from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.series_table import HeldSeries, SeriesIdentity
 from tz_ps_models.snapshot_weightings import (
+    HOURS_IN_A_YEAR,
+    INVESTMENT_COST,
+    OBJECTIVE_WEIGHTING,
+    PartYearInvestment,
     SnapshotWeightings,
     build_full_snapshot_weightings,
     list_snapshot_weighting_problems,
@@ -773,6 +777,19 @@ class NetworkModel(NamedModel):
         self.snapshot_weightings = given
         if self.snapshot_weightings != previous:
             self.clear_results()
+
+    def find_part_year_investment(self) -> PartYearInvestment | None:
+        """The hours the objective weighting stands for, when they are less than a year and
+        a component holds an investment cost, which the solve then charges for those hours
+        only. None for a framework that declares no objective weighting."""
+        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+            return None
+        hours = sum(self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING])
+        if hours >= HOURS_IN_A_YEAR:
+            return None
+        if all(component.find_value(INVESTMENT_COST) is None for component in self.components):
+            return None
+        return PartYearInvestment(hours)
 
     def validate_snapshot_weightings(self) -> None:
         """Raises InvalidSnapshotWeightingsError for a held weighting that no longer fits the

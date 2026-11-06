@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import math
+import warnings
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path, PureWindowsPath
@@ -38,6 +39,7 @@ from tz_ps_models import (
     NetworkStatus,
     NewVersionTarget,
     Parameter,
+    PartYearInvestmentWarning,
     ReferenceStrength,
     Referrer,
     StoredVersionInput,
@@ -1136,7 +1138,8 @@ class Network:
         and snapshot weighting to them. Drops the results, unless every label is kept.
 
         Raises TimestepsSliceRefusedError, changing nothing, when a label is not on the
-        axis, repeats, or is out of axis order, or when ``keep`` is empty.
+        axis, repeats, or is out of axis order, or when ``keep`` is empty. Warns
+        PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one.
 
         ``Project.slice_timesteps`` cuts a stored network without reading one.
         """
@@ -1157,6 +1160,8 @@ class Network:
         )
         self._model.timesteps = tuple(self._model.timesteps[index] for index in kept)
         self._model.clear_results()
+        if found := self._model.find_part_year_investment():
+            warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
 
     def set_timesteps(self, index: Iterable[object]) -> Network:
         """Takes any iterable of labels, such as a pandas ``DatetimeIndex``."""

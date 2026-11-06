@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
-from tz_ps_models.errors import InvalidSnapshotWeightingsError
+from tz_ps_models.errors import InvalidSnapshotWeightingsError, PartYearInvestmentWarning
 
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots
 from tz_ps_composer import Network, Project
+from tz_ps_composer.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
     from tz_ps_models import VersionInfo
@@ -22,6 +24,9 @@ _TITLE = "acceptance"
 
 class PythonNetworkDriver:
     def __init__(self) -> None:
+        # A notebook discovers the frameworks on its first registry read, which the test
+        # process turns off, so a scenario run alone would find no framework.
+        discover_frameworks()
         self._project: Project | None = None
         self._name = ""
         self._copy_name: str | None = None
@@ -30,6 +35,7 @@ class PythonNetworkDriver:
         self._refusal: InvalidSnapshotWeightingsError | None = None
         self._comparison: VersionComparison | None = None
         self._unsaved: Network | None = None
+        self._slice_warnings: list[str] = []
 
     def has_network(
         self,
@@ -105,9 +111,16 @@ class PythonNetworkDriver:
         self._start_action()
         project = self._get_project()
         timesteps = project.get_network_record(self._name).timesteps
-        project.slice_timesteps(
-            self._name, [timesteps[position - 1] for position in keep], title=_TITLE
-        )
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            project.slice_timesteps(
+                self._name, [timesteps[position - 1] for position in keep], title=_TITLE
+            )
+        self._slice_warnings = [
+            str(warning.message)
+            for warning in caught
+            if issubclass(warning.category, PartYearInvestmentWarning)
+        ]
 
     def replace_time_axis(self, snapshots: Sequence[str], weightings: float | None) -> None:
         self._start_action()
@@ -185,9 +198,10 @@ class PythonNetworkDriver:
         self._compare_weightings(network, self._expand_all(value))
 
     def confirm_slice_warned(self, text: str) -> None:
-        raise AssertionError(
-            f"expected the slice to warn {text!r}, but a Python slice returns no warnings"
-        )
+        if text not in self._slice_warnings:
+            raise AssertionError(
+                f"expected the slice to warn {text!r}, found {self._slice_warnings}"
+            )
 
     def confirm_comparison_changed(
         self, weighting: str, from_summary: str, to_summary: str

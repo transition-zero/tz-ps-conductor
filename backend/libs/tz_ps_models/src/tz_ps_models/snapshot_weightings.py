@@ -6,6 +6,11 @@ from typing import Any, NamedTuple
 
 SnapshotWeightings = dict[str, tuple[float, ...]]
 
+HOURS_IN_A_YEAR = 8760.0
+OBJECTIVE_WEIGHTING = "objective"
+INVESTMENT_COST = "overnight_cost"
+"""PyPSA charges this for the part of a year the summed objective weightings stand for."""
+
 
 class WeightingProblem(NamedTuple):
     location: str
@@ -94,3 +99,19 @@ def build_kept_snapshot_weightings(
     return normalise_snapshot_weightings(
         {name: [values[index] for index in kept] for name, values in held.items()}
     )
+
+
+class PartYearInvestment(NamedTuple):
+    hours: float
+    """The summed objective weighting, below a year."""
+
+    @property
+    def location(self) -> str:
+        return f"snapshot_weightings.{OBJECTIVE_WEIGHTING}"
+
+    @property
+    def message(self) -> str:
+        return (
+            f"investment costs are charged for {self.hours:g} of the year's "
+            f"{HOURS_IN_A_YEAR:g} hours"
+        )
