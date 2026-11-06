@@ -21,6 +21,7 @@ import {
 	test,
 } from "@playwright/test";
 import { calculateSolveMemory } from "../src/config-document.ts";
+import { NO_USERPILOT_VARIABLE } from "../src/product-tips.ts";
 import {
 	BACKEND_VARIABLE,
 	CONFIG_VARIABLE,
@@ -1645,13 +1646,23 @@ test("Product tips and surveys is on until turned off, which saves at once and r
 	await app.close();
 });
 
-test("a build with no Userpilot token gives the page none, and no request reaches Userpilot", async () => {
+test("a build told to carry no Userpilot token gives the page none, and no request reaches Userpilot", async () => {
 	// Arrange
-	const { app, page } = await launchOnFakeBackend({});
+	const userData = path.join(scratch, "user-data");
+	mkdirSync(userData, { recursive: true });
+	writeFileSync(
+		path.join(userData, "preferences.json"),
+		JSON.stringify({ productTipsNoticeShown: true }),
+	);
+	const { app, page } = await launchOnFakeBackend(
+		{},
+		{ [NO_USERPILOT_VARIABLE]: "1" },
+	);
 	const failed = page.waitForEvent("requestfailed", (request) =>
 		request.url().includes("userpilot.io"),
 	);
 
+	// Act
 	const token = await page.evaluate(() =>
 		(
 			window as unknown as {
@@ -1659,9 +1670,6 @@ test("a build with no Userpilot token gives the page none, and no request reache
 			}
 		).desktop.productTips.token(),
 	);
-	test.skip(token !== undefined, "A release build carries the token");
-
-	// Act
 	await page.evaluate(() => {
 		const script = document.createElement("script");
 		script.src = "https://js.userpilot.io/sdk/latest.js";
