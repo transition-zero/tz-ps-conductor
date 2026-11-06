@@ -476,6 +476,21 @@ test("a condition missing after and is refused as it is typed", async () => {
 	);
 });
 
+test("the derived editor offers a type's input fields as filter keys after its bracket", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "mean(Bus[[");
+
+	// Assert
+	await waitFor(() =>
+		expect(optionLabels()).toEqual(["name", "carrier", "v_nom"]),
+	);
+});
+
 test("a valid derived value previews the values of the reference at the cursor", async () => {
 	// Arrange
 	serveDerivedValues([]);

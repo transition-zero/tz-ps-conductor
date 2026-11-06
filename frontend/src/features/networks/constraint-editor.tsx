@@ -352,7 +352,15 @@ function offersOf(
 			return offersFor(completion, inputs).map((text) => ({ text }));
 		}
 		const held = quantities.filter(({ type }) => type === completion.type);
-		const keys = [...new Set(held.flatMap(({ filter_keys }) => filter_keys))];
+		const keys =
+			mode === "derived"
+				? [
+						"name",
+						...fields
+							.filter(({ kind }) => kind === "input")
+							.map(({ name }) => name),
+					]
+				: [...new Set(held.flatMap(({ filter_keys }) => filter_keys))];
 		return offersFor(completion, keys).map((text) => {
 			const target = targetOf(fieldOfFilterKey(fields, text));
 			return target === undefined ? { text } : { text, hint: `→ ${target}` };
