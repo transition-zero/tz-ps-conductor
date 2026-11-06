@@ -71,13 +71,13 @@ class HttpNetworkDriver:
     def has_network_from_before(
         self, project: str, network: str, series: Mapping[SeriesKey, Sequence[float]]
     ) -> None:
-        self._project = project
-        self._name = network
-        self._framework = self._read_network(network)["framework"]
+        self.has_imported_network(project, network)
         self._series = {key: tuple(values) for key, values in series.items()}
 
     def has_imported_network(self, project: str, network: str) -> None:
-        raise NotImplementedError("the http driver does not take an imported network yet")
+        self._project = project
+        self._name = network
+        self._framework = self._read_network(network)["framework"]
 
     def has_series(
         self, component_type: str, component: str, attribute: str, values: Sequence[float]

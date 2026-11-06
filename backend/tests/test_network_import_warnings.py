@@ -7,12 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import numpy as np
-import pandas as pd
-import pypsa
 import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
-import xarray as xr
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
@@ -204,59 +200,6 @@ def test_warnings_are_collected_when_logging_was_never_configured(tmp_path: Path
 
     # Assert
     assert [warning.location for warning in outcome.warnings] == ["Carrier"]
-
-
-def _write_weighted_file(path: Path, weightings: dict[str, list[float]]) -> Path:
-    network = pypsa.Network()
-    network.set_snapshots(list(pd.date_range("2030-01-01", periods=3, freq="3h")))
-    network.add("Bus", "b1", v_nom=380.0)
-    for column, values in weightings.items():
-        network.snapshot_weightings[column] = values
-    network.export_to_netcdf(path)
-    return path
-
-
-def _write_file_with_one_legacy_weighting(path: Path, values: list[float]) -> Path:
-    written = _write_weighted_file(path.with_suffix(".modern.nc"), {})
-    dataset = xr.load_dataset(written).drop_vars(
-        ["snapshots_objective", "snapshots_stores", "snapshots_generators"]
-    )
-    dataset["snapshots_weightings"] = ("snapshots", np.array(values))
-    dataset.to_netcdf(path)
-    return path
-
-
-def test_an_import_warns_of_each_snapshot_weighting_other_than_one(tmp_path: Path) -> None:
-    # Arrange
-    path = _write_weighted_file(
-        tmp_path / "three-hourly.nc",
-        {"objective": [3.0, 3.0, 2.0], "generators": [3.0, 3.0, 3.0]},
-    )
-    imports = _build_imports(lambda: Network.load_network_file("pypsa", path))
-
-    # Act
-    outcome = imports.import_staged_file("import-1")
-
-    # Assert
-    assert outcome.failure_reason is None
-    by_location = {warning.location: warning.message for warning in outcome.warnings}
-    assert sorted(by_location) == ["snapshots_generators", "snapshots_objective"]
-    assert "`objective`" in by_location["snapshots_objective"]
-    assert "3.0 on 2 snapshots, 2.0 on 1 snapshot" in by_location["snapshots_objective"]
-    assert "3.0 on 3 snapshots" in by_location["snapshots_generators"]
-
-
-def test_an_import_warns_of_a_legacy_snapshot_weighting_other_than_one(tmp_path: Path) -> None:
-    # Arrange
-    path = _write_file_with_one_legacy_weighting(tmp_path / "older.nc", [3.0, 3.0, 3.0])
-    imports = _build_imports(lambda: Network.load_network_file("pypsa", path))
-
-    # Act
-    outcome = imports.import_staged_file("import-1")
-
-    # Assert
-    assert outcome.failure_reason is None
-    assert [warning.location for warning in outcome.warnings] == ["snapshots_weightings"]
 
 
 @pytest.mark.parametrize("level", ["WARNING", "ERROR"])

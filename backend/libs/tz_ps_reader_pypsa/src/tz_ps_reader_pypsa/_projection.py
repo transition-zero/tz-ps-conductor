@@ -15,8 +15,12 @@ logger = logging.getLogger(__name__)
 _SNAPSHOTS = "snapshots"
 _META = "meta"
 _SNAPSHOT_LABELS = ("snapshot", "period", "timestep")
-# `weightings` is the one column PyPSA wrote before it split it into the other three.
-_SNAPSHOT_WEIGHTINGS = ("objective", "stores", "generators", "weightings")
+_SNAPSHOT_WEIGHTINGS = ("objective", "stores", "generators")
+# The one weighting PyPSA wrote before it split it into the other three. PyPSA reads it
+# into all three, and only when the file holds none of them (`pypsa/network/io.py`).
+_LEGACY_SNAPSHOT_WEIGHTING = "weightings"
+_INVESTMENT_PERIODS = "investment_periods"
+_INVESTMENT_PERIOD_WEIGHTINGS = ("objective", "years")
 _WEIGHTS_SHOWN = 5
 # How pypsa spells the two extra containers in a NetCDF file: `<list_name>_t_<attr>`
 # for a per-timestep frame, `<list_name>_pw_<attr>` for a piecewise curve.
@@ -45,6 +49,7 @@ class ReadNetwork:
     name: str
     components: list[ComponentGroup]
     snapshots: pd.Index | None
+    snapshot_weightings: pd.DataFrame
     meta: dict[str, Any]
 
 
@@ -54,7 +59,7 @@ def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
         by_list_name[list_name] = list_name
     owned = _build_owned_variables(dataset, sorted(by_list_name, key=len, reverse=True))
     snapshots = _read_snapshots(dataset)
-    _log_snapshot_weightings_left_out(dataset)
+    _log_investment_period_weightings_left_out(dataset)
 
     groups = [
         _build_group(
@@ -66,6 +71,7 @@ def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
         name=str(dataset.attrs.get("network_name", "")),
         components=groups,
         snapshots=snapshots,
+        snapshot_weightings=_read_snapshot_weightings(dataset, snapshots),
         meta=_read_meta(dataset),
     )
 
@@ -102,31 +108,51 @@ def _read_snapshots(dataset: xr.Dataset) -> pd.Index | None:
     return pd.MultiIndex.from_arrays([dataset[name].values for name in levels])
 
 
-def _log_snapshot_weightings_left_out(dataset: xr.Dataset) -> None:
-    for weighting in _SNAPSHOT_WEIGHTINGS:
-        variable = f"{_SNAPSHOTS}_{weighting}"
-        if variable not in dataset.data_vars or dataset[variable].dims != (_SNAPSHOTS,):
+def _read_snapshot_weightings(dataset: xr.Dataset, snapshots: pd.Index | None) -> pd.DataFrame:
+    """Shaped as `pypsa.Network.snapshot_weightings`, a column for each weighting the file
+    holds, so the importer reads a file and a network in memory alike."""
+    if snapshots is None:
+        return pd.DataFrame()
+    held = {
+        name: dataset[variable].values
+        for name in _SNAPSHOT_WEIGHTINGS
+        if _holds_variable_over(dataset, variable := f"{_SNAPSHOTS}_{name}", _SNAPSHOTS)
+    }
+    legacy = f"{_SNAPSHOTS}_{_LEGACY_SNAPSHOT_WEIGHTING}"
+    if not held and _holds_variable_over(dataset, legacy, _SNAPSHOTS):
+        held = dict.fromkeys(_SNAPSHOT_WEIGHTINGS, dataset[legacy].values)
+    return pd.DataFrame(held, index=snapshots)
+
+
+def _log_investment_period_weightings_left_out(dataset: xr.Dataset) -> None:
+    for weighting in _INVESTMENT_PERIOD_WEIGHTINGS:
+        variable = f"{_INVESTMENT_PERIODS}_{weighting}"
+        if not _holds_variable_over(dataset, variable, _INVESTMENT_PERIODS):
             continue
         counts = pd.Series(dataset[variable].values).value_counts(dropna=False)
         if (counts.index == 1).all():
             continue
         logger.warning(
-            "The snapshot weighting `%s` is left out, because Composer keeps no snapshot "
-            "weightings: a solve weights every snapshot 1. The file holds %s.",
+            "The investment period weighting `%s` is left out, because Composer keeps no "
+            "investment periods. The file holds %s.",
             weighting,
             _build_weights_summary(counts),
             extra=NetworkFileWarning.build_log_extra(variable),
         )
 
 
+def _holds_variable_over(dataset: xr.Dataset, variable: str, dimension: str) -> bool:
+    return variable in dataset.data_vars and dataset[variable].dims == (dimension,)
+
+
 def _build_weights_summary(counts: pd.Series) -> str:
     shown = [
-        f"{value} on {count} snapshot{'' if count == 1 else 's'}"
+        f"{value} on {count} period{'' if count == 1 else 's'}"
         for value, count in counts.head(_WEIGHTS_SHOWN).items()
     ]
     rest = counts.iloc[_WEIGHTS_SHOWN:]
     if not rest.empty:
-        shown.append(f"{len(rest)} other values on {rest.sum()} snapshots")
+        shown.append(f"{len(rest)} other values on {rest.sum()} periods")
     return ", ".join(shown)
 
 
