@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { i18n } from "./i18n";
 import { getRouter } from "./router";
 
-test("the home page renders its heading from the en-GB catalogue", async () => {
+test("the home page heading renders through the compiled Lingui macro", async () => {
 	// Arrange
 	const router = getRouter();
 	router.update({ ...router.options, history: createMemoryHistory() });
