@@ -962,6 +962,25 @@ class ComponentType(NamedModel):
         default=(), description="The families of fields that grow one member per port"
     )
 
+    @model_validator(mode="after")
+    def _validate_paired_inputs(self) -> ComponentType:
+        inputs = {pt.name: pt for pt in self.parameter_types if not pt.is_output_field}
+        for parameter_type in self.parameter_types:
+            if parameter_type.paired_input is None:
+                continue
+            paired = inputs.get(parameter_type.paired_input)
+            if paired is None:
+                raise ValueError(
+                    f"{parameter_type.name!r} is paired with {parameter_type.paired_input!r}, "
+                    f"which is not an input of {self.name!r}"
+                )
+            if paired.group != parameter_type.group:
+                raise ValueError(
+                    f"{parameter_type.name!r} is in group {parameter_type.group!r} but its "
+                    f"paired input {paired.name!r} is in group {paired.group!r}"
+                )
+        return self
+
     def find_parameter_type(self, attribute: str) -> ParameterType | None:
         """The declared field named exactly ``attribute``, else the base field of the
         first family whose pattern matches it in full, else None."""

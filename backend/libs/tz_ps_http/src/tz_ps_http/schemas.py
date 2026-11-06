@@ -30,6 +30,7 @@ from tz_ps_models import (
     ImportStatus,
     NetworkRef,
     NetworkStatus,
+    ParameterGroup,
     ProblemSeverity,
     ReferenceKind,
     ReferenceStrength,
@@ -710,6 +711,8 @@ class FieldDescription(BaseModel):
     curve: CurveSupport | None
     references: FieldReference | None
     default_rank: int | None
+    group: ParameterGroup | None
+    paired_input: str | None
 
 
 class PortFamily(BaseModel):
