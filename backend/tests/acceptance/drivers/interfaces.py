@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from pydantic import JsonValue
+
     from tests.acceptance.dsl.templates import NetworkTemplate
 
 Weighting = float | Sequence[float]
@@ -163,7 +165,7 @@ class RunDriver(Protocol):
     A driver holds one scenario's run: ``solve`` names the network, and every later call
     reads that run."""
 
-    def solve(self, project: str, network: str, params: Mapping[str, object]) -> None:
+    def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
         """Waits until the run ends, whatever its outcome. A refusal is kept for
         ``confirm_solve_refused``, not raised."""
         ...

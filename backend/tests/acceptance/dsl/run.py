@@ -8,6 +8,8 @@ from tests.acceptance.dsl.templates import TEMPLATES, Reference
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from pydantic import JsonValue
+
     from tests.acceptance.dsl.root import Dsl
     from tests.acceptance.dsl.templates import NetworkTemplate
 
@@ -27,7 +29,9 @@ class RunDsl:
         self._template = template
 
     def solve(self) -> None:
-        held: Mapping[str, object] = {} if self._template is None else self._template.solve_params
+        held: Mapping[str, JsonValue] = (
+            {} if self._template is None else self._template.solve_params
+        )
         self._driver.solve(
             self._root.project.name, self._root.project.network_name, {**_SOLVER, **held}
         )

@@ -1,29 +1,122 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
+from typing import Any
+
+import httpx
+from pydantic import JsonValue
+
+from tests.acceptance.drivers.solved_values import (
+    TOLERANCE,
+    confirm_delay,
+    confirm_idle_snapshots,
+    confirm_values,
+)
+from tests.support.waits import wait_until
+
+_FRAMEWORK = "PyPSA"
+_RUN_ENDED = {"succeeded", "failed", "cancelled"}
 
 
 class HttpRunDriver:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url
+        self._api = f"{base_url}api"
+        self._run: dict[str, Any] | None = None
+        self._results: dict[str, Any] | None = None
+        self._url_tokens: dict[str, str] = {}
 
-    def solve(self, project: str, network: str, params: Mapping[str, object]) -> None:
-        raise NotImplementedError
+    def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
+        response = self._send(
+            "POST",
+            f"/projects/{project}/networks/{network}/runs",
+            json={"solve_params": dict(params)},
+        )
+        _expect(response, httpx.codes.ACCEPTED)
+        path = f"/runs/{response.json()['id']}"
+        ended: dict[str, Any] = {}
+
+        def has_ended() -> bool:
+            read = self._send("GET", path)
+            _expect(read, httpx.codes.OK)
+            ended.update(read.json())
+            return ended["status"] in _RUN_ENDED
+
+        wait_until(has_ended, f"the run of {network!r}")
+        self._run = ended
 
     def confirm_succeeded(self) -> None:
-        raise NotImplementedError
+        run = self._get_run()
+        if run["status"] != "succeeded":
+            raise AssertionError(f"expected the run to succeed, found {run}")
 
     def confirm_objective_matches_reference(self, objective: float) -> None:
-        raise NotImplementedError
+        found = self._get_results()["objective"]
+        if not math.isclose(found, objective, rel_tol=TOLERANCE):
+            raise AssertionError(f"expected the objective {objective!r}, found {found!r}")
 
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
-        raise NotImplementedError
+        for bus, expected in prices.items():
+            confirm_values(
+                f"bus {bus!r} priced", self._read_series("Bus", bus, "marginal_price"), expected
+            )
 
     def confirm_idle_snapshots(self, generator: str, count: int) -> None:
-        raise NotImplementedError
+        confirm_idle_snapshots(generator, self._read_series("Generator", generator, "p"), count)
 
     def confirm_link_delay(self, link: str, snapshots: int) -> None:
-        raise NotImplementedError
+        confirm_delay(
+            link,
+            self._read_series("Link", link, "p0"),
+            self._read_series("Link", link, "p1"),
+            snapshots,
+        )
 
     def confirm_solve_refused(self, reason: str) -> None:
-        raise NotImplementedError
+        raise AssertionError(
+            f"expected the solve to be refused because {reason}, found run {self._get_run()}"
+        )
+
+    def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
+        return httpx.request(method, f"{self._api}{path}", **arguments)
+
+    def _get_run(self) -> dict[str, Any]:
+        if self._run is None:
+            raise AssertionError("expected a run of the network, found none")
+        return self._run
+
+    def _get_results(self) -> dict[str, Any]:
+        if self._results is None:
+            response = self._send("GET", f"/runs/{self._get_run()['id']}/results")
+            _expect(response, httpx.codes.OK)
+            self._results = response.json()
+        return self._results
+
+    def _read_series(self, component_type: str, name: str, attribute: str) -> list[float]:
+        outputs = self._get_results()["outputs"]
+        values = outputs.get(self._get_url_token(component_type), {}).get(attribute, {}).get(name)
+        if not isinstance(values, list):
+            raise AssertionError(
+                f"expected {component_type} {name!r} to report a series of {attribute!r}, "
+                f"found {values!r}"
+            )
+        return [float(value) for value in values]
+
+    def _get_url_token(self, component_type: str) -> str:
+        if not self._url_tokens:
+            response = self._send("GET", f"/frameworks/{_FRAMEWORK}/component-types")
+            _expect(response, httpx.codes.OK)
+            self._url_tokens = {
+                summary["component_type"]: summary["url_token"]
+                for summary in response.json()["items"]
+            }
+        return self._url_tokens[component_type]
+
+
+def _expect(response: httpx.Response, status: int) -> None:
+    if response.status_code != status:
+        raise AssertionError(
+            f"expected {response.request.method} {response.request.url.path} to answer "
+            f"{status}, found {response.status_code}: {response.text}"
+        )

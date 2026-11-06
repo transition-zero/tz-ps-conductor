@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from pydantic import JsonValue
 from tz_ps_testing.paths import BACKEND
 
 _FIRST_SNAPSHOT = "2030-01-01T00:00:00"
@@ -33,7 +34,7 @@ class BuiltTemplate:
     spacing_hours: int
     components: tuple[TemplateComponent, ...]
     weightings: Mapping[str, float] = field(default_factory=dict)
-    solve_params: Mapping[str, object] = field(default_factory=dict)
+    solve_params: Mapping[str, JsonValue] = field(default_factory=dict)
     reference: Reference = field(default_factory=Reference)
 
 
@@ -41,7 +42,7 @@ class BuiltTemplate:
 class FileTemplate:
     framework: str
     path: Path
-    solve_params: Mapping[str, object] = field(default_factory=dict)
+    solve_params: Mapping[str, JsonValue] = field(default_factory=dict)
     reference: Reference = field(default_factory=Reference)
 
 
