@@ -108,8 +108,8 @@ All sixteen were decided by the owner on 6 Nov 2026.
 - The same tools as `frontend/`: Vite, TanStack Router (file-based, `routeTree.gen.ts`)
   and Query, Orval, Biome, Vitest, Testing Library, MSW, faker, Playwright, Tailwind v4,
   shadcn on Base UI.
-- The same layer table, `routes → features → {ui, sdk}` plus `lib`, enforced by the
-  boundary checker, and the same route conventions: a route file is routing and wiring
+- The same layer table, `routes → features → {ui, sdk}` plus `lib`, enforced by a
+  Biome plugin (decision 7), and the same route conventions: a route file is routing and wiring
   only, and its loader calls a feature.
 - Consequence: the generator now prints a deprecation pointing at `@tanstack/cli create
   --router-only`, which it wraps; the output is the same.
@@ -145,11 +145,10 @@ All sixteen were decided by the owner on 6 Nov 2026.
   (`resolve.tsconfigPaths`), Vitest and Playwright.
 - No `package.json` `"imports"` field and no `#/` alias; the generator's are removed.
 - `components.json` aliases: `@/ui/components`, `@/ui/lib/utils`, `@/ui/lib`, `@/ui/hooks`.
-- Copied files have `#/` rewritten to `@/`: `e2e/support/seed.ts:16`, the fixtures in
-  `scripts/check-boundaries.test.ts`, and the `src/test` files.
-- The boundary checker reads aliases generically from tsconfig `paths`
-  (`check-boundaries.ts:291-309`), so it needs no change. Consequence: a stray `#/` import
-  would resolve as a package and escape the layer checks (`:352-370`), so none may remain.
+- Copied files have `#/` rewritten to `@/`: `e2e/support/seed.ts:16` and the `src/test`
+  files.
+- The layer plugin matches `@/` paths as written. Consequence: an import through any other
+  alias escapes the layer rules, so none may remain.
 - Alternative: keep `frontend/`'s two aliases (`frontend/tsconfig.json:8-9`,
   `frontend/package.json:15-17`).
 
@@ -164,14 +163,20 @@ All sixteen were decided by the owner on 6 Nov 2026.
   - `src/test/server.ts`, `render.tsx`, `problem.ts` and `setup.ts`. In `setup.ts`, drop
     the draft-store, folder-import and series-store resets and the grid-module
     registration (`frontend/src/test/setup.ts:5-10,58,63,75-79`), because those modules do
-    not exist. Keep `server.listen({ onUnhandledFrame: "error" })` (`:64`), which the
-    boundary checker requires (`check-boundaries.ts:238-245`). `render.tsx` imports the
+    not exist. Keep `server.listen({ onUnhandledFrame: "error" })` (`:64`); nothing checks
+    it. `render.tsx` imports the
     router, so it follows the new `src/router.tsx`.
-  - `scripts/check-boundaries.ts` and its test, with the failure message pointed at
-    `frontend-next/CLAUDE.md` (`:707`).
   - `biome.json` (see decision 11).
   - The `Makefile` targets.
   - `e2e/support/server.ts` and `seed.ts` only.
+- **Not copied: `scripts/check-boundaries.ts`.** Biome holds the layer rules instead:
+  `layers.grit`, a GritQL plugin that matches import paths as written (through `@/`, or
+  relative and climbing to a layer by name), the `fetch` globals in `src/ui`, and the
+  `src/` layout; `layers.test.ts` holds a case for each. `biome.json`'s
+  `noRestrictedImports` cannot, because an override replaces a rule's options rather than
+  adding to them, so each layer would repeat every global ban. Dropped with the script:
+  the `ag-grid`/`uplot` confinement and the `react-is` check, whose packages are not
+  installed, and the `styles.css` and MSW `setup.ts` checks.
 - **Not copied:** `fixtures.ts`, `networks.ts`, `series.ts`, `explorer.ts`, `run-log.ts`,
   `canvas.ts`, `draft.ts`, `drop.ts`, `download.ts`, `indexed-db.ts`. Each epic writes or
   ports its own.
@@ -218,10 +223,9 @@ All sixteen were decided by the owner on 6 Nov 2026.
 - `components.json` with style `base-nova`, `iconLibrary: "lucide"`,
   `tailwind.css: "src/ui/styles.css"`, and the `@/ui/...` aliases.
 - E0 adds only `button`, `tooltip` and `toast`: `button` proves that the CLI, the
-  aliases, Biome and the boundary checker agree, and the other two hold the root route's
-  providers (decision 9). The checker allows `src/ui` to hold only `styles.css` and flat
-  `components/`, `hooks/` and `lib/` (`check-boundaries.ts:135-141,279-289`), which is
-  where the aliases write.
+  aliases and Biome agree, and the other two hold the root route's providers
+  (decision 9). The layer plugin allows `src/ui` to hold only `styles.css` and flat
+  `components/`, `hooks/` and `lib/`, which is where the aliases write.
 - The new `src/ui` is built from the CLI; nothing is copied from `frontend/src/ui`.
 
 **Decision:** as above.
@@ -232,15 +236,15 @@ All sixteen were decided by the owner on 6 Nov 2026.
   `issue-1463-ui-toolkit-scaffold`, re-pathed from `frontend/src/ui-toolkit/` to
   `frontend-next/src/ui/`:
   - `styles.css` (Figtree; light and `.dark` sets mapped to shadcn names; it already
-    imports `shadcn/tailwind.css`, as the boundary checker requires) and `styles.test.ts`;
+    imports `shadcn/tailwind.css`, which generated components need) and `styles.test.ts`;
   - `components/theme-provider.tsx`, `theme-toggle.tsx` and `theme.test.tsx`;
   - Biome's nursery rules `noTailwindRawColors`, `noTailwindArbitraryValue` and
     `noTailwindRestyledComponents`, with the `"tailwind": { "stylesheet": "./src/ui/styles.css" }`
     key, and `scripts/biome-lint.test.ts`.
 - The rules apply with **no exemption list**, since the tree starts clean.
 - `noRestrictedImports` is flipped: Lucide allowed, `@phosphor-icons/react` banned.
-- Not taken: #1472's `check-boundaries.ts` changes, its `ui-toolkit` folder and layer, its
-  `@transitionzero/ui` alias, and Storybook.
+- Not taken: #1472's `check-boundaries.ts` changes (no checker here), its `ui-toolkit`
+  folder and layer, its `@transitionzero/ui` alias, and Storybook.
 - #1472 is closed unmerged once this rung merges.
 
 **Decision:** as above.
@@ -269,8 +273,8 @@ All sixteen were decided by the owner on 6 Nov 2026.
   requires of a new PR job.
 - **`check` is not a required check,** as `frontend.yml`'s is not: `.github/CLAUDE.md`
   says a path-filtered job never is, since a PR that misses its filter would wait on it
-  forever. The required `lint.yml` still gates `frontend-next`'s Biome and boundary
-  checker.
+  forever. The required `lint.yml` still gates `frontend-next`'s Biome, and with it
+  the layer plugin.
 - **New `.github/workflows/frontend-next-e2e.yml`**, paths `frontend-next/**`,
   `backend/**`, `contracts/**` and itself (the idea of `e2e.yml`'s filter). It runs
   Playwright against `vite preview` plus a real backend, and never writes
@@ -317,7 +321,7 @@ All sixteen were decided by the owner on 6 Nov 2026.
 ### 16. What documentation does E0 write? — **Decided**
 
 - `frontend-next/CLAUDE.md` holds only rules that hold for the new tree: the layers and
-  the boundary checker, route conventions, the committed generated SDK and its hook, the
+  the layer plugin, route conventions, the committed generated SDK and its hook, the
   Tailwind token rule, the shared-primitive rule, the 1440×900 light-and-dark
   screenshot-pair rule for visual PRs, and which source decides what: the design
   prototype decides what the user sees and its code is never ported, `frontend/` decides
@@ -339,8 +343,8 @@ and the prototype's location.
 - `frontend-next/` (new): the generated app, stripped; `package.json`, lockfile,
   `tsconfig.json`, `vite.config.ts`, `biome.json`, `components.json`, `orval.config.ts`,
   `playwright.config.ts`, `Makefile`, `CLAUDE.md`; `src/routes` (`__root`, `_shell`,
-  index), `src/router.tsx`, `src/sdk`, `src/test`, `src/ui`; `scripts/check-boundaries.ts`
-  and `scripts/biome-lint.test.ts` with tests; `e2e/support/{server,seed}.ts` and one spec.
+  index), `src/router.tsx`, `src/sdk`, `src/test`, `src/ui`; `layers.grit` and
+  `layers.test.ts`; `scripts/biome-lint.test.ts`; `e2e/support/{server,seed}.ts` and one spec.
 - Root `Makefile`: `install`, `dev`, `lint`, `test`, `check` cover both trees.
 - Root `CLAUDE.md`: one Layout line.
 - `.gitignore`: `!frontend-next/src/**/lib/` and `frontend-next`'s Playwright output.
@@ -359,8 +363,8 @@ and the prototype's location.
 | Root `make check` passes with both trees | `make check` locally and in each rung's PR |
 | `make install` then `make dev` serves :3000 and :3001; :3001 shows the capabilities and the toggle switches light and dark in Figtree | manual on a fresh clone; the smoke spec covers the capabilities in both themes |
 | The index shows the server's capabilities | the index route's Vitest + MSW test |
-| `pnpm dlx shadcn add <primitive>` writes under `src/ui/components/` and passes Biome, the checker and `tsc` with no edits | manual in rung 3's PR, the result recorded in its description |
-| `make -C frontend-next lint` fails on a raw colour or arbitrary value outside `src/ui`, a Phosphor import, a layer break | `scripts/biome-lint.test.ts` and `scripts/check-boundaries.test.ts` |
+| `pnpm dlx shadcn add <primitive>` writes under `src/ui/components/` and passes Biome and `tsc` with no edits | manual in rung 3's PR, the result recorded in its description |
+| `make -C frontend-next lint` fails on a raw colour or arbitrary value outside `src/ui`, a Phosphor import, a layer break | `scripts/biome-lint.test.ts` and `layers.test.ts` |
 | Token and theme behaviour | `src/ui/styles.test.ts`, `src/ui/components/theme.test.tsx` |
 | A contract edit commits a regenerated `frontend-next/src/sdk/generated/` | manual in rung 2's PR: touch `core-api.yaml`, commit, show the SDK in the same commit |
 | Nothing changes under the untouched paths | `git diff --stat main...` over E0's final rung, in its PR description |

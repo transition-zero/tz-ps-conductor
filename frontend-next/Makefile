@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch routes check
+.PHONY: install dev build preview lint lint-fix typecheck test test-watch routes check
 
 install:
 	pnpm install
@@ -12,18 +12,11 @@ build:
 preview:
 	pnpm preview
 
-# The boundary check lives here rather than in a hook of its own: the root
-# `make lint` is what the required `lint.yml` job runs, so this is the one target
-# a check has to be in to gate every PR.
 lint:
 	pnpm exec biome check
-	pnpm check:boundaries
 
 lint-fix:
 	pnpm exec biome check --write
-
-boundaries:
-	pnpm check:boundaries
 
 typecheck:
 	pnpm exec tsc --noEmit

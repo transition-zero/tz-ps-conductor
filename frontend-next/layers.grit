@@ -1,0 +1,62 @@
+language js
+
+// The layer table in CLAUDE.md. A path is matched as written, not resolved: through
+// `@/`, or relative and climbing to the layer by name. `src/ui` holds a `lib/` of its
+// own, so there only a climb out of `src/ui` counts.
+or {
+	or { JsModuleSource(), JsStringLiteralExpression() } as $path where {
+		or {
+			and {
+				$filename <: r"(?:.*/)?src/ui/.*",
+				$path <: r"[\"'](?:@/(?:sdk|lib|features|routes|main|router|routeTree\.gen)(?:/.*)?|\.\./\.\./.*)[\"']",
+				register_diagnostic(span=$path, message="src/ui imports only src/ui.")
+			},
+			and {
+				$filename <: r"(?:.*/)?src/ui/.*",
+				$path <: r"[\"']@tanstack/react-query(?:/.*)?[\"']",
+				register_diagnostic(span=$path, message="src/ui fetches no data.")
+			},
+			and {
+				$filename <: r"(?:.*/)?src/sdk/.*",
+				$path <: r"[\"'](?:@/(?:ui|lib|features|routes|main|router|routeTree\.gen)(?:/.*)?|\.\./.*)[\"']",
+				register_diagnostic(span=$path, message="src/sdk imports only src/sdk.")
+			},
+			and {
+				$filename <: r"(?:.*/)?src/lib/.*",
+				$path <: r"[\"'](?:@/|\.{1,2}/(?:\.\./)*)(?:features|routes|main|router|routeTree\.gen)(?:/.*)?[\"']",
+				register_diagnostic(span=$path, message="src/lib imports only src/lib, src/ui and src/sdk.")
+			},
+			and {
+				$filename <: r"(?:.*/)?src/features/.*",
+				$path <: r"[\"'](?:@/|\.{1,2}/(?:\.\./)*)(?:routes|main|router|routeTree\.gen)(?:/.*)?[\"']",
+				register_diagnostic(span=$path, message="src/features may not import src/routes or the app files.")
+			},
+			and {
+				$filename <: r"(?:.*/)?src/[^/]+",
+				$path <: r"[\"'](?:@/|\./)features(?:/.*)?[\"']",
+				register_diagnostic(span=$path, message="The app files may not import src/features.")
+			},
+			and {
+				$filename <: not r".*(?:/src/test/.*|\.(?:test|spec)\.[cm]?[jt]sx?)",
+				$path <: r"[\"'](?:@/|\.{1,2}/(?:\.\./)*)test(?:/.*)?[\"']",
+				register_diagnostic(span=$path, message="Only tests import src/test.")
+			}
+		}
+	},
+	or {
+		JsIdentifierExpression() as $global where { $global <: or { `fetch`, `XMLHttpRequest` } },
+		JsStaticMemberExpression(object=$object, member=$member) as $global where {
+			$object <: or { `window`, `globalThis`, `self` },
+			$member <: or { `fetch`, `XMLHttpRequest` }
+		}
+	} where {
+		$filename <: r"(?:.*/)?src/ui/.*",
+		register_diagnostic(span=$global, message="src/ui fetches no data.")
+	},
+	// A file is reached through its imports and exports; one with neither escapes.
+	or { JsImport(), JsExport() } as $file where {
+		$filename <: r"(?:.*/)?src/.*",
+		$filename <: not r"(?:.*/)?src/(?:[^/]+|(?:lib|features|routes|test)/.+|ui/(?:components|hooks|lib)/[^/]+|sdk/client(?:\.test)?\.ts)",
+		register_diagnostic(span=$file, message="Not a place in the layout: src/ holds the layers in CLAUDE.md, src/ui only flat components/, hooks/ and lib/, src/sdk only client.ts beside generated/.")
+	}
+}
