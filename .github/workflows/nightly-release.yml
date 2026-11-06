@@ -194,6 +194,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tz-ps-composer-${{ needs.plan.outputs.version }}
@@ -215,8 +217,12 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
           PREVIOUS: ${{ needs.plan.outputs.previous }}
         run: |
+          gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+            ${PREVIOUS:+-f previous_tag_name="$PREVIOUS"} --jq .body > "$RUNNER_TEMP/generated.md"
+          python3 backend/ci_scripts/release_notes.py --repo "$GH_REPO" --tag "$TAG" \
+            --notes "$RUNNER_TEMP/generated.md" desktop/* > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" dist/* desktop/* --prerelease --target "$GITHUB_SHA" --title "$TAG" \
-            --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
+            --notes-file "$RUNNER_TEMP/notes.md"
 
   announce:
     needs: [plan, publish]
