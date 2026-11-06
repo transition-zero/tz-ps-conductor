@@ -2,7 +2,6 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { iberia, shortOfSupply, uniqueName } from "./support/seed";
 import { expectScreen } from "./support/visual";
-import { runRaiseGas, startRaiseGas } from "./support/workflow-run";
 
 const KONAMI_CODE = [
 	"ArrowUp",
@@ -64,14 +63,14 @@ function passDot(page: Page, name: string | RegExp) {
 test("with beta mode off, a workflow run has no page and no link, until the Konami code shows the beta setting", async ({
 	page,
 	request,
-	server,
+	workflowRuns,
 }, testInfo) => {
 	// Arrange
 	const base = await iberia(request, {
 		project: uniqueName(testInfo, "Beta"),
 		network: "iberia-base",
 	});
-	const id = await runRaiseGas(server, base);
+	const id = await workflowRuns.runRaiseGas(base);
 
 	// Act
 	await openProject(page, base.project);
@@ -96,7 +95,7 @@ test("with beta mode off, a workflow run has no page and no link, until the Kona
 test("the proving workflow of milestone 1 shows each node's status during the run, each pass as it ends, and the reason of each infeasible pass", async ({
 	page,
 	request,
-	server,
+	workflowRuns,
 }, testInfo) => {
 	// Arrange
 	test.setTimeout(300_000);
@@ -104,7 +103,7 @@ test("the proving workflow of milestone 1 shows each node's status during the ru
 		project: uniqueName(testInfo, "Proving"),
 		network: "short-of-supply",
 	});
-	const run = await startRaiseGas(server, base);
+	const run = await workflowRuns.startRaiseGas(base);
 	await openProject(page, base.project);
 	await turnOnBetaMode(page);
 
@@ -152,7 +151,7 @@ test("the proving workflow of milestone 1 shows each node's status during the ru
 test("with a pass limit of 3, the loop shows not converged, and the step after it shows not started", async ({
 	page,
 	request,
-	server,
+	workflowRuns,
 }, testInfo) => {
 	// Arrange
 	test.setTimeout(180_000);
@@ -160,7 +159,7 @@ test("with a pass limit of 3, the loop shows not converged, and the step after i
 		project: uniqueName(testInfo, "Pass limit"),
 		network: "short-of-supply",
 	});
-	await runRaiseGas(server, base, { maxPasses: 3 });
+	await workflowRuns.runRaiseGas(base, { maxPasses: 3 });
 	await openProject(page, base.project);
 	await turnOnBetaMode(page);
 
@@ -184,7 +183,7 @@ test.describe("a project with one workflow run", () => {
 	test("a network with no gas generator shows the check as failed with its reason, and every later step as not started, with the variables above the graph and the code beside it @visual", async ({
 		page,
 		request,
-		server,
+		workflowRuns,
 	}) => {
 		// Arrange
 		test.setTimeout(120_000);
@@ -192,7 +191,7 @@ test.describe("a project with one workflow run", () => {
 			project: "Workflows",
 			network: "iberia-base",
 		});
-		const id = await runRaiseGas(server, { project, network });
+		const id = await workflowRuns.runRaiseGas({ project, network });
 		await page.addInitScript(() => localStorage.setItem("composer.beta", "on"));
 
 		// Act
