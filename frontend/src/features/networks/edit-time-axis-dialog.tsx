@@ -59,7 +59,7 @@ import {
 	TimeAxisFields,
 	timeAxisTimesteps,
 } from "./time-axis-fields";
-import { spanOf } from "./timesteps";
+import { isSameAxis, spanOf } from "./timesteps";
 
 interface HeldSeries {
 	type: string;
@@ -103,10 +103,9 @@ function AxisNow({ timesteps }: { timesteps: readonly string[] }) {
 		return <>Now no time axis.</>;
 	}
 	return (
-		<>
-			Now {plural(timesteps.length, "timestep")}, <Mono>{first}</Mono> to{" "}
-			<Mono>{last}</Mono>.
-		</>
+		<span className="tabular-nums">
+			Now {plural(timesteps.length, "step")} · {first} to {last}
+		</span>
 	);
 }
 
@@ -148,7 +147,7 @@ function EditTimeAxisDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent className="sm:max-w-xl">
 				{open && (
 					<EditTimeAxis
 						network={network}
@@ -219,8 +218,6 @@ function EditTimeAxis({
 			<DialogHeader>
 				<DialogTitle>Edit time axis</DialogTitle>
 				<DialogDescription>
-					{inTheWay === undefined &&
-						`Replaces the timestep labels of ${name} in one new version. `}
 					<AxisNow timesteps={timesteps} />
 				</DialogDescription>
 			</DialogHeader>
@@ -361,6 +358,10 @@ function ReplaceForm({
 		onSubmit: async ({ value }) => {
 			reset();
 			const labels = timeAxisTimesteps(value.timeAxis) ?? [];
+			if (isSameAxis(labels, timesteps)) {
+				onDone();
+				return;
+			}
 			onSubmittingChange(true);
 			try {
 				try {

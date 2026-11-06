@@ -8,13 +8,19 @@ export const UNITS = ["minutes", "hours", "days", "months", "years"] as const;
 
 export type Unit = (typeof UNITS)[number];
 
+export const LENGTH_UNITS = ["days", "weeks", "months", "years"] as const;
+
+export type LengthUnit = (typeof LENGTH_UNITS)[number];
+
+export type Connector = "for" | "until";
+
 const FIXED_MS: Partial<Record<Unit, number>> = {
 	minutes: MINUTE,
 	hours: HOUR,
 	days: DAY,
 };
 
-const MINUTE_STEPS = [1, 5, 10, 15, 20, 30];
+export const MINUTE_STEPS = ["1", "5", "10", "15", "20", "30"] as const;
 
 export const PRESETS = {
 	Hourly: { every: "1", unit: "hours" },
@@ -45,40 +51,71 @@ export function stepChoiceOf(every: string, unit: Unit): StepChoice {
 
 export const MAX_TIMESTEPS = 100_000;
 
-const LOCAL_MINUTE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
-const LOCAL_SECOND = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+const LABEL =
+	/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/;
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // A label is a wall-clock time with no zone. Reading and writing it as UTC keeps a
 // daylight-saving change in the browser's zone from moving an hour or a day.
-function parseLabel(value: string, pattern = LOCAL_MINUTE): number | undefined {
-	const match = pattern.exec(value);
+function parseLabel(value: string): number | undefined {
+	const match = LABEL.exec(value);
 	if (match === null) {
 		return undefined;
 	}
-	const [year, month, day, hour, minute] = match.slice(1, 6).map(Number) as [
+	const [year, month, day, hour, minute, second] = match
+		.slice(1, 7)
+		.map((part) => Number(part ?? 0)) as [
+		number,
 		number,
 		number,
 		number,
 		number,
 		number,
 	];
-	const second = Number(match[6] ?? 0);
+	if (hour > 23 || minute > 59 || second > 59) {
+		return undefined;
+	}
 	// Not Date.UTC, which reads a year from 0 to 99 as 1900 to 1999.
 	const at = new Date(0);
 	at.setUTCFullYear(year, month - 1, day);
-	at.setUTCHours(hour, minute, second, 0);
+	if (at.getUTCMonth() !== month - 1 || at.getUTCDate() !== day) {
+		return undefined;
+	}
+	at.setUTCHours(hour, minute, second, Number(`0.${match[7] ?? "0"}`) * 1000);
 	return at.getTime();
 }
 
 function label(at: number): string {
-	return new Date(at).toISOString().slice(0, 16);
+	const iso = new Date(at).toISOString();
+	const seconds = iso.slice(17, 19);
+	return `${iso.slice(0, 10)} ${iso.slice(11, 16)}${seconds === "00" ? "" : `:${seconds}`}`;
+}
+
+/** Whether two axes name the same timesteps: by text, or as the same date and time in any form. */
+export function isSameAxis(
+	first: readonly string[],
+	second: readonly string[],
+): boolean {
+	return (
+		first.length === second.length &&
+		first.every((value, index) => {
+			const other = second[index] ?? "";
+			if (value === other) {
+				return true;
+			}
+			const at = parseLabel(value);
+			return at !== undefined && at === parseLabel(other);
+		})
+	);
 }
 
 export function everyProblem(every: string, unit: Unit): string | undefined {
 	if (!/^\d+$/.test(every) || Number(every) < 1) {
 		return `Enter a whole number of ${unit} of at least 1.`;
 	}
-	return unit === "minutes" && !MINUTE_STEPS.includes(Number(every))
+	return unit === "minutes" &&
+		!(MINUTE_STEPS as readonly string[]).includes(every)
 		? "Enter 1, 5, 10, 15, 20 or 30 minutes."
 		: undefined;
 }
@@ -128,6 +165,19 @@ function monthsApart(first: number, second: number): number {
 	);
 }
 
+function addLength(start: number, n: number, unit: LengthUnit): number {
+	switch (unit) {
+		case "days":
+			return start + n * DAY;
+		case "weeks":
+			return start + 7 * n * DAY;
+		case "months":
+			return addMonths(start, n);
+		case "years":
+			return addMonths(start, 12 * n);
+	}
+}
+
 interface Stepper {
 	at: (index: number) => number;
 	stepsTo: (stop: number) => number;
@@ -164,47 +214,101 @@ function stepper(
 	};
 }
 
-export interface AxisSpan {
-	start: string;
-	end: string;
+export interface AxisStep {
 	every: string;
 	unit: Unit;
 }
 
-export type AxisPlan =
-	| { count: number; first: string; last: string; endOnStep: boolean }
-	| { problem: string };
+/** `start` is `YYYY-MM-DDTHH:MM`, as a `datetime-local` input writes it; `until` a date. */
+export interface AxisSpan extends AxisStep {
+	start: string;
+	connector: Connector;
+	length: string;
+	lengthUnit: LengthUnit;
+	until: string;
+}
 
-export function planAxis({ start, end, every, unit }: AxisSpan): AxisPlan {
-	const first = parseLabel(start);
-	if (first === undefined) {
-		return { problem: "Enter the start." };
+export function startProblem(span: AxisSpan): string | undefined {
+	return parseLabel(span.start) === undefined ? "Enter the start." : undefined;
+}
+
+export function lengthProblem(span: AxisSpan): string | undefined {
+	return span.connector === "for" &&
+		(!/^\d+$/.test(span.length) || Number(span.length) < 1)
+		? "Enter a whole number of at least 1."
+		: undefined;
+}
+
+export function untilProblem(span: AxisSpan): string | undefined {
+	if (span.connector !== "until") {
+		return undefined;
 	}
-	const stop = parseLabel(end);
-	if (stop === undefined) {
-		return { problem: "Enter the end." };
+	if (
+		!DATE.test(span.until) ||
+		parseLabel(`${span.until}T00:00`) === undefined
+	) {
+		return "Enter the end date.";
 	}
-	if (stop < first) {
-		return { problem: "The end is before the start." };
+	return startProblem(span) === undefined &&
+		span.until < span.start.slice(0, 10)
+		? "The end date is before the start."
+		: undefined;
+}
+
+// The first moment past the axis: a step before it is on the axis, one at it is not.
+function stopOf(span: AxisSpan, first: number): number {
+	return span.connector === "for"
+		? addLength(first, Number(span.length), span.lengthUnit)
+		: (parseLabel(`${span.until}T00:00`) ?? first) + DAY;
+}
+
+export interface AxisPlan {
+	count: number;
+	first: string;
+	last: string;
+	isOverLimit: boolean;
+}
+
+/** The axis the span makes, or undefined while a field holds a problem. */
+export function planAxis(span: AxisSpan): AxisPlan | undefined {
+	const first = parseLabel(span.start);
+	if (
+		first === undefined ||
+		lengthProblem(span) !== undefined ||
+		untilProblem(span) !== undefined
+	) {
+		return undefined;
 	}
-	const step = stepper(first, every, unit);
+	const step = stepper(first, span.every, span.unit);
 	if (step === undefined) {
-		return { problem: everyProblem(every, unit) ?? "" };
+		return undefined;
 	}
-	const steps = step.stepsTo(stop);
-	const count = steps + 1;
-	if (count > MAX_TIMESTEPS) {
-		return {
-			problem: `At most ${formatCount(MAX_TIMESTEPS)} timesteps; this makes ${formatCount(count)}.`,
-		};
-	}
-	const last = step.at(steps);
+	const steps = Math.max(0, step.stepsTo(stopOf(span, first) - 1));
 	return {
-		count,
+		count: steps + 1,
 		first: label(first),
-		last: label(last),
-		endOnStep: last === stop,
+		last: label(step.at(steps)),
+		isOverLimit: steps + 1 > MAX_TIMESTEPS,
 	};
+}
+
+export function limitProblem(span: AxisSpan): string | undefined {
+	return planAxis(span)?.isOverLimit
+		? `At most ${formatCount(MAX_TIMESTEPS)} steps.`
+		: undefined;
+}
+
+/** The day of the month a month or year step starts on, when a shorter month lacks it. */
+export function monthEndDay(span: AxisSpan): number | undefined {
+	const first = parseLabel(span.start);
+	if (
+		first === undefined ||
+		(span.unit !== "months" && span.unit !== "years")
+	) {
+		return undefined;
+	}
+	const day = new Date(first).getUTCDate();
+	return day > 28 ? day : undefined;
 }
 
 export function generateTimesteps(span: AxisSpan): string[] {
@@ -212,7 +316,7 @@ export function generateTimesteps(span: AxisSpan): string[] {
 	const first = parseLabel(span.start);
 	const step =
 		first === undefined ? undefined : stepper(first, span.every, span.unit);
-	if ("problem" in plan || step === undefined) {
+	if (plan === undefined || plan.isOverLimit || step === undefined) {
 		return [];
 	}
 	return Array.from({ length: plan.count }, (_, index) =>
@@ -220,11 +324,8 @@ export function generateTimesteps(span: AxisSpan): string[] {
 	);
 }
 
-function stepsBetween(
-	first: number,
-	second: number,
-): Pick<AxisSpan, "every" | "unit">[] {
-	const steps: Pick<AxisSpan, "every" | "unit">[] = [];
+function stepsBetween(first: number, second: number): AxisStep[] {
+	const steps: AxisStep[] = [];
 	const months = monthsApart(first, second);
 	if (months >= 1 && addMonths(first, months) === second) {
 		steps.push(
@@ -243,35 +344,87 @@ function stepsBetween(
 	return steps;
 }
 
-/** The span that generates exactly these labels, if one does. */
-export function spanOf(labels: readonly string[]): AxisSpan | undefined {
-	const [first, second] = labels;
-	const start =
-		first === undefined ? undefined : parseLabel(first, LOCAL_SECOND);
-	// The span is written in minutes, so a start with seconds has no span.
-	if (start === undefined || start % MINUTE !== 0) {
+interface Found extends AxisStep {
+	first: number;
+	at: (index: number) => number;
+}
+
+function findStep(labels: readonly string[]): Found | undefined {
+	const times = labels.map(parseLabel);
+	const [first, second] = times;
+	// A span is written in minutes, so a start with seconds has no span.
+	if (first === undefined || first % MINUTE !== 0) {
 		return undefined;
 	}
-	const next =
-		second === undefined ? start + HOUR : parseLabel(second, LOCAL_SECOND);
+	const next = labels.length < 2 ? first + HOUR : second;
 	if (next === undefined) {
 		return undefined;
 	}
-	const step = stepsBetween(start, next).find((candidate) => {
-		const at = stepper(start, candidate.every, candidate.unit)?.at;
-		return (
-			at !== undefined &&
-			labels.every((value, index) => {
-				const expected = label(at(index));
-				return value === expected || value === `${expected}:00`;
-			})
-		);
-	});
-	if (step === undefined) {
+	for (const candidate of stepsBetween(first, next)) {
+		const at = stepper(first, candidate.every, candidate.unit)?.at;
+		if (at !== undefined && times.every((time, index) => time === at(index))) {
+			return { ...candidate, first, at };
+		}
+	}
+	return undefined;
+}
+
+/** The step between these labels, written in any date and time form, if they keep one. */
+export function axisStep(labels: readonly string[]): AxisStep | undefined {
+	const found = findStep(labels);
+	return found === undefined
+		? undefined
+		: { every: found.every, unit: found.unit };
+}
+
+function lengthsFor(first: number, last: number, unit: LengthUnit): number[] {
+	if (unit === "days" || unit === "weeks") {
+		const unitMs = (unit === "days" ? 1 : 7) * DAY;
+		return [Math.floor((last - first) / unitMs) + 1];
+	}
+	const apart = monthsApart(first, last);
+	const whole = unit === "years" ? Math.floor(apart / 12) : apart;
+	return [Math.max(1, whole), whole + 1];
+}
+
+/** The span that generates exactly these labels, if one does. */
+export function spanOf(labels: readonly string[]): AxisSpan | undefined {
+	const found = findStep(labels);
+	if (found === undefined) {
 		return undefined;
 	}
-	const last = stepper(start, step.every, step.unit)?.at(labels.length - 1);
-	return { start: label(start), end: label(last ?? start), ...step };
+	const last = found.at(labels.length - 1);
+	const next = found.at(labels.length);
+	const lastDay = label(last).slice(0, 10);
+	const step = { every: found.every, unit: found.unit };
+	const start = label(found.first).replace(" ", "T");
+	for (const unit of [...LENGTH_UNITS].reverse()) {
+		const length = lengthsFor(found.first, last, unit).find((n) => {
+			const stop = addLength(found.first, n, unit);
+			return stop > last && stop <= next;
+		});
+		if (length !== undefined) {
+			return {
+				...step,
+				start,
+				connector: "for",
+				length: String(length),
+				lengthUnit: unit,
+				until: lastDay,
+			};
+		}
+	}
+	const stop = (parseLabel(`${lastDay}T00:00`) ?? last) + DAY;
+	return stop <= next
+		? {
+				...step,
+				start,
+				connector: "until",
+				length: "1",
+				lengthUnit: "years",
+				until: lastDay,
+			}
+		: undefined;
 }
 
 export function labelsProblem(labels: readonly string[]): string | undefined {
@@ -284,7 +437,10 @@ export function defaultSpan(): AxisSpan {
 	const year = new Date().getFullYear() + 1;
 	return {
 		start: `${year}-01-01T00:00`,
-		end: `${year}-12-31T23:00`,
+		connector: "for",
+		length: "1",
+		lengthUnit: "years",
+		until: `${year}-12-31`,
 		every: "1",
 		unit: "hours",
 	};
