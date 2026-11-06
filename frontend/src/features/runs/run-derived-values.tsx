@@ -3,12 +3,17 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { readProblem } from "#/features/forms/problem";
+import { calledMeasures } from "#/features/networks/measures";
 import { seriesHeader } from "#/features/series/csv";
+import { versionBodyQueryOptions } from "#/features/versions/version-body";
 import { saveFile } from "#/lib/save-file";
 import type { DerivedValueCells } from "#/sdk/generated/model/derivedValueCells";
 import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import type { FrameworkMeasures } from "#/sdk/generated/model/frameworkMeasures";
+import type { MeasureDescription } from "#/sdk/generated/model/measureDescription";
 import type { Run } from "#/sdk/generated/model/run";
+import { getGetFrameworkMeasuresQueryOptions } from "#/sdk/generated/registry/registry";
 import { getGetRunDerivedValuesQueryOptions } from "#/sdk/generated/runs/runs";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
@@ -27,6 +32,20 @@ export function RunDerivedValues({ run }: { run: Run }) {
 			},
 		}),
 	);
+	const input = run.network;
+	const network = useQuery({
+		...versionBodyQueryOptions({
+			project: input?.project ?? "",
+			network: input?.name ?? "",
+			version: input?.version_id ?? "",
+		}),
+		enabled: input != null,
+	});
+	const framework = network.data?.framework;
+	const measures = useQuery({
+		...getGetFrameworkMeasuresQueryOptions(framework ?? ""),
+		enabled: framework !== undefined,
+	}).data;
 	if (results.error !== null) {
 		return (
 			<Alert variant="destructive">
@@ -74,6 +93,7 @@ export function RunDerivedValues({ run }: { run: Run }) {
 					<DerivedValue
 						key={value.name}
 						runId={run.id}
+						measures={measures}
 						value={value}
 						timesteps={timesteps}
 					/>
@@ -85,10 +105,12 @@ export function RunDerivedValues({ run }: { run: Run }) {
 
 function DerivedValue({
 	runId,
+	measures,
 	value: { name, expression, unit, description, value, problem },
 	timesteps,
 }: {
 	runId: string;
+	measures: FrameworkMeasures | undefined;
 	value: DerivedValueResult;
 	timesteps: readonly string[];
 }) {
@@ -103,6 +125,7 @@ function DerivedValue({
 					<code className="break-all text-muted-foreground text-xs">
 						{expression}
 					</code>
+					<CalledUnits called={calledMeasures(measures, expression)} />
 					{description !== "" && (
 						<p className="text-muted-foreground text-sm">{description}</p>
 					)}
@@ -133,6 +156,24 @@ function DerivedValue({
 				)
 			)}
 		</section>
+	);
+}
+
+function CalledUnits({ called }: { called: readonly MeasureDescription[] }) {
+	if (called.length === 0) {
+		return null;
+	}
+	return (
+		<ul
+			aria-label="Units"
+			className="flex flex-wrap gap-x-3 text-muted-foreground text-xs"
+		>
+			{called.map(({ name, unit }) => (
+				<li key={name}>
+					<span className="font-mono">{name}</span> {unit}
+				</li>
+			))}
+		</ul>
 	);
 }
 

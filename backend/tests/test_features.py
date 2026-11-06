@@ -29,9 +29,11 @@ from tests.steps.component_write_requirements import *  # noqa: F401, F403
 from tests.steps.component_writes_without_series import *  # noqa: F401, F403
 from tests.steps.constraint_vocabulary import *  # noqa: F401, F403
 from tests.steps.cors import *  # noqa: F401, F403
+from tests.steps.derived_value_check import *  # noqa: F401, F403
 from tests.steps.derived_value_results import *  # noqa: F401, F403
 from tests.steps.framework_description import *  # noqa: F401, F403
 from tests.steps.framework_hook import *  # noqa: F401, F403
+from tests.steps.framework_measures import *  # noqa: F401, F403
 from tests.steps.framework_vocabulary import *  # noqa: F401, F403
 from tests.steps.multi_port_components import *  # noqa: F401, F403
 from tests.steps.netcdf_file_import import *  # noqa: F401, F403
@@ -57,6 +59,7 @@ from tests.steps.pypsa_constraint_solve import *  # noqa: F401, F403
 from tests.steps.pypsa_time_series import *  # noqa: F401, F403
 from tests.steps.response_compression import *  # noqa: F401, F403
 from tests.steps.run_cancellations import *  # noqa: F401, F403
+from tests.steps.run_comparisons import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403
 from tests.steps.run_listings import *  # noqa: F401, F403
 from tests.steps.run_logs import *  # noqa: F401, F403

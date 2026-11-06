@@ -42,14 +42,14 @@ import {
 import { RUN_POLL_MS } from "./run-status";
 import { StillComputing, Unavailable } from "./still-computing";
 
-const BY_COMPONENT = "component";
-const TYPE = "component_type";
+export const BY_COMPONENT = "component";
+export const TYPE = "component_type";
 
-function groupKeys(grouping: string): string[] {
+export function groupKeys(grouping: string): string[] {
 	return grouping === BY_COMPONENT ? [TYPE, BY_COMPONENT] : [grouping];
 }
 
-function keyLabel(key: string): string {
+export function keyLabel(key: string): string {
 	if (key === TYPE) {
 		return "Component type";
 	}
