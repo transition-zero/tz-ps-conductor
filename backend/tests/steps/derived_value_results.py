@@ -56,19 +56,50 @@ def _parse_rows(listed: str) -> dict[str, list[float]]:
 
 @given(parsers.parse('a succeeded run of the three-node network in "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
-    client = _client(lifecycle_context)
+    _solve_three_node(lifecycle_context, project, network, build_three_node_components(), None)
+
+
+@given(
+    parsers.parse(
+        'a succeeded run of the three-node network in "{project}"/"{network}" with {gas:g} MW '
+        "of gas at VIC already built, holding its fixed cost apart from the objective"
+    )
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str, gas: float) -> None:
+    components = [
+        {**component, "p_nom": gas} if component["name"] == "vic_gas" else component
+        for component in build_three_node_components()
+    ]
+    params = {"solve_params": {"include_objective_constant": True}}
+    _solve_three_node(lifecycle_context, project, network, components, params)
+
+
+def _solve_three_node(
+    context: LifecycleContext,
+    project: str,
+    network: str,
+    components: list[dict[str, Any]],
+    body: dict[str, Any] | None,
+) -> None:
+    client = _client(context)
     create_project(client, project)
     create_network(client, project, network, timesteps=THREE_NODE_TIMESTEPS)
-    bodies, series = _split_series(build_three_node_components())
+    bodies, series = _split_series(components)
     added = add_components(client, bodies, project, network)
     assert all(response.status_code == 201 for response in added), [
         response.json() for response in added
     ]
     patched = patch(client, f"{network_url(project, network)}/series", series)
     assert patched.status_code == 200, patched.json()
-    lifecycle_context.run_id = post(client, f"{network_url(project, network)}/runs").json()["id"]
-    finished = poll_until_terminal(client, lifecycle_context.run_id)
+    context.run_id = post(client, f"{network_url(project, network)}/runs", body).json()["id"]
+    finished = poll_until_terminal(client, context.run_id)
     assert finished.json()["status"] == "succeeded", finished.json()
+
+
+@then(parsers.parse("the run reports an objective of {value:g}"))
+def _(lifecycle_context: LifecycleContext, value: float) -> None:
+    run = get(_client(lifecycle_context), f"/api/runs/{lifecycle_context.run_id}").json()
+    assert run["objective"] == pytest.approx(value), run
 
 
 def _split_series(

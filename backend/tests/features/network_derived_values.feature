@@ -164,7 +164,8 @@ Feature: A network's derived values
       | a comparison              | sum(Generator.p) <= 5      | 17       | Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`. |
       | an unknown attribute      | Generator.p_nim            | 10       | Generator.p_nim                                            |
       | a measure of an attribute | supply(Generator.p)        | 0        | `supply` takes components, or nothing for all of them.     |
-      | a function not yet usable | 2 * objective()            | 4        | `objective` can't be used in a derived value yet.          |
+      | a condition outside count | sum(Generator.p > 1)       | 4        | A condition can be used only inside `count`, `mean` or `where`. |
+      | where with no value       | where(Generator.p > 1)     | 0        | `where` takes a condition and one or two values.           |
 
   Scenario: A Calliope network refuses a measure it does not provide
     Given a running API against an empty warehouse

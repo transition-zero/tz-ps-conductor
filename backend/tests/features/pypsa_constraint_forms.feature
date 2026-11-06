@@ -24,6 +24,7 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       | each other filter operator    | Generator[carrier != \"gas\", carrier not in (coal), carrier like \"W*\", p_nom < 1, p_nom <= 0].p_nom <= 5    |
       | sums that keep time           | sum(Generator.p, over=components) >= 0.3 * sum(Load.p_set, over=components)                                    |
       | one component per timestep    | Generator[\"wind\"].p <= 50                                                                                    |
+      | the horizon's hours           | sum(Generator.p) <= 100 * hours()                                                                              |
 
   Scenario Outline: A check refuses a new form at its position, <case>
     Given a running API against an empty warehouse
@@ -41,6 +42,8 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       | a result through a filter    | Generator[bus.marginal_price > 1].p <= 5            | 10       | A filter reads inputs only, and `Bus.marginal_price` is a result.                                                        |
       | a measure                    | supply(Generator[carrier=\"wind\"]) >= 1            | 0        | `supply` is a result, which a constraint can't use.                                                                      |
       | objective()                  | objective() >= 1                                    | 0        | `objective` is a result, which a constraint can't use.                                                                   |
+      | a condition                  | count(Generator.p_nom > 1) >= 1                     | 6        | A constraint can't hold a condition. Conditions work in derived values, inside `count`, `mean` or `where`.               |
+      | where                        | where(Generator.p_nom > 1, Generator.p_nom) >= 1    | 0        | A constraint can't hold a condition. Conditions work in derived values, inside `count`, `mean` or `where`.               |
       | a text key compared          | Generator[carrier > 1].p <= 5                       | 10       | `carrier` is text, so it can't be compared with `>`.                                                                     |
       | like on a number             | Generator[p_nom like \"1*\"].p <= 5                 | 10       | `p_nom` is a number, so `like` can't match it.                                                                           |
       | a filter on a series input   | Generator[p_max_pu > 0.5].p_nom <= 5                | 10       | `p_max_pu` can hold a value per timestep, so it can't select components. A filter keeps or drops a whole component.       |

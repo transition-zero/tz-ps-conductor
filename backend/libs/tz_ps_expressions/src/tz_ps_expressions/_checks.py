@@ -1,15 +1,19 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
 from tz_ps_expressions._messages import build_check_message, list_functions
 from tz_ps_expressions._tree import (
     Call,
+    Comparison,
+    Condition,
     Expression,
     Filter,
     FilterOperator,
+    LogicalNot,
+    LogicalOperation,
     Negation,
     Number,
     Operation,
@@ -17,12 +21,14 @@ from tz_ps_expressions._tree import (
     ParsedConstraint,
     Quantity,
     Selection,
+    find_start,
 )
 from tz_ps_expressions.errors import ConstraintCheckError
 from tz_ps_expressions.kinds import AttributeKind
 from tz_ps_expressions.measures import Measure, find_built_in, find_measure
 
 _NAME_KEY = "name"
+_WHERE = "where"
 _RESULT_SUFFIX = "_opt"
 
 
@@ -61,6 +67,7 @@ class _Checked:
     """The first variable the expression holds, by name."""
     names: frozenset[str] | None
     """The components it is aligned over, where it has some and they are known."""
+    is_condition: bool = False
 
 
 _SCALAR = _Checked(Shape(has_components=False, has_time=False), None, None)
@@ -79,8 +86,8 @@ def build_constraint_shape(parsed: ParsedConstraint, lookup: ConstraintLookup) -
     dimension only one holds; one name written alone drops the component dimension.
     Raises ``ConstraintCheckError`` at the first construct a constraint refuses."""
     rules = _Rules(lookup)
-    left = _build_checked(parsed.left, rules)
-    right = _build_checked(parsed.right, rules)
+    left = _build_checked_value(parsed.left, rules)
+    right = _build_checked_value(parsed.right, rules)
     return _build_combined(left, right, parsed.sense_position).shape
 
 
@@ -89,7 +96,7 @@ def build_derived_shape(expression: Expression, lookup: ConstraintLookup, framew
     It reads results and the measures ``framework`` provides, and multiplies or divides
     anything, since it is evaluated after the solve. Raises ``ConstraintCheckError`` at the
     first construct it refuses."""
-    return _build_checked(expression, _Rules(lookup, framework)).shape
+    return _build_checked_value(expression, _Rules(lookup, framework)).shape
 
 
 def _build_checked(node: Expression, rules: _Rules) -> _Checked:
@@ -97,9 +104,11 @@ def _build_checked(node: Expression, rules: _Rules) -> _Checked:
         case Number():
             return _SCALAR
         case Negation(operand=operand):
-            return _build_checked(operand, rules)
+            return _build_checked_value(operand, rules)
         case Operation():
             return _build_checked_operation(node, rules)
+        case Comparison() | LogicalOperation() | LogicalNot():
+            return _build_checked_condition(node, rules)
         case Call():
             return _build_checked_call(node, rules)
         case Quantity():
@@ -108,9 +117,44 @@ def _build_checked(node: Expression, rules: _Rules) -> _Checked:
             raise _build_error("selection", position, type=component_type)
 
 
+def _build_checked_value(node: Expression, rules: _Rules) -> _Checked:
+    checked = _build_checked(node, rules)
+    if checked.is_condition:
+        raise _build_error("condition_here", find_start(node))
+    return checked
+
+
+def _build_checked_condition(node: Condition, rules: _Rules) -> _Checked:
+    """A condition is a derived value's alone, by decision 5. Each side of a comparison is a
+    value, and each operand of ``and``, ``or`` and ``not`` a condition."""
+    if rules.derived_on is None:
+        raise _build_error("condition_in_constraint", find_start(node))
+    match node:
+        case Comparison(left=left, right=right, position=position):
+            checked = _build_combined(
+                _build_checked_value(left, rules), _build_checked_value(right, rules), position
+            )
+        case LogicalOperation(operator=operator, left=left, right=right, position=position):
+            checked = _build_combined(
+                _build_checked_test(left, rules, operator),
+                _build_checked_test(right, rules, operator),
+                position,
+            )
+        case LogicalNot(operand=operand):
+            checked = _build_checked_test(operand, rules, "not")
+    return replace(checked, is_condition=True)
+
+
+def _build_checked_test(node: Expression, rules: _Rules, word: str) -> _Checked:
+    checked = _build_checked(node, rules)
+    if not checked.is_condition:
+        raise _build_error("condition_wanted", find_start(node), word=word)
+    return checked
+
+
 def _build_checked_operation(node: Operation, rules: _Rules) -> _Checked:
-    left = _build_checked(node.left, rules)
-    right = _build_checked(node.right, rules)
+    left = _build_checked_value(node.left, rules)
+    right = _build_checked_value(node.right, rules)
     if rules.derived_on is None:
         if node.operator is Operator.MULTIPLY and left.variable and right.variable:
             raise _build_error("product", node.position)
@@ -136,10 +180,16 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     function = node.function
     collapsing = list_functions("collapsing")
     inputs_only = list_functions("inputs_only")
-    if function in list_functions("results"):
-        if rules.derived_on is None:
-            raise _build_error("measure", node.position, function=function)
+    is_result = function in list_functions("results")
+    if is_result and rules.derived_on is None:
+        raise _build_error("measure", node.position, function=function)
+    if function in list_functions("run_level"):
+        return _build_checked_run_level(node)
+    if is_result:
+        assert rules.derived_on is not None
         return _build_checked_measure(node, rules, rules.derived_on)
+    if function == _WHERE:
+        return _build_checked_where(node, rules)
     if function not in collapsing | inputs_only:
         raise _build_error("unknown_function", node.position, function=function)
     if len(node.arguments) != 1:
@@ -150,6 +200,8 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
         if node.over not in (COMPONENTS, TIME):
             raise _build_error("over", node.over_position)
     argument = _build_checked(node.arguments[0], rules)
+    if argument.is_condition and function not in list_functions("conditional"):
+        raise _build_error("condition_here", find_start(node.arguments[0]))
     if rules.derived_on is None and function in inputs_only and argument.variable:
         raise _build_error("inputs_only", node.position, function=function, name=argument.variable)
     if function in list_functions("elementwise"):
@@ -160,6 +212,31 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     if node.over == TIME:
         return _Checked(Shape(shape.has_components, False), argument.variable, argument.names)
     return _Checked(Shape(False, False), argument.variable, None)
+
+
+def _build_checked_run_level(node: Call) -> _Checked:
+    """``hours()`` and ``objective()`` are one number for the whole run."""
+    if node.over is not None and node.over_position is not None:
+        raise _build_error("over_function", node.over_position, function=node.function)
+    if node.arguments:
+        raise _build_error("no_arguments", node.position, function=node.function)
+    return _SCALAR
+
+
+def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
+    """``where(condition, value)`` leaves out each cell the condition does not hold for, and
+    ``where(condition, value, otherwise)`` takes ``otherwise`` there (decision 24)."""
+    if rules.derived_on is None:
+        raise _build_error("condition_in_constraint", node.position)
+    if node.over is not None and node.over_position is not None:
+        raise _build_error("over_function", node.over_position, function=node.function)
+    if len(node.arguments) not in (2, 3):
+        raise _build_error("where_arguments", node.position)
+    condition, *values = node.arguments
+    checked = _build_checked_test(condition, rules, _WHERE)
+    for value in values:
+        checked = _build_combined(checked, _build_checked_value(value, rules), node.position)
+    return checked
 
 
 def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checked:
@@ -201,13 +278,17 @@ def validate_derived_measures(expression: Expression, framework: str) -> None:
     """Raises ``ConstraintCheckError`` at the first call of a result that ``framework``
     does not provide, for a framework that cannot check a derived value's names."""
     match expression:
-        case Negation(operand=operand):
+        case Negation(operand=operand) | LogicalNot(operand=operand):
             validate_derived_measures(operand, framework)
-        case Operation(left=left, right=right):
+        case (
+            Operation(left=left, right=right)
+            | Comparison(left=left, right=right)
+            | LogicalOperation(left=left, right=right)
+        ):
             validate_derived_measures(left, framework)
             validate_derived_measures(right, framework)
         case Call(function=function, arguments=arguments):
-            if function in list_functions("results"):
+            if function in list_functions("results") - list_functions("run_level"):
                 _get_measure(expression, framework)
             for argument in arguments:
                 validate_derived_measures(argument, framework)
