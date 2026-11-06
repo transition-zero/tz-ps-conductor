@@ -2,8 +2,9 @@
 
 A Calliope output over a dimension other than nodes, techs and timesteps, such as
 ``flow_out`` over carriers or ``cost`` over costs, is held once for each label, in an
-attribute whose name holds the label; a derived value has no dimension to hold it in, so
-the check refuses such an attribute.
+attribute whose name holds the label, as is an input written that way, such as
+``cost_flow_cap[costs=monetary]``; a derived value has no dimension to hold it in, so the
+check refuses such an attribute.
 """
 
 from __future__ import annotations
@@ -37,6 +38,11 @@ from tz_ps_models import (
 from tz_ps_models.parameter import ParameterType, ReferenceKind, SeriesSupport
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
+from tz_ps_calliope.attribute_names import (
+    AttributeNameError,
+    parse_attribute_name,
+    sort_dimensions,
+)
 from tz_ps_calliope.component_types import NODE, TECH, TECH_NODE, build_component_types
 from tz_ps_calliope.constraints import NAME_KEY, is_admitted, is_transmission
 from tz_ps_calliope.registry import EntryKind, load_registry
@@ -176,7 +182,7 @@ def _list_form_problems(network: NetworkModel, expression: Expression) -> list[_
     """Errors in names and filters first; then the first kind or shape refusal; then the
     selections that match nothing."""
     references = list(iterate_references(expression))
-    errors = [error for found in references for error in _list_name_errors(found)]
+    errors = [error for found in references for error in _list_name_errors(network, found)]
     if errors:
         return errors
     lookup = ValueLookup(network)
@@ -191,13 +197,13 @@ def _list_form_problems(network: NetworkModel, expression: Expression) -> list[_
     ]
 
 
-def _list_name_errors(found: Quantity | Selection) -> list[_Finding]:
+def _list_name_errors(network: NetworkModel, found: Quantity | Selection) -> list[_Finding]:
     if found.component_type not in _list_component_types():
         message = f"Calliope has no component type `{found.component_type}`."
         return [(message, found.position, ProblemSeverity.ERROR)]
     errors = [error for wanted in found.filters for error in _list_filter_errors(found, wanted)]
     if isinstance(found, Quantity):
-        errors += _list_labelled_errors(found)
+        errors += _list_labelled_errors(network, found)
     return errors
 
 
@@ -216,11 +222,16 @@ def _list_filter_errors(found: Quantity | Selection, wanted: Filter) -> list[_Fi
     return []
 
 
-def _list_labelled_errors(found: Quantity) -> list[_Finding]:
+def _list_labelled_errors(network: NetworkModel, found: Quantity) -> list[_Finding]:
     entry = load_registry().entries.get(found.attribute)
-    if entry is None or entry.kind in (EntryKind.PARAMETER, EntryKind.LOOKUP, EntryKind.SETTING):
+    if entry is None or entry.kind in (EntryKind.LOOKUP, EntryKind.SETTING):
         return []
-    labelled = [dimension for dimension in entry.foreach if dimension not in _PLACEMENT_DIMENSIONS]
+    if entry.kind is EntryKind.PARAMETER:
+        labelled = _list_held_dimensions(network, found)
+    else:
+        labelled = [
+            dimension for dimension in entry.foreach if dimension not in _PLACEMENT_DIMENSIONS
+        ]
     if not labelled:
         return []
     message = (
@@ -228,6 +239,26 @@ def _list_labelled_errors(found: Quantity) -> list[_Finding]:
         f"{' and '.join(labelled)}, which a derived value can't read yet."
     )
     return [(message, found.attribute_position, ProblemSeverity.ERROR)]
+
+
+def _list_held_dimensions(network: NetworkModel, found: Quantity) -> list[str]:
+    """The registry gives an input no dimensions, so they are read off the names the
+    network holds it under, a TechNode's with its Tech's, which it inherits."""
+    types = {found.component_type}
+    if found.component_type == TECH_NODE:
+        types.add(TECH)
+    held: set[str] = set()
+    for component in network.components:
+        if component.component_type not in types:
+            continue
+        for attribute in component.list_attribute_names():
+            try:
+                parsed = parse_attribute_name(attribute)
+            except AttributeNameError:
+                continue
+            if parsed.family == found.attribute:
+                held |= parsed.dimension_names - _PLACEMENT_DIMENSIONS
+    return sort_dimensions(held)
 
 
 def _build_unmatched_message(lookup: ValueLookup, found: Quantity | Selection) -> str:
