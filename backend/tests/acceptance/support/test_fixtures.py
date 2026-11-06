@@ -11,7 +11,7 @@ from tests.acceptance.support.warehouses import (
     NETWORK,
     PROJECT,
     WarehouseFromBefore,
-    restore_warehouse_from_before,
+    write_warehouse_from_before,
 )
 
 _LEGACY_PYPSA_FILE = BACKEND / "tests" / "fixtures" / "pypsa_legacy_snapshot_weightings.nc"
@@ -44,7 +44,7 @@ def test_a_warehouse_from_before_snapshot_weightings_opens_and_holds_its_network
         if kind is WarehouseFromBefore.POSTGRESQL
         else None
     )
-    storage = restore_warehouse_from_before(kind, tmp_path / "warehouse", url)
+    storage = write_warehouse_from_before(kind, tmp_path / "warehouse", url)
 
     # Act
     server = own_servers.start(storage)

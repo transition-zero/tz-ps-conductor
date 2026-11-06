@@ -31,15 +31,15 @@ _ARCHIVES = {
 }
 
 
-def restore_warehouse_from_before(
+def write_warehouse_from_before(
     kind: WarehouseFromBefore, root: Path, postgresql_url: str | None = None
 ) -> dict[str, str]:
-    """Restores the warehouse into `root`, or for PostgreSQL into the empty database at
+    """Writes the warehouse into `root`, or for PostgreSQL into the empty database at
     `postgresql_url`, and answers the storage section that opens it."""
     if kind is WarehouseFromBefore.POSTGRESQL:
         if postgresql_url is None:
-            raise ValueError("a PostgreSQL warehouse is restored into an empty database")
-        _restore_postgresql_dump(postgresql_url)
+            raise ValueError("a PostgreSQL warehouse is written into an empty database")
+        _write_dump_into_database(postgresql_url)
         return {
             "root_path": str(root),
             "warehouse_kind": WarehouseKind.POSTGRESQL.value,
@@ -51,7 +51,7 @@ def restore_warehouse_from_before(
     return {"root_path": str(root), "warehouse_kind": warehouse_kind.value}
 
 
-def _restore_postgresql_dump(url: str) -> None:
+def _write_dump_into_database(url: str) -> None:
     psql = shutil.which("psql", path=str(POSTGRES_BIN_PATH))
     if psql is None:
         raise FileNotFoundError(f"no psql in {POSTGRES_BIN_PATH}")

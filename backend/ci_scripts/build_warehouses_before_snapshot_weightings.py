@@ -77,11 +77,11 @@ def _save_two_versions(storage: dict[str, str]) -> None:
 
 def _write_archive(root: Path, archive: Path) -> None:
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zipped:
-        for path in _list_kept_files(root):
+        for path in _iterate_kept_files(root):
             zipped.write(path, path.relative_to(root).as_posix())
 
 
-def _list_kept_files(root: Path) -> Iterator[Path]:
+def _iterate_kept_files(root: Path) -> Iterator[Path]:
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root).as_posix()
         if path.is_dir() or path.name.endswith(_LOCK_SUFFIX):
@@ -105,7 +105,7 @@ def _write_postgresql_dump(root: Path, dump: Path) -> None:
             )
             subprocess.run(
                 [
-                    _find_postgresql_program("pg_dump"),
+                    _get_postgresql_program("pg_dump"),
                     "--no-owner",
                     "--no-privileges",
                     f"--file={dump}",
@@ -119,7 +119,7 @@ def _write_postgresql_dump(root: Path, dump: Path) -> None:
     dump.write_text(dump.read_text(encoding="utf-8").rstrip("\n") + "\n", encoding="utf-8")
 
 
-def _find_postgresql_program(name: str) -> str:
+def _get_postgresql_program(name: str) -> str:
     found = shutil.which(name, path=str(POSTGRES_BIN_PATH))
     if found is None:
         raise FileNotFoundError(f"no {name} in {POSTGRES_BIN_PATH}")
