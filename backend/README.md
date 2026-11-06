@@ -393,7 +393,7 @@ Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. It also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
+| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. With one more for the measures backfill, it also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
 | `import_concurrency` | `2` | How many network file imports run at once in this process, on a queue of their own; the rest queue. |
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
@@ -409,6 +409,28 @@ started with, including across a restart.
 
 `worker_concurrency`, `import_concurrency`, `cancel_poll_seconds` and the three log fields are fixed when the
 process launches and cannot be changed without restarting it.
+
+### The measures backfill
+
+When the server starts, it queues one more durable job: the measures backfill. It gives
+each succeeded run the measures its framework now declares and its version does not hold,
+such as a measure an update added. It works out only what a run lacks, from the run's
+stored version, in a process of its own as a solve does, and adds it to that version. The
+backfill has a queue of its own and works on one run at a time, in a process that takes
+the solve memory limit. A restart resumes it without working out a finished run again.
+When it cannot work out a run's measures, it records the reason on the run's version and
+does not try that run again until a release of the service changes how measures are
+worked out. A PostgreSQL warehouse keeps no measures, so
+there the server queues no backfill.
+
+To run it by hand, with no server running on the same storage root:
+
+```bash
+tz-ps-composer backfill-measures [--root <path>]
+```
+
+It prints how many runs gained measures, names each run that failed on standard error,
+and exits 1 when any failed.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -430,7 +452,9 @@ DBOS runs the solve again when the service starts.
 Each solve process may use `compute.solve_memory_limit_bytes` more memory than it holds
 when the solve starts. Left out, the limit is worked out when the service starts:
 `compute.solve_memory_fraction` (default `0.8`, from `0.1` to `0.95`) of the memory the
-process can see, divided by `durable.worker_concurrency`. The memory the process can see is
+process can see, divided by `durable.worker_concurrency` plus one. The one is the
+[measures backfill](#the-measures-backfill), which can run one solve-sized process beside
+the solves. The memory the process can see is
 the container's cgroup limit when one is set (v2 `memory.max`, v1
 `memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
 than 256 MiB, the service does not start, and its error names the memory it saw. A solve
@@ -448,8 +472,8 @@ disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
 | --- | --- | --- |
 | 2 GiB container | 1.6 GiB | 409.6 MiB |
 | 8 GiB machine | 4 GiB | 1 GiB |
-| 16 GiB machine | 6.4 GiB | 1 GiB |
-| 32 GiB machine | 12.8 GiB | 1 GiB |
+| 16 GiB machine | 4.27 GiB | 1 GiB |
+| 32 GiB machine | 8.53 GiB | 1 GiB |
 
 A solve fails with reason `out_of_memory`, and is not retried, when the memory it uses
 goes over its limit, when an allocation fails in Python (a `MemoryError`) or in a query
@@ -463,8 +487,9 @@ often reports its own error. A solve limit must be above
 ```
 
 A limit that you set wins over the fraction. Choose it so that it fits the machine or the
-container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory
-the API uses, must be less than the container's limit.
+container: `durable.worker_concurrency` plus one, for the measures backfill, times
+`solve_memory_limit_bytes`, plus the memory the API uses, must be less than the
+container's limit.
 
 `compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
 and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap,

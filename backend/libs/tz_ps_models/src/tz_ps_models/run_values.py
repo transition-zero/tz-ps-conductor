@@ -31,6 +31,27 @@ the column existed lacks it.
 """
 
 
+COMPUTED_MEASURES_KEY = "computed_measures"
+"""The parquet key-value metadata entry naming, comma-separated, every measure the file's
+writer computed, including one that yielded no rows. Without it a measure with no rows
+reads as never computed, and a backfill would compute it at every start-up."""
+
+
+FAILED_MEASURES_KEY = "failed_measures"
+"""The parquet key-value metadata entry holding, as a JSON object keyed by measure, each
+``MeasureFailure`` recorded on the version and not since computed."""
+
+
+class MeasureFailure(NamedTuple):
+    """A measure a backfill could not work out for a version."""
+
+    measure: str
+    reason: str
+    application_version: str
+    """The version the backfill ran under. Under another one the measure is tried again,
+    so a release that changes how measures are worked out retries it."""
+
+
 class RunValueKind(StrEnum):
     """A ``BINDING`` value is 1 where the cell binds and 0 where it does not, so a total
     counts the cells that bind."""

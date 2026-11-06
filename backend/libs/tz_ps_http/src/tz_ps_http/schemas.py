@@ -48,6 +48,7 @@ from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 
 from tz_ps_composer.capabilities import CapabilityReason
+from tz_ps_composer.measures_backfill import UnavailableMeasureReason
 from tz_ps_composer.release import ReleaseChannel
 
 PROBLEM_JSON = "application/problem+json"
@@ -975,6 +976,10 @@ class DerivedValueResults(BaseModel):
     authoring_run_id: str | None
     timesteps: list[str]
     derived_values: list[DerivedValueResult]
+    measures_computing: list[str]
+    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    measures_unavailable: list[UnavailableMeasure]
+    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
 
 
 class ExpressionPreviewRequest(BaseModel):
@@ -1033,8 +1038,20 @@ class MeasureValues(BaseModel):
     rows: list[MeasureRow]
 
 
+class UnavailableMeasure(BaseModel):
+    name: str
+    reason: UnavailableMeasureReason
+    detail: str
+
+
 class RunMeasures(BaseModel):
     run_id: str
     timesteps: list[str]
     group_by: list[str]
     measures: list[MeasureValues]
+    measures_computing: list[str]
+    """The measures the run's framework declares that its version does not hold yet. The
+    measures backfill adds them; until then each answers no rows."""
+    measures_unavailable: list[UnavailableMeasure]
+    """The measures the run's version does not hold that the backfill could not work out,
+    and will not try again until the application changes how measures are worked out."""
