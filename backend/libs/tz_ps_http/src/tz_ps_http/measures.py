@@ -65,7 +65,7 @@ def _build_measure_values(
 ) -> MeasureValues:
     return MeasureValues(
         name=measure.name,
-        unit=measure.unit,
+        unit=measure.get_unit(table.framework_name),
         dimensions=list(measure.dimensions),
         rows=[
             _build_row(body.group_by, group) for group in table.groups if group.name == measure.name

@@ -59,4 +59,9 @@ export interface ConstraintVocabulary {
   quantities: ConstraintQuantity[];
   /** Every key any quantity takes, in the order first taken. */
   filter_keys: string[];
+  /**
+     * The keys `query_run_measures` may group and filter a run's measures by, besides
+     * `component_type` and `component`.
+     */
+  measure_keys: string[];
 }

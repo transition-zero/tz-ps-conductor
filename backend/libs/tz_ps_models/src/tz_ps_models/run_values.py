@@ -77,8 +77,9 @@ COMPONENT_KEY = "component"
 class RunValuesQuery:
     """Which run values a read keeps, and how it groups them.
 
-    A key in ``filters`` or ``group_by`` is ``COMPONENT_TYPE_KEY``, ``COMPONENT_KEY`` or
-    an attribute the components hold as one value, such as ``carrier``, read as text.
+    A key in ``filters`` or ``group_by`` is ``COMPONENT_TYPE_KEY``, ``COMPONENT_KEY``, one
+    of the framework's ``measure_keys``, read from the fields it names, or an attribute the
+    components hold as one value, such as ``carrier``, read as text.
     ``bus`` reads each row's own ``bus``, so a branch counts at the bus of each port as
     the framework attributes it, and a row with none reads its component's ``bus``. A
     row whose key reads nothing groups under None, and no filter keeps it. ``filters``
