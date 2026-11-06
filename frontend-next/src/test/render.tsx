@@ -1,16 +1,17 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, render as rtlRender } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
-import { getRouter } from "@/router";
+import { createQueryClient, getRouter } from "@/router";
 
-// Retries would stall a test behind MSW's error responses rather than failing it.
-// staleTime matches the app's: at 0, a component mounting after a prefetch has
-// resolved refetches, and a test counting requests fails on a slow runner.
+// The app's client, so its staleTime cannot drift from the app's. Retries would stall
+// a test behind MSW's error responses rather than failing it.
 function createTestQueryClient() {
-	return new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+	const queryClient = createQueryClient();
+	queryClient.setDefaultOptions({
+		queries: { ...queryClient.getDefaultOptions().queries, retry: false },
 	});
+	return queryClient;
 }
 
 function QueryWrapper({

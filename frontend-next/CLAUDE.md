@@ -98,7 +98,8 @@ committed.
 - **Never hand-edit `src/sdk/generated/**` or `routeTree.gen.ts`.** To change the
   client, change the contract.
 - **The `frontend-next-api` hook regenerates and stages the SDK** in any commit that
-  touches `contracts/openapi/`. CI regenerates it before typecheck with no drift gate, so
+  touches `contracts/openapi/`, and skips with a note where frontend-next is not
+  installed. CI regenerates it before typecheck with no drift gate, so
   a stale committed SDK passes CI; `make api` catches it up.
 - **`client.ts` is the one hand-written file in `src/sdk`.** Adding another is a
   decision, not a fix.

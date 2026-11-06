@@ -9,8 +9,7 @@ export default defineConfig({
 			target: "./src/sdk/generated",
 			schemas: "./src/sdk/generated/model",
 			mode: "tags-split",
-			// Orval otherwise leaves behind every file it no longer generates, and the
-			// drift check in CI only sees changed and untracked files.
+			// Orval otherwise leaves behind every file it no longer generates.
 			clean: true,
 			client: "react-query",
 			httpClient: "fetch",

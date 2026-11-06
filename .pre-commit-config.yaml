@@ -149,13 +149,16 @@ repos:
       # contract change instead of failing it as a modified file. `git add` runs from
       # the root: git sets GIT_DIR for a hook, so a path is read from the current
       # directory as if it were the root, and `cd frontend-next` would stage the SDK
-      # at the root's `src/sdk/generated/`.
+      # at the root's `src/sdk/generated/`. On a checkout without frontend-next
+      # installed it skips rather than block a backend-only contract change; CI
+      # regenerates the SDK anyway. `verbose` shows that skip's note on a pass.
       - id: frontend-next-api
         name: frontend-next api (regenerate the SDK from the contract)
-        entry: bash -c 'pnpm --dir frontend-next exec orval && git add frontend-next/src/sdk/generated'
+        entry: bash -c 'if [ ! -d frontend-next/node_modules ]; then echo "frontend-next is not installed, so its SDK was not regenerated. Run make -C frontend-next install to catch it up."; exit 0; fi; pnpm --dir frontend-next exec orval && git add frontend-next/src/sdk/generated'
         language: system
         files: ^contracts/openapi/
         pass_filenames: false
+        verbose: true
 
   # --- Desktop (Electron) -------------------------------------------------
   - repo: local
