@@ -3277,10 +3277,12 @@ def _calculate_run_derived_values(
 def compare_runs(
     body: schemas.RunComparisonQuery, runner: RunnerDep, projects: ProjectsDep
 ) -> schemas.RunComparison:
+    # An unknown run answers 404 before a server that keeps no measures answers 501.
+    views = {run_id: runner.get_run_view(run_id) for run_id in body.runs}
     readings = []
     for run_id in body.runs:
         measures, framework = _read_run_measures(run_id, body, runner)
-        view = runner.get_run_view(run_id)
+        view = views[run_id]
         readings.append(
             RunReading(
                 run=_build_run_resource(view.run, view.latest_attempt),
