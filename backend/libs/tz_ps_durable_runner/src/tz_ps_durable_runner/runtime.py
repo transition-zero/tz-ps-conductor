@@ -66,6 +66,9 @@ _SUFFIX_LENGTH = 8
 # DBOS.destroy() joins it, so every stop waits up to one interval.
 _NOTIFICATION_POLL_SECONDS = 0.05
 
+# The shortest time between two checks of the import queue for new work; DBOS's default is 1.0.
+_IMPORT_QUEUE_POLL_SECONDS = 0.1
+
 # The name dbos._logger.init_logger gives the handler.
 _DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
 
@@ -168,7 +171,11 @@ def stop_durable_runtime() -> None:
 
 def _register_queues(config: DurableConfig) -> None:
     DBOS.register_queue(QUEUE_NAME, worker_concurrency=config.worker_concurrency)
-    DBOS.register_queue(IMPORT_QUEUE_NAME, worker_concurrency=config.import_concurrency)
+    DBOS.register_queue(
+        IMPORT_QUEUE_NAME,
+        worker_concurrency=config.import_concurrency,
+        polling_interval_sec=_IMPORT_QUEUE_POLL_SECONDS,
+    )
 
 
 def find_solve_queue() -> Queue | None:

@@ -117,7 +117,6 @@ tz_ps_datawarehouse.adapters.outbound.postgresql._records:_select_project_id
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:lock_project_row
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:select_projects
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:share_project_row
-tz_ps_datawarehouse.adapters.outbound.postgresql._saves:_insert_rows
 tz_ps_datawarehouse.adapters.outbound.postgresql._schema:_added_in_a_version
 tz_ps_datawarehouse.adapters.outbound.postgresql._schema:_removal
 tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse:PostgresqlNetworkWarehouse.exists
