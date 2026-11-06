@@ -28,8 +28,18 @@ Feature: Publishing the measures and built-ins a derived value may call
     Given a running API against an empty warehouse
     When the measures of framework "calliope" are read
     Then the API answers 200
-    And the framework's measures are named "optimal_capacity, supply, withdrawal, capex, opex"
-    And the framework's built-ins are named "capacity_factor, hours, objective"
+    And the framework's measures are
+      | name             | unit   | dimensions       |
+      | optimal_capacity | power  | components       |
+      | supply           | energy | components, time |
+      | withdrawal       | energy | components, time |
+      | capex            | cost   | components       |
+      | opex             | cost   | components, time |
+    And the framework's built-ins are
+      | name            | unit     | dimensions |
+      | capacity_factor | unitless | components |
+      | hours           | h        |            |
+      | objective       | cost     |            |
 
   Scenario: A framework that provides no measures publishes none
     Given a running API against an empty warehouse

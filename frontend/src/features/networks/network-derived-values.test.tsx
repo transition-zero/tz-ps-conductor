@@ -519,6 +519,35 @@ test("the derived editor offers the measures of the network's framework alone", 
 	).not.toBeInTheDocument();
 });
 
+test("the derived editor offers a Calliope measure and the run-level built-ins in the framework's own words, unscaled", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				{ name: "supply", unit: "energy", dimensions: ["components", "time"] },
+			],
+			built_ins: [
+				{ name: "objective", unit: "cost", dimensions: [] },
+				{ name: "hours", unit: "h", dimensions: [] },
+			],
+		}),
+	);
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sup");
+
+	// Assert
+	await waitFor(() => expect(optionLabels()).toEqual(["supplyenergy"]));
+	await userEvent.clear(box);
+	await userEvent.type(box, "obj");
+	await waitFor(() => expect(optionLabels()).toEqual(["objectivecost"]));
+	await userEvent.keyboard("{Enter}");
+	expect(box).toHaveValue("objective()");
+});
+
 test("the derived editor offers every component type, and a type's results and references", async () => {
 	// Arrange
 	serveDerivedValues([]);

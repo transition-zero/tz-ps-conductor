@@ -119,7 +119,14 @@ def find_built_in(name: str) -> Measure | None:
 
 RUN_LEVEL_BUILT_INS = (
     Measure("hours", HOUR, False, frozenset({PYPSA, CALLIOPE}), is_per_component=False),
-    Measure("objective", CURRENCY, False, frozenset({PYPSA, CALLIOPE}), is_per_component=False),
+    Measure(
+        "objective",
+        CURRENCY,
+        False,
+        frozenset({PYPSA, CALLIOPE}),
+        is_per_component=False,
+        framework_units={CALLIOPE: COST},
+    ),
 )
 """Declared for their units alone: the checker and the evaluator handle ``hours()`` and
 ``objective()`` by name, as the grammar's ``run_level`` functions."""

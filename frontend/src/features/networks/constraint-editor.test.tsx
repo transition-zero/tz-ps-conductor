@@ -528,6 +528,20 @@ test("a valid constraint previews the input at the cursor", async () => {
 	).toEqual(["ComponentValue", "hvdc0.95"]);
 });
 
+test("a constraint offers no measure or built-in, which are results", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "capacity_f");
+
+	// Assert
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+});
+
 test("Ctrl+Space opens the completions for the word at the cursor", async () => {
 	// Arrange
 	serveNetwork();

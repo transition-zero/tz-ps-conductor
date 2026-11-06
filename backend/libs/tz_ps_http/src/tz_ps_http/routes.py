@@ -2629,19 +2629,23 @@ def get_framework_measures(
 ) -> schemas.FrameworkMeasures | Response:
     found = _get_installed_framework(framework)
     body = schemas.FrameworkMeasures(
-        measures=[_build_measure_description(held) for held in list_framework_measures(found.name)],
+        measures=[
+            _build_measure_description(held, found.name)
+            for held in list_framework_measures(found.name)
+        ],
         built_ins=[
-            _build_measure_description(held) for held in list_framework_built_ins(found.name)
+            _build_measure_description(held, found.name)
+            for held in list_framework_built_ins(found.name)
         ],
     )
     etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
-def _build_measure_description(measure: Measure) -> schemas.MeasureDescription:
+def _build_measure_description(measure: Measure, framework: str) -> schemas.MeasureDescription:
     return schemas.MeasureDescription(
         name=measure.name,
-        unit=measure.unit,
+        unit=measure.get_unit(framework),
         dimensions=[Dimension(held) for held in measure.dimensions],
     )
 
