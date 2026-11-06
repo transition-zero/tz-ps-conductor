@@ -11,11 +11,25 @@ term : factor ((STAR | SLASH) factor)* ;
 // Each choice is made on one token, here and below: ANTLR reports a choice that no
 // alternative takes at the choice's start, so a later token would be refused there. A
 // call and a reference both start with a name, so the token after it chooses.
-factor : MINUS factor | NUMBER | LPAR expression RPAR | name (arguments | reference) ;
+// `not` cannot start a reference, or `not (a > b)` would also read as a call of `not`.
+factor : MINUS factor | NUMBER | LPAR condition RPAR | head (arguments | reference) ;
 
 arguments : LPAR (argument (COMMA argument)*)? RPAR ;
 
-argument : OVER ASSIGN name | expression ;
+argument : OVER ASSIGN name | condition ;
+
+// The grammar takes a condition wherever a value may stand, so that a condition in the wrong
+// place is refused by the check, with a message that says where one belongs. `=` is a
+// comparator only so that it reaches the parser and is refused with its own message.
+condition : conjunction (OR conjunction)* ;
+
+conjunction : inversion (AND inversion)* ;
+
+inversion : NOT inversion | comparison ;
+
+comparison : expression (comparator expression)? ;
+
+comparator : EQ | NE | LT | LE | GT | GE | ASSIGN ;
 
 // With no attribute, a reference is a selection, which only a measure takes.
 reference : selection? (DOT name (DOT name)?)? ;
@@ -37,9 +51,11 @@ values : LPAR value (COMMA value)* RPAR ;
 
 number : MINUS? NUMBER ;
 
-name : WORD | IN | NOT | LIKE ;
+head : WORD | IN | LIKE | AND | OR ;
 
-value : STRING | WORD | NUMBER | IN | NOT | LIKE ;
+name : WORD | IN | NOT | LIKE | AND | OR ;
+
+value : STRING | WORD | NUMBER | IN | NOT | LIKE | AND | OR ;
 
 sense : EQ | LE | GE | GT | LT | ASSIGN ;
 
@@ -47,6 +63,8 @@ sense : EQ | LE | GE | GT | LT | ASSIGN ;
 IN : 'in' ;
 NOT : 'not' ;
 LIKE : 'like' ;
+AND : 'and' ;
+OR : 'or' ;
 OVER : 'over' ;
 EQ : '==' ;
 NE : '!=' ;

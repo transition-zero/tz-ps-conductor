@@ -412,6 +412,70 @@ test("the derived editor offers every component type, and a type's results and r
 	);
 });
 
+test("the derived editor offers the functions, and accepting one writes its call", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "cou");
+
+	// Assert
+	await waitFor(() => expect(optionLabels()).toEqual(["countfunction"]));
+	await userEvent.keyboard("{Enter}");
+	expect(box).toHaveValue("count(");
+	await userEvent.clear(box);
+	await userEvent.type(box, "obj");
+	await waitFor(() => expect(optionLabels()).toEqual(["objectivefunction"]));
+	await userEvent.keyboard("{Enter}");
+	expect(box).toHaveValue("objective()");
+});
+
+test("in a condition the derived editor offers and, or and not as they are typed", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "count(Bus.marginal_price > 100 a");
+
+	// Assert
+	await waitFor(() => expect(optionLabels()).toEqual(["and"]));
+	await userEvent.keyboard("{Enter}");
+	expect(box).toHaveValue("count(Bus.marginal_price > 100 and ");
+	await userEvent.type(box, "no");
+	await waitFor(() => expect(optionLabels()).toEqual(["not"]));
+	await userEvent.keyboard("{Enter}");
+	await userEvent.type(box, "Bu");
+	await waitFor(() => expect(optionLabels()).toEqual(["Bus"]));
+	await userEvent.keyboard("{Enter}.mar");
+	await waitFor(() => expect(optionLabels()).toEqual(["marginal_priceresult"]));
+});
+
+test("a condition missing after and is refused as it is typed", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Dear hours",
+		expression: "count(Bus.marginal_price > 100 and)",
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			"Expected a condition after `and`, but found `)`.",
+		),
+	);
+	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
+		")",
+	);
+});
+
 test("the derived editor offers a type's input fields as filter keys after its bracket", async () => {
 	// Arrange
 	serveDerivedValues([]);

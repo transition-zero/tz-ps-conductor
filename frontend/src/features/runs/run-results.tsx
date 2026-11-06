@@ -10,7 +10,6 @@ import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Card, CardContent, CardHeader } from "#/ui/components/card";
-import { RunConstraints } from "./run-constraints";
 import {
 	formatNetworkAsRead,
 	formatObjective,
@@ -142,10 +141,7 @@ export function RunResults({
 				<HistoryNote history={history}>{REPLACED_NOTE}</HistoryNote>
 			) : (
 				solved !== undefined && (
-					<>
-						<RunConstraints solved={solved} />
-						<TypeRail run={run} solved={solved} type={type} />
-					</>
+					<TypeRail run={run} solved={solved} type={type} />
 				)
 			)}
 		</>

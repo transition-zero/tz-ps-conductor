@@ -35,6 +35,8 @@ from tz_ps_expressions import (
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     ConstraintProblem,
     DerivedValue,
     DerivedValueResult,
@@ -67,9 +69,11 @@ class VersionValues:
         read_run_values: RunValuesReader,
         *,
         is_solved: bool = True,
+        metadata: Mapping[str, object] | None = None,
     ) -> None:
         self.is_solved = is_solved
         """Whether the version holds a successful solve's results."""
+        self._metadata = metadata or {}
         self._lookup = lookup
         self._timestep_count = timestep_count
         self._read_series = read_series
@@ -88,6 +92,15 @@ class VersionValues:
     def timestep_weights(self) -> npt.NDArray[np.float64]:
         """Every timestep stands for one hour until a network stores its weightings."""
         return np.ones(self._timestep_count)
+
+    @property
+    def objective(self) -> float | None:
+        """The stored objective plus the constant a run that sets
+        ``include_objective_constant`` holds apart, so the whole objective either way."""
+        objective = _as_number(self._metadata.get(OBJECTIVE))
+        if objective is None:
+            return None
+        return objective + (_as_number(self._metadata.get(OBJECTIVE_CONSTANT)) or 0.0)
 
     def read_values(
         self,

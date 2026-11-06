@@ -12,6 +12,7 @@ import {
 import { ExpressionLexer } from "./generated/ExpressionLexer";
 import {
 	ArgumentsContext,
+	ComparatorContext,
 	ExpressionParser,
 	FactorContext,
 	SenseContext,
@@ -159,8 +160,8 @@ function first(refusals: SyntaxRefusal[]): SyntaxRefusal | undefined {
 	);
 }
 
-// What the grammar takes but a constraint refuses: a strict or single-`=` sense, a
-// number too large to hold, and a second `over=` in one call.
+// What the grammar takes but an expression refuses: a strict or single-`=` sense, a
+// single-`=` comparison, a number too large to hold, and a second `over=` in one call.
 function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 	if (node instanceof SenseContext) {
 		const key =
@@ -168,6 +169,11 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 		if (key !== undefined && node.start !== null) {
 			yield { message: refusal(key), position: node.start.start };
 		}
+	} else if (
+		node instanceof ComparatorContext &&
+		node.start?.type === ExpressionParser.ASSIGN
+	) {
+		yield { message: refusal("single_equals"), position: node.start.start };
 	} else if (node instanceof FactorContext) {
 		const number = node.NUMBER();
 		if (number !== null && !Number.isFinite(Number(number.getText()))) {
