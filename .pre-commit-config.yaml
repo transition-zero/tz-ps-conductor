@@ -16,9 +16,9 @@ repos:
       # drift check (the frontend workflow's, `make grammar-check`) compares the two
       # byte for byte.
       - id: trailing-whitespace
-        exclude: ^(frontend/src/sdk/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
+        exclude: ^(frontend/src/sdk/generated/|frontend-next/src/sdk/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: end-of-file-fixer
-        exclude: ^(frontend/src/sdk/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
+        exclude: ^(frontend/src/sdk/generated/|frontend-next/src/sdk/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
@@ -143,6 +143,18 @@ repos:
         entry: bash -c 'cd frontend-next && exec pnpm exec biome check --write'
         language: system
         files: ^frontend-next/(.*\.(ts|tsx|js|jsx|json|css|html)|biome\.json)$
+        pass_filenames: false
+
+      # Stages what it writes, so the regenerated SDK lands in the same commit as the
+      # contract change instead of failing it as a modified file. `git add` runs from
+      # the root: git sets GIT_DIR for a hook, so a path is read from the current
+      # directory as if it were the root, and `cd frontend-next` would stage the SDK
+      # at the root's `src/sdk/generated/`.
+      - id: frontend-next-api
+        name: frontend-next api (regenerate the SDK from the contract)
+        entry: bash -c 'pnpm --dir frontend-next exec orval && git add frontend-next/src/sdk/generated'
+        language: system
+        files: ^contracts/openapi/
         pass_filenames: false
 
   # --- Desktop (Electron) -------------------------------------------------

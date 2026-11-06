@@ -51,6 +51,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # No drift gate: a contract change need not regenerate this tree's SDK to merge.
+      - name: Generate the SDK from the contract
+        run: make api
+
       - name: Typecheck
         run: make typecheck
 

@@ -1,7 +1,9 @@
-.PHONY: install dev build preview lint lint-fix typecheck test test-watch routes check
+.PHONY: install dev build preview lint lint-fix typecheck test test-watch api routes check
 
+# `api` runs here too, so a contract that moved under you is picked up on install.
 install:
 	pnpm install
+	$(MAKE) api
 
 dev:
 	pnpm dev
@@ -26,6 +28,12 @@ test:
 
 test-watch:
 	pnpm test:watch
+
+# Regenerate the TypeScript SDK in src/sdk/generated from the OpenAPI contract in
+# contracts/openapi. The frontend-next-api hook runs it on a commit that touches the
+# contract.
+api:
+	pnpm generate-api
 
 # `vite dev` and `vite build` regenerate the route tree themselves; this is for
 # when neither has run.

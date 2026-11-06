@@ -47,6 +47,7 @@ concrete demands it.
   `build`, or `check` for all four and the build.
 - `vite dev` and `vite build` regenerate the route tree; `make routes` is for when
   neither has run.
+- `make api` regenerates the SDK; `install` runs it too.
 
 ## Layer rules
 
@@ -88,6 +89,40 @@ concrete demands it.
   `src/routes/_shell/`.
 - The root route holds the app-wide providers. No devtools in `__root.tsx`: inside the
   route tree they throw on unmount under jsdom.
+
+## The SDK
+
+Orval generates `src/sdk/generated` from `../contracts/openapi/core-api.yaml`, and it is
+committed.
+
+- **Never hand-edit `src/sdk/generated/**` or `routeTree.gen.ts`.** To change the
+  client, change the contract.
+- **The `frontend-next-api` hook regenerates and stages the SDK** in any commit that
+  touches `contracts/openapi/`. CI regenerates it before typecheck with no drift gate, so
+  a stale committed SDK passes CI; `make api` catches it up.
+- **`client.ts` is the one hand-written file in `src/sdk`.** Adding another is a
+  decision, not a fix.
+- **Use the suspense builders**: a loader calls `ensureQueryData(getXSuspenseQueryOptions())`
+  and the component the matching `useXSuspense`. The plain `getXQueryOptions` admit
+  `skipToken` and do not type-check against `useSuspenseQuery`.
+
+## Testing
+
+- Vitest, Testing Library, and the generated MSW handlers and faker factories. The UI is
+  built and tested with no backend running.
+- Tests sit next to the code as `*.test.ts(x)`; beside a route, as `-name.test.tsx`, so
+  the route generator skips it. **Test through what the user sees**, and use bare
+  `// Arrange`, `// Act`, `// Assert`.
+- **Render through `renderWithQuery` or `renderWithRouter`** from `src/test/render.tsx`,
+  never Testing Library's bare `render`. A test router comes from the app's `getRouter`
+  with a memory history, so its options cannot drift from the app's.
+- Override one endpoint with `server.use(...)` and the generated handler. Never assert
+  on a faker body: it is random. The generated handlers only answer success, so answer a
+  refusal with `problemResponse` from `src/test/problem.ts`.
+- **`server.ts` lists its defaults before the generated handlers,** because MSW answers
+  with the first handler that matches.
+- **`setup.ts` resets, after each test, every store the app keeps at module level.** A
+  store left out leaks into the next test.
 
 ## UI
 
