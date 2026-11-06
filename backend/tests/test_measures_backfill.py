@@ -3,7 +3,10 @@ worked out in a solve process, and keeps the measures it held."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
+import tz_ps_calliope
 import tz_ps_pypsa
 from dbos import DBOS, WorkflowStatusString
 from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
@@ -17,6 +20,7 @@ from tz_ps_expressions import measures
 from tz_ps_models import (
     JobStatus,
     MeasureFailure,
+    NetworkKey,
     NetworkModel,
     NetworkRef,
     NewVersionTarget,
@@ -26,7 +30,7 @@ from tz_ps_models import (
     StoredVersionInput,
 )
 from tz_ps_ports import NetworkHandover
-from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner
+from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner, UnknownSolverError
 
 from tests.support.waits import wait_until
 from tz_ps_composer import dependencies, measures_backfill
@@ -219,7 +223,7 @@ def test_a_run_whose_measures_could_not_be_worked_out_records_why_for_each(
 ) -> None:
     key, version = runner.get_authored_version(failed_run)
 
-    failed = list_failed_measures(runner.networks, key, version)
+    failed = list_failed_measures(runner.networks, key, version, runner.solvers)
 
     assert failed == [
         MeasureFailure(measure, FAILURE, APPLICATION_VERSION) for measure in sorted(EVERY_MEASURE)
@@ -234,7 +238,7 @@ def test_a_run_whose_failure_is_recorded_is_not_listed_again(
     listed = backfill.list_runs_missing_measures()
 
     assert listed == []
-    assert list_missing_measures(runner.networks, key, version) == []
+    assert list_missing_measures(runner.networks, key, version, runner.solvers) == []
 
 
 def test_a_new_application_version_retries_a_recorded_failure(
@@ -251,7 +255,7 @@ def test_a_new_application_version_retries_a_recorded_failure(
     # Assert
     assert listed == [failed_run]
     assert (set(written.measures), written.failure) == (set(EVERY_MEASURE), None)
-    assert list_failed_measures(runner.networks, key, version) == []
+    assert list_failed_measures(runner.networks, key, version, runner.solvers) == []
 
 
 def test_starting_the_runner_queues_a_backfill_that_gives_an_old_run_its_measures(
@@ -307,3 +311,103 @@ def test_a_backfill_run_by_hand_answers_for_the_runs_it_finds_when_it_starts(
     assert [(result.run_id, set(result.measures)) for result in written] == [
         (old_run, set(EVERY_MEASURE))
     ]
+
+
+CALLIOPE_MEASURES = ("optimal_capacity", "supply", "withdrawal", "capex", "opex")
+
+
+def _store_calliope(name: str) -> NetworkRef:
+    network = Network(framework=tz_ps_calliope.FRAMEWORK_NAME, name=name)
+    network.set_timesteps([f"2005-01-01 0{hour}:00:00" for hour in range(2)])
+    network.add_component("Global", "global", objective="min_cost_optimisation")
+    network.add_component("Node", "region1")
+    network.add_component(
+        "Tech",
+        "ccgt",
+        base_tech="supply",
+        lifetime=25.0,
+        flow_cap_max=1000.0,
+        **{
+            "carrier_out[carriers=power]": True,
+            "cost_flow_cap[costs=monetary]": 10.0,
+            "cost_interest_rate[costs=monetary]": 0.1,
+        },
+    )
+    network.add_component("TechNode", "ccgt@region1", tech="ccgt", node="region1")
+    network.add_component(
+        "Tech", "demand_power", base_tech="demand", **{"carrier_in[carriers=power]": True}
+    )
+    network.add_component(
+        "TechNode",
+        "demand_power@region1",
+        tech="demand_power",
+        node="region1",
+        sink_use_equals=[100.0, 80.0],
+    )
+    model: NetworkModel = network.model.model_copy(deep=True)
+    model.project_name = "acme"
+    version = get_warehouse().networks.add(model, "create network")
+    return NetworkRef(project="acme", name=name, version_id=version.version_id)
+
+
+@pytest.mark.calliope
+def test_a_framework_whose_solver_is_installed_misses_each_measure_it_declares(
+    runner: Runner,
+) -> None:
+    # Arrange
+    stored = _store_calliope("calliope")
+    key = NetworkKey(project=stored.project, name=stored.name)
+    assert stored.version_id is not None
+
+    # Act
+    missing = list_missing_measures(runner.networks, key, stored.version_id, runner.solvers)
+
+    # Assert
+    assert set(missing) == set(CALLIOPE_MEASURES)
+
+
+def test_a_framework_whose_solver_is_not_installed_misses_no_measure(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    stored = _store_calliope("calliope")
+    key = NetworkKey(project=stored.project, name=stored.name)
+    assert stored.version_id is not None
+
+    def get_solver(framework: str) -> Any:
+        raise UnknownSolverError(framework, [])
+
+    monkeypatch.setattr(runner.solvers, "get_solver", get_solver)
+
+    # Act
+    missing = list_missing_measures(runner.networks, key, stored.version_id, runner.solvers)
+
+    # Assert
+    assert missing == []
+
+
+@pytest.mark.calliope
+def test_an_old_calliope_run_gains_every_measure_calliope_provides(
+    runner: Runner, backfill: MeasuresBackfill, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    build_output_handover = HandoverSpace.build_output_handover
+
+    def build_without_run_values(
+        space: HandoverSpace, job_id: str, attempt: int
+    ) -> NetworkHandover:
+        record = build_output_handover(space, job_id, attempt).as_record()
+        return space.build_handover_from_record(record.model_copy(update={"run_values": None}))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(HandoverSpace, "build_output_handover", build_without_run_values)
+        old_run = _solve(runner, _store_calliope("old_calliope"))
+
+    # Act
+    written = backfill.write_missing_measures(old_run)
+
+    # Assert
+    assert (set(written.measures), written.failure) == (set(CALLIOPE_MEASURES), None)
+    assert set(_list_measures(runner, old_run)) == set(CALLIOPE_MEASURES)
+    supply = _read(runner, old_run, "supply")
+    assert [group.total for group in supply.groups] == [pytest.approx(180.0)]

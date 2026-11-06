@@ -1827,7 +1827,7 @@ components:
 
     ConstraintVocabulary:
       type: object
-      required: [quantities, filter_keys]
+      required: [quantities, filter_keys, measure_keys]
       properties:
         quantities:
           type: array
@@ -1837,6 +1837,12 @@ components:
           type: array
           items: {type: string}
           description: Every key any quantity takes, in the order first taken.
+        measure_keys:
+          type: array
+          items: {type: string}
+          description: |
+            The keys `query_run_measures` may group and filter a run's measures by, besides
+            `component_type` and `component`.
 
     FrameworkPage:
       type: object
@@ -2604,8 +2610,9 @@ components:
         unit:
           type: string
           description: >-
-            The base unit every value is in: `MW`, `MWh` or `currency`. The
-            server never converts it.
+            The run's framework's unit for the measure: `MW`, `MWh` or `currency`
+            on PyPSA, and `power`, `energy` or `cost` on Calliope. Calliope fixes
+            no units. The server never converts the values.
         dimensions:
           type: array
           items:
@@ -5677,7 +5684,8 @@ paths:
         The quantities an expression may name inside `sum(...)`, each with the filter
         keys it takes, for a client to offer as completions. A save or a
         `check_network_constraints` refuses anything else. Empty for a framework that
-        publishes none.
+        publishes none. `measure_keys` names the keys a run's measures may be grouped
+        and filtered by.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:

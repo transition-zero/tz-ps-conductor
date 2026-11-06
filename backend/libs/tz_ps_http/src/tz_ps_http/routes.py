@@ -2554,7 +2554,8 @@ def _build_solve_option(option: SolveOption, descriptions: bool) -> schemas.Solv
     tags=["registry"],
     description=(
         "The quantities a custom constraint of a network on this framework may name, each "
-        "with the filter keys it takes. Empty for a framework that publishes none."
+        "with the filter keys it takes, and the keys a run's measures may be grouped and "
+        "filtered by. Empty for a framework that publishes none."
     ),
 )
 def get_framework_constraint_vocabulary(
@@ -2562,7 +2563,10 @@ def get_framework_constraint_vocabulary(
 ) -> schemas.ConstraintVocabulary | Response:
     found = _get_installed_framework(framework)
     body = schemas.ConstraintVocabulary.model_validate(
-        found.constraint_vocabulary.model_dump(mode="json")
+        {
+            **found.constraint_vocabulary.model_dump(mode="json"),
+            "measure_keys": [*found.measure_keys],
+        }
     )
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
@@ -3123,7 +3127,7 @@ def query_run_measures(
 ) -> schemas.RunMeasures:
     key, version = runner.get_authored_version(run_id)
     try:
-        status = read_measure_status(runner.networks, key, version)
+        status = read_measure_status(runner.networks, key, version, runner.solvers)
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     table = runner.read_run_values(run_id, build_run_values_query(body))
@@ -3151,7 +3155,7 @@ def get_run_derived_values(
     holder = projects.get(key.project)
     latest = holder.get_network_record(key.name).derived_values
     try:
-        status = read_measure_status(runner.networks, key, version)
+        status = read_measure_status(runner.networks, key, version, runner.solvers)
         results = holder.calculate_derived_values(
             key.name, version_id=version, derived_values=latest
         )

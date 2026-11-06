@@ -602,6 +602,7 @@ class ConstraintQuantity(BaseModel):
 class ConstraintVocabulary(BaseModel):
     quantities: list[ConstraintQuantity]
     filter_keys: list[str]
+    measure_keys: list[str]
 
 
 class FrameworkPage(BaseModel):

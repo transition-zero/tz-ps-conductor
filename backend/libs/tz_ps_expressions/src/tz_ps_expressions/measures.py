@@ -4,11 +4,13 @@ whether it varies over time, and the frameworks that provide it."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
 
 PYPSA = "pypsa"
+CALLIOPE = "calliope"
 
 MEGAWATT = "MW"
 MEGAWATT_HOUR = "MWh"
@@ -16,15 +18,29 @@ CURRENCY = "currency"
 PER_UNIT = "p.u."
 CURRENCY_PER_MEGAWATT_HOUR = "currency/MWh"
 
+# Calliope fixes no units, so a model may be in kW or GWh; its registry names them in words.
+POWER = "power"
+ENERGY = "energy"
+COST = "cost"
+UNITLESS = "unitless"
+
 
 @dataclass(frozen=True)
 class Measure:
     name: str
     unit: str
-    """The base unit. A value is never converted; a client scales it for display."""
+    """The base unit, on a framework ``framework_units`` does not name. A value is never
+    converted; a client scales it for display."""
     is_over_time: bool
     frameworks: frozenset[str]
     """Each framework's name lowercased, as the framework registry keys it."""
+    is_priced: bool = False
+    """Worked out from prices, so a framework that reports none cannot provide it."""
+    framework_units: Mapping[str, str] = field(default_factory=dict, hash=False)
+    """The unit on a framework that reports its own, keyed as ``frameworks`` is."""
+
+    def get_unit(self, framework: str) -> str:
+        return self.framework_units.get(framework.strip().lower(), self.unit)
 
     @property
     def dimensions(self) -> tuple[str, ...]:
@@ -32,13 +48,33 @@ class Measure:
 
 
 MEASURES = (
-    Measure("optimal_capacity", MEGAWATT, False, frozenset({PYPSA})),
+    Measure(
+        "optimal_capacity",
+        MEGAWATT,
+        False,
+        frozenset({PYPSA, CALLIOPE}),
+        framework_units={CALLIOPE: POWER},
+    ),
     Measure("installed_capacity", MEGAWATT, False, frozenset({PYPSA})),
-    Measure("supply", MEGAWATT_HOUR, True, frozenset({PYPSA})),
-    Measure("withdrawal", MEGAWATT_HOUR, True, frozenset({PYPSA})),
-    Measure("capex", CURRENCY, False, frozenset({PYPSA})),
-    Measure("opex", CURRENCY, True, frozenset({PYPSA})),
-    Measure("revenue", CURRENCY, True, frozenset({PYPSA})),
+    Measure(
+        "supply",
+        MEGAWATT_HOUR,
+        True,
+        frozenset({PYPSA, CALLIOPE}),
+        framework_units={CALLIOPE: ENERGY},
+    ),
+    Measure(
+        "withdrawal",
+        MEGAWATT_HOUR,
+        True,
+        frozenset({PYPSA, CALLIOPE}),
+        framework_units={CALLIOPE: ENERGY},
+    ),
+    Measure(
+        "capex", CURRENCY, False, frozenset({PYPSA, CALLIOPE}), framework_units={CALLIOPE: COST}
+    ),
+    Measure("opex", CURRENCY, True, frozenset({PYPSA, CALLIOPE}), framework_units={CALLIOPE: COST}),
+    Measure("revenue", CURRENCY, True, frozenset({PYPSA}), is_priced=True),
 )
 
 
@@ -52,9 +88,15 @@ def list_framework_measures(framework: str) -> list[Measure]:
 
 
 BUILT_INS = (
-    Measure("capacity_factor", PER_UNIT, False, frozenset({PYPSA})),
+    Measure(
+        "capacity_factor",
+        PER_UNIT,
+        False,
+        frozenset({PYPSA, CALLIOPE}),
+        framework_units={CALLIOPE: UNITLESS},
+    ),
     Measure("curtailment", MEGAWATT_HOUR, True, frozenset({PYPSA})),
-    Measure("market_value", CURRENCY_PER_MEGAWATT_HOUR, False, frozenset({PYPSA})),
+    Measure("market_value", CURRENCY_PER_MEGAWATT_HOUR, False, frozenset({PYPSA}), is_priced=True),
 )
 """``capacity_factor``: supply over the horizon over optimal capacity times its hours.
 ``curtailment``: what the component, a generator or a link, could have supplied (``p_max_pu`` times

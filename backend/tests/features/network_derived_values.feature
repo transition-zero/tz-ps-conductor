@@ -167,15 +167,6 @@ Feature: A network's derived values
       | a condition outside count | sum(Generator.p > 1)       | 4        | A condition can be used only inside `count`, `mean` or `where`. |
       | where with no value       | where(Generator.p > 1)     | 0        | `where` takes a condition and one or two values.           |
 
-  Scenario: A Calliope network refuses a measure it does not provide
-    Given a running API against an empty warehouse
-    When project "acme" is created
-    And network "baseline" is created in "acme" on the "calliope" framework
-    And the derived values of the network are replaced with [{"name": "income", "expression": "revenue()"}]
-    Then the API answers 422
-    And the problem is a "invalid-derived-values"
-    And the refusal says "`revenue` isn't available on Calliope."
-
   Scenario Outline: A list that is not a set of named derived values is refused, <case>
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps

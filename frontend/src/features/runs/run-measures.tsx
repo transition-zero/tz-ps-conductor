@@ -83,7 +83,7 @@ export function RunMeasures({
 	return <MeasuresTable id={id} solved={solved} />;
 }
 
-function useFilterKeys(solved: VersionRef | undefined): string[] {
+function useMeasureKeys(solved: VersionRef | undefined): string[] {
 	const network = useQuery({
 		...versionBodyQueryOptions(
 			solved ?? { project: "", network: "", version: "" },
@@ -95,7 +95,7 @@ function useFilterKeys(solved: VersionRef | undefined): string[] {
 		...getGetFrameworkConstraintVocabularyQueryOptions(framework ?? ""),
 		enabled: framework !== undefined,
 	});
-	return (vocabulary.data?.filter_keys ?? []).filter((key) => key !== "name");
+	return vocabulary.data?.measure_keys ?? [];
 }
 
 function MeasuresTable({
@@ -107,7 +107,7 @@ function MeasuresTable({
 }) {
 	const [grouping, setGrouping] = useState(BY_COMPONENT);
 	const [filters, setFilters] = useState<Record<string, string[]>>({});
-	const keys = useFilterKeys(solved);
+	const keys = useMeasureKeys(solved);
 	const query = { group_by: groupKeys(grouping), filters };
 	const measures = useQuery(measuresQueryOptions(id, query));
 	const groupings = [BY_COMPONENT, TYPE, ...keys];

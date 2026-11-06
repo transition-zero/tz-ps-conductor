@@ -343,6 +343,21 @@ def _(lifecycle_context: LifecycleContext, names: str) -> None:
     assert answered == _parse_names(names)
 
 
+@then("the measures are in these units")
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
+    header, *rows = datatable
+    assert header == ["measure", "unit"], header
+    answered = [[held["name"], held["unit"]] for held in _body(lifecycle_context)["measures"]]
+    assert answered == rows, answered
+
+
+@then(parsers.parse('the "{measure}" has one group for each of "{values}"'))
+def _(lifecycle_context: LifecycleContext, measure: str, values: str) -> None:
+    (key,) = _body(lifecycle_context)["group_by"]
+    groups = [row["group"][key] for row in _find_measure(lifecycle_context, measure)["rows"]]
+    assert groups == _parse_names(values), groups
+
+
 @then(parsers.parse('every "{measure}" group\'s "{key}" is "{value}"'))
 def _(lifecycle_context: LifecycleContext, measure: str, key: str, value: str) -> None:
     rows = _find_measure(lifecycle_context, measure)["rows"]
