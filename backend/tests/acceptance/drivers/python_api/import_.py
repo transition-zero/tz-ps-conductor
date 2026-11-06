@@ -67,6 +67,9 @@ class PythonImportDriver:
             imported = Network.load_network_file(framework, chosen, name=network)
         self._save(project, imported)
 
+    def import_legacy_file(self, project: str, network: str, path: Path) -> None:
+        self.import_file(project, network, _FRAMEWORK, path)
+
     def import_network(self, project: str, network: str) -> None:
         if self._pypsa_network is None:
             raise AssertionError("expected a PyPSA network from the scenario's set-up, found none")

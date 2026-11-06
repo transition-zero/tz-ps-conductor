@@ -30,19 +30,43 @@ def import_snapshot_weightings(base_model: NetworkModel, pypsa_network: Any) -> 
     if not isinstance(frame, pd.DataFrame) or frame.empty:
         return
     kept: dict[str, list[float]] = {}
-    for name in frame.columns:
-        values = np.asarray(frame[name], dtype=float).tolist()
+    for name, position in _build_column_positions(frame.columns).items():
+        values = np.asarray(frame.iloc[:, position], dtype=float).tolist()
         problems = list_snapshot_weighting_problems(
-            {str(name): values},
+            {name: values},
             framework_name=FRAMEWORK_NAME,
             declared=SNAPSHOT_WEIGHTING_NAMES,
             snapshot_count=len(base_model.timesteps),
         )
         if problems:
-            _log_weighting_left_out(str(name), problems[0].message)
+            _log_weighting_left_out(name, problems[0].message)
             continue
-        kept[str(name)] = values
+        kept[name] = values
     base_model.snapshot_weightings = normalise_snapshot_weightings(kept)
+
+
+def _build_column_positions(labels: pd.Index) -> dict[str, int]:
+    """The column kept for each name: a label that is the name as a string, else the first.
+    A `pypsa.Network` built in Python can hold two columns of one name."""
+    positions: dict[str, int] = {}
+    for position, label in enumerate(labels):
+        name = str(label)
+        held = positions.get(name)
+        if held is None:
+            positions[name] = position
+            continue
+        _log_duplicate_left_out(name)
+        if isinstance(label, str) and not isinstance(labels[held], str):
+            positions[name] = position
+    return positions
+
+
+def _log_duplicate_left_out(name: str) -> None:
+    logger.warning(
+        "A snapshot weighting named `%s` is left out, because another column has that name.",
+        name,
+        extra=NetworkFileWarning.build_log_extra(_LOCATION, name, value_left_out=True),
+    )
 
 
 def _log_weighting_left_out(name: str, reason: str) -> None:

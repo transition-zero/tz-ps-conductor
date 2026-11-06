@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
     from tests.acceptance.drivers.interfaces import Weighting
 
+_FRAMEWORK = "PyPSA"
 _PYTHON_ONLY = "the http driver has no notebook to build a PyPSA network in"
 _FILE_NAME = "weighted.nc"
 _IMPORT_ENDED = {"succeeded", "failed"}
@@ -58,6 +59,9 @@ class HttpImportDriver:
             raise AssertionError(f"expected the import of {chosen.name} to succeed, found {ended}")
         self._project, self._name = project, network
         self._warnings = ended["warnings"]
+
+    def import_legacy_file(self, project: str, network: str, path: Path) -> None:
+        self.import_file(project, network, _FRAMEWORK, path)
 
     def import_network(self, project: str, network: str) -> None:
         raise NotImplementedError(_PYTHON_ONLY)
