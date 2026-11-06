@@ -77,6 +77,9 @@ class PythonNetworkDriver:
         self._name = network
         self._series = {key: tuple(values) for key, values in series.items()}
 
+    def has_imported_network(self, project: str, network: str) -> None:
+        raise NotImplementedError("the python driver does not take an imported network yet")
+
     def has_series(
         self, component_type: str, component: str, attribute: str, values: Sequence[float]
     ) -> None:

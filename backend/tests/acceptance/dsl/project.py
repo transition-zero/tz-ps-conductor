@@ -24,6 +24,13 @@ class ProjectDsl:
     def __init__(self, root: Dsl) -> None:
         self._root = root
 
+    @property
+    def name(self) -> str:
+        return self._root.alias(_PROJECT)
+
+    def has_project(self) -> None:
+        self._root.drivers.import_.has_project(self.name)
+
     def has_network(self, framework: str, snapshots: int, spacing: str | None = None) -> None:
         hours = parse_spacing_hours(optional(spacing, default="hourly"))
         self._root.drivers.network.has_network(
