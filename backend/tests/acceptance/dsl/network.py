@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+from tests.acceptance.drivers.interfaces import NetworkDriver, Weighting
+from tests.acceptance.dsl.project import parse_spacing_hours
+from tests.acceptance.dsl.templates import build_snapshots
+from tests.acceptance.support.alias import optional
+
+if TYPE_CHECKING:
+    from tests.acceptance.dsl.root import Dsl
+
+_COPY = "copy"
+_SERIES_ATTRIBUTE = "p_set"
+_SERIES_COMPONENT = "load"
+_COMPONENT_TYPES = {"load": "Load"}
+
+
+class NetworkDsl:
+    def __init__(self, root: Dsl) -> None:
+        self._root = root
+        self._snapshots = 0
+
+    @property
+    def _driver(self) -> NetworkDriver:
+        return self._root.drivers.network
+
+    def hold_snapshots(self, count: int) -> None:
+        self._snapshots = count
+
+    def has_series(
+        self, component: str, attribute: str | None = None, component_type: str | None = None
+    ) -> None:
+        self._driver.has_series(
+            _COMPONENT_TYPES[optional(component_type, default=_SERIES_COMPONENT)],
+            component,
+            optional(attribute, default=_SERIES_ATTRIBUTE),
+            [10.0 * (index + 1) for index in range(self._snapshots)],
+        )
+
+    def has_weighting(self, name: str, values: Weighting) -> None:
+        self._driver.has_weighting(name, values)
+
+    def has_all_weightings(self, value: float) -> None:
+        self._driver.has_all_weightings(value)
+
+    def read(self) -> None:
+        self._driver.read()
+
+    def set_weighting(self, name: str, values: Weighting) -> None:
+        self._driver.set_weighting(name, values)
+
+    def set_all_weightings(self, value: float, *, unsaved: bool = False) -> None:
+        self._driver.set_all_weightings(value, unsaved=unsaved)
+
+    def slice(self, keep: Sequence[int]) -> None:
+        self._driver.slice(keep)
+
+    def replace_time_axis(
+        self, snapshots: int, spacing: str, weightings: float | None = None
+    ) -> None:
+        self._driver.replace_time_axis(
+            build_snapshots(snapshots, parse_spacing_hours(spacing)), weightings
+        )
+        self._snapshots = snapshots
+
+    def compare_last_two_versions(self) -> None:
+        self._driver.compare_last_two_versions()
+
+    def restore_previous_version(self) -> None:
+        self._driver.restore_previous_version()
+
+    def copy(self) -> None:
+        self._driver.copy(_COPY)
+
+    def save(self) -> None:
+        self._driver.save()
+
+    def confirm_weighting(self, name: str, values: Weighting) -> None:
+        self._driver.confirm_weighting(name, values)
+
+    def confirm_all_weightings(self, value: float) -> None:
+        self._driver.confirm_all_weightings(value)
+
+    def confirm_copy_weightings(self, value: float) -> None:
+        self._driver.confirm_copy_weightings(value)
+
+    def confirm_series_unchanged(
+        self, component: str | None = None, component_type: str | None = None
+    ) -> None:
+        held_type = None
+        if component is not None:
+            held_type = _COMPONENT_TYPES[optional(component_type, default=_SERIES_COMPONENT)]
+        self._driver.confirm_series_unchanged(held_type, component)
+
+    def confirm_new_version(self) -> None:
+        self._driver.confirm_new_version()
+
+    def confirm_no_new_version(self) -> None:
+        self._driver.confirm_no_new_version()
+
+    def confirm_previous_version_weightings(self, value: float) -> None:
+        self._driver.confirm_previous_version_weightings(value)
+
+    def confirm_slice_saved(self) -> None:
+        self._driver.confirm_new_version()
+
+    def confirm_slice_warned(self, text: str) -> None:
+        self._driver.confirm_slice_warned(text)
+
+    def confirm_comparison_changed(
+        self, weighting: str, from_summary: str, to_summary: str
+    ) -> None:
+        self._driver.confirm_comparison_changed(weighting, from_summary, to_summary)
+
+    def confirm_comparison_unchanged(self, weightings: Sequence[str] | None = None) -> None:
+        self._driver.confirm_comparison_unchanged(weightings)
+
+    def confirm_refused(self, reason: str) -> None:
+        self._driver.confirm_refused(reason)
