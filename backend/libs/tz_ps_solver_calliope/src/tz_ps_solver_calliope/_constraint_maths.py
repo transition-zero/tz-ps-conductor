@@ -130,15 +130,27 @@ class MathsBuilder:
             *(argument.dimensions if collapses_components else ()),
             *([TIMESTEPS] * collapses_time),
         ]
-        inner = f"{argument.text} * {_WEIGHTS}" if collapses_time else argument.text
+        limited = self._build_limited(argument)
+        inner = f"{limited} * {_WEIGHTS}" if collapses_time else limited
         text = f"sum({inner}, over=[{', '.join(over)}])" if over else argument.text
         if node.function == "mean":
             text = self._build_mean(text, argument, collapses_components, collapses_time)
         if collapses_components:
             return CompiledSide(
-                text, has_time=argument.has_time and not collapses_time, has_variable=True
+                text,
+                has_time=argument.has_time and not collapses_time,
+                has_variable=argument.has_variable,
             )
         return replace(argument, text=text, has_time=argument.has_time and not collapses_time)
+
+    def _build_limited(self, argument: CompiledSide) -> str:
+        """Calliope's ``sum`` adds every cell either side of an aligned operation holds, and
+        fails on a cell only one side holds, so a collapse reads only the shared cells."""
+        if argument.cells is None:
+            return argument.text
+        name = f"{self.model_name}_cells_{len(self.lookups)}"
+        self.lookups[name] = (argument.dimensions, tuple(sorted(argument.cells)))
+        return f"where({argument.text}, {name})"
 
     def _build_mean(
         self, summed: str, argument: CompiledSide, collapses_components: bool, collapses_time: bool
