@@ -55,16 +55,21 @@ at their locked versions during the add, so the lockfile changes only by it.
 | `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
 | `src/test`     | anything                                     |
 
-`pnpm check:boundaries` enforces these, in `make lint`; each violation names its rule.
+`biome.json` holds the `src/ui`, `src/sdk`, `src/lib` and `src/features` rows as one
+`noRestrictedImports` override each. Change a row there and in this table together.
 
+- **An override replaces the top-level `noRestrictedImports` list rather than adding to
+  it,** so each override repeats the global bans. A new global ban goes in every one.
+- **The overrides see only `#/` and `@/` paths.** Cross a layer through an alias; a
+  relative import that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
   own layer's row: a `src/ui` test may not mock `src/sdk`.
 - `src/ui` and `src/sdk` import nothing outside themselves, nor outside `src/`. They are
   packages in waiting; keep them extractable by `git mv`.
 - `src/ui` holds no data fetching and no domain types. A component that knows about a
   `Network`, a `Run` or a `Component` belongs in `src/features`.
-- A new directory under `src/` is not a layer until `scripts/check-boundaries.ts` lists
-  it. Change a rule there and in this table together.
+- A new directory under `src/` is not a layer until it has a row here and, if it is
+  restricted, an override.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`; tests
   import `gridTestId` from `#/lib/data-grid/testing`.
 - `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.
