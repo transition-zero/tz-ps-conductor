@@ -235,6 +235,8 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
         run: |
+          SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL#"${SLACK_WEBHOOK_URL%%[![:space:]]*}"}
+          SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL%"${SLACK_WEBHOOK_URL##*[![:space:]]}"}
           if [ -z "$SLACK_WEBHOOK_URL" ]; then
             echo "::notice::SLACK_NIGHTLY_WEBHOOK_URL is not set, so $TAG was not posted to Slack."
             exit 0
