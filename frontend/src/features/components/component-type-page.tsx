@@ -1,0 +1,108 @@
+import {
+	type QueryClient,
+	useQuery,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
+import {
+	capabilitiesQueryOptions,
+	keepsHistory,
+	loadCapabilities,
+} from "#/features/capabilities/capabilities";
+import { getGetNetworkSuspenseQueryOptions } from "#/sdk/generated/networks/networks";
+import {
+	ComponentTypeGridPage,
+	loadComponentTypeGridPage,
+} from "./component-type-grid-page";
+import {
+	ComponentTypeVersionPage,
+	loadComponentTypeVersionPage,
+} from "./component-type-version-page";
+
+// `add` opens the Add sheet once the page shows, as a link from elsewhere asks.
+// `version` is a version id; without it, or where it is the latest, the page edits.
+export interface ComponentTypeSearch {
+	add?: true;
+	version?: string;
+}
+
+export function readComponentTypeSearch(
+	search: Record<string, unknown>,
+): ComponentTypeSearch {
+	const version = search.version;
+	return {
+		...(search.add === true || search.add === "true" ? { add: true } : {}),
+		...((typeof version === "string" || typeof version === "number") &&
+		String(version) !== ""
+			? { version: String(version) }
+			: {}),
+	};
+}
+
+// Storage that keeps one version has no older one to open, so the request is ignored.
+function olderVersion(
+	version: string | undefined,
+	latest: string | null | undefined,
+	isHistoryKept: boolean,
+): string | undefined {
+	return isHistoryKept && version !== undefined && version !== latest
+		? version
+		: undefined;
+}
+
+export async function loadComponentTypePage(
+	queryClient: QueryClient,
+	project: string,
+	network: string,
+	type: string,
+	{ version }: Pick<ComponentTypeSearch, "version">,
+): Promise<void> {
+	const { network_history: history } = await loadCapabilities(queryClient);
+	const { version_id: latest } = await queryClient.ensureQueryData(
+		getGetNetworkSuspenseQueryOptions(project, network),
+	);
+	const older = olderVersion(version, latest, history.is_available);
+	if (older === undefined) {
+		await loadComponentTypeGridPage(queryClient, project, network, type);
+	} else {
+		await loadComponentTypeVersionPage(
+			queryClient,
+			project,
+			network,
+			type,
+			older,
+		);
+	}
+}
+
+export function ComponentTypePage({
+	project,
+	network,
+	type,
+	search,
+}: {
+	project: string;
+	network: string;
+	type: string;
+	search: ComponentTypeSearch;
+}) {
+	const { data: current } = useSuspenseQuery(
+		getGetNetworkSuspenseQueryOptions(project, network),
+	);
+	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
+	const older = olderVersion(search.version, current.version_id, isHistoryKept);
+	return older === undefined ? (
+		<ComponentTypeGridPage
+			project={project}
+			network={network}
+			type={type}
+			add={search.add === true}
+		/>
+	) : (
+		<ComponentTypeVersionPage
+			project={project}
+			network={network}
+			type={type}
+			version={older}
+		/>
+	);
+}

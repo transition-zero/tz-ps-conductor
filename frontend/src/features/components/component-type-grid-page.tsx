@@ -79,6 +79,7 @@ import {
 	referenceTargets,
 } from "./grid/grid-fields";
 import { GridScopeContext } from "./grid/grid-scope";
+import { outputKeysOf, outputsBeside } from "./grid/output-values";
 import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
 import { SetCellsDialog } from "./grid/set-cells-dialog";
 import { ImportComponentsDialog } from "./import/import-dialog";
@@ -87,17 +88,6 @@ import { ResultsBanner } from "./results-banner";
 import { componentRowsWithOutputsQueryOptions } from "./rows/component-rows";
 import { singular, typeLabel, typeMaps } from "./type-label";
 import { useDraft } from "./use-draft";
-
-// `add` opens the Add sheet once the page shows, as a link from elsewhere asks.
-export interface ComponentTypeSearch {
-	add?: true;
-}
-
-export function readComponentTypeSearch(
-	search: Record<string, unknown>,
-): ComponentTypeSearch {
-	return search.add === true || search.add === "true" ? { add: true } : {};
-}
 
 export async function loadComponentTypeGridPage(
 	queryClient: QueryClient,
@@ -217,28 +207,12 @@ export function ComponentTypeGridPage({
 		return keys;
 	}, [rows, unsaved]);
 	// A drafted row's outputs are for the inputs it no longer has.
-	const outputs = useMemo(() => {
-		const values: Record<string, Record<string, number>> = {};
-		for (const [name, held] of Object.entries(saved.outputs?.values ?? {})) {
-			if (!drafted.has(name)) {
-				values[name] = held;
-			}
-		}
-		const lengths: Record<string, Record<string, number>> = {};
-		for (const [name, held] of Object.entries(saved.outputs?.series ?? {})) {
-			if (!drafted.has(name)) {
-				for (const [attribute, length] of Object.entries(held)) {
-					lengths[attribute] = { ...lengths[attribute], [name]: length };
-				}
-			}
-		}
-		return { values, series: lengths };
-	}, [saved.outputs, drafted]);
+	const outputs = useMemo(
+		() => outputsBeside(saved.outputs, drafted),
+		[saved.outputs, drafted],
+	);
 	const outputKeys = useMemo(
-		() => [
-			...Object.values(saved.outputs?.values ?? {}).flatMap(Object.keys),
-			...Object.values(saved.outputs?.series ?? {}).flatMap(Object.keys),
-		],
+		() => outputKeysOf(saved.outputs),
 		[saved.outputs],
 	);
 	const fields = useMemo(
