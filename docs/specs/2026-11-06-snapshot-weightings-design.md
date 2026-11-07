@@ -280,6 +280,19 @@ Decision 10 says the server works the slice warning out, so the UI and the Pytho
 
 Decided: C, as recommended. Decided by @jed72 on 2026-11-06.
 
+### 14. How a solve refuses an objective weighting of 0 - Decided
+
+Decision 9 says the solve preflight refuses a network whose objective weighting is 0 at any snapshot. It does not say which error the Python API raises or which problem the HTTP API answers. The check cannot go in `Network.validate()`, because every save calls it and a network may store a 0 (decision 9). So only a solve makes it, beside the solve-params check in `Network._validate_solve`. Found while building sub-issue 5 (#1569).
+
+- **Option A: raise `InvalidSnapshotWeightingsError`,** one problem for each snapshot, up to 20, located as `objective[1]`. `POST …/runs` answers `422` `/problems/invalid-snapshot-weightings`, which the weightings write already uses, so the contract gains no problem type. A client can tell a solve's refusal from a write's only by the route.
+- **Option B: a new error and problem type,** such as `/problems/zero-objective-weighting`, with the snapshot labels in the body. A client can match on it, but `core-api.yaml` gains a problem type.
+
+Each option also needs a choice of how a message names a snapshot: by its label (`2030-01-01T03:00:00`) or by its position ("the 2nd snapshot").
+
+**Recommendation:** A, with the label in each message.
+
+Decided: A, with the label in each message. Decided by @jed72 on 2026-11-07.
+
 ## Changes by package
 
 - `backend/tests/acceptance/`: the support code of decision 8, and the features, DSL and drivers below.
@@ -289,7 +302,7 @@ Decided: C, as recommended. Decided by @jed72 on 2026-11-06.
 - `.github/workflows/`: a job that runs the 7 notebooks of decision 11.
 - `tz_ps_http`: the routes and the problem mapping.
 - `tz_ps_reader_pypsa` and `tz_ps_pypsa`: keep the weightings on the file and in-process import, mapping the legacy `snapshots_weightings` to all three.
-- `tz_ps_solver_pypsa`: set `n.snapshot_weightings` in `build_pypsa_network`; refuse a solve whose objective weighting is 0 at any snapshot (decision 9).
+- `tz_ps_solver_pypsa`: set `n.snapshot_weightings` in `build_pypsa_network`; refuse a solve whose objective weighting is 0 at any snapshot with `InvalidSnapshotWeightingsError` (decisions 9 and 14).
 - Result measures (#1201): per-snapshot contributions per decision 6, with `opex` summed one cost type at a time.
 - `backend/src/tz_ps_composer`: the Python `Network` reads and sets weightings.
 - `frontend/src/features/networks`: the time axis shows and sets weightings.
@@ -668,7 +681,7 @@ DSL (`dsl/run.py`):
 
 Driver interface (`RunDriver`): the same names. Both drivers solve with the real HiGHS solver, selected through the solve options, and poll the run to a terminal state.
 
-Contract checks: the preflight problem for an objective weighting of 0, naming the snapshots, in `tests/contract/solve_preflight.py`.
+Contract checks: `POST …/runs` answers `422` `/problems/invalid-snapshot-weightings` for an objective weighting of 0, with one error for each snapshot, up to 20, located as `objective[1]` and naming the snapshot's label (decision 14), in `tests/contract/solve_preflight.py`.
 
 ### Sub-issue 6: per-snapshot result measures
 
