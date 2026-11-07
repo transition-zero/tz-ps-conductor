@@ -39,8 +39,9 @@ export function rowsOf(scope: HTMLElement = document.body) {
 		);
 }
 
-// The grid in `region`, or the page's only grid, once its rows and headers have
-// rendered: a subtitled header renders after the grid does.
+// The grid in `region`, or the page's only grid, once its rows, headers and every
+// row's cells have rendered: a subtitled header renders after the grid does, and a row
+// element can exist before its cells do.
 export async function findGrid(region?: string) {
 	const scope =
 		region === undefined
@@ -50,6 +51,16 @@ export async function findGrid(region?: string) {
 	await waitFor(() => {
 		expect(grid.querySelector("[row-id]")).not.toBeNull();
 		expect(headersOf(grid)).not.toContain("");
+		const columns = grid.querySelectorAll("[role=columnheader][col-id]");
+		for (const row of grid.querySelectorAll("[row-id]")) {
+			const rowId = row.getAttribute("row-id") ?? "";
+			for (const column of columns) {
+				const colId = column.getAttribute("col-id") ?? "";
+				expect(
+					within(grid).queryByTestId(gridTestId.cell(rowId, colId)),
+				).not.toBeNull();
+			}
+		}
 	});
 	return grid;
 }
