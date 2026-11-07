@@ -205,6 +205,7 @@ URL_TOKENS = {
     "Carrier": "carriers",
     "Generator": "generators",
     "GlobalConstraint": "global_constraints",
+    "Line": "lines",
     "Link": "links",
     "Load": "loads",
     "StorageUnit": "storage_units",

@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 import pytest
 from pytest_bdd import parsers, then, when
 
-from tests.steps.api_client import add_components
+from tests.steps.api_client import (
+    add_components,
+    create_network,
+    create_project,
+    network_url,
+    patch,
+)
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 TWO_GENERATOR_COMPONENTS: tuple[dict[str, Any], ...] = (
@@ -46,6 +53,90 @@ GAS_CARRIER_COMPONENTS: tuple[dict[str, Any], ...] = (
         "constant": 1000.0,
     },
 )
+
+IBERIAN_TIMESTEPS = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(24))
+
+IBERIAN_WIND_PROFILE = tuple(
+    round(0.55 + 0.35 * math.cos(hour / 24 * 2 * math.pi), 2) for hour in range(24)
+)
+
+
+def _generator(name: str, bus: str, carrier: str, **values: float) -> dict[str, Any]:
+    return {"component_type": "Generator", "name": name, "bus": bus, "carrier": carrier, **values}
+
+
+def _build_iberian_components(gas_emissions: float | None) -> tuple[dict[str, Any], ...]:
+    gas = {} if gas_emissions is None else {"co2_emissions": gas_emissions}
+    return (
+        *(
+            {"component_type": "Carrier", "name": carrier, **(gas if carrier == "gas" else {})}
+            for carrier in ("AC", "DC", "gas", "wind", "solar", "hydro", "nuclear", "coal")
+        ),
+        *(
+            {"component_type": "Bus", "name": bus, "v_nom": 400.0, "carrier": "AC"}
+            for bus in ("ES", "PT", "FR")
+        ),
+        _generator("es-wind", "ES", "wind", p_nom=30_000.0, marginal_cost=0.0),
+        _generator("es-solar", "ES", "solar", p_nom=25_000.0),
+        _generator("es-gas", "ES", "gas", p_nom=26_000.0, marginal_cost=70.0),
+        _generator("es-nuclear", "ES", "nuclear", p_nom=7_100.0, marginal_cost=10.0),
+        _generator("es-hydro", "ES", "hydro"),
+        _generator("es-coal", "ES", "coal"),
+        _generator("pt-wind", "PT", "wind", p_nom=5_600.0),
+        _generator("pt-solar", "PT", "solar"),
+        _generator("pt-hydro", "PT", "hydro", p_nom=7_200.0),
+        _generator("pt-gas", "PT", "gas"),
+        _generator("fr-nuclear", "FR", "nuclear", p_nom=61_000.0, marginal_cost=12.0),
+        _generator("fr-gas", "FR", "gas"),
+        {"component_type": "Load", "name": "es-load", "bus": "ES", "p_set": 30_000.0},
+        {"component_type": "Load", "name": "pt-load", "bus": "PT", "p_set": 6_000.0},
+        {"component_type": "Load", "name": "fr-load", "bus": "FR"},
+        {
+            "component_type": "Line",
+            "name": "es-pt",
+            "bus0": "ES",
+            "bus1": "PT",
+            "x": 0.1,
+            "r": 0.01,
+            "s_nom": 3_000.0,
+        },
+        {
+            "component_type": "Link",
+            "name": "es-fr",
+            "bus0": "ES",
+            "bus1": "FR",
+            "bus2": "PT",
+            "carrier": "DC",
+            "p_nom": 2_800.0,
+        },
+        {
+            "component_type": "GlobalConstraint",
+            "name": "co2_limit",
+            "type": "primary_energy",
+            "carrier_attribute": "co2_emissions",
+            "sense": "<=",
+            "constant": 1_000_000.0,
+        },
+    )
+
+
+@when(
+    parsers.parse(
+        'the Iberian network is seeded in "{project}"/"{network}" with gas emitting {emissions}'
+    )
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str, emissions: str) -> None:
+    client = _client(lifecycle_context)
+    assert create_project(client, project).status_code == 201
+    assert create_network(client, project, network, timesteps=IBERIAN_TIMESTEPS).status_code == 201
+    gas_emissions = None if emissions == "nothing" else float(emissions)
+    for response in add_components(
+        client, _build_iberian_components(gas_emissions), project, network
+    ):
+        assert response.status_code == 201, response.text
+    series = {"generators": {"p_max_pu": {"es-wind": list(IBERIAN_WIND_PROFILE)}}}
+    response = patch(client, f"{network_url(project, network)}/series", series)
+    assert response.status_code == 200, response.text
 
 
 @when(parsers.parse('the two-generator components are added to "{project}"/"{network}"'))

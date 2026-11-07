@@ -12,6 +12,10 @@
 # and two GlobalConstraints on the capacity of that carrier: "gas_min" of at least 40 MW
 # and "gas_max" of at most 1000 MW.
 #
+# The Iberian network is the frontend journeys' seed: three buses, twelve generators and
+# a day of hourly timesteps, with a GlobalConstraint "co2_limit" holding primary energy at
+# most 1,000,000 t. Only gas can emit, and it is never dispatched, so the limit's value is 0.
+#
 # A constraint's value is its left-hand side once PyPSA has every variable on the left and
 # every constant on the right. Its slack is how far the value is from that bound, positive
 # while the constraint holds, and 0 for an equality.
@@ -198,3 +202,18 @@ Feature: Solving a PyPSA network with custom constraints
     Then the API answers 200
     And the results report the constraints [{"name": "gas_cap", "value": 40.0, "slack": 960.0, "dual": 0.0, "binding": false}]
     And the results report the global constraints [{"name": "gas_max", "value": 40.0, "slack": 960.0, "dual": 0.0, "binding": false}, {"name": "gas_min", "value": 40.0, "slack": 0.0, "dual": 10.0, "binding": true}]
+
+  Scenario Outline: A primary-energy GlobalConstraint reports only when a carrier it counts emits
+    Given a running API against an empty versioned warehouse
+    When the Iberian network is seeded in "acme"/"baseline" with gas emitting <emissions>
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the results report the global constraints <reported>
+
+    Examples:
+      | emissions | reported                                                                                  |
+      | 0.2       | [{"name": "co2_limit", "value": 0.0, "slack": 1000000.0, "dual": 0.0, "binding": false}] |
+      | nothing   | []                                                                                        |
