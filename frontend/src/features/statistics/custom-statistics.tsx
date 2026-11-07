@@ -7,17 +7,11 @@ import {
 	WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { DeleteListedDialog } from "#/features/networks/delete-listed-dialog";
-import { DerivedValueDialog } from "#/features/networks/derived-value-dialog";
 import { calledMeasures } from "#/features/networks/measures";
-import {
-	formatCell,
-	ShapedGrid,
-	scaleFor,
-	writeCsv,
-} from "#/features/runs/cells";
+import { writeCsv } from "#/features/runs/cells";
 import { RUN_POLL_MS } from "#/features/runs/run-status";
 import { StillComputing, Unavailable } from "#/features/runs/still-computing";
 import { seriesHeader } from "#/features/series/csv";
@@ -26,7 +20,6 @@ import { saveFile } from "#/lib/save-file";
 import type { DerivedValue } from "#/sdk/generated/model/derivedValue";
 import type { DerivedValueCells } from "#/sdk/generated/model/derivedValueCells";
 import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { MeasureDescription } from "#/sdk/generated/model/measureDescription";
 import type { Network } from "#/sdk/generated/model/network";
 import { useWriteNetworkDerivedValues } from "#/sdk/generated/networks/networks";
@@ -38,6 +31,8 @@ import {
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
+import { CustomStatisticPanel } from "./custom-statistic-panel";
+import { Shaped } from "./statistic-value";
 
 export function CustomStatistics({
 	network,
@@ -47,8 +42,9 @@ export function CustomStatistics({
 	runId: string | undefined;
 }) {
 	const saved = network.derived_values ?? [];
-	const [adding, setAdding] = useState(false);
-	const [editing, setEditing] = useState<DerivedValue | undefined>(undefined);
+	const [panel, setPanel] = useState<"new" | DerivedValue | undefined>(
+		undefined,
+	);
 	const [deleting, setDeleting] = useState<DerivedValue | undefined>(undefined);
 	const write = useWriteNetworkDerivedValues({
 		request: { headers: ifMatch(network.version_id) },
@@ -66,7 +62,7 @@ export function CustomStatistics({
 						: false,
 			},
 		}),
-		enabled: runId !== undefined && saved.length > 0,
+		enabled: runId !== undefined && (saved.length > 0 || panel !== undefined),
 	});
 	const measures = useQuery(
 		getGetFrameworkMeasuresQueryOptions(network.framework),
@@ -82,7 +78,7 @@ export function CustomStatistics({
 		<PageSection
 			title="Custom statistics"
 			actions={
-				<Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+				<Button variant="outline" size="sm" onClick={() => setPanel("new")}>
 					<PlusIcon data-icon="inline-start" />
 					Add custom statistic
 				</Button>
@@ -93,7 +89,7 @@ export function CustomStatistics({
 					<AlertDescription>{failure}</AlertDescription>
 				</Alert>
 			)}
-			{results.data !== undefined && (
+			{results.data !== undefined && saved.length > 0 && (
 				<>
 					<StillComputing measures={results.data.measures_computing} />
 					<Unavailable measures={results.data.measures_unavailable} />
@@ -114,26 +110,24 @@ export function CustomStatistics({
 							result={worked?.find(({ name }) => name === statistic.name)}
 							timesteps={results.data?.timesteps ?? []}
 							measures={measures}
-							onEdit={() => setEditing(statistic)}
+							onEdit={() => setPanel(statistic)}
 							onDelete={() => setDeleting(statistic)}
 						/>
 					))}
 				</ul>
 			)}
-			<DerivedValueDialog
+			<CustomStatisticPanel
 				network={network}
-				open={adding}
-				onOpenChange={setAdding}
-			/>
-			<DerivedValueDialog
-				network={network}
-				editing={editing}
-				open={editing !== undefined}
+				runId={runId}
+				isLive={results.data?.is_live}
+				editing={panel === "new" ? undefined : panel}
+				open={panel !== undefined}
 				onOpenChange={(open) => {
 					if (!open) {
-						setEditing(undefined);
+						setPanel(undefined);
 					}
 				}}
+				onDelete={setDeleting}
 			/>
 			<DeleteListedDialog
 				network={network}
@@ -277,56 +271,6 @@ function CalledUnits({ called }: { called: readonly MeasureDescription[] }) {
 				</li>
 			))}
 		</ul>
-	);
-}
-
-function cellsOf({ rows }: DerivedValueCells) {
-	return rows.flatMap((row) => row.values ?? [row.total]);
-}
-
-function Shaped({
-	name,
-	unit,
-	value,
-	timesteps,
-}: {
-	name: string;
-	unit: string;
-	value: DerivedValueCells;
-	timesteps: readonly string[];
-}) {
-	const scale = scaleFor(unit, cellsOf(value));
-	const columns = useMemo(
-		() => [
-			{
-				key: "value",
-				headerName: scale.unit === "" ? "Value" : scale.unit,
-				exportHeader: seriesHeader(name, scale.unit === "" ? null : scale.unit),
-				rows: value.rows,
-				format: (cell: ExtendedFloat | null | undefined) =>
-					formatCell(cell, scale.divisor),
-			},
-		],
-		[name, scale.unit, scale.divisor, value.rows],
-	);
-	if (value.dimensions.length > 0) {
-		return (
-			<ShapedGrid
-				dimensions={value.dimensions}
-				timesteps={timesteps}
-				columns={columns}
-			/>
-		);
-	}
-	return (
-		<p className="flex items-baseline gap-2">
-			<span className="font-medium text-3xl tabular-nums">
-				{formatCell(value.rows[0]?.total, scale.divisor)}
-			</span>
-			{scale.unit !== "" && (
-				<span className="text-muted-foreground">{scale.unit}</span>
-			)}
-		</p>
 	);
 }
 
