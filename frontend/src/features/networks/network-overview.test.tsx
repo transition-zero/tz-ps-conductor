@@ -603,7 +603,7 @@ test.each([
 	},
 );
 
-test("the time axis card calls labels with non-zero seconds irregular", async () => {
+test("the time axis card names an hourly step for labels that all carry the same seconds", async () => {
 	// Arrange
 	arrange([]);
 	server.use(
@@ -625,7 +625,7 @@ test("the time axis card calls labels with non-zero seconds irregular", async ()
 	// Assert
 	await screen.findByRole("region", { name: "Time axis" });
 	const step = region("Time axis").getByText("Step");
-	expect(step.nextElementSibling).toHaveTextContent("Irregular");
+	expect(step.nextElementSibling).toHaveTextContent("Hourly");
 });
 
 test("the time axis card calls labels with out-of-range seconds irregular", async () => {

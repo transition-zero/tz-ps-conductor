@@ -86,6 +86,11 @@ function parseLabel(value: string): number | undefined {
 	return at.getTime();
 }
 
+// Past the milliseconds a Date cannot hold, so the digits are compared as text.
+function fractionOf(value: string): string {
+	return LABEL.exec(value)?.[7]?.replace(/0+$/, "") ?? "";
+}
+
 function label(at: number): string {
 	const iso = new Date(at).toISOString();
 	const seconds = iso.slice(17, 19);
@@ -105,7 +110,11 @@ export function isSameAxis(
 				return true;
 			}
 			const at = parseLabel(value);
-			return at !== undefined && at === parseLabel(other);
+			return (
+				at !== undefined &&
+				at === parseLabel(other) &&
+				fractionOf(value) === fractionOf(other)
+			);
 		})
 	);
 }
@@ -232,11 +241,24 @@ export function startProblem(span: AxisSpan): string | undefined {
 	return parseLabel(span.start) === undefined ? "Enter the start." : undefined;
 }
 
+const LAST_MOMENT = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
+
 export function lengthProblem(span: AxisSpan): string | undefined {
-	return span.connector === "for" &&
-		(!/^\d+$/.test(span.length) || Number(span.length) < 1)
-		? "Enter a whole number of at least 1."
-		: undefined;
+	if (span.connector !== "for") {
+		return undefined;
+	}
+	if (!/^\d+$/.test(span.length) || Number(span.length) < 1) {
+		return "Enter a whole number of at least 1.";
+	}
+	const first = parseLabel(span.start);
+	const step =
+		first === undefined ? undefined : stepper(first, span.every, span.unit);
+	if (first === undefined || step === undefined) {
+		return undefined;
+	}
+	const last = step.at(Math.max(0, step.stepsTo(stopOf(span, first) - 1)));
+	// NaN, from a length no Date can hold, fails the comparison too.
+	return last <= LAST_MOMENT ? undefined : "The axis would pass the year 9999.";
 }
 
 export function untilProblem(span: AxisSpan): string | undefined {
@@ -352,8 +374,7 @@ interface Found extends AxisStep {
 function findStep(labels: readonly string[]): Found | undefined {
 	const times = labels.map(parseLabel);
 	const [first, second] = times;
-	// A span is written in minutes, so a start with seconds has no span.
-	if (first === undefined || first % MINUTE !== 0) {
+	if (first === undefined) {
 		return undefined;
 	}
 	const next = labels.length < 2 ? first + HOUR : second;
@@ -390,7 +411,8 @@ function lengthsFor(first: number, last: number, unit: LengthUnit): number[] {
 /** The span that generates exactly these labels, if one does. */
 export function spanOf(labels: readonly string[]): AxisSpan | undefined {
 	const found = findStep(labels);
-	if (found === undefined) {
+	// A span is written in minutes, so a start with seconds has no span.
+	if (found === undefined || found.first % MINUTE !== 0) {
 		return undefined;
 	}
 	const last = found.at(labels.length - 1);

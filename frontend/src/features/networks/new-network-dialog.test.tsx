@@ -1039,6 +1039,92 @@ test("the start takes a time only while the step is under a day", async () => {
 	);
 }, 15_000);
 
+test.each<[string, (dialog: HTMLElement) => Promise<void>]>([
+	["a preset", (dialog) => pick(dialog, "Step", "Daily")],
+	[
+		"a custom unit",
+		async (dialog) => {
+			await pick(dialog, "Step", "Custom");
+			await pick(dialog, "Every unit", "days");
+		},
+	],
+])(
+	"moving from an hourly step to a date-only step by %s starts the axis at midnight",
+	async (_, change) => {
+		// Arrange
+		const dialog = await openDialog();
+		await chooseAxis(dialog, "Define");
+		fireEvent.change(within(dialog).getByLabelText("Starts"), {
+			target: { value: "2030-05-06T07:00" },
+		});
+
+		// Act
+		await change(dialog);
+
+		// Assert
+		expect(within(dialog).getByRole("status")).toHaveTextContent(
+			"365 steps · 2030-05-06 00:00 to 2031-05-05 00:00",
+		);
+	},
+	15_000,
+);
+
+test.each<[string, Axis, string]>([
+	[
+		"a monthly axis that runs into year 10000",
+		{ start: "9999-06-01", length: ["1", "year"], step: "Monthly" },
+		"The axis would pass the year 9999.",
+	],
+	[
+		"a length of 999999999 years",
+		{ start: "2030-01-01T00:00", length: ["999999999", "years"] },
+		"The axis would pass the year 9999.",
+	],
+])(
+	"a time axis with %s is refused on the length before it is sent",
+	async (_, axis, message) => {
+		// Arrange
+		const sent = createScratch();
+		const dialog = await openDialog();
+		await typeName(dialog, "scratch");
+
+		// Act
+		await defineAxis(dialog, axis);
+		await create(dialog);
+
+		// Assert
+		await waitFor(() =>
+			expect(within(dialog).getByLabelText("Length")).toHaveAttribute(
+				"aria-invalid",
+				"true",
+			),
+		);
+		expect(within(dialog).getByLabelText("Length")).toHaveAccessibleDescription(
+			message,
+		);
+		expect(within(dialog).queryByRole("status")).toBeNull();
+		expect(sent.body).toBeUndefined();
+	},
+	15_000,
+);
+
+test("a monthly axis whose stop is in year 10000 but whose last step is in 9999 is accepted", async () => {
+	// Arrange
+	const dialog = await openDialog();
+
+	// Act
+	await defineAxis(dialog, {
+		start: "9999-01-01",
+		length: ["1", "year"],
+		step: "Monthly",
+	});
+
+	// Assert
+	expect(within(dialog).getByRole("status")).toHaveTextContent(
+		"12 steps · 9999-01-01 00:00 to 9999-12-01 00:00",
+	);
+}, 15_000);
+
 test("Custom starts from the preset's step and offers minutes only as 1, 5, 10, 15, 20 or 30", async () => {
 	// Arrange
 	const dialog = await openDialog();

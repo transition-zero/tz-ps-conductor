@@ -223,6 +223,23 @@ test("an axis that names the timesteps held, in another form, is not written aga
 	expect(state.written).toEqual([]);
 });
 
+test("an axis that differs only past the milliseconds is written", async () => {
+	// Arrange
+	const state = serveAxis(DAY.map((label) => `${label}:00.0001`));
+	const dialog = await openEditor();
+	await within(dialog).findByText(
+		"No input series use the axis, so it can be replaced.",
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Replace time axis" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(state.written).toHaveLength(1));
+});
+
 test.each([
 	[
 		"an irregular axis",
@@ -313,6 +330,13 @@ test.each<[string, string[], string, string | undefined, string]>([
 		"Weekly",
 		undefined,
 		"2 steps · 2030-01-01 00:00 to 2030-01-08 00:00",
+	],
+	[
+		"a daily axis at 07:00",
+		["2030-01-01T07:00", "2030-01-02T07:00"],
+		"Daily",
+		undefined,
+		"2 steps · 2030-01-01 07:00 to 2030-01-02 07:00",
 	],
 ])(
 	"%s opens on Define with its step and makes the same axis",

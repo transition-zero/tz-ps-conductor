@@ -239,6 +239,12 @@ export const TimeAxisFields = withFieldGroup({
 		const titleId = useId();
 		const inMode = (mode: AxisMode) => group.getFieldValue("mode") === mode;
 		const values = () => group.state.values;
+		const dropTimeOfDay = (next: Unit) => {
+			const start = values().start;
+			if (isUnderADay(values().unit) && !isUnderADay(next) && start !== "") {
+				group.setFieldValue("start", `${start.slice(0, 10)}T00:00`);
+			}
+		};
 		const touch = (name: "length" | "until" | "every") =>
 			group.setFieldMeta(name, (meta) => ({ ...meta, isTouched: true }));
 
@@ -468,6 +474,7 @@ export const TimeAxisFields = withFieldGroup({
 												onChange={(choice) => {
 													onEdit();
 													if (choice !== "Custom") {
+														dropTimeOfDay(PRESETS[choice].unit);
 														group.setFieldValue("unit", PRESETS[choice].unit);
 														group.setFieldValue("every", PRESETS[choice].every);
 													}
@@ -538,6 +545,7 @@ export const TimeAxisFields = withFieldGroup({
 																onChange={(next) => {
 																	onEdit();
 																	touch("every");
+																	dropTimeOfDay(next);
 																	if (
 																		next === "minutes" &&
 																		everyProblem(
