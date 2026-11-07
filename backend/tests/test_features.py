@@ -22,6 +22,7 @@ from tests.steps.component_handle import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403
 from tests.steps.component_list_revalidation import *  # noqa: F401, F403
 from tests.steps.component_listings import *  # noqa: F401, F403
+from tests.steps.component_outputs import *  # noqa: F401, F403
 from tests.steps.component_reads_without_series import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
 from tests.steps.component_referrers import *  # noqa: F401, F403

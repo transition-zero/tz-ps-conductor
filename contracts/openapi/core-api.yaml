@@ -1607,6 +1607,39 @@ components:
           type: [integer, 'null']
           description: The `limit` the request sent, or null when it sent none.
         offset: {type: integer}
+        outputs:
+          $ref: '#/components/schemas/ComponentOutputs'
+          description: Present only when the read is sent `outputs=true`.
+
+    ComponentOutputs:
+      type: object
+      required: [status, values, series]
+      description: >-
+        What the version's solve produced for the components on the page. The
+        bodies hold inputs only.
+      properties:
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+          description: >-
+            The version's status. Only `succeeded` holds values, so a client
+            tells a version no solve wrote from a value that is empty.
+        values:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: {type: number}
+          description: >-
+            Each output constant and each output series of one value, by
+            component name, then attribute. Empty for a version no solve wrote.
+        series:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: {type: integer}
+          description: >-
+            The length of each output series of more than one value, by
+            component name, then attribute. Empty for a version no solve wrote.
 
     WriteWarning:
       type: object
@@ -5505,6 +5538,13 @@ paths:
             Keep only the components whose name starts with this, ignoring case
             and full- or half-width forms (both folded with NFKC, then casefold).
             `total` counts what it keeps, and the page is taken from those.
+        - name: outputs
+          in: query
+          required: false
+          schema: {type: boolean, default: false}
+          description: >-
+            Answer `outputs` beside the items. Without it `outputs` is left out
+            of the body, and the ETag differs from the one this answers.
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':

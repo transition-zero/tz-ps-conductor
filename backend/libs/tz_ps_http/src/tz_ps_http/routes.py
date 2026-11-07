@@ -141,7 +141,12 @@ from tz_ps_http.measures import (
     build_unavailable_measures,
 )
 from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
-from tz_ps_http.results import build_constraint_results, build_outputs, get_objective
+from tz_ps_http.results import (
+    build_component_outputs,
+    build_constraint_results,
+    build_outputs,
+    get_objective,
+)
 
 
 def get_runner_dependency() -> Runner:
@@ -2045,7 +2050,10 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
         "One page of the components of one type, by name. `name_prefix` keeps the "
         "components whose name starts with it, ignoring case and full- or half-width "
         "forms (NFKC, then casefold), before paging. Without `limit`, the page holds every "
-        "component it keeps."
+        "component it keeps. With `outputs=true` the page also answers `outputs`: the "
+        "version's status and, for the components on the page, each output constant and "
+        "series of one value by component name, and the length of each longer series. A "
+        "version no solve wrote answers its status and empty maps."
     ),
 )
 def list_components(
@@ -2058,6 +2066,7 @@ def list_components(
     limit: ComponentPageLimit = None,
     offset: PageOffset = 0,
     name_prefix: str = "",
+    outputs: Annotated[bool, Query()] = False,
     if_none_match: IfNoneMatch = None,
 ) -> schemas.ComponentPage | Response:
     holder = projects.get(project)
@@ -2065,7 +2074,7 @@ def list_components(
     record = holder.get_network_record(name, version_id=version)
     spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
     declared = _get_path_component_type(spellings, component_type)
-    etag = _build_etag(record.version.version_id)
+    etag = _build_component_page_etag(record.version.version_id, outputs)
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
     page = holder.get_network_no_series(
@@ -2075,14 +2084,45 @@ def list_components(
     )
     assert page.component_total is not None  # a selected read always counts its matches
     version_id = page.record.version.version_id
-    response.headers.update(_build_validators(_build_etag(version_id)))
+    response.headers.update(_build_validators(_build_component_page_etag(version_id, outputs)))
     return schemas.ComponentPage(
         version_id=version_id,
         items=[_build_declared_body(body, declared) for body in page.bodies],
         total=page.component_total,
         limit=limit,
         offset=offset,
+        outputs=_build_page_outputs(holder, name, page, declared) if outputs else None,
     )
+
+
+def _build_component_page_etag(version_id: str, outputs: bool) -> str:
+    return _build_etag(_hash_revisions([version_id, "outputs"]) if outputs else version_id)
+
+
+def _build_page_outputs(
+    holder: Project, name: str, page: NetworkNoSeries, declared: ComponentType
+) -> schemas.ComponentOutputs:
+    status = page.record.version.status
+    names = [body["name"] for body in page.bodies]
+    if status is not NetworkStatus.SUCCEEDED or not names:
+        return build_component_outputs(status, {}, {}, {})
+    version_id = page.record.version.version_id
+    token = declared.url_token
+    held = build_outputs(build_run_result(page.results_model)).get(token, {})
+    single_values = holder.read_single_value_outputs(
+        name, version_id=version_id, url_tokens=(token,), component_names=names
+    ).get(token, {})
+    longer_lengths: dict[str, dict[str, int]] = {}
+    index = holder.get_output_series_index(
+        name, version_id=version_id, url_tokens=(token,), component_names=names
+    )
+    for series in index.series:
+        if series.length > 1:
+            identity = series.identity
+            longer_lengths.setdefault(identity.attribute, {})[identity.component_name] = (
+                series.length
+            )
+    return build_component_outputs(status, held, single_values, longer_lengths)
 
 
 @router.get(
