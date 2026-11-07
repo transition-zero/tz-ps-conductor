@@ -391,12 +391,32 @@ def test_a_process_that_exits_without_memory_and_no_limit_is_a_solver_error(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGKILL")
-def test_a_process_killed_with_sigkill_is_a_solver_error_that_names_running_out_of_memory(
+def test_a_process_killed_with_sigkill_under_a_limit_is_out_of_memory(tmp_path: Path) -> None:
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solver_under_a_small_limit(tmp_path, stand_ins.kill_this_process).solve(_request())
+
+    # Assert
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.OUT_OF_MEMORY,
+        "the solve went over its memory limit of 256.0 MiB",
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGKILL")
+def test_a_process_killed_with_sigkill_and_no_limit_is_a_solver_error_that_names_memory(
     tmp_path: Path,
 ) -> None:
-    with pytest.raises(SolveError) as raised:
-        _solver(tmp_path, stand_ins.kill_this_process).solve(_request())
+    # Arrange
+    settings = SolveProcessSettings(
+        stand_ins.kill_this_process, tmp_path / "work", None, _POLL_SECONDS
+    )
 
+    # Act
+    with pytest.raises(SolveError) as raised:
+        LocalProcessSolver(_Inner(), settings).solve(_request())
+
+    # Assert
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.SOLVER_ERROR,
         "the solve process was killed with SIGKILL and sent no response; the operating "
