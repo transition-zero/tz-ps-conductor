@@ -51,6 +51,8 @@ _KILLED_EXIT_CODE = -9
 # STATUS_COMMITMENT_LIMIT.
 _WINDOWS_NO_MEMORY_EXIT_CODES = frozenset({0xC00000FD, 0xC0000017, 0xC000012D})
 
+_NO_MEMORY_EXIT_CODES = _WINDOWS_NO_MEMORY_EXIT_CODES | {_KILLED_EXIT_CODE}
+
 # How long a child that has sent its response may take to exit before it is killed.
 _EXIT_GRACE_SECONDS = 5.0
 
@@ -341,7 +343,7 @@ def _validate_response(
         raise SolveError(response.reason, response.detail)
     if response is not None:
         raise TransientSolveError(response.detail)
-    if limit_bytes is not None and exit_code in _WINDOWS_NO_MEMORY_EXIT_CODES:
+    if limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
         out_of_memory = _build_out_of_memory(limit_bytes)
         raise SolveError(out_of_memory.reason, out_of_memory.detail)
     raise SolveError(FailureReason.SOLVER_ERROR, _build_no_response_detail(exit_code))
