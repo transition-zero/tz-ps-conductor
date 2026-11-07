@@ -6,13 +6,20 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from pydantic import JsonValue
-from tz_ps_models import OBJECTIVE, JobStatus
+from tz_ps_models import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
+    OBJECTIVE,
+    JobStatus,
+    RunValuesQuery,
+)
 from tz_ps_models.errors import InvalidSnapshotWeightingsError
 
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
     confirm_idle_snapshots,
+    confirm_sums_to_total,
     confirm_values,
 )
 from tests.support.waits import wait_until
@@ -61,6 +68,18 @@ class PythonRunDriver:
             found = _read_series(solved, "Bus", bus, "marginal_price")
             confirm_values(f"bus {bus!r} priced", found, expected)
 
+    def confirm_measure_matches_reference(
+        self, measure: str, component_type: str, component: str, values: Sequence[float]
+    ) -> None:
+        found, _ = self._read_measure(measure, component_type, component)
+        confirm_values(f"{measure} of {component_type} {component!r}", found, values)
+
+    def confirm_measure_sums_to_total(
+        self, measure: str, component_type: str, component: str
+    ) -> None:
+        found, total = self._read_measure(measure, component_type, component)
+        confirm_sums_to_total(f"{measure} of {component_type} {component!r}", found, total)
+
     def confirm_idle_snapshots(self, generator: str, count: int) -> None:
         output = _read_series(self._get_solved(), "Generator", generator, "p")
         confirm_idle_snapshots(generator, output, count)
@@ -93,6 +112,31 @@ class PythonRunDriver:
         if self._run is None:
             raise AssertionError("expected a run of the network, found none")
         return self._run
+
+    def _read_measure(
+        self, measure: str, component_type: str, component: str
+    ) -> tuple[list[float], float]:
+        """Each snapshot's value and the total."""
+        if self._project is None:
+            raise AssertionError("expected a solved network, found none")
+        query = RunValuesQuery(
+            names=frozenset({measure}),
+            filters={
+                COMPONENT_TYPE_KEY: frozenset({component_type}),
+                COMPONENT_KEY: frozenset({component}),
+            },
+            is_over_time=True,
+        )
+        table = self._project.read_run_values(
+            self._network, query, version_id=self._get_solved().version
+        )
+        groups = table.groups
+        if len(groups) != 1 or groups[0].values is None or None in groups[0].values:
+            raise AssertionError(
+                f"expected {measure} of {component_type} {component!r} in every snapshot, "
+                f"found {groups}"
+            )
+        return [value for value in groups[0].values if value is not None], groups[0].total
 
     def _get_solved(self) -> Network:
         if self._project is None:

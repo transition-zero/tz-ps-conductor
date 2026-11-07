@@ -11,6 +11,7 @@ from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
     confirm_idle_snapshots,
+    confirm_sums_to_total,
     confirm_values,
 )
 from tests.support.waits import wait_until
@@ -68,6 +69,20 @@ class HttpRunDriver:
                 f"bus {bus!r} priced", self._read_series("Bus", bus, "marginal_price"), expected
             )
 
+    def confirm_measure_matches_reference(
+        self, measure: str, component_type: str, component: str, values: Sequence[float]
+    ) -> None:
+        found = self._query_measure(measure, component_type, component)["values"]
+        confirm_values(f"{measure} of {component_type} {component!r}", found, values)
+
+    def confirm_measure_sums_to_total(
+        self, measure: str, component_type: str, component: str
+    ) -> None:
+        row = self._query_measure(measure, component_type, component)
+        confirm_sums_to_total(
+            f"{measure} of {component_type} {component!r}", row["values"], row["total"]
+        )
+
     def confirm_idle_snapshots(self, generator: str, count: int) -> None:
         confirm_idle_snapshots(generator, self._read_series("Generator", generator, "p"), count)
 
@@ -110,6 +125,24 @@ class HttpRunDriver:
             _expect(response, httpx.codes.OK)
             self._results = response.json()
         return self._results
+
+    def _query_measure(self, measure: str, component_type: str, component: str) -> dict[str, Any]:
+        response = self._send(
+            "POST",
+            f"/runs/{self._get_run()['id']}/measures:query",
+            json={
+                "measures": [measure],
+                "filters": {"component_type": [component_type], "component": [component]},
+                "over_time": True,
+            },
+        )
+        _expect(response, httpx.codes.OK)
+        rows: list[dict[str, Any]] = response.json()["measures"][0]["rows"]
+        if len(rows) != 1:
+            raise AssertionError(
+                f"expected one row of {measure} for {component_type} {component!r}, found {rows}"
+            )
+        return rows[0]
 
     def _read_series(self, component_type: str, name: str, attribute: str) -> list[float]:
         outputs = self._get_results()["outputs"]

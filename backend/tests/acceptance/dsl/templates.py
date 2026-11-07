@@ -25,6 +25,9 @@ class Reference:
     objective: float | None = None
     prices: Mapping[str, tuple[float, ...]] = field(default_factory=dict)
     """Each bus's marginal price at each snapshot."""
+    measures: Mapping[tuple[str, str, str], tuple[float, ...]] = field(default_factory=dict)
+    """Each measure of a component at each snapshot, keyed by the measure, the component
+    type and the component's name."""
 
 
 @dataclass(frozen=True)
@@ -109,7 +112,10 @@ def _set_carrier(component: TemplateComponent, carrier: str) -> TemplateComponen
 # Every reference value below was computed once with PyPSA 1.4.0 and HiGHS 1.15.1: the
 # template built with `pypsa.Network.add`, its weightings set on `n.snapshot_weightings`,
 # and solved with `n.optimize(solver_name="highs", **solve_params)`. The objective is
-# `n.objective`, and each template's objective constant is 0.
+# `n.objective`, and each template's objective constant is 0. Each per-snapshot measure is
+# its `n.statistics` call with `groupby_time=False`, `round=0` and `drop_zero=False`, times
+# the snapshot weighting decision 6 of `docs/specs/2026-11-06-snapshot-weightings-design.md`
+# gives it; `opex` is that for each of its `cost_types`, summed.
 
 _THREE_HOURLY_EXPANSION = BuiltTemplate(
     framework="PyPSA",
@@ -236,6 +242,12 @@ _UNEQUAL_WEIGHTINGS = BuiltTemplate(
     reference=Reference(
         objective=19114.75,
         prices={"electricity": (0.0, 53.6, 0.0, 0.0, 50.85, 52.85, 0.0, 0.0)},
+        measures={
+            ("supply", "Generator", "gas"): (0.0, 157.5, 0.0, 0.0, 191.25, 191.25, 0.0, 0.0),
+            ("withdrawal", "Load", "demand"): (60.0, 240.0, 60.0, 60.0, 270.0, 255.0, 60.0, 60.0),
+            ("opex", "Generator", "gas"): (200.0, 5523.0, 105.0, 0.0, 6706.5, 6387.75, 127.5, 0.0),
+            ("revenue", "Generator", "gas"): (0.0, 5628.0, 0.0, 0.0, 6483.375, 6738.375, 0.0, 0.0),
+        },
     ),
 )
 

@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import importlib.util
+import logging
+from typing import Any
+
+import pytest
+from tz_ps_models import NetworkModel, ObjectKey
+from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_solver_pypsa.solver import PyPSASolver
+from tz_ps_solver_pypsa.statics import build_pypsa_network
+from tz_ps_solver_support import open_connection
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.input_handover import write_input_handover
+
+requires_pypsa = pytest.mark.skipif(
+    importlib.util.find_spec("pypsa") is None, reason="pypsa runtime required"
+)
+
+OBJECTIVE = (2.0, 3.0, 1.0, 4.0)
+
+GENERATORS = (3.0, 1.0, 2.0, 5.0)
+"""Unlike the objective weighting at every snapshot, so a cost weighted by the wrong one
+fails."""
+
+ONCE = (1.0, 1.0, 1.0, 1.0)
+
+SOLVE_NOISE = 1e-6
+
+_COMMITTABLE = {
+    "component_type": "Generator",
+    "name": "unit",
+    "bus": "b",
+    "committable": True,
+    "p_nom": 100.0,
+    "p_min_pu": 0.3,
+}
+"""Free to run but at no less than 30 MW, so it stops at each demand of 10 MW and starts at
+each of 80 MW, from a status of on before the first snapshot."""
+
+COST_TYPES = [
+    pytest.param(
+        "marginal_cost",
+        {"component_type": "Generator", "name": "unit", "bus": "b", "p_nom": 50.0},
+        10.0,
+        OBJECTIVE,
+        id="marginal",
+    ),
+    pytest.param(
+        "marginal_cost_quadratic",
+        {"component_type": "Generator", "name": "unit", "bus": "b", "p_nom": 50.0},
+        0.5,
+        OBJECTIVE,
+        id="quadratic",
+    ),
+    pytest.param(
+        "marginal_cost_storage",
+        {
+            "component_type": "Store",
+            "name": "unit",
+            "bus": "b",
+            "e_nom": 20.0,
+            "e_min_pu": 0.5,
+            "e_cyclic": True,
+        },
+        2.0,
+        OBJECTIVE,
+        id="storage",
+    ),
+    pytest.param(
+        "spill_cost",
+        {
+            "component_type": "StorageUnit",
+            "name": "unit",
+            "bus": "b",
+            "p_nom": 10.0,
+            "max_hours": 1.0,
+            "inflow": [50.0, 50.0, 50.0, 50.0],
+            "cyclic_state_of_charge": True,
+        },
+        3.0,
+        OBJECTIVE,
+        id="spill",
+    ),
+    pytest.param("stand_by_cost", _COMMITTABLE, 20.0, OBJECTIVE, id="stand-by"),
+    pytest.param("start_up_cost", _COMMITTABLE, 300.0, ONCE, id="start-up"),
+    pytest.param("shut_down_cost", _COMMITTABLE, 200.0, ONCE, id="shut-down"),
+]
+
+
+def _build_network(unit: dict[str, Any], cost_type: str, cost: float) -> NetworkModel:
+    return NetworkModel.model_validate(
+        {
+            "name": "weighted-opex",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ["t0", "t1", "t2", "t3"],
+            "snapshot_weightings": {"objective": OBJECTIVE, "generators": GENERATORS},
+            "components": [
+                {"component_type": "Bus", "name": "b"},
+                {
+                    "component_type": "Load",
+                    "name": "demand",
+                    "bus": "b",
+                    "p_set": [10.0, 80.0, 10.0, 80.0],
+                },
+                {
+                    "component_type": "Generator",
+                    "name": "backup",
+                    "bus": "b",
+                    "p_nom": 200.0,
+                    "marginal_cost": 100.0,
+                },
+                {**unit, cost_type: cost},
+            ],
+        }
+    )
+
+
+def _read_stored_opex(model: NetworkModel, component_type: str) -> list[float]:
+    store = InMemoryObjectStore()
+    source = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    write_input_handover(source, model)
+    output = NetworkHandover(
+        store,
+        topology=ObjectKey("out/topology.json"),
+        series=ObjectKey("out/series.parquet"),
+        run_values=ObjectKey("out/run_values.parquet"),
+    )
+    solved = PyPSASolver(SolverDependencies(object_store=store)).solve(
+        SolveRequest("run-1", {}, source, output)
+    )
+    with open_connection(solved, None) as connection:
+        rows = connection.execute(
+            "SELECT timestep_index, sum(value) FROM read_parquet('handover://run_values') "
+            "WHERE name = 'opex' AND component_type = ? AND component_name = 'unit' "
+            "AND timestep_index IS NOT NULL GROUP BY ALL ORDER BY timestep_index",
+            [component_type],
+        ).fetchall()
+    return [float(value) for _, value in rows]
+
+
+@requires_pypsa
+@pytest.mark.parametrize(("cost_type", "unit", "cost", "weighting"), COST_TYPES)
+def test_each_cost_type_s_contribution_to_opex_is_pypsa_s_value_times_its_weighting(
+    cost_type: str, unit: dict[str, Any], cost: float, weighting: tuple[float, ...]
+) -> None:
+    # Arrange
+    logging.getLogger("linopy").setLevel(logging.WARNING)
+    model = _build_network(unit, cost_type, cost)
+    network = build_pypsa_network(model)
+    network.optimize(include_objective_constant=False)
+    unweighted = network.statistics.opex(
+        cost_types=[cost_type],
+        groupby=False,
+        groupby_time=False,
+        nice_names=False,
+        drop_zero=False,
+        round=0,
+    ).loc[(unit["component_type"], "unit")]
+    expected = [float(value) * weight for value, weight in zip(unweighted, weighting, strict=True)]
+
+    # Act
+    stored = _read_stored_opex(model, unit["component_type"])
+
+    # Assert
+    assert stored == pytest.approx(expected, rel=SOLVE_NOISE, abs=SOLVE_NOISE)
