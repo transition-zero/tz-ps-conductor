@@ -8,6 +8,7 @@ import {
 	keepsHistory,
 	loadCapabilities,
 } from "#/features/capabilities/capabilities";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { getGetNetworkSuspenseQueryOptions } from "#/sdk/generated/networks/networks";
 import {
 	ComponentTypeGridPage,
@@ -47,9 +48,14 @@ export async function loadComponentTypePage(
 	{ version }: Pick<ComponentTypeSearch, "version">,
 ): Promise<void> {
 	const { network_history: history } = await loadCapabilities(queryClient);
-	const { version_id: latest } = await queryClient.ensureQueryData(
-		getGetNetworkSuspenseQueryOptions(project, network),
-	);
+	let latest: string | null | undefined;
+	try {
+		({ version_id: latest } = await queryClient.ensureQueryData(
+			getGetNetworkSuspenseQueryOptions(project, network),
+		));
+	} catch (error) {
+		throw notFoundFrom(error, { project, network, componentType: type });
+	}
 	const older = olderVersion(version, latest, history.is_available);
 	if (older === undefined) {
 		await loadComponentTypeGridPage(queryClient, project, network, type);

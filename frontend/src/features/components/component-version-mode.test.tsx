@@ -1,3 +1,4 @@
+import { http } from "msw";
 import { afterEach, describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
@@ -31,6 +32,7 @@ import {
 	runPage,
 	version,
 } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
 	screen,
@@ -85,8 +87,8 @@ function arrange(history: "kept" | "one version" = "kept") {
 	server.use(
 		getListProjectsMockHandler(projectPage([project("Iberia 2035")])),
 		getGetCapabilitiesMockHandler(capabilities(history)),
-		getGetNetworkMockHandler(({ request }) =>
-			network("Iberia 2035", "iberia-base", {
+		getGetNetworkMockHandler(({ request, params }) =>
+			network("Iberia 2035", String(params.name), {
 				version_id: new URL(request.url).searchParams.get("version") ?? "v-8",
 				timesteps: LABELS,
 				component_counts: { generators: 1, buses: 2 },
@@ -95,6 +97,11 @@ function arrange(history: "kept" | "one version" = "kept") {
 		getListNetworksMockHandler(
 			networkPage([
 				network("Iberia 2035", "iberia-base", {
+					version_id: "v-8",
+					component_counts: { generators: 1, buses: 2 },
+				}),
+				network("Iberia 2035", "iberia-high", {
+					version_id: "v-2",
 					component_counts: { generators: 1, buses: 2 },
 				}),
 			]),
@@ -290,6 +297,32 @@ describe("the components route at a named version", () => {
 		expect(router.state.location.search).toEqual({ version: "v-5" });
 	});
 
+	test("another network's type links do not carry the version being read", async () => {
+		// Arrange
+		arrange();
+		const { router } = await open("?version=v-5");
+		await cell("ES1-ccgt", "p_nom");
+
+		// Act
+		await userEvent.click(
+			await tree().findByRole("button", { name: "Expand iberia-high" }),
+		);
+		const types = await tree().findByRole("list", {
+			name: "iberia-high types",
+		});
+		await userEvent.click(
+			await within(types).findByRole("link", { name: /^Bus/ }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-high/components/buses",
+			),
+		);
+		expect(router.state.location.search).toEqual({});
+	});
+
 	test("switching type on the latest version names no version", async () => {
 		// Arrange
 		arrange();
@@ -307,4 +340,20 @@ describe("the components route at a named version", () => {
 		);
 		expect(router.state.location.search).toEqual({});
 	});
+});
+
+test("a network that does not exist renders the not-found state naming it", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			problemResponse(404, "network-not-found", "no network 'iberia-base'"),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: BASE });
+
+	// Assert
+	expect(await screen.findByText("Network not found")).toBeInTheDocument();
 });

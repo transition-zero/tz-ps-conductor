@@ -240,7 +240,7 @@ function TypeItems({
 	changed: ReadonlyMap<string, number>;
 }) {
 	const [unfolded, setUnfolded] = useState(false);
-	const older = useShownOlderVersion(network.version_id);
+	const older = useShownOlderVersion(project, network.name, network.version_id);
 	const counts = network.component_counts ?? {};
 	const countOf = (type: ComponentTypeSummary) => counts[type.url_token] ?? 0;
 	const unused = types.filter(

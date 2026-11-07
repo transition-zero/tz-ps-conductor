@@ -16,15 +16,25 @@ export function olderVersion(
 		: undefined;
 }
 
-// The older version the components page shows, for a link to another type to carry so
-// that it stays on that version.
-export function useShownOlderVersion(latest: string | null | undefined) {
+// The older version the components page shows for this network, for a link to another
+// type to carry so that it stays on that version. Another network shows none.
+export function useShownOlderVersion(
+	project: string,
+	network: string,
+	latest: string | null | undefined,
+) {
 	const match = useMatch({
 		from: "/_shell/projects/$project/networks/$name/components/$type",
 		shouldThrow: false,
 	});
 	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
-	return olderVersion(match?.search.version, latest, isHistoryKept);
+	const isShown =
+		match?.params.project === project && match.params.name === network;
+	return olderVersion(
+		isShown ? match.search.version : undefined,
+		latest,
+		isHistoryKept,
+	);
 }
 
 export const versionSearch = (version: string | undefined) =>

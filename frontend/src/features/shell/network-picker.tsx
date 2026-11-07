@@ -132,7 +132,7 @@ export function TypePicker({
 		...getListFrameworkComponentTypesQueryOptions(read.data?.framework ?? ""),
 		enabled: read.data !== undefined,
 	});
-	const older = useShownOlderVersion(read.data?.version_id);
+	const older = useShownOlderVersion(project, network, read.data?.version_id);
 	const counts = read.data?.component_counts ?? {};
 
 	return (
