@@ -89,7 +89,13 @@ const SUCCEEDED: Run = {
 const GENERATOR = componentTypeDescription("Generator", "generators", {
 	fields: [
 		field("bus", { display_name: "Bus", value_type: "string", required: true }),
-		field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+		field("p_nom", {
+			display_name: "P Nom",
+			unit: "MW",
+			default: 0,
+			group: "capacity",
+			default_rank: 1,
+		}),
 		field("marginal_cost", { display_name: "Marginal Cost", default: 0 }),
 		field("p_max_pu", {
 			display_name: "P Max Pu",
@@ -101,6 +107,8 @@ const GENERATOR = componentTypeDescription("Generator", "generators", {
 			display_name: "P Nom Opt",
 			unit: "MW",
 			is_output: true,
+			paired_input: "p_nom",
+			group: "capacity",
 		}),
 		field("p_max_out", { display_name: "P Max Out", is_output: true }),
 		field("p", {
@@ -606,6 +614,25 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
 	expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("the solved grid's column picker lists an output after the input it is paired with, in that input's group", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	await renderRun(`${PAGE}?type=generators`);
+	await screen.findByTestId(gridTestId.cell("ES1-solar", "p_nom_opt"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+
+	// Assert
+	const capacity = await screen.findByRole("group", { name: "Capacity" });
+	expect(
+		within(capacity)
+			.getAllByRole("checkbox", { name: /^Show (?!all)/ })
+			.map((box) => box.getAttribute("aria-label")),
+	).toEqual(["Show P Nom", "Show P Nom Opt"]);
 });
 
 test("the solved grid and the constraints read the results without series, and no output series", async () => {

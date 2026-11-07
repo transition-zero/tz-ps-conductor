@@ -1,17 +1,15 @@
 import { ColumnsIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import { ParameterGroup } from "#/sdk/generated/model/parameterGroup";
 import { Button } from "#/ui/components/button";
+import { Checkbox } from "#/ui/components/checkbox";
+import { Input } from "#/ui/components/input";
 import {
-	DropdownMenu,
-	DropdownMenuCheckboxItem,
-	DropdownMenuContent,
-	DropdownMenuGroup,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "#/ui/components/dropdown-menu";
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "#/ui/components/popover";
 
 // A view keeps its own choice: the solved grid's fields include outputs.
 const storageKey = (framework: string, type: string, view?: string) =>
@@ -49,6 +47,7 @@ export function useColumnChoice(
 	framework: string,
 	type: string,
 	defaults: ReadonlySet<string>,
+	pinned: ReadonlySet<string>,
 	view?: string,
 ) {
 	const key = storageKey(framework, type, view);
@@ -68,64 +67,227 @@ export function useColumnChoice(
 			visible: visible === undefined ? undefined : new Set(visible),
 		});
 	};
-	return [current ?? defaults, choose] as const;
+	const shown = current ?? defaults;
+	const withPinned = useMemo(
+		() => new Set([...shown, ...pinned]),
+		[shown, pinned],
+	);
+	return [withPinned, choose] as const;
 }
+
+const GROUP_LABELS: Record<ParameterGroup, string> = {
+	basics: "Basics",
+	electrical: "Electrical",
+	capacity: "Capacity",
+	costs: "Costs",
+	operation: "Operation",
+	storage: "Storage",
+	unit_commitment: "Unit commitment",
+	maintenance: "Maintenance",
+	emissions: "Emissions",
+	constraint: "Constraint",
+	model_settings: "Model settings",
+	time: "Time",
+	spores: "SPORES",
+	results: "Results",
+};
+
+const OTHER = "Other";
+
+// Groups in the contract's column order, each field keeping its place in `fields`;
+// a field with no group goes last.
+function sections(fields: readonly FieldDescription[]) {
+	const order = [...Object.values(ParameterGroup), null] as const;
+	return order.flatMap((group) => {
+		const members = fields.filter((field) => field.group === group);
+		return members.length === 0
+			? []
+			: [
+					{
+						label: group === null ? OTHER : GROUP_LABELS[group],
+						fields: members,
+					},
+				];
+	});
+}
+
+export const isRequired = (field: FieldDescription) => field.required === true;
+
+export const requiredNames = (fields: readonly FieldDescription[]) =>
+	new Set(fields.filter(isRequired).map((field) => field.name));
 
 export function ColumnChooser({
 	fields,
 	visible,
 	onChange,
+	onResetWidths,
 }: {
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
 	onChange: (visible: ReadonlySet<string> | undefined) => void;
+	onResetWidths?: () => void;
 }) {
+	const [query, setQuery] = useState("");
 	const shown = fields.filter((field) => visible.has(field.name)).length;
+	const needle = query.trim().toLowerCase();
+	const listed = useMemo(
+		() =>
+			sections(
+				fields.filter(
+					(field) =>
+						needle === "" ||
+						field.display_name.toLowerCase().includes(needle) ||
+						field.name.toLowerCase().includes(needle),
+				),
+			),
+		[fields, needle],
+	);
 
-	const toggle = (name: string, checked: boolean) => {
+	const setShown = (changed: readonly FieldDescription[], show: boolean) => {
 		const next = new Set(visible);
-		if (checked) {
-			next.add(name);
-		} else {
-			next.delete(name);
+		for (const field of changed) {
+			if (show) {
+				next.add(field.name);
+			} else {
+				next.delete(field.name);
+			}
 		}
 		onChange(next);
 	};
 
-	const required = fields.filter((field) => field.required === true);
-	const others = fields.filter((field) => field.required !== true);
-	const item = (field: FieldDescription) => (
-		<DropdownMenuCheckboxItem
-			key={field.name}
-			checked={visible.has(field.name)}
-			onCheckedChange={(checked) => toggle(field.name, checked)}
-		>
-			{field.display_name}
-		</DropdownMenuCheckboxItem>
-	);
-
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+		<Popover onOpenChange={(open) => !open && setQuery("")}>
+			<PopoverTrigger render={<Button variant="outline" size="sm" />}>
 				<ColumnsIcon data-icon="inline-start" />
 				Columns {shown + 1} / {fields.length + 1}
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="max-h-96 min-w-56">
-				<DropdownMenuItem onClick={() => onChange(undefined)}>
-					Default columns
-				</DropdownMenuItem>
-				<DropdownMenuSeparator />
-				{required.length > 0 && (
-					<>
-						<DropdownMenuGroup>
-							<DropdownMenuLabel>Required</DropdownMenuLabel>
-							{required.map(item)}
-						</DropdownMenuGroup>
-						<DropdownMenuSeparator />
-					</>
-				)}
-				{others.map(item)}
-			</DropdownMenuContent>
-		</DropdownMenu>
+			</PopoverTrigger>
+			<PopoverContent
+				align="end"
+				aria-label="Columns"
+				className="w-80 gap-1.5 p-2"
+			>
+				<Input
+					type="search"
+					autoFocus
+					aria-label="Search columns"
+					placeholder="Search columns"
+					value={query}
+					onChange={(event) => setQuery(event.target.value)}
+				/>
+				<div className="flex max-h-96 flex-col overflow-y-auto">
+					{listed.length === 0 && (
+						<p className="px-2 py-3 text-muted-foreground">
+							No column matches “{query.trim()}”.
+						</p>
+					)}
+					{listed.map((section, index) => {
+						const count = section.fields.filter((field) =>
+							visible.has(field.name),
+						).length;
+						const all = count === section.fields.length;
+						return (
+							<fieldset
+								key={section.label}
+								aria-label={section.label}
+								className={index > 0 ? "border-t py-1" : "pb-1"}
+							>
+								<label
+									htmlFor={`all-${section.label}`}
+									className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 hover:bg-muted"
+								>
+									<Checkbox
+										id={`all-${section.label}`}
+										aria-label={`Show all ${section.label} columns`}
+										checked={all}
+										indeterminate={!all && count > 0}
+										onCheckedChange={(checked) =>
+											setShown(section.fields, checked)
+										}
+									/>
+									<span className="flex-1 font-medium">{section.label}</span>
+									<span className="text-muted-foreground text-xs tabular-nums">
+										{count} of {section.fields.length}
+									</span>
+								</label>
+								{section.fields.map((field) => {
+									const pinned = isRequired(field);
+									return (
+										<label
+											key={field.name}
+											htmlFor={`show-${field.name}`}
+											className={`flex h-8 items-center gap-2.5 rounded-md pr-2 pl-7 ${pinned ? "cursor-not-allowed" : "cursor-pointer hover:bg-muted"}`}
+										>
+											<Checkbox
+												id={`show-${field.name}`}
+												aria-label={`Show ${field.display_name}${pinned ? " (required)" : ""}`}
+												checked={visible.has(field.name)}
+												disabled={pinned}
+												onCheckedChange={(checked) =>
+													setShown([field], checked)
+												}
+											/>
+											<span className="min-w-0 flex-1 truncate">
+												{field.display_name}
+											</span>
+											<span className="shrink-0 text-muted-foreground text-xs">
+												{pinned ? "Required" : field.name}
+											</span>
+										</label>
+									);
+								})}
+							</fieldset>
+						);
+					})}
+				</div>
+				<div className="flex flex-col border-t pt-1.5">
+					<div className="flex gap-1">
+						<Button
+							variant="ghost"
+							size="sm"
+							onClick={() =>
+								onChange(
+									new Set(
+										fields
+											.filter(
+												(field) =>
+													isRequired(field) || field.default_rank !== null,
+											)
+											.map((field) => field.name),
+									),
+								)
+							}
+						>
+							Essentials
+						</Button>
+						<Button
+							variant="ghost"
+							size="sm"
+							onClick={() =>
+								onChange(new Set(fields.map((field) => field.name)))
+							}
+						>
+							All
+						</Button>
+						<Button
+							variant="ghost"
+							size="sm"
+							onClick={() => onChange(undefined)}
+						>
+							Default columns
+						</Button>
+					</div>
+					{onResetWidths !== undefined && (
+						<Button
+							variant="ghost"
+							size="sm"
+							className="justify-start"
+							onClick={onResetWidths}
+						>
+							Reset column widths
+						</Button>
+					)}
+				</div>
+			</PopoverContent>
+		</Popover>
 	);
 }
