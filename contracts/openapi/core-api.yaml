@@ -7070,7 +7070,10 @@ paths:
             Idempotency-Key was blank, the `If-Match` is not one strong
             entity-tag, or a solve param is not one the framework
             offers (`invalid-solve-params`, with one `errors` entry per refused
-            param, located as `body.solve_params.<name>`).
+            param, located as `body.solve_params.<name>`). An objective weighting of
+            0 at any snapshot is `/problems/invalid-snapshot-weightings`, with one
+            `errors` entry for each such snapshot, up to 20, located as
+            `objective[<index>]` from 0 and naming the snapshot's label.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

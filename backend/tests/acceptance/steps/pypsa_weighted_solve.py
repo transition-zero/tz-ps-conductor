@@ -49,6 +49,12 @@ def _confirm_link_delay(dsl: Dsl, link: str, snapshots: int) -> None:
     dsl.run.confirm_link_delay(link, snapshots)
 
 
-@then(parsers.re(r"the solve is refused because (?P<reason>.+)"))
-def _confirm_solve_refused(dsl: Dsl, reason: str) -> None:
-    dsl.run.confirm_solve_refused(reason)
+@then(
+    parsers.re(
+        r"the solve is refused because the (?P<weighting>\w+) weighting is 0 at the "
+        r"(?P<position>\d+)(?:st|nd|rd|th) snapshot"
+    ),
+    converters={"position": int},
+)
+def _confirm_solve_refused(dsl: Dsl, weighting: str, position: int) -> None:
+    dsl.run.confirm_solve_refused(weighting, position)

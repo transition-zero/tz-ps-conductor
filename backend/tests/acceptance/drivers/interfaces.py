@@ -187,4 +187,8 @@ class RunDriver(Protocol):
         wrapping from the last snapshot to the first."""
         ...
 
-    def confirm_solve_refused(self, reason: str) -> None: ...
+    def confirm_solve_refused(self, location: str, label: str) -> None:
+        """The solve was refused as an invalid snapshot weighting, with a problem at
+        ``location``, such as ``objective[1]``, whose message names the snapshot's
+        ``label``."""
+        ...

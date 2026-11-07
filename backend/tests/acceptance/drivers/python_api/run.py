@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from pydantic import JsonValue
 from tz_ps_models import OBJECTIVE, JobStatus
+from tz_ps_models.errors import InvalidSnapshotWeightingsError
 
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
@@ -28,11 +29,16 @@ class PythonRunDriver:
         self._project: Project | None = None
         self._network = ""
         self._run: SolveRun | None = None
+        self._refusal: InvalidSnapshotWeightingsError | None = None
 
     def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
         self._project = Project.get(project)
         self._network = network
-        run = self._project.get_network(network).solve(params=dict(params))
+        try:
+            run = self._project.get_network(network).solve(params=dict(params))
+        except InvalidSnapshotWeightingsError as refusal:
+            self._refusal = refusal
+            return
         self._run = run
         wait_until(lambda: run.find_outcome() is not None, f"the run of {network!r}")
 
@@ -68,12 +74,20 @@ class PythonRunDriver:
             snapshots,
         )
 
-    def confirm_solve_refused(self, reason: str) -> None:
-        run = self._get_run()
-        raise AssertionError(
-            f"expected the solve to be refused because {reason}, found run {run.run_id} "
-            f"{run.get_status()}: {run.find_outcome()}"
-        )
+    def confirm_solve_refused(self, location: str, label: str) -> None:
+        if self._refusal is None:
+            run = self._get_run()
+            raise AssertionError(
+                f"expected the solve to be refused at {location}, found run {run.run_id} "
+                f"{run.get_status()}: {run.find_outcome()}"
+            )
+        problems = self._refusal.problems
+        if not any(
+            problem.location == location and label in problem.message for problem in problems
+        ):
+            raise AssertionError(
+                f"expected a problem at {location} naming {label!r}, found {problems}"
+            )
 
     def _get_run(self) -> SolveRun:
         if self._run is None:

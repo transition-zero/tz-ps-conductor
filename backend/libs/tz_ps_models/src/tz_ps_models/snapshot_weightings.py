@@ -10,6 +10,7 @@ HOURS_IN_A_YEAR = 8760.0
 OBJECTIVE_WEIGHTING = "objective"
 INVESTMENT_COST = "overnight_cost"
 """PyPSA charges this for the part of a year the summed objective weightings stand for."""
+_LISTED_ZERO_OBJECTIVE_LIMIT = 20
 
 
 class WeightingProblem(NamedTuple):
@@ -60,6 +61,23 @@ def list_snapshot_weighting_problems(
             continue
         problems.extend(_list_value_problems(name, values))
     return problems
+
+
+def list_zero_objective_problems(
+    objective: Sequence[float], timesteps: Sequence[str]
+) -> list[WeightingProblem]:
+    """One problem for each snapshot whose objective weighting is 0, up to the first 20.
+    PyPSA divides each bus price by the objective weighting, so a solve cannot price
+    those snapshots."""
+    zeros = [index for index, value in enumerate(objective) if value == 0]
+    return [
+        WeightingProblem(
+            f"{OBJECTIVE_WEIGHTING}[{index}]",
+            f"the objective weighting is 0 at snapshot {timesteps[index]}, "
+            "and a solve needs it above 0",
+        )
+        for index in zeros[:_LISTED_ZERO_OBJECTIVE_LIMIT]
+    ]
 
 
 def _list_value_problems(name: str, values: Sequence[float]) -> list[WeightingProblem]:

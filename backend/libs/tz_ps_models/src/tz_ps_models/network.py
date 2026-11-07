@@ -80,6 +80,7 @@ from tz_ps_models.snapshot_weightings import (
     SnapshotWeightings,
     build_full_snapshot_weightings,
     list_snapshot_weighting_problems,
+    list_zero_objective_problems,
     normalise_snapshot_weightings,
 )
 from tz_ps_models.types import (
@@ -795,6 +796,15 @@ class NetworkModel(NamedModel):
         """Raises InvalidSnapshotWeightingsError for a held weighting that no longer fits the
         network, such as one whose count is not the snapshot count."""
         self._validate_snapshot_weightings(self.snapshot_weightings)
+
+    def validate_objective_weighting(self) -> None:
+        """Raises InvalidSnapshotWeightingsError for an objective weighting of 0 at any
+        snapshot. A network may hold one, so only a solve makes this check."""
+        if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
+            return
+        objective = self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING]
+        if problems := list_zero_objective_problems(objective, self.timesteps):
+            raise InvalidSnapshotWeightingsError(problems)
 
     def _validate_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
         framework = self._find_framework()

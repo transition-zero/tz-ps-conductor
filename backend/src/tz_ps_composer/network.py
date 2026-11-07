@@ -1187,7 +1187,8 @@ class Network:
         IdempotencyConflictError, when the key was used for another request. It also
         validates the network before anything is submitted, so a problem
         ``validate`` reports raises InvalidNetworkValuesError, and checks ``params``
-        against the framework's solve options, raising InvalidSolveParamsError."""
+        against the framework's solve options, raising InvalidSolveParamsError. An
+        objective weighting of 0 at any snapshot raises InvalidSnapshotWeightingsError."""
         self._validate_solve(params, runner)
         if self.has_unsaved_changes:
             self._save_before_solving()
@@ -1236,6 +1237,7 @@ class Network:
         self, params: Mapping[str, JsonValue] | None, runner: Runner | None
     ) -> None:
         self.validate()
+        self._model.validate_objective_weighting()
         if params:
             options = (runner or get_runner()).build_solve_options(self.framework_name)
             options.validate_params(params)

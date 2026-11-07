@@ -6,7 +6,7 @@ from tests.acceptance.drivers.interfaces import RunDriver
 from tests.acceptance.dsl.templates import TEMPLATES, Reference
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from pydantic import JsonValue
 
@@ -20,6 +20,7 @@ class RunDsl:
     def __init__(self, root: Dsl) -> None:
         self._root = root
         self._template: NetworkTemplate | None = None
+        self._snapshots: Sequence[str] = ()
 
     @property
     def _driver(self) -> RunDriver:
@@ -27,6 +28,9 @@ class RunDsl:
 
     def hold_template(self, template: NetworkTemplate) -> None:
         self._template = template
+
+    def hold_snapshots(self, snapshots: Sequence[str]) -> None:
+        self._snapshots = snapshots
 
     def solve(self) -> None:
         held: Mapping[str, JsonValue] = (
@@ -57,8 +61,14 @@ class RunDsl:
     def confirm_link_delay(self, link: str, snapshots: int) -> None:
         self._driver.confirm_link_delay(link, snapshots)
 
-    def confirm_solve_refused(self, reason: str) -> None:
-        self._driver.confirm_solve_refused(reason)
+    def confirm_solve_refused(self, weighting: str, position: int) -> None:
+        if not 1 <= position <= len(self._snapshots):
+            raise ValueError(
+                f"the scenario's network has {len(self._snapshots)} snapshots, not a "
+                f"snapshot {position}"
+            )
+        index = position - 1
+        self._driver.confirm_solve_refused(f"{weighting}[{index}]", self._snapshots[index])
 
 
 def _get_reference(template: str) -> Reference:

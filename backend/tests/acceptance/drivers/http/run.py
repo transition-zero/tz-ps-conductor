@@ -17,6 +17,8 @@ from tests.support.waits import wait_until
 
 _FRAMEWORK = "PyPSA"
 _RUN_ENDED = {"succeeded", "failed", "cancelled"}
+_PROBLEM_JSON = "application/problem+json"
+_REFUSED_WEIGHTING = "/problems/invalid-snapshot-weightings"
 
 
 class HttpRunDriver:
@@ -24,6 +26,7 @@ class HttpRunDriver:
         self.base_url = base_url
         self._api = f"{base_url}api"
         self._run: dict[str, Any] | None = None
+        self._refusal: httpx.Response | None = None
         self._results: dict[str, Any] | None = None
         self._url_tokens: dict[str, str] = {}
 
@@ -33,6 +36,9 @@ class HttpRunDriver:
             f"/projects/{project}/networks/{network}/runs",
             json={"solve_params": dict(params)},
         )
+        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
+            self._refusal = response
+            return
         _expect(response, httpx.codes.ACCEPTED)
         path = f"/runs/{response.json()['id']}"
         ended: dict[str, Any] = {}
@@ -73,10 +79,22 @@ class HttpRunDriver:
             snapshots,
         )
 
-    def confirm_solve_refused(self, reason: str) -> None:
-        raise AssertionError(
-            f"expected the solve to be refused because {reason}, found run {self._get_run()}"
-        )
+    def confirm_solve_refused(self, location: str, label: str) -> None:
+        if self._refusal is None:
+            raise AssertionError(
+                f"expected the solve to be refused at {location}, found run {self._get_run()}"
+            )
+        media_type = self._refusal.headers.get("content-type")
+        problem = self._refusal.json()
+        if media_type != _PROBLEM_JSON or problem.get("type") != _REFUSED_WEIGHTING:
+            raise AssertionError(
+                f"expected a {_PROBLEM_JSON} {_REFUSED_WEIGHTING}, found {media_type}: {problem}"
+            )
+        errors = problem.get("errors", [])
+        if not any(error["location"] == location and label in error["message"] for error in errors):
+            raise AssertionError(
+                f"expected an error at {location} naming {label!r}, found {errors}"
+            )
 
     def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
         return httpx.request(method, f"{self._api}{path}", **arguments)

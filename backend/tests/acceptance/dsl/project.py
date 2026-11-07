@@ -37,17 +37,19 @@ class ProjectDsl:
 
     def has_network(self, framework: str, snapshots: int, spacing: str | None = None) -> None:
         hours = parse_spacing_hours(optional(spacing, default="hourly"))
+        labels = build_snapshots(snapshots, hours)
         self._root.drivers.network.has_network(
             self._root.alias(_PROJECT),
             _NETWORK,
             framework,
-            build_snapshots(snapshots, hours),
+            labels,
             [
                 ("Bus", _BUS, {}),
                 ("Load", _LOAD, {"bus": _BUS, "p_set": 10.0}),
             ],
         )
         self._root.network.hold_snapshots(snapshots)
+        self._root.run.hold_snapshots(labels)
 
     def has_network_from_template(self, template: str) -> None:
         chosen = TEMPLATES[template]
