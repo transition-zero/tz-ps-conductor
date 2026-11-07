@@ -95,3 +95,46 @@ def test_no_group_is_given_to_a_name_the_registry_does_not_declare() -> None:
 
     # Assert
     assert stale == []
+
+
+def _group_names(group: ParameterGroup) -> list[str]:
+    return [p.name for p in _tech().parameter_types if p.group is group]
+
+
+def test_capacity_inputs_keep_the_approved_order_not_alphabetical() -> None:
+    # Act
+    names = _group_names(ParameterGroup.CAPACITY)
+
+    # Assert
+    assert names[:5] == [
+        "cap_method",
+        "flow_cap_max",
+        "flow_cap",
+        "flow_cap_min",
+        "flow_cap_max_systemwide",
+    ]
+
+
+def test_basics_follow_the_approved_order() -> None:
+    # Act
+    names = _group_names(ParameterGroup.BASICS)
+
+    # Assert
+    assert names[:4] == ["base_tech", "carrier_in", "carrier_out", "carrier_export"]
+
+
+def test_unpaired_outputs_close_their_own_group_in_the_approved_order() -> None:
+    # Act
+    names = _group_names(ParameterGroup.OPERATION)
+
+    # Assert
+    assert names[-8:] == [
+        "one_way",
+        "flow_out",
+        "flow_in",
+        "capacity_factor",
+        "curtailment",
+        "total_curtailment",
+        "systemwide_capacity_factor",
+        "total_generation",
+    ]

@@ -118,27 +118,30 @@ def build_group_order(
     is_input: Callable[[_Row], bool],
     group: Callable[[_Row], ParameterGroup | None],
     paired_input: Callable[[_Row], str | None],
+    rank: Callable[[_Row], int] | None = None,
 ) -> list[_Row]:
     """The rows in the order a client lists them.
 
     Groups follow the ``ParameterGroup`` order. Within a group the inputs keep their given
-    order, each paired output sits straight after its input, and an output with no paired
-    input comes last. Raises ValueError on a row with no group or a pairing to an absent input.
+    order, or follow ``rank`` where it is given, each paired output sits straight after its
+    input, and an output with no paired input comes last. Raises ValueError on a row with no
+    group or a pairing to an absent input.
     """
     for row in rows:
         if group(row) is None:
             raise ValueError(f"{name(row)!r} has no attribute group")
+    ranked = rows if rank is None else sorted(rows, key=rank)
     placed: list[_Row] = []
-    for row in rows:
+    for row in ranked:
         if paired_input(row) is None:
             placed.append(row)
-            placed.extend(r for r in rows if paired_input(r) == name(row))
+            placed.extend(r for r in ranked if paired_input(r) == name(row))
     if len(placed) != len(rows):
         raise ValueError("a paired output names an input that is not among the rows")
-    rank = {member: i for i, member in enumerate(ParameterGroup)}
+    group_rank = {member: i for i, member in enumerate(ParameterGroup)}
     return sorted(
         placed,
-        key=lambda r: (rank[group(r)], not is_input(r) and paired_input(r) is None),  # type: ignore[index]
+        key=lambda r: (group_rank[group(r)], not is_input(r) and paired_input(r) is None),  # type: ignore[index]
     )
 
 

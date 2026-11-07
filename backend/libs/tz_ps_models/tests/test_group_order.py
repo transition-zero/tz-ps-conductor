@@ -57,3 +57,26 @@ def test_a_row_without_a_group_is_refused() -> None:
     # Act / Assert
     with pytest.raises(ValueError, match="orphan"):
         _order([_Row("orphan", None)])
+
+
+def test_a_rank_orders_the_inputs_of_a_group_and_leaves_pairs_after_their_input() -> None:
+    # Arrange
+    rows = [
+        _Row("a", ParameterGroup.CAPACITY),
+        _Row("a_out", ParameterGroup.CAPACITY, is_input=False, paired_input="a"),
+        _Row("b", ParameterGroup.CAPACITY),
+    ]
+    rank = {"b": 0, "a": 1}
+
+    # Act
+    ordered = build_group_order(
+        rows,
+        name=lambda r: r.name,
+        is_input=lambda r: r.is_input,
+        group=lambda r: r.group,
+        paired_input=lambda r: r.paired_input,
+        rank=lambda r: rank.get(r.name, -1),
+    )
+
+    # Assert
+    assert [r.name for r in ordered] == ["b", "a", "a_out"]

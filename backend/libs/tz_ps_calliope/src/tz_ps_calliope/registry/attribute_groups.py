@@ -1,4 +1,7 @@
-"""Hand-kept, because the registry does not say which group an attribute belongs to."""
+"""Hand-kept, because the registry does not say which group an attribute belongs to.
+
+Each group lists its inputs and its outputs with no paired input in the order a client shows them.
+"""
 
 from typing import Final
 
@@ -6,14 +9,14 @@ from tz_ps_models import ParameterGroup
 
 _NAMES_BY_GROUP: Final[dict[ParameterGroup, tuple[str, ...]]] = {
     ParameterGroup.BASICS: (
+        "latitude",
+        "longitude",
         "base_tech",
         "carrier_in",
         "carrier_out",
         "carrier_export",
         "link_from",
         "link_to",
-        "latitude",
-        "longitude",
         "distance",
     ),
     ParameterGroup.CAPACITY: (
@@ -129,7 +132,6 @@ _NAMES_BY_GROUP: Final[dict[ParameterGroup, tuple[str, ...]]] = {
         "spores_score",
         "spores_slack",
         "spores_baseline_cost",
-        "spores_score_cumulative",
     ),
     ParameterGroup.RESULTS: (
         "unmet_demand",
@@ -140,6 +142,11 @@ _NAMES_BY_GROUP: Final[dict[ParameterGroup, tuple[str, ...]]] = {
 
 GROUP_BY_NAME: Final[dict[str, ParameterGroup]] = {
     name: group for group, names in _NAMES_BY_GROUP.items() for name in names
+}
+
+POSITION_BY_NAME: Final[dict[str, int]] = {
+    name: position
+    for position, name in enumerate(n for names in _NAMES_BY_GROUP.values() for n in names)
 }
 
 # An output sits straight after the first of these inputs its type declares, in that input's group.

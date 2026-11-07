@@ -24,7 +24,11 @@ from tz_ps_models.parameter import (
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.attribute_names import sort_dimensions
 from tz_ps_calliope.registry import Dtype, Entry, EntryKind, Registry
-from tz_ps_calliope.registry.attribute_groups import GROUP_BY_NAME, PAIRED_INPUTS
+from tz_ps_calliope.registry.attribute_groups import (
+    GROUP_BY_NAME,
+    PAIRED_INPUTS,
+    POSITION_BY_NAME,
+)
 
 GLOBAL: Final = "Global"
 NODE: Final = "Node"
@@ -117,6 +121,7 @@ def _build_component_type(
                 is_input=lambda p: not p.is_output_field,
                 group=lambda p: p.group,
                 paired_input=lambda p: p.paired_input,
+                rank=lambda p: POSITION_BY_NAME.get(p.name, -1),
             )
         ),
         port_families=tuple(_build_families(declared, name)),
