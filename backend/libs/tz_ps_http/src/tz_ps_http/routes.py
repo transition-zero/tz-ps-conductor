@@ -2096,7 +2096,8 @@ def list_components(
 
 
 def _build_component_page_etag(version_id: str, outputs: bool) -> str:
-    return _build_etag(_hash_revisions([version_id, "outputs"]) if outputs else version_id)
+    marker = "outputs" if outputs else "no-outputs"
+    return _build_etag(_hash_revisions([version_id, marker]))
 
 
 def _build_page_outputs(
