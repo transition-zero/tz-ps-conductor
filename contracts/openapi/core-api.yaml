@@ -894,14 +894,46 @@ components:
           items: {$ref: '#/components/schemas/ConstraintResult'}
           description: >-
             What the solve made of each of the network's custom constraints, in
-            the network's order; empty where it holds none.
+            the network's order; empty where it holds none. A constraint with a
+            row per cell is left out where the storage keeps no run values, as
+            the `run_measures` capability says.
+        global_constraints:
+          type: array
+          items: {$ref: '#/components/schemas/ConstraintResult'}
+          description: >-
+            What the solve made of each of the framework's own constraint
+            components, such as PyPSA's GlobalConstraint, by name; empty where
+            the network holds none, or the solve added no row for one. Each has
+            one row, so every value is a number.
 
     ConstraintResult:
       type: object
-      description: What a solve made of one custom constraint.
-      required: [name, dual, binding]
+      description: What a solve made of one constraint.
+      required: [name, value, slack, dual, binding]
       properties:
         name: {type: string}
+        value:
+          oneOf:
+            - type: number
+            - $ref: '#/components/schemas/CellValues'
+            - type: 'null'
+          description: >-
+            The constraint's left-hand side at the solution, as the solve
+            compiles it: every variable on the left and a number on the right.
+            A number
+            for a constraint with one row, and a value per cell for one with a
+            row per component or timestep. Null for a result solved before
+            values were kept.
+        slack:
+          oneOf:
+            - type: number
+            - $ref: '#/components/schemas/CellValues'
+            - type: 'null'
+          description: >-
+            How far `value` is from the right-hand side: the bound less the
+            value for `<=`, the value less the bound for `>=`, and 0 for an
+            equality. Positive while the constraint holds, up to the solver's
+            tolerance. Shaped as `value` is, and null where it is.
         dual:
           oneOf:
             - type: number
@@ -3000,7 +3032,17 @@ components:
           items: {$ref: '#/components/schemas/ConstraintResult'}
           description: >-
             What the solve made of each of the network's custom constraints, in
-            the network's order; empty where it holds none.
+            the network's order; empty where it holds none. A constraint with a
+            row per cell is left out where the storage keeps no run values, as
+            the `run_measures` capability says.
+        global_constraints:
+          type: array
+          items: {$ref: '#/components/schemas/ConstraintResult'}
+          description: >-
+            What the solve made of each of the framework's own constraint
+            components, such as PyPSA's GlobalConstraint, by name; empty where
+            the network holds none, or the solve added no row for one. Each has
+            one row, so every value is a number.
 
 paths:
 

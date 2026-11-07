@@ -33,18 +33,48 @@ every path that clears results clears the metadata, and this with it."""
 
 _CONSTRAINT_DUAL_PREFIX = "constraint_dual:"
 _CONSTRAINT_BINDING_PREFIX = "constraint_binding:"
+_CONSTRAINT_VALUE_PREFIX = "constraint_value:"
+_CONSTRAINT_SLACK_PREFIX = "constraint_slack:"
+_GLOBAL_PREFIX = "global:"
+"""Leads a GlobalConstraint's keys, so a custom constraint and a GlobalConstraint of one
+name, or a custom constraint whose name starts ``global:``, keep keys apart."""
 
 
-def build_constraint_dual_key(name: str) -> str:
-    """The network metadata key a solver writes a custom constraint's dual under. A solve
-    that has no dual for it, as a MILP has none, writes no key."""
-    return f"{_CONSTRAINT_DUAL_PREFIX}{name}"
+def _build_key(prefix: str, name: str, *, is_global: bool) -> str:
+    return f"{_GLOBAL_PREFIX if is_global else ''}{prefix}{name}"
 
 
-def build_constraint_binding_key(name: str) -> str:
-    """The network metadata key a solver writes whether a custom constraint binds under. A
-    solver writes it for every constraint it applied."""
-    return f"{_CONSTRAINT_BINDING_PREFIX}{name}"
+def build_constraint_dual_key(name: str, *, is_global: bool = False) -> str:
+    """The network metadata key a solver writes a single-row constraint's dual under, a
+    custom constraint's or, with ``is_global``, a GlobalConstraint's. A solve that has no
+    dual for it, as a MILP has none, writes no key."""
+    return _build_key(_CONSTRAINT_DUAL_PREFIX, name, is_global=is_global)
+
+
+def build_constraint_binding_key(name: str, *, is_global: bool = False) -> str:
+    """The network metadata key a solver writes whether a single-row constraint binds under.
+    A solver writes it for every constraint it applied."""
+    return _build_key(_CONSTRAINT_BINDING_PREFIX, name, is_global=is_global)
+
+
+def build_constraint_value_key(name: str, *, is_global: bool = False) -> str:
+    """The network metadata key a solver writes a single-row constraint's value under: its
+    left-hand side as the solve compiles it, with every variable on the left and a number
+    on the right. PyPSA moves every constant to the right; Calliope keeps one written
+    beside a variable on the left, so the two values differ by it and the slacks agree."""
+    return _build_key(_CONSTRAINT_VALUE_PREFIX, name, is_global=is_global)
+
+
+def build_constraint_slack_key(name: str, *, is_global: bool = False) -> str:
+    """The network metadata key a solver writes a single-row constraint's slack under: how
+    far its value is from its bound, positive while it holds, and 0 for an equality."""
+    return _build_key(_CONSTRAINT_SLACK_PREFIX, name, is_global=is_global)
+
+
+def list_global_constraint_names(metadata: Mapping[str, object]) -> list[str]:
+    """Each GlobalConstraint a solver applied, sorted by name."""
+    prefix = build_constraint_binding_key("", is_global=True)
+    return sorted(key.removeprefix(prefix) for key in metadata if key.startswith(prefix))
 
 
 class RunAttribute(BaseModel):
@@ -85,13 +115,16 @@ class CellValues(BaseModel):
 
 
 class ConstraintResult(BaseModel):
-    """A constraint with one row reports a number and a flag. One with a row per cell
-    reports both by cell: a binding cell holds 1 and any other 0, so a total counts the
-    cells that bind."""
+    """A constraint with one row reports numbers and a flag. One with a row per cell
+    reports each by cell: a binding cell holds 1 and any other 0, so a total counts the
+    cells that bind. ``value`` and ``slack`` are None for a result solved before they were
+    kept."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str
+    value: float | CellValues | None
+    slack: float | CellValues | None
     dual: float | CellValues | None
     binding: bool | CellValues
 
@@ -112,6 +145,9 @@ class RunResult(BaseModel):
     result_parameters: Mapping[ComponentKey, tuple[Parameter, ...]] = {}
     constraints: tuple[ConstraintResult, ...] = ()
     """In the network's order."""
+
+    global_constraints: tuple[ConstraintResult, ...] = ()
+    """A framework's own constraint components, such as PyPSA's GlobalConstraint, by name."""
 
     series: SolvedSeriesFile | None = None
     """Where the solve wrote its per-timestep values, or None for a solver that writes

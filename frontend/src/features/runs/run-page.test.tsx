@@ -4,6 +4,7 @@ import { gridTestId } from "#/lib/data-grid/testing";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ConstraintResult } from "#/sdk/generated/model/constraintResult";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkResults } from "#/sdk/generated/model/networkResults";
 import type { Run } from "#/sdk/generated/model/run";
@@ -647,7 +648,7 @@ describe("Constraints", () => {
 	const downloads = captureDownloads();
 
 	function arrangeConstraints(
-		constraints: NetworkResults["constraints"],
+		constraints: Omit<ConstraintResult, "value" | "slack">[],
 		outputs: NetworkResults["outputs"] = VERSION_RESULTS.outputs,
 	) {
 		arrangeNetwork();
@@ -656,7 +657,11 @@ describe("Constraints", () => {
 			getGetNetworkResultsMockHandler({
 				...VERSION_RESULTS,
 				outputs,
-				constraints,
+				constraints: constraints.map((constraint) => ({
+					...constraint,
+					value: null,
+					slack: null,
+				})),
 			}),
 		);
 	}

@@ -22,6 +22,9 @@ from tz_ps_models import (
     RunValueTable,
     build_constraint_binding_key,
     build_constraint_dual_key,
+    build_constraint_slack_key,
+    build_constraint_value_key,
+    list_global_constraint_names,
 )
 from tz_ps_models.job import FailureReason
 from tz_ps_models.run_result import RunAttribute
@@ -32,7 +35,7 @@ where the warehouse keeps none."""
 
 _NO_CELLS = CellValues(dimensions=(), rows=())
 
-_CELL_KINDS = (RunValueKind.DUAL, RunValueKind.BINDING)
+_CELL_KINDS = (RunValueKind.VALUE, RunValueKind.SLACK, RunValueKind.DUAL, RunValueKind.BINDING)
 
 
 def build_run_result(
@@ -55,6 +58,7 @@ def build_run_result(
             if (outputs := _list_output_parameters(network, component))
         },
         constraints=tuple(_list_constraint_results(network, read_run_values)),
+        global_constraints=tuple(_list_global_constraint_results(network)),
     )
 
 
@@ -66,19 +70,42 @@ def _list_constraint_results(
     for constraint in network.constraints:
         binding = network.metadata.get(build_constraint_binding_key(constraint.name))
         if isinstance(binding, bool):
-            dual = network.metadata.get(build_constraint_dual_key(constraint.name))
             results.append(
-                ConstraintResult(name=constraint.name, dual=_as_number(dual), binding=binding)
+                _build_single_row_result(network, constraint.name, binding, is_global=False)
             )
         elif cells is not None:
             results.append(
                 ConstraintResult(
                     name=constraint.name,
+                    value=cells.get((RunValueKind.VALUE, constraint.name)),
+                    slack=cells.get((RunValueKind.SLACK, constraint.name)),
                     dual=cells.get((RunValueKind.DUAL, constraint.name)),
                     binding=cells.get((RunValueKind.BINDING, constraint.name), _NO_CELLS),
                 )
             )
     return results
+
+
+def _list_global_constraint_results(network: NetworkModel) -> list[ConstraintResult]:
+    results = []
+    for name in list_global_constraint_names(network.metadata):
+        binding = network.metadata[build_constraint_binding_key(name, is_global=True)]
+        if isinstance(binding, bool):
+            results.append(_build_single_row_result(network, name, binding, is_global=True))
+    return results
+
+
+def _build_single_row_result(
+    network: NetworkModel, name: str, binding: bool, *, is_global: bool
+) -> ConstraintResult:
+    metadata = network.metadata
+    return ConstraintResult(
+        name=name,
+        value=_as_number(metadata.get(build_constraint_value_key(name, is_global=is_global))),
+        slack=_as_number(metadata.get(build_constraint_slack_key(name, is_global=is_global))),
+        dual=_as_number(metadata.get(build_constraint_dual_key(name, is_global=is_global))),
+        binding=binding,
+    )
 
 
 def _read_constraint_cells(

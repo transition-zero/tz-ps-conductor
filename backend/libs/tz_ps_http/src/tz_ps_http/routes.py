@@ -145,6 +145,7 @@ from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
 from tz_ps_http.results import (
     build_component_outputs,
     build_constraint_results,
+    build_global_constraint_results,
     build_outputs,
     get_objective,
 )
@@ -2188,6 +2189,7 @@ def get_network_results(
         snapshots=list(result.timesteps),
         outputs=outputs,
         constraints=build_constraint_results(result),
+        global_constraints=build_global_constraint_results(result),
     )
 
 
@@ -3233,6 +3235,7 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
         snapshots=list(result.timesteps),
         outputs=build_outputs(result),
         constraints=build_constraint_results(result),
+        global_constraints=build_global_constraint_results(result),
     )
 
 

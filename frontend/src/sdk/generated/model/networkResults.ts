@@ -74,6 +74,8 @@ export interface NetworkResults {
      * `snapshots` for a series.
      */
   outputs: NetworkResultsOutputs;
-  /** What the solve made of each of the network's custom constraints, in the network's order; empty where it holds none. */
+  /** What the solve made of each of the network's custom constraints, in the network's order; empty where it holds none. A constraint with a row per cell is left out where the storage keeps no run values, as the `run_measures` capability says. */
   constraints?: ConstraintResult[];
+  /** What the solve made of each of the framework's own constraint components, such as PyPSA's GlobalConstraint, by name; empty where the network holds none, or the solve added no row for one. Each has one row, so every value is a number. */
+  global_constraints?: ConstraintResult[];
 }

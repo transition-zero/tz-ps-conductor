@@ -53,6 +53,12 @@ def build_constraint_results(result: RunResult) -> list[ConstraintResult]:
     return [ConstraintResult.model_validate(held.model_dump()) for held in result.constraints]
 
 
+def build_global_constraint_results(result: RunResult) -> list[ConstraintResult]:
+    return [
+        ConstraintResult.model_validate(held.model_dump()) for held in result.global_constraints
+    ]
+
+
 def build_component_outputs(
     status: NetworkStatus,
     held: Mapping[str, Mapping[str, float | list[float]]],

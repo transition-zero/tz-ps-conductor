@@ -16,6 +16,37 @@ TWO_GENERATOR_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Load", "name": "l", "bus": "b", "p_set": 50.0},
 )
 
+GAS_CARRIER_COMPONENTS: tuple[dict[str, Any], ...] = (
+    {"component_type": "Bus", "name": "zone_1"},
+    {"component_type": "Carrier", "name": "gas"},
+    {
+        "component_type": "Generator",
+        "name": "gas",
+        "bus": "zone_1",
+        "carrier": "gas",
+        "p_nom_extendable": True,
+        "capital_cost": 10.0,
+        "marginal_cost": 50.0,
+    },
+    {"component_type": "Load", "name": "demand", "bus": "zone_1", "p_set": 30.0},
+    {
+        "component_type": "GlobalConstraint",
+        "name": "gas_min",
+        "type": "tech_capacity_expansion_limit",
+        "carrier_attribute": "gas",
+        "sense": ">=",
+        "constant": 40.0,
+    },
+    {
+        "component_type": "GlobalConstraint",
+        "name": "gas_max",
+        "type": "tech_capacity_expansion_limit",
+        "carrier_attribute": "gas",
+        "sense": "<=",
+        "constant": 1000.0,
+    },
+)
+
 
 @when(parsers.parse('the two-generator components are added to "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
@@ -25,9 +56,23 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
         assert response.status_code == 201, response.text
 
 
+@when(parsers.parse('the gas-carrier components are added to "{project}"/"{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    for response in add_components(
+        _client(lifecycle_context), GAS_CARRIER_COMPONENTS, project, network
+    ):
+        assert response.status_code == 201, response.text
+
+
 @then(parsers.re(r"the results report the constraints (?P<constraints>\[.*\])$"))
 def _(lifecycle_context: LifecycleContext, constraints: str) -> None:
     reported = _body(lifecycle_context)["constraints"]
+    assert _is_close(reported, json.loads(constraints)), reported
+
+
+@then(parsers.re(r"the results report the global constraints (?P<constraints>\[.*\])$"))
+def _(lifecycle_context: LifecycleContext, constraints: str) -> None:
+    reported = _body(lifecycle_context)["global_constraints"]
     assert _is_close(reported, json.loads(constraints)), reported
 
 

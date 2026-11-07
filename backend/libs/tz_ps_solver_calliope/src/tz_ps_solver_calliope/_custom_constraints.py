@@ -22,6 +22,8 @@ from tz_ps_models import (
     ProblemSeverity,
     build_constraint_binding_key,
     build_constraint_dual_key,
+    build_constraint_slack_key,
+    build_constraint_value_key,
 )
 from tz_ps_ports import SolveError
 
@@ -213,6 +215,11 @@ class SolvedConstraint:
     constraint: CompiledConstraint
     binding: xr.DataArray
     """1 where a cell binds and 0 where it does not, over the constraint's ``foreach``."""
+    value: xr.DataArray
+    """The left side, with every variable on it, as ``_build_normalised`` puts it."""
+    slack: xr.DataArray
+    """How far ``value`` is from the right-hand side, positive while the cell holds, and 0
+    for an equality."""
     dual: xr.DataArray | None
     """None where the solve kept no dual, as for a MILP."""
 
@@ -229,28 +236,37 @@ def _read_solved(model: calliope.model.Model, constraint: CompiledConstraint) ->
 
     held = model.backend.get_constraint(constraint.model_name, as_backend_objs=True).notnull()
     right = constraint.right_hand_side
-    left = model.results[constraint.left_name].astype(np.float64).broadcast_like(held)
+    left = model.results[constraint.left_name].astype(np.float64).broadcast_like(held).fillna(0.0)
     if constraint.sense == "==":
         binding = xr.ones_like(left, dtype=np.float64)
+        slack = xr.zeros_like(left, dtype=np.float64)
     else:
-        slack = abs(left.fillna(0.0) - right)
-        binding = (slack <= _BINDING_TOLERANCE * max(1.0, abs(right))).astype(np.float64)
+        binding = (abs(left - right) <= _BINDING_TOLERANCE * max(1.0, abs(right))).astype(
+            np.float64
+        )
+        slack = right - left if constraint.sense == "<=" else left - right
     dual = model.backend.shadow_prices.get(constraint.model_name).astype(np.float64)
     is_dual_kept = bool(dual.notnull().any()) or not bool(held.any())
     return SolvedConstraint(
-        constraint, binding.where(held), dual.where(held) if is_dual_kept else None
+        constraint,
+        binding.where(held),
+        left.where(held),
+        slack.where(held),
+        dual.where(held) if is_dual_kept else None,
     )
 
 
 def build_constraint_metadata(solved: Sequence[SolvedConstraint]) -> dict[str, float | bool]:
-    """Each single-row constraint's dual and whether it binds. A MILP has no dual: HiGHS
-    marks its duals invalid and Calliope then answers NaN."""
+    """Each single-row constraint's value, slack and dual, and whether it binds. A MILP has
+    no dual: HiGHS marks its duals invalid and Calliope then answers NaN."""
     metadata: dict[str, float | bool] = {}
     for found in solved:
         if found.constraint.foreach:
             continue
         name = found.constraint.name
         metadata[build_constraint_binding_key(name)] = bool(found.binding.item() == 1.0)
+        metadata[build_constraint_value_key(name)] = float(found.value.item())
+        metadata[build_constraint_slack_key(name)] = float(found.slack.item())
         if found.dual is not None:
             dual = float(found.dual.item())
             if not math.isnan(dual):

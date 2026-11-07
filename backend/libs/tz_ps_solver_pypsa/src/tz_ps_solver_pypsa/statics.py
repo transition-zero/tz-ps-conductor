@@ -77,8 +77,8 @@ class SolveMeasurements:
     objective: float
     seconds: float
     constraints: Mapping[str, float | bool] = field(default_factory=dict)
-    """Each custom constraint's dual and whether it binds, under the network metadata keys
-    ``tz_ps_models`` names."""
+    """Each single-row constraint's value, slack, dual and whether it binds, under the
+    network metadata keys ``tz_ps_models`` names."""
     objective_constant: float = 0.0
 
 

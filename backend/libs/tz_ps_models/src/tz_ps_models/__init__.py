@@ -155,6 +155,9 @@ from tz_ps_models.run_result import (
     RunResult,
     build_constraint_binding_key,
     build_constraint_dual_key,
+    build_constraint_slack_key,
+    build_constraint_value_key,
+    list_global_constraint_names,
 )
 from tz_ps_models.run_values import (
     COMPONENT_KEY,
@@ -341,6 +344,9 @@ __all__ = [
     "Dimension",
     "build_constraint_binding_key",
     "build_constraint_dual_key",
+    "build_constraint_slack_key",
+    "build_constraint_value_key",
+    "list_global_constraint_names",
     "SERIES_COLUMNS",
     "HeldSeries",
     "SeriesIdentity",

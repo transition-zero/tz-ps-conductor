@@ -403,6 +403,8 @@ class CellValues(BaseModel):
 
 class ConstraintResult(BaseModel):
     name: str
+    value: float | CellValues | None
+    slack: float | CellValues | None
     dual: float | CellValues | None
     binding: bool | CellValues
 
@@ -414,6 +416,7 @@ class NetworkResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+    global_constraints: list[ConstraintResult] = []
 
 
 class _ComponentAttributes(BaseModel):
@@ -978,6 +981,7 @@ class RunResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+    global_constraints: list[ConstraintResult] = []
 
 
 class DerivedValueCellRow(BaseModel):

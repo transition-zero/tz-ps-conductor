@@ -23,6 +23,7 @@ from tz_ps_solver_pypsa._custom_constraints import (
     CompiledConstraints,
     add_compiled_constraints,
     build_constraint_metadata,
+    build_global_constraint_metadata,
     compile_constraints,
 )
 from tz_ps_solver_pypsa._input_handover import read_input_handover
@@ -89,7 +90,10 @@ def solve_handover(
     outcome = SolveMeasurements(
         _get_objective(read.network),
         seconds,
-        build_constraint_metadata(read.network, added),
+        {
+            **build_constraint_metadata(read.network, added),
+            **build_global_constraint_metadata(read.network),
+        },
         objective_constant=float(read.network.objective_constant or 0.0),
     )
     constraint_values = (
