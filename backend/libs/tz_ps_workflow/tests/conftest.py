@@ -119,6 +119,17 @@ def _write_module(site: Path, module: str, source: str) -> None:
     site.joinpath(*packages, f"{leaf}.py").write_text(source, encoding="utf-8")
 
 
+@pytest.fixture
+def default_recursion_limit() -> Iterator[None]:
+    """Holds the recursion limit at CPython's default, which the nesting depths of a test are
+    sized against. The limit is process-wide, and a test that starts a Jupyter kernel imports
+    jedi, which raises it to 3000 for every later test on that worker."""
+    previous = sys.getrecursionlimit()
+    sys.setrecursionlimit(1000)
+    yield
+    sys.setrecursionlimit(previous)
+
+
 @pytest.fixture(autouse=True)
 def _release_the_ambient_dependencies() -> Iterator[None]:
     """A run reads and writes the workflow run store under this test's home, which the next

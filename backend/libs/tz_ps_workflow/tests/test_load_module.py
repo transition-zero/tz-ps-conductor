@@ -1080,6 +1080,7 @@ def _find_position(text: str, part: str) -> tuple[int, int]:
 
 
 @pytest.mark.parametrize("case", sorted(_OTHER_PYTHON))
+@pytest.mark.usefixtures("default_recursion_limit")
 def test_the_parser_refuses_a_module_that_holds_any_other_python_at_its_first_such_part(
     tmp_path: Path, case: str
 ) -> None:
