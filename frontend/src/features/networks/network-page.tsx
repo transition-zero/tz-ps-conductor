@@ -189,11 +189,7 @@ export function NetworkPage({
 								latest={latest}
 								isPending={latestRuns.isPending}
 								isError={latestRuns.isError}
-								changed={changedSinceRun(
-									latest,
-									network.version_id,
-									draft !== undefined,
-								)}
+								changed={changedSinceRun(latest, network, draft !== undefined)}
 							/>
 							<NetworkTimeAxis network={network} />
 						</div>

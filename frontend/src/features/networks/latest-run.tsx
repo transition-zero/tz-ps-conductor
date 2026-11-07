@@ -12,6 +12,7 @@ import {
 import { PreviewedRunPill } from "#/features/runs/run-log-preview";
 import { RUN_POLL_MS } from "#/features/runs/run-status";
 import { formatDate } from "#/lib/format-date";
+import type { Network } from "#/sdk/generated/model/network";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 import { getListRunsQueryOptions } from "#/sdk/generated/runs/runs";
@@ -64,12 +65,12 @@ export function RunStatusUnavailablePill() {
 }
 
 // A run still in flight has not landed, so nothing has changed since it. Otherwise a
-// draft is a change, and a finished run is another version's once the network has moved
-// on: it wrote its results onto a version, or was submitted for one, that is no longer
-// current.
+// draft is a change. A network holding the run's results has not changed, whatever
+// saved since (a derived-values save keeps them). Without them, a finished run is
+// another version's once the network has moved on.
 export function changedSinceRun(
 	run: Run | undefined,
-	versionId: string | null | undefined,
+	network: Pick<Network, "version_id" | "results_run_id">,
 	hasDraft: boolean,
 ): boolean {
 	if (run !== undefined && isInFlight(run)) {
@@ -78,11 +79,11 @@ export function changedSinceRun(
 	if (hasDraft) {
 		return true;
 	}
-	if (run === undefined) {
+	if (run === undefined || network.results_run_id === run.id) {
 		return false;
 	}
 	const ran = run.output_version_id ?? run.network?.version_id;
-	return ran != null && ran !== versionId;
+	return ran != null && ran !== network.version_id;
 }
 
 export function RunLink({ run }: { run: Run }) {

@@ -52,11 +52,15 @@ function solved(id: string, versionId: string, submittedAt: string) {
 function arrange(
 	runs: ReturnType<typeof run>[],
 	history: Parameters<typeof capabilities>[0] = "kept",
+	overrides: Parameters<typeof network>[2] = {},
 ) {
 	server.use(
 		getGetCapabilitiesMockHandler(capabilities(history)),
 		getGetNetworkMockHandler(
-			network("Iberia 2035", "iberia-base", { version_id: "v-2" }),
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-2",
+				...overrides,
+			}),
 		),
 		getListNetworkVersionsMockHandler({ items: [V2, V1] }),
 		getListRunsMockHandler(runPage(runs)),
@@ -89,6 +93,77 @@ test("the latest run card shows the objective and solve time, and links to the r
 test("the latest run card says when the network has changed since the run", async () => {
 	// Arrange
 	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Latest run" });
+	expect(
+		await region("Latest run").findByText(
+			"The network has changed since this run.",
+		),
+	).toBeInTheDocument();
+});
+
+test("the latest run card says nothing has changed after a derived-values save, which keeps the run's results", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")], "kept", {
+		results_run_id: "r-1",
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Latest run" });
+	expect(await region("Latest run").findByText("1,234.5")).toBeVisible();
+	expect(
+		region("Latest run").queryByText("The network has changed since this run."),
+	).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("link", { name: "Changed since the last run" }),
+	).not.toBeInTheDocument();
+});
+
+test("the latest run card says the network has changed after an input edit, which holds no results", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")], "kept", {
+		results_run_id: null,
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Latest run" });
+	expect(
+		await region("Latest run").findByText(
+			"The network has changed since this run.",
+		),
+	).toBeInTheDocument();
+	expect(
+		screen.getByRole("link", { name: "Changed since the last run" }),
+	).toBeVisible();
+});
+
+test("the latest run card still says the network has changed with a draft over the run's results", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-2", "2026-10-23T09:00:00Z")], "kept", {
+		results_run_id: "r-1",
+	});
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 3600 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "v-2" },
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
