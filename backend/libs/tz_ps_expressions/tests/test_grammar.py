@@ -345,6 +345,38 @@ def test_a_function_holds_its_arguments_and_over() -> None:
     )
 
 
+def test_a_function_other_than_sum_holds_a_quantity_argument() -> None:
+    # Arrange
+    text = "mean(A.x) + 1 >= 0"
+
+    # Act
+    parsed = parse_constraint(text)
+
+    # Assert
+    assert parsed.left == Operation(
+        Operator.ADD,
+        Call("mean", (Quantity("A", (), "x", 5, 5, 7),), 0),
+        Number(1.0, 12),
+        10,
+    )
+
+
+def test_a_sum_may_be_the_left_side_of_a_product() -> None:
+    # Arrange
+    text = "sum(A.x) * 2 >= 1"
+
+    # Act
+    parsed = parse_constraint(text)
+
+    # Assert
+    assert parsed.left == Operation(
+        Operator.MULTIPLY,
+        Call("sum", (Quantity("A", (), "x", 4, 4, 6),), 0),
+        Number(2.0, 11),
+        9,
+    )
+
+
 def test_products_bind_before_sums() -> None:
     # Arrange
     text = "1 + 2 * A.x >= 0"

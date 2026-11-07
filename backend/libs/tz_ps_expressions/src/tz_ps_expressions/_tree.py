@@ -63,9 +63,8 @@ class Filter:
 class Quantity:
     """``component_type[filters].attribute``, or ``component_type[filters].step.attribute``
     one step through a reference. The names are opaque here: the framework decides what
-    each, and each filter key, means. ``position`` is where the reference starts, or where
-    its ``sum`` starts in a linear constraint's term; each other position is where its
-    name starts."""
+    each, and each filter key, means. ``position`` is where the reference starts; each
+    other position is where its name starts."""
 
     component_type: str
     filters: tuple[Filter, ...]
