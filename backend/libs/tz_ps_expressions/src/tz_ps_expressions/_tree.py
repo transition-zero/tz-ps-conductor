@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import StrEnum
 
 
@@ -157,31 +157,11 @@ Expression = Number | Negation | Operation | Call | Quantity | Selection | Condi
 
 
 @dataclass(frozen=True)
-class Term:
-    coefficient: float
-    quantity: Quantity
-
-
-@dataclass(frozen=True)
-class Constant:
-    value: float
-
-
-@dataclass(frozen=True)
 class ParsedConstraint:
     left: Expression
     sense: Sense
     right: Expression
     sense_position: int
-
-
-@dataclass(frozen=True)
-class LinearConstraint:
-    """``sum(terms) <sense> constant``. A quantity written twice stays two terms."""
-
-    terms: tuple[Term, ...]
-    sense: Sense
-    constant: float
 
 
 def iterate_references(parsed: ParsedConstraint | Expression) -> Iterator[Quantity | Selection]:
@@ -211,87 +191,8 @@ def _iterate_references(node: Expression) -> Iterator[Quantity | Selection]:
                 yield from _iterate_references(argument)
 
 
-_LINEAR_OPERATORS = frozenset({FilterOperator.EQUAL, FilterOperator.IN})
-
-
-def find_new_form_position(parsed: ParsedConstraint) -> int | None:
-    """Where the constraint first leaves the linear form ``as_linear_constraint`` reads: a
-    sum of numbers and of ``sum(Type[filters].attribute)``, each times a number, with
-    ``=`` and ``in`` filters only. None when it never does."""
-    for side in (parsed.left, parsed.right):
-        position = _find_new_form_position(side)
-        if position is not None:
-            return position
-    return None
-
-
-def _find_new_form_position(node: Expression) -> int | None:
-    match node:
-        case Number():
-            return None
-        case Negation(operand=operand):
-            return _find_new_form_position(operand)
-        case Operation(operator=Operator.ADD | Operator.SUBTRACT, left=left, right=right):
-            position = _find_new_form_position(left)
-            return position if position is not None else _find_new_form_position(right)
-        case Operation(operator=Operator.MULTIPLY, left=left, right=Call() as right) if _is_number(
-            left
-        ):
-            return _find_new_form_position(right)
-        case Call(function="sum", arguments=(Quantity() as quantity,), over=None) if (
-            quantity.step is None
-            and all(
-                found.operator in _LINEAR_OPERATORS and found.step is None
-                for found in quantity.filters
-            )
-        ):
-            return None
-    return find_start(node)
-
-
-def _is_number(node: Expression) -> bool:
-    return isinstance(node, Number) or (isinstance(node, Negation) and _is_number(node.operand))
-
-
 def find_start(node: Expression) -> int:
     """Where the text of ``node`` starts."""
     if isinstance(node, Operation | Comparison | LogicalOperation):
         return find_start(node.left)
     return node.position
-
-
-def as_linear_constraint(parsed: ParsedConstraint) -> LinearConstraint | None:
-    """None when ``find_new_form_position`` finds a construct the linear form lacks."""
-    if find_new_form_position(parsed) is not None:
-        return None
-    terms = [*_iterate_terms(parsed.left, 1.0)]
-    terms += [*_iterate_terms(parsed.right, -1.0)]
-    variables = tuple(term for term in terms if isinstance(term, Term))
-    constant = -sum((term.value for term in terms if isinstance(term, Constant)), 0.0)
-    return LinearConstraint(terms=variables, sense=parsed.sense, constant=constant)
-
-
-def _iterate_terms(node: Expression, sign: float) -> Iterator[Term | Constant]:
-    """Each term on the left of ``<sense> 0``, signed by the side it stands on."""
-    match node:
-        case Number(value=value):
-            yield Constant(sign * value)
-        case Negation(operand=operand):
-            yield from _iterate_terms(operand, -sign)
-        case Operation(operator=Operator.ADD, left=left, right=right):
-            yield from _iterate_terms(left, sign)
-            yield from _iterate_terms(right, sign)
-        case Operation(operator=Operator.SUBTRACT, left=left, right=right):
-            yield from _iterate_terms(left, sign)
-            yield from _iterate_terms(right, -sign)
-        case Operation(operator=Operator.MULTIPLY, left=left, right=right):
-            yield from _iterate_terms(right, sign * _calculate_number(left))
-        case Call(arguments=(Quantity() as quantity,), position=position):
-            yield Term(sign, replace(quantity, position=position))
-
-
-def _calculate_number(node: Expression) -> float:
-    if isinstance(node, Negation):
-        return -_calculate_number(node.operand)
-    assert isinstance(node, Number)
-    return node.value
