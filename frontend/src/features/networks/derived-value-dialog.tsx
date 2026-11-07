@@ -230,7 +230,7 @@ function DerivedValueForm({
 					return;
 				}
 				await settle(queryClient, network);
-				toast.success(`Saved derived value ${next.name}.`);
+				toast.success(`Saved custom statistic ${next.name}.`);
 				onDone();
 			} finally {
 				onSubmittingChange(false);
@@ -295,10 +295,12 @@ function DerivedValueForm({
 		>
 			<DialogHeader>
 				<DialogTitle>
-					{editing === undefined ? "Add derived value" : "Edit derived value"}
+					{editing === undefined
+						? "Add custom statistic"
+						: "Edit custom statistic"}
 				</DialogTitle>
 				<DialogDescription>
-					Saves {networkName} as a new version holding every derived value,
+					Saves {networkName} as a new version holding every custom statistic,
 					keeping its results.
 				</DialogDescription>
 			</DialogHeader>
@@ -321,7 +323,7 @@ function DerivedValueForm({
 				name="name"
 				validators={{
 					onChange: ({ value }) =>
-						nameRefusal(value, otherNames, "derived value", (name) =>
+						nameRefusal(value, otherNames, "custom statistic", (name) =>
 							name.trim() === "" ? "Enter a name" : undefined,
 						),
 				}}
