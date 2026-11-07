@@ -968,6 +968,10 @@ class ComponentType(NamedModel):
         for parameter_type in self.parameter_types:
             if parameter_type.paired_input is None:
                 continue
+            if not parameter_type.is_output_field:
+                raise ValueError(
+                    f"{parameter_type.name!r} is an input and cannot have a paired input"
+                )
             paired = inputs.get(parameter_type.paired_input)
             if paired is None:
                 raise ValueError(

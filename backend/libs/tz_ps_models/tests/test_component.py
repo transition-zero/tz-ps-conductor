@@ -690,6 +690,22 @@ class TestPairedInput:
                 parameter_types=(paired,),
             )
 
+    def test_an_input_naming_a_paired_input_is_refused(self) -> None:
+        # Arrange
+        parameter_types = (
+            _build_parameter_type("p_nom", group=ParameterGroup.CAPACITY),
+            _build_parameter_type("p_nom_max", group=ParameterGroup.CAPACITY, paired_input="p_nom"),
+        )
+
+        # Act / Assert
+        with pytest.raises(ValidationError, match="is an input"):
+            ComponentType(
+                name="Generator",
+                framework_name="pypsa",
+                url_token="generators",
+                parameter_types=parameter_types,
+            )
+
     def test_the_groups_are_in_column_order(self) -> None:
         # Assert
         assert [group.value for group in ParameterGroup] == [
