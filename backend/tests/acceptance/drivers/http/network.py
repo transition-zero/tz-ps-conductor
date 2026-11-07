@@ -63,9 +63,7 @@ class HttpNetworkDriver:
         for component in template.components:
             self._add_component(component.component_type, component.name, component.attributes)
         if template.weightings:
-            written = self._write_weightings(
-                {name: [value] * template.snapshots for name, value in template.weightings.items()}
-            )
+            written = self._write_weightings(template.expand_weightings())
             _expect(written, httpx.codes.OK)
 
     def has_network_from_before(
@@ -84,6 +82,15 @@ class HttpNetworkDriver:
     ) -> None:
         self._write_series(component_type, component, attribute, values)
         self._series[(component_type, component, attribute)] = tuple(values)
+
+    def has_constraint(self, name: str, expression: str) -> None:
+        held = self._read_network(self._name)["constraints"]
+        response = self._send(
+            "PUT",
+            f"{self._network_path()}/constraints",
+            json={"constraints": [*held, {"name": name, "expression": expression}]},
+        )
+        _expect(response, httpx.codes.OK)
 
     def has_weighting(self, name: str, values: Weighting) -> None:
         _expect(self._write_weightings({name: self._expand(values)}), httpx.codes.OK)
@@ -157,6 +164,29 @@ class HttpNetworkDriver:
 
     def save(self) -> None:
         raise NotImplementedError(_PYTHON_ONLY)
+
+    def count_snapshots(self) -> int:
+        return len(self._read_network(self._name)["timesteps"])
+
+    def read_weighting(self, name: str) -> list[float]:
+        held = self._read_weightings(self._name).get(name)
+        if held is None:
+            raise AssertionError(f"expected the network to hold the {name} weighting")
+        return [float(value) for value in held]
+
+    def read_series(self, component_type: str, component: str, attribute: str) -> list[float]:
+        response = self._send("GET", f"{self._network_path()}/series")
+        _expect(response, httpx.codes.OK)
+        series = response.json()["series"]
+        values = (
+            series.get(self._get_url_token(component_type), {}).get(attribute, {}).get(component)
+        )
+        if not isinstance(values, list):
+            raise AssertionError(
+                f"expected {component_type} {component!r} to hold a series of {attribute!r}, "
+                f"found {values!r}"
+            )
+        return [float(value) for value in values]
 
     def confirm_weighting(self, name: str, values: Weighting) -> None:
         self._confirm_weightings(self._name, {name: self._expand(values)})
@@ -398,13 +428,10 @@ class HttpNetworkDriver:
     def _start_action(self) -> None:
         self._versions_before = self._list_versions()
 
-    def _count_snapshots(self) -> int:
-        return len(self._read_network(self._name)["timesteps"])
-
     def _expand(self, values: Weighting) -> list[float]:
         if isinstance(values, Sequence):
             return [float(value) for value in values]
-        return [float(values)] * self._count_snapshots()
+        return [float(values)] * self.count_snapshots()
 
     def _expand_all(self, value: float) -> dict[str, list[float]]:
         return {name: self._expand(value) for name in self._read_weightings(self._name)}

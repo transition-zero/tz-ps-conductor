@@ -51,6 +51,10 @@ class NetworkDriver(Protocol):
         self, component_type: str, component: str, attribute: str, values: Sequence[float]
     ) -> None: ...
 
+    def has_constraint(self, name: str, expression: str) -> None:
+        """Adds the constraint after those the network holds."""
+        ...
+
     def has_weighting(self, name: str, values: Weighting) -> None: ...
 
     def has_all_weightings(self, value: float) -> None: ...
@@ -85,6 +89,12 @@ class NetworkDriver(Protocol):
     def copy(self, to_name: str) -> None: ...
 
     def save(self) -> None: ...
+
+    def count_snapshots(self) -> int: ...
+
+    def read_weighting(self, name: str) -> list[float]: ...
+
+    def read_series(self, component_type: str, component: str, attribute: str) -> list[float]: ...
 
     def confirm_weighting(self, name: str, values: Weighting) -> None: ...
 
@@ -174,6 +184,8 @@ class RunDriver(Protocol):
 
     def confirm_objective_matches_reference(self, objective: float) -> None: ...
 
+    def confirm_constraint_binding(self, name: str) -> None: ...
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         """``prices`` holds each bus's marginal price at each snapshot."""
         ...
@@ -186,6 +198,25 @@ class RunDriver(Protocol):
 
     def confirm_measure_sums_to_total(
         self, measure: str, component_type: str, component: str
+    ) -> None: ...
+
+    def confirm_share(
+        self,
+        supply: Sequence[SeriesKey],
+        demand: Sequence[SeriesKey],
+        weights: Sequence[float],
+        share: float,
+    ) -> None:
+        """``supply`` and ``demand`` name the run's outputs each side adds up at each
+        snapshot, and each snapshot counts ``weights`` times."""
+        ...
+
+    def confirm_not_share(
+        self,
+        supply: Sequence[SeriesKey],
+        demand: Sequence[SeriesKey],
+        weights: Sequence[float],
+        share: float,
     ) -> None: ...
 
     def confirm_idle_snapshots(self, generator: str, count: int) -> None:

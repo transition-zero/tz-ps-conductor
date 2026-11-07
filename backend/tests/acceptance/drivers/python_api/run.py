@@ -19,6 +19,8 @@ from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
     confirm_idle_snapshots,
+    confirm_not_share,
+    confirm_share,
     confirm_sums_to_total,
     confirm_values,
 )
@@ -28,6 +30,7 @@ from tz_ps_composer import Project
 if TYPE_CHECKING:
     from tz_ps_runner import SolveRun
 
+    from tests.acceptance.drivers.interfaces import SeriesKey
     from tz_ps_composer import Network
 
 
@@ -62,6 +65,12 @@ class PythonRunDriver:
         if not math.isclose(found, objective, rel_tol=TOLERANCE):
             raise AssertionError(f"expected the objective {objective!r}, found {found!r}")
 
+    def confirm_constraint_binding(self, name: str) -> None:
+        held = {result.name: result for result in self._get_run().get_result().constraints}
+        found = held.get(name)
+        if found is None or found.binding is not True:
+            raise AssertionError(f"expected the constraint {name!r} binding, found {found}")
+
     def confirm_prices_match_reference(self, prices: Mapping[str, Sequence[float]]) -> None:
         solved = self._get_solved()
         for bus, expected in prices.items():
@@ -79,6 +88,24 @@ class PythonRunDriver:
     ) -> None:
         found, total = self._read_measure(measure, component_type, component)
         confirm_sums_to_total(f"{measure} of {component_type} {component!r}", found, total)
+
+    def confirm_share(
+        self,
+        supply: Sequence[SeriesKey],
+        demand: Sequence[SeriesKey],
+        weights: Sequence[float],
+        share: float,
+    ) -> None:
+        confirm_share(self._read_outputs(supply), self._read_outputs(demand), weights, share)
+
+    def confirm_not_share(
+        self,
+        supply: Sequence[SeriesKey],
+        demand: Sequence[SeriesKey],
+        weights: Sequence[float],
+        share: float,
+    ) -> None:
+        confirm_not_share(self._read_outputs(supply), self._read_outputs(demand), weights, share)
 
     def confirm_idle_snapshots(self, generator: str, count: int) -> None:
         output = _read_series(self._get_solved(), "Generator", generator, "p")
@@ -137,6 +164,10 @@ class PythonRunDriver:
                 f"found {groups}"
             )
         return [value for value in groups[0].values if value is not None], groups[0].total
+
+    def _read_outputs(self, keys: Sequence[SeriesKey]) -> list[list[float]]:
+        solved = self._get_solved()
+        return [_read_series(solved, *key) for key in keys]
 
     def _get_solved(self) -> Network:
         if self._project is None:
