@@ -1284,7 +1284,7 @@ test("a raw solver option row and a framework flag are posted, and a value put b
 		{
 			solve_params: {
 				solver_options: { presolve: "off", random_seed: 7 },
-				assign_all_duals: true,
+				assign_all_duals: false,
 			},
 		},
 	]);
