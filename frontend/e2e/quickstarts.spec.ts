@@ -1,5 +1,6 @@
 import type { Page, TestInfo } from "@playwright/test";
 import {
+	type AxisSpec,
 	addComponent,
 	newNetwork,
 	newProject,
@@ -51,13 +52,20 @@ async function output(page: Page, row: string, column: string) {
 	return numberIn(await found.innerText());
 }
 
-const ONE_HOUR = { start: "2026-01-01T00:00", end: "2026-01-01T00:00" };
+// The shortest axis the form can define is a day, so one daily step stands for the
+// docs' single snapshot.
+const ONE_STEP: AxisSpec = {
+	start: "2026-01-01",
+	step: "Daily",
+	length: "1",
+	lengthUnit: "days",
+};
 
 async function buildQuickstart1(
 	page: Page,
 	testInfo: TestInfo,
 	network: string,
-	axis?: { start: string; end: string },
+	axis?: AxisSpec,
 ) {
 	await newProject(page, uniqueName(testInfo, "Quickstart 1"));
 	await newNetwork(page, network, axis);
@@ -126,7 +134,9 @@ async function buildQuickstart3(
 	await newProject(page, uniqueName(testInfo, "Quickstart 3"));
 	await newNetwork(page, network, {
 		start: "2011-01-01T00:00",
-		end: "2011-12-31T23:00",
+		step: "Hourly",
+		length: "1",
+		lengthUnit: "years",
 	});
 	await expect(
 		page
@@ -207,7 +217,7 @@ test("Quickstart 1, markets: built and solved in the UI, with the docs' dispatch
 	test.setTimeout(240_000);
 	// Arrange
 	const network = "Markets";
-	await buildQuickstart1(page, testInfo, network, ONE_HOUR);
+	await buildQuickstart1(page, testInfo, network, ONE_STEP);
 
 	// Act
 	await runToResults(page, network, 120_000);
@@ -251,7 +261,7 @@ test("Quickstart 2, power flow: the optimisation built and solved in the UI, wit
 	// Arrange
 	await newProject(page, uniqueName(testInfo, "Quickstart 2"));
 	const network = "Power flow";
-	await newNetwork(page, network, ONE_HOUR);
+	await newNetwork(page, network, ONE_STEP);
 	for (const zone of ["zone_1", "zone_2", "zone_3"]) {
 		await addComponent(page, network, {
 			type: "Bus",

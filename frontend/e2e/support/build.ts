@@ -22,11 +22,37 @@ export async function newProject(page: Page, name: string) {
 	).toBeVisible();
 }
 
-export async function newNetwork(
-	page: Page,
-	name: string,
-	axis?: { start: string; end: string },
-) {
+export interface AxisSpec {
+	/** `YYYY-MM-DDTHH:MM` for an hourly step, `YYYY-MM-DD` for a daily one. */
+	start: string;
+	step: "Hourly" | "Daily";
+	length: string;
+	lengthUnit: "days" | "years";
+}
+
+/** Fills the Define form of a dialog that holds a Time axis group. */
+export async function defineAxis(dialog: Locator, axis: AxisSpec) {
+	const group = dialog.getByRole("group", { name: "Time axis" });
+	await group.getByRole("tab", { name: "Define" }).click();
+	await group.getByRole("combobox", { name: "Step" }).click();
+	await dialog
+		.page()
+		.getByRole("option", { name: axis.step, exact: true })
+		.click();
+	await group.getByLabel("Starts").fill(axis.start);
+	await group.getByLabel("Length", { exact: true }).fill(axis.length);
+	await group.getByRole("combobox", { name: "Length unit" }).click();
+	await dialog
+		.page()
+		.getByRole("option", {
+			name:
+				axis.length === "1" ? axis.lengthUnit.slice(0, -1) : axis.lengthUnit,
+			exact: true,
+		})
+		.click();
+}
+
+export async function newNetwork(page: Page, name: string, axis?: AxisSpec) {
 	await page
 		.getByRole("banner")
 		.getByRole("button", { name: "New network" })
@@ -34,13 +60,7 @@ export async function newNetwork(
 	const dialog = page.getByRole("dialog", { name: "New network" });
 	await dialog.getByLabel("Name").fill(name);
 	if (axis !== undefined) {
-		await dialog
-			.getByRole("group", { name: "Time axis" })
-			.getByRole("tab", { name: "Define" })
-			.click();
-		await dialog.getByLabel("Start").fill(axis.start);
-		await dialog.getByLabel("End (inclusive)").fill(axis.end);
-		await dialog.getByRole("button", { name: "Hourly" }).click();
+		await defineAxis(dialog, axis);
 	}
 	await dialog.getByRole("button", { name: "Create network" }).click();
 	await expect(
