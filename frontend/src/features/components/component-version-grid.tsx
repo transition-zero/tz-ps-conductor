@@ -19,6 +19,7 @@ import { Skeleton } from "#/ui/components/skeleton";
 import type { DraftRow } from "./draft/draft";
 import {
 	ColumnChooser,
+	outputNames,
 	requiredNames,
 	useColumnChoice,
 } from "./grid/column-chooser";
@@ -155,6 +156,7 @@ export function ComponentVersionGrid({
 		[types.data],
 	);
 	const pinned = useMemo(() => requiredNames(fields), [fields]);
+	const outputFields = useMemo(() => outputNames(fields), [fields]);
 	const [widthsReset, setWidthsReset] = useState(0);
 	const [gridWidth, setGridWidth] = useState(0);
 	const defaults = useMemo(
@@ -173,7 +175,7 @@ export function ComponentVersionGrid({
 		type,
 		defaults,
 		pinned,
-		"solved",
+		outputFields,
 	);
 	const networkRead = useQuery(
 		getGetNetworkQueryOptions(project, network, { version }),

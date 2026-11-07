@@ -11,11 +11,10 @@ import {
 	PopoverTrigger,
 } from "#/ui/components/popover";
 
-// A view keeps its own choice: the solved grid's fields include outputs.
-const storageKey = (framework: string, type: string, view?: string) =>
-	`composer.columns.${framework}/${type}${view === undefined ? "" : `#${view}`}`;
+const storageKey = (framework: string, type: string) =>
+	`composer.columns.${framework}/${type}`;
 
-function readChoice(key: string): Set<string> | undefined {
+function readStored(key: string): Set<string> | undefined {
 	try {
 		const stored = localStorage.getItem(key);
 		if (stored === null) {
@@ -28,6 +27,35 @@ function readChoice(key: string): Set<string> | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+// The solved grid once kept its own choice under this suffix. Its outputs join the
+// type's one choice, and its inputs only where the type had no choice of its own.
+const LEGACY_SUFFIX = "#solved";
+
+function readChoice(
+	key: string,
+	outputs: ReadonlySet<string>,
+): Set<string> | undefined {
+	const current = readStored(key);
+	const solved = readStored(key + LEGACY_SUFFIX);
+	if (solved === undefined) {
+		return current;
+	}
+	const merged =
+		current === undefined
+			? solved
+			: new Set([
+					...current,
+					...[...solved].filter((name) => outputs.has(name)),
+				]);
+	writeChoice(key, merged);
+	try {
+		localStorage.removeItem(key + LEGACY_SUFFIX);
+	} catch {
+		// Blocked storage keeps the old key; it is read again next time.
+	}
+	return merged;
 }
 
 function writeChoice(key: string, visible: ReadonlySet<string> | undefined) {
@@ -48,16 +76,16 @@ export function useColumnChoice(
 	type: string,
 	defaults: ReadonlySet<string>,
 	pinned: ReadonlySet<string>,
-	view?: string,
+	outputs: ReadonlySet<string>,
 ) {
-	const key = storageKey(framework, type, view);
+	const key = storageKey(framework, type);
 	const [chosen, setChosen] = useState(() => ({
 		key,
-		visible: readChoice(key),
+		visible: readChoice(key, outputs),
 	}));
 	let current = chosen.visible;
 	if (chosen.key !== key) {
-		current = readChoice(key);
+		current = readChoice(key, outputs);
 		setChosen({ key, visible: current });
 	}
 	const choose = (visible: ReadonlySet<string> | undefined) => {
@@ -115,6 +143,9 @@ export const isRequired = (field: FieldDescription) => field.required === true;
 
 export const requiredNames = (fields: readonly FieldDescription[]) =>
 	new Set(fields.filter(isRequired).map((field) => field.name));
+
+export const outputNames = (fields: readonly FieldDescription[]) =>
+	new Set(fields.filter((field) => field.is_output).map((field) => field.name));
 
 export function ColumnChooser({
 	fields,
