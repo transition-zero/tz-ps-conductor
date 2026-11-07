@@ -190,6 +190,10 @@ export function inDeclaredOrder(
 	description: ComponentTypeDescription,
 	fields: readonly FieldDescription[],
 ): FieldDescription[] {
+	const patterns = description.port_families.map((family) => ({
+		pattern: new RegExp(family.pattern),
+		base: family.base,
+	}));
 	const place = (field: FieldDescription) => {
 		const named = description.fields.findIndex(
 			(each) => each.name === field.name,
@@ -197,10 +201,11 @@ export function inDeclaredOrder(
 		if (named >= 0) {
 			return named;
 		}
-		const family = description.port_families.find((each) =>
-			new RegExp(each.pattern).test(field.name),
-		);
+		const family = patterns.find((each) => each.pattern.test(field.name));
 		return description.fields.findIndex((each) => each.name === family?.base);
 	};
-	return [...fields].sort((a, b) => place(a) - place(b));
+	return fields
+		.map((field) => ({ field, position: place(field) }))
+		.sort((a, b) => a.position - b.position)
+		.map(({ field }) => field);
 }

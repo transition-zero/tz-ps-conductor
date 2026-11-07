@@ -616,7 +616,7 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("checkbox")).toBeNull();
 });
 
-test("the solved grid's column picker lists an output after the input it is paired with, in that input's group", async () => {
+test("the solved grid's column picker lists a group's fields in the order the type declares them", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(SUCCEEDED);
@@ -837,7 +837,7 @@ test("the solved grid shows each output family member a row or a series holds, a
 	expect(screen.queryByTestId(gridTestId.headerCell("flow_cap"))).toBeNull();
 });
 
-test("the solved grid shows the ranked outputs in rank order, after the ranked inputs", async () => {
+test("the solved grid shows the ranked outputs in rank order, after the ranked inputs, and an output ranked apart from its paired input beside it", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(SUCCEEDED);
@@ -846,6 +846,7 @@ test("the solved grid shows the ranked outputs in rank order, after the ranked i
 		p_nom: 2,
 		p_max_out: 2,
 		p: 1,
+		installed_capacity: 1,
 	};
 	server.use(
 		getGetFrameworkComponentTypeMockHandler(({ params }) =>
@@ -853,7 +854,14 @@ test("the solved grid shows the ranked outputs in rank order, after the ranked i
 				? BUS
 				: {
 						...GENERATOR,
-						fields: GENERATOR.fields.map((described) => ({
+						fields: [
+							...GENERATOR.fields,
+							field("installed_capacity", {
+								display_name: "Installed Capacity",
+								is_output: true,
+								paired_input: "p_nom",
+							}),
+						].map((described) => ({
 							...described,
 							default_rank: ranks[described.name] ?? null,
 						})),
@@ -872,7 +880,7 @@ test("the solved grid shows the ranked outputs in rank order, after the ranked i
 				.getByTestId(gridTestId.headerCell(id))
 				.getAttribute("aria-colindex"),
 		);
-	const order = ["bus", "p_nom", "p", "p_max_out"];
+	const order = ["bus", "p_nom", "installed_capacity", "p", "p_max_out"];
 	expect(order.map(column)).toEqual(order.map(column).sort((a, b) => a - b));
 });
 
