@@ -56,7 +56,11 @@ import { type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import type { FieldHelper } from "./field-helper";
 import { planCells, toastSkipped } from "./grid/bulk-edit";
-import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
+import {
+	ColumnChooser,
+	requiredNames,
+	useColumnChoice,
+} from "./grid/column-chooser";
 import {
 	componentColumns,
 	DRAFT_ROW_CLASSES,
@@ -68,6 +72,7 @@ import { draftEdits } from "./grid/draft-edits";
 import {
 	defaultColumns,
 	gridFields,
+	inDeclaredOrder,
 	isSeriesCapable,
 	NO_SERIES,
 	referenceTargets,
@@ -200,10 +205,16 @@ export function ComponentTypeGridPage({
 		() => gridFields(description, bodies, { series }),
 		[description, bodies, series],
 	);
+	const listed = useMemo(
+		() => inDeclaredOrder(description, fields),
+		[description, fields],
+	);
 	const { names: typeNames, tokens } = useMemo(
 		() => typeMaps(types.items),
 		[types],
 	);
+	const pinned = useMemo(() => requiredNames(fields), [fields]);
+	const [widthsReset, setWidthsReset] = useState(0);
 	const [gridWidth, setGridWidth] = useState(0);
 	const defaults = useMemo(
 		() =>
@@ -216,7 +227,7 @@ export function ComponentTypeGridPage({
 			),
 		[fields, bodies, gridWidth, series, tokens],
 	);
-	const [visible, choose] = useColumnChoice(framework, type, defaults);
+	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
 	const [adding, setAdding] = useState(add);
 	const [importing, setImporting] = useState<{
 		dropped: FileDrop | undefined;
@@ -433,6 +444,7 @@ export function ComponentTypeGridPage({
 						exportName={`${network}-${type}`}
 						exportRow={exportedRow}
 						onMeasured={setGridWidth}
+						widthsReset={widthsReset}
 						selection={{ selected, onChange: select }}
 						summary={summaryOf(count, selected.length, seriesIndex.isError)}
 						actions={
@@ -469,9 +481,10 @@ export function ComponentTypeGridPage({
 									/>
 								)}
 								<ColumnChooser
-									fields={fields}
+									fields={listed}
 									visible={visible}
 									onChange={choose}
+									onResetWidths={() => setWidthsReset((count) => count + 1)}
 								/>
 								<Button
 									variant="outline"

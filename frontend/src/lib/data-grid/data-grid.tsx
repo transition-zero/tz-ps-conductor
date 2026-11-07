@@ -104,6 +104,9 @@ interface DataGridProps<TRow> {
 	onPaste?: (cells: PastedCell[]) => void;
 	// The grid's width in pixels, once, when it first renders.
 	onMeasured?: (width: number) => void;
+	// Each change restores every column to the width its definition gives, which drops
+	// what a person dragged. Sort and column order stay.
+	widthsReset?: number;
 	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
 	// Ctrl/Cmd+A, and copy it. Columns that are not navigable, or hold no value, are
 	// never in it. Escape, a sort and a filter clear it.
@@ -261,6 +264,7 @@ export function DataGrid<TRow>({
 	onCellFocused,
 	onPaste,
 	onMeasured,
+	widthsReset,
 	cellRange = false,
 	menuItems,
 	onCellRangeClear,
@@ -310,6 +314,26 @@ export function DataGrid<TRow>({
 		() => columns.map((column) => toColDef(column, edition)),
 		[columns, edition],
 	);
+	const resetSeen = useRef(widthsReset);
+	useEffect(() => {
+		if (resetSeen.current === widthsReset) {
+			return;
+		}
+		resetSeen.current = widthsReset;
+		grid.current?.api.applyColumnState({
+			state: columnDefs.flatMap((def) => {
+				const colId = def.colId ?? def.field;
+				if (colId === undefined) {
+					return [];
+				}
+				return [
+					def.flex === undefined
+						? { colId, width: def.width }
+						: { colId, flex: def.flex },
+				];
+			}),
+		});
+	}, [widthsReset, columnDefs]);
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
 		[rowId],

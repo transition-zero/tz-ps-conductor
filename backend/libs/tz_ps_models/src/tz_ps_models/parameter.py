@@ -12,9 +12,9 @@ Framework-neutral: no pandas/pypsa import.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
 from pydantic import (
@@ -28,6 +28,7 @@ from tz_ps_expressions import AttributeKind
 
 from tz_ps_models.errors import (
     BreakpointOrderError,
+    GroupOrderError,
     MalformedParameterError,
     ValueCountError,
 )
@@ -106,6 +107,47 @@ class ParameterGroup(StrEnum):
     TIME = "time"
     SPORES = "spores"
     RESULTS = "results"
+
+
+_Row = TypeVar("_Row")
+
+
+def build_group_order(
+    rows: Sequence[_Row],
+    *,
+    name: Callable[[_Row], str],
+    is_input: Callable[[_Row], bool],
+    group: Callable[[_Row], ParameterGroup | None],
+    paired_input: Callable[[_Row], str | None],
+    rank: Callable[[_Row], int] | None = None,
+) -> list[_Row]:
+    """The rows in the order a client lists them.
+
+    Groups follow the ``ParameterGroup`` order. Within a group the inputs keep their given
+    order, or follow ``rank`` where it is given, each paired output sits straight after its
+    input, and an output with no paired input comes last. Raises GroupOrderError on a row with no
+    group or a pairing to an absent input.
+    """
+    for row in rows:
+        if group(row) is None:
+            raise GroupOrderError(f"{name(row)!r} has no attribute group")
+    ranked = rows if rank is None else sorted(rows, key=rank)
+    outputs_by_input: dict[str, list[_Row]] = {}
+    for row in ranked:
+        if (input_name := paired_input(row)) is not None:
+            outputs_by_input.setdefault(input_name, []).append(row)
+    placed: list[_Row] = []
+    for row in ranked:
+        if paired_input(row) is None:
+            placed.append(row)
+            placed.extend(outputs_by_input.get(name(row), ()))
+    if len(placed) != len(rows):
+        raise GroupOrderError("a paired output names an input that is not among the rows")
+    group_rank = {member: i for i, member in enumerate(ParameterGroup)}
+    return sorted(
+        placed,
+        key=lambda r: (group_rank[group(r)], not is_input(r) and paired_input(r) is None),  # type: ignore[index]
+    )
 
 
 class CurveSupport(BaseModel):
