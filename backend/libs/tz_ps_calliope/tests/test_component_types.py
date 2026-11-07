@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.component_types import DERIVED_INPUTS, NODE_ONLY_INPUTS, TECH_ONLY_INPUTS
 from tz_ps_calliope.registry import load_registry
-from tz_ps_models import ComponentType, SeriesSupport
+from tz_ps_models import ComponentType, ParameterGroup, SeriesSupport
 
 
 def _types() -> dict[str, ComponentType]:
@@ -117,3 +117,42 @@ def test_a_family_pattern_matches_a_bracketed_member_in_full(
     ]
 
     assert matched == ([] if family is None else [family])
+
+
+def test_every_attribute_of_every_type_has_a_group() -> None:
+    ungrouped = [
+        (component_type.name, parameter.name)
+        for component_type in _types().values()
+        for parameter in component_type.parameter_types
+        if parameter.group is None
+    ]
+
+    assert ungrouped == []
+
+
+@pytest.mark.parametrize("type_name", ["Global", "Node", "TechNode", "Tech"])
+def test_attributes_come_in_group_order(type_name: str) -> None:
+    order = list(ParameterGroup)
+
+    groups = [
+        order.index(parameter.group)
+        for parameter in _types()[type_name].parameter_types
+        if parameter.group is not None
+    ]
+
+    assert groups == sorted(groups)
+
+
+@pytest.mark.parametrize(
+    ("output", "after"),
+    [
+        ("flow_cap", "flow_cap_max"),
+        ("cost_investment_flow_cap", "cost_flow_cap"),
+    ],
+)
+def test_a_paired_output_comes_straight_after_its_input(output: str, after: str) -> None:
+    names = [parameter.name for parameter in _types()["Tech"].parameter_types]
+    parameter = _types()["Tech"].find_parameter_type(output)
+
+    assert names[names.index(after) + 1] == output
+    assert parameter is not None and parameter.paired_input == after

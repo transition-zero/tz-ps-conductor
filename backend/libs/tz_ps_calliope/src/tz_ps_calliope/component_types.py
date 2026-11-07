@@ -22,6 +22,12 @@ from tz_ps_models.parameter import (
 )
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
+from tz_ps_calliope.attribute_groups import (
+    GROUP_BY_NAME,
+    IDENTITY_GROUP,
+    ORDER,
+    PAIRED_INPUTS,
+)
 from tz_ps_calliope.attribute_names import sort_dimensions
 from tz_ps_calliope.registry import Dtype, Entry, EntryKind, Registry
 
@@ -104,7 +110,10 @@ def _build_component_type(
         description=description,
         parameter_types=(
             *_build_identity_fields(name),
-            *(_build_parameter_type(entry) for entry in declared),
+            *sorted(
+                (_build_parameter_type(entry) for entry in declared),
+                key=lambda parameter_type: ORDER.get(parameter_type.name, len(ORDER)),
+            ),
         ),
         port_families=tuple(_build_families(declared, name)),
     )
@@ -162,6 +171,7 @@ def _build_reference_field(name: str, target: str) -> ParameterType:
         kind=AttributeKind.INPUT,
         required=True,
         references=_build_required_reference(target),
+        group=IDENTITY_GROUP,
     )
 
 
@@ -190,6 +200,8 @@ def _build_parameter_type(entry: Entry) -> ParameterType:
         references=_build_required_reference(NODE)
         if entry.name in ("link_from", "link_to")
         else None,
+        group=GROUP_BY_NAME.get(entry.name),
+        paired_input=PAIRED_INPUTS.get(entry.name),
     )
 
 
