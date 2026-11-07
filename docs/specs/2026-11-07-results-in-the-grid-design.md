@@ -439,6 +439,48 @@ estimate is refitted with the new numbers if they move it.
 
 **Decided:** A. At most 20% more peak RSS on Iberia, and no quickstart over the solve memory limit; above that, stop and bring the numbers to the owner. By @jdunkerley, 2026-11-07.
 
+#### Measured (decision 8's first step)
+
+`backend/ci_scripts/measure_duals_memory.py` solves each network through `LocalProcessSolver`
+and the PyPSA solver with HiGHS, once with the shipped options and once with
+`assign_all_duals`, in a process of its own each time, five repeats with the two settings
+alternating. It reads the solve process's peak RSS from the operating system and samples its
+footprint. Rerun it with `uv run python ci_scripts/measure_duals_memory.py --repeats 5` from
+`backend/`. Apple M3 Max, 36 GiB, macOS 27.2, PyPSA 1.4.0, linopy 0.9.1, HiGHS 1.15.1, load
+average 2.9 to 5.5 over the run. Medians, with the minimum to the maximum of the five.
+Iberia is the e2e seed's network; its year repeats the seed's day of wind for 8,760 hours.
+Quickstart 3 uses the committed synthetic solar year (`tests/fixtures/example_3_solar.csv`),
+not model.energy's series.
+
+| Network | Peak RSS off, MiB | Peak RSS on, MiB | Change | Footprint off to on, MiB | Solve s off to on |
+| --- | --- | --- | --- | --- | --- |
+| Quickstart 1 (1 hour) | 388 (388-389) | 389 (388-389) | +0.2% | 290 to 290 | 3.1 to 3.1 |
+| Quickstart 2 (1 hour) | 389 (388-390) | 390 (390-391) | +0.2% | 291 to 291 | 3.1 to 3.2 |
+| Quickstart 3 (8,760 hours) | 521 (520-567) | 547 (520-559) | +5.0% | 422 to 448 | 4.2 to 4.2 |
+| Iberia, the seed's day | 395 (393-396) | 395 (394-397) | +0.1% | 295 to 296 | 3.3 to 3.3 |
+| Iberia, a year | 748 (743-798) | 752 (748-811) | +0.6% | 649 to 653 | 3.7 to 3.7 |
+
+The solve memory limit on this machine is 9.6 GiB (the default share of 36 GiB), and the
+largest peak is 0.55 GiB.
+
+The size estimate's error against the peak footprint (estimate over measured, less one):
+
+| Network | Estimate MiB | Error off | Error on |
+| --- | --- | --- | --- |
+| Quickstart 1 | 400 | +38.1% | +37.7% |
+| Quickstart 2 | 400 | +37.7% | +37.3% |
+| Quickstart 3 | 500 | +18.5% | +11.6% |
+| Iberia, the seed's day | 401 | +35.9% | +35.7% |
+| Iberia, a year | 834 | +28.5% | +27.7% |
+
+**Verdict against decision 22: it passes.** Iberia's peak RSS rises 0.6% for a year of
+hours, against a bound of 20%, and no quickstart is near the limit. The estimate over-states
+both ways, by less with the duals on, so it needs no change for the switch. These networks
+are small: a peak of 390 MiB is mostly the process's fixed part, so the result says the
+duals cost little here, and not what they cost on a network of tens of thousands of
+components, which no quickstart or the seed is. Rerun the script with such a network added
+to `CASES` before relying on the result for one.
+
 ### 23. A constraint's value when constants or variables move across — **Decided**
 
 Each solver puts every variable on one side before it adds the row. PyPSA moves every
