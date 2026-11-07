@@ -39,7 +39,10 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
-from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import NetworkMirror
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
+    NetworkMirror,
+    ProjectMirror,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     encode_segment,
@@ -57,6 +60,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.errors import GitCommandError
+from tz_ps_datawarehouse.warehouse import RESERVED_PROJECT
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
@@ -106,7 +110,10 @@ def _add_a_bus(warehouses: Warehouses, held: VersionId, name: str) -> VersionId:
 
 
 @contextmanager
-def _contended_record_lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
+def _contended_record_lock(
+    monkeypatch: pytest.MonkeyPatch,
+    mirror_class: type[NetworkMirror | ProjectMirror] = NetworkMirror,
+) -> Iterator[threading.Event]:
     """An event set once a second thread reaches the record lock while another is
     inside it.
 
@@ -122,13 +129,13 @@ def _contended_record_lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[threadin
     every read whose result decides the error has already run by then, and the only
     thing left between the two is the lock itself.
     """
-    real_held = NetworkMirror.hold
+    real_held = mirror_class.hold
     inside: set[int] = set()
     guard = threading.Lock()
     contended = threading.Event()
 
     @contextmanager
-    def signalling_held(mirror: NetworkMirror, key: NetworkKey) -> Iterator[None]:
+    def signalling_held(mirror: Any, key: Any) -> Iterator[None]:
         with guard:
             inside.add(threading.get_ident())
             if len(inside) > 1:
@@ -140,7 +147,7 @@ def _contended_record_lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[threadin
             with guard:
                 inside.discard(threading.get_ident())
 
-    monkeypatch.setattr(NetworkMirror, "hold", signalling_held)
+    monkeypatch.setattr(mirror_class, "hold", signalling_held)
     yield contended
 
 
@@ -1008,6 +1015,57 @@ def _let_another_creator_land_mid_project_commit(warehouses: Warehouses) -> None
         return commit_sha
 
     projects._commit_project_onto = commit_then_hand_over  # type: ignore[method-assign]
+
+
+class TestAReaderMeetsTheUnassignedProjectBeingMaterialized:
+    """The first read of the unassigned project writes it. A second read that arrives
+    meanwhile waits for every part of that write, so none outlives its answer."""
+
+    @pytest.mark.parametrize("held_in", ["update_refs", "record_mirror_publish"])
+    def test_the_reader_waits_and_commits_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held_in: str
+    ) -> None:
+        # Arrange
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        projects = GitJsonProjectWarehouse(tmp_path, networks)
+        entered = threading.Event()
+        release = threading.Event()
+        real_call = getattr(_git, held_in)
+
+        def held_call(*args: Any) -> Any:
+            monkeypatch.setattr(_git, held_in, real_call)
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            return real_call(*args)
+
+        monkeypatch.setattr(_git, held_in, held_call)
+
+        # Act
+        with (
+            _contended_record_lock(monkeypatch, ProjectMirror) as at_the_lock,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            materializing = pool.submit(projects.get, RESERVED_PROJECT)
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(materializing)
+            reading = pool.submit(projects.get, RESERVED_PROJECT)
+            reached_the_lock = at_the_lock.wait(timeout=_HELD_WRITE_SECONDS)
+            release.set()
+            materializing.result(timeout=_HELD_WRITE_SECONDS)
+            reading.result(timeout=_HELD_WRITE_SECONDS)
+
+        # Assert
+        assert reached_the_lock, "the reader answered without waiting for the write"
+        ref = GitJsonProjectWarehouse.build_project_current_ref(
+            encode_project_segment(RESERVED_PROJECT)
+        )
+        commits = subprocess.run(
+            ["git", "rev-list", "--count", ref],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        assert int(commits) == 1
 
 
 class TestAStaleParentOnTheNonVersionedAdapter:
