@@ -481,6 +481,24 @@ duals cost little here, and not what they cost on a network of tens of thousands
 components, which no quickstart or the seed is. Rerun the script with such a network added
 to `CASES` before relying on the result for one.
 
+#### Measured on SciGrid-DE (owner decision, 2026-11-07)
+
+The owner asked for a network of hundreds of buses. The script's `scigrid-de` case is PyPSA's
+bundled SciGrid-DE example (585 buses, 1,423 generators, 24 hours), exported to NetCDF and
+read through the composer's own file import. Five repeats with HiGHS on PyPSA 1.4.0, the two
+settings alternating, with a load average of 6 to 15, so the solve times carry that noise.
+
+| Setting | Peak RSS, MiB (min-max) | Peak footprint, MiB | Solve s |
+| --- | --- | --- | --- |
+| Off | 657 (621-724) | 533 | 27.6 |
+| On | 663 (641-697) | 553 | 25.4 |
+
+Peak RSS rises 0.9% and the footprint 3.8%. The size estimate is 934 MiB, which over-states
+the footprint by 69% to 75%.
+
+**Verdict against decision 22: it passes.** The rise is 0.9% against a bound of 20%, on a
+network of 585 buses and 1,423 generators.
+
 ### 23. A constraint's value when constants or variables move across — **Decided**
 
 Each solver puts every variable on one side before it adds the row. PyPSA moves every

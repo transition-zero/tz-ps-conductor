@@ -243,12 +243,27 @@ def build_iberia(hours: int) -> dict[str, Any]:
     }
 
 
+def build_scigrid_de() -> dict[str, Any]:
+    """PyPSA's bundled SciGrid-DE (585 buses, 1,423 generators, 24 hours), read through the
+    composer's file import."""
+    import pypsa
+
+    from tz_ps_composer import Network
+
+    with tempfile.TemporaryDirectory(prefix="scigrid-de-") as scratch:
+        path = Path(scratch) / "scigrid_de.nc"
+        pypsa.examples.scigrid_de().export_to_netcdf(path)
+        model = Network.load_network_file("PyPSA", path, name="scigrid-de").model
+    return model.model_dump(mode="json", exclude={"name", "framework_name"})
+
+
 CASES: dict[str, Callable[[], dict[str, Any]]] = {
     "quickstart-1": build_quickstart_1,
     "quickstart-2": build_quickstart_2,
     "quickstart-3": build_quickstart_3,
     "iberia-day": functools.partial(build_iberia, 24),
     "iberia-year": functools.partial(build_iberia, 8760),
+    "scigrid-de": build_scigrid_de,
 }
 
 
