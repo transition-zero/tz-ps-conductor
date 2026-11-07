@@ -119,6 +119,14 @@ def _write_module(site: Path, module: str, source: str) -> None:
     site.joinpath(*packages, f"{leaf}.py").write_text(source, encoding="utf-8")
 
 
+@pytest.fixture
+def set_recursion_limit() -> Iterator[Callable[[int], None]]:
+    """The limit is process-wide, so it is put back after the test."""
+    previous = sys.getrecursionlimit()
+    yield sys.setrecursionlimit
+    sys.setrecursionlimit(previous)
+
+
 @pytest.fixture(autouse=True)
 def _release_the_ambient_dependencies() -> Iterator[None]:
     """A run reads and writes the workflow run store under this test's home, which the next
