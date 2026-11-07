@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import pytest
-from tz_ps_models import ParameterGroup, build_group_order
+from tz_ps_models import GroupOrderError, ParameterGroup, build_group_order
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ def test_a_paired_output_follows_its_input_and_an_unpaired_output_comes_last() -
 
 def test_a_row_without_a_group_is_refused() -> None:
     # Act / Assert
-    with pytest.raises(ValueError, match="orphan"):
+    with pytest.raises(GroupOrderError, match="orphan"):
         _order([_Row("orphan", None)])
 
 
@@ -80,3 +80,12 @@ def test_a_rank_orders_the_inputs_of_a_group_and_leaves_pairs_after_their_input(
 
     # Assert
     assert [r.name for r in ordered] == ["b", "a", "a_out"]
+
+
+def test_a_paired_output_whose_input_is_absent_is_refused() -> None:
+    # Arrange
+    rows = [_Row("cap_opt", ParameterGroup.CAPACITY, is_input=False, paired_input="cap")]
+
+    # Act / Assert
+    with pytest.raises(GroupOrderError, match="not among the rows"):
+        _order(rows)

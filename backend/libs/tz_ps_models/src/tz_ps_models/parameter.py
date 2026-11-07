@@ -28,6 +28,7 @@ from tz_ps_expressions import AttributeKind
 
 from tz_ps_models.errors import (
     BreakpointOrderError,
+    GroupOrderError,
     MalformedParameterError,
     ValueCountError,
 )
@@ -124,20 +125,24 @@ def build_group_order(
 
     Groups follow the ``ParameterGroup`` order. Within a group the inputs keep their given
     order, or follow ``rank`` where it is given, each paired output sits straight after its
-    input, and an output with no paired input comes last. Raises ValueError on a row with no
+    input, and an output with no paired input comes last. Raises GroupOrderError on a row with no
     group or a pairing to an absent input.
     """
     for row in rows:
         if group(row) is None:
-            raise ValueError(f"{name(row)!r} has no attribute group")
+            raise GroupOrderError(f"{name(row)!r} has no attribute group")
     ranked = rows if rank is None else sorted(rows, key=rank)
+    outputs_by_input: dict[str, list[_Row]] = {}
+    for row in ranked:
+        if (input_name := paired_input(row)) is not None:
+            outputs_by_input.setdefault(input_name, []).append(row)
     placed: list[_Row] = []
     for row in ranked:
         if paired_input(row) is None:
             placed.append(row)
-            placed.extend(r for r in ranked if paired_input(r) == name(row))
+            placed.extend(outputs_by_input.get(name(row), ()))
     if len(placed) != len(rows):
-        raise ValueError("a paired output names an input that is not among the rows")
+        raise GroupOrderError("a paired output names an input that is not among the rows")
     group_rank = {member: i for i, member in enumerate(ParameterGroup)}
     return sorted(
         placed,
