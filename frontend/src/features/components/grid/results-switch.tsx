@@ -1,41 +1,20 @@
-import { useState } from "react";
-import { Toggle } from "#/ui/components/toggle";
+import { useId, useState } from "react";
+import { Label } from "#/ui/components/label";
+import { Switch } from "#/ui/components/switch";
 
-const storageKey = (framework: string, type: string) =>
-	`composer.results.${framework}/${type}`;
-
-function readShown(key: string): boolean {
-	try {
-		return localStorage.getItem(key) !== "off";
-	} catch {
-		return true;
+// Output columns follow the solve: shown when the current version holds one, hidden
+// when it holds none. A person's flip holds for the visit to `scope` and ends when
+// the solve state changes.
+export function useResultsShown(scope: string, solved: boolean) {
+	const [flip, setFlip] = useState<
+		{ scope: string; solved: boolean; shown: boolean } | undefined
+	>();
+	const live = flip?.scope === scope && flip.solved === solved;
+	if (flip !== undefined && !live) {
+		setFlip(undefined);
 	}
-}
-
-// Whether the output columns show, kept for the type apart from which of them are
-// ticked, so switching them off forgets nothing.
-export function useResultsShown(framework: string, type: string) {
-	const key = storageKey(framework, type);
-	const [state, setState] = useState(() => ({ key, shown: readShown(key) }));
-	let shown = state.shown;
-	if (state.key !== key) {
-		shown = readShown(key);
-		setState({ key, shown });
-	}
-	const show = (next: boolean) => {
-		try {
-			if (next) {
-				localStorage.removeItem(key);
-			} else {
-				localStorage.setItem(key, "off");
-			}
-		} catch {
-			// Storage can be full or blocked; the switch then lasts only while this grid
-			// shows this type.
-		}
-		setState({ key, shown: next });
-	};
-	return [shown, show] as const;
+	const show = (shown: boolean) => setFlip({ scope, solved, shown });
+	return [live ? flip.shown : solved, show] as const;
 }
 
 export function ResultsSwitch({
@@ -45,14 +24,13 @@ export function ResultsSwitch({
 	shown: boolean;
 	onChange: (shown: boolean) => void;
 }) {
+	const id = useId();
 	return (
-		<Toggle
-			variant="outline"
-			size="sm"
-			pressed={shown}
-			onPressedChange={onChange}
-		>
-			Results
-		</Toggle>
+		<div className="flex items-center gap-2">
+			<Switch id={id} size="sm" checked={shown} onCheckedChange={onChange} />
+			<Label htmlFor={id} className="cursor-pointer">
+				Results
+			</Label>
+		</div>
 	);
 }

@@ -340,7 +340,6 @@ test("a bool field flips with a click or Space, and resets to its default", asyn
 	await page.keyboard.press("ArrowRight");
 	await page.keyboard.press("ArrowRight");
 	await page.keyboard.press("ArrowRight");
-	await page.keyboard.press("ArrowRight");
 	await expect(cell(page, "es-wind", "p_nom_extendable")).toHaveClass(
 		/\bag-cell-focus\b/,
 	);

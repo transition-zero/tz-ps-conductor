@@ -156,7 +156,7 @@ const cell = (row: string, column: string) =>
 const header = (column: string) =>
 	screen.queryByTestId(gridTestId.headerCell(column));
 
-const resultsSwitch = () => screen.findByRole("button", { name: "Results" });
+const resultsSwitch = () => screen.findByRole("switch", { name: "Results" });
 
 async function openPicker() {
 	await userEvent.click(
@@ -199,7 +199,7 @@ describe("output columns in the editable grid", () => {
 		await waitFor(() => expect(screen.getAllByRole("textbox")).toHaveLength(2));
 	});
 
-	test("without a solve the output columns stay, empty, and the banner links to the solved version", async () => {
+	test("an unsolved type opens with no output columns, the switch off and the banner kept", async () => {
 		// Arrange
 		arrange({
 			outputs: UNSOLVED,
@@ -213,14 +213,109 @@ describe("output columns in the editable grid", () => {
 		await renderComponentGrid();
 
 		// Assert
-		expect(await cell("ES1-ccgt", "p_nom_opt")).toHaveTextContent("—");
-		expect(header("mu_upper")).toBeInTheDocument();
+		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,450");
+		expect(header("p_nom_opt")).not.toBeInTheDocument();
+		expect(header("mu_upper")).not.toBeInTheDocument();
+		expect(await resultsSwitch()).not.toBeChecked();
 		const banner = await screen.findByRole("status");
 		expect(banner).toHaveTextContent("Results are for v5");
 		expect(within(banner).getByRole("link", { name: "v5" })).toHaveAttribute(
 			"href",
 			"/projects/Iberia%202035/networks/iberia-base/versions/v-5?type=generators",
 		);
+	});
+
+	test("a solved type opens with its ticked outputs and the switch on", async () => {
+		// Arrange
+		arrange({ shown: ["bus", "p_nom", "p_nom_opt"] });
+
+		// Act
+		await renderComponentGrid();
+
+		// Assert
+		expect(await cell("ES1-ccgt", "p_nom_opt")).toHaveTextContent("3,600");
+		expect(header("mu_upper")).not.toBeInTheDocument();
+		expect(await resultsSwitch()).toBeChecked();
+	});
+
+	test("the switch is a real switch, named Results", async () => {
+		// Arrange
+		arrange();
+
+		// Act
+		await renderComponentGrid();
+
+		// Assert
+		expect(
+			await screen.findByRole("switch", { name: "Results" }),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Results" }),
+		).not.toBeInTheDocument();
+	});
+
+	test("a flip holds for the visit, is not stored and resets on a new visit", async () => {
+		// Arrange
+		arrange({ outputs: UNSOLVED });
+		const first = await renderComponentGrid();
+		await cell("ES1-ccgt", "p_nom");
+
+		// Act
+		await userEvent.click(await resultsSwitch());
+
+		// Assert
+		expect(await cell("ES1-ccgt", "p_nom_opt")).toHaveTextContent("—");
+		expect(await resultsSwitch()).toBeChecked();
+
+		// Act
+		const picker = await openPicker();
+		await userEvent.click(picker.getByRole("checkbox", { name: "Show P Nom" }));
+
+		// Assert
+		await waitFor(() => expect(header("p_nom")).not.toBeInTheDocument());
+		expect(header("p_nom_opt")).toBeInTheDocument();
+		expect(await resultsSwitch()).toBeChecked();
+		expect(
+			Object.keys(localStorage).filter((key) => key.includes("results")),
+		).toEqual([]);
+
+		// Act
+		first.unmount();
+		await renderComponentGrid();
+
+		// Assert
+		expect(await resultsSwitch()).not.toBeChecked();
+		expect(header("p_nom_opt")).not.toBeInTheDocument();
+	});
+
+	test("a flip lasts only until the solve state changes", async () => {
+		// Arrange
+		arrange();
+		let outputs: ComponentOutputs = SOLVED;
+		server.use(
+			getListComponentsMockHandler(() =>
+				componentPage(GENERATORS, { versionId: "v-8", outputs }),
+			),
+		);
+		const { queryClient } = await renderComponentGrid();
+		await cell("ES1-ccgt", "p_nom_opt");
+		await userEvent.click(await resultsSwitch());
+		await waitFor(() => expect(header("p_nom_opt")).not.toBeInTheDocument());
+
+		// Act
+		outputs = UNSOLVED;
+		await queryClient.invalidateQueries();
+
+		// Assert
+		await waitFor(async () => expect(await resultsSwitch()).not.toBeChecked());
+
+		// Act
+		outputs = SOLVED;
+		await queryClient.invalidateQueries();
+
+		// Assert
+		expect(await cell("ES1-ccgt", "p_nom_opt")).toHaveTextContent("3,600");
+		expect(await resultsSwitch()).toBeChecked();
 	});
 
 	test("no banner where the storage keeps one version", async () => {
@@ -235,7 +330,7 @@ describe("output columns in the editable grid", () => {
 		await renderComponentGrid();
 
 		// Assert
-		expect(await cell("ES1-ccgt", "p_nom_opt")).toHaveTextContent("—");
+		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,450");
 		expect(screen.queryByRole("status")).not.toBeInTheDocument();
 	});
 
@@ -243,7 +338,7 @@ describe("output columns in the editable grid", () => {
 		// Arrange
 		arrange({ outputs: UNSOLVED });
 		const unsolved = await renderComponentGrid();
-		await cell("ES1-ccgt", "p_nom_opt");
+		await cell("ES1-ccgt", "p_nom");
 
 		// Assert
 		expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -306,7 +401,7 @@ describe("output columns in the editable grid", () => {
 		arrange({ shown: ["bus", "p_nom", "p_nom_opt", "p"] });
 		await renderComponentGrid();
 		await cell("ES1-ccgt", "p_nom_opt");
-		expect(await resultsSwitch()).toHaveAttribute("aria-pressed", "true");
+		expect(await resultsSwitch()).toBeChecked();
 
 		// Act
 		await userEvent.click(await resultsSwitch());
@@ -315,7 +410,7 @@ describe("output columns in the editable grid", () => {
 		await waitFor(() => expect(header("p_nom_opt")).not.toBeInTheDocument());
 		expect(header("p")).not.toBeInTheDocument();
 		expect(header("p_nom")).toBeInTheDocument();
-		expect(await resultsSwitch()).toHaveAttribute("aria-pressed", "false");
+		expect(await resultsSwitch()).not.toBeChecked();
 
 		// Act
 		await userEvent.click(await resultsSwitch());
@@ -342,7 +437,7 @@ describe("output columns in the editable grid", () => {
 		// Assert
 		expect(await cell("ES1-ccgt", "mu_upper")).toHaveTextContent("7");
 		expect(header("p_nom_opt")).toBeInTheDocument();
-		expect(await resultsSwitch()).toHaveAttribute("aria-pressed", "true");
+		expect(await resultsSwitch()).toBeChecked();
 	});
 
 	test("the picker lists an output after its input, in the input's group", async () => {

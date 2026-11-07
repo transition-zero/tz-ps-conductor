@@ -144,8 +144,14 @@ the design artifact.
 
 **Decided:** the current version's only. Outputs are empty when the version holds no solve,
 with a banner that links read-only to the version that does. Old numbers are never shown
-beside new inputs. Output columns stay in place when empty, so the layout does not jump.
-By @jdunkerley, 2026-11-07, from the review of the design artifact.
+beside new inputs. By @jdunkerley, 2026-11-07, from the review of the design artifact.
+
+**Amended** by @jdunkerley, 2026-11-07, from the review of #1619. Output columns are hidden
+when the current version holds no solve and shown when it holds one, so they no longer stay
+in place while empty. The Results control is a real switch. A person's flip of it holds for
+the visit to the page and ends when they leave or the solve state changes; it is not stored.
+The banner still shows when there is no solve and history is kept. The picker's per-type
+choice of which outputs to show is unchanged.
 
 ### 3. What a draft does to the outputs — **Decided**
 
@@ -472,7 +478,7 @@ estimate is refitted with the new numbers if they move it.
 | Each custom constraint answers its value and slack, single-row and per cell, on PyPSA and Calliope | Library tests through each solver's public solve; HTTP scenario on `GET …/results` |
 | A GlobalConstraint answers its value, slack, dual and binding | HTTP scenario on a solved PyPSA network |
 | A draft custom statistic is worked out against a run without a save | HTTP scenario on `POST /runs/{id}/derived-values:calculate` |
-| Output columns sit after their inputs, stay empty without a solve, and blank on a drafted row only | MSW test of the components page |
+| Output columns sit after their inputs, are hidden without a solve, and blank on a drafted row only | MSW test of the components page |
 | The Results switch hides every output and keeps the choice | MSW test of the components page |
 | An older version opens read-only, with a Latest version link | MSW test of the components route with `?version=` |
 | A derived-values save leaves the Latest run card unchanged | MSW test of the network page |

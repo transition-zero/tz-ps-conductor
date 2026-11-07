@@ -293,7 +293,10 @@ export function ComponentTypeGridPage({
 		pinned,
 		outputFields,
 	);
-	const [resultsShown, showResults] = useResultsShown(framework, type);
+	const [resultsShown, showResults] = useResultsShown(
+		`${project}/${network}/${type}`,
+		solved,
+	);
 	const visible = useMemo(
 		() =>
 			resultsShown
