@@ -17,6 +17,7 @@ import {
 	ComponentTypeVersionPage,
 	loadComponentTypeVersionPage,
 } from "./component-type-version-page";
+import { olderVersion } from "./older-version";
 
 // `add` opens the Add sheet once the page shows, as a link from elsewhere asks.
 // `version` is a version id; without it, or where it is the latest, the page edits.
@@ -36,17 +37,6 @@ export function readComponentTypeSearch(
 			? { version: String(version) }
 			: {}),
 	};
-}
-
-// Storage that keeps one version has no older one to open, so the request is ignored.
-function olderVersion(
-	version: string | undefined,
-	latest: string | null | undefined,
-	isHistoryKept: boolean,
-): string | undefined {
-	return isHistoryKept && version !== undefined && version !== latest
-		? version
-		: undefined;
 }
 
 export async function loadComponentTypePage(

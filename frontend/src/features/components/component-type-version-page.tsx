@@ -167,7 +167,10 @@ export function ComponentTypeVersionPage({
 		pinned,
 		outputFields,
 	);
-	const [resultsShown, showResults] = useResultsShown(framework, type);
+	const [resultsShown, showResults] = useResultsShown(
+		`${project}/${network}/${type}/${version}`,
+		saved.outputs?.status === "succeeded",
+	);
 	const visible = useMemo(
 		() =>
 			resultsShown

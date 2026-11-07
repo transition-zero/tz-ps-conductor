@@ -9,11 +9,13 @@ import {
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
+import { tree } from "#/test/explorer";
 import {
 	capabilities,
 	component,
@@ -24,10 +26,18 @@ import {
 	field,
 	network,
 	networkPage,
+	project,
+	projectPage,
 	runPage,
 	version,
 } from "#/test/fixtures";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { LABELS } from "#/test/series";
 import { server } from "#/test/server";
 
@@ -73,20 +83,26 @@ const BASE =
 function arrange(history: "kept" | "one version" = "kept") {
 	const reads: { version: string | null; outputs: string | null }[] = [];
 	server.use(
+		getListProjectsMockHandler(projectPage([project("Iberia 2035")])),
 		getGetCapabilitiesMockHandler(capabilities(history)),
 		getGetNetworkMockHandler(({ request }) =>
 			network("Iberia 2035", "iberia-base", {
 				version_id: new URL(request.url).searchParams.get("version") ?? "v-8",
 				timesteps: LABELS,
-				component_counts: { generators: 1 },
+				component_counts: { generators: 1, buses: 2 },
 			}),
 		),
 		getListNetworksMockHandler(
-			networkPage([network("Iberia 2035", "iberia-base")]),
+			networkPage([
+				network("Iberia 2035", "iberia-base", {
+					component_counts: { generators: 1, buses: 2 },
+				}),
+			]),
 		),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
 				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Bus", "buses"),
 			]),
 		),
 		getGetFrameworkComponentTypeMockHandler(GENERATOR),
@@ -156,6 +172,41 @@ describe("the components route at a named version", () => {
 		expect(screen.queryByRole("button", { name: /^Delete / })).toBeNull();
 	});
 
+	test("an older version that holds a solve shows its outputs with the switch on, and one that holds none hides them", async () => {
+		// Arrange
+		arrange();
+		const solved = await open("?version=v-5");
+		await cell("ES1-ccgt", "p_nom_opt");
+
+		// Assert
+		expect(
+			await screen.findByRole("switch", { name: "Results" }),
+		).toBeChecked();
+		solved.unmount();
+
+		// Arrange
+		server.use(
+			getListComponentsMockHandler(
+				componentPage(OLDER_ROWS, {
+					versionId: "v-5",
+					outputs: { status: "not_run", values: {}, series: {} },
+				}),
+			),
+		);
+
+		// Act
+		await open("?version=v-5");
+
+		// Assert
+		await cell("ES1-ccgt", "p_nom");
+		expect(
+			screen.queryByTestId(gridTestId.headerCell("p_nom_opt")),
+		).not.toBeInTheDocument();
+		expect(
+			await screen.findByRole("switch", { name: "Results" }),
+		).not.toBeChecked();
+	});
+
 	test("the latest version stays editable, named or not", async () => {
 		// Arrange
 		arrange();
@@ -198,5 +249,62 @@ describe("the components route at a named version", () => {
 		expect(
 			await within(subtitle as HTMLElement).findByText("Version 5"),
 		).toBeInTheDocument();
+	});
+	test("switching type in the rail keeps the older version", async () => {
+		// Arrange
+		arrange();
+		const { router } = await open("?version=v-5");
+		await cell("ES1-ccgt", "p_nom");
+
+		// Act
+		await userEvent.click(await tree().findByRole("link", { name: /^Bus/ }));
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base/components/buses",
+			),
+		);
+		expect(router.state.location.search).toEqual({ version: "v-5" });
+		expect(await screen.findByText("Read-only")).toBeInTheDocument();
+	});
+
+	test("switching type in the breadcrumbs keeps the older version", async () => {
+		// Arrange
+		arrange();
+		const { router } = await open("?version=v-5");
+		await cell("ES1-ccgt", "p_nom");
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Generator" }),
+		);
+		await userEvent.click(await screen.findByRole("option", { name: /^Bus/ }));
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base/components/buses",
+			),
+		);
+		expect(router.state.location.search).toEqual({ version: "v-5" });
+	});
+
+	test("switching type on the latest version names no version", async () => {
+		// Arrange
+		arrange();
+		const { router } = await open("");
+		await cell("ES1-ccgt", "p_nom");
+
+		// Act
+		await userEvent.click(await tree().findByRole("link", { name: /^Bus/ }));
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base/components/buses",
+			),
+		);
+		expect(router.state.location.search).toEqual({});
 	});
 });
