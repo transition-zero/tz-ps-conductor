@@ -78,7 +78,7 @@ export function ConstraintFigures({
 	return (
 		<dl
 			aria-label="Results"
-			className="grid shrink-0 grid-cols-[repeat(3,minmax(5rem,auto))_minmax(6rem,auto)] gap-x-4 text-right tabular-nums"
+			className="grid shrink-0 grid-cols-[6rem_6rem_6rem_14rem] gap-x-4 text-right tabular-nums"
 		>
 			{FIGURES.map((label, index) => (
 				<div key={label}>
