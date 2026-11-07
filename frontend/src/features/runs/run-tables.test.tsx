@@ -473,6 +473,7 @@ describe("Derived values", () => {
 				derived_values: values,
 				measures_computing: computing,
 				measures_unavailable: unavailableMeasures,
+				is_live: true,
 			}),
 		);
 	}

@@ -55,8 +55,11 @@ def build_derived_value_results(
     results: DerivedValueResults,
     measures_computing: Sequence[str] = (),
     measures_unavailable: Sequence[UnavailableMeasure] = (),
+    *,
+    live_max_values: int,
 ) -> DerivedValueResultsBody:
     record = results.record
+    value_count = sum(record.component_counts.values()) * len(record.timesteps)
     return DerivedValueResultsBody(
         version_id=record.version.version_id,
         authoring_run_id=record.version.authoring_run_id,
@@ -64,6 +67,7 @@ def build_derived_value_results(
         derived_values=[_build_result(result) for result in results.results],
         measures_computing=list(measures_computing),
         measures_unavailable=list(measures_unavailable),
+        is_live=value_count <= live_max_values,
     )
 
 

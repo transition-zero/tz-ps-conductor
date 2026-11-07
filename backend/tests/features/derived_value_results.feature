@@ -117,3 +117,65 @@ Feature: Calculate a network's derived values from a solve's results
     And the derived values of the run are calculated
     Then the API answers 200
     And derived value "capacity" is the number 327
+
+  Scenario: A draft is worked out against a run, and saved nowhere
+    Given a running API against an empty versioned warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And the network's current version is remembered
+    And the derived values [{"name": "draft", "expression": "Generator[carrier=\"wind\"].p", "unit": "MWh"}] are drafted against the run
+    Then the API answers 200
+    And the derived values are "draft"
+    And derived value "draft" is in "MWh" over "components, time"
+    And derived value "draft" holds "wind_north: 20 then 20" over "components, time"
+    And the network is still at the version that was remembered
+    When the derived values of the run are calculated
+    Then the derived values are "total"
+
+  Scenario Outline: A draft with a problem answers it at its position, as the check does, <case>
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values [{"name": "draft", "expression": "<expression>"}] are drafted against the run
+    Then the API answers 200
+    And derived value "draft" is refused at position <position> with "<message>"
+    When the derived values [{"name": "draft", "expression": "<expression>"}] are checked against the network
+    Then the derived values check refuses "<message>" at position <position>
+
+    Examples:
+      | case                      | expression            | position | message                                                                    |
+      | a comparison              | sum(Generator.p) <= 5 | 17       | Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`. |
+      | a condition outside count | sum(Generator.p > 1)  | 4       | A condition can be used only inside `count`, `mean` or `where`.            |
+
+  Scenario: A draft that divides by zero is a problem of that draft only
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values [{"name": "per_mw", "expression": "Generator.p_nom / mean(Generator.p, over=time)"}, {"name": "total", "expression": "sum(Generator.p)"}] are drafted against the run
+    Then the API answers 200
+    And derived value "per_mw" has the problem "This divides by zero."
+    And derived value "total" is the number 80
+
+  Scenario: A draft against a run whose results the warehouse no longer keeps is refused as a read is
+    Given a running API against an empty unversioned warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And the derived values [{"name": "total", "expression": "sum(Generator.p)"}] are drafted against the run
+    Then the API answers 409
+    And the problem is a "results-expired"
+
+  Scenario: A draft against a run that does not exist is not found
+    Given a running API against an empty warehouse
+    When the derived values [{"name": "total", "expression": "sum(Generator.p)"}] are drafted against run "no-such-run"
+    Then the API answers 404
+    And the problem is a "run-not-found"
+
+  Scenario Outline: A draft is live while the network holds at most the limit of values, <case>
+    Given a running API against an empty versioned warehouse whose live evaluation takes at most <limit> values
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values [{"name": "total", "expression": "sum(Generator.p)"}] are drafted against the run
+    Then the API answers 200
+    And the drafts are <liveness>
+
+    Examples:
+      | case             | limit | liveness |
+      | at the limit     | 16    | live     |
+      | above the limit  | 15    | not live |
