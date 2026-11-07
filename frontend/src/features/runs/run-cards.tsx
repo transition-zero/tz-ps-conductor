@@ -118,6 +118,18 @@ export function RunCards({
 									Components
 								</VersionComponentsLink>
 							)}
+							{!replaced &&
+								(keepsHistory ? (
+									<VersionLink version={solved}>Constraints</VersionLink>
+								) : (
+									<Link
+										to="/projects/$project/networks/$name"
+										params={{ project: solved.project, name: solved.network }}
+										className="text-link"
+									>
+										Constraints
+									</Link>
+								))}
 							{run.network?.version_id != null && (
 								<span className="text-muted-foreground">
 									Solved from{" "}
