@@ -4,7 +4,7 @@ import {
 	RunPage,
 	type RunPageSearch,
 	readRunPageSearch,
-	redirectResultsTab,
+	redirectRemovedTab,
 } from "#/features/runs/run-page";
 import { ShellError } from "#/features/shell/shell-error";
 import { ShellNotFound } from "#/features/shell/shell-not-found";
@@ -13,7 +13,7 @@ import { ShellPending } from "#/features/shell/shell-pending";
 export const Route = createFileRoute("/_shell/runs/$id")({
 	validateSearch: (search): RunPageSearch => readRunPageSearch(search),
 	beforeLoad: ({ context, params, search }) =>
-		redirectResultsTab(context.queryClient, params.id, search),
+		redirectRemovedTab(context.queryClient, params.id, search),
 	loader: ({ context, params }) => loadRunPage(context.queryClient, params.id),
 	component: RunRoute,
 	pendingComponent: ShellPending,

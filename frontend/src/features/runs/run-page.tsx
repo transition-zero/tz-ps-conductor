@@ -68,20 +68,26 @@ type RunTab = ResultsTab;
 
 const NO_NETWORK: VersionRef = { project: "", network: "", version: "" };
 
-// `results` and `type` are what a link to the removed Results tab carries; the route
-// sends it to the components grid.
+// `results` and `type` are what a link to the removed Results tab carries, and
+// `constraints` what one to the removed Constraints tab does; the route redirects both.
+type RemovedTab = "results" | "constraints";
+
 export interface RunPageSearch {
-	tab?: RunTab | "results";
+	tab?: RunTab | RemovedTab;
 	type?: string;
+}
+
+function isRemovedTab(tab: unknown): tab is RemovedTab {
+	return tab === "results" || tab === "constraints";
 }
 
 export function readRunPageSearch(
 	search: Record<string, unknown>,
 ): RunPageSearch {
 	return {
-		...((search.tab === "results" ||
+		...((isRemovedTab(search.tab) ||
 			RESULTS_TABS.some((tab) => tab === search.tab)) && {
-			tab: search.tab as RunTab | "results",
+			tab: search.tab as RunTab | RemovedTab,
 		}),
 		...(typeof search.type === "string" && { type: search.type }),
 	};
@@ -96,12 +102,12 @@ function runQueryOptions(id: string) {
 	});
 }
 
-export async function redirectResultsTab(
+export async function redirectRemovedTab(
 	queryClient: QueryClient,
 	id: string,
 	search: RunPageSearch,
 ): Promise<void> {
-	if (search.tab !== "results") {
+	if (!isRemovedTab(search.tab)) {
 		return;
 	}
 	let solved: VersionRef | undefined;
@@ -109,6 +115,9 @@ export async function redirectResultsTab(
 		solved = solvedFrom(await queryClient.ensureQueryData(runQueryOptions(id)));
 	} catch {
 		return;
+	}
+	if (search.tab === "constraints") {
+		return redirectConstraintsTab(queryClient, id, solved);
 	}
 	const type =
 		solved === undefined
@@ -127,6 +136,39 @@ export async function redirectResultsTab(
 		to: "/projects/$project/networks/$name/components/$type",
 		params: { project: solved.project, name: solved.network, type },
 		search: { version: solved.version },
+		replace: true,
+	});
+}
+
+// The same targets as the Output version card's Constraints link.
+async function redirectConstraintsTab(
+	queryClient: QueryClient,
+	id: string,
+	solved: VersionRef | undefined,
+): Promise<void> {
+	if (solved === undefined) {
+		throw redirect({
+			to: "/runs/$id",
+			params: { id },
+			search: {},
+			replace: true,
+		});
+	}
+	const { network_history: history } = await loadCapabilities(queryClient);
+	if (!history.is_available) {
+		throw redirect({
+			to: "/projects/$project/networks/$name",
+			params: { project: solved.project, name: solved.network },
+			replace: true,
+		});
+	}
+	throw redirect({
+		to: "/projects/$project/networks/$name/versions/$version",
+		params: {
+			project: solved.project,
+			name: solved.network,
+			version: solved.version,
+		},
 		replace: true,
 	});
 }
@@ -177,7 +219,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 
 	const succeeded = run.status === "succeeded";
 	const tab: RunTab =
-		succeeded && search.tab !== undefined && search.tab !== "results"
+		succeeded && search.tab !== undefined && !isRemovedTab(search.tab)
 			? search.tab
 			: "log";
 	const solved = solvedFrom(run);

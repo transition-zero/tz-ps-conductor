@@ -576,6 +576,53 @@ describe("a link to the removed Results tab", () => {
 	});
 });
 
+describe("a link to the removed Constraints tab", () => {
+	test("opens the version page at the output version", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+
+		// Act
+		const { router } = await renderRun(`${PAGE}?tab=constraints`);
+
+		// Assert
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-base/versions/v-10",
+		);
+		expect(router.state.location.search).toEqual({});
+	});
+
+	test("opens the network page on storage that keeps one version", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		server.use(getGetCapabilitiesMockHandler(capabilities("one version")));
+
+		// Act
+		const { router } = await renderRun(`${PAGE}?tab=constraints`);
+
+		// Assert
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-base",
+		);
+		expect(router.state.location.search).toEqual({});
+	});
+
+	test("opens the run's Log where the run stored no results", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(FAILED);
+
+		// Act
+		const { router } = await renderRun(`${PAGE}?tab=constraints`);
+
+		// Assert
+		expect(router.state.location.pathname).toBe(`/runs/${ID}`);
+		expect(router.state.location.search).toEqual({});
+		expect(tab("Log")).toHaveAttribute("aria-selected", "true");
+	});
+});
+
 test("choosing a tab records it in the URL", async () => {
 	// Arrange
 	arrangeNetwork();
