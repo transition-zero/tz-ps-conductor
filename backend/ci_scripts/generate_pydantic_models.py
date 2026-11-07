@@ -41,7 +41,14 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
-from tz_ps_models import ComponentModel, FieldReference, ReferenceKind, ReferenceStrength
+from tz_ps_models import (
+    ComponentModel,
+    FieldReference,
+    ParameterGroup,
+    ReferenceKind,
+    ReferenceStrength,
+)
+from tz_ps_pypsa.registry import attribute_groups
 from tz_ps_pypsa.registry.vocabulary import (
     SERIES_CAPABLE_TYPES,
     UNSET,
@@ -353,6 +360,8 @@ def _parameter_type_literal(
     curve: str | None = None,
     references: str | None = None,
     default_rank: int | None = None,
+    group: ParameterGroup | None = None,
+    paired_input: str | None = None,
 ) -> str:
     """One ParameterType(...) entry for an attribute of a component type.
 
@@ -395,8 +404,48 @@ def _parameter_type_literal(
         lines.append(f"    references={references},")
     if default_rank is not None:
         lines.append(f"    default_rank={default_rank},")
+    if group is not None:
+        lines.append(f"    group=ParameterGroup.{group.name},")
+    if paired_input is not None:
+        lines.append(f"    paired_input={_literal(paired_input)},")
     lines.append(")")
     return "\n".join(lines)
+
+
+def _group_attributes(
+    stem: str, attributes: list[Attribute]
+) -> list[tuple[Attribute, ParameterGroup, str | None]]:
+    """Each attribute with its group and paired input, in the order a client lists them.
+
+    An output takes the group of the first of its paired inputs that the type declares, and
+    follows it. Within a group the inputs keep registry order, and an output with no paired
+    input comes last. Raises on an attribute that has no group.
+    """
+    declared_inputs = {a.name for a in attributes if a.is_input}
+    rows: list[tuple[Attribute, ParameterGroup, str | None]] = []
+    for attr in attributes:
+        paired = None
+        if not attr.is_input:
+            candidates = attribute_groups.PAIRED_INPUTS.get(attr.name, ())
+            paired = next((name for name in candidates if name in declared_inputs), None)
+        source = paired or attr.name
+        group = attribute_groups.GROUP_OVERRIDES.get(
+            (stem, source), attribute_groups.GROUP_BY_NAME.get(source)
+        )
+        if group is None:
+            raise ValueError(
+                f"{stem}.{attr.name}: no attribute group; add {source!r} to "
+                "tz_ps_pypsa/registry/attribute_groups.py."
+            )
+        rows.append((attr, group, paired))
+
+    placed: list[tuple[Attribute, ParameterGroup, str | None]] = []
+    for row in rows:
+        if row[2] is None:
+            placed.append(row)
+            placed.extend(r for r in rows if r[2] == row[0].name)
+    rank = {group: i for i, group in enumerate(ParameterGroup)}
+    return sorted(placed, key=lambda r: (rank[r[1]], not r[0].is_input and r[2] is None))
 
 
 def _curve_support_literals(
@@ -784,7 +833,7 @@ def _parameter_import_line(emitted: str) -> str:
     """Imports only what ``emitted`` uses: ruff refuses an unused import, and the
     output must pass ``ruff check`` as written."""
     used = {name for name, marker in _OPTIONAL_PARAMETER_IMPORTS.items() if marker in emitted}
-    names = sorted(used | {"ParameterType", "SeriesSupport", "ValueType"})
+    names = sorted(used | {"ParameterGroup", "ParameterType", "SeriesSupport", "ValueType"})
     return f"from tz_ps_models.parameter import {', '.join(names)}"
 
 
@@ -918,8 +967,10 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                 curves.get(a.name),
                 _field_reference_literal(stem, a),
                 find_default_rank(stem, a),
+                group,
+                paired_input,
             )
-            for a in parameter_attributes
+            for a, group, paired_input in _group_attributes(stem, parameter_attributes)
         ]
     files["__init__.py"] = _init_module(
         stems, header, descriptions, parameter_types_by_stem, expansions

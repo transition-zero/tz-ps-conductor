@@ -1942,7 +1942,10 @@ components:
           description: Present only when the read is sent `descriptions=true`.
         fields:
           type: array
-          description: In the order the framework declares them.
+          description: >-
+            By group, in the order of the `group` values. Within a group the inputs come in the
+            framework's order, each followed by the outputs paired with it, and the outputs
+            with no paired input come last.
           items: {$ref: '#/components/schemas/FieldDescription'}
         port_families:
           type: array
