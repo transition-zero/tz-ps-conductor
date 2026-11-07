@@ -1708,6 +1708,39 @@ describe("Solved series", () => {
 	});
 });
 
+test("the solved grid keeps an old output choice until the type's outputs are known", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const key = "composer.columns.PyPSA/generators";
+	localStorage.setItem(key, JSON.stringify(["bus", "p_nom"]));
+	localStorage.setItem(`${key}#solved`, JSON.stringify(["bus", "p_nom_opt"]));
+
+	let described = 0;
+	server.use(
+		http.get("*/frameworks/:framework/component-types/generators", () => {
+			described += 1;
+			return described === 1
+				? problemResponse(500, "internal-error", "The registry is down.")
+				: HttpResponse.json(GENERATOR);
+		}),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.headerCell("p_nom_opt")),
+	).toBeInTheDocument();
+	expect(localStorage.getItem(`${key}#solved`)).toBeNull();
+	expect(JSON.parse(localStorage.getItem(key) ?? "[]")).toEqual([
+		"bus",
+		"p_nom",
+		"p_nom_opt",
+	]);
+});
+
 test("a succeeded run offers no Download results (JSON) button", async () => {
 	// Arrange
 	arrangeNetwork();

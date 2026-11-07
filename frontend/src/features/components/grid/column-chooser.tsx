@@ -36,11 +36,15 @@ const LEGACY_SUFFIX = "#solved";
 function readChoice(
 	key: string,
 	outputs: ReadonlySet<string>,
-): Set<string> | undefined {
+): { visible: Set<string> | undefined; waiting: boolean } {
 	const current = readStored(key);
 	const solved = readStored(key + LEGACY_SUFFIX);
 	if (solved === undefined) {
-		return current;
+		return { visible: current, waiting: false };
+	}
+	// With no outputs known, merging would drop the solved choice and delete its key.
+	if (current !== undefined && outputs.size === 0) {
+		return { visible: current, waiting: true };
 	}
 	const merged =
 		current === undefined
@@ -55,7 +59,7 @@ function readChoice(
 	} catch {
 		// Blocked storage keeps the old key; it is read again next time.
 	}
-	return merged;
+	return { visible: merged, waiting: false };
 }
 
 function writeChoice(key: string, visible: ReadonlySet<string> | undefined) {
@@ -81,18 +85,20 @@ export function useColumnChoice(
 	const key = storageKey(framework, type);
 	const [chosen, setChosen] = useState(() => ({
 		key,
-		visible: readChoice(key, outputs),
+		...readChoice(key, outputs),
 	}));
 	let current = chosen.visible;
-	if (chosen.key !== key) {
-		current = readChoice(key, outputs);
-		setChosen({ key, visible: current });
+	if (chosen.key !== key || (chosen.waiting && outputs.size > 0)) {
+		const read = readChoice(key, outputs);
+		current = read.visible;
+		setChosen({ key, ...read });
 	}
 	const choose = (visible: ReadonlySet<string> | undefined) => {
 		writeChoice(key, visible);
 		setChosen({
 			key,
 			visible: visible === undefined ? undefined : new Set(visible),
+			waiting: false,
 		});
 	};
 	const shown = current ?? defaults;
