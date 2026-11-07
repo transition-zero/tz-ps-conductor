@@ -131,16 +131,32 @@ def test_every_attribute_of_every_type_has_a_group() -> None:
 
 
 @pytest.mark.parametrize("type_name", ["Global", "Node", "TechNode", "Tech"])
-def test_attributes_come_in_group_order(type_name: str) -> None:
+def test_inputs_come_in_group_order(type_name: str) -> None:
     order = list(ParameterGroup)
 
     groups = [
         order.index(parameter.group)
         for parameter in _types()[type_name].parameter_types
-        if parameter.group is not None
+        if parameter.group is not None and not parameter.is_output_field
     ]
 
     assert groups == sorted(groups)
+
+
+@pytest.mark.parametrize(
+    ("attribute", "group"),
+    [
+        ("one_way", ParameterGroup.OPERATION),
+        ("force_async_flow", ParameterGroup.UNIT_COMMITMENT),
+        ("storage_cap", ParameterGroup.CAPACITY),
+        ("capacity_factor", ParameterGroup.OPERATION),
+        ("available_flow_cap", ParameterGroup.UNIT_COMMITMENT),
+    ],
+)
+def test_an_attribute_takes_the_approved_group(attribute: str, group: ParameterGroup) -> None:
+    parameter = _types()["Tech"].find_parameter_type(attribute)
+
+    assert parameter is not None and parameter.group is group
 
 
 @pytest.mark.parametrize(
