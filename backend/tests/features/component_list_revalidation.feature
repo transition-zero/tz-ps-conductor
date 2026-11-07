@@ -2,7 +2,7 @@
 # framework_description.py, response_compression.py, write_preconditions.py and
 # api_lifecycle.py, and run by tests/test_features.py.
 #
-# A component list's ETag is the version it was read at.
+# A component list's ETag digests the version it was read at and whether outputs were asked for.
 
 Feature: Revalidating a component list with the ETag it was served
 
@@ -36,7 +36,9 @@ Feature: Revalidating a component list with the ETag it was served
     And the "buses" of "acme"/"baseline" are listed with the strong remembered ETag
     Then the API answers 200
     And the response is served as application/json
-    And the ETag names the current version of network "baseline" of "acme"
+    And the version the body reports is the current version of network "baseline" of "acme"
+    And the listing's ETag is not the bare version id
+    And the listing's ETag differs from the remembered ETag
     And the response must be revalidated before it is reused
     And the component listing reads north_1, south_1
 

@@ -77,7 +77,7 @@ Feature: Reading the outputs of a component type with its rows
     And the listing's outputs have the status "not_run"
     And the listing's outputs hold no value and no series length
 
-  Scenario: A read without outputs holds no outputs member, and its ETag differs from the read with them
+  Scenario: A read without outputs holds no outputs member, and both reads carry a marked ETag that differs from the other
     Given a running API against an empty versioned warehouse
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
@@ -87,9 +87,11 @@ Feature: Reading the outputs of a component type with its rows
     And the "generators" of "acme"/"baseline" are listed
     Then the API answers 200
     And the component listing holds no outputs member
+    And the listing's ETag is not the bare version id
     When the ETag the listing was served is remembered
     And the "generators?outputs=true" of "acme"/"baseline" are listed
     Then the API answers 200
+    And the listing's ETag is not the bare version id
     And the listing's ETag differs from the remembered ETag
 
   Scenario: A read with outputs is not modified by the ETag of the read without them

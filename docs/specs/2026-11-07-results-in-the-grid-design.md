@@ -2,7 +2,8 @@
 
 The design of epic #1600. Owner: @jdunkerley
 
-The design page, with the mocks the decisions refer to:
+This document holds the design, and epic #1600 records every decision. The design page
+holds the mocks the decisions refer to, and may not outlast the epic:
 https://claude.ai/artifact/SZLELLwF6d3ajUpjdujnq3
 
 Line numbers are at `origin/main` `a194b6ce7`, and at `origin/issue-1584-grouped-column-picker`

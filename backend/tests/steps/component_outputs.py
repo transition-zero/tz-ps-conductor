@@ -65,3 +65,10 @@ def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
 def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkReadContext) -> None:
     assert lifecycle_context.response is not None
     assert lifecycle_context.response.headers["ETag"] != _first_etag(framework_read_context)
+
+
+@then("the listing's ETag is not the bare version id")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None
+    version_id = _body(lifecycle_context)["version_id"]
+    assert lifecycle_context.response.headers["ETag"] != f'"{version_id}"'
