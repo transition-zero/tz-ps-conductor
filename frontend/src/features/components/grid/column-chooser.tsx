@@ -189,7 +189,7 @@ export function ColumnChooser({
 							<fieldset
 								key={section.label}
 								aria-label={section.label}
-								className={index > 0 ? "border-t py-1" : "pb-1"}
+								className={`min-w-0 ${index > 0 ? "border-t py-1" : "pb-1"}`}
 							>
 								<label
 									htmlFor={`all-${section.label}`}
@@ -229,7 +229,7 @@ export function ColumnChooser({
 											<span className="min-w-0 flex-1 truncate">
 												{field.display_name}
 											</span>
-											<span className="shrink-0 text-muted-foreground text-xs">
+											<span className="max-w-28 shrink-0 truncate text-muted-foreground text-xs">
 												{pinned ? "Required" : field.name}
 											</span>
 										</label>
