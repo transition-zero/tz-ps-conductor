@@ -91,6 +91,28 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
     And the Calliope run's results report "delivered" at a value of 48000 with a slack of 0
     And the Calliope run's results report "loose" with a slack of 60000 less its value
 
+  Scenario Outline: A Calliope constraint's value is its left side as written, <case>
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    When the constraints of the network are replaced with [{"name": "delivered", "expression": "<expression>"}]
+    Then the API answers 200
+    When a client submits a run for the Calliope network and polls it to completion
+    Then the Calliope run succeeds
+    And the Calliope run's results report "delivered" at a value of 48005 with a slack of 0
+
+    Examples:
+      | case                         | expression                                                                                                                  |
+      | a constant beside a variable | sum(Tech[techs=\"ac\", nodes=\"region2\"].flow_out) + 5 <= 48005                                                            |
+      | a constant alone on the left | 48005 >= sum(Tech[techs=\"ac\", nodes=\"region2\"].flow_out) + 5                                                            |
+      | variables on both sides      | sum(Tech[techs=\"ac\", nodes=\"region2\"].flow_out) + 5 <= 0.5 * sum(Tech[techs=\"ac\", nodes=\"region2\"].flow_out) + 24005 |
+
+  Scenario: A Calliope constraint with a row per timestep keeps its written left side at each timestep
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    When the constraints of the network are replaced with [{"name": "delivered", "expression": "1005 >= sum(Tech[techs=\"ac\", nodes=\"region2\"].flow_out, over=components) + 5"}]
+    Then the API answers 200
+    When a client submits a run for the Calliope network and polls it to completion
+    Then the Calliope run succeeds
+    And the Calliope run's results report "delivered" at a value of 1005 with a slack of 0 at each of 48 timesteps
+
   Scenario: A Calliope network takes a constraint with a row per cell
     Given the notebook network with its demand as a series, as the two-region notebook builds it
     When the constraints of the network are replaced with [{"name": "per_cell", "expression": "TechNode[techs like \"cc*\"].flow_out <= 2 * TechNode[\"ccgt@region1\"].flow_cap"}, {"name": "hourly", "expression": "mean(Tech[techs=\"ac\"].flow_out, over=components) <= 0.5 * hours()"}]

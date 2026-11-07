@@ -23,7 +23,12 @@ from tz_ps_models.parameter import ValueKind
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.errors import UnreportableObjectiveError
-from tz_ps_http.schemas import ComponentOutputs, ConstraintResult, OutputsByType
+from tz_ps_http.schemas import (
+    ComponentOutputs,
+    ConstraintResult,
+    GlobalConstraintResult,
+    OutputsByType,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +58,10 @@ def build_constraint_results(result: RunResult) -> list[ConstraintResult]:
     return [ConstraintResult.model_validate(held.model_dump()) for held in result.constraints]
 
 
-def build_global_constraint_results(result: RunResult) -> list[ConstraintResult]:
+def build_global_constraint_results(result: RunResult) -> list[GlobalConstraintResult]:
     return [
-        ConstraintResult.model_validate(held.model_dump()) for held in result.global_constraints
+        GlobalConstraintResult.model_validate(held.model_dump())
+        for held in result.global_constraints
     ]
 
 

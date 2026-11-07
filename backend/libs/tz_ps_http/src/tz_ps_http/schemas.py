@@ -409,6 +409,11 @@ class ConstraintResult(BaseModel):
     binding: bool | CellValues
 
 
+class GlobalConstraintResult(ConstraintResult):
+    is_applied: bool
+    detail: str | None
+
+
 class NetworkResults(BaseModel):
     version_id: str | None = None
     authoring_run_id: str | None = None
@@ -416,7 +421,7 @@ class NetworkResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
-    global_constraints: list[ConstraintResult] = []
+    global_constraints: list[GlobalConstraintResult] = []
 
 
 class _ComponentAttributes(BaseModel):
@@ -981,7 +986,7 @@ class RunResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
-    global_constraints: list[ConstraintResult] = []
+    global_constraints: list[GlobalConstraintResult] = []
 
 
 class DerivedValueCellRow(BaseModel):

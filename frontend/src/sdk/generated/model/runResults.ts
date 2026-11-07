@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ConstraintResult } from './constraintResult.ts';
+import type { GlobalConstraintResult } from './globalConstraintResult.ts';
 import type { RunResultsOutputs } from './runResultsOutputs.ts';
 
 /**
@@ -80,6 +81,6 @@ export interface RunResults {
   outputs: RunResultsOutputs;
   /** What the solve made of each of the network's custom constraints, in the network's order; empty where it holds none. A constraint with a row per cell is left out where the storage keeps no run values, as the `run_measures` capability says. */
   constraints?: ConstraintResult[];
-  /** What the solve made of each of the framework's own constraint components, such as PyPSA's GlobalConstraint, by name; empty where the network holds none, or the solve added no row for one. Each has one row, so every value is a number. */
-  global_constraints?: ConstraintResult[];
+  /** What the solve made of each of the framework's own constraint components, such as PyPSA's GlobalConstraint, by name; empty where the network holds none. One the solve added no row for is listed as not applied. */
+  global_constraints?: GlobalConstraintResult[];
 }

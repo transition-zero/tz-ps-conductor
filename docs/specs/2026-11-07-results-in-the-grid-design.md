@@ -439,6 +439,55 @@ estimate is refitted with the new numbers if they move it.
 
 **Decided:** A. At most 20% more peak RSS on Iberia, and no quickstart over the solve memory limit; above that, stop and bring the numbers to the owner. By @jdunkerley, 2026-11-07.
 
+### 23. A constraint's value when constants or variables move across — **Decided**
+
+Each solver puts every variable on one side before it adds the row. PyPSA moves every
+constant to the right, and Calliope moves the right side's variables to the left. So for
+`x + 5 <= 100` PyPSA reported `x` and Calliope `x + 5`, and for a constraint with
+variables on both sides each reported a difference that nobody wrote.
+
+**Decided:** the value is the left side as the person wrote it, on every framework. By
+@jdunkerley, 2026-11-07. The slack is unchanged: the bound less the value for `<=`, the
+value less the bound for `>=`, and 0 for an equality, which is the same number whichever
+side the solver moves a term to.
+
+How it is worked out:
+
+- **Taken: each solver evaluates the written left side it already builds.** PyPSA keeps the
+  linopy expression of the left side, aligned as the row is, and reads its `solution`,
+  constant included, broadcast over the row's cells. Calliope adds the written left side as
+  a global expression of its own wherever the normalised left side is not it; a left side
+  that is a number alone is that number. Binding and slack still come from the compiled row.
+- **Not taken: the derived-value evaluator** (`tz_ps_expressions.calculate_derived_value`)
+  on the solved results. It reads the version through the composer's `VersionValues`, which
+  `tz_ps_runner.fold` cannot import, so it would run on every results read and read the
+  series of every quantity a per-cell constraint names; `GET …/results?series=false`
+  reads no series by contract. It would also be a second implementation of the
+  constraint's arithmetic, which could then disagree with the row the solver held: the
+  PyPSA row weights a sum over time by the snapshot weightings, and the evaluator by
+  `VersionValues.timestep_weights`. Both are 1 today, and nothing ties them.
+- **Not taken: the compiled value plus the constant moved across.** It is exact only where
+  the right side holds no variable. For `x + 5 >= 0.5 * x + 25` PyPSA's row is
+  `0.5 x >= 20`, and no constant recovers `x + 5` from `0.5 x`.
+
+A GlobalConstraint is not written as an expression, so its value stays the left side PyPSA
+builds.
+
+### 24. A GlobalConstraint PyPSA adds no row for — **Decided**
+
+PyPSA adds no row for a GlobalConstraint that nothing in the network falls under, such as
+a `primary_energy` limit when no carrier has a non-zero `co2_emissions`.
+
+**Decided:** list it with no numbers, marked as not applied, with a reason the page can
+show. By @jdunkerley, 2026-11-07. Each entry of `global_constraints` is a
+`GlobalConstraintResult`: `ConstraintResult` with `is_applied` and `detail`, both
+required. One not applied has null `value`, `slack` and `dual`, `binding` false, and
+`detail` a sentence: "No carrier has a co2_emissions other than 0." for a
+`primary_energy` limit, and "Nothing in the network falls under it." otherwise. The
+solver writes the sentence under `global:constraint_not_applied:<name>` in the metadata.
+The network page's Constraints list shows the row with empty numbers and a "Not applied"
+tag with the sentence.
+
 ## Changes by package
 
 - `contracts/openapi/core-api.yaml`: `list_components?outputs=true` (15), `results_run_id`
@@ -477,6 +526,9 @@ estimate is refitted with the new numbers if they move it.
 | A derived-values save keeps the results' run; an input edit clears it | HTTP scenario on the network resource |
 | Each custom constraint answers its value and slack, single-row and per cell, on PyPSA and Calliope | Library tests through each solver's public solve; HTTP scenario on `GET …/results` |
 | A GlobalConstraint answers its value, slack, dual and binding | HTTP scenario on a solved PyPSA network |
+| A constraint's value is its left side as written, single-row and per cell, on PyPSA and Calliope (23) | HTTP scenarios with a constant beside a variable, a constant alone on the left, and variables on both sides |
+| A GlobalConstraint PyPSA adds no row for is listed as not applied, with its reason (24) | HTTP scenarios on a `primary_energy` limit with no emitting carrier, and a capacity limit on a carrier nothing has |
+| A GlobalConstraint not applied shows "Not applied" and its reason (24) | MSW test of the network page's Constraints list |
 | A draft custom statistic is worked out against a run without a save | HTTP scenario on `POST /runs/{id}/derived-values:calculate` |
 | Output columns sit after their inputs, are hidden without a solve, and blank on a drafted row only | MSW test of the components page |
 | The Results switch hides every output and keeps the choice | MSW test of the components page |

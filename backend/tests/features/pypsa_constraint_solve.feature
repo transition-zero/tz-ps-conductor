@@ -16,9 +16,9 @@
 # a day of hourly timesteps, with a GlobalConstraint "co2_limit" holding primary energy at
 # most 1,000,000 t. Only gas can emit, and it is never dispatched, so the limit's value is 0.
 #
-# A constraint's value is its left-hand side once PyPSA has every variable on the left and
-# every constant on the right. Its slack is how far the value is from that bound, positive
-# while the constraint holds, and 0 for an equality.
+# A constraint's value is its left-hand side as written, constants and all. Its slack is
+# how far the value is from the right-hand side, positive while the constraint holds, and 0
+# for an equality.
 
 Feature: Solving a PyPSA network with custom constraints
 
@@ -173,10 +173,10 @@ Feature: Solving a PyPSA network with custom constraints
     Then the run succeeded
     When the run's results are read
     Then the API answers 200
-    And the results report the global constraints [{"name": "gas_max", "value": 40.0, "slack": 960.0, "dual": 0.0, "binding": false}, {"name": "gas_min", "value": 40.0, "slack": 0.0, "dual": 10.0, "binding": true}]
+    And the results report the global constraints [{"name": "gas_max", "value": 40.0, "slack": 960.0, "dual": 0.0, "binding": false, "is_applied": true, "detail": null}, {"name": "gas_min", "value": 40.0, "slack": 0.0, "dual": 10.0, "binding": true, "is_applied": true, "detail": null}]
     When the results of network "baseline" of "acme" are fetched
     Then the API answers 200
-    And the results report the global constraints [{"name": "gas_max", "value": 40.0, "slack": 960.0, "dual": 0.0, "binding": false}, {"name": "gas_min", "value": 40.0, "slack": 0.0, "dual": 10.0, "binding": true}]
+    And the results report the global constraints [{"name": "gas_max", "value": 40.0, "slack": 960.0, "dual": 0.0, "binding": false, "is_applied": true, "detail": null}, {"name": "gas_min", "value": 40.0, "slack": 0.0, "dual": 10.0, "binding": true, "is_applied": true, "detail": null}]
 
   Scenario: A network without GlobalConstraints reports none
     Given a running API against an empty warehouse
@@ -201,9 +201,9 @@ Feature: Solving a PyPSA network with custom constraints
     When the run's results are read
     Then the API answers 200
     And the results report the constraints [{"name": "gas_cap", "value": 40.0, "slack": 960.0, "dual": 0.0, "binding": false}]
-    And the results report the global constraints [{"name": "gas_max", "value": 40.0, "slack": 960.0, "dual": 0.0, "binding": false}, {"name": "gas_min", "value": 40.0, "slack": 0.0, "dual": 10.0, "binding": true}]
+    And the results report the global constraints [{"name": "gas_max", "value": 40.0, "slack": 960.0, "dual": 0.0, "binding": false, "is_applied": true, "detail": null}, {"name": "gas_min", "value": 40.0, "slack": 0.0, "dual": 10.0, "binding": true, "is_applied": true, "detail": null}]
 
-  Scenario Outline: A primary-energy GlobalConstraint reports only when a carrier it counts emits
+  Scenario Outline: A primary-energy GlobalConstraint reports Not applied when no carrier it counts emits
     Given a running API against an empty versioned warehouse
     When the Iberian network is seeded in "acme"/"baseline" with gas emitting <emissions>
     And a run is submitted for "acme"/"baseline"
@@ -214,6 +214,41 @@ Feature: Solving a PyPSA network with custom constraints
     And the results report the global constraints <reported>
 
     Examples:
-      | emissions | reported                                                                                  |
-      | 0.2       | [{"name": "co2_limit", "value": 0.0, "slack": 1000000.0, "dual": 0.0, "binding": false}] |
-      | nothing   | []                                                                                        |
+      | emissions | reported                                                                                                                                                                  |
+      | 0.2       | [{"name": "co2_limit", "value": 0.0, "slack": 1000000.0, "dual": 0.0, "binding": false, "is_applied": true, "detail": null}]                                           |
+      | nothing   | [{"name": "co2_limit", "value": null, "slack": null, "dual": null, "binding": false, "is_applied": false, "detail": "No carrier has a co2_emissions other than 0."}] |
+
+  Scenario: A GlobalConstraint that nothing in the network falls under reports Not applied
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    And {"component_type": "GlobalConstraint", "name": "wind_max", "type": "tech_capacity_expansion_limit", "carrier_attribute": "wind", "sense": "<=", "constant": 10.0} is posted to "global_constraints" of "acme"/"baseline"
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the results report the global constraints [{"name": "wind_max", "value": null, "slack": null, "dual": null, "binding": false, "is_applied": false, "detail": "Nothing in the network falls under it."}]
+
+  Scenario Outline: A constraint's value is its left side as written, <case>
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    And the constraints of the network are replaced with [{"name": "floor", "expression": "<expression>"}]
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And generator "gas" reports a p_nom_opt of 40.0
+    And the results report "floor" at the value <value> with the slack <slack>
+
+    Examples:
+      | case                                              | expression                                                  | value                                                                                                        | slack                                                                                                       |
+      | a constant beside a variable                      | sum(Generator.p_nom) + 5 >= 45                              | 45.0                                                                                                         | 0.0                                                                                                         |
+      | a constant alone on the left                      | 45 <= sum(Generator.p_nom) + 5                              | 45.0                                                                                                         | 0.0                                                                                                         |
+      | variables on both sides                           | sum(Generator.p_nom) + 5 >= 0.5 * sum(Generator.p_nom) + 25 | 45.0                                                                                                         | 0.0                                                                                                         |
+      | a row per component, a constant beside a variable | Generator.p_nom + 5 >= 45                                   | {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 45.0, "values": null}]} | {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 0.0, "values": null}]} |
+      | a row per component, a constant alone on the left | 45 <= Generator.p_nom + 5                                   | {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 45.0, "values": null}]} | {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 0.0, "values": null}]} |

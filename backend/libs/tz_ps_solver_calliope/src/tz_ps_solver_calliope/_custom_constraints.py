@@ -52,6 +52,9 @@ class CompiledConstraint:
     left: CompiledSide
     right: CompiledSide
     sense: str
+    written_left: CompiledSide
+    """The left side as written. ``left`` and ``right`` are normalised, so ``left`` differs
+    from it wherever the right side holds a variable."""
     dimensions: tuple[str, ...]
     """The cell dimensions its rows are over, in ``CELL_DIMENSIONS`` order, timesteps aside."""
     cells: tuple[tuple[str, ...], ...] | None
@@ -69,6 +72,16 @@ class CompiledConstraint:
     @property
     def left_name(self) -> str:
         return f"{self.model_name}_left"
+
+    @property
+    def written_left_name(self) -> str:
+        return f"{self.model_name}_written_left"
+
+    @property
+    def has_written_left_apart(self) -> bool:
+        """Whether the written left side needs a global expression of its own: it is not a
+        number, and the normalised left side is not it."""
+        return self.written_left.constant is None and self.written_left != self.left
 
     @property
     def right_hand_side(self) -> float:
@@ -112,6 +125,7 @@ def _compile(
     )
     if not (left.has_variable or right.has_variable):
         raise _build_error(constraint.name, _NO_VARIABLE)
+    written_left = left
     left, right = _build_normalised(left, right)
     dimensions = tuple(
         dimension
@@ -125,6 +139,7 @@ def _compile(
         left,
         right,
         parsed.sense.value,
+        written_left,
         dimensions,
         None if cells is None else tuple(sorted(cells)),
         left.has_time or right.has_time,
@@ -170,6 +185,12 @@ def build_constraint_math(compiled: Sequence[CompiledConstraint]) -> dict[str, A
             f"The left side of the custom constraint `{constraint.name}`.",
             constraint.left.text,
         )
+        if constraint.has_written_left_apart:
+            expressions[constraint.written_left_name] = _build_entry(
+                constraint,
+                f"The left side of the custom constraint `{constraint.name}`, as written.",
+                constraint.written_left.text,
+            )
     math: dict[str, Any] = {"constraints": constraints, "global_expressions": expressions}
     if lookups:
         math = {"lookups": lookups, **math}
@@ -216,7 +237,7 @@ class SolvedConstraint:
     binding: xr.DataArray
     """1 where a cell binds and 0 where it does not, over the constraint's ``foreach``."""
     value: xr.DataArray
-    """The left side, with every variable on it, as ``_build_normalised`` puts it."""
+    """The left side as written, constants and all."""
     slack: xr.DataArray
     """How far ``value`` is from the right-hand side, positive while the cell holds, and 0
     for an equality."""
@@ -245,15 +266,31 @@ def _read_solved(model: calliope.model.Model, constraint: CompiledConstraint) ->
             np.float64
         )
         slack = right - left if constraint.sense == "<=" else left - right
+    value = _read_written_left(model, constraint, left)
     dual = model.backend.shadow_prices.get(constraint.model_name).astype(np.float64)
     is_dual_kept = bool(dual.notnull().any()) or not bool(held.any())
     return SolvedConstraint(
         constraint,
         binding.where(held),
-        left.where(held),
+        value.where(held),
         slack.where(held),
         dual.where(held) if is_dual_kept else None,
     )
+
+
+def _read_written_left(
+    model: calliope.model.Model, constraint: CompiledConstraint, left: xr.DataArray
+) -> xr.DataArray:
+    import numpy as np
+    import xarray as xr
+
+    written = constraint.written_left
+    if written.constant is not None:
+        return xr.full_like(left, written.constant)
+    if not constraint.has_written_left_apart:
+        return left
+    held = model.results[constraint.written_left_name].astype(np.float64)
+    return held.broadcast_like(left).fillna(0.0)
 
 
 def build_constraint_metadata(solved: Sequence[SolvedConstraint]) -> dict[str, float | bool]:

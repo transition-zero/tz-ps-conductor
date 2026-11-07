@@ -17,6 +17,7 @@ from tz_ps_solver_pypsa._custom_constraints import (
     AddedConstraint,
     calculate_binding,
     calculate_slack,
+    calculate_value,
     has_duals,
     read_dual,
 )
@@ -39,13 +40,13 @@ def build_constraint_values(
         held = network.model.constraints[constraint.model_name]
         if not held.labels.ndim:
             continue
-        value = held.lhs.solution
+        compiled = held.lhs.solution
         frames.extend(
             _build_rows(network, constraint, kind, values)
             for kind, values in (
-                (RunValueKind.BINDING, calculate_binding(value, held.rhs, constraint.sense)),
-                (RunValueKind.VALUE, value),
-                (RunValueKind.SLACK, calculate_slack(value, held.rhs, constraint.sense)),
+                (RunValueKind.BINDING, calculate_binding(compiled, held.rhs, constraint.sense)),
+                (RunValueKind.VALUE, calculate_value(held, constraint)),
+                (RunValueKind.SLACK, calculate_slack(compiled, held.rhs, constraint.sense)),
             )
         )
         dual = read_dual(held) if is_dual_kept else None

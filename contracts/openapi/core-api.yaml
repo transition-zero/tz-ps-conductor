@@ -899,12 +899,12 @@ components:
             the `run_measures` capability says.
         global_constraints:
           type: array
-          items: {$ref: '#/components/schemas/ConstraintResult'}
+          items: {$ref: '#/components/schemas/GlobalConstraintResult'}
           description: >-
             What the solve made of each of the framework's own constraint
             components, such as PyPSA's GlobalConstraint, by name; empty where
-            the network holds none, or the solve added no row for one. Each has
-            one row, so every value is a number.
+            the network holds none. One the solve added no row for is listed
+            as not applied.
 
     ConstraintResult:
       type: object
@@ -918,12 +918,10 @@ components:
             - $ref: '#/components/schemas/CellValues'
             - type: 'null'
           description: >-
-            The constraint's left-hand side at the solution, as the solve
-            compiles it: every variable on the left and a number on the right.
-            A number
-            for a constraint with one row, and a value per cell for one with a
-            row per component or timestep. Null for a result solved before
-            values were kept.
+            The constraint's left-hand side at the solution, as written,
+            constants and all. A number for a constraint with one row, and a
+            value per cell for one with a row per component or timestep. Null
+            for a result solved before values were kept.
         slack:
           oneOf:
             - type: number
@@ -953,6 +951,46 @@ components:
             solver's tolerance. An equality always binds. For a constraint with
             a row per cell, each cell holds 1 where it binds and 0 where it does
             not, so a row's `total` counts the timesteps that bind.
+
+    GlobalConstraintResult:
+      type: object
+      description: >-
+        What a solve made of one of the framework's own constraint
+        components. Each has one row, so every value is a number.
+      required: [name, value, slack, dual, binding, is_applied, detail]
+      properties:
+        name: {type: string}
+        value:
+          type: [number, 'null']
+          description: >-
+            The constraint's left-hand side at the solution, as the framework
+            builds it. Null where it is not applied.
+        slack:
+          type: [number, 'null']
+          description: >-
+            How far `value` is from the constant, as for a custom constraint.
+            Null where it is not applied.
+        dual:
+          type: [number, 'null']
+          description: >-
+            The constraint's shadow price. Null for a mixed-integer solve, and
+            where it is not applied.
+        binding:
+          type: boolean
+          description: >-
+            Whether the solve holds the constraint at its bound, within the
+            solver's tolerance. False where it is not applied.
+        is_applied:
+          type: boolean
+          description: >-
+            False where the framework added no row for it, because nothing in
+            the network falls under it, such as a limit on emissions when no
+            carrier emits.
+        detail:
+          type: [string, 'null']
+          description: >-
+            Why it is not applied, as a sentence a page may show; it may be
+            reworded. Null where it is applied.
 
     CellValues:
       type: object
@@ -3037,12 +3075,12 @@ components:
             the `run_measures` capability says.
         global_constraints:
           type: array
-          items: {$ref: '#/components/schemas/ConstraintResult'}
+          items: {$ref: '#/components/schemas/GlobalConstraintResult'}
           description: >-
             What the solve made of each of the framework's own constraint
             components, such as PyPSA's GlobalConstraint, by name; empty where
-            the network holds none, or the solve added no row for one. Each has
-            one row, so every value is a number.
+            the network holds none. One the solve added no row for is listed
+            as not applied.
 
 paths:
 

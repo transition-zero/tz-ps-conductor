@@ -35,6 +35,7 @@ _CONSTRAINT_DUAL_PREFIX = "constraint_dual:"
 _CONSTRAINT_BINDING_PREFIX = "constraint_binding:"
 _CONSTRAINT_VALUE_PREFIX = "constraint_value:"
 _CONSTRAINT_SLACK_PREFIX = "constraint_slack:"
+_CONSTRAINT_NOT_APPLIED_PREFIX = "constraint_not_applied:"
 _GLOBAL_PREFIX = "global:"
 """Leads a GlobalConstraint's keys, so a custom constraint and a GlobalConstraint of one
 name, or a custom constraint whose name starts ``global:``, keep keys apart."""
@@ -59,9 +60,7 @@ def build_constraint_binding_key(name: str, *, is_global: bool = False) -> str:
 
 def build_constraint_value_key(name: str, *, is_global: bool = False) -> str:
     """The network metadata key a solver writes a single-row constraint's value under: its
-    left-hand side as the solve compiles it, with every variable on the left and a number
-    on the right. PyPSA moves every constant to the right; Calliope keeps one written
-    beside a variable on the left, so the two values differ by it and the slacks agree."""
+    left-hand side as written, constants and all, never as the solver moves them across."""
     return _build_key(_CONSTRAINT_VALUE_PREFIX, name, is_global=is_global)
 
 
@@ -71,10 +70,24 @@ def build_constraint_slack_key(name: str, *, is_global: bool = False) -> str:
     return _build_key(_CONSTRAINT_SLACK_PREFIX, name, is_global=is_global)
 
 
+def build_global_constraint_not_applied_key(name: str) -> str:
+    """The network metadata key a solver writes, for a GlobalConstraint the framework built
+    no row for, a sentence saying why. Such a constraint has no other key."""
+    return _build_key(_CONSTRAINT_NOT_APPLIED_PREFIX, name, is_global=True)
+
+
 def list_global_constraint_names(metadata: Mapping[str, object]) -> list[str]:
-    """Each GlobalConstraint a solver applied, sorted by name."""
-    prefix = build_constraint_binding_key("", is_global=True)
-    return sorted(key.removeprefix(prefix) for key in metadata if key.startswith(prefix))
+    """Each GlobalConstraint a solver reported, applied or not, sorted by name."""
+    prefixes = (
+        build_constraint_binding_key("", is_global=True),
+        build_global_constraint_not_applied_key(""),
+    )
+    return sorted(
+        key.removeprefix(prefix)
+        for key in metadata
+        for prefix in prefixes
+        if key.startswith(prefix)
+    )
 
 
 class RunAttribute(BaseModel):
@@ -129,6 +142,14 @@ class ConstraintResult(BaseModel):
     binding: bool | CellValues
 
 
+class GlobalConstraintResult(ConstraintResult):
+    """One the framework built no row for is not applied: it has no numbers, does not bind,
+    and ``detail`` says why."""
+
+    is_applied: bool
+    detail: str | None
+
+
 class RunResult(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -146,7 +167,7 @@ class RunResult(BaseModel):
     constraints: tuple[ConstraintResult, ...] = ()
     """In the network's order."""
 
-    global_constraints: tuple[ConstraintResult, ...] = ()
+    global_constraints: tuple[GlobalConstraintResult, ...] = ()
     """A framework's own constraint components, such as PyPSA's GlobalConstraint, by name."""
 
     series: SolvedSeriesFile | None = None

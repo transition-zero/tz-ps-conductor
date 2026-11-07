@@ -59,7 +59,7 @@ import type { CellValues } from './cellValues.ts';
  */
 export interface ConstraintResult {
   name: string;
-  /** The constraint's left-hand side at the solution, as the solve compiles it: every variable on the left and a number on the right. A number for a constraint with one row, and a value per cell for one with a row per component or timestep. Null for a result solved before values were kept. */
+  /** The constraint's left-hand side at the solution, as written, constants and all. A number for a constraint with one row, and a value per cell for one with a row per component or timestep. Null for a result solved before values were kept. */
   value: number | CellValues | null;
   /** How far `value` is from the right-hand side: the bound less the value for `<=`, the value less the bound for `>=`, and 0 for an equality. Positive while the constraint holds, up to the solver's tolerance. Shaped as `value` is, and null where it is. */
   slack: number | CellValues | null;

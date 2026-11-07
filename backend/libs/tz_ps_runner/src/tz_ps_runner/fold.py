@@ -11,6 +11,7 @@ from tz_ps_models import (
     ComponentModel,
     ConstraintResult,
     Dimension,
+    GlobalConstraintResult,
     NetworkModel,
     NetworkStatus,
     Outcome,
@@ -24,6 +25,7 @@ from tz_ps_models import (
     build_constraint_dual_key,
     build_constraint_slack_key,
     build_constraint_value_key,
+    build_global_constraint_not_applied_key,
     list_global_constraint_names,
 )
 from tz_ps_models.job import FailureReason
@@ -86,12 +88,29 @@ def _list_constraint_results(
     return results
 
 
-def _list_global_constraint_results(network: NetworkModel) -> list[ConstraintResult]:
+def _list_global_constraint_results(network: NetworkModel) -> list[GlobalConstraintResult]:
     results = []
     for name in list_global_constraint_names(network.metadata):
+        detail = network.metadata.get(build_global_constraint_not_applied_key(name))
+        if isinstance(detail, str):
+            results.append(
+                GlobalConstraintResult(
+                    name=name,
+                    value=None,
+                    slack=None,
+                    dual=None,
+                    binding=False,
+                    is_applied=False,
+                    detail=detail,
+                )
+            )
+            continue
         binding = network.metadata[build_constraint_binding_key(name, is_global=True)]
         if isinstance(binding, bool):
-            results.append(_build_single_row_result(network, name, binding, is_global=True))
+            applied = _build_single_row_result(network, name, binding, is_global=True)
+            results.append(
+                GlobalConstraintResult(**applied.model_dump(), is_applied=True, detail=None)
+            )
     return results
 
 

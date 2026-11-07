@@ -167,6 +167,18 @@ def _(lifecycle_context: LifecycleContext, constraints: str) -> None:
     assert _is_close(reported, json.loads(constraints)), reported
 
 
+@then(
+    parsers.re(
+        r'the results report "(?P<name>[^"]+)" at the value (?P<value>.+) with the slack '
+        r"(?P<slack>.+)$"
+    )
+)
+def _(lifecycle_context: LifecycleContext, name: str, value: str, slack: str) -> None:
+    (found,) = [item for item in _body(lifecycle_context)["constraints"] if item["name"] == name]
+    assert _is_close(found["value"], json.loads(value)), found
+    assert _is_close(found["slack"], json.loads(slack)), found
+
+
 def _is_close(reported: object, expected: object) -> bool:
     """Equal, with each number within 1e-6."""
     if isinstance(expected, dict) and isinstance(reported, dict):
