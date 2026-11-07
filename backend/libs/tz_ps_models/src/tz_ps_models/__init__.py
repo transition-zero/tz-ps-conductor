@@ -36,6 +36,7 @@ from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
     ConstraintsNotSupportedError,
+    GroupOrderError,
     Inconsistency,
     InvalidComponentSelectionError,
     InvalidConstraintsError,
@@ -107,6 +108,7 @@ from tz_ps_models.parameter import (
     SeriesSupport,
     ValueKind,
     ValueType,
+    build_group_order,
 )
 from tz_ps_models.project import (
     UNASSIGNED_PROJECT_TOKEN,
@@ -260,6 +262,7 @@ __all__ = [
     "CurveSupport",
     "FieldReference",
     "AttachedComponentRenameError",
+    "GroupOrderError",
     "Inconsistency",
     "InvalidComponentSelectionError",
     "InvalidConstraintsError",
@@ -288,6 +291,7 @@ __all__ = [
     "AttributeFailure",
     "Parameter",
     "ParameterGroup",
+    "build_group_order",
     "ParameterType",
     "PortFamily",
     "StandardType",

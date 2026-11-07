@@ -96,6 +96,9 @@ class MalformedParameterError(ModelsError): ...
 class SeriesLengthMismatchError(ModelsError): ...
 
 
+class GroupOrderError(ModelsError): ...
+
+
 class Inconsistency(NamedTuple):
     """A value, count or curve problem. A reference that names nothing is an
     ``UnresolvedReference`` instead."""
