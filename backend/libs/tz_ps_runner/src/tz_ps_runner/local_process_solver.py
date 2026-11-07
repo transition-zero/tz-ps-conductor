@@ -46,6 +46,11 @@ PARENT_GONE_EXIT_CODE = 3
 # How multiprocessing reports a child that signal 9, SIGKILL, ended.
 _KILLED_EXIT_CODE = -9
 
+# The Windows exit statuses of a process that could not get memory under a Job Object limit:
+# STATUS_STACK_OVERFLOW, when a thread's stack cannot commit, STATUS_NO_MEMORY and
+# STATUS_COMMITMENT_LIMIT.
+_WINDOWS_NO_MEMORY_EXIT_CODES = frozenset({0xC00000FD, 0xC0000017, 0xC000012D})
+
 # How long a child that has sent its response may take to exit before it is killed.
 _EXIT_GRACE_SECONDS = 5.0
 
@@ -150,7 +155,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
             exit_code, response = self._run_process(directory, request)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
-        _validate_response(response, exit_code)
+        _validate_response(response, exit_code, self._settings.memory_limit_bytes)
 
     def _run_process(
         self, directory: Path, request: SolveRequest | MeasuresRequest
@@ -327,13 +332,18 @@ def _stop(process: multiprocessing.process.BaseProcess) -> None:
         process.join()
 
 
-def _validate_response(response: SolveResponse | None, exit_code: int | None) -> None:
+def _validate_response(
+    response: SolveResponse | None, exit_code: int | None, limit_bytes: int | None
+) -> None:
     if isinstance(response, SolvedResponse):
         return
     if isinstance(response, SolveErrorResponse):
         raise SolveError(response.reason, response.detail)
     if response is not None:
         raise TransientSolveError(response.detail)
+    if limit_bytes is not None and exit_code in _WINDOWS_NO_MEMORY_EXIT_CODES:
+        out_of_memory = _build_out_of_memory(limit_bytes)
+        raise SolveError(out_of_memory.reason, out_of_memory.detail)
     raise SolveError(FailureReason.SOLVER_ERROR, _build_no_response_detail(exit_code))
 
 

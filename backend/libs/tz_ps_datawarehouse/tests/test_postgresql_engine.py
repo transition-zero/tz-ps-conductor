@@ -82,7 +82,7 @@ def test_a_call_after_the_server_restarts_succeeds(
 
 
 @contextmanager
-def _hold_a_lock_on(url: str, table: str) -> Iterator[None]:
+def _hold_a_lock_on(url: str, table: str) -> Iterator[threading.Event]:
     is_held, release = threading.Event(), threading.Event()
     holder = threading.Thread(
         target=lambda: asyncio.run(_lock_the_table(url, table, is_held, release)), daemon=True
@@ -90,7 +90,7 @@ def _hold_a_lock_on(url: str, table: str) -> Iterator[None]:
     holder.start()
     assert is_held.wait(timeout=10)
     try:
-        yield
+        yield release
     finally:
         release.set()
         holder.join(timeout=10)
@@ -145,6 +145,9 @@ def test_a_call_longer_than_the_configured_call_timeout_fails(postgresql_url: st
     # Assert
     assert waited < _LOCK_HELD_SECONDS
 
+
+_WAIT_SECONDS = 1.0
+"""How long the lock is held after a store starts its read."""
 
 _CALL_SECONDS = 3.0
 """How long the call holding the only connection waits before it is cancelled."""
@@ -210,16 +213,18 @@ def test_each_store_waits_for_the_one_connection_the_warehouse_holds(
     postgresql_url: str, read: Callable[[Persistence], object]
 ) -> None:
     # Arrange
-    limits = {"pool_size": 1, "max_overflow": 0, "call_timeout_seconds": _CALL_SECONDS}
+    limits = {"pool_size": 1, "max_overflow": 0, "call_timeout_seconds": _LOCK_HELD_SECONDS}
     with (
         _start_persistence(postgresql_url, **limits) as persistence,
-        _hold_a_lock_on(postgresql_url, "network"),
+        _hold_a_lock_on(postgresql_url, "network") as release_the_lock,
     ):
         holder = threading.Thread(
             target=_list_networks_until_cancelled, args=(persistence.warehouse,)
         )
         holder.start()
         time.sleep(_SHORT_SECONDS)
+        releaser = threading.Timer(_WAIT_SECONDS, release_the_lock.set)
+        releaser.start()
         started = time.monotonic()
 
         # Act
@@ -227,9 +232,10 @@ def test_each_store_waits_for_the_one_connection_the_warehouse_holds(
         waited = time.monotonic() - started
 
         holder.join(timeout=10)
+        releaser.join()
 
     # Assert
-    assert waited > _CALL_SECONDS / 2
+    assert waited > _WAIT_SECONDS / 2
 
 
 @pytest.mark.parametrize("read", _STORE_READS.values(), ids=_STORE_READS.keys())
