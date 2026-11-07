@@ -389,6 +389,30 @@ default set from the time a full evaluation takes on Iberia, measured in the run
 
 **Decided:** (a) A, `POST /runs/{id}/derived-values:calculate`. (b) A, `DerivedValueResults` gains `is_live` against the config key `http_server.live_evaluation_max_values`. By @jdunkerley, 2026-11-07.
 
+#### Measured (decision 19(b)'s default)
+
+The default of `http_server.live_evaluation_max_values` is **250,000** (owner decision,
+2026-11-07: measure it). The measurements called `derived-values:calculate` on the git
+warehouse, with one warm-up call and then nine timed calls. Each cell is the median and
+the 90th percentile, in milliseconds. "Where over=time" is a statistic that sums over time.
+
+| Network | Components | Timesteps | Values | Total | `capacity_factor()` | Where over=time |
+| --- | --- | --- | --- | --- | --- | --- |
+| iberia_24 | 28 | 24 | 672 | 244 / 273 | 320 / 338 | 290 / 305 |
+| iberia_8760 | 28 | 8,760 | 245k | 311 / 366 | 409 / 446 | 390 / 419 |
+| scigrid_24 | 3,499 | 24 | 84k | 675 / 758 | 1,463 / 1,596 | 972 / 1,091 |
+| scigrid_168 | 3,499 | 168 | 588k | 1,336 / 1,451 | 2,332 / 2,486 | 1,782 / 1,846 |
+
+- Each call has about 200 ms of fixed cost.
+- The component count dominates the cost: 28 components over 8,760 timesteps (245k values)
+  take 311 ms, and 3,499 components over 24 timesteps (84k values) take 675 ms.
+- The machine was loaded during the measurements, so the figures are accurate to about
+  30%.
+- At 250,000 values a draft is live on a year of Iberia and on SciGrid-DE for a day, and is
+  not live on SciGrid-DE for a week, which takes 1.3 s or more a call.
+- **Open, for the owner:** whether to add a bound on components as well as on values. None
+  is added.
+
 ### 20. Where a pinned statistic column is kept — **Decided**
 
 - **Option A: in the type's column choice,** in the browser, as a column id such as
