@@ -82,6 +82,11 @@ import { GridScopeContext } from "./grid/grid-scope";
 import { outputKeysOf, outputsBeside } from "./grid/output-values";
 import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
 import { SetCellsDialog } from "./grid/set-cells-dialog";
+import {
+	useMeasureValues,
+	useStatisticFields,
+	withStatistics,
+} from "./grid/statistic-columns";
 import { ImportComponentsDialog } from "./import/import-dialog";
 import { incomingFields } from "./incoming";
 import { ResultsBanner } from "./results-banner";
@@ -219,7 +224,15 @@ export function ComponentTypeGridPage({
 		() => gridFields(description, bodies, { series }),
 		[description, bodies, series],
 	);
-	const allFields = useMemo(
+	const runId = solved ? (networkRead.results_run_id ?? undefined) : undefined;
+	const statistics = useStatisticFields({
+		framework,
+		runId,
+		versionId: networkRead.version_id ?? undefined,
+		hasCustom: (networkRead.derived_values ?? []).length > 0,
+		componentType: description.component_type,
+	});
+	const gridded = useMemo(
 		() =>
 			gridFields(description, bodies, {
 				outputs: true,
@@ -228,13 +241,17 @@ export function ComponentTypeGridPage({
 			}),
 		[description, bodies, series, outputKeys],
 	);
+	const allFields = useMemo(
+		() => [...gridded, ...statistics.fields],
+		[gridded, statistics.fields],
+	);
 	const shownSeries = useMemo(
 		() => ({ ...outputs.series, ...series }),
 		[outputs.series, series],
 	);
 	const listed = useMemo(
-		() => inDeclaredOrder(description, allFields),
-		[description, allFields],
+		() => [...inDeclaredOrder(description, gridded), ...statistics.fields],
+		[description, gridded, statistics.fields],
 	);
 	const { names: typeNames, tokens } = useMemo(
 		() => typeMaps(types.items),
@@ -266,6 +283,16 @@ export function ComponentTypeGridPage({
 		defaults,
 		pinned,
 		outputFields,
+	);
+	const measureValues = useMeasureValues(
+		runId,
+		description.component_type,
+		chosen,
+	);
+	const shownOutputs = useMemo(
+		() =>
+			withStatistics(outputs.values, drafted, statistics.values, measureValues),
+		[outputs.values, drafted, statistics.values, measureValues],
 	);
 	const [resultsShown, showResults] = useResultsShown(
 		`${project}/${network}/${type}`,
@@ -410,7 +437,7 @@ export function ComponentTypeGridPage({
 			tokens,
 			series: shownSeries,
 			unsaved,
-			outputs: outputs.values,
+			outputs: shownOutputs,
 			openSeries,
 			...edits,
 			writeCells,
@@ -427,7 +454,7 @@ export function ComponentTypeGridPage({
 			tokens,
 			shownSeries,
 			unsaved,
-			outputs.values,
+			shownOutputs,
 			openSeries,
 			edits,
 			writeCells,

@@ -34,6 +34,25 @@ import { PageSection } from "#/ui/components/page-header";
 import { CustomStatisticPanel } from "./custom-statistic-panel";
 import { Shaped } from "./statistic-value";
 
+export function derivedValuesQueryOptions(
+	runId: string | undefined,
+	versionId: string | null | undefined,
+	enabled: boolean,
+) {
+	return {
+		...getGetRunDerivedValuesQueryOptions(runId ?? "", {
+			query: {
+				queryKey: [...getGetRunDerivedValuesQueryKey(runId ?? ""), versionId],
+				refetchInterval: ({ state }) =>
+					(state.data?.measures_computing.length ?? 0) > 0
+						? RUN_POLL_MS
+						: false,
+			},
+		}),
+		enabled,
+	};
+}
+
 export function CustomStatistics({
 	network,
 	runId,
@@ -55,21 +74,13 @@ export function CustomStatistics({
 			name: network.name,
 			data: { derived_values: saved.filter((one) => one.name !== name) },
 		});
-	const results = useQuery({
-		...getGetRunDerivedValuesQueryOptions(runId ?? "", {
-			query: {
-				queryKey: [
-					...getGetRunDerivedValuesQueryKey(runId ?? ""),
-					network.version_id,
-				],
-				refetchInterval: ({ state }) =>
-					(state.data?.measures_computing.length ?? 0) > 0
-						? RUN_POLL_MS
-						: false,
-			},
-		}),
-		enabled: runId !== undefined && (saved.length > 0 || panel !== undefined),
-	});
+	const results = useQuery(
+		derivedValuesQueryOptions(
+			runId,
+			network.version_id,
+			runId !== undefined && (saved.length > 0 || panel !== undefined),
+		),
+	);
 	const measures = useQuery(
 		getGetFrameworkMeasuresQueryOptions(network.framework),
 	).data;

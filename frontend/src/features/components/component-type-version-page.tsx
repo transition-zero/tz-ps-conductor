@@ -47,6 +47,11 @@ import {
 import { type GridScope, GridScopeContext } from "./grid/grid-scope";
 import { outputKeysOf, outputsBeside } from "./grid/output-values";
 import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
+import {
+	useMeasureValues,
+	useStatisticFields,
+	withStatistics,
+} from "./grid/statistic-columns";
 import { componentRowsWithOutputsQueryOptions } from "./rows/component-rows";
 import { typeLabel, typeMaps } from "./type-label";
 
@@ -127,7 +132,16 @@ export function ComponentTypeVersionPage({
 		[saved.items],
 	);
 	const bodies = saved.items;
-	const fields = useMemo(
+	const solved = saved.outputs?.status === "succeeded";
+	const runId = solved ? (shown.results_run_id ?? undefined) : undefined;
+	const statistics = useStatisticFields({
+		framework,
+		runId,
+		versionId: shown.version_id ?? undefined,
+		hasCustom: (shown.derived_values ?? []).length > 0,
+		componentType: description.component_type,
+	});
+	const gridded = useMemo(
 		() =>
 			gridFields(description, bodies, {
 				outputs: true,
@@ -136,9 +150,13 @@ export function ComponentTypeVersionPage({
 			}),
 		[description, bodies, series, saved.outputs],
 	);
+	const fields = useMemo(
+		() => [...gridded, ...statistics.fields],
+		[gridded, statistics.fields],
+	);
 	const listed = useMemo(
-		() => inDeclaredOrder(description, fields),
-		[description, fields],
+		() => [...inDeclaredOrder(description, gridded), ...statistics.fields],
+		[description, gridded, statistics.fields],
 	);
 	const { tokens } = useMemo(() => typeMaps(types.items), [types]);
 	const pinned = useMemo(() => requiredNames(fields), [fields]);
@@ -168,9 +186,19 @@ export function ComponentTypeVersionPage({
 		pinned,
 		outputFields,
 	);
+	const measureValues = useMeasureValues(
+		runId,
+		description.component_type,
+		chosen,
+	);
+	const shownOutputs = useMemo(
+		() =>
+			withStatistics(outputs.values, NO_SKIP, statistics.values, measureValues),
+		[outputs.values, statistics.values, measureValues],
+	);
 	const [resultsShown, showResults] = useResultsShown(
 		`${project}/${network}/${type}/${version}`,
-		saved.outputs?.status === "succeeded",
+		solved,
 	);
 	const visible = useMemo(
 		() =>
@@ -206,7 +234,7 @@ export function ComponentTypeVersionPage({
 				series,
 				openSeries,
 				version,
-				outputs: outputs.values,
+				outputs: shownOutputs,
 			},
 		}),
 		[
@@ -218,7 +246,7 @@ export function ComponentTypeVersionPage({
 			series,
 			openSeries,
 			version,
-			outputs,
+			shownOutputs,
 		],
 	);
 	const columns = useMemo(
