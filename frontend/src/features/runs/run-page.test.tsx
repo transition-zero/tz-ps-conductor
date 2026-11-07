@@ -1,4 +1,4 @@
-import { delay, HttpResponse, http } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
@@ -32,7 +32,6 @@ import {
 	field,
 	network,
 	networkPage,
-	portFamily,
 	run,
 	version,
 } from "#/test/fixtures";
@@ -47,7 +46,6 @@ import {
 	within,
 } from "#/test/render";
 import { FakeLog } from "#/test/run-log";
-import { stat } from "#/test/series";
 import { server } from "#/test/server";
 import { startUserpilot } from "#/test/usage-events";
 import { readRunPageSearch } from "./run-page";
@@ -242,7 +240,7 @@ function timeline() {
 		.map((item) => item.textContent);
 }
 
-function tab(name: "Log" | "Results" | "Constraints") {
+function tab(name: "Log" | "Measures" | "Constraints") {
 	return screen.getByRole("tab", { name });
 }
 
@@ -366,7 +364,7 @@ test("a run whose network names no version reads no versions", async () => {
 	expect(versionReads).toEqual([]);
 });
 
-test("a queued run opens on its Log, with Results disabled, the queue step current, and the solver output waiting for it to start", async () => {
+test("a queued run opens on its Log, with Measures disabled, the queue step current, and the solver output waiting for it to start", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -376,7 +374,7 @@ test("a queued run opens on its Log, with Results disabled, the queue step curre
 
 	// Assert
 	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
-	expect(tab("Results")).toHaveAttribute("aria-disabled", "true");
+	expect(tab("Measures")).toHaveAttribute("aria-disabled", "true");
 	expect(timeline()).toEqual([
 		"Submitted14:02:11",
 		expect.stringMatching(/^Queued.*so far$/),
@@ -430,7 +428,7 @@ test("a failed run shows its reason in words and its error verbatim, which Copy 
 	// Assert
 	expect(screen.getByText("Failed · infeasible")).toBeInTheDocument();
 	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
-	expect(tab("Results")).toHaveAttribute("aria-disabled", "true");
+	expect(tab("Measures")).toHaveAttribute("aria-disabled", "true");
 	expect(timeline()).toEqual([
 		"Submitted14:02:11",
 		"Started14:02:12",
@@ -483,29 +481,78 @@ test("a run that failed before it started times its duration from submission", a
 	).toBeInTheDocument();
 });
 
-test("a succeeded run opens on its Results, and ?tab=log opens its Log", async () => {
+test("a succeeded run has no Results tab and opens on its Log, and ?tab=constraints opens its Constraints", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(SUCCEEDED);
 	const { router } = await renderRun();
-	expect(tab("Results")).toHaveAttribute("aria-selected", "true");
-
-	// Act
-	await act(() =>
-		router.navigate({
-			to: "/runs/$id",
-			params: { id: ID },
-			search: { tab: "log" },
-		}),
-	);
 
 	// Assert
+	expect(screen.queryByRole("tab", { name: "Results" })).toBeNull();
 	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
 	expect(timeline()).toEqual([
 		"Submitted14:02:11",
 		"Started14:02:12",
 		"Finished14:06:40 · 4m 28s",
 	]);
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/runs/$id",
+			params: { id: ID },
+			search: { tab: "constraints" },
+		}),
+	);
+
+	// Assert
+	expect(tab("Constraints")).toHaveAttribute("aria-selected", "true");
+});
+
+describe("a link to the removed Results tab", () => {
+	test("opens the components at the output version, on the first type held", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+
+		// Act
+		const { router } = await renderRun(`${PAGE}?tab=results`);
+
+		// Assert
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-base/components/buses",
+		);
+		expect(router.state.location.search).toEqual({ version: "v-10" });
+	});
+
+	test("opens the type it names", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+
+		// Act
+		const { router } = await renderRun(`${PAGE}?tab=results&type=generators`);
+
+		// Assert
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-base/components/generators",
+		);
+		expect(router.state.location.search).toEqual({ version: "v-10" });
+	});
+
+	test("opens the run's Log where the run stored no results", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(FAILED);
+
+		// Act
+		const { router } = await renderRun(`${PAGE}?tab=results`);
+
+		// Assert
+		expect(router.state.location.pathname).toBe(`/runs/${ID}`);
+		expect(router.state.location.search).toEqual({});
+		expect(tab("Log")).toHaveAttribute("aria-selected", "true");
+	});
 });
 
 test("?tab=constraints is kept as the Constraints tab", () => {
@@ -523,13 +570,13 @@ test("choosing a tab records it in the URL", async () => {
 	const { router } = await renderRun();
 
 	// Act
-	await userEvent.click(tab("Log"));
+	await userEvent.click(tab("Constraints"));
 
 	// Assert
-	expect(router.state.location.search).toEqual({ tab: "log" });
+	expect(router.state.location.search).toEqual({ tab: "constraints" });
 });
 
-test("the Results tab shows the objective, the solve time, and the output and solved versions, each linking to its version's page", async () => {
+test("the run page shows the objective, the solve time, and the output and solved versions, each linking to its version's page", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(SUCCEEDED);
@@ -555,6 +602,12 @@ test("the Results tab shows the objective, the solve time, and the output and so
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base/versions/v-10",
 	);
+	expect(
+		await within(output).findByRole("link", { name: "Components" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/components/buses?version=v-10",
+	);
 	const solvedFrom = within(output).getByText(/^Solved from/);
 	expect(solvedFrom).toHaveTextContent("Solved from v9 Edit 3 generators");
 	expect(
@@ -563,386 +616,6 @@ test("the Results tab shows the objective, the solve time, and the output and so
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base/versions/v-9",
 	);
-});
-
-test("the solved grid reads the output version, shows p_nom_opt beside p_nom as an output, and offers no editing", async () => {
-	// Arrange
-	const { componentReads, networkReads } = arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-
-	// Act
-	await renderRun(`${PAGE}?type=generators`);
-	const cell = await screen.findByTestId(
-		gridTestId.cell("ES1-solar", "p_nom_opt"),
-	);
-
-	// Assert
-	expect(cell).toHaveTextContent("6,912");
-	expect(
-		await within(
-			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p")),
-		).findByText("Series · 3"),
-	).toBeInTheDocument();
-	expect(
-		screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
-	).toHaveTextContent("4,200");
-	expect(networkReads).toContain("v-10");
-	expect(componentReads.length).toBeGreaterThan(0);
-	for (const read of componentReads) {
-		expect(read.pathname).toMatch(/\/components\/generators$/);
-		expect(read.searchParams.get("version")).toBe("v-10");
-	}
-	const outputHeader = within(
-		screen.getByTestId(gridTestId.headerCell("p_nom_opt")),
-	);
-	expect(await outputHeader.findByText("MW · output")).toBeInTheDocument();
-	const column = (id: string) =>
-		Number(
-			screen
-				.getByTestId(gridTestId.headerCell(id))
-				.getAttribute("aria-colindex"),
-		);
-	expect(column("p_nom_opt")).toBe(column("p_nom") + 1);
-	expect(screen.queryByTestId(gridTestId.headerCell("p_max_out"))).toBeNull();
-	await userEvent.dblClick(cell);
-	expect(screen.queryByRole("textbox", { name: "P Nom Opt" })).toBeNull();
-	await userEvent.dblClick(
-		screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
-	);
-	expect(screen.queryByRole("textbox", { name: "P Nom" })).toBeNull();
-	expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull();
-	expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
-	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
-	expect(screen.queryByRole("checkbox")).toBeNull();
-});
-
-test("the solved grid's column picker lists a group's fields in the order the type declares them", async () => {
-	// Arrange
-	arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	await renderRun(`${PAGE}?type=generators`);
-	await screen.findByTestId(gridTestId.cell("ES1-solar", "p_nom_opt"));
-
-	// Act
-	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
-
-	// Assert
-	const capacity = await screen.findByRole("group", { name: "Capacity" });
-	expect(
-		within(capacity)
-			.getAllByRole("checkbox", { name: /^Show (?!all)/ })
-			.map((box) => box.getAttribute("aria-label")),
-	).toEqual(["Show P Nom", "Show P Nom Opt"]);
-});
-
-test("the solved grid and the constraints read the results without series, and no output series", async () => {
-	// Arrange
-	arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	const resultReads: URL[] = [];
-	const seriesReads: URL[] = [];
-	server.use(
-		http.get("*/projects/:project/networks/:name/results", ({ request }) => {
-			resultReads.push(new URL(request.url));
-			return HttpResponse.json(VERSION_RESULTS);
-		}),
-		http.get(
-			"*/projects/:project/networks/:name/results/series",
-			({ request }) => {
-				seriesReads.push(new URL(request.url));
-				return HttpResponse.json({});
-			},
-		),
-	);
-
-	// Act
-	await renderRun(`${PAGE}?type=generators`);
-	await within(
-		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p")),
-	).findByText("Series · 3");
-
-	// Assert
-	expect(resultReads.length).toBeGreaterThan(0);
-	for (const read of resultReads) {
-		expect(read.searchParams.get("series")).toBe("false");
-		expect(read.searchParams.get("version")).toBe("v-10");
-	}
-	expect(seriesReads).toEqual([]);
-});
-
-test("an output series of one value shows its value in the cell, and a longer one a series chip", async () => {
-	// Arrange
-	arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	server.use(
-		getGetNetworkResultsMockHandler({
-			...VERSION_RESULTS,
-			outputs: { generators: { p: { "ES1-solar": 5 } } },
-		}),
-		getGetNetworkOutputSeriesIndexMockHandler({
-			version_id: "v-10",
-			series: { generators: { p: { "ES1-solar": 1, "ES1-ccgt": 3 } } },
-		}),
-	);
-
-	// Act
-	await renderRun(`${PAGE}?type=generators`);
-	const longer = await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p"));
-
-	// Assert
-	expect(longer).toHaveTextContent("Series · 3");
-	const single = screen.getByTestId(gridTestId.cell("ES1-solar", "p"));
-	expect(single).toHaveTextContent("5");
-	expect(single).not.toHaveTextContent("Series");
-});
-
-test("an output a solved component holds no value for shows a dash, not its default, while an unset input shows its default", async () => {
-	// Arrange
-	arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	const ranks: Record<string, number> = {
-		bus: 1,
-		marginal_cost: 2,
-		p_nom_opt: 3,
-	};
-	server.use(
-		getGetFrameworkComponentTypeMockHandler(({ params }) =>
-			params.type === "buses"
-				? BUS
-				: {
-						...GENERATOR,
-						fields: GENERATOR.fields.map((described) => ({
-							...described,
-							default_rank: ranks[described.name] ?? null,
-							...(described.name === "p_nom_opt" ? { default: 0 } : {}),
-						})),
-					},
-		),
-		getGetNetworkResultsMockHandler({
-			...VERSION_RESULTS,
-			outputs: { generators: { p_nom_opt: { "ES1-solar": 6912 } } },
-		}),
-	);
-
-	// Act
-	await renderRun(`${PAGE}?type=generators`);
-	const held = await screen.findByTestId(
-		gridTestId.cell("ES1-solar", "p_nom_opt"),
-	);
-
-	// Assert
-	expect(held).toHaveTextContent("6,912");
-	expect(
-		screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom_opt")),
-	).toHaveTextContent("—");
-	expect(
-		screen.getByTestId(gridTestId.cell("ES1-ccgt", "marginal_cost")),
-	).toHaveTextContent("0");
-});
-
-test("an output a solved component holds no value for sorts with the empty cells, not by its default", async () => {
-	// Arrange
-	arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	server.use(
-		getGetFrameworkComponentTypeMockHandler(({ params }) =>
-			params.type === "buses"
-				? BUS
-				: {
-						...GENERATOR,
-						fields: GENERATOR.fields.map((described) =>
-							described.name === "p_nom_opt"
-								? { ...described, default: 0, default_rank: 1 }
-								: described,
-						),
-					},
-		),
-		getGetNetworkResultsMockHandler({
-			...VERSION_RESULTS,
-			outputs: { generators: { p_nom_opt: { "ES1-solar": -5 } } },
-		}),
-	);
-	await renderRun(`${PAGE}?type=generators`);
-	const header = within(
-		await screen.findByTestId(gridTestId.headerCell("p_nom_opt")),
-	);
-
-	// Act
-	await userEvent.click(await header.findByText("P Nom Opt"));
-
-	// Assert
-	expect(
-		screen
-			.getByTestId(gridTestId.rowNode("ES1-ccgt"))
-			.getAttribute("row-index"),
-	).toBe("0");
-});
-
-test("the solved grid shows each output family member a row or a series holds, and not the empty base", async () => {
-	// Arrange
-	arrangeNetwork({ counts: { techs: 1 } });
-	arrangeRun(SUCCEEDED);
-	// Calliope's members: the family name, then its dimensions in brackets.
-	const outputFamily = (name: string) =>
-		portFamily(name, name, {
-			input: false,
-			pattern: `^${name}\\[[^\\]]+\\](?![\\s\\S])`,
-		});
-	server.use(
-		getListFrameworkComponentTypesMockHandler(
-			componentTypeSummaryPage([componentTypeSummary("Tech", "techs")]),
-		),
-		getGetFrameworkComponentTypeMockHandler(
-			componentTypeDescription("Tech", "techs", {
-				fields: [
-					field("flow_cap_max", { display_name: "Flow Cap Max" }),
-					field("flow_cap", { display_name: "Flow Cap", is_output: true }),
-					field("flow_out", { display_name: "Flow Out", is_output: true }),
-				],
-				port_families: [outputFamily("flow_cap"), outputFamily("flow_out")],
-			}),
-		),
-		getListComponentsMockHandler(
-			componentPage([component("Tech", "ccgt", { flow_cap_max: 50 })], {
-				versionId: "v-10",
-			}),
-		),
-		getGetNetworkResultsMockHandler({
-			...VERSION_RESULTS,
-			outputs: {
-				techs: {
-					"flow_cap[carriers=power]": { ccgt: 10 },
-				},
-			},
-		}),
-		getGetNetworkOutputSeriesIndexMockHandler({
-			version_id: "v-10",
-			series: { techs: { "flow_out[carriers=power]": { ccgt: 3 } } },
-		}),
-	);
-
-	// Act
-	await renderRun(`${PAGE}?type=techs`);
-	const cell = await screen.findByTestId(
-		gridTestId.cell("ccgt", "flow_cap[carriers=power]"),
-	);
-
-	// Assert
-	expect(cell).toHaveTextContent("10");
-	expect(
-		await within(
-			screen.getByTestId(gridTestId.cell("ccgt", "flow_out[carriers=power]")),
-		).findByText("Series · 3"),
-	).toBeInTheDocument();
-	expect(screen.queryByTestId(gridTestId.headerCell("flow_cap"))).toBeNull();
-});
-
-test("the solved grid shows the ranked outputs in rank order, after the ranked inputs, and an output ranked apart from its paired input beside it", async () => {
-	// Arrange
-	arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	const ranks: Record<string, number> = {
-		bus: 1,
-		p_nom: 2,
-		p_max_out: 2,
-		p: 1,
-		installed_capacity: 1,
-	};
-	server.use(
-		getGetFrameworkComponentTypeMockHandler(({ params }) =>
-			params.type === "buses"
-				? BUS
-				: {
-						...GENERATOR,
-						fields: [
-							...GENERATOR.fields,
-							field("installed_capacity", {
-								display_name: "Installed Capacity",
-								is_output: true,
-								paired_input: "p_nom",
-							}),
-						].map((described) => ({
-							...described,
-							default_rank: ranks[described.name] ?? null,
-						})),
-					},
-		),
-	);
-
-	// Act
-	await renderRun(`${PAGE}?type=generators`);
-
-	// Assert
-	await screen.findByTestId(gridTestId.headerCell("p_max_out"));
-	const column = (id: string) =>
-		Number(
-			screen
-				.getByTestId(gridTestId.headerCell(id))
-				.getAttribute("aria-colindex"),
-		);
-	const order = ["bus", "p_nom", "installed_capacity", "p", "p_max_out"];
-	expect(order.map(column)).toEqual(order.map(column).sort((a, b) => a - b));
-});
-
-test("a succeeded run's solved grid is read before the page shows", async () => {
-	// Arrange
-	const { componentReads } = arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	server.use(
-		http.get("*/projects/:project/networks/:name", async () => {
-			await delay(200);
-			return HttpResponse.json(
-				network("Iberia 2035", "iberia-base", {
-					version_id: "v-10",
-					timesteps: ["t1", "t2", "t3"],
-					component_counts: { generators: 2, buses: 1 },
-				}),
-			);
-		}),
-	);
-
-	// Act
-	await renderRun();
-
-	// Assert
-	expect(
-		componentReads.map((read) => [
-			read.pathname.split("/").at(-1),
-			read.searchParams.get("version"),
-		]),
-	).toEqual([["buses", "v-10"]]);
-});
-
-test("the type rail lists the solved types with their counts, opens on the first, and choosing one shows its grid", async () => {
-	// Arrange
-	const { componentReads } = arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	const { router } = await renderRun();
-	const rail = within(
-		screen.getByRole("navigation", { name: "Solved components" }),
-	);
-	expect(rail.getAllByRole("link").map((link) => link.textContent)).toEqual([
-		"Bus1",
-		"Generator2",
-	]);
-	expect(
-		await screen.findByTestId(gridTestId.cell("ES1", "v_nom")),
-	).toHaveTextContent("380");
-
-	// Act
-	await userEvent.click(rail.getByRole("link", { name: /Generator/ }));
-
-	// Assert
-	expect(
-		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom")),
-	).toHaveTextContent("3,600");
-	expect(router.state.location.search).toEqual({ type: "generators" });
-	const generatorReads = componentReads.filter((read) =>
-		read.pathname.endsWith("/components/generators"),
-	);
-	expect(
-		generatorReads.map((read) => read.searchParams.get("version")),
-	).toEqual(["v-10"]);
 });
 
 describe("Constraints", () => {
@@ -1455,292 +1128,6 @@ describe("Constraints", () => {
 	});
 });
 
-describe("Solved series", () => {
-	const downloads = captureDownloads();
-
-	async function openSolvedSeries(attribute: string, component: string) {
-		const name = `Open the ${attribute} series of ${component}`;
-		await userEvent.click(
-			await within(
-				await screen.findByTestId(gridTestId.cell(component, attribute)),
-			).findByRole("button", { name }),
-		);
-		return within(await screen.findByRole("dialog"));
-	}
-
-	test("an output's series count opens every generator's p, read-only, at the run's version", async () => {
-		// Arrange
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		const { router } = await renderRun(`${PAGE}?type=generators`);
-		const header = within(
-			await screen.findByTestId(gridTestId.headerCell("p")),
-		);
-
-		// Act
-		await userEvent.click(
-			await header.findByRole("link", { name: "2 series" }),
-		);
-
-		// Assert
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe(
-				"/projects/Iberia 2035/networks/iberia-base/components/generators/series",
-			),
-		);
-		expect(router.state.location.search).toEqual({
-			attribute: "p",
-			version: "v-10",
-		});
-	});
-
-	test("a generator's p chip opens a read-only panel with its statistics read from the output series at the run's version, and Download CSV writes the series", async () => {
-		// Arrange
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		const reads: (string | null)[] = [];
-		server.use(
-			http.get(
-				"*/projects/:project/networks/:name/results/series/generators/p/ES1-solar",
-				({ request }) => {
-					reads.push(new URL(request.url).searchParams.get("version"));
-					return HttpResponse.json({
-						version_id: "v-10",
-						timesteps: ["t1", "t2", "t3"],
-						values: [5, 7, 9],
-					});
-				},
-			),
-		);
-		await renderRun(`${PAGE}?type=generators`);
-
-		// Act
-		const sheet = await openSolvedSeries("p", "ES1-solar");
-		await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
-		await userEvent.click(sheet.getByRole("button", { name: "More" }));
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: "Download CSV" }),
-		);
-
-		// Assert
-		expect(sheet.getByRole("heading", { name: /ES1-solar/ })).toHaveTextContent(
-			"ES1-solar · p",
-		);
-		expect(sheet.getByText("Read-only")).toBeInTheDocument();
-		expect(await sheet.findByText(/^Output of run/)).toHaveTextContent(
-			"Output of run 3f2a91c4, version 10",
-		);
-		expect(sheet.getByRole("link", { name: "3f2a91c4" })).toHaveAttribute(
-			"href",
-			`/runs/${ID}`,
-		);
-		expect(stat(sheet, "Min")).toHaveTextContent("5");
-		expect(stat(sheet, "Max")).toHaveTextContent("9");
-		expect(stat(sheet, "Mean")).toHaveTextContent("7");
-		expect(new Set(reads)).toEqual(new Set(["v-10"]));
-		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
-			"href",
-			"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p&version=v-10",
-		);
-		for (const name of [
-			"Load from CSV",
-			"Copy from another series",
-			"Remove series",
-			/^Upload for all/,
-			/^Download all/,
-			"Download template",
-		]) {
-			expect(sheet.queryByRole("button", { name })).toBeNull();
-		}
-		expect(downloads.map(({ fileName }) => fileName)).toEqual([
-			"ES1-solar-p.csv",
-		]);
-		expect(await downloads[0]?.text).toBe(
-			["timestep,p [MW]", "t1,5", "t2,7", "t3,9"].join("\r\n"),
-		);
-	});
-
-	test("an input series on a version that is no longer current opens read-only, read at that version", async () => {
-		// Arrange
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		const reads: (string | null)[] = [];
-		server.use(
-			getGetNetworkMockHandler(({ request }) => {
-				const versionId = new URL(request.url).searchParams.get("version");
-				return network("Iberia 2035", "iberia-base", {
-					version_id: versionId ?? "v-11",
-					timesteps: ["t1", "t2", "t3"],
-					component_counts: { generators: 2, buses: 1 },
-				});
-			}),
-			getGetNetworkSeriesIndexMockHandler({
-				version_id: "v-10",
-				series: { generators: { p_max_pu: { "ES1-solar": 3 } } },
-			}),
-			http.get(
-				"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
-				({ request }) => {
-					reads.push(new URL(request.url).searchParams.get("version"));
-					return HttpResponse.json({
-						version_id: "v-10",
-						timesteps: ["t1", "t2", "t3"],
-						values: [0.25, 0.5, 0.75],
-					});
-				},
-			),
-		);
-		await renderRun(`${PAGE}?type=generators`);
-
-		// Act
-		const sheet = await openSolvedSeries("p_max_pu", "ES1-solar");
-
-		// Assert
-		await waitFor(() => expect(stat(sheet, "Max")).toHaveTextContent("0.75"));
-		expect(reads).toEqual(["v-10"]);
-		expect(sheet.getByText("Read-only")).toBeInTheDocument();
-		expect(sheet.queryByRole("button", { name: "Load from CSV" })).toBeNull();
-		expect(sheet.queryByRole("button", { name: "Remove series" })).toBeNull();
-		const earlier = await screen.findByTestId(
-			gridTestId.cell("1", "ES1-solar"),
-		);
-		expect(earlier).toHaveTextContent("0.5");
-		await userEvent.dblClick(earlier);
-		expect(screen.queryByRole("textbox", { name: /^ES1-solar at/ })).toBeNull();
-		for (const name of ["Set selected cells", "Fill down", "Undo"]) {
-			expect(sheet.queryByRole("button", { name })).toBeNull();
-		}
-		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
-			"href",
-			"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p_max_pu&version=v-10",
-		);
-	});
-
-	describe("an input series on the version that is current", () => {
-		function arrangeCurrentRead(
-			current: () => Response | Promise<Response>,
-			versioned: Network,
-		) {
-			arrangeNetwork();
-			arrangeRun(SUCCEEDED);
-			server.use(
-				http.get("*/projects/:project/networks/:name", ({ request }) =>
-					new URL(request.url).searchParams.has("version")
-						? HttpResponse.json(versioned)
-						: current(),
-				),
-				getGetNetworkSeriesIndexMockHandler({
-					version_id: "v-10",
-					series: { generators: { p_max_pu: { "ES1-solar": 3 } } },
-				}),
-				http.get(
-					"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
-					() =>
-						HttpResponse.json({
-							version_id: "v-10",
-							timesteps: ["t1", "t2", "t3"],
-							values: [0.25, 0.5, 0.75],
-						}),
-				),
-			);
-		}
-		const AT_V10 = network("Iberia 2035", "iberia-base", {
-			version_id: "v-10",
-			timesteps: ["t1", "t2", "t3"],
-			component_counts: { generators: 2, buses: 1 },
-		});
-
-		test("is not offered as read-only while the current version is read", async () => {
-			// Arrange
-			arrangeCurrentRead(async () => {
-				await delay(300);
-				return HttpResponse.json(AT_V10);
-			}, AT_V10);
-			await renderRun(`${PAGE}?type=generators`);
-
-			// Act
-			const sheet = await openSolvedSeries("p_max_pu", "ES1-solar");
-
-			// Assert
-			expect(sheet.queryByText("Read-only")).toBeNull();
-			expect(sheet.queryByRole("link", { name: "Open in grid" })).toBeNull();
-			expect(
-				await sheet.findByRole("button", { name: "Load from CSV" }),
-			).toBeInTheDocument();
-			expect(sheet.queryByText("Read-only")).toBeNull();
-		});
-
-		test("says the current version could not be read, rather than opening read-only", async () => {
-			// Arrange
-			arrangeCurrentRead(
-				() => problemResponse(500, "internal-error", "The store is down."),
-				AT_V10,
-			);
-			await renderRun(`${PAGE}?type=generators`);
-
-			// Act
-			const sheet = await openSolvedSeries("p_max_pu", "ES1-solar");
-
-			// Assert
-			expect(
-				await sheet.findByText("Could not read the network."),
-			).toBeInTheDocument();
-			expect(sheet.queryByText("Read-only")).toBeNull();
-			expect(sheet.queryByRole("link", { name: "Open in grid" })).toBeNull();
-		});
-	});
-
-	test("the solved grid offers no + Series on an input with none", async () => {
-		// Arrange
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		localStorage.setItem(
-			"composer.columns.PyPSA/generators#solved",
-			JSON.stringify(["bus", "p_max_pu", "p"]),
-		);
-
-		// Act
-		await renderRun(`${PAGE}?type=generators`);
-		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu"));
-
-		// Assert
-		expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
-	});
-});
-
-test("the solved grid keeps an old output choice until the type's outputs are known", async () => {
-	// Arrange
-	arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	const key = "composer.columns.PyPSA/generators";
-	localStorage.setItem(key, JSON.stringify(["bus", "p_nom"]));
-	localStorage.setItem(`${key}#solved`, JSON.stringify(["bus", "p_nom_opt"]));
-
-	let described = 0;
-	server.use(
-		http.get("*/frameworks/:framework/component-types/generators", () => {
-			described += 1;
-			return described === 1
-				? problemResponse(500, "internal-error", "The registry is down.")
-				: HttpResponse.json(GENERATOR);
-		}),
-	);
-
-	// Act
-	await renderRun(`${PAGE}?type=generators`);
-
-	// Assert
-	expect(
-		await screen.findByTestId(gridTestId.headerCell("p_nom_opt")),
-	).toBeInTheDocument();
-	expect(localStorage.getItem(`${key}#solved`)).toBeNull();
-	expect(JSON.parse(localStorage.getItem(key) ?? "[]")).toEqual([
-		"bus",
-		"p_nom",
-		"p_nom_opt",
-	]);
-});
-
 test("a succeeded run offers no Download results (JSON) button", async () => {
 	// Arrange
 	arrangeNetwork();
@@ -1935,7 +1322,7 @@ describe("Storage that keeps one version", () => {
 		return outputReads;
 	}
 
-	test("after a later edit, the Results tab says the edit replaced the results, and reads no results", async () => {
+	test("after a later edit, the run page says the edit replaced the results, and reads no results", async () => {
 		// Arrange
 		const outputReads = arrangeOneVersion("one version");
 
@@ -2105,25 +1492,6 @@ describe("Storage that keeps one version", () => {
 			screen.getByRole("button", { name: "Save as new network…" }),
 		).toBeVisible();
 		expect(screen.queryByText(REPLACED)).toBeNull();
-	});
-
-	test("the solved series sheet names the run's version the current version", async () => {
-		// Arrange
-		arrangeOneVersion("one version", { current: "v-10" });
-		await renderRun(`${PAGE}?type=generators`);
-
-		// Act
-		await userEvent.click(
-			await within(
-				await screen.findByTestId(gridTestId.cell("ES1-solar", "p")),
-			).findByRole("button", { name: "Open the p series of ES1-solar" }),
-		);
-
-		// Assert
-		const sheet = within(await screen.findByRole("dialog"));
-		expect(await sheet.findByText(/^Output of run/)).toHaveTextContent(
-			"Output of run 3f2a91c4, current version",
-		);
 	});
 
 	test("a version that answers 404 after the page read the current one shows the note", async () => {
@@ -2344,8 +1712,6 @@ describe("Cancel run", () => {
 });
 
 describe("usage events", () => {
-	const exports = captureDownloads();
-
 	test("a run seen to succeed sends run_ended once, with the outcome and no name", async () => {
 		// Arrange
 		vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -2422,7 +1788,7 @@ describe("usage events", () => {
 
 		// Assert
 		expect(
-			await screen.findByRole("tab", { name: "Results", selected: true }),
+			await screen.findByRole("tab", { name: "Log", selected: true }),
 		).toBeInTheDocument();
 		expect(track).not.toHaveBeenCalledWith("run_ended", expect.anything());
 	});
@@ -2435,11 +1801,13 @@ describe("usage events", () => {
 		await renderRun();
 
 		// Act
-		await userEvent.click(tab("Log"));
+		await userEvent.click(tab("Measures"));
 
 		// Assert
 		expect(track).toHaveBeenCalledTimes(1);
-		expect(track).toHaveBeenCalledWith("results_tab_opened", { tab: "log" });
+		expect(track).toHaveBeenCalledWith("results_tab_opened", {
+			tab: "measures",
+		});
 	});
 
 	test("choosing the Constraints tab sends results_tab_opened with constraints", async () => {
@@ -2455,31 +1823,6 @@ describe("usage events", () => {
 		// Assert
 		expect(track).toHaveBeenCalledWith("results_tab_opened", {
 			tab: "constraints",
-		});
-	});
-
-	test("a CSV export of a solved type sends results_downloaded with the type", async () => {
-		// Arrange
-		const track = startUserpilot();
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		await renderRun();
-		await screen.findByTestId(gridTestId.cell("ES1", "v_nom"));
-		const exportAs = async (item: string) => {
-			await userEvent.click(screen.getByRole("button", { name: "Export" }));
-			await userEvent.click(
-				await screen.findByRole("menuitem", { name: item }),
-			);
-		};
-
-		// Act
-		await exportAs("CSV (selected columns)");
-
-		// Assert
-		await waitFor(() => expect(exports).toHaveLength(1));
-		expect(track).toHaveBeenCalledTimes(1);
-		expect(track).toHaveBeenCalledWith("results_downloaded", {
-			table: "buses",
 		});
 	});
 });

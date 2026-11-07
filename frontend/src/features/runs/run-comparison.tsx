@@ -239,7 +239,6 @@ function RunLink({ compared }: { compared: ComparedRun }) {
 		<Link
 			to="/runs/$id"
 			params={{ id: compared.run.id }}
-			search={{ tab: "results" }}
 			aria-label={`Open ${runLabel(compared)}`}
 			className="text-link"
 		>

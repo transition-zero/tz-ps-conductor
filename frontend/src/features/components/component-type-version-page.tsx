@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
+import { track } from "#/features/product-tips/track";
 import { versionParams } from "#/features/series/series-read";
 import { SeriesSheet } from "#/features/series/series-sheet";
 import { ReadOnlyBadge, ShownVersion } from "#/features/series/shown-version";
@@ -257,6 +258,7 @@ export function ComponentTypeVersionPage({
 					rowId={rowId}
 					filterPlaceholder="Filter rows…"
 					exportName={`${network}-${type}`}
+					onExport={() => track("results_downloaded", { table: type })}
 					onMeasured={setGridWidth}
 					widthsReset={widthsReset}
 					summary={plural(rows.length, "component")}

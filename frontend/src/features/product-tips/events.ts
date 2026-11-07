@@ -21,7 +21,6 @@ export type SaveKind = (typeof SAVE_KINDS)[number];
 
 export const RESULTS_TABS = [
 	"log",
-	"results",
 	"measures",
 	"derived-values",
 	"constraints",

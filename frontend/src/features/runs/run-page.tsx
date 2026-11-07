@@ -4,7 +4,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import {
 	capabilitiesQueryOptions,
@@ -21,8 +21,8 @@ import {
 	type VersionRef,
 	versionBodyQueryOptions,
 } from "#/features/versions/version-body";
+import { firstHeldType } from "#/features/versions/version-components";
 import { VersionName } from "#/features/versions/version-name";
-import { prefetchVersionGrid } from "#/features/versions/version-type-rail";
 import { fetchFresh } from "#/lib/fetch-fresh";
 import { shortId } from "#/lib/short-id";
 import type { Run } from "#/sdk/generated/model/run";
@@ -46,13 +46,13 @@ import {
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
 import { CancelRunButton } from "./cancel-run";
+import { RunCards } from "./run-cards";
 import { RunConstraints } from "./run-constraints";
 import { RunDerivedValues } from "./run-derived-values";
 import { formatMoment, formatNetworkAsRead, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
 import { PreviewedRunPill } from "./run-log-preview";
 import { RunMeasures } from "./run-measures";
-import { RunResults } from "./run-results";
 import { RUN_POLL_MS } from "./run-status";
 import { formatSolveParam } from "./solve-options";
 import {
@@ -63,7 +63,6 @@ import {
 } from "./solved";
 
 const RESULT_TABS = [
-	{ value: "results", label: "Results" },
 	{ value: "measures", label: "Measures" },
 	{ value: "derived-values", label: "Derived values" },
 	{ value: "constraints", label: "Constraints" },
@@ -73,9 +72,10 @@ type RunTab = ResultsTab;
 
 const NO_NETWORK: VersionRef = { project: "", network: "", version: "" };
 
-// With no tab, the page opens on the tab the run's status suggests.
+// `results` and `type` are what a link to the removed Results tab carries; the route
+// sends it to the components grid.
 export interface RunPageSearch {
-	tab?: RunTab;
+	tab?: RunTab | "results";
 	type?: string;
 }
 
@@ -83,8 +83,9 @@ export function readRunPageSearch(
 	search: Record<string, unknown>,
 ): RunPageSearch {
 	return {
-		...(RESULTS_TABS.some((tab) => tab === search.tab) && {
-			tab: search.tab as RunTab,
+		...((search.tab === "results" ||
+			RESULTS_TABS.some((tab) => tab === search.tab)) && {
+			tab: search.tab as RunTab | "results",
 		}),
 		...(typeof search.type === "string" && { type: search.type }),
 	};
@@ -99,10 +100,43 @@ function runQueryOptions(id: string) {
 	});
 }
 
-export async function loadRunPage(
+export async function redirectResultsTab(
 	queryClient: QueryClient,
 	id: string,
 	search: RunPageSearch,
+): Promise<void> {
+	if (search.tab !== "results") {
+		return;
+	}
+	let solved: VersionRef | undefined;
+	try {
+		solved = solvedFrom(await queryClient.ensureQueryData(runQueryOptions(id)));
+	} catch {
+		return;
+	}
+	const type =
+		solved === undefined
+			? undefined
+			: (search.type ?? (await firstHeldType(queryClient, solved)));
+	if (solved === undefined || type === undefined) {
+		throw redirect({
+			to: "/runs/$id",
+			params: { id },
+			search: {},
+			replace: true,
+		});
+	}
+	throw redirect({
+		to: "/projects/$project/networks/$name/components/$type",
+		params: { project: solved.project, name: solved.network, type },
+		search: { version: solved.version },
+		replace: true,
+	});
+}
+
+export async function loadRunPage(
+	queryClient: QueryClient,
+	id: string,
 ): Promise<void> {
 	let run: Run;
 	try {
@@ -112,35 +146,21 @@ export async function loadRunPage(
 	}
 	const { network_history: history } = await loadCapabilities(queryClient);
 	const solved = solvedFrom(run);
-	if (
-		solved !== undefined &&
-		!history.is_available &&
-		(await isReplacedOnLoad(queryClient, solved))
-	) {
-		return;
-	}
-	if (solved !== undefined && (search.tab ?? "results") === "results") {
-		// A read that fails here is left for the results pane, which reports it.
-		await prefetchVersionGrid(queryClient, solved, search.type).catch(
-			() => undefined,
-		);
+	if (solved !== undefined && !history.is_available) {
+		await readCurrentVersion(queryClient, solved);
 	}
 }
 
-async function isReplacedOnLoad(
+// A failed read is left for the page, which reports it.
+async function readCurrentVersion(
 	queryClient: QueryClient,
 	solved: VersionRef,
-): Promise<boolean> {
-	try {
-		const current = await fetchFresh(
-			queryClient,
-			getGetNetworkQueryKey(solved.project, solved.network),
-			() => getNetwork(solved.project, solved.network),
-		);
-		return current.version_id !== solved.version;
-	} catch {
-		return false;
-	}
+): Promise<void> {
+	await fetchFresh(
+		queryClient,
+		getGetNetworkQueryKey(solved.project, solved.network),
+		() => getNetwork(solved.project, solved.network),
+	).catch(() => undefined);
 }
 
 export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
@@ -159,7 +179,10 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 	}, [run, queryClient]);
 
 	const succeeded = run.status === "succeeded";
-	const tab: RunTab = succeeded ? (search.tab ?? "results") : "log";
+	const tab: RunTab =
+		succeeded && search.tab !== undefined && search.tab !== "results"
+			? search.tab
+			: "log";
 	const solved = solvedFrom(run);
 	const {
 		data: { network_history: history },
@@ -235,6 +258,14 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 					)
 				)}
 			</PageHeader>
+			{succeeded && (
+				<RunCards
+					run={run}
+					solved={solved}
+					history={history}
+					replaced={replaced}
+				/>
+			)}
 			<Tabs
 				value={tab}
 				onValueChange={(value: RunTab) => {
@@ -270,17 +301,6 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 				</TabsList>
 				<TabsContent value="log">
 					<RunLog run={run} />
-				</TabsContent>
-				<TabsContent value="results" className="flex min-h-0 flex-col gap-4">
-					{succeeded && (
-						<RunResults
-							run={run}
-							solved={solved}
-							type={search.type}
-							history={history}
-							replaced={replaced}
-						/>
-					)}
 				</TabsContent>
 				<TabsContent value="measures">
 					{succeeded && <RunMeasures id={run.id} solved={offered} />}

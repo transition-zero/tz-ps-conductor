@@ -25,10 +25,10 @@ import {
 import { compareLink } from "./compare-sections";
 import { RestoreVersionDialog } from "./restore-dialog";
 import { versionBodySuspenseQueryOptions } from "./version-body";
+import { VersionComponentsLink } from "./version-components";
 import { findVersion, versionLabel } from "./version-label";
 import { VersionLink } from "./version-link";
 import { VersionSummary } from "./version-summary";
-import { prefetchVersionGrid, VersionTypeRail } from "./version-type-rail";
 
 export interface VersionPageSearch {
 	type?: string;
@@ -45,7 +45,6 @@ export async function loadVersionPage(
 	project: string,
 	name: string,
 	versionId: string,
-	type: string | undefined,
 ): Promise<void> {
 	try {
 		await Promise.all([
@@ -69,24 +68,16 @@ export async function loadVersionPage(
 	} catch (error) {
 		throw notFoundFrom(error, { project, network: name, version: versionId });
 	}
-	// A read that fails here is left for the grid, which reports it.
-	await prefetchVersionGrid(
-		queryClient,
-		{ project, network: name, version: versionId },
-		type,
-	).catch(() => undefined);
 }
 
 export function VersionPage({
 	project,
 	name,
 	versionId,
-	search,
 }: {
 	project: string;
 	name: string;
 	versionId: string;
-	search: VersionPageSearch;
 }) {
 	const { data: version } = useSuspenseQuery(
 		getGetNetworkVersionSuspenseQueryOptions(project, name, versionId),
@@ -197,20 +188,11 @@ export function VersionPage({
 			<PageSection title="Summary">
 				<VersionSummary network={body} runId={runId} />
 			</PageSection>
-			<VersionTypeRail
+			<VersionComponentsLink
 				version={{ project, network: name, version: versionId }}
-				type={search.type}
-				label="Components"
-				summary="Read-only"
-				typeLink={(urlToken, props) => (
-					<Link
-						to="/projects/$project/networks/$name/versions/$version"
-						params={{ project, name, version: versionId }}
-						search={{ type: urlToken }}
-						{...props}
-					/>
-				)}
-			/>
+			>
+				Components at this version
+			</VersionComponentsLink>
 			{restoring && (
 				<RestoreVersionDialog
 					project={project}

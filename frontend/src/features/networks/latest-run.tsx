@@ -92,7 +92,6 @@ export function RunLink({ run }: { run: Run }) {
 		<Link
 			to="/runs/$id"
 			params={{ id: run.id }}
-			search={{ tab: results ? "results" : "log" }}
 			className="inline-flex items-center gap-1 font-medium text-link"
 		>
 			{results ? "View results" : "View log"}

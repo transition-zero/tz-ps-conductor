@@ -85,7 +85,7 @@ test("the latest run card shows the objective and solve time, and links to the r
 	expect(card.getByText(/2m 41s/)).toBeInTheDocument();
 	expect(card.getByRole("link", { name: "View results" })).toHaveAttribute(
 		"href",
-		"/runs/r-1?tab=results",
+		"/runs/r-1",
 	);
 	expect(card.queryByText(/changed since/)).not.toBeInTheDocument();
 });
@@ -261,7 +261,7 @@ test("the history is one timeline, newest first, led by the current version", as
 	expect(entries[2]).toMatch(/^v1 Imported/);
 	expect(
 		region("History").getByRole("link", { name: "View results" }),
-	).toHaveAttribute("href", "/runs/r-1?tab=results");
+	).toHaveAttribute("href", "/runs/r-1");
 });
 
 test("a version shows its date without Saved", async () => {
@@ -388,7 +388,7 @@ test("a current results version leads the history under a short title, with its 
 	expect(within(list).queryByText("Run succeeded")).not.toBeInTheDocument();
 	expect(
 		within(entryAt(list, 0)).getByRole("link", { name: "View results" }),
-	).toHaveAttribute("href", `/runs/${RUN_ID}?tab=results`);
+	).toHaveAttribute("href", `/runs/${RUN_ID}`);
 });
 
 test("a linear history draws one lane", async () => {
