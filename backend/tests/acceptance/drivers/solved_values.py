@@ -53,7 +53,12 @@ def _calculate_share(
     demanded: Sequence[Sequence[float]],
     weights: Sequence[float],
 ) -> float:
-    return _weigh(supplied, weights) / _weigh(demanded, weights)
+    demand = _weigh(demanded, weights)
+    if math.isclose(demand, 0.0, abs_tol=TOLERANCE):
+        raise AssertionError(
+            f"expected a positive demand counted by {list(weights)}, found {demand!r}"
+        )
+    return _weigh(supplied, weights) / demand
 
 
 def _weigh(outputs: Sequence[Sequence[float]], weights: Sequence[float]) -> float:
