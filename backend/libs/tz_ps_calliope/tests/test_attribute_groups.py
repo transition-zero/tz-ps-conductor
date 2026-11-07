@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import pytest
 from tz_ps_calliope import CalliopeFramework
+from tz_ps_calliope.component_types import build_component_types
 from tz_ps_calliope.registry import load_registry
 from tz_ps_calliope.registry.attribute_groups import GROUP_BY_NAME, PAIRED_INPUTS
-from tz_ps_models import ComponentType, ParameterGroup
+from tz_ps_models import ComponentType, GroupOrderError, ParameterGroup
 
 
 def _tech() -> ComponentType:
@@ -138,3 +140,14 @@ def test_unpaired_outputs_close_their_own_group_in_the_approved_order() -> None:
         "systemwide_capacity_factor",
         "total_generation",
     ]
+
+
+def test_an_attribute_with_no_group_is_refused_with_a_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.delitem(GROUP_BY_NAME, "flow_cap_max")
+
+    # Act / Assert
+    with pytest.raises(GroupOrderError, match="flow_cap_max: no attribute group"):
+        build_component_types(load_registry())

@@ -11,7 +11,13 @@ from collections.abc import Iterable, Mapping
 from typing import Final
 
 from tz_ps_expressions import AttributeKind
-from tz_ps_models import ComponentType, ParameterGroup, PortFamily, build_group_order
+from tz_ps_models import (
+    ComponentType,
+    GroupOrderError,
+    ParameterGroup,
+    PortFamily,
+    build_group_order,
+)
 from tz_ps_models.parameter import (
     FieldReference,
     ParameterType,
@@ -201,7 +207,7 @@ def _build_parameter_type(type_name: str, entry: Entry, declared_inputs: set[str
         )
     group = GROUP_BY_NAME.get(paired_input or entry.name)
     if group is None:
-        raise ValueError(
+        raise GroupOrderError(
             f"{type_name}.{entry.name}: no attribute group; add {entry.name!r} to "
             "tz_ps_calliope/registry/attribute_groups.py."
         )
