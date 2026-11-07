@@ -47,6 +47,7 @@ from tz_ps_models import (
     ParameterGroup,
     ReferenceKind,
     ReferenceStrength,
+    build_group_order,
 )
 from tz_ps_pypsa.registry import attribute_groups
 from tz_ps_pypsa.registry.vocabulary import (
@@ -439,13 +440,13 @@ def _group_attributes(
             )
         rows.append((attr, group, paired))
 
-    placed: list[tuple[Attribute, ParameterGroup, str | None]] = []
-    for row in rows:
-        if row[2] is None:
-            placed.append(row)
-            placed.extend(r for r in rows if r[2] == row[0].name)
-    rank = {group: i for i, group in enumerate(ParameterGroup)}
-    return sorted(placed, key=lambda r: (rank[r[1]], not r[0].is_input and r[2] is None))
+    return build_group_order(
+        rows,
+        name=lambda r: r[0].name,
+        is_input=lambda r: r[0].is_input,
+        group=lambda r: r[1],
+        paired_input=lambda r: r[2],
+    )
 
 
 def _curve_support_literals(

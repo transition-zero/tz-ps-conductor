@@ -12,9 +12,9 @@ Framework-neutral: no pandas/pypsa import.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
 from pydantic import (
@@ -106,6 +106,40 @@ class ParameterGroup(StrEnum):
     TIME = "time"
     SPORES = "spores"
     RESULTS = "results"
+
+
+_Row = TypeVar("_Row")
+
+
+def build_group_order(
+    rows: Sequence[_Row],
+    *,
+    name: Callable[[_Row], str],
+    is_input: Callable[[_Row], bool],
+    group: Callable[[_Row], ParameterGroup | None],
+    paired_input: Callable[[_Row], str | None],
+) -> list[_Row]:
+    """The rows in the order a client lists them.
+
+    Groups follow the ``ParameterGroup`` order. Within a group the inputs keep their given
+    order, each paired output sits straight after its input, and an output with no paired
+    input comes last. Raises ValueError on a row with no group or a pairing to an absent input.
+    """
+    for row in rows:
+        if group(row) is None:
+            raise ValueError(f"{name(row)!r} has no attribute group")
+    placed: list[_Row] = []
+    for row in rows:
+        if paired_input(row) is None:
+            placed.append(row)
+            placed.extend(r for r in rows if paired_input(r) == name(row))
+    if len(placed) != len(rows):
+        raise ValueError("a paired output names an input that is not among the rows")
+    rank = {member: i for i, member in enumerate(ParameterGroup)}
+    return sorted(
+        placed,
+        key=lambda r: (rank[group(r)], not is_input(r) and paired_input(r) is None),  # type: ignore[index]
+    )
 
 
 class CurveSupport(BaseModel):

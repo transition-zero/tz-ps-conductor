@@ -107,6 +107,7 @@ from tz_ps_models.parameter import (
     SeriesSupport,
     ValueKind,
     ValueType,
+    build_group_order,
 )
 from tz_ps_models.project import (
     UNASSIGNED_PROJECT_TOKEN,
@@ -288,6 +289,7 @@ __all__ = [
     "AttributeFailure",
     "Parameter",
     "ParameterGroup",
+    "build_group_order",
     "ParameterType",
     "PortFamily",
     "StandardType",
