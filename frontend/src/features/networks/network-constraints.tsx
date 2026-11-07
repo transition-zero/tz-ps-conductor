@@ -163,11 +163,22 @@ export function NetworkConstraints({
 							key={`global:${result.name}`}
 							className="flex items-start gap-3 px-3 py-2 text-sm"
 						>
-							<span className="flex min-w-0 grow items-center gap-2">
-								<span className="font-medium">{result.name}</span>
-								<Badge variant="outline">Global</Badge>
-							</span>
-							<ConstraintFigures result={result} dualUnit={globalUnit} />
+							<div className="flex min-w-0 grow flex-col gap-1">
+								<span className="flex items-center gap-2">
+									<span className="font-medium">{result.name}</span>
+									<Badge variant="outline">Global</Badge>
+									{!result.is_applied && (
+										<Badge variant="secondary">Not applied</Badge>
+									)}
+								</span>
+								{!result.is_applied && result.detail !== null && (
+									<span className="text-muted-foreground">{result.detail}</span>
+								)}
+							</div>
+							<ConstraintFigures
+								result={result.is_applied ? result : undefined}
+								dualUnit={globalUnit}
+							/>
 						</li>
 					))}
 				</ul>

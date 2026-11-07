@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import type { Constraint } from "#/sdk/generated/model/constraint";
 import type { ConstraintResult } from "#/sdk/generated/model/constraintResult";
+import type { GlobalConstraintResult } from "#/sdk/generated/model/globalConstraintResult";
 import type { NetworkResults } from "#/sdk/generated/model/networkResults";
 import {
 	getGetNetworkMockHandler,
@@ -77,7 +78,7 @@ function perHour(values: number[]) {
 
 function results(
 	constraints: ConstraintResult[],
-	globals: ConstraintResult[] = [],
+	globals: GlobalConstraintResult[] = [],
 ): NetworkResults {
 	return {
 		version_id: "v-7",
@@ -191,6 +192,8 @@ describe("the network page's Constraints list", () => {
 						slack: 0,
 						dual: -82.4,
 						binding: true,
+						is_applied: true,
+						detail: null,
 					},
 				],
 			),
@@ -224,6 +227,43 @@ describe("the network page's Constraints list", () => {
 		);
 		expect(within(global).getByText("Global")).toBeVisible();
 		expect(within(global).queryByRole("button")).toBeNull();
+	});
+
+	test("a GlobalConstraint the solve did not apply shows Not applied with its reason and no numbers", async () => {
+		// Arrange
+		serveNetwork(
+			[WIND_SHARE],
+			results(
+				[SINGLE[0] as ConstraintResult],
+				[
+					{
+						name: "co2_limit",
+						value: null,
+						slack: null,
+						dual: null,
+						binding: false,
+						is_applied: false,
+						detail: "No carrier has a co2_emissions other than 0.",
+					},
+				],
+			),
+		);
+
+		// Act
+		const list = await openList();
+
+		// Assert
+		const global = await waitFor(() => itemOf(list, "co2_limit"));
+		expect(within(global).getByText("Not applied")).toBeVisible();
+		expect(
+			within(global).getByText("No carrier has a co2_emissions other than 0."),
+		).toBeVisible();
+		expect(resultsOf(global)).toEqual({
+			Value: "",
+			Slack: "",
+			Dual: "",
+			Binding: "",
+		});
 	});
 
 	test("an unsolved network shows the expressions with empty numbers and reads no results", async () => {
