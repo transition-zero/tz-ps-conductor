@@ -642,14 +642,24 @@ const RANKED = componentTypeDescription("Generator", "generators", {
 			display_name: "Committable",
 			value_type: "bool",
 			default: false,
+			group: "unit_commitment",
 		}),
 		field("min_up_time", {
 			display_name: "Min Up Time",
 			value_type: "int",
 			default: 0,
+			group: "unit_commitment",
 		}),
-		field("start_up_cost", { display_name: "Start Up Cost", default: 0 }),
-		field("ramp_limit_up", { display_name: "Ramp Limit Up", default: "NaN" }),
+		field("start_up_cost", {
+			display_name: "Start Up Cost",
+			default: 0,
+			group: "unit_commitment",
+		}),
+		field("ramp_limit_up", {
+			display_name: "Ramp Limit Up",
+			default: "NaN",
+			group: "operation",
+		}),
 	],
 });
 
@@ -689,34 +699,7 @@ test("the default columns are the ranked fields in rank order, then any other fi
 	}
 });
 
-test("the column chooser lists the ranked fields in rank order, then the rest in declared order", async () => {
-	// Arrange
-	arrange({ description: RANKED, series: {} });
-	await renderComponentGrid();
-
-	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: /^Columns/ }),
-	);
-
-	// Assert
-	await screen.findByRole("group", { name: "Required" });
-	expect(
-		screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent),
-	).toEqual([
-		"Bus",
-		"P Nom",
-		"Marginal Cost",
-		"Location",
-		"Efficiency",
-		"Committable",
-		"Min Up Time",
-		"Start Up Cost",
-		"Ramp Limit Up",
-	]);
-});
-
-test("the unit-commitment fields are default columns once a row is committable", async () => {
+test("the unit-commitment group is default columns once a row is committable, and no other group is", async () => {
 	// Arrange
 	arrange({
 		description: RANKED,
@@ -731,19 +714,16 @@ test("the unit-commitment fields are default columns once a row is committable",
 	await renderComponentGrid();
 
 	// Assert
-	for (const shown of [
-		"committable",
-		"min_up_time",
-		"start_up_cost",
-		"ramp_limit_up",
-	]) {
+	for (const shown of ["committable", "min_up_time", "start_up_cost"]) {
 		expect(
 			await screen.findByTestId(gridTestId.headerCell(shown)),
 		).toBeVisible();
 	}
-	expect(
-		screen.queryByTestId(gridTestId.headerCell("efficiency")),
-	).not.toBeInTheDocument();
+	for (const hidden of ["efficiency", "ramp_limit_up"]) {
+		expect(
+			screen.queryByTestId(gridTestId.headerCell(hidden)),
+		).not.toBeInTheDocument();
+	}
 });
 
 test("a row that sets committable false brings no unit-commitment column but its own", async () => {
@@ -770,41 +750,6 @@ test("a row that sets committable false brings no unit-commitment column but its
 	}
 });
 
-test("the column chooser lists the required fields first, under their own heading", async () => {
-	// Arrange
-	arrange({
-		description: componentTypeDescription("Generator", "generators", {
-			fields: [
-				field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
-				field("bus", {
-					display_name: "Bus",
-					value_type: "string",
-					required: true,
-					references: fieldReference("Bus"),
-				}),
-				field("location", { display_name: "Location", value_type: "string" }),
-			],
-		}),
-	});
-	await renderComponentGrid();
-
-	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: /^Columns/ }),
-	);
-
-	// Assert
-	const required = await screen.findByRole("group", { name: "Required" });
-	expect(
-		within(required)
-			.getAllByRole("menuitemcheckbox")
-			.map((item) => item.textContent),
-	).toEqual(["Bus"]);
-	expect(
-		screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent),
-	).toEqual(["Bus", "P Nom", "Location"]);
-});
-
 test("the column chooser's choice is remembered for the type", async () => {
 	// Arrange
 	arrange();
@@ -814,7 +759,7 @@ test("the column chooser's choice is remembered for the type", async () => {
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	await userEvent.click(
-		await screen.findByRole("menuitemcheckbox", { name: "Location" }),
+		await screen.findByRole("checkbox", { name: "Show Location" }),
 	);
 	await userEvent.keyboard("{Escape}");
 	unmount();
@@ -837,7 +782,7 @@ describe("column choice", () => {
 		await screen.findByTestId(gridTestId.headerCell("location"));
 		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 		await userEvent.click(
-			await screen.findByRole("menuitemcheckbox", { name: "Location" }),
+			await screen.findByRole("checkbox", { name: "Show Location" }),
 		);
 		await userEvent.keyboard("{Escape}");
 	}
@@ -860,7 +805,7 @@ describe("column choice", () => {
 		// Act
 		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 		await userEvent.click(
-			await screen.findByRole("menuitem", { name: "Default columns" }),
+			await screen.findByRole("button", { name: "Default columns" }),
 		);
 		await userEvent.keyboard("{Escape}");
 		unmount();
@@ -1271,12 +1216,12 @@ test("a bracketed member only a series holds is offered in the column chooser", 
 	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Assert
-	await screen.findByRole("menuitemcheckbox", {
-		name: "Cost of flow capacity.",
+	await screen.findByRole("checkbox", {
+		name: "Show Cost of flow capacity.",
 	});
 	expect(
-		screen.getByRole("menuitemcheckbox", {
-			name: "Cost of flow capacity. [costs=monetary]",
+		screen.getByRole("checkbox", {
+			name: "Show Cost of flow capacity. [costs=monetary]",
 		}),
 	).toBeVisible();
 });

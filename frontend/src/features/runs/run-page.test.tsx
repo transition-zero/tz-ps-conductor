@@ -89,7 +89,13 @@ const SUCCEEDED: Run = {
 const GENERATOR = componentTypeDescription("Generator", "generators", {
 	fields: [
 		field("bus", { display_name: "Bus", value_type: "string", required: true }),
-		field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+		field("p_nom", {
+			display_name: "P Nom",
+			unit: "MW",
+			default: 0,
+			group: "capacity",
+			default_rank: 1,
+		}),
 		field("marginal_cost", { display_name: "Marginal Cost", default: 0 }),
 		field("p_max_pu", {
 			display_name: "P Max Pu",
@@ -101,6 +107,8 @@ const GENERATOR = componentTypeDescription("Generator", "generators", {
 			display_name: "P Nom Opt",
 			unit: "MW",
 			is_output: true,
+			paired_input: "p_nom",
+			group: "capacity",
 		}),
 		field("p_max_out", { display_name: "P Max Out", is_output: true }),
 		field("p", {
@@ -608,6 +616,25 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("checkbox")).toBeNull();
 });
 
+test("the solved grid's column picker lists a group's fields in the order the type declares them", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	await renderRun(`${PAGE}?type=generators`);
+	await screen.findByTestId(gridTestId.cell("ES1-solar", "p_nom_opt"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
+
+	// Assert
+	const capacity = await screen.findByRole("group", { name: "Capacity" });
+	expect(
+		within(capacity)
+			.getAllByRole("checkbox", { name: /^Show (?!all)/ })
+			.map((box) => box.getAttribute("aria-label")),
+	).toEqual(["Show P Nom", "Show P Nom Opt"]);
+});
+
 test("the solved grid and the constraints read the results without series, and no output series", async () => {
 	// Arrange
 	arrangeNetwork();
@@ -810,7 +837,7 @@ test("the solved grid shows each output family member a row or a series holds, a
 	expect(screen.queryByTestId(gridTestId.headerCell("flow_cap"))).toBeNull();
 });
 
-test("the solved grid shows the ranked outputs in rank order, after the ranked inputs", async () => {
+test("the solved grid shows the ranked outputs in rank order, after the ranked inputs, and an output ranked apart from its paired input beside it", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(SUCCEEDED);
@@ -819,6 +846,7 @@ test("the solved grid shows the ranked outputs in rank order, after the ranked i
 		p_nom: 2,
 		p_max_out: 2,
 		p: 1,
+		installed_capacity: 1,
 	};
 	server.use(
 		getGetFrameworkComponentTypeMockHandler(({ params }) =>
@@ -826,7 +854,14 @@ test("the solved grid shows the ranked outputs in rank order, after the ranked i
 				? BUS
 				: {
 						...GENERATOR,
-						fields: GENERATOR.fields.map((described) => ({
+						fields: [
+							...GENERATOR.fields,
+							field("installed_capacity", {
+								display_name: "Installed Capacity",
+								is_output: true,
+								paired_input: "p_nom",
+							}),
+						].map((described) => ({
 							...described,
 							default_rank: ranks[described.name] ?? null,
 						})),
@@ -845,7 +880,7 @@ test("the solved grid shows the ranked outputs in rank order, after the ranked i
 				.getByTestId(gridTestId.headerCell(id))
 				.getAttribute("aria-colindex"),
 		);
-	const order = ["bus", "p_nom", "p", "p_max_out"];
+	const order = ["bus", "p_nom", "installed_capacity", "p", "p_max_out"];
 	expect(order.map(column)).toEqual(order.map(column).sort((a, b) => a - b));
 });
 
