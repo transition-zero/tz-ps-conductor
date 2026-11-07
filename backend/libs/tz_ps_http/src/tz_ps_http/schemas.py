@@ -537,12 +537,21 @@ class NetworkCopy(BaseModel):
     description: StorableText | None = None
 
 
+class ComponentOutputs(BaseModel):
+    status: NetworkStatus
+    values: dict[str, dict[str, float]]
+    series: dict[str, dict[str, int]]
+
+
 class ComponentPage(BaseModel):
     version_id: str
     items: list[ComponentBody]
     total: int
     limit: int | None
     offset: int
+    outputs: Annotated[
+        ComponentOutputs | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
+    ] = None
 
 
 class WriteWarning(BaseModel):
