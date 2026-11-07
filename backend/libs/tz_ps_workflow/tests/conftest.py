@@ -120,13 +120,10 @@ def _write_module(site: Path, module: str, source: str) -> None:
 
 
 @pytest.fixture
-def default_recursion_limit() -> Iterator[None]:
-    """Holds the recursion limit at CPython's default, which the nesting depths of a test are
-    sized against. The limit is process-wide, and a test that starts a Jupyter kernel imports
-    jedi, which raises it to 3000 for every later test on that worker."""
+def set_recursion_limit() -> Iterator[Callable[[int], None]]:
+    """The limit is process-wide, so it is put back after the test."""
     previous = sys.getrecursionlimit()
-    sys.setrecursionlimit(1000)
-    yield
+    yield sys.setrecursionlimit
     sys.setrecursionlimit(previous)
 
 
