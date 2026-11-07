@@ -24,7 +24,7 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
       | case                          | expression                                    | position | message                                 |
       | an unknown component type     | sum(Generator.p_nom) + sum(Foo.p_nom) <= 5    | 27       | PyPSA has no component type `Foo`       |
       | a result                      | sum(Link.p) <= 5                              | 9        | `Link.p` is a result                    |
-      | a mistyped input              | sum(Load.p_st) <= 5                           | 9        | Load's quantities are `Load.p_set` and `Load.q_set` |
+      | a mistyped input              | sum(Load.p_st) <= 5                           | 9        | Load's quantities are `Load.q_set` and `Load.p_set` |
       | a name with no type           | sum(flow_cap) <= 5                            | 4        | PyPSA has no component type `flow_cap`  |
       | an unknown filter key         | sum(Generator[country=\"x\"].p_nom) <= 5      | 14       | cannot be filtered by `country`         |
       | a generator filtered by bus0  | sum(Generator[bus0=\"zone_1\"].p_nom) <= 5    | 14       | cannot be filtered by `bus0`            |

@@ -17,11 +17,16 @@ import {
 } from "#/sdk/generated/registry/registry";
 import { Skeleton } from "#/ui/components/skeleton";
 import type { DraftRow } from "./draft/draft";
-import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
+import {
+	ColumnChooser,
+	requiredNames,
+	useColumnChoice,
+} from "./grid/column-chooser";
 import { componentColumns, fillToWidth } from "./grid/columns";
 import {
 	defaultColumns,
 	gridFields,
+	inDeclaredOrder,
 	NO_SERIES,
 	type TypeSeries,
 } from "./grid/grid-fields";
@@ -138,10 +143,19 @@ export function ComponentVersionGrid({
 				: gridFields(description.data, bodies, { outputs: true, series }),
 		[description.data, bodies, series],
 	);
+	const listed = useMemo(
+		() =>
+			description.data === undefined
+				? []
+				: inDeclaredOrder(description.data, fields),
+		[description.data, fields],
+	);
 	const { tokens } = useMemo(
 		() => typeMaps(types.data?.items ?? []),
 		[types.data],
 	);
+	const pinned = useMemo(() => requiredNames(fields), [fields]);
+	const [widthsReset, setWidthsReset] = useState(0);
 	const [gridWidth, setGridWidth] = useState(0);
 	const defaults = useMemo(
 		() =>
@@ -158,6 +172,7 @@ export function ComponentVersionGrid({
 		framework,
 		type,
 		defaults,
+		pinned,
 		"solved",
 	);
 	const networkRead = useQuery(
@@ -207,9 +222,15 @@ export function ComponentVersionGrid({
 				exportName={`${network}-${type}`}
 				onExport={onExport}
 				onMeasured={setGridWidth}
+				widthsReset={widthsReset}
 				summary={summary}
 				actions={
-					<ColumnChooser fields={fields} visible={visible} onChange={choose} />
+					<ColumnChooser
+						fields={listed}
+						visible={visible}
+						onChange={choose}
+						onResetWidths={() => setWidthsReset((count) => count + 1)}
+					/>
 				}
 				empty={
 					<p className="text-muted-foreground text-sm">

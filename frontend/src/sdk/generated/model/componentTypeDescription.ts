@@ -63,7 +63,7 @@ export interface ComponentTypeDescription {
   url_token: string;
   /** Present only when the read is sent `descriptions=true`. */
   description?: string;
-  /** In the order the framework declares them. */
+  /** By group, in the order of the `group` values. Within a group the inputs come in the framework's order, each followed by the outputs paired with it, and the outputs with no paired input come last. */
   fields: FieldDescription[];
   /** The families of fields the type grows members of beyond those it declares, e.g. `bus2` on a PyPSA Link or `cost_flow_cap[costs=monetary]` on a Calliope Tech. Empty for a type with no such fields. */
   port_families: PortFamily[];
