@@ -6,8 +6,19 @@ import type { ComparedRun } from "#/sdk/generated/model/comparedRun";
 import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
 import type { RunComparison } from "#/sdk/generated/model/runComparison";
 import type { RunComparisonQuery } from "#/sdk/generated/model/runComparisonQuery";
-import { getGetFrameworkConstraintVocabularyMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { capabilities, pypsaConstraintVocabulary, run } from "#/test/fixtures";
+import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkConstraintVocabularyMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "#/sdk/generated/registry/registry.msw";
+import {
+	capabilities,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	network,
+	pypsaConstraintVocabulary,
+	run,
+} from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { problemResponse } from "#/test/problem";
 import {
@@ -28,6 +39,7 @@ function compared(id: string, name: string, framework = "pypsa"): ComparedRun {
 		run: run(id, {
 			status: "succeeded",
 			network: { project: "Iberia 2035", name, version_id: "v-1" },
+			output_version_id: `${name}-solved`,
 			finished_at: "2026-10-07T14:06:40Z",
 		}),
 		framework,
@@ -168,6 +180,47 @@ describe("Run comparison page", () => {
 		expect(cellsOf(table, /^total/)).toEqual(["80", "90"]);
 		expect(cellsOf(table, /^wind/)).toEqual(["40", "—"]);
 		expect(asked[0]?.runs).toEqual([FIRST, SECOND]);
+	});
+
+	test("a run's link opens its output version's components, read-only", async () => {
+		// Arrange
+		answer(() =>
+			comparison({
+				derived_values: [
+					{
+						name: "total",
+						results: [scalar("total", 80), scalar("total", 90)],
+					},
+				],
+			}),
+		);
+		server.use(
+			getGetNetworkMockHandler(
+				network("Iberia 2035", "iberia-high", {
+					framework: "PyPSA",
+					component_counts: { generators: 2 },
+				}),
+			),
+			getListFrameworkComponentTypesMockHandler(
+				componentTypeSummaryPage([
+					componentTypeSummary("Generator", "generators"),
+				]),
+			),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: PAGE });
+
+		// Assert
+		const table = await firstGrid("Derived values");
+		await waitFor(() =>
+			expect(
+				within(table).getByRole("link", { name: "Open iberia-high" }),
+			).toHaveAttribute(
+				"href",
+				"/projects/Iberia%202035/networks/iberia-high/components/generators?version=iberia-high-solved",
+			),
+		);
 	});
 
 	test("each measure row takes one scale across the runs", async () => {

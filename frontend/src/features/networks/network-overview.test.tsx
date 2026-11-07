@@ -19,7 +19,7 @@ import {
 	version,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, within } from "#/test/render";
+import { renderWithRouter, screen, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
 
 const PAGE = "/projects/Iberia%202035/networks/iberia-base";
@@ -73,7 +73,16 @@ function region(name: string) {
 
 test("the latest run card shows the objective and solve time, and links to the results", async () => {
 	// Arrange
-	arrange([solved("r-1", "v-2", "2026-10-23T09:00:00Z")]);
+	arrange([solved("r-1", "v-2", "2026-10-23T09:00:00Z")], "kept", {
+		component_counts: { generators: 3 },
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -83,9 +92,11 @@ test("the latest run card shows the objective and solve time, and links to the r
 	const card = region("Latest run");
 	expect(await card.findByText("1,234.5")).toBeInTheDocument();
 	expect(card.getByText(/2m 41s/)).toBeInTheDocument();
-	expect(card.getByRole("link", { name: "View results" })).toHaveAttribute(
-		"href",
-		"/runs/r-1",
+	await waitFor(() =>
+		expect(card.getByRole("link", { name: "View results" })).toHaveAttribute(
+			"href",
+			"/projects/Iberia%202035/networks/iberia-base/components/generators?version=v-2",
+		),
 	);
 	expect(card.queryByText(/changed since/)).not.toBeInTheDocument();
 });

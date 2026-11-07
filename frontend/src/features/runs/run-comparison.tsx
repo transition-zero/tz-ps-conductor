@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { runFacts } from "#/features/networks/latest-run";
 import { projectLabel } from "#/features/projects/reserved-project";
+import { RunResultsLink } from "#/features/versions/version-components";
 import type { DataGridColumn } from "#/lib/data-grid";
 import { shortId } from "#/lib/short-id";
 import type { ComparedDerivedValue } from "#/sdk/generated/model/comparedDerivedValue";
@@ -236,14 +237,13 @@ function runSubtitle({ run }: ComparedRun): string {
 
 function RunLink({ compared }: { compared: ComparedRun }) {
 	return (
-		<Link
-			to="/runs/$id"
-			params={{ id: compared.run.id }}
+		<RunResultsLink
+			run={compared.run}
 			aria-label={`Open ${runLabel(compared)}`}
 			className="text-link"
 		>
 			<ArrowSquareOutIcon />
-		</Link>
+		</RunResultsLink>
 	);
 }
 
