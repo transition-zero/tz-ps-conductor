@@ -166,7 +166,7 @@ def test_a_call_waits_for_a_pooled_connection_only_once_the_configured_pool_is_f
     ):
         holder = threading.Thread(target=_list_networks_until_cancelled, args=(warehouse,))
         holder.start()
-        time.sleep(_SHORT_SECONDS)
+        _wait_until_a_statement_waits_on_a_lock(postgresql_url)
         releaser = threading.Timer(_WAIT_SECONDS, release_the_lock.set)
         releaser.start()
         started = time.monotonic()
@@ -180,6 +180,29 @@ def test_a_call_waits_for_a_pooled_connection_only_once_the_configured_pool_is_f
 
     # Assert
     assert (waited > _WAIT_SECONDS / 2) is is_full
+
+
+def _wait_until_a_statement_waits_on_a_lock(url: str) -> None:
+    """The waiting statement holds a pooled connection."""
+    asyncio.run(_poll_for_a_lock_wait(url))
+
+
+async def _poll_for_a_lock_wait(url: str) -> None:
+    # Autocommit: pg_stat_activity is read once per transaction.
+    engine = create_async_engine(url, poolclass=NullPool, isolation_level="AUTOCOMMIT")
+    try:
+        async with engine.connect() as connection:
+            async with asyncio.timeout(10):
+                while not (await connection.execute(text(_LOCK_WAITERS))).scalar_one():
+                    await asyncio.sleep(0.02)
+    finally:
+        await engine.dispose()
+
+
+_LOCK_WAITERS = (
+    "SELECT count(*) > 0 FROM pg_stat_activity "
+    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+)
 
 
 def _list_networks_until_cancelled(warehouse: Warehouse) -> None:
@@ -224,7 +247,7 @@ def test_each_store_waits_for_the_one_connection_the_warehouse_holds(
             target=_list_networks_until_cancelled, args=(persistence.warehouse,)
         )
         holder.start()
-        time.sleep(_SHORT_SECONDS)
+        _wait_until_a_statement_waits_on_a_lock(postgresql_url)
         releaser = threading.Timer(_WAIT_SECONDS, release_the_lock.set)
         releaser.start()
         started = time.monotonic()
