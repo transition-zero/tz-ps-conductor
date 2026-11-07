@@ -104,7 +104,8 @@ function AxisNow({ timesteps }: { timesteps: readonly string[] }) {
 	}
 	return (
 		<span className="tabular-nums">
-			Now {plural(timesteps.length, "step")} · {first} to {last}
+			Now {plural(timesteps.length, "step")} ·{" "}
+			{timesteps.length === 1 ? first : `${first} to ${last}`}
 		</span>
 	);
 }

@@ -1010,6 +1010,120 @@ test("until shows an end date on the same row, and for brings back the unit chos
 	);
 }, 15_000);
 
+async function lengthUnitOptions(dialog: HTMLElement) {
+	await userEvent.click(within(dialog).getByLabelText("Length unit"));
+	const names = (await screen.findAllByRole("option")).map(
+		(option) => option.textContent,
+	);
+	await userEvent.keyboard("{Escape}");
+	return names;
+}
+
+test("a sub-day step offers hours as a length, and 1 hour is 1 step", async () => {
+	// Arrange
+	const dialog = await openDialog();
+	await chooseAxis(dialog, "Define");
+
+	// Act
+	await typeInto(dialog, "Length", "1");
+	await pick(dialog, "Length unit", "hour");
+
+	// Assert
+	expect(within(dialog).getByLabelText("Step")).toHaveTextContent("Hourly");
+	expect(within(dialog).getByRole("status")).toHaveTextContent(
+		/^1 step · \d{4}-01-01 00:00$/,
+	);
+	expect(await lengthUnitOptions(dialog)).toEqual([
+		"hour",
+		"day",
+		"week",
+		"month",
+		"year",
+	]);
+}, 15_000);
+
+test("Custom stays in the Step list whatever the length", async () => {
+	// Arrange
+	const dialog = await openDialog();
+	await chooseAxis(dialog, "Define");
+	await typeInto(dialog, "Length", "1");
+	await pick(dialog, "Length unit", "hour");
+
+	// Act
+	await userEvent.click(within(dialog).getByLabelText("Step"));
+
+	// Assert
+	const custom = await screen.findByRole("option", { name: "Custom" });
+	expect(custom).not.toHaveAttribute("aria-disabled", "true");
+	await userEvent.click(custom);
+	expect(within(dialog).getByLabelText("Every")).toBeInTheDocument();
+}, 15_000);
+
+test("minutes are offered as a length only for a minute step, and 2 hours every 15 minutes is 8 steps", async () => {
+	// Arrange
+	const dialog = await openDialog();
+	await chooseAxis(dialog, "Define");
+	await typeInto(dialog, "Length", "2");
+
+	// Assert
+	expect(await lengthUnitOptions(dialog)).toEqual([
+		"hours",
+		"days",
+		"weeks",
+		"months",
+		"years",
+	]);
+
+	// Act
+	await pick(dialog, "Step", "Custom");
+	await pick(dialog, "Every unit", "minutes");
+	await pick(dialog, "Every", "15");
+
+	// Assert
+	expect(await lengthUnitOptions(dialog)).toEqual([
+		"minutes",
+		"hours",
+		"days",
+		"weeks",
+		"months",
+		"years",
+	]);
+
+	// Act
+	await pick(dialog, "Length unit", "hours");
+
+	// Assert
+	expect(within(dialog).getByRole("status")).toHaveTextContent(/^8 steps · /);
+
+	// Act
+	await pick(dialog, "Every unit", "days");
+
+	// Assert
+	expect(await lengthUnitOptions(dialog)).toEqual([
+		"days",
+		"weeks",
+		"months",
+		"years",
+	]);
+}, 15_000);
+
+test("a length unit the step no longer allows falls back to days", async () => {
+	// Arrange
+	const dialog = await openDialog();
+	await chooseAxis(dialog, "Define");
+	await typeInto(dialog, "Length", "3");
+	await pick(dialog, "Length unit", "hours");
+
+	// Act
+	await pick(dialog, "Step", "Daily");
+
+	// Assert
+	expect(within(dialog).getByLabelText("Length unit")).toHaveTextContent(
+		"days",
+	);
+	expect(within(dialog).getByRole("status")).toHaveTextContent(/^3 steps · /);
+}, 15_000);
+
 test("the start takes a time only while the step is under a day", async () => {
 	// Arrange
 	const dialog = await openDialog();

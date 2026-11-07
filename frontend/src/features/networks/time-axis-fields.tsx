@@ -28,10 +28,10 @@ import {
 	defaultSpan,
 	everyProblem,
 	generateTimesteps,
-	LENGTH_UNITS,
 	type LengthUnit,
 	labelsProblem,
 	lengthProblem,
+	lengthUnitsFor,
 	limitProblem,
 	MAX_TIMESTEPS,
 	MINUTE_STEPS,
@@ -115,8 +115,8 @@ const UNIT_ITEMS = UNITS.map((unit) => ({ value: unit, label: unit }));
 
 const MINUTE_ITEMS = MINUTE_STEPS.map((step) => ({ value: step, label: step }));
 
-function lengthItems(length: string) {
-	return LENGTH_UNITS.map((unit) => ({
+function lengthItems(length: string, step: Unit) {
+	return lengthUnitsFor(step).map((unit) => ({
 		value: unit,
 		label: length === "1" ? unit.replace(/s$/, "") : unit,
 	}));
@@ -243,6 +243,11 @@ export const TimeAxisFields = withFieldGroup({
 			const start = values().start;
 			if (isUnderADay(values().unit) && !isUnderADay(next) && start !== "") {
 				group.setFieldValue("start", `${start.slice(0, 10)}T00:00`);
+			}
+		};
+		const fitLengthUnit = (step: Unit) => {
+			if (!lengthUnitsFor(step).includes(values().lengthUnit)) {
+				group.setFieldValue("lengthUnit", "days");
 			}
 		};
 		const touch = (name: "length" | "until" | "every") =>
@@ -395,14 +400,22 @@ export const TimeAxisFields = withFieldGroup({
 													<group.Field name="lengthUnit">
 														{(field) => (
 															<group.Subscribe
-																selector={(state) => state.values.length}
+																selector={(state) =>
+																	[
+																		state.values.length,
+																		state.values.unit,
+																	] as const
+																}
 															>
-																{(length) => (
+																{([length, unit]) => (
+																	// Keyed so the select remounts: it resets to its first
+																	// item when its value leaves the list.
 																	<Choice<LengthUnit>
+																		key={unit}
 																		aria-label="Length unit"
 																		className="w-24"
 																		value={field.state.value}
-																		items={lengthItems(length)}
+																		items={lengthItems(length, unit)}
 																		onChange={(next) => {
 																			onEdit();
 																			touch("length");
@@ -475,6 +488,7 @@ export const TimeAxisFields = withFieldGroup({
 													onEdit();
 													if (choice !== "Custom") {
 														dropTimeOfDay(PRESETS[choice].unit);
+														fitLengthUnit(PRESETS[choice].unit);
 														group.setFieldValue("unit", PRESETS[choice].unit);
 														group.setFieldValue("every", PRESETS[choice].every);
 													}
@@ -555,6 +569,7 @@ export const TimeAxisFields = withFieldGroup({
 																	) {
 																		group.setFieldValue("every", "15");
 																	}
+																	fitLengthUnit(next);
 																	field.handleChange(next);
 																}}
 															/>
@@ -706,7 +721,8 @@ function AxisSummary({ span }: { span: AxisSpan }) {
 					<span>
 						<span className="font-medium">{plural(plan.count, "step")}</span>{" "}
 						<span className="text-muted-foreground">
-							· {plan.first} to {plan.last}
+							·{" "}
+							{plan.count === 1 ? plan.first : `${plan.first} to ${plan.last}`}
 						</span>
 					</span>
 					{day !== undefined && (

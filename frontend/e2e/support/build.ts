@@ -27,7 +27,7 @@ export interface AxisSpec {
 	start: string;
 	step: "Hourly" | "Daily";
 	length: string;
-	lengthUnit: "days" | "years";
+	lengthUnit: "hours" | "days" | "years";
 }
 
 /** Fills the Define form of a dialog that holds a Time axis group. */

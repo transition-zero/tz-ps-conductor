@@ -249,7 +249,6 @@ test.each([
 		"a step the dialog does not offer",
 		["2030-01-01T00:00", "2030-01-01T00:07"],
 	],
-	["a length the dialog cannot write", HOURS],
 ])("%s opens on Upload CSV and names the current axis", async (_, labels) => {
 	// Arrange
 	serveAxis(labels);
@@ -370,6 +369,50 @@ test.each<[string, string[], string, string | undefined, string]>([
 		expect(within(dialog).getByRole("status")).toHaveTextContent(summary);
 	},
 );
+
+test.each([
+	["a single hourly step", ["2030-01-01T00:00"], "1", "hour", "Hourly"],
+	["five hourly steps", HOURS, "5", "hours", "Hourly"],
+	["24 hourly steps", DAY, "1", "day", "Hourly"],
+	["8 steps of 15 minutes", labelsEvery(8, 15), "2", "hours", "Custom"],
+])(
+	"%s opens on Define with the length it spans",
+	async (_, labels, length, unit, step) => {
+		// Arrange
+		serveAxis(labels);
+
+		// Act
+		const dialog = await openEditor();
+
+		// Assert
+		expect(within(dialog).getByRole("tab", { name: "Define" })).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		expect(within(dialog).getByLabelText("Length")).toHaveValue(length);
+		expect(within(dialog).getByLabelText("Length unit")).toHaveTextContent(
+			unit,
+		);
+		expect(within(dialog).getByLabelText("Step")).toHaveTextContent(step);
+		expect(within(dialog).getByRole("status")).toHaveTextContent(
+			`${labels.length === 1 ? "1 step" : `${labels.length} steps`} ·`,
+		);
+	},
+);
+
+test("a one-step axis is named by its time alone, in the Now line and the summary", async () => {
+	// Arrange
+	serveAxis(["2030-01-01T00:00"]);
+
+	// Act
+	const dialog = await openEditor();
+
+	// Assert
+	expect(dialog).toHaveAccessibleDescription("Now 1 step · 2030-01-01T00:00");
+	expect(within(dialog).getByRole("status")).toHaveTextContent(
+		/^1 step · 2030-01-01 00:00$/,
+	);
+});
 
 test("with input series held, the dialog names the series in the way and slices to the chosen range", async () => {
 	// Arrange

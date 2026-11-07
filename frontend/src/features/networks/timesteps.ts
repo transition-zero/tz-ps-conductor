@@ -8,9 +8,22 @@ export const UNITS = ["minutes", "hours", "days", "months", "years"] as const;
 
 export type Unit = (typeof UNITS)[number];
 
-export const LENGTH_UNITS = ["days", "weeks", "months", "years"] as const;
+export const LENGTH_UNITS = [
+	"minutes",
+	"hours",
+	"days",
+	"weeks",
+	"months",
+	"years",
+] as const;
 
 export type LengthUnit = (typeof LENGTH_UNITS)[number];
+
+/** A length is no shorter than its step's unit: minutes only for a minute step, hours only under a day. */
+export function lengthUnitsFor(unit: Unit): LengthUnit[] {
+	const from = unit === "minutes" ? 0 : unit === "hours" ? 1 : 2;
+	return LENGTH_UNITS.slice(from);
+}
 
 export type Connector = "for" | "until";
 
@@ -176,6 +189,10 @@ function monthsApart(first: number, second: number): number {
 
 function addLength(start: number, n: number, unit: LengthUnit): number {
 	switch (unit) {
+		case "minutes":
+			return start + n * MINUTE;
+		case "hours":
+			return start + n * HOUR;
 		case "days":
 			return start + n * DAY;
 		case "weeks":
@@ -399,8 +416,10 @@ export function axisStep(labels: readonly string[]): AxisStep | undefined {
 }
 
 function lengthsFor(first: number, last: number, unit: LengthUnit): number[] {
-	if (unit === "days" || unit === "weeks") {
-		const unitMs = (unit === "days" ? 1 : 7) * DAY;
+	const unitMs = { minutes: MINUTE, hours: HOUR, days: DAY, weeks: 7 * DAY }[
+		unit as "minutes" | "hours" | "days" | "weeks"
+	];
+	if (unitMs !== undefined) {
 		return [Math.floor((last - first) / unitMs) + 1];
 	}
 	const apart = monthsApart(first, last);
@@ -420,7 +439,7 @@ export function spanOf(labels: readonly string[]): AxisSpan | undefined {
 	const lastDay = label(last).slice(0, 10);
 	const step = { every: found.every, unit: found.unit };
 	const start = label(found.first).replace(" ", "T");
-	for (const unit of [...LENGTH_UNITS].reverse()) {
+	for (const unit of lengthUnitsFor(found.unit).reverse()) {
 		const length = lengthsFor(found.first, last, unit).find((n) => {
 			const stop = addLength(found.first, n, unit);
 			return stop > last && stop <= next;

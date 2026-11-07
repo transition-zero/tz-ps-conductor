@@ -52,13 +52,11 @@ async function output(page: Page, row: string, column: string) {
 	return numberIn(await found.innerText());
 }
 
-// The shortest axis the form can define is a day, so one daily step stands for the
-// docs' single snapshot.
-const ONE_STEP: AxisSpec = {
-	start: "2026-01-01",
-	step: "Daily",
+const ONE_HOUR: AxisSpec = {
+	start: "2026-01-01T00:00",
+	step: "Hourly",
 	length: "1",
-	lengthUnit: "days",
+	lengthUnit: "hours",
 };
 
 async function buildQuickstart1(
@@ -217,7 +215,7 @@ test("Quickstart 1, markets: built and solved in the UI, with the docs' dispatch
 	test.setTimeout(240_000);
 	// Arrange
 	const network = "Markets";
-	await buildQuickstart1(page, testInfo, network, ONE_STEP);
+	await buildQuickstart1(page, testInfo, network, ONE_HOUR);
 
 	// Act
 	await runToResults(page, network, 120_000);
@@ -261,7 +259,7 @@ test("Quickstart 2, power flow: the optimisation built and solved in the UI, wit
 	// Arrange
 	await newProject(page, uniqueName(testInfo, "Quickstart 2"));
 	const network = "Power flow";
-	await newNetwork(page, network, ONE_STEP);
+	await newNetwork(page, network, ONE_HOUR);
 	for (const zone of ["zone_1", "zone_2", "zone_3"]) {
 		await addComponent(page, network, {
 			type: "Bus",
