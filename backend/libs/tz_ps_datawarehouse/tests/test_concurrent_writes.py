@@ -1049,12 +1049,14 @@ class TestAReaderMeetsTheUnassignedProjectBeingMaterialized:
             assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(materializing)
             reading = pool.submit(projects.get, RESERVED_PROJECT)
             reached_the_lock = at_the_lock.wait(timeout=_HELD_WRITE_SECONDS)
+            answered_early = wait([reading], timeout=_BLOCKED_SECONDS).done
             release.set()
             materializing.result(timeout=_HELD_WRITE_SECONDS)
             reading.result(timeout=_HELD_WRITE_SECONDS)
 
         # Assert
         assert reached_the_lock, "the reader answered without waiting for the write"
+        assert not answered_early, "the reader answered while the write was held"
         ref = GitJsonProjectWarehouse.build_project_current_ref(
             encode_project_segment(RESERVED_PROJECT)
         )
