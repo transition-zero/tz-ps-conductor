@@ -73,6 +73,11 @@ export interface Network {
   status?: NetworkStatus;
   /** The network-level values that solve produced, such as the objective. Read at the version this body reports, on every route that answers a network. */
   metadata?: NetworkMetadata;
+  /**
+     * The run whose results this version holds, or null when it holds none. A save that keeps the results, as a change of the derived values does, keeps the run. An edit that drops them drops it. A copy of a solved version names the source's run.
+     * @nullable
+     */
+  results_run_id?: string | null;
   /** The labels a per-timestep series is written against, and so how long one written to this network has to be. Read at the version this body reports, like `metadata`. */
   timesteps?: string[];
   /** What this network is. Read at the version this body reports, like `metadata`, since a change to it saves a new version. */

@@ -145,6 +145,7 @@ from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogL
 from tz_ps_models.run_result import (
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
+    RESULTS_RUN_ID,
     SOLVE_TIME,
     CellRow,
     CellValues,
@@ -319,6 +320,7 @@ __all__ = [
     "RecordResult",
     "OBJECTIVE",
     "OBJECTIVE_CONSTANT",
+    "RESULTS_RUN_ID",
     "SOLVE_TIME",
     "RUN_VALUES_COLUMNS",
     "COMPUTED_MEASURES_KEY",

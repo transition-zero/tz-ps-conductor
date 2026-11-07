@@ -333,6 +333,7 @@ class Network(BaseModel):
     version_id: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
     metadata: dict[str, MetadataValue] = {}
+    results_run_id: str | None = None
     timesteps: list[str] = []
     description: str = ""
     constraints: list[Constraint] = []

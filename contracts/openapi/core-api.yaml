@@ -359,6 +359,13 @@ components:
             The network-level values that solve produced, such as the objective.
             Read at the version this body reports, on every route that answers a
             network.
+        results_run_id:
+          type: [string, 'null']
+          description: >-
+            The run whose results this version holds, or null when it holds
+            none. A save that keeps the results, as a change of the derived
+            values does, keeps the run. An edit that drops them drops it. A
+            copy of a solved version names the source's run.
         timesteps:
           type: array
           items: {type: string}

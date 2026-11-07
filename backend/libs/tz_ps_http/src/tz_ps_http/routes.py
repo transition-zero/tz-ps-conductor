@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
 from tz_ps_models import (
+    RESULTS_RUN_ID,
     UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
     ComponentModel,
@@ -73,7 +74,7 @@ from tz_ps_models import (
     list_negative_capacities,
     validate_storable_text,
 )
-from tz_ps_models.values import CurvePoints, is_curve_value
+from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
@@ -1540,6 +1541,11 @@ def _build_copied_from(source: CopiedFrom) -> schemas.CopiedFrom:
     )
 
 
+def _find_results_run_id(metadata: Mapping[str, MetadataValue]) -> str | None:
+    held = metadata.get(RESULTS_RUN_ID)
+    return held if isinstance(held, str) else None
+
+
 def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     return schemas.Network(
         project=serialize_project_name(record.key.project),
@@ -1549,6 +1555,7 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         version_id=record.version.version_id,
         status=record.version.status,
         metadata=dict(record.metadata),
+        results_run_id=_find_results_run_id(record.metadata),
         timesteps=list(record.timesteps),
         description=record.description,
         constraints=[_build_constraint_resource(held) for held in record.constraints],

@@ -27,6 +27,9 @@ OBJECTIVE_CONSTANT = "objective_constant"
 ``include_objective_constant``; their sum is the total. Zero otherwise, as ``OBJECTIVE``
 then already holds the total. A solver whose framework has none writes no key."""
 SOLVE_TIME = "solve_time"
+RESULTS_RUN_ID = "run_id"
+"""The run whose results the version holds. The runner writes it, so a solver never does;
+every path that clears results clears the metadata, and this with it."""
 
 _CONSTRAINT_DUAL_PREFIX = "constraint_dual:"
 _CONSTRAINT_BINDING_PREFIX = "constraint_binding:"
