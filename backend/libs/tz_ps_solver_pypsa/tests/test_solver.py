@@ -931,6 +931,7 @@ _DEFAULT_CALL = {
     "io_api": "direct",
     "set_names": False,
     "include_objective_constant": False,
+    "assign_all_duals": True,
 }
 
 
@@ -1115,7 +1116,8 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     assert log.lines[0].text == (
         "Solving with optimize(solver_name='highs', "
         "solver_options={'solver': 'ipm', 'threads': 1}, "
-        "io_api='direct', set_names=False, include_objective_constant=False)"
+        "io_api='direct', set_names=False, include_objective_constant=False, "
+        "assign_all_duals=True)"
     )
 
 
@@ -1204,7 +1206,7 @@ def test_the_solver_log_of_a_solve_with_no_params_names_todays_call(tmp_path: Pa
     # Assert
     assert log.lines[0].text == (
         "Solving with optimize(solver_name='highs', io_api='direct', set_names=False, "
-        "include_objective_constant=False)"
+        "include_objective_constant=False, assign_all_duals=True)"
     )
 
 
@@ -1403,7 +1405,11 @@ def test_another_solver_is_named_and_given_no_highs_option() -> None:
     )
 
     # Assert
-    assert arguments == {"solver_name": "gurobi", "include_objective_constant": False}
+    assert arguments == {
+        "solver_name": "gurobi",
+        "include_objective_constant": False,
+        "assign_all_duals": True,
+    }
 
 
 @pytest.mark.parametrize(("crossover", "run_crossover"), [(True, "on"), (False, "off")])
@@ -1421,7 +1427,6 @@ def test_crossover_is_highs_run_crossover(crossover: bool, run_crossover: str) -
     [
         "linearized_unit_commitment",
         "transmission_losses",
-        "assign_all_duals",
         "compute_infeasibilities",
     ],
 )
@@ -1438,3 +1443,17 @@ def test_a_framework_option_defaults_to_what_pypsa_defaults_it_to(name: str) -> 
 
     # Assert
     assert declared == pypsa_default
+
+
+@pytest.mark.parametrize(
+    ("params", "assigned"),
+    [({}, True), ({"assign_all_duals": None}, True), ({"assign_all_duals": False}, False)],
+)
+def test_assign_all_duals_is_on_unless_a_run_turns_it_off(
+    params: dict[str, Any], assigned: bool
+) -> None:
+    # Act
+    arguments = build_optimize_arguments(params)
+
+    # Assert
+    assert arguments["assign_all_duals"] is assigned

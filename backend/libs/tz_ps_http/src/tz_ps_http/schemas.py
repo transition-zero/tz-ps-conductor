@@ -1024,6 +1024,11 @@ class DerivedValueResults(BaseModel):
     """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
     measures_unavailable: list[UnavailableMeasure]
     """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    is_live: bool
+    """Whether the version's components times its timesteps is within
+    ``http_server.live_evaluation_max_values`` and its components within
+    ``http_server.live_evaluation_max_components``, so a client may work out a draft on each
+    pause in typing."""
 
 
 class ExpressionPreviewRequest(BaseModel):
