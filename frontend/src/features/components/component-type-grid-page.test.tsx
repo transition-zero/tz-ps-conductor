@@ -14,6 +14,7 @@ import {
 } from "#/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
@@ -30,6 +31,7 @@ import {
 	network,
 	networkPage,
 	portFamily,
+	pypsaMeasures,
 	runPage,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
@@ -162,6 +164,7 @@ function arrange({
 	server.use(
 		getGetNetworkMockHandler(iberia),
 		getListNetworksMockHandler(networkPage([iberia])),
+		getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
 		getListFrameworkComponentTypesMockHandler(PYPSA_TYPES),
 		getGetFrameworkComponentTypeMockHandler(
 			({ params }) => typeOf(params.type).description,
@@ -442,6 +445,7 @@ describe("export", () => {
 	test("CSV of all columns names every field by its attribute and leaves out the row actions", async () => {
 		// Arrange
 		arrange();
+		server.use(getGetFrameworkMeasuresMockHandler(pypsaMeasures()));
 		await renderComponentGrid();
 		await screen.findByTestId(gridTestId.cell("ES1-solar", "bus"));
 

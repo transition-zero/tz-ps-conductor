@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
+import { track } from "#/features/product-tips/track";
 import { versionParams } from "#/features/series/series-read";
 import { SeriesSheet } from "#/features/series/series-sheet";
 import { ReadOnlyBadge, ShownVersion } from "#/features/series/shown-version";
@@ -46,6 +47,11 @@ import {
 import { type GridScope, GridScopeContext } from "./grid/grid-scope";
 import { outputKeysOf, outputsBeside } from "./grid/output-values";
 import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
+import {
+	useStatisticFields,
+	useStatisticValues,
+	withStatistics,
+} from "./grid/statistic-columns";
 import { componentRowsWithOutputsQueryOptions } from "./rows/component-rows";
 import { typeLabel, typeMaps } from "./type-label";
 
@@ -126,7 +132,10 @@ export function ComponentTypeVersionPage({
 		[saved.items],
 	);
 	const bodies = saved.items;
-	const fields = useMemo(
+	const solved = saved.outputs?.status === "succeeded";
+	const runId = solved ? (shown.results_run_id ?? undefined) : undefined;
+	const statisticFields = useStatisticFields(framework, shown.derived_values);
+	const gridded = useMemo(
 		() =>
 			gridFields(description, bodies, {
 				outputs: true,
@@ -135,9 +144,13 @@ export function ComponentTypeVersionPage({
 			}),
 		[description, bodies, series, saved.outputs],
 	);
+	const fields = useMemo(
+		() => [...gridded, ...statisticFields],
+		[gridded, statisticFields],
+	);
 	const listed = useMemo(
-		() => inDeclaredOrder(description, fields),
-		[description, fields],
+		() => [...inDeclaredOrder(description, gridded), ...statisticFields],
+		[description, gridded, statisticFields],
 	);
 	const { tokens } = useMemo(() => typeMaps(types.items), [types]);
 	const pinned = useMemo(() => requiredNames(fields), [fields]);
@@ -169,7 +182,7 @@ export function ComponentTypeVersionPage({
 	);
 	const [resultsShown, showResults] = useResultsShown(
 		`${project}/${network}/${type}/${version}`,
-		saved.outputs?.status === "succeeded",
+		solved,
 	);
 	const visible = useMemo(
 		() =>
@@ -177,6 +190,18 @@ export function ComponentTypeVersionPage({
 				? chosen
 				: new Set([...chosen].filter((name) => !outputFields.has(name))),
 		[chosen, resultsShown, outputFields],
+	);
+	const statisticValues = useStatisticValues({
+		runId,
+		versionId: shown.version_id ?? undefined,
+		network: { project, name: network },
+		componentType: description.component_type,
+		fields: statisticFields,
+		shown: visible,
+	});
+	const shownOutputs = useMemo(
+		() => withStatistics(outputs.values, NO_SKIP, statisticValues),
+		[outputs.values, statisticValues],
 	);
 	const chooseColumns = (next: ReadonlySet<string> | undefined) => {
 		const ticked = next ?? defaults;
@@ -205,7 +230,7 @@ export function ComponentTypeVersionPage({
 				series,
 				openSeries,
 				version,
-				outputs: outputs.values,
+				outputs: shownOutputs,
 			},
 		}),
 		[
@@ -217,7 +242,7 @@ export function ComponentTypeVersionPage({
 			series,
 			openSeries,
 			version,
-			outputs,
+			shownOutputs,
 		],
 	);
 	const columns = useMemo(
@@ -257,6 +282,7 @@ export function ComponentTypeVersionPage({
 					rowId={rowId}
 					filterPlaceholder="Filter rows…"
 					exportName={`${network}-${type}`}
+					onExport={() => track("results_downloaded", { table: type })}
 					onMeasured={setGridWidth}
 					widthsReset={widthsReset}
 					summary={plural(rows.length, "component")}

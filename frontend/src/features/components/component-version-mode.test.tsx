@@ -16,6 +16,7 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
+import { captureDownloads } from "#/test/download";
 import { tree } from "#/test/explorer";
 import {
 	capabilities,
@@ -42,6 +43,7 @@ import {
 } from "#/test/render";
 import { LABELS } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const GENERATOR = componentTypeDescription("Generator", "generators", {
 	fields: [
@@ -61,6 +63,12 @@ const GENERATOR = componentTypeDescription("Generator", "generators", {
 			paired_input: "p_nom",
 			default_rank: 2,
 		}),
+		field("p", {
+			display_name: "P",
+			unit: "MW",
+			is_output: true,
+			series_support: "optional",
+		}),
 	],
 });
 
@@ -75,7 +83,7 @@ const LATEST_OUTPUTS: ComponentOutputs = {
 const OLDER_OUTPUTS: ComponentOutputs = {
 	status: "succeeded",
 	values: { "ES1-ccgt": { p_nom_opt: 3300 } },
-	series: {},
+	series: { "ES1-ccgt": { p: 3 } },
 };
 
 const COLUMNS_KEY = "composer.columns.PyPSA/generators";
@@ -133,7 +141,7 @@ function arrange(history: "kept" | "one version" = "kept") {
 	);
 	localStorage.setItem(
 		COLUMNS_KEY,
-		JSON.stringify(["bus", "p_nom", "p_nom_opt"]),
+		JSON.stringify(["bus", "p_nom", "p_nom_opt", "p"]),
 	);
 	return reads;
 }
@@ -154,6 +162,8 @@ afterEach(() => {
 });
 
 describe("the components route at a named version", () => {
+	const downloads = captureDownloads();
+
 	test("an older version opens read-only, with its own outputs and a link to the latest", async () => {
 		// Arrange
 		const reads = arrange();
@@ -257,6 +267,7 @@ describe("the components route at a named version", () => {
 			await within(subtitle as HTMLElement).findByText("Version 5"),
 		).toBeInTheDocument();
 	});
+
 	test("switching type in the rail keeps the older version", async () => {
 		// Arrange
 		arrange();
@@ -339,6 +350,39 @@ describe("the components route at a named version", () => {
 			),
 		);
 		expect(router.state.location.search).toEqual({});
+	});
+
+	test("a CSV export of an older version sends results_downloaded with the type", async () => {
+		// Arrange
+		const track = startUserpilot();
+		arrange();
+		await open("?version=v-5");
+		await cell("ES1-ccgt", "p_nom");
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "CSV (selected columns)" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(track).toHaveBeenCalledWith("results_downloaded", {
+			table: "generators",
+		});
+	});
+
+	test("an output's series count opens its series at that version", async () => {
+		// Arrange
+		arrange();
+
+		// Act
+		await open("?version=v-5");
+
+		// Assert
+		expect(
+			await screen.findByRole("link", { name: /1 series/ }),
+		).toHaveAttribute("href", `${BASE}/series?attribute=p&version=v-5`);
 	});
 });
 

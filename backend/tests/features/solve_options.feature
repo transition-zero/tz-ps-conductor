@@ -29,6 +29,7 @@ Feature: Choosing how a run is solved
     And option "limits_as_bounds" is a boolean defaulting to false
     And option "sparse_kirchhoff" is a boolean defaulting to true
     And option "include_objective_constant" is a boolean defaulting to false
+    And option "assign_all_duals" is a boolean defaulting to true
     And the options are listed in this order
       | name                       |
       | solver                     |
@@ -78,6 +79,24 @@ Feature: Choosing how a run is solved
     When a run is submitted for "acme"/"baseline"
     Then the API answers 202
     And the run reads solve params '{}'
+
+  Scenario: A run that leaves assign_all_duals unchosen keeps the dual of a generator's limit
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the outputs report a "mu_upper" for generator "gas"
+
+  Scenario: A run that turns assign_all_duals off keeps no dual of a generator's limit
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline" with solve params '{"assign_all_duals": false}'
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the outputs report no "mu_upper" for any generator
 
   Scenario Outline: A solve param the framework does not offer is refused, and no run starts
     Given a running API against an empty warehouse

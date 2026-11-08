@@ -25,6 +25,21 @@ Feature: Calliope's measures and the built-ins it provides
     And derived value "hours" is the number 48
     And derived value "objective" is the Calliope run's objective
 
+  Scenario: A draft custom statistic is worked out against a Calliope run, and saved nowhere
+    Given the notebook network with its demand as a series, as the two-region notebook builds it
+    When the derived values of the network are replaced with [{"name": "kept", "expression": "objective()"}]
+    Then the API answers 200
+    When a client submits a run for the Calliope network and polls it to completion
+    Then the Calliope run succeeds
+    When the Calliope run is the run read
+    And the derived values [{"name": "draft_hours", "expression": "hours()"}, {"name": "broken", "expression": "hours("}] are drafted against the run
+    Then the API answers 200
+    And derived value "draft_hours" is the number 48
+    And derived value "broken" has a problem
+    And the drafts are live
+    When the derived values of the run are calculated
+    Then the derived values are "kept"
+
   Scenario: A Calliope run's measures are in Calliope's own units, unscaled
     Given the notebook network with its demand as a series, as the two-region notebook builds it
     When a client submits a run for the Calliope network and polls it to completion
