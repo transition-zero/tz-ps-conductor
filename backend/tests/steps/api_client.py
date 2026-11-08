@@ -202,7 +202,10 @@ def create_network(
 # cannot be derived from each other, so a fixture states both rather than reusing one.
 URL_TOKENS = {
     "Bus": "buses",
+    "Carrier": "carriers",
     "Generator": "generators",
+    "GlobalConstraint": "global_constraints",
+    "Line": "lines",
     "Link": "links",
     "Load": "loads",
     "StorageUnit": "storage_units",

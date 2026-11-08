@@ -221,7 +221,7 @@ describe("output columns in the editable grid", () => {
 		expect(banner).toHaveTextContent("Results are for v5");
 		expect(within(banner).getByRole("link", { name: "v5" })).toHaveAttribute(
 			"href",
-			"/projects/Iberia%202035/networks/iberia-base/versions/v-5?type=generators",
+			"/projects/Iberia%202035/networks/iberia-base/components/generators?version=v-5",
 		);
 	});
 

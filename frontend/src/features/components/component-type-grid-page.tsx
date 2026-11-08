@@ -79,25 +79,20 @@ import {
 	referenceTargets,
 } from "./grid/grid-fields";
 import { GridScopeContext } from "./grid/grid-scope";
+import { outputKeysOf, outputsBeside } from "./grid/output-values";
 import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
 import { SetCellsDialog } from "./grid/set-cells-dialog";
+import {
+	useStatisticFields,
+	useStatisticValues,
+	withStatistics,
+} from "./grid/statistic-columns";
 import { ImportComponentsDialog } from "./import/import-dialog";
 import { incomingFields } from "./incoming";
 import { ResultsBanner } from "./results-banner";
 import { componentRowsWithOutputsQueryOptions } from "./rows/component-rows";
 import { singular, typeLabel, typeMaps } from "./type-label";
 import { useDraft } from "./use-draft";
-
-// `add` opens the Add sheet once the page shows, as a link from elsewhere asks.
-export interface ComponentTypeSearch {
-	add?: true;
-}
-
-export function readComponentTypeSearch(
-	search: Record<string, unknown>,
-): ComponentTypeSearch {
-	return search.add === true || search.add === "true" ? { add: true } : {};
-}
 
 export async function loadComponentTypeGridPage(
 	queryClient: QueryClient,
@@ -217,35 +212,24 @@ export function ComponentTypeGridPage({
 		return keys;
 	}, [rows, unsaved]);
 	// A drafted row's outputs are for the inputs it no longer has.
-	const outputs = useMemo(() => {
-		const values: Record<string, Record<string, number>> = {};
-		for (const [name, held] of Object.entries(saved.outputs?.values ?? {})) {
-			if (!drafted.has(name)) {
-				values[name] = held;
-			}
-		}
-		const lengths: Record<string, Record<string, number>> = {};
-		for (const [name, held] of Object.entries(saved.outputs?.series ?? {})) {
-			if (!drafted.has(name)) {
-				for (const [attribute, length] of Object.entries(held)) {
-					lengths[attribute] = { ...lengths[attribute], [name]: length };
-				}
-			}
-		}
-		return { values, series: lengths };
-	}, [saved.outputs, drafted]);
+	const outputs = useMemo(
+		() => outputsBeside(saved.outputs, drafted),
+		[saved.outputs, drafted],
+	);
 	const outputKeys = useMemo(
-		() => [
-			...Object.values(saved.outputs?.values ?? {}).flatMap(Object.keys),
-			...Object.values(saved.outputs?.series ?? {}).flatMap(Object.keys),
-		],
+		() => outputKeysOf(saved.outputs),
 		[saved.outputs],
 	);
 	const fields = useMemo(
 		() => gridFields(description, bodies, { series }),
 		[description, bodies, series],
 	);
-	const allFields = useMemo(
+	const runId = solved ? (networkRead.results_run_id ?? undefined) : undefined;
+	const statisticFields = useStatisticFields(
+		framework,
+		networkRead.derived_values,
+	);
+	const gridded = useMemo(
 		() =>
 			gridFields(description, bodies, {
 				outputs: true,
@@ -254,13 +238,17 @@ export function ComponentTypeGridPage({
 			}),
 		[description, bodies, series, outputKeys],
 	);
+	const allFields = useMemo(
+		() => [...gridded, ...statisticFields],
+		[gridded, statisticFields],
+	);
 	const shownSeries = useMemo(
 		() => ({ ...outputs.series, ...series }),
 		[outputs.series, series],
 	);
 	const listed = useMemo(
-		() => inDeclaredOrder(description, allFields),
-		[description, allFields],
+		() => [...inDeclaredOrder(description, gridded), ...statisticFields],
+		[description, gridded, statisticFields],
 	);
 	const { names: typeNames, tokens } = useMemo(
 		() => typeMaps(types.items),
@@ -305,6 +293,18 @@ export function ComponentTypeGridPage({
 		[chosen, resultsShown, outputFields],
 	);
 	const hasOutputs = outputFields.size > 0;
+	const statisticValues = useStatisticValues({
+		runId,
+		versionId: networkRead.version_id ?? undefined,
+		network: undefined,
+		componentType: description.component_type,
+		fields: statisticFields,
+		shown: visible,
+	});
+	const shownOutputs = useMemo(
+		() => withStatistics(outputs.values, drafted, statisticValues),
+		[outputs.values, drafted, statisticValues],
+	);
 	const chooseColumns = (next: ReadonlySet<string> | undefined) => {
 		const ticked = next ?? defaults;
 		if (
@@ -436,7 +436,7 @@ export function ComponentTypeGridPage({
 			tokens,
 			series: shownSeries,
 			unsaved,
-			outputs: outputs.values,
+			outputs: shownOutputs,
 			openSeries,
 			...edits,
 			writeCells,
@@ -453,7 +453,7 @@ export function ComponentTypeGridPage({
 			tokens,
 			shownSeries,
 			unsaved,
-			outputs.values,
+			shownOutputs,
 			openSeries,
 			edits,
 			writeCells,

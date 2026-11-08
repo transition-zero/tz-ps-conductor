@@ -147,6 +147,7 @@ export * from './getNetworkSeriesIndexParams.ts';
 export * from './getNetworkSeriesItemParams.ts';
 export * from './getNetworkSeriesParams.ts';
 export * from './getRunLogParams.ts';
+export * from './globalConstraintResult.ts';
 export * from './idempotencyKeyParameter.ts';
 export * from './ifMatchParameter.ts';
 export * from './ifNoneMatchParameter.ts';

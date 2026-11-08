@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { HistoryNote } from "#/features/capabilities/history-note";
 import type { VersionRef } from "#/features/versions/version-body";
+import { VersionComponentsLink } from "#/features/versions/version-components";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
 import { VersionLink } from "#/features/versions/version-link";
 import type { Capability } from "#/sdk/generated/model/capability";
@@ -17,7 +18,6 @@ import {
 	fullObjective,
 } from "./run-format";
 import { REPLACED_NOTE } from "./solved";
-import { TypeRail } from "./solved-components";
 
 function versionOrId(
 	versions: readonly NetworkVersion[] | undefined,
@@ -48,16 +48,14 @@ function ResultCard({
 	);
 }
 
-export function RunResults({
+export function RunCards({
 	run,
 	solved,
-	type,
 	history,
 	replaced,
 }: {
 	run: Run;
 	solved: VersionRef | undefined;
-	type: string | undefined;
 	history: Capability;
 	replaced: boolean;
 }) {
@@ -115,6 +113,36 @@ export function RunResults({
 									{versionOrId(versions.data?.items, solved.version, false)}
 								</Link>
 							)}
+							{!replaced && (
+								<VersionComponentsLink version={solved}>
+									Components
+								</VersionComponentsLink>
+							)}
+							{!replaced && run.network != null && (
+								<Link
+									to="/projects/$project/networks/$name/statistics"
+									params={{
+										project: run.network.project,
+										name: run.network.name,
+									}}
+									search={{ run: run.id }}
+									className="text-link"
+								>
+									Statistics for this run
+								</Link>
+							)}
+							{!replaced &&
+								(keepsHistory ? (
+									<VersionLink version={solved}>Constraints</VersionLink>
+								) : (
+									<Link
+										to="/projects/$project/networks/$name"
+										params={{ project: solved.project, name: solved.network }}
+										className="text-link"
+									>
+										Constraints
+									</Link>
+								))}
 							{run.network?.version_id != null && (
 								<span className="text-muted-foreground">
 									Solved from{" "}
@@ -137,13 +165,7 @@ export function RunResults({
 					)}
 				</ResultCard>
 			</div>
-			{replaced ? (
-				<HistoryNote history={history}>{REPLACED_NOTE}</HistoryNote>
-			) : (
-				solved !== undefined && (
-					<TypeRail run={run} solved={solved} type={type} />
-				)
-			)}
+			{replaced && <HistoryNote history={history}>{REPLACED_NOTE}</HistoryNote>}
 		</>
 	);
 }

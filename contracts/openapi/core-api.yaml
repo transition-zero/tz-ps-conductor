@@ -894,14 +894,44 @@ components:
           items: {$ref: '#/components/schemas/ConstraintResult'}
           description: >-
             What the solve made of each of the network's custom constraints, in
-            the network's order; empty where it holds none.
+            the network's order; empty where it holds none. A constraint with a
+            row per cell is left out where the storage keeps no run values, as
+            the `run_measures` capability says.
+        global_constraints:
+          type: array
+          items: {$ref: '#/components/schemas/GlobalConstraintResult'}
+          description: >-
+            What the solve made of each of the framework's own constraint
+            components, such as PyPSA's GlobalConstraint, by name; empty where
+            the network holds none. One the solve added no row for is listed
+            as not applied.
 
     ConstraintResult:
       type: object
-      description: What a solve made of one custom constraint.
-      required: [name, dual, binding]
+      description: What a solve made of one constraint.
+      required: [name, value, slack, dual, binding]
       properties:
         name: {type: string}
+        value:
+          oneOf:
+            - type: number
+            - $ref: '#/components/schemas/CellValues'
+            - type: 'null'
+          description: >-
+            The constraint's left-hand side at the solution, as written,
+            constants and all. A number for a constraint with one row, and a
+            value per cell for one with a row per component or timestep. Null
+            for a result solved before values were kept.
+        slack:
+          oneOf:
+            - type: number
+            - $ref: '#/components/schemas/CellValues'
+            - type: 'null'
+          description: >-
+            How far `value` is from the right-hand side: the bound less the
+            value for `<=`, the value less the bound for `>=`, and 0 for an
+            equality. Positive while the constraint holds, up to the solver's
+            tolerance. Shaped as `value` is, and null where it is.
         dual:
           oneOf:
             - type: number
@@ -921,6 +951,46 @@ components:
             solver's tolerance. An equality always binds. For a constraint with
             a row per cell, each cell holds 1 where it binds and 0 where it does
             not, so a row's `total` counts the timesteps that bind.
+
+    GlobalConstraintResult:
+      type: object
+      description: >-
+        What a solve made of one of the framework's own constraint
+        components. Each has one row, so every value is a number.
+      required: [name, value, slack, dual, binding, is_applied, detail]
+      properties:
+        name: {type: string}
+        value:
+          type: [number, 'null']
+          description: >-
+            The constraint's left-hand side at the solution, as the framework
+            builds it. Null where it is not applied.
+        slack:
+          type: [number, 'null']
+          description: >-
+            How far `value` is from the constant, as for a custom constraint.
+            Null where it is not applied.
+        dual:
+          type: [number, 'null']
+          description: >-
+            The constraint's shadow price. Null for a mixed-integer solve, and
+            where it is not applied.
+        binding:
+          type: boolean
+          description: >-
+            Whether the solve holds the constraint at its bound, within the
+            solver's tolerance. False where it is not applied.
+        is_applied:
+          type: boolean
+          description: >-
+            False where the framework added no row for it, because nothing in
+            the network falls under it, such as a limit on emissions when no
+            carrier emits.
+        detail:
+          type: [string, 'null']
+          description: >-
+            Why it is not applied, as a sentence a page may show; it may be
+            reworded. Null where it is applied.
 
     CellValues:
       type: object
@@ -972,6 +1042,7 @@ components:
         - derived_values
         - measures_computing
         - measures_unavailable
+        - is_live
       properties:
         version_id:
           type: string
@@ -999,6 +1070,13 @@ components:
           description: >-
             Read for a run, as `RunMeasures.measures_unavailable` says. Empty when
             read for a network's version.
+        is_live:
+          type: boolean
+          description: >-
+            Whether the version's components times its timesteps is within
+            `http_server.live_evaluation_max_values` and its components within
+            `http_server.live_evaluation_max_components`, so a client may work out
+            a draft on each pause in typing.
 
     DerivedValueResult:
       type: object
@@ -3000,7 +3078,17 @@ components:
           items: {$ref: '#/components/schemas/ConstraintResult'}
           description: >-
             What the solve made of each of the network's custom constraints, in
-            the network's order; empty where it holds none.
+            the network's order; empty where it holds none. A constraint with a
+            row per cell is left out where the storage keeps no run values, as
+            the `run_measures` capability says.
+        global_constraints:
+          type: array
+          items: {$ref: '#/components/schemas/GlobalConstraintResult'}
+          description: >-
+            What the solve made of each of the framework's own constraint
+            components, such as PyPSA's GlobalConstraint, by name; empty where
+            the network holds none. One the solve added no row for is listed
+            as not applied.
 
 paths:
 
@@ -6446,6 +6534,54 @@ paths:
             `/problems/run-unfinished`, `/problems/run-cancelled` or
             `/problems/results-expired`; or its version holds no successful solve
             (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/derived-values:calculate:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: calculate_run_derived_values
+      summary: Work out derived values that are not saved against a run's results.
+      description: |
+        Works out the derived values sent from the results of the run, as
+        `GET /runs/{id}/derived-values` works out the network's own, and saves
+        nothing. A derived value that cannot be worked out answers its problem in
+        place of a value, worded and positioned as `…/derived-values:check` words
+        it. `is_live` says whether the network is small enough to work out on each
+        pause in typing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkDerivedValues'}
+      responses:
+        '200':
+          description: The derived values, in the order sent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DerivedValueResults'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The run has no results to read, as `GET /runs/{id}/derived-values` answers:
+            `/problems/run-unfinished`, `/problems/run-cancelled` or
+            `/problems/results-expired`; or its version holds no successful solve
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A validation error (`validation-failed`): the body names no derived
+            values, or names another field, a name is blank or repeated ignoring case,
+            an expression is empty, or a derived value names another field.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
