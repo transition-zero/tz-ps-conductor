@@ -106,6 +106,14 @@ def test_a_start_that_fails_part_way_shuts_down_what_it_built(
     meter_provider_before = metrics.get_meter_provider()
     threads_before = {thread.name for thread in threading.enumerate()}
 
+    # The generic variable takes precedence over each signal's own, so only the metrics
+    # one may be set for the failure to come after the span and log exporters are built.
+    for name in (
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER",
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_TRACES_CREDENTIAL_PROVIDER",
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_LOGS_CREDENTIAL_PROVIDER",
+    ):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(
         "OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER", "not-a-provider"
     )

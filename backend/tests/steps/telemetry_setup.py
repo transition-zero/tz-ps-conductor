@@ -276,7 +276,15 @@ def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, tmp_
         'the OpenTelemetry metric exporter credential provider variable is set to "{value}"'
     )
 )
-def _(telemetry_context: TelemetryContext, value: str) -> None:
+def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    # The generic variable takes precedence over each signal's own, so only the metrics
+    # one may be set for the failure to come after the span and log exporters are built.
+    for name in (
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER",
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_TRACES_CREDENTIAL_PROVIDER",
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_LOGS_CREDENTIAL_PROVIDER",
+    ):
+        monkeypatch.delenv(name, raising=False)
     telemetry_context.env_overrides[
         "OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER"
     ] = value
