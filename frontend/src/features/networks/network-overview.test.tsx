@@ -762,3 +762,17 @@ test("each component type is a tile with its count and how many input series it 
 		),
 	).toBeInTheDocument();
 });
+
+test("the network page links to its statistics in place of listing custom statistics", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Open statistics" }),
+	).toHaveAttribute("href", `${PAGE}/statistics`);
+	expect(screen.queryByText("Add custom statistic")).toBeNull();
+});

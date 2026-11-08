@@ -19,14 +19,6 @@ export const SAVE_KINDS = [
 ] as const;
 export type SaveKind = (typeof SAVE_KINDS)[number];
 
-export const RESULTS_TABS = [
-	"log",
-	"measures",
-	"derived-values",
-	"constraints",
-] as const;
-export type ResultsTab = (typeof RESULTS_TABS)[number];
-
 /** Each event's properties; `undefined` for one with none. Never a name or text. */
 export interface UsageEvents {
 	project_created: undefined;
@@ -51,7 +43,7 @@ export interface UsageEvents {
 	save_refused: { what: SaveKind; reason: Token };
 	run_started: { framework: Token };
 	run_ended: { outcome: Outcome; reason?: Token };
-	results_tab_opened: { tab: ResultsTab };
+	statistics_opened: undefined;
 	results_downloaded: { table: Token };
 	run_log_downloaded: undefined;
 	runs_compared: { run_count: number };
@@ -66,5 +58,4 @@ export type UsageEventName = keyof UsageEvents;
 export const CLOSED_VALUES: Record<string, readonly string[]> = {
 	outcome: [...OUTCOMES, ...IMPORT_OUTCOMES],
 	what: SAVE_KINDS,
-	tab: RESULTS_TABS,
 };

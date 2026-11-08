@@ -1,10 +1,8 @@
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ConstraintResult } from "#/sdk/generated/model/constraintResult";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkResults } from "#/sdk/generated/model/networkResults";
 import type { Run } from "#/sdk/generated/model/run";
@@ -22,7 +20,6 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
-import { captureDownloads } from "#/test/download";
 import {
 	capabilities,
 	component,
@@ -36,7 +33,6 @@ import {
 	run,
 	version,
 } from "#/test/fixtures";
-import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -49,7 +45,6 @@ import {
 import { FakeLog } from "#/test/run-log";
 import { server } from "#/test/server";
 import { startUserpilot } from "#/test/usage-events";
-import { readRunPageSearch } from "./run-page";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
 const PAGE = `/runs/${ID}`;
@@ -241,7 +236,7 @@ function timeline() {
 		.map((item) => item.textContent);
 }
 
-function tab(name: "Log" | "Measures" | "Constraints") {
+function tab(name: "Log") {
 	return screen.getByRole("tab", { name });
 }
 
@@ -365,7 +360,7 @@ test("a run whose network names no version reads no versions", async () => {
 	expect(versionReads).toEqual([]);
 });
 
-test("a queued run opens on its Log, with Measures disabled, the queue step current, and the solver output waiting for it to start", async () => {
+test("a queued run opens on its Log, the queue step current, and the solver output waiting for it to start", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -375,7 +370,6 @@ test("a queued run opens on its Log, with Measures disabled, the queue step curr
 
 	// Assert
 	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
-	expect(tab("Measures")).toHaveAttribute("aria-disabled", "true");
 	expect(timeline()).toEqual([
 		"Submitted14:02:11",
 		expect.stringMatching(/^Queued.*so far$/),
@@ -429,7 +423,6 @@ test("a failed run shows its reason in words and its error verbatim, which Copy 
 	// Assert
 	expect(screen.getByText("Failed · infeasible")).toBeInTheDocument();
 	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
-	expect(tab("Measures")).toHaveAttribute("aria-disabled", "true");
 	expect(timeline()).toEqual([
 		"Submitted14:02:11",
 		"Started14:02:12",
@@ -482,32 +475,45 @@ test("a run that failed before it started times its duration from submission", a
 	).toBeInTheDocument();
 });
 
-test("a succeeded run has no Results tab and opens on its Log, and ?tab=constraints opens its Constraints", async () => {
+test("a succeeded run has only its Log tab, and its Output version card links to its statistics", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(SUCCEEDED);
-	const { router } = await renderRun();
-
-	// Assert
-	expect(screen.queryByRole("tab", { name: "Results" })).toBeNull();
-	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
-	expect(timeline()).toEqual([
-		"Submitted14:02:11",
-		"Started14:02:12",
-		"Finished14:06:40 · 4m 28s",
-	]);
 
 	// Act
-	await act(() =>
-		router.navigate({
-			to: "/runs/$id",
-			params: { id: ID },
-			search: { tab: "constraints" },
-		}),
-	);
+	await renderRun();
 
 	// Assert
-	expect(tab("Constraints")).toHaveAttribute("aria-selected", "true");
+	expect(screen.getAllByRole("tab").map((one) => one.textContent)).toEqual([
+		"Log",
+	]);
+	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
+	expect(
+		await screen.findByRole("link", { name: "Statistics for this run" }),
+	).toHaveAttribute(
+		"href",
+		`/projects/Iberia%202035/networks/iberia-base/statistics?run=${ID}`,
+	);
+});
+
+describe("a link to the removed Measures or Derived values tab", () => {
+	test.each(["measures", "derived-values"])(
+		"?tab=%s opens the Statistics page on this run",
+		async (removed) => {
+			// Arrange
+			arrangeNetwork();
+			arrangeRun(SUCCEEDED);
+
+			// Act
+			const { router } = await renderRun(`${PAGE}?tab=${removed}`);
+
+			// Assert
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base/statistics",
+			);
+			expect(router.state.location.search).toEqual({ run: ID });
+		},
+	);
 });
 
 describe("a link to the removed Results tab", () => {
@@ -581,25 +587,51 @@ describe("a link to the removed Results tab", () => {
 	});
 });
 
-test("?tab=constraints is kept as the Constraints tab", () => {
-	// Act
-	const search = readRunPageSearch({ tab: "constraints" });
+describe("a link to the removed Constraints tab", () => {
+	test("opens the version page at the output version", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
 
-	// Assert
-	expect(search).toEqual({ tab: "constraints" });
-});
+		// Act
+		const { router } = await renderRun(`${PAGE}?tab=constraints`);
 
-test("choosing a tab records it in the URL", async () => {
-	// Arrange
-	arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	const { router } = await renderRun();
+		// Assert
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-base/versions/v-10",
+		);
+		expect(router.state.location.search).toEqual({});
+	});
 
-	// Act
-	await userEvent.click(tab("Constraints"));
+	test("opens the network page on storage that keeps one version", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		server.use(getGetCapabilitiesMockHandler(capabilities("one version")));
 
-	// Assert
-	expect(router.state.location.search).toEqual({ tab: "constraints" });
+		// Act
+		const { router } = await renderRun(`${PAGE}?tab=constraints`);
+
+		// Assert
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-base",
+		);
+		expect(router.state.location.search).toEqual({});
+	});
+
+	test("opens the run's Log where the run stored no results", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(FAILED);
+
+		// Act
+		const { router } = await renderRun(`${PAGE}?tab=constraints`);
+
+		// Assert
+		expect(router.state.location.pathname).toBe(`/runs/${ID}`);
+		expect(router.state.location.search).toEqual({});
+		expect(tab("Log")).toHaveAttribute("aria-selected", "true");
+	});
 });
 
 test("the run page shows the objective, the solve time, and the output and solved versions, each linking to its version's page", async () => {
@@ -642,520 +674,6 @@ test("the run page shows the objective, the solve time, and the output and solve
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base/versions/v-9",
 	);
-});
-
-describe("Constraints", () => {
-	const downloads = captureDownloads();
-
-	function arrangeConstraints(
-		constraints: Omit<ConstraintResult, "value" | "slack">[],
-		outputs: NetworkResults["outputs"] = VERSION_RESULTS.outputs,
-	) {
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		server.use(
-			getGetNetworkResultsMockHandler({
-				...VERSION_RESULTS,
-				outputs,
-				constraints: constraints.map((constraint) => ({
-					...constraint,
-					value: null,
-					slack: null,
-				})),
-			}),
-		);
-	}
-
-	function byHour(values: number[], component: string | null = null) {
-		return {
-			component_type: component === null ? null : "Generator",
-			component,
-			total: values.reduce((sum, value) => sum + value, 0),
-			values,
-		};
-	}
-
-	function cellOf(scope: HTMLElement, rowId: string, colId: string) {
-		return within(scope).getByTestId(gridTestId.cell(rowId, colId));
-	}
-
-	async function openCells(name: string) {
-		const table = await findGrid("Constraints");
-		await userEvent.click(
-			within(cellOf(table, name, "cells")).getByRole("button", {
-				name: "Cells",
-			}),
-		);
-		const sheet = await screen.findByRole("dialog");
-		await waitFor(() => expect(sheet.querySelector("[row-id]")).not.toBeNull());
-		return sheet;
-	}
-
-	async function renderConstraints() {
-		await renderRun(`${PAGE}?tab=constraints`);
-	}
-
-	test("a run with constraints lists each one's dual and whether it was binding", async () => {
-		// Arrange
-		arrangeConstraints([
-			{ name: "Link cap", dual: -12.5, binding: true },
-			{ name: "Spare", dual: 0, binding: false },
-		]);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(headersOf(table)).toEqual(["Name", "Dual", "Binding", "Cells"]);
-		expect(rowsOf(table)).toEqual([
-			["Link cap", "-12.5", "Binding", ""],
-			["Spare", "0", "", ""],
-		]);
-	});
-
-	test("a constraint with no dual, as in a mixed-integer solve, shows a dash", async () => {
-		// Arrange
-		arrangeConstraints([{ name: "Link cap", dual: null, binding: true }]);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(cellOf(table, "Link cap", "dual")).toHaveTextContent("—");
-	});
-
-	test("a constraint with a row per timestep says in how many timesteps it binds", async () => {
-		// Arrange
-		arrangeConstraints([
-			{
-				name: "Hourly wind",
-				dual: { dimensions: ["time"], rows: [byHour([4, 0, 2])] },
-				binding: { dimensions: ["time"], rows: [byHour([1, 0, 1])] },
-			},
-		]);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(cellOf(table, "Hourly wind", "binding")).toHaveTextContent(
-			"Binding in 2 of 3 timesteps",
-		);
-	});
-
-	test("a constraint with one timestep says timestep, not timesteps", async () => {
-		// Arrange
-		arrangeConstraints([
-			{
-				name: "Single",
-				dual: { dimensions: ["time"], rows: [byHour([4])] },
-				binding: { dimensions: ["time"], rows: [byHour([1])] },
-			},
-		]);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(cellOf(table, "Single", "binding")).toHaveTextContent(
-			"Binding in 1 of 1 timestep",
-		);
-		expect(cellOf(table, "Single", "binding")).not.toHaveTextContent(
-			"timesteps",
-		);
-	});
-
-	test("on storage that keeps no run values a per-cell constraint says why and offers no cells, while a single-row one keeps its dual", async () => {
-		// Arrange
-		arrangeConstraints([
-			{ name: "Link cap", dual: -12.5, binding: true },
-			{
-				name: "Hourly wind",
-				dual: null,
-				binding: { dimensions: ["time"], rows: [] },
-			},
-		]);
-		server.use(
-			getGetCapabilitiesMockHandler({
-				...capabilities(),
-				run_measures: {
-					is_available: false,
-					reason: "storage-keeps-no-measures",
-					detail: "This storage keeps no run values.",
-				},
-			}),
-		);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(screen.getByText("This storage keeps no run values.")).toBeVisible();
-		expect(cellOf(table, "Link cap", "dual")).toHaveTextContent("-12.5");
-		expect(
-			within(cellOf(table, "Hourly wind", "cells")).queryByRole("button"),
-		).toBeNull();
-	});
-
-	test("a constraint with a row per component says in how many components it binds", async () => {
-		// Arrange
-		const perComponent = (totals: number[]) => ({
-			dimensions: ["components" as const],
-			rows: totals.map((total, index) => ({
-				component_type: "Generator",
-				component: `G${index}`,
-				total,
-				values: null,
-			})),
-		});
-		arrangeConstraints([
-			{
-				name: "Each cap",
-				dual: perComponent([3, 0]),
-				binding: perComponent([1, 0]),
-			},
-		]);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(cellOf(table, "Each cap", "binding")).toHaveTextContent(
-			"Binding in 1 of 2 components",
-		);
-	});
-
-	test("a constraint with one component says component, not components", async () => {
-		// Arrange
-		const perComponent = (total: number) => ({
-			dimensions: ["components" as const],
-			rows: [
-				{ component_type: "Generator", component: "G0", total, values: null },
-			],
-		});
-		arrangeConstraints([
-			{ name: "Lone cap", dual: perComponent(3), binding: perComponent(1) },
-		]);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(cellOf(table, "Lone cap", "binding")).toHaveTextContent(
-			/^Binding in 1 of 1 component$/,
-		);
-	});
-
-	test("a constraint with one cell says cell, not cells", async () => {
-		// Arrange
-		const oneCell = (value: number) => ({
-			dimensions: ["components" as const, "time" as const],
-			rows: [
-				{
-					component_type: "Generator",
-					component: "wind",
-					total: value,
-					values: [value],
-				},
-			],
-		});
-		arrangeConstraints([
-			{ name: "Lone cell", dual: oneCell(-5), binding: oneCell(1) },
-		]);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(cellOf(table, "Lone cell", "binding")).toHaveTextContent(
-			/^Binding in 1 of 1 cell$/,
-		);
-	});
-
-	test("a count of thousands of timesteps is grouped", async () => {
-		// Arrange
-		const hours = Array.from({ length: 8760 }, () => 1);
-		arrangeConstraints([
-			{
-				name: "Year",
-				dual: { dimensions: ["time"], rows: [byHour(hours)] },
-				binding: { dimensions: ["time"], rows: [byHour(hours)] },
-			},
-		]);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(cellOf(table, "Year", "binding")).toHaveTextContent(
-			"Binding in 8,760 of 8,760 timesteps",
-		);
-	});
-
-	test("a per-cell constraint's cells show each timestep's dual and whether it binds", async () => {
-		// Arrange
-		arrangeConstraints([
-			{
-				name: "Hourly wind",
-				dual: { dimensions: ["time"], rows: [byHour([4, 0, 2])] },
-				binding: { dimensions: ["time"], rows: [byHour([1, 0, 1])] },
-			},
-		]);
-		await renderConstraints();
-
-		// Act
-		const cells = await openCells("Hourly wind");
-
-		// Assert
-		expect(headersOf(cells)).toEqual(["Timestep", "Dual", "Binding"]);
-		expect(rowsOf(cells)).toEqual([
-			["t1", "4", "Binding"],
-			["t2", "0", ""],
-			["t3", "2", "Binding"],
-		]);
-	});
-
-	test("a per-cell constraint with no dual still shows each component's bindings", async () => {
-		// Arrange
-		arrangeConstraints([
-			{
-				name: "Each hour",
-				dual: null,
-				binding: {
-					dimensions: ["components", "time"],
-					rows: [byHour([1, 0, 1], "G0"), byHour([0, 0, 0], "G1")],
-				},
-			},
-		]);
-		await renderConstraints();
-
-		// Act
-		const cells = await openCells("Each hour");
-
-		// Assert
-		expect(
-			screen.getByRole("combobox", { name: "Component" }),
-		).toHaveTextContent("G0");
-		expect(rowsOf(cells)).toEqual([
-			["t1", "—", "Binding"],
-			["t2", "—", ""],
-			["t3", "—", "Binding"],
-		]);
-	});
-
-	test("a cell a component holds no row for is a gap in the cells and an empty CSV cell", async () => {
-		// Arrange
-		const wind = (values: (number | null)[]) => ({
-			dimensions: ["components" as const, "time" as const],
-			rows: [
-				{
-					component_type: "Generator",
-					component: "wind",
-					total: values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
-					values,
-				},
-			],
-		});
-		arrangeConstraints([
-			{
-				name: "Wind cap",
-				dual: wind([-50, null, 0]),
-				binding: wind([1, null, 0]),
-			},
-		]);
-		await renderConstraints();
-
-		// Act
-		const cells = await openCells("Wind cap");
-		await userEvent.click(
-			await screen.findByRole("button", { name: "Download CSV" }),
-		);
-
-		// Assert
-		expect(rowsOf(cells)).toEqual([
-			["t1", "-50", "Binding"],
-			["t2", "—", "—"],
-			["t3", "0", ""],
-		]);
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(await downloads[0]?.text).toBe(
-			[
-				"component,timestep,dual,binding",
-				"wind,t1,-50,1",
-				"wind,t2,,",
-				"wind,t3,0,0",
-			].join("\r\n"),
-		);
-	});
-
-	test("a per-cell constraint's Download CSV holds every cell", async () => {
-		// Arrange
-		arrangeConstraints([
-			{
-				name: "Each hour",
-				dual: {
-					dimensions: ["components", "time"],
-					rows: [byHour([4, 0, 2], "G0"), byHour([1, 1, 1], "G1")],
-				},
-				binding: {
-					dimensions: ["components", "time"],
-					rows: [byHour([1, 0, 1], "G0"), byHour([0, 0, 0], "G1")],
-				},
-			},
-		]);
-		await renderConstraints();
-		await openCells("Each hour");
-
-		// Act
-		await userEvent.click(
-			await screen.findByRole("button", { name: "Download CSV" }),
-		);
-
-		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(downloads[0]?.fileName).toBe(`run-${ID}-Each hour.csv`);
-		expect(await downloads[0]?.text).toBe(
-			[
-				"component,timestep,dual,binding",
-				"G0,t1,4,1",
-				"G0,t2,0,0",
-				"G0,t3,2,1",
-				"G1,t1,1,0",
-				"G1,t2,1,0",
-				"G1,t3,1,0",
-			].join("\r\n"),
-		);
-	});
-
-	test("each global constraint shows its dual, mu, in its unit", async () => {
-		// Arrange
-		arrangeConstraints([], {
-			...VERSION_RESULTS.outputs,
-			global_constraints: { mu: { co2_limit: -12.5, gas_cap: 0 } },
-		});
-		server.use(
-			getGetFrameworkComponentTypeMockHandler(({ params }) =>
-				params.type === "global_constraints"
-					? componentTypeDescription("GlobalConstraint", "global_constraints", {
-							fields: [
-								field("mu", {
-									display_name: "Mu",
-									unit: "currency/constant",
-									is_output: true,
-								}),
-							],
-						})
-					: GENERATOR,
-			),
-		);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Global constraints");
-
-		// Assert
-		await waitFor(() =>
-			expect(headersOf(table)).toEqual(["Name", "Dualcurrency/constant"]),
-		);
-		expect(rowsOf(table)).toEqual([
-			["co2_limit", "-12.5"],
-			["gas_cap", "0"],
-		]);
-	});
-
-	test("a gap where a component holds no cell is not counted as a cell", async () => {
-		// Arrange
-		const wind = (values: (number | null)[]) => ({
-			dimensions: ["components" as const, "time" as const],
-			rows: [
-				{
-					component_type: "Generator",
-					component: "wind",
-					total: values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
-					values,
-				},
-			],
-		});
-		arrangeConstraints([
-			{
-				name: "Wind cap",
-				dual: wind([-50, null, 0]),
-				binding: wind([1, null, 0]),
-			},
-		]);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(cellOf(table, "Wind cap", "binding")).toHaveTextContent(
-			"Binding in 1 of 2 cells",
-		);
-	});
-
-	test("a failed read of the results shows the problem's detail", async () => {
-		// Arrange
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		server.use(
-			http.get("*/projects/:project/networks/:name/results", () =>
-				problemResponse(500, "internal-error", "The store is down."),
-			),
-		);
-
-		// Act
-		await renderConstraints();
-
-		// Assert
-		expect(
-			await within(screen.getByRole("tabpanel")).findByText(
-				"The store is down.",
-			),
-		).toBeVisible();
-	});
-
-	test("a constraint the run kept no cells of says its duals are not stored and offers no cells", async () => {
-		// Arrange
-		arrangeConstraints([
-			{
-				name: "Carrier cap",
-				dual: null,
-				binding: { dimensions: [], rows: [] },
-			},
-		]);
-
-		// Act
-		await renderConstraints();
-		const table = await findGrid("Constraints");
-
-		// Assert
-		expect(cellOf(table, "Carrier cap", "binding")).toHaveTextContent(
-			"Duals not stored",
-		);
-		expect(within(table).queryByRole("button", { name: "Cells" })).toBeNull();
-	});
-
-	test("a run with no constraints says so", async () => {
-		// Arrange
-		arrangeConstraints([]);
-
-		// Act
-		await renderConstraints();
-
-		// Assert
-		expect(await screen.findByText("No constraints.")).toBeVisible();
-		expect(screen.queryByRole("grid")).toBeNull();
-	});
 });
 
 test("a succeeded run offers no Download results (JSON) button", async () => {
@@ -1821,38 +1339,5 @@ describe("usage events", () => {
 			await screen.findByRole("tab", { name: "Log", selected: true }),
 		).toBeInTheDocument();
 		expect(track).not.toHaveBeenCalledWith("run_ended", expect.anything());
-	});
-
-	test("choosing a tab sends results_tab_opened with the tab", async () => {
-		// Arrange
-		const track = startUserpilot();
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		await renderRun();
-
-		// Act
-		await userEvent.click(tab("Measures"));
-
-		// Assert
-		expect(track).toHaveBeenCalledTimes(1);
-		expect(track).toHaveBeenCalledWith("results_tab_opened", {
-			tab: "measures",
-		});
-	});
-
-	test("choosing the Constraints tab sends results_tab_opened with constraints", async () => {
-		// Arrange
-		const track = startUserpilot();
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		await renderRun();
-
-		// Act
-		await userEvent.click(tab("Constraints"));
-
-		// Assert
-		expect(track).toHaveBeenCalledWith("results_tab_opened", {
-			tab: "constraints",
-		});
 	});
 });
