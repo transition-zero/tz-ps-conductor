@@ -16,6 +16,7 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { colouredText, expressionOf } from "#/test/expression";
 import {
 	componentTypeDescription,
 	componentTypeSummary,
@@ -226,7 +227,7 @@ test("the Custom statistics section lists each one's name, unit, expression and 
 	expect(rows[0]).toHaveTextContent("Wind capacity factor");
 	expect(rows[0]).toHaveTextContent("p.u.");
 	expect(
-		within(rows[0] as HTMLElement).getByText(FACTOR.expression),
+		within(rows[0] as HTMLElement).getByText(expressionOf(FACTOR.expression)),
 	).toHaveClass("font-mono");
 	expect(rows[0]).toHaveTextContent("Per wind farm");
 	expect(rows[1]).toHaveTextContent("Mean price");
@@ -911,4 +912,43 @@ test("a refusal of another custom statistic in the list names it", async () => {
 			"Wind capacity factor: `capacity_factor` is not a measure.",
 		),
 	).toBeInTheDocument();
+});
+
+test("each custom statistic's expression is coloured by class", async () => {
+	// Arrange
+	serveDerivedValues([PRICE]);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	const expression = section.getByText(expressionOf(PRICE.expression));
+	expect(colouredText(expression)).toEqual([
+		["function", "mean"],
+		["type", "Bus"],
+		["attribute", "marginal_price"],
+		["keyword", "over"],
+		["attribute", "time"],
+	]);
+});
+
+test("a custom statistic's expression is coloured by class as it is typed", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.click(box);
+	await userEvent.paste("mean(Bus.marginal_price, over=time)");
+
+	// Assert
+	const overlay = box.parentElement?.querySelector("[aria-hidden]");
+	expect(colouredText(overlay as Element)).toEqual([
+		["function", "mean"],
+		["type", "Bus"],
+		["attribute", "marginal_price"],
+		["keyword", "over"],
+		["attribute", "time"],
+	]);
 });

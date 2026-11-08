@@ -11,6 +11,7 @@ import {
 	getListRunsMockHandler,
 } from "#/sdk/generated/runs/runs.msw";
 import { captureDownloads } from "#/test/download";
+import { expressionOf } from "#/test/expression";
 import { network, run, runPage } from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import {
@@ -158,7 +159,7 @@ describe("Custom statistics", () => {
 		// Assert
 		const wind = section("Wind energy");
 		expect(
-			wind.getByText('sum(supply(Generator[carrier="wind"]))'),
+			wind.getByText(expressionOf('sum(supply(Generator[carrier="wind"]))')),
 		).toBeVisible();
 		expect(wind.getByText("1.2345")).toBeVisible();
 		expect(wind.getByText("GWh")).toBeVisible();

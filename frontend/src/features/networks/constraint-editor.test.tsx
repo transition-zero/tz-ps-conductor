@@ -16,6 +16,7 @@ import {
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { colouredText, expressionOf } from "#/test/expression";
 import {
 	component,
 	componentPage,
@@ -1050,7 +1051,7 @@ test("a listed constraint shows no check state while its new expression is check
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 	await screen.findByText("Saved constraint Gas cap.");
 	const row = await section.findByRole("listitem");
-	await within(row).findByText(edited);
+	await within(row).findByText(expressionOf(edited));
 
 	// Assert
 	expect(within(row).queryByText("1 warning")).not.toBeInTheDocument();
@@ -1110,4 +1111,26 @@ test("Escape closes the completions first, and only then the dialog", async () =
 			screen.queryByRole("dialog", { name: "Add constraint" }),
 		).not.toBeInTheDocument(),
 	);
+});
+
+test("the expression is coloured by class as it is typed", async () => {
+	// Arrange
+	serveNetwork();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, 'sum(Generator[carrier="gas"].p) <= 4000');
+
+	// Assert
+	const overlay = box.parentElement?.querySelector("[aria-hidden]");
+	expect(colouredText(overlay as Element)).toEqual([
+		["function", "sum"],
+		["type", "Generator"],
+		["attribute", "carrier"],
+		["value", '"gas"'],
+		["attribute", "p"],
+		["value", "4000"],
+	]);
+	expect(overlay).toHaveTextContent('sum(Generator[carrier="gas"].p) <= 4000');
+	expect(dialog).toContainElement(box);
 });

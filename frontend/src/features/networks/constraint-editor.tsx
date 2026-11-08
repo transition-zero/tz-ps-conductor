@@ -18,6 +18,7 @@ import {
 	LANGUAGE_FUNCTIONS,
 	offersFor,
 } from "#/lib/expressions/completion";
+import { ExpressionText } from "#/lib/expressions/expression-text";
 import { underlined } from "#/lib/expressions/position";
 import type { ExpressionMode } from "#/lib/expressions/syntax";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
@@ -47,9 +48,9 @@ interface Offer {
 	insert?: string;
 }
 
-// The textarea's box, repeated so the underline lands under the characters it marks.
+// The overlay repeats the textarea's box, so its text lands on the characters it colours.
 const BOX =
-	"rounded-lg border px-2.5 py-2 font-mono text-base md:text-sm whitespace-pre-wrap break-words";
+	"col-start-1 row-start-1 rounded-lg border px-2.5 py-2 font-mono text-base md:text-sm whitespace-pre-wrap break-words";
 
 export function ConstraintEditor({
 	id,
@@ -204,7 +205,7 @@ export function ConstraintEditor({
 	);
 
 	return (
-		<div className="relative">
+		<div className="relative grid">
 			<Textarea
 				ref={box}
 				id={id}
@@ -218,7 +219,7 @@ export function ConstraintEditor({
 				aria-activedescendant={showing ? `${listId}-${active}` : undefined}
 				aria-invalid={invalid}
 				aria-describedby={describedBy}
-				className={cn("relative font-mono", className)}
+				className={cn(BOX, "text-transparent caret-foreground", className)}
 				value={value}
 				onChange={(event) => {
 					setCursor(event.target.selectionStart);
@@ -233,24 +234,16 @@ export function ConstraintEditor({
 					onBlur();
 				}}
 			/>
-			{mark !== undefined && (
-				<div
-					aria-hidden
-					className={cn(
-						BOX,
-						"pointer-events-none absolute inset-0 overflow-hidden border-transparent text-transparent",
-					)}
-				>
-					{value.slice(0, mark.start)}
-					<span
-						data-testid="expression-underline"
-						className="underline decoration-2 decoration-destructive decoration-wavy"
-					>
-						{mark.end > mark.start ? value.slice(mark.start, mark.end) : " "}
-					</span>
-					{value.slice(mark.end)}
-				</div>
-			)}
+			<div
+				aria-hidden
+				className={cn(
+					BOX,
+					"pointer-events-none border-transparent text-foreground",
+				)}
+			>
+				<ExpressionText text={value} underline={mark} />
+				{value.endsWith("\n") && " "}
+			</div>
 			{showing && (
 				<div
 					id={listId}
