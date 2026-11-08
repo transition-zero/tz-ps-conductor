@@ -23,13 +23,18 @@ async function renderShell(initialLocation = "/projects") {
 	return userEvent.setup();
 }
 
+// The dialog takes focus after it shows, and a key typed before then misses it.
 async function openSettings(user: ReturnType<typeof userEvent.setup>) {
 	await user.click(
 		within(await screen.findByRole("complementary")).getByRole("button", {
 			name: "Settings",
 		}),
 	);
-	return screen.findByRole("dialog", { name: "Settings" });
+	const dialog = await screen.findByRole("dialog", { name: "Settings" });
+	await waitFor(() =>
+		expect(dialog.contains(document.activeElement)).toBe(true),
+	);
+	return dialog;
 }
 
 // By pointer: a key such as Escape would also break a sequence in progress.
