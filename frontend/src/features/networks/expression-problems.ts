@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { utf16Range } from "#/lib/expressions/position";
+import { underlined, utf16Range } from "#/lib/expressions/position";
 import type { SyntaxRefusal } from "#/lib/expressions/syntax";
 import type { ConstraintCheckProblem } from "#/sdk/generated/model/constraintCheckProblem";
 import type { ProblemSeverity } from "#/sdk/generated/model/problemSeverity";
@@ -9,7 +9,7 @@ import { errorsOf, warningsOf } from "./constraint-check";
 export interface Refused {
 	expression: string;
 	position: number;
-	end: number;
+	end: number | null;
 }
 
 /** A problem's range in UTF-16 units, as the textarea counts. */
@@ -75,7 +75,9 @@ export function useExpressionProblems({
 				? []
 				: [
 						{
-							...utf16Range(expression, position, end ?? position),
+							...(end === null
+								? underlined(expression, position)
+								: utf16Range(expression, position, end)),
 							severity,
 							message,
 						},

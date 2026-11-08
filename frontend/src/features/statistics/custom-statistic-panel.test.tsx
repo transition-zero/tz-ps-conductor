@@ -729,7 +729,7 @@ test("a problem over a whole call underlines the whole call", async () => {
 	await enter(panel, "Expression", "sum(Generator.p)");
 
 	// Assert
-	expect(await panel.findByTestId("expression-underline")).toHaveTextContent(
+	expect((await panel.findByTestId("expression-underline")).textContent).toBe(
 		"sum(Generator.p)",
 	);
 });

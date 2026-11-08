@@ -1201,8 +1201,61 @@ test("a problem in a condition underlines the whole condition", async () => {
 
 	// Assert
 	expect(
-		await within(dialog).findByTestId("expression-underline"),
-	).toHaveTextContent("Generator.p_nom > 1");
+		(await within(dialog).findByTestId("expression-underline")).textContent,
+	).toBe("Generator.p_nom > 1");
+});
+
+test("a problem with a position and no end is underlined over the token at the position", async () => {
+	// Arrange
+	serveNetwork();
+	serveCheck(TWO_PROBLEMS, {
+		problems: [
+			{
+				severity: "error",
+				message: "There is no quantity `Link.p_max`.",
+				position: 9,
+				end: null,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, TWO_PROBLEMS);
+
+	// Assert
+	expect(
+		(await within(dialog).findByTestId("expression-underline")).textContent,
+	).toBe("p_max");
+});
+
+test("a refused save with a position and no end is underlined over the token at the position", async () => {
+	// Arrange
+	serveNetwork();
+	server.use(
+		http.put(CONSTRAINTS, () =>
+			problemResponse(422, "invalid-constraints", "A constraint is invalid.", {
+				errors: [
+					{
+						location: "body.constraints.0.expression",
+						message: "There is no quantity `Link.p_max`.",
+						position: 9,
+					},
+				],
+			}),
+		),
+	);
+	const { dialog, box } = await openAddDialog();
+	await userEvent.type(within(dialog).getByLabelText("Name"), "Cap");
+	await enter(box, "sum(Link.p_max) <= 5");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		(await within(dialog).findByTestId("expression-underline")).textContent,
+	).toBe("p_max");
 });
 
 test("a warning is underlined apart from an error", async () => {

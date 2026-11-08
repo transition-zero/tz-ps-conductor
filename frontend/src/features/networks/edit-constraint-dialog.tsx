@@ -195,7 +195,7 @@ function ConstraintForm({
 							setRefused({
 								expression: value.expression,
 								position: failing.position,
-								end: failing.end ?? failing.position,
+								end: failing.end ?? null,
 							});
 						}
 						const located = mapProblem(error, [
