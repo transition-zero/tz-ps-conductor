@@ -1042,6 +1042,7 @@ components:
         - derived_values
         - measures_computing
         - measures_unavailable
+        - is_live
       properties:
         version_id:
           type: string
@@ -1069,6 +1070,13 @@ components:
           description: >-
             Read for a run, as `RunMeasures.measures_unavailable` says. Empty when
             read for a network's version.
+        is_live:
+          type: boolean
+          description: >-
+            Whether the version's components times its timesteps is within
+            `http_server.live_evaluation_max_values` and its components within
+            `http_server.live_evaluation_max_components`, so a client may work out
+            a draft on each pause in typing.
 
     DerivedValueResult:
       type: object
@@ -6526,6 +6534,54 @@ paths:
             `/problems/run-unfinished`, `/problems/run-cancelled` or
             `/problems/results-expired`; or its version holds no successful solve
             (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/derived-values:calculate:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: calculate_run_derived_values
+      summary: Work out derived values that are not saved against a run's results.
+      description: |
+        Works out the derived values sent from the results of the run, as
+        `GET /runs/{id}/derived-values` works out the network's own, and saves
+        nothing. A derived value that cannot be worked out answers its problem in
+        place of a value, worded and positioned as `…/derived-values:check` words
+        it. `is_live` says whether the network is small enough to work out on each
+        pause in typing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkDerivedValues'}
+      responses:
+        '200':
+          description: The derived values, in the order sent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DerivedValueResults'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The run has no results to read, as `GET /runs/{id}/derived-values` answers:
+            `/problems/run-unfinished`, `/problems/run-cancelled` or
+            `/problems/results-expired`; or its version holds no successful solve
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A validation error (`validation-failed`): the body names no derived
+            values, or names another field, a name is blank or repeated ignoring case,
+            an expression is empty, or a derived value names another field.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -236,7 +236,7 @@ function timeline() {
 		.map((item) => item.textContent);
 }
 
-function tab(name: "Log" | "Measures") {
+function tab(name: "Log") {
 	return screen.getByRole("tab", { name });
 }
 
@@ -360,7 +360,7 @@ test("a run whose network names no version reads no versions", async () => {
 	expect(versionReads).toEqual([]);
 });
 
-test("a queued run opens on its Log, with Measures disabled, the queue step current, and the solver output waiting for it to start", async () => {
+test("a queued run opens on its Log, the queue step current, and the solver output waiting for it to start", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -370,7 +370,6 @@ test("a queued run opens on its Log, with Measures disabled, the queue step curr
 
 	// Assert
 	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
-	expect(tab("Measures")).toHaveAttribute("aria-disabled", "true");
 	expect(timeline()).toEqual([
 		"Submitted14:02:11",
 		expect.stringMatching(/^Queued.*so far$/),
@@ -424,7 +423,6 @@ test("a failed run shows its reason in words and its error verbatim, which Copy 
 	// Assert
 	expect(screen.getByText("Failed · infeasible")).toBeInTheDocument();
 	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
-	expect(tab("Measures")).toHaveAttribute("aria-disabled", "true");
 	expect(timeline()).toEqual([
 		"Submitted14:02:11",
 		"Started14:02:12",
@@ -477,32 +475,45 @@ test("a run that failed before it started times its duration from submission", a
 	).toBeInTheDocument();
 });
 
-test("a succeeded run has no Results tab and opens on its Log, and ?tab=measures opens its Measures", async () => {
+test("a succeeded run has only its Log tab, and its Output version card links to its statistics", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(SUCCEEDED);
-	const { router } = await renderRun();
-
-	// Assert
-	expect(screen.queryByRole("tab", { name: "Results" })).toBeNull();
-	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
-	expect(timeline()).toEqual([
-		"Submitted14:02:11",
-		"Started14:02:12",
-		"Finished14:06:40 · 4m 28s",
-	]);
 
 	// Act
-	await act(() =>
-		router.navigate({
-			to: "/runs/$id",
-			params: { id: ID },
-			search: { tab: "measures" },
-		}),
-	);
+	await renderRun();
 
 	// Assert
-	expect(tab("Measures")).toHaveAttribute("aria-selected", "true");
+	expect(screen.getAllByRole("tab").map((one) => one.textContent)).toEqual([
+		"Log",
+	]);
+	expect(tab("Log")).toHaveAttribute("aria-selected", "true");
+	expect(
+		await screen.findByRole("link", { name: "Statistics for this run" }),
+	).toHaveAttribute(
+		"href",
+		`/projects/Iberia%202035/networks/iberia-base/statistics?run=${ID}`,
+	);
+});
+
+describe("a link to the removed Measures or Derived values tab", () => {
+	test.each(["measures", "derived-values"])(
+		"?tab=%s opens the Statistics page on this run",
+		async (removed) => {
+			// Arrange
+			arrangeNetwork();
+			arrangeRun(SUCCEEDED);
+
+			// Act
+			const { router } = await renderRun(`${PAGE}?tab=${removed}`);
+
+			// Assert
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base/statistics",
+			);
+			expect(router.state.location.search).toEqual({ run: ID });
+		},
+	);
 });
 
 describe("a link to the removed Results tab", () => {
@@ -621,19 +632,6 @@ describe("a link to the removed Constraints tab", () => {
 		expect(router.state.location.search).toEqual({});
 		expect(tab("Log")).toHaveAttribute("aria-selected", "true");
 	});
-});
-
-test("choosing a tab records it in the URL", async () => {
-	// Arrange
-	arrangeNetwork();
-	arrangeRun(SUCCEEDED);
-	const { router } = await renderRun();
-
-	// Act
-	await userEvent.click(tab("Measures"));
-
-	// Assert
-	expect(router.state.location.search).toEqual({ tab: "measures" });
 });
 
 test("the run page shows the objective, the solve time, and the output and solved versions, each linking to its version's page", async () => {
@@ -1341,22 +1339,5 @@ describe("usage events", () => {
 			await screen.findByRole("tab", { name: "Log", selected: true }),
 		).toBeInTheDocument();
 		expect(track).not.toHaveBeenCalledWith("run_ended", expect.anything());
-	});
-
-	test("choosing a tab sends results_tab_opened with the tab", async () => {
-		// Arrange
-		const track = startUserpilot();
-		arrangeNetwork();
-		arrangeRun(SUCCEEDED);
-		await renderRun();
-
-		// Act
-		await userEvent.click(tab("Measures"));
-
-		// Assert
-		expect(track).toHaveBeenCalledTimes(1);
-		expect(track).toHaveBeenCalledWith("results_tab_opened", {
-			tab: "measures",
-		});
 	});
 });

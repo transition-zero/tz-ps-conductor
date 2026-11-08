@@ -228,6 +228,19 @@ artifact.
 **Decided:** yes, in this work, opt-in. By @jdunkerley, 2026-11-07, from the review of the
 design artifact. Where the pin is kept is decision 20.
 
+**Decided (owner, 2026-11-08):**
+
+- **An older version's pinned statistic is worked out with that version's own
+  definitions,** through `GET …/results/derived-values?version=`, not with the network's
+  current ones. The editing grid, which shows the current version, reads
+  `GET /runs/{id}/derived-values`.
+- **The picker lists the Statistics section always,** also on an unsolved network, where
+  the cells are empty: every saved custom statistic, and each built-in one with a
+  component dimension. A custom statistic has a value per component only once it is read,
+  so one with no component dimension pins to blank cells.
+- **Nothing is read for a statistic that is not shown.** The derived values are read only
+  while at least one custom statistic column is shown, and the built-in measures likewise.
+
 ### 13. A custom-statistics edit is not "changed since this run" — **Decided**
 
 **Decided:** an edit to custom statistics alone does not count as "changed since this run".
@@ -388,6 +401,35 @@ the components route at that version, and the run page has no tabs of results le
 default set from the time a full evaluation takes on Iberia, measured in the rung.
 
 **Decided:** (a) A, `POST /runs/{id}/derived-values:calculate`. (b) A, `DerivedValueResults` gains `is_live` against the config key `http_server.live_evaluation_max_values`. By @jdunkerley, 2026-11-07.
+
+#### Measured (decision 19(b)'s default)
+
+The default of `http_server.live_evaluation_max_values` is **250,000** (owner decision,
+2026-11-07: measure it). The measurements called `derived-values:calculate` on the git
+warehouse, with one warm-up call and then nine timed calls. Each cell is the median and
+the 90th percentile, in milliseconds. "Where over=time" is a statistic that sums over time.
+
+| Network | Components | Timesteps | Values | Total | `capacity_factor()` | Where over=time |
+| --- | --- | --- | --- | --- | --- | --- |
+| iberia_24 | 28 | 24 | 672 | 244 / 273 | 320 / 338 | 290 / 305 |
+| iberia_8760 | 28 | 8,760 | 245k | 311 / 366 | 409 / 446 | 390 / 419 |
+| scigrid_24 | 3,499 | 24 | 84k | 675 / 758 | 1,463 / 1,596 | 972 / 1,091 |
+| scigrid_168 | 3,499 | 168 | 588k | 1,336 / 1,451 | 2,332 / 2,486 | 1,782 / 1,846 |
+
+- Each call has about 200 ms of fixed cost.
+- The component count dominates the cost: 28 components over 8,760 timesteps (245k values)
+  take 311 ms, and 3,499 components over 24 timesteps (84k values) take 675 ms.
+- The machine was loaded during the measurements, so the figures are accurate to about
+  30%.
+- At 250,000 values a draft is live on a year of Iberia and on SciGrid-DE for a day, and is
+  not live on SciGrid-DE for a week, which takes 1.3 s or more a call. The components limit
+  below also refuses SciGrid-DE for a day.
+- **Decided (owner, 2026-11-08):** a bound on components as well as on values. A new key,
+  `http_server.live_evaluation_max_components`, defaults to **1,000**, and a draft is live
+  only within both limits. The component count dominates the time, so the values limit alone
+  admitted SciGrid-DE for a day (3,499 components, 0.7 to 1.5 s a call) while refusing
+  nothing on a small network; Iberia for a year (28 components, 245k values, about 0.3 s)
+  stays live.
 
 ### 20. Where a pinned statistic column is kept — **Decided**
 
@@ -599,6 +641,9 @@ tag with the sentence.
 | The Constraints list shows Value, Slack, Dual and Binding beside each expression | MSW test of the network page |
 | The editor shows the whole formula's value after a pause, or a Preview button above the size | MSW test of the Statistics page |
 | A pinned statistic is a read-only column | MSW test of the components page |
+| An older version's pinned statistic uses that version's definitions | MSW test of the components route with `?version=` |
+| An unsolved network's picker lists the statistics | MSW test of the components page |
+| No derived values are read until a statistic is pinned | MSW test of the components page |
 | The quickstarts still solve and show their numbers in the grid | Playwright journeys, rewritten off the Results tab |
 
 Every test is proven by breaking the code it pins.

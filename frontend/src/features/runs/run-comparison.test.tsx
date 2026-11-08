@@ -149,7 +149,7 @@ async function firstGrid(region: string) {
 }
 
 describe("Run comparison page", () => {
-	test("two runs on different networks compare side by side, with a missing derived value as a gap", async () => {
+	test("two runs on different networks compare side by side, with a missing custom statistic as a gap", async () => {
 		// Arrange
 		const asked = answer(() =>
 			comparison({
@@ -167,9 +167,9 @@ describe("Run comparison page", () => {
 		await renderWithRouter({ initialLocation: PAGE });
 
 		// Assert
-		const table = await firstGrid("Derived values");
+		const table = await firstGrid("Custom statistics");
 		expect(headersOf(table)).toEqual([
-			"Derived value",
+			"Custom statistic",
 			"Unit",
 			expect.stringContaining("iberia-base"),
 			expect.stringContaining("iberia-high"),
@@ -212,7 +212,7 @@ describe("Run comparison page", () => {
 		await renderWithRouter({ initialLocation: PAGE });
 
 		// Assert
-		const table = await firstGrid("Derived values");
+		const table = await firstGrid("Custom statistics");
 		await waitFor(() =>
 			expect(
 				within(table).getByRole("link", { name: "Open iberia-high" }),
@@ -412,7 +412,7 @@ describe("Run comparison page", () => {
 				"hourly: Not comparable: the runs are on different time axes.",
 			),
 		).toBeVisible();
-		const table = await firstGrid("Derived values");
+		const table = await firstGrid("Custom statistics");
 		expect(rowsOf(table).map((cells) => cells[0])).toEqual(["total"]);
 		expect(cellsOf(table, /^total/)).toEqual(["80", "120"]);
 		expect(
@@ -445,7 +445,7 @@ describe("Run comparison page", () => {
 
 		// Assert
 		await findGrid("hourly over time");
-		const table = await firstGrid("Derived values");
+		const table = await firstGrid("Custom statistics");
 		expect(rowsOf(table).map((cells) => cells[0])).toEqual(["total"]);
 	});
 
