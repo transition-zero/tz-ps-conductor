@@ -37,6 +37,11 @@ async function showLayer(field: Locator, layer: "textarea" | "overlay") {
 		for (const span of overlay.querySelectorAll<HTMLElement>("[data-syntax]")) {
 			span.style.color = "inherit";
 		}
+		for (const mark of overlay.querySelectorAll<HTMLElement>(
+			"[data-testid=expression-underline]",
+		)) {
+			mark.style.textDecoration = "none";
+		}
 		overlay.style.visibility = shown === "overlay" ? "visible" : "hidden";
 		area.style.color = shown === "textarea" ? ink : "transparent";
 	}, layer);
