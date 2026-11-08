@@ -74,6 +74,8 @@ class PositionedError(LocatedError):
     position: int
     """The 0-based offset, in code points, of the character at fault in the text the
     location names."""
+    end: int
+    """Just past what starts at ``position``, in code points."""
 
 
 class Error(BaseModel):
@@ -284,6 +286,9 @@ class ConstraintCheckProblem(BaseModel):
     message: str
     position: int | None
     """The 0-based offset, in code points, of the character at fault in the expression."""
+    end: int | None
+    """Just past what starts at ``position``, in code points; null exactly when
+    ``position`` is."""
 
 
 class QuantityMatchCount(BaseModel):

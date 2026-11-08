@@ -63,4 +63,12 @@ export interface ConstraintCheckProblem {
      * @nullable
      */
   position: number | null;
+  /**
+     * The offset, in code points, just past the end of what starts at
+     * `position`: a token, or the whole call, reference, filter or condition
+     * the problem names. An operator is marked alone. Null exactly when
+     * `position` is.
+     * @nullable
+     */
+  end: number | null;
 }

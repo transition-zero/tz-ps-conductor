@@ -206,6 +206,7 @@ test("a custom statistic that works says so, and one that cannot be worked out s
 							severity: "error",
 							message: "Cannot subtract MWh from MW.",
 							position: 10,
+							end: 24,
 						},
 					}),
 				],

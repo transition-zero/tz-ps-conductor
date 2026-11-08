@@ -408,6 +408,7 @@ test("a shape error elsewhere in the expression, such as supply(Generator.p), sh
 										message:
 											"`supply` takes components, or nothing for all of them.",
 										position: 0,
+										end: 19,
 									},
 								]
 							: [],
@@ -454,6 +455,7 @@ test("a warning from the check shows below the expression", async () => {
 							severity: "warning",
 							message: "No Generator matches all of these filters.",
 							position: 4,
+							end: 32,
 						},
 					],
 				})),
@@ -771,6 +773,7 @@ test("a preview the server refuses shows its message", async () => {
 			problem: {
 				message: "`Generator.p_nim` is not an attribute.",
 				position: 10,
+				end: 15,
 				severity: "error",
 			},
 		}),

@@ -56,20 +56,20 @@ class _CaseLookup:
 
 
 @pytest.mark.parametrize("case", _load_constraint_cases())
-def test_each_shared_case_gets_its_verdict_position_and_message(case: dict[str, Any]) -> None:
+def test_each_shared_case_gets_its_verdict_range_and_message(case: dict[str, Any]) -> None:
     # Act
     try:
         parse_constraint(case["text"])
         refusal = None
     except ConstraintSyntaxError as raised:
-        refusal = {"position": raised.position, "message": raised.message}
+        refusal = {"position": raised.position, "end": raised.end, "message": raised.message}
 
     # Assert
     assert refusal == (None if case.get("valid") else case["refusal"])
 
 
 @pytest.mark.parametrize("case", _load_derived_cases())
-def test_each_shared_derived_case_gets_its_verdict_position_and_message(
+def test_each_shared_derived_case_gets_its_verdict_range_and_message(
     case: dict[str, Any],
 ) -> None:
     # Act
@@ -77,7 +77,7 @@ def test_each_shared_derived_case_gets_its_verdict_position_and_message(
         parse_derived_value(case["text"])
         refusal = None
     except ConstraintSyntaxError as raised:
-        refusal = {"position": raised.position, "message": raised.message}
+        refusal = {"position": raised.position, "end": raised.end, "message": raised.message}
 
     # Assert
     assert refusal == (None if case.get("valid") else case["refusal"])
@@ -108,7 +108,9 @@ def test_each_shared_check_case_gets_its_shape_or_its_refusal(case: dict[str, An
         shape = build_constraint_shape(parsed, _CaseLookup())
         outcome = {"shape": {"components": shape.has_components, "time": shape.has_time}}
     except ConstraintCheckError as raised:
-        outcome = {"refusal": {"position": raised.position, "message": raised.message}}
+        outcome = {
+            "refusal": {"position": raised.position, "end": raised.end, "message": raised.message}
+        }
 
     # Assert
     assert outcome == {key: case[key] for key in ("shape", "refusal") if key in case}

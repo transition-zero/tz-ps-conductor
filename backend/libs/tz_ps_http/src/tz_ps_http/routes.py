@@ -676,7 +676,10 @@ def _build_checked_constraint(
         name=name,
         problems=[
             schemas.ConstraintCheckProblem(
-                severity=problem.severity, message=problem.message, position=problem.position
+                severity=problem.severity,
+                message=problem.message,
+                position=problem.position,
+                end=problem.end,
             )
             for problem in check.problems
             if problem.index == index
@@ -723,6 +726,7 @@ def check_network_derived_values(
                         severity=problem.severity,
                         message=problem.message,
                         position=problem.position,
+                        end=problem.end,
                     )
                     for problem in problems
                     if problem.index == index

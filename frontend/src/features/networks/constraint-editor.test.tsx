@@ -780,7 +780,9 @@ test("an error at a quoted value underlines the whole value, escaped quotes and 
 	serveNetwork();
 	const expression = String.raw`sum(Generator[carrier="a\"b"].p) <= 5`;
 	serveCheck(expression, {
-		problems: [{ severity: "error", message: "Not a carrier.", position: 22 }],
+		problems: [
+			{ severity: "error", message: "Not a carrier.", position: 22, end: 28 },
+		],
 	});
 	const { dialog, box } = await openAddDialog();
 
@@ -813,7 +815,12 @@ test("a position the API names past a character outside the Basic Multilingual P
 	const expression = 'sum(Generator[carrier="🌞"].pp) <= 5';
 	serveCheck(expression, {
 		problems: [
-			{ severity: "error", message: "Not an attribute.", position: 27 },
+			{
+				severity: "error",
+				message: "Not an attribute.",
+				position: 27,
+				end: 29,
+			},
 		],
 	});
 	const { dialog, box } = await openAddDialog();
@@ -865,6 +872,7 @@ test("warnings show under the expression, and Save still writes it", async () =>
 				severity: "warning",
 				message: "No Generator has carrier `gas`.",
 				position: 16,
+				end: 27,
 			},
 		],
 		quantities: [],
@@ -928,11 +936,13 @@ test("each listed constraint shows its check: a tick, or how many warnings it ha
 				severity: "warning",
 				message: "No Generator has carrier `gas`.",
 				position: 16,
+				end: 27,
 			},
 			{
 				severity: "warning",
 				message: "No Generator matches all of these filters.",
 				position: 0,
+				end: 31,
 			},
 		],
 	});
@@ -1031,6 +1041,7 @@ test("a listed constraint shows no check state while its new expression is check
 										severity: "warning" as const,
 										message: "No Generator has carrier `gas`.",
 										position: 16,
+										end: 27,
 									},
 								]
 							: [],

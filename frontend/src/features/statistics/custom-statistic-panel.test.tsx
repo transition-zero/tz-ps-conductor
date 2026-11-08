@@ -364,6 +364,7 @@ test("a problem from the evaluation underlines its position and leaves the value
 				severity: "error",
 				message: "`over=` takes time or components.",
 				position: 4,
+				end: 5,
 			},
 		}),
 	});
@@ -623,7 +624,12 @@ test("the check still names a problem when there is no run to work the value out
 				derived_values: sent.derived_values.map(({ name }) => ({
 					name,
 					problems: [
-						{ severity: "error", message: "Unknown quantity.", position: 0 },
+						{
+							severity: "error",
+							message: "Unknown quantity.",
+							position: 0,
+							end: 4,
+						},
 					],
 				})),
 			};

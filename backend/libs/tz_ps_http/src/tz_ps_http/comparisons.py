@@ -30,6 +30,7 @@ _DIFFERENT_TIME_AXES = ConstraintCheckProblem(
     severity=ProblemSeverity.WARNING,
     message="Not comparable: the runs are on different time axes.",
     position=None,
+    end=None,
 )
 
 

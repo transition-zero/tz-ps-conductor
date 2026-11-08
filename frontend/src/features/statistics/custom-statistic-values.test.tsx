@@ -379,6 +379,7 @@ describe("Custom statistics", () => {
 					severity: "error",
 					message: "`Generator.q` is not an attribute of Generator.",
 					position: 10,
+					end: 11,
 				},
 			}),
 		]);

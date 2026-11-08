@@ -6,7 +6,7 @@ import { type AttributeKind, checkConstraint } from "./check";
 interface Case {
 	text: string;
 	shape?: { components: boolean; time: boolean };
-	refusal?: { position: number; message: string };
+	refusal?: { position: number; end: number; message: string };
 }
 
 const CHECKS: {

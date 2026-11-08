@@ -47,7 +47,7 @@ def _shape_of(text: str, framework: str = "pypsa") -> tuple[bool, bool]:
 def _refusal_of(text: str, framework: str = "pypsa", *, has_network: bool = False) -> str:
     with pytest.raises(ConstraintCheckError) as raised:
         build_derived_shape(parse_derived_value(text), _Lookup(has_network=has_network), framework)
-    return f"{raised.value.position}: {raised.value.message}"
+    return f"{raised.value.position}-{raised.value.end}: {raised.value.message}"
 
 
 @pytest.mark.parametrize(
@@ -96,55 +96,55 @@ def test_a_derived_value_reads_results_and_measures_by_shape(
 @pytest.mark.parametrize(
     ("text", "refusal"),
     [
-        ("supply(Generator.p)", "0: `supply` takes components, or nothing for all of them."),
-        ("supply(Generator, Link)", "0: `supply` takes one value."),
-        ("supply(Generator, over=time)", "23: `supply` takes no `over=`."),
-        ("objective(Generator)", "0: `objective` takes nothing."),
-        ("hours(over=time)", "11: `hours` takes no `over=`."),
+        ("supply(Generator.p)", "0-19: `supply` takes components, or nothing for all of them."),
+        ("supply(Generator, Link)", "0-23: `supply` takes one value."),
+        ("supply(Generator, over=time)", "23-27: `supply` takes no `over=`."),
+        ("objective(Generator)", "0-20: `objective` takes nothing."),
+        ("hours(over=time)", "11-15: `hours` takes no `over=`."),
         (
             "(Bus.marginal_price > 100)",
-            "1: A condition can be used only inside `count`, `mean` or `where`.",
+            "1-25: A condition can be used only inside `count`, `mean` or `where`.",
         ),
         (
             "sum(Bus.marginal_price > 100)",
-            "4: A condition can be used only inside `count`, `mean` or `where`.",
+            "4-28: A condition can be used only inside `count`, `mean` or `where`.",
         ),
         (
             "2 * (Bus.marginal_price > 1 and Bus.marginal_price < 9)",
-            "5: A condition can be used only inside `count`, `mean` or `where`.",
+            "5-54: A condition can be used only inside `count`, `mean` or `where`.",
         ),
         (
             "count((Bus.marginal_price > 1) > 0)",
-            "7: A condition can be used only inside `count`, `mean` or `where`.",
+            "7-29: A condition can be used only inside `count`, `mean` or `where`.",
         ),
         (
             "where(Bus.marginal_price > 1, Bus.marginal_price < 9)",
-            "30: A condition can be used only inside `count`, `mean` or `where`.",
+            "30-52: A condition can be used only inside `count`, `mean` or `where`.",
         ),
         (
             "where(Bus.marginal_price, 1)",
-            "6: `where` takes a condition, such as `Bus.marginal_price > 100`.",
+            "6-24: `where` takes a condition, such as `Bus.marginal_price > 100`.",
         ),
         (
             "count(Bus.marginal_price > 1 and Bus.marginal_price)",
-            "33: `and` takes a condition, such as `Bus.marginal_price > 100`.",
+            "33-51: `and` takes a condition, such as `Bus.marginal_price > 100`.",
         ),
         (
             "count(not Bus.marginal_price)",
-            "10: `not` takes a condition, such as `Bus.marginal_price > 100`.",
+            "10-28: `not` takes a condition, such as `Bus.marginal_price > 100`.",
         ),
         (
             "where(Bus.marginal_price > 1)",
-            "0: `where` takes a condition and one or two values.",
+            "0-29: `where` takes a condition and one or two values.",
         ),
         (
             "where(Bus.marginal_price > 1, 1, 2, 3)",
-            "0: `where` takes a condition and one or two values.",
+            "0-38: `where` takes a condition and one or two values.",
         ),
-        ("where(Bus.marginal_price > 1, 1, over=time)", "38: `where` takes no `over=`."),
-        ("cost(Generator)", "0: There is no function `cost`."),
-        ('Generator[carrier="x"]', "0: Name an attribute after `Generator`."),
-        ("Generator.p_nim", "10: `Generator.p_nim` is not an attribute."),
+        ("where(Bus.marginal_price > 1, 1, over=time)", "38-42: `where` takes no `over=`."),
+        ("cost(Generator)", "0-15: There is no function `cost`."),
+        ('Generator[carrier="x"]', "0-22: Name an attribute after `Generator`."),
+        ("Generator.p_nim", "10-15: `Generator.p_nim` is not an attribute."),
     ],
 )
 def test_a_derived_value_refuses_what_it_cannot_read(text: str, refusal: str) -> None:
@@ -160,7 +160,7 @@ def test_a_built_in_its_framework_does_not_provide_is_refused() -> None:
     found = _refusal_of("2 * curtailment(Generator)", "calliope")
 
     # Assert
-    assert found == "4: `curtailment` isn't available on calliope."
+    assert found == "4-26: `curtailment` isn't available on calliope."
 
 
 def test_a_priced_measure_on_a_framework_without_prices_is_refused_for_want_of_prices() -> None:
@@ -168,7 +168,7 @@ def test_a_priced_measure_on_a_framework_without_prices_is_refused_for_want_of_p
     found = _refusal_of("revenue(Generator) + market_value(Generator)", "calliope")
 
     # Assert
-    assert found == "0: calliope has no prices, so `revenue` isn't available."
+    assert found == "0-18: calliope has no prices, so `revenue` isn't available."
 
 
 def test_a_measure_aligns_by_component_with_the_other_side() -> None:
@@ -179,7 +179,7 @@ def test_a_measure_aligns_by_component_with_the_other_side() -> None:
     )
 
     # Assert
-    assert found.startswith("33: The two sides share no component.")
+    assert found.startswith("33-34: The two sides share no component.")
 
 
 def test_objective_is_read_on_any_framework() -> None:

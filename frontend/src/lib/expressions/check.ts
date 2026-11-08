@@ -15,7 +15,12 @@ import {
 	TermContext,
 } from "./generated/ExpressionParser";
 import messages from "./generated/messages.json";
-import { type SyntaxRefusal, syntaxRefusal, tokenStream } from "./syntax";
+import {
+	endOf,
+	type SyntaxRefusal,
+	syntaxRefusal,
+	tokenStream,
+} from "./syntax";
 
 // A port of tz_ps_expressions' _checks.py; the shared check cases hold the two together.
 
@@ -38,41 +43,45 @@ export type FindAttribute = (
 	attribute: string,
 ) => AttributeFacts | undefined;
 
-export interface Filter {
+/** Code points, as the API counts them; `end` is just past the text. */
+interface Span {
+	position: number;
+	end: number;
+}
+
+export interface Filter extends Span {
 	key: string;
 	values: string[];
 	operator: string;
 	step?: string;
-	position: number;
 }
 
-type Node =
-	| { kind: "number"; position: number }
-	| { kind: "negation"; operand: Node; position: number }
-	| {
-			kind: "operation";
-			operator: string;
-			left: Node;
-			right: Node;
-			position: number;
-	  }
-	| {
-			kind: "call";
-			fn: string;
-			args: Node[];
-			over?: { name: string; position: number };
-			position: number;
-	  }
-	| {
-			kind: "quantity";
-			type: string;
-			filters: Filter[];
-			step?: { name: string; position: number };
-			attribute: { name: string; position: number };
-			position: number;
-	  }
-	| { kind: "selection"; type: string; position: number }
-	| { kind: "condition"; position: number };
+interface Name extends Span {
+	name: string;
+}
+
+// An operation's `position` and `operator` mark its operator; its `end` is its text's.
+type Node = Span &
+	(
+		| { kind: "number" }
+		| { kind: "negation"; operand: Node }
+		| {
+				kind: "operation";
+				operator: Name;
+				left: Node;
+				right: Node;
+		  }
+		| { kind: "call"; fn: string; args: Node[]; over?: Name }
+		| {
+				kind: "quantity";
+				type: string;
+				filters: Filter[];
+				step?: Name;
+				attribute: Name;
+		  }
+		| { kind: "selection"; type: string }
+		| { kind: "condition" }
+	);
 
 interface Checked {
 	shape: Shape;
@@ -125,11 +134,11 @@ function check(node: Node, find: FindAttribute): Checked {
 		case "operation": {
 			const left = check(node.left, find);
 			const right = check(node.right, find);
-			if (node.operator === "*" && left.variable && right.variable) {
-				throw refuse("product", node.position);
+			if (node.operator.name === "*" && left.variable && right.variable) {
+				throw refuse("product", node.operator);
 			}
-			if (node.operator === "/" && right.variable) {
-				throw refuse("divisor", node.position, { name: right.variable });
+			if (node.operator.name === "/" && right.variable) {
+				throw refuse("divisor", node.operator, { name: right.variable });
 			}
 			return combine(left, right);
 		}
@@ -138,9 +147,9 @@ function check(node: Node, find: FindAttribute): Checked {
 		case "quantity":
 			return checkQuantity(node, find);
 		case "selection":
-			throw refuse("selection", node.position, { type: node.type });
+			throw refuse("selection", node, { type: node.type });
 		case "condition":
-			throw refuse("condition_in_constraint", node.position);
+			throw refuse("condition_in_constraint", node);
 	}
 }
 
@@ -158,43 +167,43 @@ function checkCall(
 	node: Extract<Node, { kind: "call" }>,
 	find: FindAttribute,
 ): Checked {
-	const { fn, position, over } = node;
+	const { fn, over } = node;
 	if (FUNCTIONS.results.includes(fn)) {
-		throw refuse("measure", position, { function: fn });
+		throw refuse("measure", node, { function: fn });
 	}
 	if (FUNCTIONS.run_level.includes(fn)) {
 		if (over !== undefined) {
-			throw refuse("over_function", over.position, { function: fn });
+			throw refuse("over_function", over, { function: fn });
 		}
 		if (node.args.length > 0) {
-			throw refuse("no_arguments", position, { function: fn });
+			throw refuse("no_arguments", node, { function: fn });
 		}
 		return SCALAR;
 	}
 	if (fn === "where") {
-		throw refuse("condition_in_constraint", position);
+		throw refuse("condition_in_constraint", node);
 	}
 	if (
 		!FUNCTIONS.collapsing.includes(fn) &&
 		!FUNCTIONS.inputs_only.includes(fn)
 	) {
-		throw refuse("unknown_function", position, { function: fn });
+		throw refuse("unknown_function", node, { function: fn });
 	}
 	const [first] = node.args;
 	if (first === undefined || node.args.length !== 1) {
-		throw refuse("arguments", position, { function: fn });
+		throw refuse("arguments", node, { function: fn });
 	}
 	if (over !== undefined) {
 		if (!FUNCTIONS.collapsing.includes(fn)) {
-			throw refuse("over_function", over.position, { function: fn });
+			throw refuse("over_function", over, { function: fn });
 		}
 		if (over.name !== "components" && over.name !== "time") {
-			throw refuse("over", over.position);
+			throw refuse("over", over);
 		}
 	}
 	const argument = check(first, find);
 	if (FUNCTIONS.inputs_only.includes(fn) && argument.variable) {
-		throw refuse("inputs_only", position, {
+		throw refuse("inputs_only", node, {
 			function: fn,
 			name: argument.variable,
 		});
@@ -218,10 +227,10 @@ function checkQuantity(
 ): Checked {
 	for (const filter of node.filters) {
 		if (filter.step !== undefined) {
-			const target = stepTarget(find, node.type, filter.key, filter.position);
-			const read = facts(find, target, filter.step, filter.position);
+			const target = stepTarget(find, node.type, filter.key, filter);
+			const read = facts(find, target, filter.step, filter);
 			if (read.kind !== "input") {
-				throw refuse("filter_input", filter.position, {
+				throw refuse("filter_input", filter, {
 					name: `${target}.${filter.step}`,
 					kind: read.kind,
 				});
@@ -231,11 +240,11 @@ function checkQuantity(
 	const owner =
 		node.step === undefined
 			? node.type
-			: stepTarget(find, node.type, node.step.name, node.step.position);
-	const { name: attribute, position } = node.attribute;
-	const found = facts(find, owner, attribute, position);
+			: stepTarget(find, node.type, node.step.name, node.step);
+	const attribute = node.attribute.name;
+	const found = facts(find, owner, attribute, node.attribute);
 	if (found.kind === "result") {
-		throw resultRefusal(find, owner, attribute, position);
+		throw resultRefusal(find, owner, attribute, node.attribute);
 	}
 	return {
 		shape: { components: !isOneName(node.filters), time: found.overTime },
@@ -261,11 +270,11 @@ function stepTarget(
 	find: FindAttribute,
 	type: string,
 	attribute: string,
-	position: number,
+	where: Span,
 ): string {
-	const target = facts(find, type, attribute, position).references;
+	const target = facts(find, type, attribute, where).references;
 	if (target === undefined) {
-		throw refuse("step", position, { name: `${type}.${attribute}` });
+		throw refuse("step", where, { name: `${type}.${attribute}` });
 	}
 	return target;
 }
@@ -274,11 +283,11 @@ function facts(
 	find: FindAttribute,
 	type: string,
 	attribute: string,
-	position: number,
+	where: Span,
 ): AttributeFacts {
 	const found = find(type, attribute);
 	if (found === undefined) {
-		throw refuse("unknown_attribute", position, {
+		throw refuse("unknown_attribute", where, {
 			name: `${type}.${attribute}`,
 		});
 	}
@@ -289,31 +298,31 @@ function resultRefusal(
 	find: FindAttribute,
 	type: string,
 	attribute: string,
-	position: number,
+	where: Span,
 ): CheckRefusal {
 	const name = `${type}.${attribute}`;
 	if (attribute.endsWith("_opt")) {
 		const stem = attribute.slice(0, -"_opt".length);
 		if (find(type, stem)?.kind === "variable") {
-			return refuse("result_of", position, {
+			return refuse("result_of", where, {
 				name,
 				variable: `${type}.${stem}`,
 			});
 		}
 	}
-	return refuse("result", position, { name });
+	return refuse("result", where, { name });
 }
 
 function refuse(
 	key: keyof typeof messages.checks,
-	position: number,
+	{ position, end }: Span,
 	values: Record<string, string> = {},
 ): CheckRefusal {
 	const message = Object.entries(values).reduce(
 		(text, [name, value]) => text.replaceAll(`{${name}}`, value),
 		messages.checks[key],
 	);
-	return new CheckRefusal({ message, position });
+	return new CheckRefusal({ message, position, end });
 }
 
 // The tree, built as tz_ps_expressions' _parser.py builds it.
@@ -322,13 +331,19 @@ function buildExpression(node: ExpressionContext | TermContext): Node {
 	const children = node.children;
 	let built = buildOperand(children[0] as ParserRuleContext);
 	for (let index = 1; index + 1 < children.length; index += 2) {
-		const operator = children[index] as unknown as { symbol: Token };
+		const { symbol } = children[index] as unknown as { symbol: Token };
+		const operand = children[index + 1] as ParserRuleContext;
 		built = {
 			kind: "operation",
-			operator: operator.symbol.text ?? "",
+			operator: {
+				name: symbol.text ?? "",
+				position: symbol.start,
+				end: symbol.stop + 1,
+			},
 			left: built,
-			right: buildOperand(children[index + 1] as ParserRuleContext),
-			position: operator.symbol.start,
+			right: buildOperand(operand),
+			position: symbol.start,
+			end: endOf(operand),
 		};
 	}
 	return built;
@@ -342,12 +357,13 @@ function buildOperand(node: ParserRuleContext): Node {
 
 function buildFactor(node: FactorContext): Node {
 	const position = node.start?.start ?? 0;
+	const end = endOf(node);
 	const operand = node.factor();
 	if (operand !== null) {
-		return { kind: "negation", operand: buildFactor(operand), position };
+		return { kind: "negation", operand: buildFactor(operand), position, end };
 	}
 	if (node.NUMBER() !== null) {
-		return { kind: "number", position };
+		return { kind: "number", position, end };
 	}
 	const inner = node.condition();
 	if (inner !== null) {
@@ -356,8 +372,8 @@ function buildFactor(node: FactorContext): Node {
 	const name = node.head() as HeadContext;
 	const args = node.arguments();
 	return args !== null
-		? buildCall(name, args)
-		: buildReference(name, node.reference() as ReferenceContext);
+		? buildCall(name, args, end)
+		: buildReference(name, node.reference() as ReferenceContext, end);
 }
 
 // A constraint refuses every condition, so one is built only as far as where it starts.
@@ -368,28 +384,32 @@ function buildCondition(node: ConditionContext | ConjunctionContext): Node {
 	);
 	const [only] = operands;
 	if (operands.length > 1 || only === undefined) {
-		return { kind: "condition", position: start(node) };
+		return { kind: "condition", position: start(node), end: endOf(node) };
 	}
 	if (only instanceof ConjunctionContext) {
 		return buildCondition(only);
 	}
 	const comparison = only.comparison();
 	if (comparison === null || comparison.comparator() !== null) {
-		return { kind: "condition", position: start(only) };
+		return { kind: "condition", position: start(only), end: endOf(only) };
 	}
 	return buildExpression(comparison.expression()[0] as ExpressionContext);
 }
 
-function buildCall(name: HeadContext, node: ArgumentsContext): Node {
+function buildCall(
+	name: HeadContext,
+	node: ArgumentsContext,
+	end: number,
+): Node {
 	const args: Node[] = [];
-	let over: { name: string; position: number } | undefined;
+	let over: Name | undefined;
 	for (const argument of node.argument()) {
 		const inner = argument.condition();
 		if (inner !== null) {
 			args.push(buildCondition(inner));
 		} else {
 			const dimension = argument.name() as NameContext;
-			over = { name: dimension.getText(), position: start(dimension) };
+			over = nameOf(dimension);
 		}
 	}
 	return {
@@ -398,12 +418,14 @@ function buildCall(name: HeadContext, node: ArgumentsContext): Node {
 		args,
 		over,
 		position: start(name),
+		end,
 	};
 }
 
 export function buildReference(
 	type: HeadContext,
 	node: ReferenceContext,
+	end: number,
 ): Extract<Node, { kind: "quantity" | "selection" }> {
 	const selection = node.selection();
 	const filters = selection === null ? [] : buildSelection(selection);
@@ -411,19 +433,17 @@ export function buildReference(
 	const position = start(type);
 	const attribute = names.at(-1);
 	if (attribute === undefined) {
-		return { kind: "selection", type: type.getText(), position };
+		return { kind: "selection", type: type.getText(), position, end };
 	}
 	const step = names.length > 1 ? names[0] : undefined;
 	return {
 		kind: "quantity",
 		type: type.getText(),
 		filters,
-		step:
-			step === undefined
-				? undefined
-				: { name: step.getText(), position: start(step) },
-		attribute: { name: attribute.getText(), position: start(attribute) },
+		step: step === undefined ? undefined : nameOf(step),
+		attribute: nameOf(attribute),
 		position,
+		end,
 	};
 }
 
@@ -439,6 +459,7 @@ export function buildSelection(node: SelectionContext): Filter[] {
 			values,
 			operator: values.length === 1 ? "=" : "in",
 			position: start(names),
+			end: endOf(names),
 		},
 	];
 }
@@ -467,9 +488,14 @@ function buildFilter(node: FilterContext): Filter {
 		operator,
 		step: step?.getText(),
 		position: key === undefined ? 0 : start(key),
+		end: endOf(node),
 	};
 }
 
 function start(node: ParserRuleContext): number {
 	return node.start?.start ?? 0;
+}
+
+function nameOf(node: NameContext): Name {
+	return { name: node.getText(), position: start(node), end: endOf(node) };
 }
