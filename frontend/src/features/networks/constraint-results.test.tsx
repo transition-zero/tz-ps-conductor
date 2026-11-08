@@ -338,7 +338,7 @@ describe("the network page's Constraints list", () => {
 		await waitFor(() =>
 			expect(
 				within(itemOf(list, "wind_share")).getByText(
-					'sum(Generator[carrier="onwind"].p) >= 1',
+					expressionOf('sum(Generator[carrier="onwind"].p) >= 1'),
 				),
 			).toBeVisible(),
 		);
