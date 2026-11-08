@@ -21,6 +21,7 @@ import {
 } from "#/lib/expressions/completion";
 import {
 	ExpressionText,
+	type Range,
 	type Underline,
 } from "#/lib/expressions/expression-text";
 import type { ExpressionMode } from "#/lib/expressions/syntax";
@@ -71,6 +72,7 @@ export function ConstraintEditor({
 	onBlur,
 	onCursorChange,
 	underlines,
+	unknown,
 	className,
 	"aria-invalid": invalid,
 	"aria-describedby": describedBy,
@@ -85,6 +87,8 @@ export function ConstraintEditor({
 	/** In UTF-16 units, as the textarea counts. */
 	onCursorChange?: (cursor: number) => void;
 	underlines?: readonly Underline[];
+	/** Names drawn in the error colour, in UTF-16 units. */
+	unknown?: readonly Range[];
 	className?: string;
 	"aria-invalid"?: boolean;
 	"aria-describedby"?: string;
@@ -302,7 +306,12 @@ export function ConstraintEditor({
 					"pointer-events-none border-transparent text-foreground",
 				)}
 			>
-				<ExpressionText text={value} underlines={underlines} marked={paired} />
+				<ExpressionText
+					text={value}
+					underlines={underlines}
+					marked={paired}
+					unknown={unknown}
+				/>
 				{value.endsWith("\n") && " "}
 			</div>
 			{showing && (

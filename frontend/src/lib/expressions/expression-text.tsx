@@ -21,24 +21,32 @@ const MARKS = {
 	warning: "decoration-warning-accent",
 };
 
+export interface Range {
+	start: number;
+	end: number;
+}
+
 /**
  * An expression coloured by class, as spans with no wrapper. `underlines` are ranges
  * in UTF-16 units; an empty one draws a blank at its start, and where two overlap the
  * error, then the earlier, is drawn. `marked` are the offsets, in the same units, of
- * single characters drawn highlighted.
+ * single characters drawn highlighted. `unknown` are the ranges of names drawn in the
+ * error colour in place of their class's.
  */
 export function ExpressionText({
 	text,
 	underlines = [],
 	marked = [],
+	unknown = [],
 }: {
 	text: string;
 	underlines?: readonly Underline[];
 	marked?: readonly number[];
+	unknown?: readonly Range[];
 }) {
 	const spans = useMemo(
-		() => markSpans(highlight(text), marked),
-		[text, marked],
+		() => markSpans(markUnknown(highlight(text), unknown), marked),
+		[text, marked, unknown],
 	);
 	if (underlines.length === 0) {
 		return <>{spans.map(show)}</>;
@@ -70,42 +78,79 @@ export function ExpressionText({
 
 interface MarkedSpan extends Span {
 	marked?: boolean;
+	unknown?: boolean;
+}
+
+function markUnknown(spans: Span[], ranges: readonly Range[]): MarkedSpan[] {
+	if (ranges.length === 0) {
+		return spans;
+	}
+	const out: MarkedSpan[] = [];
+	let at = 0;
+	for (const span of spans) {
+		const cuts = ranges
+			.flatMap(({ start, end }) => [start - at, end - at])
+			.filter((cut) => cut > 0 && cut < span.text.length)
+			.sort((a, b) => a - b);
+		let from = 0;
+		for (const to of [...new Set(cuts), span.text.length]) {
+			const unknown = ranges.some(
+				({ start, end }) => start <= at + from && at + from < end,
+			);
+			out.push({
+				text: span.text.slice(from, to),
+				kind: span.kind,
+				...(unknown ? { unknown } : {}),
+			});
+			from = to;
+		}
+		at += span.text.length;
+	}
+	return out;
 }
 
 // Splits the spans so that each marked character is a span of its own.
-function markSpans(spans: Span[], marked: readonly number[]): MarkedSpan[] {
+function markSpans(
+	spans: MarkedSpan[],
+	marked: readonly number[],
+): MarkedSpan[] {
 	if (marked.length === 0) {
 		return spans;
 	}
 	const out: MarkedSpan[] = [];
 	let at = 0;
-	for (const { text, kind } of spans) {
+	for (const span of spans) {
+		const { text } = span;
 		let from = 0;
 		for (let index = 0; index < text.length; index += 1) {
 			if (marked.includes(at + index)) {
 				if (index > from) {
-					out.push({ text: text.slice(from, index), kind });
+					out.push({ ...span, text: text.slice(from, index) });
 				}
-				out.push({ text: text[index] as string, kind, marked: true });
+				out.push({ ...span, text: text[index] as string, marked: true });
 				from = index + 1;
 			}
 		}
 		if (from < text.length) {
-			out.push({ text: text.slice(from), kind });
+			out.push({ ...span, text: text.slice(from) });
 		}
 		at += text.length;
 	}
 	return out;
 }
 
-function show({ text, kind, marked }: MarkedSpan, index: number): ReactNode {
+function show(
+	{ text, kind, marked, unknown }: MarkedSpan,
+	index: number,
+): ReactNode {
 	return (
 		<span
 			key={index}
 			data-syntax={kind}
+			data-unknown={unknown || undefined}
 			data-bracket-match={marked || undefined}
 			className={cn(
-				kind !== undefined && COLOURS[kind],
+				unknown ? "text-destructive" : kind !== undefined && COLOURS[kind],
 				marked && "rounded-xs bg-foreground/20",
 			)}
 		>
@@ -154,7 +199,8 @@ function groups(spans: MarkedSpan[], marks: readonly Underline[]): Group[] {
 	};
 	const edges = [...new Set(marks.flatMap(({ start, end }) => [start, end]))];
 	let at = 0;
-	for (const { text, kind, marked } of spans) {
+	for (const span of spans) {
+		const { text } = span;
 		let from = 0;
 		const cuts = edges
 			.map((edge) => edge - at)
@@ -162,7 +208,7 @@ function groups(spans: MarkedSpan[], marks: readonly Underline[]): Group[] {
 			.sort((a, b) => a - b);
 		for (const to of [...cuts, text.length]) {
 			blanks(at + from);
-			add(ownerAt(at + from), { text: text.slice(from, to), kind, marked });
+			add(ownerAt(at + from), { ...span, text: text.slice(from, to) });
 			from = to;
 		}
 		at += text.length;
