@@ -52,7 +52,11 @@ export function keyLabel(key: string): string {
 	return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
-function measuresQueryOptions(id: string, query: MeasureQuery, enabled = true) {
+export function measuresQueryOptions(
+	id: string,
+	query: MeasureQuery,
+	enabled = true,
+) {
 	return queryOptions({
 		queryKey: [...getQueryRunMeasuresMutationKey(), id, query],
 		queryFn: ({ signal }) => queryRunMeasures(id, query, { signal }),
