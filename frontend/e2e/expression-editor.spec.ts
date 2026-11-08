@@ -166,4 +166,30 @@ test.describe("the expression editor", () => {
 		).toContainText("Mean price");
 		await expectScreen(page, "custom-statistics-list");
 	});
+
+	test("undo after accepting a completion takes back that completion alone", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const names = await iberia(request, {
+			project: uniqueName(testInfo, "Iberia"),
+			network: "Iberia 2035",
+		});
+		await page.goto(networkUrl(names.project, names.network));
+		const { box } = await openAddConstraint(page);
+		await box.click();
+		await page.keyboard.type("sum(Li");
+		await expect(box).toHaveValue("sum(Li)");
+		await expect(page.getByRole("option", { name: "Link" })).toBeVisible();
+		await page.keyboard.press("ArrowDown");
+		await page.keyboard.press("Enter");
+		await expect(box).toHaveValue("sum(Link)");
+
+		// Act
+		await page.keyboard.press("ControlOrMeta+z");
+
+		// Assert
+		await expect(box).toHaveValue("sum(Li)");
+	});
 });

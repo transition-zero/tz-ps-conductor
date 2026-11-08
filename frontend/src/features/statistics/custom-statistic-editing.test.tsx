@@ -632,11 +632,11 @@ test("in a condition the custom statistic editor offers and, or and not as they 
 	// Assert
 	await waitFor(() => expect(optionLabels()).toEqual(["and"]));
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("count(Bus.marginal_price > 100 and ");
-	await userEvent.type(box, "no");
+	expect(box).toHaveValue("count(Bus.marginal_price > 100 and )");
+	await userEvent.keyboard("no");
 	await waitFor(() => expect(optionLabels()).toEqual(["not"]));
 	await userEvent.keyboard("{Enter}");
-	await userEvent.type(box, "Bu");
+	await userEvent.keyboard("Bu");
 	await waitFor(() => expect(optionLabels()).toEqual(["Bus"]));
 	await userEvent.keyboard("{Enter}.mar");
 	await waitFor(() =>

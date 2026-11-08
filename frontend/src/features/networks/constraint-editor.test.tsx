@@ -192,7 +192,7 @@ test("typing sum(Li offers the component types, and the arrow keys and Enter wri
 	// Assert
 	expect(optionTexts()).toEqual(["Line", "Link"]);
 	await userEvent.keyboard("{ArrowDown}{Enter}");
-	expect(box).toHaveValue("sum(Link");
+	expect(box).toHaveValue("sum(Link)");
 	expect(
 		screen.queryByRole("listbox", { name: "Completions" }),
 	).not.toBeInTheDocument();
@@ -219,7 +219,7 @@ test("after a type's dot its attributes are offered, each with its kind", async 
 		]),
 	);
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("sum(Link.p_nom");
+	expect(box).toHaveValue("sum(Link.p_nom)");
 });
 
 test("after a type's filters, a dot offers the type's attributes", async () => {
@@ -274,7 +274,7 @@ test("inside [carrier= the carriers the type's components hold are offered", asy
 	// Assert
 	await waitFor(() => expect(optionTexts()).toEqual(["solar", "wind"]));
 	await userEvent.keyboard("{ArrowDown}{Tab}");
-	expect(box).toHaveValue('sum(Generator[carrier="wind"');
+	expect(box).toHaveValue('sum(Generator[carrier="wind"])');
 });
 
 test("a reference written bare, with no function around it, completes its type and attribute", async () => {
@@ -302,7 +302,7 @@ test("after over= the dimensions a function collapses are offered", async () => 
 	// Assert
 	expect(optionTexts()).toEqual(["components", "time"]);
 	await userEvent.keyboard("{ArrowDown}{Enter}");
-	expect(box).toHaveValue("sum(Generator.p, over=time");
+	expect(box).toHaveValue("sum(Generator.p, over=time)");
 });
 
 test("after each filter operator the type's values are offered, and after a comma its keys", async () => {
@@ -396,7 +396,7 @@ test("in a filter, a key naming a component is offered as bus → Bus, and after
 	await waitFor(() =>
 		expect(optionLabels()).toEqual(["name", "carrier", "bus→ Bus"]),
 	);
-	await userEvent.type(box, "bus.");
+	await userEvent.keyboard("bus.");
 	await waitFor(() => expect(optionTexts()).toEqual(["carrier", "v_nom"]));
 });
 
@@ -419,7 +419,7 @@ test("in a link's filter, bus is offered as bus → Bus, and after its dot the f
 			"bus1→ Bus",
 		]),
 	);
-	await userEvent.type(box, "bus.");
+	await userEvent.keyboard("bus.");
 	await waitFor(() => expect(optionTexts()).toEqual(["carrier", "v_nom"]));
 });
 
@@ -662,7 +662,7 @@ test("a completed value escapes its backslashes and quotes", async () => {
 
 	// Assert
 	expect(box).toHaveValue(
-		String.raw`sum(Generator[carrier="say \"hi\" \\ bye"`,
+		String.raw`sum(Generator[carrier="say \"hi\" \\ bye"])`,
 	);
 });
 
@@ -1428,4 +1428,149 @@ test("Alt+Space opens the completions, and the field's tooltip names both shortc
 	expect(optionTexts()).toEqual(["Line", "Link"]);
 	expect(box).toHaveValue("sum(Li");
 	expect(box).toHaveAttribute("title", "Completions: Ctrl+Space or Alt+Space");
+});
+
+function matchedBrackets(box: HTMLElement) {
+	return [
+		...(box.parentElement?.querySelectorAll("[data-bracket-match]") ?? []),
+	].map((mark) => mark.textContent);
+}
+
+test("the caret beside a bracket marks it and its pair, and moving away unmarks them", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await enter(box, "sum(Link.p_nom) <= 10");
+	expect(matchedBrackets(box)).toEqual([]);
+
+	// Act
+	await userEvent.keyboard("{ArrowLeft>6/}");
+
+	// Assert
+	expect(matchedBrackets(box)).toEqual(["(", ")"]);
+	await userEvent.keyboard("{Home}{ArrowRight>3/}");
+	expect(matchedBrackets(box)).toEqual(["(", ")"]);
+	await userEvent.keyboard("{ArrowRight>2/}");
+	expect(matchedBrackets(box)).toEqual([]);
+});
+
+test("a bracket inside a quoted value is not paired", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await enter(box, 'sum(Generator[name="a)"].p)');
+
+	// Act
+	await userEvent.keyboard("{ArrowLeft>5/}");
+
+	// Assert
+	expect(matchedBrackets(box)).toEqual([]);
+});
+
+test("an unmatched bracket is not marked", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(box, "sum(Link.p_nom");
+	await userEvent.keyboard("{Home}{ArrowRight>3/}");
+
+	// Assert
+	expect(matchedBrackets(box)).toEqual([]);
+	await userEvent.keyboard("{End}]");
+	expect(matchedBrackets(box)).toEqual([]);
+});
+
+test("typing ( gives () with the caret inside, and [ and a quote pair the same way", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(");
+
+	// Assert
+	expect(box).toHaveValue("sum()");
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(4);
+	await userEvent.keyboard("Generator[[");
+	expect(box).toHaveValue("sum(Generator[])");
+	await userEvent.keyboard('carrier="');
+	expect(box).toHaveValue('sum(Generator[carrier=""])');
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(23);
+});
+
+test("typing a closing bracket or quote steps over the one auto-inserted", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, 'sum(Generator[[carrier="gas"])');
+
+	// Assert
+	expect(box).toHaveValue('sum(Generator[carrier="gas"])');
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(29);
+});
+
+test("a quote typed after a word, or a bracket before one, is left alone, and a replaced selection is not paired", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await enter(box, "abc");
+
+	// Act
+	await userEvent.type(box, '"');
+
+	// Assert
+	expect(box).toHaveValue('abc"');
+	await userEvent.keyboard("{Control>}a{/Control}(");
+	expect(box).toHaveValue("(");
+	await userEvent.keyboard("{Backspace}Link{Home}(");
+	expect(box).toHaveValue("(Link");
+});
+
+test("accepting a completion inside an auto-closed pair writes the word, leaves the pair and puts the caret after the word", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await userEvent.type(box, "sum(Li");
+	expect(box).toHaveValue("sum(Li)");
+
+	// Act
+	await userEvent.keyboard("{ArrowDown}{Enter}");
+
+	// Assert
+	expect(box).toHaveValue("sum(Link)");
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(8);
+	await userEvent.keyboard(".p");
+	expect(box).toHaveValue("sum(Link.p)");
+});
+
+test("where the browser has execCommand, a completion and an auto-closed bracket are written through insertText", async () => {
+	// Arrange
+	serveNetwork();
+	const written: unknown[][] = [];
+	Object.assign(document, {
+		execCommand: (...args: unknown[]) => {
+			written.push(args);
+			return false;
+		},
+	});
+	try {
+		const { box } = await openAddDialog();
+
+		// Act
+		await userEvent.type(box, "sum(Li");
+		await userEvent.keyboard("{ArrowDown}{Enter}");
+
+		// Assert
+		expect(written).toEqual([
+			["insertText", false, "()"],
+			["insertText", false, "nk"],
+		]);
+		expect(box).toHaveValue("sum(Link)");
+	} finally {
+		Reflect.deleteProperty(document, "execCommand");
+	}
 });

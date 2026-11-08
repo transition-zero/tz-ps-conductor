@@ -10,6 +10,7 @@ import {
 	useState,
 } from "react";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
+import { bracketPairAt } from "#/lib/expressions/brackets";
 import {
 	accept,
 	CONSTRAINT_FUNCTIONS,
@@ -43,6 +44,10 @@ import {
 import { measuresOf } from "./measures";
 
 const DIMENSIONS = ["components", "time"];
+
+const PAIRS: Record<string, string> = { "(": ")", "[": "]", '"': '"' };
+const STEPPED_OVER = new Set([")", "]", '"']);
+const WORD = /[\p{L}\p{N}_]/u;
 
 interface Offer {
 	text: string;
@@ -88,6 +93,7 @@ export function ConstraintEditor({
 	const pendingCursor = useRef<number | undefined>(undefined);
 	const [cursor, setCursor] = useState(value.length);
 	const [open, setOpen] = useState(false);
+	const [focused, setFocused] = useState(false);
 	const [selected, setSelected] = useState(0);
 	const completion = useMemo(
 		() => (open ? completionAt(value, cursor) : undefined),
@@ -148,6 +154,10 @@ export function ConstraintEditor({
 			targetFields,
 		],
 	);
+	const paired = useMemo(
+		() => (focused ? bracketPairAt(value, cursor) : []),
+		[focused, value, cursor],
+	);
 	const showing = completion !== undefined && offers.length > 0;
 	const active = Math.min(selected, offers.length - 1);
 
@@ -172,8 +182,50 @@ export function ConstraintEditor({
 		const next = accept(value, cursor, completion, offer.insert ?? offer.text);
 		pendingCursor.current = next.cursor;
 		setCursor(next.cursor);
+		const [from, to, inserted] = changeBetween(value, next.text);
+		if (!insertNatively(box.current, from, to, inserted)) {
+			onChange(next.text);
+		}
 		setOpen(false);
-		onChange(next.text);
+	};
+
+	const autoPair = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		const area = event.currentTarget;
+		const at = area.selectionStart;
+		if (
+			at !== area.selectionEnd ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.altKey ||
+			event.nativeEvent.isComposing
+		) {
+			return false;
+		}
+		if (STEPPED_OVER.has(event.key) && value[at] === event.key) {
+			event.preventDefault();
+			area.setSelectionRange(at + 1, at + 1);
+			setCursor(at + 1);
+			return true;
+		}
+		const closer = PAIRS[event.key];
+		const before = value[at - 1] ?? "";
+		const after = value[at] ?? "";
+		if (
+			closer === undefined ||
+			WORD.test(after) ||
+			(event.key === '"' && (WORD.test(before) || before === '"'))
+		) {
+			return false;
+		}
+		event.preventDefault();
+		if (!insertNatively(area, at, at, event.key + closer)) {
+			onChange(value.slice(0, at) + event.key + closer + value.slice(at));
+		}
+		pendingCursor.current = at + 1;
+		setCursor(at + 1);
+		setSelected(0);
+		setOpen(true);
+		return true;
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -184,7 +236,7 @@ export function ConstraintEditor({
 			setOpen(true);
 			return;
 		}
-		if (!showing) {
+		if (autoPair(event) || !showing) {
 			return;
 		}
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -227,8 +279,10 @@ export function ConstraintEditor({
 				}}
 				onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
 				onKeyDown={onKeyDown}
+				onFocus={() => setFocused(true)}
 				onBlur={() => {
 					setOpen(false);
+					setFocused(false);
 					onBlur();
 				}}
 			/>
@@ -239,7 +293,7 @@ export function ConstraintEditor({
 					"pointer-events-none border-transparent text-foreground",
 				)}
 			>
-				<ExpressionText text={value} underlines={underlines} />
+				<ExpressionText text={value} underlines={underlines} marked={paired} />
 				{value.endsWith("\n") && " "}
 			</div>
 			{showing && (
@@ -275,6 +329,45 @@ export function ConstraintEditor({
 			)}
 		</div>
 	);
+}
+
+// Where the browser has `execCommand`, the edit goes through it, so that Undo takes back
+// this change alone; a value set through React drops the step from the undo stack.
+function insertNatively(
+	box: HTMLTextAreaElement | null,
+	from: number,
+	to: number,
+	inserted: string,
+): boolean {
+	if (box === null || typeof document.execCommand !== "function") {
+		return false;
+	}
+	box.setSelectionRange(from, to);
+	return document.execCommand("insertText", false, inserted);
+}
+
+// The range of `before` that `after` replaces, and what it is replaced with.
+function changeBetween(
+	before: string,
+	after: string,
+): [number, number, string] {
+	let head = 0;
+	while (
+		head < before.length &&
+		head < after.length &&
+		before[head] === after[head]
+	) {
+		head += 1;
+	}
+	let tail = 0;
+	while (
+		tail < before.length - head &&
+		tail < after.length - head &&
+		before[before.length - 1 - tail] === after[after.length - 1 - tail]
+	) {
+		tail += 1;
+	}
+	return [head, before.length - tail, after.slice(head, after.length - tail)];
 }
 
 interface OfferSources {
