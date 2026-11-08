@@ -23,6 +23,7 @@ import {
 	componentTypeSummaryPage,
 	field,
 	fieldReference,
+	measureDescription,
 	network,
 	version,
 } from "#/test/fixtures";
@@ -503,7 +504,9 @@ test("the custom statistic editor offers the measures of the network's framework
 	serveTypes();
 	server.use(
 		getGetFrameworkMeasuresMockHandler({
-			measures: [{ name: "supply", unit: "MWh", dimensions: ["components"] }],
+			measures: [
+				measureDescription("supply", "MWh", ["components"], "Supply."),
+			],
 			built_ins: [],
 		}),
 	);
@@ -529,11 +532,16 @@ test("the custom statistic editor offers a Calliope measure and the run-level bu
 	server.use(
 		getGetFrameworkMeasuresMockHandler({
 			measures: [
-				{ name: "supply", unit: "energy", dimensions: ["components", "time"] },
+				measureDescription(
+					"supply",
+					"energy",
+					["components", "time"],
+					"Supply.",
+				),
 			],
 			built_ins: [
-				{ name: "objective", unit: "cost", dimensions: [] },
-				{ name: "hours", unit: "h", dimensions: [] },
+				measureDescription("objective", "cost", [], "Objective."),
+				measureDescription("hours", "h", [], "Hours."),
 			],
 		}),
 	);

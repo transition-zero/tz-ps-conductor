@@ -12,7 +12,7 @@ import {
 } from "#/sdk/generated/runs/runs.msw";
 import { captureDownloads } from "#/test/download";
 import { expressionOf } from "#/test/expression";
-import { network, run, runPage } from "#/test/fixtures";
+import { measureDescription, network, run, runPage } from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import {
 	act,
@@ -338,13 +338,14 @@ describe("Custom statistics", () => {
 		server.use(
 			getGetFrameworkMeasuresMockHandler({
 				measures: [
-					{
-						name: "supply",
-						unit: "energy",
-						dimensions: ["components", "time"],
-					},
+					measureDescription(
+						"supply",
+						"energy",
+						["components", "time"],
+						"Supply.",
+					),
 				],
-				built_ins: [{ name: "objective", unit: "cost", dimensions: [] }],
+				built_ins: [measureDescription("objective", "cost", [], "Objective.")],
 			}),
 		);
 		arrangeDerived([

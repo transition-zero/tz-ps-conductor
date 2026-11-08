@@ -2011,9 +2011,18 @@ components:
 
     MeasureDescription:
       type: object
-      required: [name, unit, dimensions]
+      required: [name, arguments, description, unit, dimensions]
       properties:
         name: {type: string}
+        arguments:
+          type: array
+          items: {type: string}
+          description: |
+            The call's arguments in order. A trailing `?` marks an optional one, and the
+            list is empty for a function that takes nothing.
+        description:
+          type: string
+          description: One sentence on what it answers.
         unit:
           type: string
           description: The base unit its values are in, as `MeasureValues.unit` says.
@@ -6188,8 +6197,8 @@ paths:
       summary: Read the measures and built-ins a derived value on this framework may call.
       description: |
         Each measure and built-in a derived value on a network of this framework may
-        call, with the base unit its values are in and its dimensions, for a client
-        to show. Empty for a framework that provides none.
+        call, with its arguments, a description, the base unit its values are in and its
+        dimensions, for a client to show. Empty for a framework that provides none.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:

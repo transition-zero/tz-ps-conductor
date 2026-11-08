@@ -14,7 +14,7 @@ import numpy.typing as npt
 
 from tz_ps_expressions._checks import ConstraintLookup, build_derived_shape, is_one_name
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
-from tz_ps_expressions._messages import list_functions
+from tz_ps_expressions._functions import list_functions
 from tz_ps_expressions._tree import (
     Call,
     Comparator,

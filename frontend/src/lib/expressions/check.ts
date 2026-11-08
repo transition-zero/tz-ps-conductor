@@ -1,4 +1,5 @@
 import type { ParserRuleContext, Token } from "antlr4ng";
+import { findArityMessage, isInGroup } from "./functions";
 import {
 	type ArgumentsContext,
 	type ConditionContext,
@@ -94,7 +95,6 @@ class CheckRefusal extends Error {
 	}
 }
 
-const FUNCTIONS = messages.functions;
 const SCALAR: Checked = {
 	shape: { components: false, time: false },
 	variable: undefined,
@@ -168,33 +168,29 @@ function checkCall(
 	find: FindAttribute,
 ): Checked {
 	const { fn, over } = node;
-	if (FUNCTIONS.results.includes(fn)) {
+	if (isInGroup("results", fn)) {
 		throw refuse("measure", node, { function: fn });
 	}
-	if (FUNCTIONS.run_level.includes(fn)) {
+	if (isInGroup("run_level", fn)) {
 		if (over !== undefined) {
 			throw refuse("over_function", over, { function: fn });
 		}
-		if (node.args.length > 0) {
-			throw refuse("no_arguments", node, { function: fn });
-		}
+		refuseArity(node, fn);
 		return SCALAR;
 	}
 	if (fn === "where") {
 		throw refuse("condition_in_constraint", node);
 	}
-	if (
-		!FUNCTIONS.collapsing.includes(fn) &&
-		!FUNCTIONS.inputs_only.includes(fn)
-	) {
+	if (!isInGroup("collapsing", fn) && !isInGroup("inputs_only", fn)) {
 		throw refuse("unknown_function", node, { function: fn });
 	}
+	refuseArity(node, fn);
 	const [first] = node.args;
-	if (first === undefined || node.args.length !== 1) {
+	if (first === undefined) {
 		throw refuse("arguments", node, { function: fn });
 	}
 	if (over !== undefined) {
-		if (!FUNCTIONS.collapsing.includes(fn)) {
+		if (!isInGroup("collapsing", fn)) {
 			throw refuse("over_function", over, { function: fn });
 		}
 		if (over.name !== "components" && over.name !== "time") {
@@ -202,13 +198,13 @@ function checkCall(
 		}
 	}
 	const argument = check(first, find);
-	if (FUNCTIONS.inputs_only.includes(fn) && argument.variable) {
+	if (isInGroup("inputs_only", fn) && argument.variable) {
 		throw refuse("inputs_only", node, {
 			function: fn,
 			name: argument.variable,
 		});
 	}
-	if (FUNCTIONS.elementwise.includes(fn)) {
+	if (isInGroup("elementwise", fn)) {
 		return argument;
 	}
 	const { shape } = argument;
@@ -219,6 +215,13 @@ function checkCall(
 				? { components: shape.components, time: false }
 				: { components: false, time: false };
 	return { shape: kept, variable: argument.variable };
+}
+
+function refuseArity(node: Extract<Node, { kind: "call" }>, fn: string): void {
+	const key = findArityMessage(fn, node.args.length);
+	if (key !== undefined) {
+		throw refuse(key as keyof typeof messages.checks, node, { function: fn });
+	}
 }
 
 function checkQuantity(
