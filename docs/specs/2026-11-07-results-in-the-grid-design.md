@@ -102,8 +102,9 @@ grid yet (#1555), and it ports this work when its own grid epic gets there.
 - **A GlobalConstraint's value is not an output.** PyPSA declares only `mu` on it
   (`tz_ps_pypsa/models/__init__.py:1399-1410`). Its left-hand side has to be read from the
   solved linopy model, as the custom constraints' is.
-- **Most `mu_*` are empty by default.** PyPSA fills a time-varying `mu_*` only with
-  `assign_all_duals`, which defaults to False (`tz_ps_pypsa/solve_options.py:75-78, 174`).
+- **A `mu_*` is empty without `assign_all_duals`.** PyPSA fills a time-varying `mu_*` only with
+  `assign_all_duals`. PyPSA defaults it to False; the composer's option defaults to True
+  (`tz_ps_pypsa/solve_options.py`, `ASSIGN_ALL_DUALS`).
   `limits_as_bounds` drops the `mu_lower`/`mu_upper` of fixed-capacity limits even then
   (`:136-146`), and a MILP has no duals (`tz_ps_solver_pypsa/_custom_constraints.py:184-186`).
   The memory estimate the solver warns from was fitted without it
@@ -226,6 +227,19 @@ artifact.
 
 **Decided:** yes, in this work, opt-in. By @jdunkerley, 2026-11-07, from the review of the
 design artifact. Where the pin is kept is decision 20.
+
+**Decided (owner, 2026-11-08):**
+
+- **An older version's pinned statistic is worked out with that version's own
+  definitions,** through `GET …/results/derived-values?version=`, not with the network's
+  current ones. The editing grid, which shows the current version, reads
+  `GET /runs/{id}/derived-values`.
+- **The picker lists the Statistics section always,** also on an unsolved network, where
+  the cells are empty: every saved custom statistic, and each built-in one with a
+  component dimension. A custom statistic has a value per component only once it is read,
+  so one with no component dimension pins to blank cells.
+- **Nothing is read for a statistic that is not shown.** The derived values are read only
+  while at least one custom statistic column is shown, and the built-in measures likewise.
 
 ### 13. A custom-statistics edit is not "changed since this run" — **Decided**
 
@@ -388,6 +402,35 @@ default set from the time a full evaluation takes on Iberia, measured in the run
 
 **Decided:** (a) A, `POST /runs/{id}/derived-values:calculate`. (b) A, `DerivedValueResults` gains `is_live` against the config key `http_server.live_evaluation_max_values`. By @jdunkerley, 2026-11-07.
 
+#### Measured (decision 19(b)'s default)
+
+The default of `http_server.live_evaluation_max_values` is **250,000** (owner decision,
+2026-11-07: measure it). The measurements called `derived-values:calculate` on the git
+warehouse, with one warm-up call and then nine timed calls. Each cell is the median and
+the 90th percentile, in milliseconds. "Where over=time" is a statistic that sums over time.
+
+| Network | Components | Timesteps | Values | Total | `capacity_factor()` | Where over=time |
+| --- | --- | --- | --- | --- | --- | --- |
+| iberia_24 | 28 | 24 | 672 | 244 / 273 | 320 / 338 | 290 / 305 |
+| iberia_8760 | 28 | 8,760 | 245k | 311 / 366 | 409 / 446 | 390 / 419 |
+| scigrid_24 | 3,499 | 24 | 84k | 675 / 758 | 1,463 / 1,596 | 972 / 1,091 |
+| scigrid_168 | 3,499 | 168 | 588k | 1,336 / 1,451 | 2,332 / 2,486 | 1,782 / 1,846 |
+
+- Each call has about 200 ms of fixed cost.
+- The component count dominates the cost: 28 components over 8,760 timesteps (245k values)
+  take 311 ms, and 3,499 components over 24 timesteps (84k values) take 675 ms.
+- The machine was loaded during the measurements, so the figures are accurate to about
+  30%.
+- At 250,000 values a draft is live on a year of Iberia and on SciGrid-DE for a day, and is
+  not live on SciGrid-DE for a week, which takes 1.3 s or more a call. The components limit
+  below also refuses SciGrid-DE for a day.
+- **Decided (owner, 2026-11-08):** a bound on components as well as on values. A new key,
+  `http_server.live_evaluation_max_components`, defaults to **1,000**, and a draft is live
+  only within both limits. The component count dominates the time, so the values limit alone
+  admitted SciGrid-DE for a day (3,499 components, 0.7 to 1.5 s a call) while refusing
+  nothing on a small network; Iberia for a year (28 components, 245k values, about 0.3 s)
+  stays live.
+
 ### 20. Where a pinned statistic column is kept — **Decided**
 
 - **Option A: in the type's column choice,** in the browser, as a column id such as
@@ -442,8 +485,8 @@ estimate is refitted with the new numbers if they move it.
 #### Measured (decision 8's first step)
 
 `backend/ci_scripts/measure_duals_memory.py` solves each network through `LocalProcessSolver`
-and the PyPSA solver with HiGHS, once with the shipped options and once with
-`assign_all_duals`, in a process of its own each time, five repeats with the two settings
+and the PyPSA solver with HiGHS, once with `assign_all_duals` False and once with
+it True, in a process of its own each time, five repeats with the two settings
 alternating. It reads the solve process's peak RSS from the operating system and samples its
 footprint. Rerun it with `uv run python ci_scripts/measure_duals_memory.py --repeats 5` from
 `backend/`. Apple M3 Max, 36 GiB, macOS 27.2, PyPSA 1.4.0, linopy 0.9.1, HiGHS 1.15.1, load
@@ -598,6 +641,9 @@ tag with the sentence.
 | The Constraints list shows Value, Slack, Dual and Binding beside each expression | MSW test of the network page |
 | The editor shows the whole formula's value after a pause, or a Preview button above the size | MSW test of the Statistics page |
 | A pinned statistic is a read-only column | MSW test of the components page |
+| An older version's pinned statistic uses that version's definitions | MSW test of the components route with `?version=` |
+| An unsolved network's picker lists the statistics | MSW test of the components page |
+| No derived values are read until a statistic is pinned | MSW test of the components page |
 | The quickstarts still solve and show their numbers in the grid | Playwright journeys, rewritten off the Results tab |
 
 Every test is proven by breaking the code it pins.

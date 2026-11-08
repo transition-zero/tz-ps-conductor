@@ -86,6 +86,7 @@ import type {
   GetRunLogParams,
   ListRunsParams,
   MeasureQuery,
+  NetworkDerivedValues,
   Run,
   RunComparison,
   RunComparisonQuery,
@@ -1291,7 +1292,101 @@ export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof
 
 
 
-export const getQueryRunMeasuresUrl = (id: string,) => {
+export const getCalculateRunDerivedValuesUrl = (id: string,) => {
+
+
+
+
+  return `/runs/${encodeURIComponent(String(id))}/derived-values:calculate`
+}
+
+/**
+ * Works out the derived values sent from the results of the run, as
+ * `GET /runs/{id}/derived-values` works out the network's own, and saves
+ * nothing. A derived value that cannot be worked out answers its problem in
+ * place of a value, worded and positioned as `…/derived-values:check` words
+ * it. `is_live` says whether the network is small enough to work out on each
+ * pause in typing.
+ * @summary Work out derived values that are not saved against a run's results.
+ */
+export const calculateRunDerivedValues = async (id: string,
+    networkDerivedValues: NetworkDerivedValues, options?: Parameters<typeof customFetch>[1]): Promise<DerivedValueResults> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DerivedValueResults>(getCalculateRunDerivedValuesUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(networkDerivedValues)
+  }
+);}
+
+
+
+
+
+export const getCalculateRunDerivedValuesMutationKey = () => ['calculateRunDerivedValues'] as const;
+
+export const getCalculateRunDerivedValuesMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof calculateRunDerivedValues>>, TError,CalculateRunDerivedValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof calculateRunDerivedValues>>, TError,CalculateRunDerivedValuesMutationVariables, TContext> => {
+
+const mutationKey = getCalculateRunDerivedValuesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof calculateRunDerivedValues>>, CalculateRunDerivedValuesMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  calculateRunDerivedValues(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CalculateRunDerivedValuesMutationResult = NonNullable<Awaited<ReturnType<typeof calculateRunDerivedValues>>>
+    export type CalculateRunDerivedValuesMutationBody = NetworkDerivedValues
+    export type CalculateRunDerivedValuesMutationError = ErrorType<Error>
+    export type CalculateRunDerivedValuesMutationVariables = {id: string;data: NetworkDerivedValues}
+
+    /**
+ * @summary Work out derived values that are not saved against a run's results.
+ */
+export const useCalculateRunDerivedValues = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof calculateRunDerivedValues>>, TError,CalculateRunDerivedValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof calculateRunDerivedValues>>,
+        TError,
+        CalculateRunDerivedValuesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCalculateRunDerivedValuesMutationOptions(options), queryClient);
+    }
+    export const getQueryRunMeasuresUrl = (id: string,) => {
 
 
 
