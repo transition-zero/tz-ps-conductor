@@ -495,3 +495,31 @@ test("a run in flight in the row offers a stop button, which asks before cancell
 	).toBeInTheDocument();
 	expect(posted).toEqual(["r-1"]);
 });
+
+test("a long network name wraps in the rail instead of being cut short", async () => {
+	// Arrange
+	const long = network(
+		"Iberia 2035",
+		"minimum-capacity-factor-with-ramp-limits",
+		{
+			component_counts: { buses: 3 },
+		},
+	);
+	arrange({ shown: long });
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	const link = await tree().findByRole("link", {
+		name: "minimum-capacity-factor-with-ramp-limits",
+	});
+	expect(link.className).not.toMatch(/(^| )h-7( |$)/);
+	expect(link.className).toContain("[&>span:last-child]:whitespace-normal!");
+	expect(
+		within(link).getByText("minimum-capacity-factor-with-ramp-limits")
+			.className,
+	).not.toContain("truncate");
+});

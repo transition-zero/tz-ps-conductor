@@ -113,12 +113,13 @@ export function nextFreeName(base: string, names: Iterable<string>): string {
 	return `${base} ${highest + 1}`;
 }
 
+export const hasShownDefault = (field: FieldDescription) =>
+	field.default !== null && field.default !== "" && field.default !== "NaN";
+
 export function defaultPlaceholder(
 	field: FieldDescription,
 ): string | undefined {
-	return field.default === null ||
-		field.default === "" ||
-		field.default === "NaN"
-		? undefined
-		: `default ${String(field.default)}`;
+	return hasShownDefault(field)
+		? `default ${String(field.default)}`
+		: undefined;
 }

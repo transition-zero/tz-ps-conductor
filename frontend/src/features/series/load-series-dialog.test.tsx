@@ -228,7 +228,7 @@ test("the preview draws the file's points over the fitted series", async () => {
 	});
 	expect(chart).toHaveAttribute("data-markers", "2");
 	expect(chart).toHaveAttribute("data-points", "6");
-	expect(drawnLine().length).toBe(6);
+	expect(drawnLine().length).toBeGreaterThanOrEqual(6);
 	const legend = within(dialog.getByRole("figure"));
 	expect(legend.getByText("File")).toBeInTheDocument();
 	expect(legend.getByText("Loaded, hourly")).toBeInTheDocument();

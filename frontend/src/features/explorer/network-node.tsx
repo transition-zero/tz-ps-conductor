@@ -72,7 +72,7 @@ export function NetworkNode({
 				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuSubButton
 					isActive={current && currentType === undefined}
-					className="min-w-0 flex-1"
+					className="h-auto min-h-7 min-w-0 flex-1 py-1 [&>span:last-child]:whitespace-normal!"
 					render={
 						<Link
 							to="/projects/$project/networks/$name"
@@ -81,7 +81,7 @@ export function NetworkNode({
 						/>
 					}
 				>
-					<span className="truncate">{name}</span>
+					<span className="min-w-0 break-words">{name}</span>
 					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
 				<TreeCount count={total} one="component" className="shrink-0 ps-1" />
