@@ -190,11 +190,11 @@ export function ConstraintEditor({
 			}
 		}
 		pendingCursor.current = next.cursor;
-		setCursor(next.cursor);
 		const [from, to, inserted] = changeBetween(value, next.text);
 		if (!insertNatively(box.current, from, to, inserted)) {
 			onChange(next.text);
 		}
+		setCursor(next.cursor);
 		setOpen(false);
 	};
 

@@ -192,4 +192,34 @@ test.describe("the expression editor", () => {
 		// Assert
 		await expect(box).toHaveValue("sum(Li)");
 	});
+
+	test("accepting a function puts the caret between its brackets and shows its signature", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const names = await iberia(request, {
+			project: uniqueName(testInfo, "Iberia"),
+			network: "Iberia 2035",
+		});
+		await page.goto(networkUrl(names.project, names.network));
+		const { box } = await openAddConstraint(page);
+		await box.click();
+		await page.keyboard.type("max(su");
+		await expect(page.getByRole("option", { name: "sum" })).toBeVisible();
+
+		// Act
+		await page.keyboard.press("Enter");
+
+		// Assert
+		await expect(box).toHaveValue("max(sum())");
+		await expect
+			.poll(() =>
+				box.evaluate((area: HTMLTextAreaElement) => area.selectionStart),
+			)
+			.toBe(8);
+		await expect(
+			page.getByRole("region", { name: "At the cursor" }),
+		).toContainText("sum(value)");
+	});
 });

@@ -1634,3 +1634,43 @@ test("accepting a function is one insertText, so one Undo takes back the name an
 		Reflect.deleteProperty(document, "execCommand");
 	}
 });
+
+test("accepting a function while insertText fires input at once leaves the cursor inside its brackets", async () => {
+	// Arrange
+	serveNetwork();
+	const setValue = Object.getOwnPropertyDescriptor(
+		HTMLTextAreaElement.prototype,
+		"value",
+	)?.set;
+	const { dialog, box } = await openAddDialog();
+	await userEvent.type(box, "max(su");
+	Object.assign(document, {
+		execCommand: (_command: string, _ui: boolean, text: string) => {
+			const area = document.activeElement as HTMLTextAreaElement;
+			const { selectionStart, selectionEnd, value } = area;
+			setValue?.call(
+				area,
+				value.slice(0, selectionStart) + text + value.slice(selectionEnd),
+			);
+			area.setSelectionRange(
+				selectionStart + text.length,
+				selectionStart + text.length,
+			);
+			area.dispatchEvent(new Event("input", { bubbles: true }));
+			return true;
+		},
+	});
+	try {
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(box).toHaveValue("max(sum())");
+		expect((box as HTMLTextAreaElement).selectionStart).toBe(8);
+		expect(
+			within(dialog).getByRole("region", { name: "At the cursor" }),
+		).toHaveTextContent("sum(value)");
+	} finally {
+		Reflect.deleteProperty(document, "execCommand");
+	}
+});
