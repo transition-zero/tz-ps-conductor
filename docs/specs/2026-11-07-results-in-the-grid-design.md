@@ -102,8 +102,9 @@ grid yet (#1555), and it ports this work when its own grid epic gets there.
 - **A GlobalConstraint's value is not an output.** PyPSA declares only `mu` on it
   (`tz_ps_pypsa/models/__init__.py:1399-1410`). Its left-hand side has to be read from the
   solved linopy model, as the custom constraints' is.
-- **Most `mu_*` are empty by default.** PyPSA fills a time-varying `mu_*` only with
-  `assign_all_duals`, which defaults to False (`tz_ps_pypsa/solve_options.py:75-78, 174`).
+- **A `mu_*` is empty without `assign_all_duals`.** PyPSA fills a time-varying `mu_*` only with
+  `assign_all_duals`. PyPSA defaults it to False; the composer's option defaults to True
+  (`tz_ps_pypsa/solve_options.py`, `ASSIGN_ALL_DUALS`).
   `limits_as_bounds` drops the `mu_lower`/`mu_upper` of fixed-capacity limits even then
   (`:136-146`), and a MILP has no duals (`tz_ps_solver_pypsa/_custom_constraints.py:184-186`).
   The memory estimate the solver warns from was fitted without it
@@ -442,8 +443,8 @@ estimate is refitted with the new numbers if they move it.
 #### Measured (decision 8's first step)
 
 `backend/ci_scripts/measure_duals_memory.py` solves each network through `LocalProcessSolver`
-and the PyPSA solver with HiGHS, once with the shipped options and once with
-`assign_all_duals`, in a process of its own each time, five repeats with the two settings
+and the PyPSA solver with HiGHS, once with `assign_all_duals` False and once with
+it True, in a process of its own each time, five repeats with the two settings
 alternating. It reads the solve process's peak RSS from the operating system and samples its
 footprint. Rerun it with `uv run python ci_scripts/measure_duals_memory.py --repeats 5` from
 `backend/`. Apple M3 Max, 36 GiB, macOS 27.2, PyPSA 1.4.0, linopy 0.9.1, HiGHS 1.15.1, load

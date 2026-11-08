@@ -44,7 +44,10 @@ SOLVE_POLL_SECONDS = 0.5
 FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 
 # The expansion options each setting passes as the run's solve_params.
-SETTINGS: dict[str, dict[str, object]] = {"off": {}, "on": {"assign_all_duals": True}}
+SETTINGS: dict[str, dict[str, object]] = {
+    "off": {"assign_all_duals": False},
+    "on": {"assign_all_duals": True},
+}
 
 
 def build_hourly_timesteps(start: str, count: int) -> list[str]:
