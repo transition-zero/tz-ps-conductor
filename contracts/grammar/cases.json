@@ -1462,7 +1462,7 @@
         }
       },
       {
-        "text": "objective() / hours()",
+        "text": "objective() / total_timestep_weight()",
         "shape": {
           "components": false,
           "time": false
@@ -1522,11 +1522,11 @@
         }
       },
       {
-        "text": "hours(over=time)",
+        "text": "total_timestep_weight(over=time)",
         "refusal": {
-          "position": 11,
-          "end": 15,
-          "message": "`hours` takes no `over=`."
+          "position": 27,
+          "end": 31,
+          "message": "`total_timestep_weight` takes no `over=`."
         }
       },
       {
