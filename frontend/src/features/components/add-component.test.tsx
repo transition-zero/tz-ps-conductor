@@ -53,6 +53,11 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				default: 0,
 			}),
 			field("efficiency", { display_name: "Efficiency", default: 1 }),
+			field("overnight_cost", {
+				display_name: "Overnight Cost",
+				unit: "currency/MW",
+				default: "NaN",
+			}),
 			field("p_max_pu", {
 				display_name: "P Max Pu",
 				default: 1,
@@ -273,7 +278,7 @@ test("the sheet offers the required and common fields first, then all, never ser
 	// Act
 	const before = sheet.queryByRole("textbox", { name: "Efficiency" });
 	await userEvent.click(
-		sheet.getByRole("button", { name: "Show all 5 fields" }),
+		sheet.getByRole("button", { name: "Show all 6 fields" }),
 	);
 
 	// Assert
@@ -289,6 +294,23 @@ test("the sheet offers the required and common fields first, then all, never ser
 	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P Max Pu" })).toBeNull();
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
+});
+
+test("a field whose default is NaN shows no default", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Show all 6 fields" }),
+	);
+
+	// Assert
+	expect(
+		sheet.getByRole("textbox", { name: "Overnight Cost" }),
+	).not.toHaveAttribute("placeholder");
 });
 
 test("a column the person shows is among the sheet's common fields", async () => {

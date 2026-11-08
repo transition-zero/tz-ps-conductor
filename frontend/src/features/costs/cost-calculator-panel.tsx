@@ -317,7 +317,7 @@ function Calculator({
 			? {
 					overnight: values.overnight,
 					unitFactor,
-					ratePercent: values.rate,
+					rate: values.rate,
 					lifetime: values.lifetime,
 					fom:
 						fomKind === "percent"
@@ -424,7 +424,7 @@ function Calculator({
 				<NumberInput
 					id={`${id}-rate`}
 					value={rate}
-					unit="%"
+					unit=""
 					invalid={invalid.rate}
 					onChange={setRate}
 				/>
@@ -482,7 +482,7 @@ function Calculator({
 						<Line label={unitLine}>× {formatNumber(unitFactor)}</Line>
 					)}
 					<Line
-						label={`Annuity, ${formatNumber(values.rate ?? 0)} % over ${lifetimeWords}`}
+						label={`Annuity, ${formatNumber(values.rate ?? 0)} over ${lifetimeWords}`}
 					>
 						× {shown(usable.annuity)}
 					</Line>

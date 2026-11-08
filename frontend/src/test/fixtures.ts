@@ -430,7 +430,7 @@ export function pypsaSolveOptions(
 		items: [
 			solveOption("solver", "string", {
 				default: "highs",
-				description: "The solver linopy hands the model to.",
+				description: "The solver that solves the model.",
 				allowed_values: solvers,
 			}),
 			solveOption("method", "string", {

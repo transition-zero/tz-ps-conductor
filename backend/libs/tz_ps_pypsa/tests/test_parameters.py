@@ -298,3 +298,30 @@ class TestReadingAnOutputHeldInAComponentBody:
 
         with pytest.raises(ValidationError, match="extra_forbidden"):
             NetworkModel.model_validate(document)
+
+
+@pytest.mark.parametrize(
+    ("type_name", "attribute", "unit"),
+    [
+        ("Generator", "marginal_cost_quadratic", "currency/MWh²"),
+        ("StorageUnit", "marginal_cost_quadratic", "currency/MWh²"),
+        ("Generator", "min_up_time", "timesteps"),
+        ("Generator", "min_down_time", "timesteps"),
+        ("Generator", "up_time_before", "timesteps"),
+        ("Generator", "down_time_before", "timesteps"),
+    ],
+)
+def test_a_parameter_is_declared_in_the_unit_the_ui_speaks(
+    type_name: str, attribute: str, unit: str
+) -> None:
+    # Arrange
+    framework = PyPSAFramework()
+    component_type = framework.get_component_type(type_name)
+
+    # Act
+    parameter = next(
+        p for p in framework.list_parameter_types(component_type) if p.name == attribute
+    )
+
+    # Assert
+    assert parameter.unit == unit

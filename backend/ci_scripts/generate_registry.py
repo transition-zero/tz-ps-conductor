@@ -173,14 +173,18 @@ def read_csv_rows(text: str) -> list[dict[str, str]]:
     return [{key: (value or "") for key, value in row.items() if key is not None} for row in reader]
 
 
-UNIT_SPELLINGS = {"Degrees": "degrees"}
+UNIT_SPELLINGS = {"Degrees": "degrees", "snapshots": "timesteps"}
+
+ATTRIBUTE_UNITS = {"marginal_cost_quadratic": "currency/MWh²"}
+"""Upstream gives a quadratic coefficient the unit of the linear one."""
 
 
 def normalise_unit(row: dict[str, str]) -> dict[str, str]:
     unit = row.get("unit")
     if unit is None:
         return row
-    return {**row, "unit": UNIT_SPELLINGS.get(unit, unit)}
+    unit = ATTRIBUTE_UNITS.get(row.get("attribute", ""), UNIT_SPELLINGS.get(unit, unit))
+    return {**row, "unit": unit}
 
 
 def content_hash(registry: dict[str, Any]) -> str:

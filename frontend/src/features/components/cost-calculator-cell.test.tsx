@@ -149,7 +149,7 @@ async function typeInto(
 async function enterCost(panel: ReturnType<typeof within>, per = "kW") {
 	await typeInto(panel, "Overnight cost", "2000");
 	await userEvent.click(panel.getByRole("button", { name: per }));
-	await typeInto(panel, "Discount rate", "5");
+	await typeInto(panel, "Discount rate", "0.05");
 	await typeInto(panel, "Lifetime", "30");
 }
 
@@ -170,7 +170,7 @@ test("Use writes the calculated capital cost as a draft edit on the cell", async
 				op: "update",
 				type: "generators",
 				name: "ES1-solar",
-				patch: { capital_cost: 130103 },
+				patch: { capital_cost: 130102.87016055314 },
 				before: { capital_cost: 5000 },
 			},
 		]),
@@ -179,7 +179,9 @@ test("Use writes the calculated capital cost as a draft edit on the cell", async
 	expect(
 		screen.queryByRole("textbox", { name: "Capital Cost" }),
 	).not.toBeInTheDocument();
-	expect(await cell("ES1-solar", "capital_cost")).toHaveTextContent("130,103");
+	expect(await cell("ES1-solar", "capital_cost")).toHaveTextContent(
+		"130,102.87016",
+	);
 });
 
 test("the calculated edit reverts like any other", async () => {
@@ -349,7 +351,7 @@ test("per km multiplies by the row's length as the draft leaves it", async () =>
 	await waitFor(() =>
 		expect(storedDraft()?.entries[0]?.patch).toEqual({
 			length: 50,
-			capital_cost: 6505140,
+			capital_cost: 6505143.508027657,
 		}),
 	);
 });

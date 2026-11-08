@@ -87,7 +87,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             name=SOLVER,
             value_type=SolveOptionType.STRING,
             default=HIGHS,
-            description="The solver linopy hands the model to.",
+            description="The solver that solves the model.",
         ),
         _build_highs_option(
             METHOD,

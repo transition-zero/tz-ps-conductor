@@ -116,7 +116,9 @@ export function nextFreeName(base: string, names: Iterable<string>): string {
 export function defaultPlaceholder(
 	field: FieldDescription,
 ): string | undefined {
-	return field.default === null || field.default === ""
+	return field.default === null ||
+		field.default === "" ||
+		field.default === "NaN"
 		? undefined
 		: `default ${String(field.default)}`;
 }

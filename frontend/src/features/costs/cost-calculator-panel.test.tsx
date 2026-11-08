@@ -169,7 +169,7 @@ async function typeInto(
 
 async function enterCost(
 	panel: ReturnType<typeof within>,
-	{ overnight = "2000", rate = "5", lifetime = "30" } = {},
+	{ overnight = "2000", rate = "0.05", lifetime = "30" } = {},
 ) {
 	await typeInto(panel, "Overnight cost", overnight);
 	await userEvent.click(panel.getByRole("button", { name: "kW" }));
@@ -184,7 +184,7 @@ function breakdown(panel: ReturnType<typeof within>) {
 		.map((item) => item.textContent);
 }
 
-test("2000 per kW at 5 % over 30 years on a full-year network writes 130103, and Save sends it", async () => {
+test("2000 per kW at 0.05 over 30 years on a full-year network writes 130102.87016055314, and Save sends it", async () => {
 	// Arrange
 	const sent = arrange();
 	await renderComponentGrid();
@@ -208,7 +208,7 @@ test("2000 per kW at 5 % over 30 years on a full-year network writes 130103, and
 	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 
 	// Assert
-	expect(shown).toBe("130103");
+	expect(shown).toBe("130102.87016055314");
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]).toMatchObject({
 		operations: [
@@ -216,7 +216,7 @@ test("2000 per kW at 5 % over 30 years on a full-year network writes 130103, and
 				op: "create",
 				type: "generators",
 				name: "ES1-new",
-				body: { capital_cost: 130103 },
+				body: { capital_cost: 130102.87016055314 },
 			},
 		],
 	});
@@ -237,7 +237,7 @@ test("the breakdown lists each factor, and the horizon scales a 168-step network
 	expect(breakdown(panel)).toEqual([
 		"Overnight cost2,000 currency/kW",
 		"kW to MW× 1,000",
-		"Annuity, 5 % over 30 years× 0.065051",
+		"Annuity, 0.05 over 30 years× 0.065051",
 		"FOM2 % a year",
 		"Annual cost170,103 currency/MW",
 		"Model horizon× 168 / 8,760",
@@ -245,7 +245,7 @@ test("the breakdown lists each factor, and the horizon scales a 168-step network
 	]);
 	await userEvent.click(panel.getByRole("button", { name: "Use" }));
 	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
-		"3262.25",
+		"3262.2468249969097",
 	);
 });
 
@@ -263,7 +263,7 @@ test("with the horizon switched off the annual cost is written", async () => {
 
 	// Assert
 	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
-		"130103",
+		"130102.87016055314",
 	);
 });
 
@@ -491,7 +491,7 @@ test("a decimal comma is refused rather than read as a thousands separator", asy
 	const panel = await openCalculator(sheet);
 
 	// Act
-	await enterCost(panel, { rate: "7,5" });
+	await enterCost(panel, { rate: "0,05" });
 
 	// Assert
 	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
@@ -522,7 +522,7 @@ test("per km multiplies by the length typed in the sheet", async () => {
 	const panel = await openCalculator(sheet);
 	await typeInto(panel, "Overnight cost", "2000");
 	await userEvent.click(panel.getByRole("button", { name: "kVA" }));
-	await typeInto(panel, "Discount rate", "5");
+	await typeInto(panel, "Discount rate", "0.05");
 	await typeInto(panel, "Lifetime", "30");
 
 	// Act
@@ -531,7 +531,7 @@ test("per km multiplies by the length typed in the sheet", async () => {
 
 	// Assert
 	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
-		"15612300",
+		"15612344.419266377",
 	);
 });
 
@@ -542,7 +542,7 @@ test("per km with no length set refuses with the reason", async () => {
 	const sheet = await openAdd("Add line");
 	const panel = await openCalculator(sheet);
 	await typeInto(panel, "Overnight cost", "2000");
-	await typeInto(panel, "Discount rate", "5");
+	await typeInto(panel, "Discount rate", "0.05");
 	await typeInto(panel, "Lifetime", "30");
 
 	// Act
@@ -573,7 +573,7 @@ test("the last inputs reopen for the same type and not for another", async () =>
 	arrange();
 	const first = await renderComponentGrid();
 	const panel = await openCalculator(await openAdd());
-	await enterCost(panel, { rate: "7", lifetime: "25" });
+	await enterCost(panel, { rate: "0.07", lifetime: "25" });
 	await userEvent.click(panel.getByRole("button", { name: "Millions" }));
 	await typeInto(panel, "FOM", "3");
 	await userEvent.click(panel.getByRole("button", { name: "Use" }));
@@ -590,7 +590,9 @@ test("the last inputs reopen for the same type and not for another", async () =>
 
 	// Assert
 	expect(otherValue).toBe("");
-	expect(same.getByRole("textbox", { name: "Discount rate" })).toHaveValue("7");
+	expect(same.getByRole("textbox", { name: "Discount rate" })).toHaveValue(
+		"0.07",
+	);
 	expect(same.getByRole("textbox", { name: "Lifetime" })).toHaveValue("25");
 	expect(same.getByRole("textbox", { name: "FOM" })).toHaveValue("3");
 	expect(same.getByRole("button", { name: "Millions" })).toHaveAttribute(
@@ -608,7 +610,7 @@ test("remembered inputs of the wrong shape are ignored", async () => {
 	// Arrange
 	arrange();
 	localStorage.setItem(
-		"composer.costs.PyPSA/generators",
+		"composer.costs.rate-per-unit.PyPSA/generators",
 		JSON.stringify({ rate: 7, lifetime: "25" }),
 	);
 	await renderComponentGrid();
@@ -618,6 +620,29 @@ test("remembered inputs of the wrong shape are ignored", async () => {
 
 	// Assert
 	expect(panel.getByRole("textbox", { name: "Lifetime" })).toHaveValue("");
+});
+
+test("a rate remembered as a percentage is not reopened as a per unit rate", async () => {
+	// Arrange
+	arrange();
+	localStorage.setItem(
+		"composer.costs.PyPSA/generators",
+		JSON.stringify({
+			scale: "units",
+			per: "kW",
+			rate: "5",
+			lifetime: "25",
+			fomKind: "percent",
+			fom: "",
+		}),
+	);
+	await renderComponentGrid();
+
+	// Act
+	const panel = await openCalculator(await openAdd());
+
+	// Assert
+	expect(panel.getByRole("textbox", { name: "Discount rate" })).toHaveValue("");
 });
 
 test("the calculator still works when storage is blocked", async () => {
@@ -655,6 +680,6 @@ test("the calculator still works when storage is blocked", async () => {
 
 	// Assert
 	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
-		"130103",
+		"130102.87016055314",
 	);
 });

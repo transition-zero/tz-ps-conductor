@@ -388,7 +388,7 @@
         {
           "attribute": "marginal_cost_quadratic",
           "type": "static or series",
-          "unit": "currency/MWh",
+          "unit": "currency/MWh\u00b2",
           "default": "0.",
           "description": "Quadratic marginal cost of production of 1 MWh.",
           "status": "Input (optional)"
@@ -524,7 +524,7 @@
         {
           "attribute": "min_up_time",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "0",
           "description": "Minimum number of snapshots for status to be 1. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -532,7 +532,7 @@
         {
           "attribute": "min_down_time",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "0",
           "description": "Minimum number of snapshots for status to be 0. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -540,7 +540,7 @@
         {
           "attribute": "up_time_before",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "1",
           "description": "Number of snapshots that the generator was online before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -548,7 +548,7 @@
         {
           "attribute": "down_time_before",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "0",
           "description": "Number of snapshots that the generator was offline before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Takes precedence over `up_time_before` if positive. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -1449,7 +1449,7 @@
         {
           "attribute": "marginal_cost_quadratic",
           "type": "static or series",
-          "unit": "currency/MWh",
+          "unit": "currency/MWh\u00b2",
           "default": "0.",
           "description": "Quadratic marginal cost for 1 MWh of consumption from `bus0`.",
           "status": "Input (optional)"
@@ -1537,7 +1537,7 @@
         {
           "attribute": "min_up_time",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "0",
           "description": "Minimum number of snapshots for status to be 1.  Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -1545,7 +1545,7 @@
         {
           "attribute": "min_down_time",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "0",
           "description": "Minimum number of snapshots for status to be 0.  Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -1553,7 +1553,7 @@
         {
           "attribute": "up_time_before",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "1",
           "description": "Number of snapshots that the link was online before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -1561,7 +1561,7 @@
         {
           "attribute": "down_time_before",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "0",
           "description": "Number of snapshots that the link was offline before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Takes precedence over `up_time_before` if positive. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -2092,7 +2092,7 @@
         {
           "attribute": "marginal_cost_quadratic",
           "type": "static or series",
-          "unit": "currency/MWh",
+          "unit": "currency/MWh\u00b2",
           "default": "0.",
           "description": "Quadratic marginal cost for 1 MWh of internal power `p`.",
           "status": "Input (optional)"
@@ -2148,7 +2148,7 @@
         {
           "attribute": "min_up_time",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "0",
           "description": "Minimum number of snapshots for status to be 1.  Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -2156,7 +2156,7 @@
         {
           "attribute": "min_down_time",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "0",
           "description": "Minimum number of snapshots for status to be 0.  Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -2164,7 +2164,7 @@
         {
           "attribute": "up_time_before",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "1",
           "description": "Number of snapshots that the process was online before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -2172,7 +2172,7 @@
         {
           "attribute": "down_time_before",
           "type": "int",
-          "unit": "snapshots",
+          "unit": "timesteps",
           "default": "0",
           "description": "Number of snapshots that the process was offline before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Takes precedence over `up_time_before` if positive. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
@@ -2757,7 +2757,7 @@
         {
           "attribute": "marginal_cost_quadratic",
           "type": "static or series",
-          "unit": "currency/MWh",
+          "unit": "currency/MWh\u00b2",
           "default": "0",
           "description": "Quadratic marginal cost of production (discharge) of 1 MWh.",
           "status": "Input (optional)"
@@ -3205,7 +3205,7 @@
         {
           "attribute": "marginal_cost_quadratic",
           "type": "static or series",
-          "unit": "currency/MWh",
+          "unit": "currency/MWh\u00b2",
           "default": "0",
           "description": "Quadratic marginal cost of net dispatch of 1 MWh.",
           "status": "Input (optional)"
@@ -4841,5 +4841,5 @@
       }
     ]
   },
-  "content_hash": "sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256"
+  "content_hash": "sha256:900bc3b31dd2ea2fa978eca56442eee0eb6874ce41eeb056d580fe6b03764aef"
 }
