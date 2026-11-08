@@ -548,6 +548,17 @@ test("cancelling the Delete confirmation keeps the panel open with its edits", a
 	expect(state.written).toEqual([]);
 });
 
+test("Add suggests the next free name", async () => {
+	// Arrange
+	arrange({ saved: [FACTOR, { ...PRICE, name: "New statistic 1" }] });
+
+	// Act
+	const panel = await openAdd();
+
+	// Assert
+	expect(panel.getByLabelText("Name")).toHaveValue("New statistic 2");
+});
+
 test("an Add panel has no Delete", async () => {
 	// Arrange
 	arrange();

@@ -8,7 +8,7 @@ import { type ReactNode, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
-import { nameRefusal } from "#/features/forms/names";
+import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { CheckWarnings } from "#/features/networks/check-warnings";
@@ -195,7 +195,12 @@ function CustomStatisticForm({
 
 	const form = useAppForm({
 		defaultValues: {
-			name: editing?.name ?? "",
+			name:
+				editing?.name ??
+				nextNewName(
+					"New statistic",
+					base.derivedValues.map(({ name }) => name),
+				),
 			unit: editing?.unit ?? "",
 			description: editing?.description ?? "",
 			expression: editing?.expression ?? "",
