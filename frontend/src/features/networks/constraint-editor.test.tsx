@@ -4,6 +4,7 @@ import { getListComponentsMockHandler } from "#/sdk/generated/components/compone
 import type { CheckedConstraint } from "#/sdk/generated/model/checkedConstraint";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { Constraint } from "#/sdk/generated/model/constraint";
+import type { ConstraintCheckProblem } from "#/sdk/generated/model/constraintCheckProblem";
 import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraints";
 import {
 	getCheckNetworkConstraintsMockHandler,
@@ -1177,7 +1178,11 @@ test("two problems are underlined, each over its own range", async () => {
 	await enter(box, TWO_PROBLEMS);
 
 	// Assert
-	await within(dialog).findAllByTestId("expression-underline");
+	await waitFor(() =>
+		expect(within(dialog).getAllByTestId("expression-underline")).toHaveLength(
+			2,
+		),
+	);
 	expect(
 		within(dialog)
 			.getAllByTestId("expression-underline")
@@ -1288,7 +1293,11 @@ test("a warning is underlined apart from an error", async () => {
 	await enter(box, TWO_PROBLEMS);
 
 	// Assert
-	await within(dialog).findAllByTestId("expression-underline");
+	await waitFor(() =>
+		expect(within(dialog).getAllByTestId("expression-underline")).toHaveLength(
+			2,
+		),
+	);
 	expect(
 		within(dialog)
 			.getAllByTestId("expression-underline")
@@ -1320,7 +1329,11 @@ test("the message of the problem at the caret shows in a live region, and follow
 	});
 	const { dialog, box } = await openAddDialog();
 	await enter(box, TWO_PROBLEMS);
-	await within(dialog).findAllByTestId("expression-underline");
+	await waitFor(() =>
+		expect(within(dialog).getAllByTestId("expression-underline")).toHaveLength(
+			2,
+		),
+	);
 	const panel = () =>
 		within(dialog).getByRole("region", { name: "At the cursor" });
 
@@ -1673,4 +1686,155 @@ test("accepting a function while insertText fires input at once leaves the curso
 	} finally {
 		Reflect.deleteProperty(document, "execCommand");
 	}
+});
+
+// Holds every check until the test answers it, with the same problems for each
+// constraint sent.
+function holdChecks() {
+	const held: {
+		expressions: string[];
+		answer: (problems: ConstraintCheckProblem[]) => void;
+	}[] = [];
+	server.use(
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const { constraints } = (await request.json()) as NetworkConstraints;
+			const problems = await new Promise<ConstraintCheckProblem[]>((answer) =>
+				held.push({
+					expressions: constraints.map(({ expression }) => expression),
+					answer,
+				}),
+			);
+			return {
+				constraints: constraints.map(({ name }) => ({
+					name,
+					problems,
+					quantities: [],
+				})),
+			};
+		}),
+	);
+	return held;
+}
+
+function unknownNames(box: HTMLElement) {
+	const overlay = box.parentElement?.querySelector("[aria-hidden]");
+	return [...(overlay?.querySelectorAll("[data-unknown]") ?? [])].map(
+		(span) => span.textContent,
+	);
+}
+
+const PRODUCT =
+	"Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number.";
+
+test("a product of two variables is refused at its operator while the check is held", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, "Generator.p * Generator.p_nom <= 5");
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(expect.stringContaining(PRODUCT)),
+	);
+	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
+		"*",
+	);
+	await waitFor(() => expect(held).toHaveLength(1));
+	held[0]?.answer([]);
+});
+
+test("once the check answers the text typed, its problems replace the browser's", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+	await enter(box, "Generator.p * Generator.p_nom <= 5");
+	await within(dialog).findByTestId("expression-underline");
+	await waitFor(() => expect(held).toHaveLength(1));
+
+	// Act
+	held[0]?.answer([
+		{ severity: "error", message: "The server says no.", position: 0, end: 9 },
+	]);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(dialog).getByTestId("expression-underline"),
+		).toHaveTextContent("Generator"),
+	);
+	expect(box).toHaveAccessibleDescription(
+		expect.stringContaining("The server says no."),
+	);
+	expect(box).not.toHaveAccessibleDescription(expect.stringContaining(PRODUCT));
+});
+
+test("a check that finds nothing clears the browser's refusal", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+	await enter(box, "Generator.p * Generator.p_nom <= 5");
+	await within(dialog).findByTestId("expression-underline");
+	await waitFor(() => expect(held).toHaveLength(1));
+
+	// Act
+	held[0]?.answer([]);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(dialog).queryByTestId("expression-underline"),
+		).not.toBeInTheDocument(),
+	);
+	expect(box).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("a type or an attribute the vocabulary does not hold is coloured as an error as it is typed", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	holdChecks();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(
+		box,
+		"sum(Generatr.p) + sum(Generator.pp) + sum(Link.p_nom) <= 5",
+	);
+
+	// Assert
+	await waitFor(() => expect(unknownNames(box)).toEqual(["Generatr", "pp"]));
+});
+
+test("typing fast sends one check and reads each named type's fields once", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const sent = countChecks();
+	const read: string[] = [];
+	server.events.on("request:start", ({ request }) => {
+		const path = new URL(request.url).pathname;
+		if (path.includes("/component-types/")) {
+			read.push(path.split("/").at(-1) ?? "");
+		}
+	});
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(Generator.p) + sum(Link.p_nom) <= 4000", {
+		delay: 10,
+	});
+	await new Promise((resolve) => setTimeout(resolve, CHECK_DELAY_MS + 300));
+
+	// Assert
+	server.events.removeAllListeners("request:start");
+	expect(sent).toEqual(["sum(Generator.p) + sum(Link.p_nom) <= 4000"]);
+	expect([...read].sort()).toEqual(["generators", "links"]);
 });

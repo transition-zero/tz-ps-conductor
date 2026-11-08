@@ -37,6 +37,11 @@ async function showLayer(field: Locator, layer: "textarea" | "overlay") {
 		for (const span of overlay.querySelectorAll<HTMLElement>("[data-syntax]")) {
 			span.style.color = "inherit";
 		}
+		for (const mark of overlay.querySelectorAll<HTMLElement>(
+			"[data-testid=expression-underline]",
+		)) {
+			mark.style.textDecoration = "none";
+		}
 		overlay.style.visibility = shown === "overlay" ? "visible" : "hidden";
 		area.style.color = shown === "textarea" ? ink : "transparent";
 	}, layer);
@@ -123,6 +128,51 @@ test.describe("the expression editor", () => {
 			});
 		}
 	}
+
+	test("the At the cursor region follows the caret moved by the arrow keys and by a click", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const names = await iberia(request, {
+			project: uniqueName(testInfo, "Iberia"),
+			network: "Iberia 2035",
+		});
+		await page.goto(networkUrl(names.project, names.network));
+		const { dialog, box } = await openAddConstraint(page);
+		const reading = dialog.getByRole("region", { name: "At the cursor" });
+		await box.fill("sum(Generator.p_nim) <= sum(Load.p_set)");
+		await expect(reading).not.toContainText("is not an attribute");
+
+		// Act
+		for (let step = 0; step < 24; step += 1) {
+			await box.press("ArrowLeft");
+		}
+
+		// Assert
+		await expect(reading).toContainText("is not an attribute");
+
+		// Act
+		for (let step = 0; step < 24; step += 1) {
+			await box.press("ArrowRight");
+		}
+
+		// Assert
+		await expect(reading).not.toContainText("is not an attribute");
+
+		// Act
+		const width = (await box.boundingBox())?.width ?? 0;
+		await box.click({ position: { x: 135, y: 12 } });
+
+		// Assert
+		await expect(reading).toContainText("is not an attribute");
+
+		// Act
+		await box.click({ position: { x: width - 4, y: 12 } });
+
+		// Assert
+		await expect(reading).not.toContainText("is not an attribute");
+	});
 
 	test("colours an expression in the editor and in the constraints and statistics lists @visual", async ({
 		page,
