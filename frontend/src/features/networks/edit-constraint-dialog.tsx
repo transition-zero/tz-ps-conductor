@@ -248,8 +248,6 @@ function ConstraintForm({
 				: syntaxRefusal(checking.expression),
 		[checking.expression],
 	);
-	const syntax =
-		checking.expression === expression ? settledRefusal : undefined;
 	const check = useQuery({
 		...constraintCheckQueryOptions(network, sent),
 		enabled:
@@ -264,9 +262,11 @@ function ConstraintForm({
 			? check.data.constraints[at]
 			: undefined;
 	const problems = useExpressionProblems({
+		network,
+		mode: "constraint",
+		vocabulary: quantities,
 		expression,
 		cursor,
-		syntax,
 		refused,
 		problems: checked?.problems,
 		evaluation: undefined,
@@ -378,6 +378,7 @@ function ConstraintForm({
 									onCursorChange={setCursor}
 									aria-describedby={readingId}
 									underlines={problems.located}
+									unknown={problems.unknown}
 								/>
 							</FieldControl>
 							<CheckWarnings warnings={problems.warnings} />

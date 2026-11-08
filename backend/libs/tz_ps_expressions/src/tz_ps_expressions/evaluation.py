@@ -14,7 +14,7 @@ import numpy.typing as npt
 
 from tz_ps_expressions._checks import ConstraintLookup, build_derived_shape, is_one_name
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
-from tz_ps_expressions._messages import list_functions
+from tz_ps_expressions._functions import list_functions
 from tz_ps_expressions._tree import (
     Call,
     Comparator,
@@ -96,7 +96,7 @@ class ValueSource(ConstraintLookup, Protocol):
 
     @property
     def timestep_weights(self) -> FloatGrid:
-        """The hours each timestep stands for, which a sum over time multiplies by."""
+        """The weighting of each timestep, which a sum over time multiplies by."""
         ...
 
     @property
@@ -216,7 +216,7 @@ class _Calculation:
 
     def _build_call(self, node: Call) -> Cells:
         match node.function:
-            case "hours":
+            case "total_timestep_weight":
                 return _build_scalar(float(self._source.timestep_weights.sum()), is_held=True)
             case "objective":
                 objective = self._source.objective
@@ -337,9 +337,9 @@ class _Calculation:
     def _build_built_in(self, function: str, selection: Selection | None, call: Call) -> Cells:
         match function:
             case "capacity_factor":
-                hours = float(self._source.timestep_weights.sum())
+                weight = float(self._source.timestep_weights.sum())
                 capacity = self._read_measure(_OPTIMAL_CAPACITY, selection)
-                return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, hours)
+                return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, weight)
             case "market_value":
                 revenue = self._read_energy(_REVENUE, selection)
                 return _build_ratio(revenue, self._read_energy(_SUPPLY, selection), 1.0)

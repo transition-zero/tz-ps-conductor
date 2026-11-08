@@ -729,8 +729,10 @@ test("a problem over a whole call underlines the whole call", async () => {
 	await enter(panel, "Expression", "sum(Generator.p)");
 
 	// Assert
-	expect((await panel.findByTestId("expression-underline")).textContent).toBe(
-		"sum(Generator.p)",
+	await waitFor(() =>
+		expect(panel.getByTestId("expression-underline").textContent).toBe(
+			"sum(Generator.p)",
+		),
 	);
 });
 
@@ -754,7 +756,9 @@ test("the caret's problem shows in the live region of the panel", async () => {
 	const dialog = await openAdd();
 	await enter(dialog, "Name", "Total");
 	await enter(dialog, "Expression", MIXED);
-	await dialog.findAllByTestId("expression-underline");
+	await waitFor(() =>
+		expect(dialog.getAllByTestId("expression-underline")).toHaveLength(2),
+	);
 	const reading = () => dialog.getByRole("region", { name: "At the cursor" });
 
 	// Act

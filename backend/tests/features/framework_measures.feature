@@ -21,7 +21,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | capacity_factor | p.u.         | components       |
       | curtailment     | MWh          | components, time |
       | market_value    | currency/MWh | components       |
-      | hours           | h            |                  |
+      | total_timestep_weight | unitless     |                  |
       | objective       | currency     |                  |
 
   Scenario: Calliope publishes only the measures and built-ins it provides
@@ -38,8 +38,46 @@ Feature: Publishing the measures and built-ins a derived value may call
     And the framework's built-ins are
       | name            | unit     | dimensions |
       | capacity_factor | unitless | components |
-      | hours           | h        |            |
+      | total_timestep_weight | unitless |            |
       | objective       | cost     |            |
+
+  Scenario: PyPSA describes the arguments and the purpose of each measure and built-in
+    Given a running API against an empty warehouse
+    When the measures of framework "pypsa" are read
+    Then the API answers 200
+    And the framework's measures are described as
+      | name               | arguments   | description                                                    |
+      | optimal_capacity   | components? | The capacity the solve chose for each component.               |
+      | installed_capacity | components? | The capacity each component had before the solve.              |
+      | supply             | components? | The energy each component put into the system in each timestep. |
+      | withdrawal         | components? | The energy each component took out of the system in each timestep. |
+      | capex              | components? | The capital cost of each component's capacity.                 |
+      | opex               | components? | The operating cost of each component in each timestep.         |
+      | revenue            | components? | What each component earned at the market price in each timestep. |
+    And the framework's built-ins are described as
+      | name            | arguments   | description                                                                  |
+      | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
+      | curtailment     | components? | The energy each component could have supplied but did not, in each timestep. |
+      | market_value    | components? | The average price each component's supply earned, which is revenue over supply. |
+      | total_timestep_weight           |             | The sum of the timestep weightings.                                                    |
+      | objective       |             | The objective value of the solve.                                            |
+
+  Scenario: Calliope describes the measures and built-ins it provides
+    Given a running API against an empty warehouse
+    When the measures of framework "calliope" are read
+    Then the API answers 200
+    And the framework's measures are described as
+      | name             | arguments   | description                                                         |
+      | optimal_capacity | components? | The capacity the solve chose for each component.                    |
+      | supply           | components? | The energy each component put into the system in each timestep.     |
+      | withdrawal       | components? | The energy each component took out of the system in each timestep.  |
+      | capex            | components? | The capital cost of each component's capacity.                      |
+      | opex             | components? | The operating cost of each component in each timestep.              |
+    And the framework's built-ins are described as
+      | name            | arguments   | description                                                                  |
+      | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
+      | total_timestep_weight           |             | The sum of the timestep weightings.                                                    |
+      | objective       |             | The objective value of the solve.                                            |
 
   Scenario: A framework that provides no measures publishes none
     Given a running API against an empty warehouse

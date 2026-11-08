@@ -12,7 +12,7 @@ import {
 } from "#/sdk/generated/runs/runs.msw";
 import { captureDownloads } from "#/test/download";
 import { expressionOf } from "#/test/expression";
-import { network, run, runPage } from "#/test/fixtures";
+import { measureDescription, network, run, runPage } from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import {
 	act,
@@ -313,7 +313,7 @@ describe("Custom statistics", () => {
 			derived({
 				name: "Firm share",
 				expression:
-					'sum(supply(Generator)) / sum(supply(Generator[carrier="gas"])) * mean(capacity_factor(Generator)) / hours()',
+					'sum(supply(Generator)) / sum(supply(Generator[carrier="gas"])) * mean(capacity_factor(Generator)) / total_timestep_weight()',
 			}),
 		]);
 
@@ -329,7 +329,11 @@ describe("Custom statistics", () => {
 			within(units)
 				.getAllByRole("listitem")
 				.map((item) => item.textContent),
-		).toEqual(["supply MWh", "capacity_factor p.u.", "hours h"]);
+		).toEqual([
+			"supply MWh",
+			"capacity_factor p.u.",
+			"total_timestep_weight unitless",
+		]);
 	});
 
 	test("a Calliope custom statistic shows the framework's own word for each unit", async () => {
@@ -338,13 +342,14 @@ describe("Custom statistics", () => {
 		server.use(
 			getGetFrameworkMeasuresMockHandler({
 				measures: [
-					{
-						name: "supply",
-						unit: "energy",
-						dimensions: ["components", "time"],
-					},
+					measureDescription(
+						"supply",
+						"energy",
+						["components", "time"],
+						"Supply.",
+					),
 				],
-				built_ins: [{ name: "objective", unit: "cost", dimensions: [] }],
+				built_ins: [measureDescription("objective", "cost", [], "Objective.")],
 			}),
 		);
 		arrangeDerived([

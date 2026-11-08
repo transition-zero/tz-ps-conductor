@@ -4,7 +4,8 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
-from tz_ps_expressions._messages import build_check_message, list_functions
+from tz_ps_expressions._functions import find_function, list_functions
+from tz_ps_expressions._messages import build_check_message
 from tz_ps_expressions._tree import (
     Call,
     Comparison,
@@ -197,8 +198,7 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
         return _build_checked_where(node, rules)
     if function not in collapsing | inputs_only:
         raise _build_error("unknown_function", node.position, node.end, function=function)
-    if len(node.arguments) != 1:
-        raise _build_error("arguments", node.position, node.end, function=function)
+    _validate_arity(node)
     if node.over is not None and node.over_position is not None:
         if function not in collapsing:
             raise _build_over_error("over_function", node, function=function)
@@ -221,12 +221,19 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     return _Checked(Shape(False, False), argument.variable, None)
 
 
+def _validate_arity(node: Call) -> None:
+    signature = find_function(node.function)
+    assert signature is not None
+    if signature.min_arguments <= len(node.arguments) <= signature.max_arguments:
+        return
+    raise _build_error(signature.arity_message, node.position, node.end, function=node.function)
+
+
 def _build_checked_run_level(node: Call) -> _Checked:
-    """``hours()`` and ``objective()`` are one number for the whole run."""
+    """``total_timestep_weight()`` and ``objective()`` are one number for the whole run."""
     if node.over is not None and node.over_position is not None:
         raise _build_over_error("over_function", node, function=node.function)
-    if node.arguments:
-        raise _build_error("no_arguments", node.position, node.end, function=node.function)
+    _validate_arity(node)
     return _SCALAR
 
 
@@ -237,8 +244,7 @@ def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
         raise _build_error("condition_in_constraint", node.position, node.end)
     if node.over is not None and node.over_position is not None:
         raise _build_over_error("over_function", node, function=node.function)
-    if len(node.arguments) not in (2, 3):
-        raise _build_error("where_arguments", node.position, node.end)
+    _validate_arity(node)
     condition, *values = node.arguments
     checked = _build_checked_test(condition, rules, _WHERE)
     for value in values:

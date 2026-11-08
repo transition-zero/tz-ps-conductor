@@ -815,7 +815,7 @@
       "valid": true
     },
     {
-      "text": "objective() / hours()",
+      "text": "objective() / total_timestep_weight()",
       "valid": true
     },
     {
@@ -1255,18 +1255,18 @@
         }
       },
       {
-        "text": "sum(Generator.p) <= 5 * hours()",
+        "text": "sum(Generator.p) <= 5 * total_timestep_weight()",
         "shape": {
           "components": false,
           "time": false
         }
       },
       {
-        "text": "hours(Generator.p) >= 1",
+        "text": "total_timestep_weight(Generator.p) >= 1",
         "refusal": {
           "position": 0,
-          "end": 18,
-          "message": "`hours` takes nothing."
+          "end": 34,
+          "message": "`total_timestep_weight` takes nothing."
         }
       },
       {
@@ -1299,6 +1299,346 @@
           "position": 4,
           "end": 18,
           "message": "Name an attribute after `Generator`."
+        }
+      }
+    ],
+    "measures": {
+      "optimal_capacity": {
+        "over_time": false
+      },
+      "installed_capacity": {
+        "over_time": false
+      },
+      "supply": {
+        "over_time": true
+      },
+      "withdrawal": {
+        "over_time": true
+      },
+      "capex": {
+        "over_time": false
+      },
+      "opex": {
+        "over_time": true
+      },
+      "revenue": {
+        "over_time": true
+      },
+      "capacity_factor": {
+        "over_time": false
+      },
+      "curtailment": {
+        "over_time": true
+      },
+      "market_value": {
+        "over_time": false
+      }
+    },
+    "derived": [
+      {
+        "text": "Bus.marginal_price",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "Generator.p_nom_opt",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "Generator.p * Generator.p_max_pu",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "Generator.p / Generator.p_nom",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "max(Generator.p)",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "supply(Generator[carrier=\"wind\"])",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "optimal_capacity(Generator[\"gas\"])",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "capex()",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "capacity_factor(Generator)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "market_value(Generator[\"wind\"])",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "curtailment()",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "count(Bus.marginal_price > 100)",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "count(Bus.marginal_price > 100, over=time)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "mean(Bus.marginal_price < 0 or Bus.marginal_price > 100, over=components)",
+        "shape": {
+          "components": false,
+          "time": true
+        }
+      },
+      {
+        "text": "count(0 < Bus.marginal_price, over=components)",
+        "shape": {
+          "components": false,
+          "time": true
+        }
+      },
+      {
+        "text": "where(Generator.p > 0, Generator.p_nom_opt)",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "where(Generator.p_nom_opt > 0, Generator.p_nom_opt, 0)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "objective()",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "objective() / total_timestep_weight()",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "sum(supply(Generator), over=time)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "sum(opex(), over=components)",
+        "shape": {
+          "components": false,
+          "time": true
+        }
+      },
+      {
+        "text": "sum(supply(Generator[carrier like \"wind*\"]) * Generator.bus.marginal_price) / sum(supply(Generator[carrier like \"wind*\"]))",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "supply(Generator.p)",
+        "refusal": {
+          "position": 0,
+          "end": 19,
+          "message": "`supply` takes components, or nothing for all of them."
+        }
+      },
+      {
+        "text": "supply(Generator, Link)",
+        "refusal": {
+          "position": 0,
+          "end": 23,
+          "message": "`supply` takes one value."
+        }
+      },
+      {
+        "text": "supply(Generator, over=time)",
+        "refusal": {
+          "position": 23,
+          "end": 27,
+          "message": "`supply` takes no `over=`."
+        }
+      },
+      {
+        "text": "objective(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 20,
+          "message": "`objective` takes nothing."
+        }
+      },
+      {
+        "text": "total_timestep_weight(over=time)",
+        "refusal": {
+          "position": 27,
+          "end": 31,
+          "message": "`total_timestep_weight` takes no `over=`."
+        }
+      },
+      {
+        "text": "(Bus.marginal_price > 100)",
+        "refusal": {
+          "position": 1,
+          "end": 25,
+          "message": "A condition can be used only inside `count`, `mean` or `where`."
+        }
+      },
+      {
+        "text": "sum(Bus.marginal_price > 100)",
+        "refusal": {
+          "position": 4,
+          "end": 28,
+          "message": "A condition can be used only inside `count`, `mean` or `where`."
+        }
+      },
+      {
+        "text": "2 * (Bus.marginal_price > 1 and Bus.marginal_price < 9)",
+        "refusal": {
+          "position": 5,
+          "end": 54,
+          "message": "A condition can be used only inside `count`, `mean` or `where`."
+        }
+      },
+      {
+        "text": "count((Bus.marginal_price > 1) > 0)",
+        "refusal": {
+          "position": 7,
+          "end": 29,
+          "message": "A condition can be used only inside `count`, `mean` or `where`."
+        }
+      },
+      {
+        "text": "where(Bus.marginal_price > 1, Bus.marginal_price < 9)",
+        "refusal": {
+          "position": 30,
+          "end": 52,
+          "message": "A condition can be used only inside `count`, `mean` or `where`."
+        }
+      },
+      {
+        "text": "where(Bus.marginal_price, 1)",
+        "refusal": {
+          "position": 6,
+          "end": 24,
+          "message": "`where` takes a condition, such as `Bus.marginal_price > 100`."
+        }
+      },
+      {
+        "text": "count(Bus.marginal_price > 1 and Bus.marginal_price)",
+        "refusal": {
+          "position": 33,
+          "end": 51,
+          "message": "`and` takes a condition, such as `Bus.marginal_price > 100`."
+        }
+      },
+      {
+        "text": "count(not Bus.marginal_price)",
+        "refusal": {
+          "position": 10,
+          "end": 28,
+          "message": "`not` takes a condition, such as `Bus.marginal_price > 100`."
+        }
+      },
+      {
+        "text": "where(Bus.marginal_price > 1)",
+        "refusal": {
+          "position": 0,
+          "end": 29,
+          "message": "`where` takes a condition and one or two values."
+        }
+      },
+      {
+        "text": "where(Bus.marginal_price > 1, 1, 2, 3)",
+        "refusal": {
+          "position": 0,
+          "end": 38,
+          "message": "`where` takes a condition and one or two values."
+        }
+      },
+      {
+        "text": "where(Bus.marginal_price > 1, 1, over=time)",
+        "refusal": {
+          "position": 38,
+          "end": 42,
+          "message": "`where` takes no `over=`."
+        }
+      },
+      {
+        "text": "cost(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 15,
+          "message": "There is no function `cost`."
+        }
+      },
+      {
+        "text": "Generator[carrier=\"x\"]",
+        "refusal": {
+          "position": 0,
+          "end": 22,
+          "message": "Name an attribute after `Generator`."
+        }
+      },
+      {
+        "text": "Generator.p_nim",
+        "refusal": {
+          "position": 10,
+          "end": 15,
+          "message": "`Generator.p_nim` is not an attribute."
         }
       }
     ]

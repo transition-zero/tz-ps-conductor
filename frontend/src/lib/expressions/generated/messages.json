@@ -68,16 +68,5 @@
     "condition_wanted": "`{word}` takes a condition, such as `Bus.marginal_price > 100`.",
     "where_arguments": "`where` takes a condition and one or two values.",
     "no_arguments": "`{function}` takes nothing."
-  },
-  "functions": {
-    "collapsing": ["sum", "mean", "min", "max", "count"],
-    "inputs_only": ["min", "max", "count", "abs"],
-    "elementwise": ["abs"],
-    "conditional": ["count", "mean", "where"],
-    "run_level": ["hours", "objective"],
-    "results": [
-      "optimal_capacity", "installed_capacity", "supply", "withdrawal", "capex", "opex", "revenue",
-      "capacity_factor", "curtailment", "market_value", "objective"
-    ]
   }
 }

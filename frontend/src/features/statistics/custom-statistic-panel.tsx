@@ -318,8 +318,6 @@ function CustomStatisticForm({
 				: syntaxRefusal(checking.expression, "derived"),
 		[checking.expression],
 	);
-	const syntax =
-		checking.expression === expression ? settledRefusal : undefined;
 	const check = useQuery({
 		...derivedValueCheckQueryOptions(network, sent),
 		enabled:
@@ -362,9 +360,11 @@ function CustomStatisticForm({
 			? calculation.data.derived_values[0]
 			: undefined;
 	const problems = useExpressionProblems({
+		network,
+		mode: "derived",
+		vocabulary: vocabulary.data?.quantities ?? [],
 		expression,
 		cursor,
-		syntax,
 		refused,
 		problems: checked?.problems,
 		evaluation: calculated?.problem,
@@ -498,6 +498,7 @@ function CustomStatisticForm({
 										onCursorChange={setCursor}
 										aria-describedby={readingId}
 										underlines={problems.located}
+										unknown={problems.unknown}
 									/>
 								</FieldControl>
 								<CheckWarnings warnings={problems.warnings} />
