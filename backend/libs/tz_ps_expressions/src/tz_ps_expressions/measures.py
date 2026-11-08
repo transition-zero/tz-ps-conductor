@@ -166,7 +166,7 @@ def find_built_in(name: str) -> Measure | None:
     return next((built_in for built_in in BUILT_INS if built_in.name == name), None)
 
 
-def _describe_function(name: str) -> str:
+def _read_function_description(name: str) -> str:
     signature = find_function(name)
     assert signature is not None
     return signature.description
@@ -175,7 +175,7 @@ def _describe_function(name: str) -> str:
 RUN_LEVEL_BUILT_INS = (
     Measure(
         "hours",
-        _describe_function("hours"),
+        _read_function_description("hours"),
         HOUR,
         False,
         frozenset({PYPSA, CALLIOPE}),
@@ -183,7 +183,7 @@ RUN_LEVEL_BUILT_INS = (
     ),
     Measure(
         "objective",
-        _describe_function("objective"),
+        _read_function_description("objective"),
         CURRENCY,
         False,
         frozenset({PYPSA, CALLIOPE}),

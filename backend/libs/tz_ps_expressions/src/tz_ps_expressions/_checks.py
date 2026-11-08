@@ -198,7 +198,7 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
         return _build_checked_where(node, rules)
     if function not in collapsing | inputs_only:
         raise _build_error("unknown_function", node.position, node.end, function=function)
-    _check_arity(node)
+    _validate_arity(node)
     if node.over is not None and node.over_position is not None:
         if function not in collapsing:
             raise _build_over_error("over_function", node, function=function)
@@ -221,7 +221,7 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     return _Checked(Shape(False, False), argument.variable, None)
 
 
-def _check_arity(node: Call) -> None:
+def _validate_arity(node: Call) -> None:
     signature = find_function(node.function)
     assert signature is not None
     if signature.min_arguments <= len(node.arguments) <= signature.max_arguments:
@@ -233,7 +233,7 @@ def _build_checked_run_level(node: Call) -> _Checked:
     """``hours()`` and ``objective()`` are one number for the whole run."""
     if node.over is not None and node.over_position is not None:
         raise _build_over_error("over_function", node, function=node.function)
-    _check_arity(node)
+    _validate_arity(node)
     return _SCALAR
 
 
@@ -244,7 +244,7 @@ def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
         raise _build_error("condition_in_constraint", node.position, node.end)
     if node.over is not None and node.over_position is not None:
         raise _build_over_error("over_function", node, function=node.function)
-    _check_arity(node)
+    _validate_arity(node)
     condition, *values = node.arguments
     checked = _build_checked_test(condition, rules, _WHERE)
     for value in values:
