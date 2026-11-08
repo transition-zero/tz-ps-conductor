@@ -73,7 +73,7 @@ def _refusal_of(text: str, framework: str = "pypsa", *, has_network: bool = Fals
         ("where(Generator.p > 0, Generator.p_nom_opt)", (True, True)),
         ("where(Generator.p_nom_opt > 0, Generator.p_nom_opt, 0)", (True, False)),
         ("objective()", (False, False)),
-        ("objective() / hours()", (False, False)),
+        ("objective() / total_timestep_weight()", (False, False)),
         ("sum(supply(Generator), over=time)", (True, False)),
         ("sum(opex(), over=components)", (False, True)),
         (
@@ -100,7 +100,7 @@ def test_a_derived_value_reads_results_and_measures_by_shape(
         ("supply(Generator, Link)", "0-23: `supply` takes one value."),
         ("supply(Generator, over=time)", "23-27: `supply` takes no `over=`."),
         ("objective(Generator)", "0-20: `objective` takes nothing."),
-        ("hours(over=time)", "11-15: `hours` takes no `over=`."),
+        ("total_timestep_weight(over=time)", "27-31: `total_timestep_weight` takes no `over=`."),
         (
             "(Bus.marginal_price > 100)",
             "1-25: A condition can be used only inside `count`, `mean` or `where`.",
@@ -184,4 +184,6 @@ def test_a_measure_aligns_by_component_with_the_other_side() -> None:
 
 def test_objective_is_read_on_any_framework() -> None:
     # Act
-    validate_derived_measures(parse_derived_value("objective() / hours()"), "calliope")
+    validate_derived_measures(
+        parse_derived_value("objective() / total_timestep_weight()"), "calliope"
+    )

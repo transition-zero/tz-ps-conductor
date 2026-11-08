@@ -313,7 +313,7 @@ describe("Custom statistics", () => {
 			derived({
 				name: "Firm share",
 				expression:
-					'sum(supply(Generator)) / sum(supply(Generator[carrier="gas"])) * mean(capacity_factor(Generator)) / hours()',
+					'sum(supply(Generator)) / sum(supply(Generator[carrier="gas"])) * mean(capacity_factor(Generator)) / total_timestep_weight()',
 			}),
 		]);
 
@@ -329,7 +329,11 @@ describe("Custom statistics", () => {
 			within(units)
 				.getAllByRole("listitem")
 				.map((item) => item.textContent),
-		).toEqual(["supply MWh", "capacity_factor p.u.", "hours h"]);
+		).toEqual([
+			"supply MWh",
+			"capacity_factor p.u.",
+			"total_timestep_weight h",
+		]);
 	});
 
 	test("a Calliope custom statistic shows the framework's own word for each unit", async () => {

@@ -21,7 +21,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | capacity_factor | p.u.         | components       |
       | curtailment     | MWh          | components, time |
       | market_value    | currency/MWh | components       |
-      | hours           | h            |                  |
+      | total_timestep_weight           | h            |                  |
       | objective       | currency     |                  |
 
   Scenario: Calliope publishes only the measures and built-ins it provides
@@ -38,7 +38,7 @@ Feature: Publishing the measures and built-ins a derived value may call
     And the framework's built-ins are
       | name            | unit     | dimensions |
       | capacity_factor | unitless | components |
-      | hours           | h        |            |
+      | total_timestep_weight           | h        |            |
       | objective       | cost     |            |
 
   Scenario: PyPSA describes the arguments and the purpose of each measure and built-in
@@ -59,7 +59,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
       | curtailment     | components? | The energy each component could have supplied but did not, in each timestep. |
       | market_value    | components? | The average price each component's supply earned, which is revenue over supply. |
-      | hours           |             | The hours the run covers.                                                    |
+      | total_timestep_weight           |             | The sum of the timestep weightings.                                                    |
       | objective       |             | The objective value of the solve.                                            |
 
   Scenario: Calliope describes the measures and built-ins it provides
@@ -76,7 +76,7 @@ Feature: Publishing the measures and built-ins a derived value may call
     And the framework's built-ins are described as
       | name            | arguments   | description                                                                  |
       | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
-      | hours           |             | The hours the run covers.                                                    |
+      | total_timestep_weight           |             | The sum of the timestep weightings.                                                    |
       | objective       |             | The objective value of the solve.                                            |
 
   Scenario: A framework that provides no measures publishes none

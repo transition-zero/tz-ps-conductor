@@ -404,7 +404,12 @@ export function pypsaMeasures(): FrameworkMeasures {
 				each,
 				"The average price each component's supply earned, which is revenue over supply.",
 			),
-			measureDescription("hours", "h", [], "The hours the run covers."),
+			measureDescription(
+				"total_timestep_weight",
+				"h",
+				[],
+				"The sum of the timestep weightings.",
+			),
 			measureDescription(
 				"objective",
 				"currency",

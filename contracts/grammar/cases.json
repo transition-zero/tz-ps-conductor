@@ -815,7 +815,7 @@
       "valid": true
     },
     {
-      "text": "objective() / hours()",
+      "text": "objective() / total_timestep_weight()",
       "valid": true
     },
     {
@@ -1255,18 +1255,18 @@
         }
       },
       {
-        "text": "sum(Generator.p) <= 5 * hours()",
+        "text": "sum(Generator.p) <= 5 * total_timestep_weight()",
         "shape": {
           "components": false,
           "time": false
         }
       },
       {
-        "text": "hours(Generator.p) >= 1",
+        "text": "total_timestep_weight(Generator.p) >= 1",
         "refusal": {
           "position": 0,
-          "end": 18,
-          "message": "`hours` takes nothing."
+          "end": 34,
+          "message": "`total_timestep_weight` takes nothing."
         }
       },
       {

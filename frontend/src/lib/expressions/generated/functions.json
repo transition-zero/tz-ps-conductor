@@ -86,7 +86,7 @@
       "in_constraint": false,
       "description": "The value where the condition holds, else otherwise, else nothing."
     },
-    "hours": {
+    "total_timestep_weight": {
       "arguments": [],
       "over": false,
       "condition": false,
@@ -94,7 +94,7 @@
       "elementwise": false,
       "run_level": true,
       "in_constraint": false,
-      "description": "The hours the run covers."
+      "description": "The sum of the timestep weightings."
     },
     "objective": {
       "arguments": [],

@@ -230,7 +230,7 @@ def _validate_arity(node: Call) -> None:
 
 
 def _build_checked_run_level(node: Call) -> _Checked:
-    """``hours()`` and ``objective()`` are one number for the whole run."""
+    """``total_timestep_weight()`` and ``objective()`` are one number for the whole run."""
     if node.over is not None and node.over_position is not None:
         raise _build_over_error("over_function", node, function=node.function)
     _validate_arity(node)

@@ -541,7 +541,12 @@ test("the custom statistic editor offers a Calliope measure and the run-level bu
 			],
 			built_ins: [
 				measureDescription("objective", "cost", [], "Objective."),
-				measureDescription("hours", "h", [], "Hours."),
+				measureDescription(
+					"total_timestep_weight",
+					"h",
+					[],
+					"The sum of the timestep weightings.",
+				),
 			],
 		}),
 	);
@@ -570,7 +575,11 @@ test("the custom statistic editor offers every component type, and a type's resu
 
 	// Assert
 	await waitFor(() =>
-		expect(optionLabels()).toEqual(["Generator", "GlobalConstraint"]),
+		expect(optionLabels()).toEqual([
+			"Generator",
+			"GlobalConstraint",
+			"total_timestep_weighth",
+		]),
 	);
 	await userEvent.keyboard("{Enter}.");
 	await waitFor(() =>

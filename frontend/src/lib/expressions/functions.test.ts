@@ -30,14 +30,14 @@ test("completion offers each function the table names, in its order", () => {
 		"count",
 		"abs",
 		"where",
-		"hours",
+		"total_timestep_weight",
 		"objective",
 	]);
 });
 
 test.each(
 	Object.keys(SHARED.functions).filter(
-		(name) => !["where", "hours", "objective"].includes(name),
+		(name) => !["where", "total_timestep_weight", "objective"].includes(name),
 	),
 )("a call of %s with two arguments is refused as taking one value", (name) => {
 	// Act

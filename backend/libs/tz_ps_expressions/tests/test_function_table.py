@@ -20,7 +20,17 @@ from tz_ps_expressions.measures import (
 from tz_ps_testing.paths import REPOSITORY
 
 TABLE = REPOSITORY / "contracts" / "grammar" / "functions.json"
-LANGUAGE_FUNCTIONS = {"sum", "mean", "min", "max", "count", "abs", "where", "hours", "objective"}
+LANGUAGE_FUNCTIONS = {
+    "sum",
+    "mean",
+    "min",
+    "max",
+    "count",
+    "abs",
+    "where",
+    "total_timestep_weight",
+    "objective",
+}
 
 
 class _Lookup:
@@ -48,10 +58,10 @@ def test_the_table_names_each_language_function_and_no_other() -> None:
     assert set(table["functions"]) == LANGUAGE_FUNCTIONS
 
 
-def test_the_table_lists_as_results_every_measure_and_built_in_but_hours() -> None:
+def test_the_table_lists_as_results_every_measure_and_built_in_but_total_timestep_weight() -> None:
     # Arrange
     named = [measure.name for measure in (*MEASURES, *BUILT_INS, *RUN_LEVEL_BUILT_INS)]
-    named.remove("hours")
+    named.remove("total_timestep_weight")
 
     # Act
     results = json.loads(TABLE.read_text(encoding="utf-8"))["results"]
@@ -84,13 +94,21 @@ def test_changing_a_functions_arguments_in_the_table_changes_its_arity_refusal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    assert _refusal_of("hours(1)") == "`hours` takes nothing."
+    assert _refusal_of("total_timestep_weight(1)") == "`total_timestep_weight` takes nothing."
     table: dict[str, Any] = json.loads(TABLE.read_text(encoding="utf-8"))
-    table["functions"]["hours"]["arguments"] = ["value"]
+    table["functions"]["total_timestep_weight"]["arguments"] = ["value"]
     monkeypatch.setattr(functions, "_load_table", lambda: table)
 
     # Act
-    message = _refusal_of("hours()")
+    message = _refusal_of("total_timestep_weight()")
 
     # Assert
-    assert message == "`hours` takes one value."
+    assert message == "`total_timestep_weight` takes one value."
+
+
+def test_hours_is_refused_as_an_unknown_function() -> None:
+    # Act
+    message = _refusal_of("objective() / hours()")
+
+    # Assert
+    assert message == "There is no function `hours`."

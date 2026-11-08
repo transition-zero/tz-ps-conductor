@@ -156,10 +156,11 @@ BUILT_INS = (
         is_priced=True,
     ),
 )
-"""``capacity_factor``: supply over the horizon over optimal capacity times its hours.
-``curtailment``: what the component, a generator or a link, could have supplied (``p_max_pu`` times
-``p_nom_opt``) less what it did (``p``), each timestep. ``market_value``: revenue over
-supply. A component a measure holds no row of, or whose divisor is zero, is a gap."""
+"""``capacity_factor``: supply over the horizon over optimal capacity times the total
+timestep weight. ``curtailment``: what the component, a generator or a link, could have
+supplied (``p_max_pu`` times ``p_nom_opt``) less what it did (``p``), each timestep.
+``market_value``: revenue over supply. A component a measure holds no row of, or whose
+divisor is zero, is a gap."""
 
 
 def find_built_in(name: str) -> Measure | None:
@@ -174,8 +175,8 @@ def _read_function_description(name: str) -> str:
 
 RUN_LEVEL_BUILT_INS = (
     Measure(
-        "hours",
-        _read_function_description("hours"),
+        "total_timestep_weight",
+        _read_function_description("total_timestep_weight"),
         HOUR,
         False,
         frozenset({PYPSA, CALLIOPE}),
@@ -191,8 +192,9 @@ RUN_LEVEL_BUILT_INS = (
         framework_units={CALLIOPE: COST},
     ),
 )
-"""Declared for their units alone: the checker and the evaluator handle ``hours()`` and
-``objective()`` by name, as the grammar's ``run_level`` functions."""
+"""Declared for their units alone: the checker and the evaluator handle
+``total_timestep_weight()`` and ``objective()`` by name, as the grammar's ``run_level``
+functions."""
 
 
 def list_framework_built_ins(framework: str) -> list[Measure]:

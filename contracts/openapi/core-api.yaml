@@ -2006,7 +2006,7 @@ components:
           type: array
           items: {$ref: '#/components/schemas/MeasureDescription'}
           description: |
-            The built-ins worked out from those measures, then `hours` and
+            The built-ins worked out from those measures, then `total_timestep_weight` and
             `objective`, which read one number for the whole run.
 
     MeasureDescription:

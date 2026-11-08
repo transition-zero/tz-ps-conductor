@@ -9,7 +9,10 @@ vi.mock("./generated/functions.json", async (importOriginal) => {
 			...table,
 			functions: {
 				...table.functions,
-				hours: { ...table.functions.hours, arguments: ["value"] },
+				total_timestep_weight: {
+					...table.functions.total_timestep_weight,
+					arguments: ["value"],
+				},
 			},
 		},
 	};
@@ -17,10 +20,17 @@ vi.mock("./generated/functions.json", async (importOriginal) => {
 
 test("changing a function's arguments in the table changes its arity refusal", () => {
 	// Act
-	const outcome = checkConstraint("hours() >= 1", () => undefined);
+	const outcome = checkConstraint(
+		"total_timestep_weight() >= 1",
+		() => undefined,
+	);
 
 	// Assert
 	expect(outcome).toEqual({
-		refusal: { position: 0, end: 7, message: "`hours` takes one value." },
+		refusal: {
+			position: 0,
+			end: 23,
+			message: "`total_timestep_weight` takes one value.",
+		},
 	});
 });
