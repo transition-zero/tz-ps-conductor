@@ -285,6 +285,66 @@ describe("the network page's Constraints list", () => {
 		expect(reads).toEqual([]);
 	});
 
+	test("editing a constraint, which clears the solve, empties the numbers beside the new expression", async () => {
+		// Arrange
+		serveNetwork([WIND_SHARE, SOLAR_CAP], results(SINGLE));
+		let current = network("Iberia 2035", "iberia-base", {
+			version_id: "v-7",
+			constraints: [WIND_SHARE, SOLAR_CAP],
+			results_run_id: "r-1",
+		});
+		server.use(
+			getGetNetworkMockHandler(() => current),
+			http.put(
+				"*/projects/:project/networks/:name/constraints",
+				async ({ request }) => {
+					const body = (await request.json()) as {
+						constraints: Constraint[];
+					};
+					current = {
+						...current,
+						version_id: "v-8",
+						constraints: body.constraints,
+						results_run_id: null,
+					};
+					return HttpResponse.json(version(8, "Saved constraints"));
+				},
+			),
+		);
+		const list = await openList();
+		await waitFor(() =>
+			expect(resultsOf(itemOf(list, "wind_share")).Value).toBe("74,120,500"),
+		);
+		await userEvent.click(
+			list.getByRole("button", { name: "Edit wind_share" }),
+		);
+		const dialog = await screen.findByRole("dialog", {
+			name: "Edit constraint",
+		});
+		const expression = within(dialog).getByLabelText("Expression");
+		await userEvent.clear(expression);
+		await userEvent.click(expression);
+		await userEvent.paste('sum(Generator[carrier="onwind"].p) >= 1');
+
+		// Act
+		await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				within(itemOf(list, "wind_share")).getByText(
+					'sum(Generator[carrier="onwind"].p) >= 1',
+				),
+			).toBeVisible(),
+		);
+		expect(resultsOf(itemOf(list, "wind_share"))).toEqual({
+			Value: "",
+			Slack: "",
+			Dual: "",
+			Binding: "",
+		});
+	});
+
 	test.each([
 		{
 			shape: "a row per timestep",

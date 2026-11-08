@@ -17,14 +17,16 @@ export function useConstraintResults(
 	network: Pick<Network, "project" | "name" | "framework" | "results_run_id">,
 	version?: string,
 ) {
+	const enabled = version !== undefined || network.results_run_id != null;
 	const query = useQuery({
 		...getGetNetworkResultsQueryOptions(network.project, network.name, {
 			series: false,
 			...(version !== undefined && { version }),
 		}),
-		enabled: version !== undefined || network.results_run_id != null,
+		enabled,
 	});
-	const globals = query.data?.global_constraints ?? [];
+	const results = enabled && !query.isError ? query.data : undefined;
+	const globals = results?.global_constraints ?? [];
 	const type = useQuery({
 		...getGetFrameworkComponentTypeQueryOptions(
 			network.framework,
@@ -34,7 +36,7 @@ export function useConstraintResults(
 	});
 	const problem = readProblem(query.error);
 	return {
-		results: query.data,
+		results,
 		globals,
 		globalUnit: type.data?.fields.find(({ name }) => name === "mu")?.unit,
 		failure:
