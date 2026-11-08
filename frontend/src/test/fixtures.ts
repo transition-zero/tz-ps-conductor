@@ -406,7 +406,7 @@ export function pypsaMeasures(): FrameworkMeasures {
 			),
 			measureDescription(
 				"total_timestep_weight",
-				"h",
+				"unitless",
 				[],
 				"The sum of the timestep weightings.",
 			),

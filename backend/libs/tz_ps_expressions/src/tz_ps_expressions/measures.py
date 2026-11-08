@@ -18,7 +18,6 @@ MEGAWATT_HOUR = "MWh"
 CURRENCY = "currency"
 PER_UNIT = "p.u."
 CURRENCY_PER_MEGAWATT_HOUR = "currency/MWh"
-HOUR = "h"
 
 # Calliope fixes no units, so a model may be in kW or GWh; its registry names them in words.
 POWER = "power"
@@ -177,7 +176,7 @@ RUN_LEVEL_BUILT_INS = (
     Measure(
         "total_timestep_weight",
         _read_function_description("total_timestep_weight"),
-        HOUR,
+        UNITLESS,
         False,
         frozenset({PYPSA, CALLIOPE}),
         is_per_component=False,

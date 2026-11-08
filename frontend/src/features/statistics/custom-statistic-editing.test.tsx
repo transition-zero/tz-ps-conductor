@@ -543,7 +543,7 @@ test("the custom statistic editor offers a Calliope measure and the run-level bu
 				measureDescription("objective", "cost", [], "Objective."),
 				measureDescription(
 					"total_timestep_weight",
-					"h",
+					"unitless",
 					[],
 					"The sum of the timestep weightings.",
 				),
@@ -578,7 +578,7 @@ test("the custom statistic editor offers every component type, and a type's resu
 		expect(optionLabels()).toEqual([
 			"Generator",
 			"GlobalConstraint",
-			"total_timestep_weighth",
+			"total_timestep_weightunitless",
 		]),
 	);
 	await userEvent.keyboard("{Enter}.");

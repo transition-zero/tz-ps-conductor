@@ -332,7 +332,7 @@ describe("Custom statistics", () => {
 		).toEqual([
 			"supply MWh",
 			"capacity_factor p.u.",
-			"total_timestep_weight h",
+			"total_timestep_weight unitless",
 		]);
 	});
 

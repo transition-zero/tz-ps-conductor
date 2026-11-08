@@ -21,7 +21,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | capacity_factor | p.u.         | components       |
       | curtailment     | MWh          | components, time |
       | market_value    | currency/MWh | components       |
-      | total_timestep_weight           | h            |                  |
+      | total_timestep_weight | unitless     |                  |
       | objective       | currency     |                  |
 
   Scenario: Calliope publishes only the measures and built-ins it provides
@@ -38,7 +38,7 @@ Feature: Publishing the measures and built-ins a derived value may call
     And the framework's built-ins are
       | name            | unit     | dimensions |
       | capacity_factor | unitless | components |
-      | total_timestep_weight           | h        |            |
+      | total_timestep_weight | unitless |            |
       | objective       | cost     |            |
 
   Scenario: PyPSA describes the arguments and the purpose of each measure and built-in
