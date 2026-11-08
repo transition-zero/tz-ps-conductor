@@ -553,6 +553,31 @@ describe("a link to the removed Results tab", () => {
 		expect(router.state.location.search).toEqual({});
 		expect(tab("Log")).toHaveAttribute("aria-selected", "true");
 	});
+
+	test("opens the run's Log where the output version can no longer be read", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		server.use(
+			http.get("*/projects/:project/networks/:name", ({ request }) =>
+				new URL(request.url).searchParams.get("version") === null
+					? HttpResponse.json(network("Iberia 2035", "iberia-base"))
+					: problemResponse(
+							404,
+							"version-not-found",
+							"network has no version v-10",
+						),
+			),
+		);
+
+		// Act
+		const { router } = await renderRun(`${PAGE}?tab=results`);
+
+		// Assert
+		expect(router.state.location.pathname).toBe(`/runs/${ID}`);
+		expect(router.state.location.search).toEqual({});
+		expect(tab("Log")).toHaveAttribute("aria-selected", "true");
+	});
 });
 
 test("?tab=constraints is kept as the Constraints tab", () => {

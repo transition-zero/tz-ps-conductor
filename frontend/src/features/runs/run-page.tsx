@@ -117,7 +117,8 @@ export async function redirectResultsTab(
 	const type =
 		solved === undefined
 			? undefined
-			: (search.type ?? (await firstHeldType(queryClient, solved)));
+			: (search.type ??
+				(await firstHeldType(queryClient, solved).catch(() => undefined)));
 	if (solved === undefined || type === undefined) {
 		throw redirect({
 			to: "/runs/$id",

@@ -1,5 +1,5 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { NetworkStatus } from "#/features/networks/network-status";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
@@ -38,6 +38,24 @@ export function readVersionPageSearch(
 	search: Record<string, unknown>,
 ): VersionPageSearch {
 	return typeof search.type === "string" ? { type: search.type } : {};
+}
+
+export function redirectTypeQuery(
+	params: { project: string; name: string; version: string },
+	search: VersionPageSearch,
+): void {
+	if (search.type !== undefined) {
+		throw redirect({
+			to: "/projects/$project/networks/$name/components/$type",
+			params: {
+				project: params.project,
+				name: params.name,
+				type: search.type,
+			},
+			search: { version: params.version },
+			replace: true,
+		});
+	}
 }
 
 export async function loadVersionPage(
