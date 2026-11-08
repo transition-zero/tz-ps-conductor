@@ -1,5 +1,6 @@
 import type { Capabilities } from "#/sdk/generated/model/capabilities";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentOutputs } from "#/sdk/generated/model/componentOutputs";
 import type { ComponentPage } from "#/sdk/generated/model/componentPage";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
@@ -206,9 +207,22 @@ export function componentPage(
 		total = items.length,
 		offset = 0,
 		versionId = "v-1",
-	}: { total?: number; offset?: number; versionId?: string } = {},
+		outputs,
+	}: {
+		total?: number;
+		offset?: number;
+		versionId?: string;
+		outputs?: ComponentOutputs;
+	} = {},
 ): ComponentPage {
-	return { version_id: versionId, items, total, limit: null, offset };
+	return {
+		version_id: versionId,
+		items,
+		total,
+		limit: null,
+		offset,
+		...(outputs === undefined ? {} : { outputs }),
+	};
 }
 
 export function run(id: string, overrides: Partial<Run> = {}): Run {
@@ -387,7 +401,7 @@ export function pypsaSolveOptions(
 				description: "How many tangents approximate the losses.",
 			}),
 			solveOption("assign_all_duals", "boolean", {
-				default: false,
+				default: true,
 				description: "Whether every constraint's dual is kept.",
 			}),
 			solveOption("compute_infeasibilities", "boolean", {

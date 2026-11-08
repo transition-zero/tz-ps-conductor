@@ -14,6 +14,8 @@ from tz_ps_models import (
     NetworkModel,
     build_constraint_binding_key,
     build_constraint_dual_key,
+    build_constraint_slack_key,
+    build_constraint_value_key,
 )
 from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies
 from tz_ps_solver_calliope import CalliopeSolver
@@ -187,6 +189,34 @@ def test_a_slack_constraint_is_not_binding_and_has_a_dual_of_zero(
     assert metadata[build_constraint_binding_key("tight")] is True
 
 
+def test_a_single_row_constraint_reports_its_value_and_its_slack_below_a_cap(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(("loose", 'sum(TechNode[techs="ccgt"].flow_cap) <= 500'))
+
+    # Act
+    metadata = _metadata(_solve(model, build_solve_request))
+
+    # Assert
+    assert metadata[build_constraint_value_key("loose")] == pytest.approx(100.0, abs=1e-6)
+    assert metadata[build_constraint_slack_key("loose")] == pytest.approx(400.0, abs=1e-6)
+
+
+def test_a_single_row_constraint_reports_its_slack_above_a_floor(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(("floor", 'sum(TechNode[techs="ccgt"].flow_cap) >= 10'))
+
+    # Act
+    metadata = _metadata(_solve(model, build_solve_request))
+
+    # Assert
+    assert metadata[build_constraint_value_key("floor")] == pytest.approx(100.0, abs=1e-6)
+    assert metadata[build_constraint_slack_key("floor")] == pytest.approx(90.0, abs=1e-6)
+
+
 def test_a_flow_sum_adds_every_timestep(build_solve_request: Any) -> None:
     # Arrange
     model = _build_network(("peaker_energy", 'sum(TechNode[techs="peaker"].flow_out) >= 120'))
@@ -345,6 +375,25 @@ def test_a_per_timestep_constraint_reports_where_each_timestep_binds_with_its_du
     assert duals[None] == pytest.approx(sum(duals[index] for index in range(4)))
     assert duals[None] < 0.0
     assert build_constraint_binding_key("ccgt_hourly") not in _metadata(written)
+
+
+def test_a_per_timestep_constraint_reports_each_timestep_s_value_and_slack(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(
+        ("ccgt_hourly", 'sum(TechNode[techs="ccgt"].flow_out, over=components) <= 70')
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    values = [held[3] for held in _run_values(written, "value", "ccgt_hourly")]
+    slacks = [held[3] for held in _run_values(written, "slack", "ccgt_hourly")]
+    assert values == pytest.approx([270.0, 70.0, 70.0, 60.0, 70.0], abs=1e-6)
+    assert slacks == pytest.approx([10.0, 0.0, 0.0, 10.0, 0.0], abs=1e-6)
+    assert build_constraint_value_key("ccgt_hourly") not in _metadata(written)
 
 
 def test_a_per_cell_constraint_over_carriers_holds_and_writes_no_run_values(

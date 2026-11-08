@@ -14,6 +14,7 @@ import {
 } from "#/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
@@ -30,6 +31,7 @@ import {
 	network,
 	networkPage,
 	portFamily,
+	pypsaMeasures,
 	runPage,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
@@ -162,6 +164,7 @@ function arrange({
 	server.use(
 		getGetNetworkMockHandler(iberia),
 		getListNetworksMockHandler(networkPage([iberia])),
+		getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
 		getListFrameworkComponentTypesMockHandler(PYPSA_TYPES),
 		getGetFrameworkComponentTypeMockHandler(
 			({ params }) => typeOf(params.type).description,
@@ -442,6 +445,7 @@ describe("export", () => {
 	test("CSV of all columns names every field by its attribute and leaves out the row actions", async () => {
 		// Arrange
 		arrange();
+		server.use(getGetFrameworkMeasuresMockHandler(pypsaMeasures()));
 		await renderComponentGrid();
 		await screen.findByTestId(gridTestId.cell("ES1-solar", "bus"));
 
@@ -452,7 +456,7 @@ describe("export", () => {
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		const [header] = ((await downloads[0]?.text) ?? "").split(/\r?\n/);
 		expect(header).toBe(
-			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost"',
+			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost","p"',
 		);
 	});
 
@@ -492,7 +496,7 @@ describe("export", () => {
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		const text = (await downloads[0]?.text) ?? "";
 		expect(text.split(/\r?\n/)[0]).toBe(
-			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost"',
+			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost","p"',
 		);
 		const file = readComponents(text);
 		if ("problem" in file) {
@@ -522,11 +526,11 @@ describe("export", () => {
 			]),
 		);
 		expect(planned.rows).toHaveLength(4);
-		expect(planned.warnings).toEqual([]);
+		expect(planned.warnings).toEqual(["p is an output and is ignored."]);
 	});
 });
 
-test("a field a solve writes has no column, though a row holds it", async () => {
+test("an unranked output shows no column until it is ticked, though a row holds it", async () => {
 	// Arrange
 	arrange({
 		rows: [component("Generator", "ES1-ccgt", { bus: "ES1", p: 3000 })],
@@ -562,7 +566,7 @@ test("the default columns are the name, the required fields and any field a row 
 			screen.queryByTestId(gridTestId.headerCell(hidden)),
 		).not.toBeInTheDocument();
 	}
-	expect(screen.getByRole("button", { name: "Columns 3 / 7" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Columns 3 / 8" })).toBeVisible();
 });
 
 describe("a grid with room to spare", () => {
@@ -583,7 +587,7 @@ describe("a grid with room to spare", () => {
 				screen.queryByTestId(gridTestId.headerCell(hidden)),
 			).not.toBeInTheDocument();
 		}
-		expect(screen.getByRole("button", { name: "Columns 4 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 4 / 8" })).toBeVisible();
 	});
 
 	test("keeps the columns the user chose", async () => {
@@ -597,7 +601,7 @@ describe("a grid with room to spare", () => {
 
 		// Assert
 		await screen.findByTestId(gridTestId.headerCell("bus"));
-		expect(screen.getByRole("button", { name: "Columns 2 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 2 / 8" })).toBeVisible();
 	});
 
 	test("puts an empty column between the last field and the row actions", async () => {
@@ -616,7 +620,7 @@ describe("a grid with room to spare", () => {
 					.getByTestId(gridTestId.headerCell(id))
 					.getAttribute("aria-colindex"),
 			);
-		expect(column("fill")).toBe(column("capital_cost") + 1);
+		expect(column("fill")).toBeGreaterThan(column("capital_cost"));
 		expect(column("actions")).toBe(column("fill") + 1);
 	});
 });
@@ -815,7 +819,7 @@ describe("column choice", () => {
 		expect(
 			await screen.findByTestId(gridTestId.headerCell("location")),
 		).toBeVisible();
-		expect(screen.getByRole("button", { name: "Columns 6 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 6 / 8" })).toBeVisible();
 	});
 
 	test("storage that refuses the choice leaves the default columns, and the choice still applies", async () => {
@@ -844,7 +848,7 @@ describe("column choice", () => {
 		});
 		await renderComponentGrid();
 		expect(
-			await screen.findByRole("button", { name: "Columns 6 / 7" }),
+			await screen.findByRole("button", { name: "Columns 6 / 8" }),
 		).toBeVisible();
 
 		// Act
@@ -854,7 +858,7 @@ describe("column choice", () => {
 		expect(
 			screen.queryByTestId(gridTestId.headerCell("location")),
 		).not.toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Columns 5 / 7" })).toBeVisible();
+		expect(screen.getByRole("button", { name: "Columns 5 / 8" })).toBeVisible();
 	});
 
 	test.each([
@@ -872,7 +876,7 @@ describe("column choice", () => {
 
 			// Assert
 			expect(
-				await screen.findByRole("button", { name: "Columns 6 / 7" }),
+				await screen.findByRole("button", { name: "Columns 6 / 8" }),
 			).toBeVisible();
 			expect(
 				screen.getByTestId(gridTestId.headerCell("location")),

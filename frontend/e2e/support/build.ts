@@ -125,6 +125,7 @@ export async function saveVersion(page: Page, title: string) {
 	await expect(page.getByRole("region", { name: "Draft" })).toBeHidden();
 }
 
+// Ends on the run page, whose cards link to the solved components.
 export async function runToResults(
 	page: Page,
 	network: string,
@@ -142,7 +143,6 @@ export async function runToResults(
 		timeout,
 	});
 	await expect(header.getByText(/^Succeeded/).first()).toBeVisible();
-	await page.getByRole("main").getByRole("tab", { name: "Results" }).click();
 }
 
 export function numberIn(text: string): number {

@@ -102,8 +102,9 @@ grid yet (#1555), and it ports this work when its own grid epic gets there.
 - **A GlobalConstraint's value is not an output.** PyPSA declares only `mu` on it
   (`tz_ps_pypsa/models/__init__.py:1399-1410`). Its left-hand side has to be read from the
   solved linopy model, as the custom constraints' is.
-- **Most `mu_*` are empty by default.** PyPSA fills a time-varying `mu_*` only with
-  `assign_all_duals`, which defaults to False (`tz_ps_pypsa/solve_options.py:75-78, 174`).
+- **A `mu_*` is empty without `assign_all_duals`.** PyPSA fills a time-varying `mu_*` only with
+  `assign_all_duals`. PyPSA defaults it to False; the composer's option defaults to True
+  (`tz_ps_pypsa/solve_options.py`, `ASSIGN_ALL_DUALS`).
   `limits_as_bounds` drops the `mu_lower`/`mu_upper` of fixed-capacity limits even then
   (`:136-146`), and a MILP has no duals (`tz_ps_solver_pypsa/_custom_constraints.py:184-186`).
   The memory estimate the solver warns from was fitted without it
@@ -144,8 +145,14 @@ the design artifact.
 
 **Decided:** the current version's only. Outputs are empty when the version holds no solve,
 with a banner that links read-only to the version that does. Old numbers are never shown
-beside new inputs. Output columns stay in place when empty, so the layout does not jump.
-By @jdunkerley, 2026-11-07, from the review of the design artifact.
+beside new inputs. By @jdunkerley, 2026-11-07, from the review of the design artifact.
+
+**Amended** by @jdunkerley, 2026-11-07, from the review of #1619. Output columns are hidden
+when the current version holds no solve and shown when it holds one, so they no longer stay
+in place while empty. The Results control is a real switch. A person's flip of it holds for
+the visit to the page and ends when they leave or the solve state changes; it is not stored.
+The banner still shows when there is no solve and history is kept. The picker's per-type
+choice of which outputs to show is unchanged.
 
 ### 3. What a draft does to the outputs — **Decided**
 
@@ -220,6 +227,19 @@ artifact.
 
 **Decided:** yes, in this work, opt-in. By @jdunkerley, 2026-11-07, from the review of the
 design artifact. Where the pin is kept is decision 20.
+
+**Decided (owner, 2026-11-08):**
+
+- **An older version's pinned statistic is worked out with that version's own
+  definitions,** through `GET …/results/derived-values?version=`, not with the network's
+  current ones. The editing grid, which shows the current version, reads
+  `GET /runs/{id}/derived-values`.
+- **The picker lists the Statistics section always,** also on an unsolved network, where
+  the cells are empty: every saved custom statistic, and each built-in one with a
+  component dimension. A custom statistic has a value per component only once it is read,
+  so one with no component dimension pins to blank cells.
+- **Nothing is read for a statistic that is not shown.** The derived values are read only
+  while at least one custom statistic column is shown, and the built-in measures likewise.
 
 ### 13. A custom-statistics edit is not "changed since this run" — **Decided**
 
@@ -382,6 +402,35 @@ default set from the time a full evaluation takes on Iberia, measured in the run
 
 **Decided:** (a) A, `POST /runs/{id}/derived-values:calculate`. (b) A, `DerivedValueResults` gains `is_live` against the config key `http_server.live_evaluation_max_values`. By @jdunkerley, 2026-11-07.
 
+#### Measured (decision 19(b)'s default)
+
+The default of `http_server.live_evaluation_max_values` is **250,000** (owner decision,
+2026-11-07: measure it). The measurements called `derived-values:calculate` on the git
+warehouse, with one warm-up call and then nine timed calls. Each cell is the median and
+the 90th percentile, in milliseconds. "Where over=time" is a statistic that sums over time.
+
+| Network | Components | Timesteps | Values | Total | `capacity_factor()` | Where over=time |
+| --- | --- | --- | --- | --- | --- | --- |
+| iberia_24 | 28 | 24 | 672 | 244 / 273 | 320 / 338 | 290 / 305 |
+| iberia_8760 | 28 | 8,760 | 245k | 311 / 366 | 409 / 446 | 390 / 419 |
+| scigrid_24 | 3,499 | 24 | 84k | 675 / 758 | 1,463 / 1,596 | 972 / 1,091 |
+| scigrid_168 | 3,499 | 168 | 588k | 1,336 / 1,451 | 2,332 / 2,486 | 1,782 / 1,846 |
+
+- Each call has about 200 ms of fixed cost.
+- The component count dominates the cost: 28 components over 8,760 timesteps (245k values)
+  take 311 ms, and 3,499 components over 24 timesteps (84k values) take 675 ms.
+- The machine was loaded during the measurements, so the figures are accurate to about
+  30%.
+- At 250,000 values a draft is live on a year of Iberia and on SciGrid-DE for a day, and is
+  not live on SciGrid-DE for a week, which takes 1.3 s or more a call. The components limit
+  below also refuses SciGrid-DE for a day.
+- **Decided (owner, 2026-11-08):** a bound on components as well as on values. A new key,
+  `http_server.live_evaluation_max_components`, defaults to **1,000**, and a draft is live
+  only within both limits. The component count dominates the time, so the values limit alone
+  admitted SciGrid-DE for a day (3,499 components, 0.7 to 1.5 s a call) while refusing
+  nothing on a small network; Iberia for a year (28 components, 245k values, about 0.3 s)
+  stays live.
+
 ### 20. Where a pinned statistic column is kept — **Decided**
 
 - **Option A: in the type's column choice,** in the browser, as a column id such as
@@ -433,6 +482,115 @@ estimate is refitted with the new numbers if they move it.
 
 **Decided:** A. At most 20% more peak RSS on Iberia, and no quickstart over the solve memory limit; above that, stop and bring the numbers to the owner. By @jdunkerley, 2026-11-07.
 
+#### Measured (decision 8's first step)
+
+`backend/ci_scripts/measure_duals_memory.py` solves each network through `LocalProcessSolver`
+and the PyPSA solver with HiGHS, once with `assign_all_duals` False and once with
+it True, in a process of its own each time, five repeats with the two settings
+alternating. It reads the solve process's peak RSS from the operating system and samples its
+footprint. Rerun it with `uv run python ci_scripts/measure_duals_memory.py --repeats 5` from
+`backend/`. Apple M3 Max, 36 GiB, macOS 27.2, PyPSA 1.4.0, linopy 0.9.1, HiGHS 1.15.1, load
+average 2.9 to 5.5 over the run. Medians, with the minimum to the maximum of the five.
+Iberia is the e2e seed's network; its year repeats the seed's day of wind for 8,760 hours.
+Quickstart 3 uses the committed synthetic solar year (`tests/fixtures/example_3_solar.csv`),
+not model.energy's series.
+
+| Network | Peak RSS off, MiB | Peak RSS on, MiB | Change | Footprint off to on, MiB | Solve s off to on |
+| --- | --- | --- | --- | --- | --- |
+| Quickstart 1 (1 hour) | 388 (388-389) | 389 (388-389) | +0.2% | 290 to 290 | 3.1 to 3.1 |
+| Quickstart 2 (1 hour) | 389 (388-390) | 390 (390-391) | +0.2% | 291 to 291 | 3.1 to 3.2 |
+| Quickstart 3 (8,760 hours) | 521 (520-567) | 547 (520-559) | +5.0% | 422 to 448 | 4.2 to 4.2 |
+| Iberia, the seed's day | 395 (393-396) | 395 (394-397) | +0.1% | 295 to 296 | 3.3 to 3.3 |
+| Iberia, a year | 748 (743-798) | 752 (748-811) | +0.6% | 649 to 653 | 3.7 to 3.7 |
+
+The solve memory limit on this machine is 9.6 GiB (the default share of 36 GiB), and the
+largest peak, 811 MiB (0.79 GiB), is Iberia's year with the duals on.
+
+The size estimate's error against the peak footprint (estimate over measured, less one):
+
+| Network | Estimate MiB | Error off | Error on |
+| --- | --- | --- | --- |
+| Quickstart 1 | 400 | +38.1% | +37.7% |
+| Quickstart 2 | 400 | +37.7% | +37.3% |
+| Quickstart 3 | 500 | +18.5% | +11.6% |
+| Iberia, the seed's day | 401 | +35.9% | +35.7% |
+| Iberia, a year | 834 | +28.5% | +27.7% |
+
+**Verdict against decision 22: it passes.** Iberia's peak RSS rises 0.6% for a year of
+hours, against a bound of 20%, and no quickstart is near the limit. The estimate over-states
+both ways, by less with the duals on, so it needs no change for the switch. These networks
+are small: a peak of 390 MiB is mostly the process's fixed part, so the result says the
+duals cost little here, and not what they cost on a network of tens of thousands of
+components, which no quickstart or the seed is. Rerun the script with such a network added
+to `CASES` before relying on the result for one.
+
+#### Measured on SciGrid-DE (owner decision, 2026-11-07)
+
+The owner asked for a network of hundreds of buses. The script's `scigrid-de` case is PyPSA's
+bundled SciGrid-DE example (585 buses, 1,423 generators, 24 hours), exported to NetCDF and
+read through the composer's own file import. Five repeats with HiGHS on PyPSA 1.4.0, the two
+settings alternating, with a load average of 6 to 15, so the solve times carry that noise.
+
+| Setting | Peak RSS, MiB (min-max) | Peak footprint, MiB | Solve s |
+| --- | --- | --- | --- |
+| Off | 657 (621-724) | 533 | 27.6 |
+| On | 663 (641-697) | 553 | 25.4 |
+
+Peak RSS rises 0.9% and the footprint 3.8%. The size estimate is 934 MiB, which over-states
+the footprint by 69% to 75%.
+
+**Verdict against decision 22: it passes.** The rise is 0.9% against a bound of 20%, on a
+network of 585 buses and 1,423 generators.
+
+### 23. A constraint's value when constants or variables move across — **Decided**
+
+Each solver puts every variable on one side before it adds the row. PyPSA moves every
+constant to the right, and Calliope moves the right side's variables to the left. So for
+`x + 5 <= 100` PyPSA reported `x` and Calliope `x + 5`, and for a constraint with
+variables on both sides each reported a difference that nobody wrote.
+
+**Decided:** the value is the left side as the person wrote it, on every framework. By
+@jdunkerley, 2026-11-07. The slack is unchanged: the bound less the value for `<=`, the
+value less the bound for `>=`, and 0 for an equality, which is the same number whichever
+side the solver moves a term to.
+
+How it is worked out:
+
+- **Taken: each solver evaluates the written left side it already builds.** PyPSA keeps the
+  linopy expression of the left side, aligned as the row is, and reads its `solution`,
+  constant included, broadcast over the row's cells. Calliope adds the written left side as
+  a global expression of its own wherever the normalised left side is not it; a left side
+  that is a number alone is that number. Binding and slack still come from the compiled row.
+- **Not taken: the derived-value evaluator** (`tz_ps_expressions.calculate_derived_value`)
+  on the solved results. It reads the version through the composer's `VersionValues`, which
+  `tz_ps_runner.fold` cannot import, so it would run on every results read and read the
+  series of every quantity a per-cell constraint names; `GET …/results?series=false`
+  reads no series by contract. It would also be a second implementation of the
+  constraint's arithmetic, which could then disagree with the row the solver held: the
+  PyPSA row weights a sum over time by the snapshot weightings, and the evaluator by
+  `VersionValues.timestep_weights`. Both are 1 today, and nothing ties them.
+- **Not taken: the compiled value plus the constant moved across.** It is exact only where
+  the right side holds no variable. For `x + 5 >= 0.5 * x + 25` PyPSA's row is
+  `0.5 x >= 20`, and no constant recovers `x + 5` from `0.5 x`.
+
+A GlobalConstraint is not written as an expression, so its value stays the left side PyPSA
+builds.
+
+### 24. A GlobalConstraint PyPSA adds no row for — **Decided**
+
+PyPSA adds no row for a GlobalConstraint that nothing in the network falls under, such as
+a `primary_energy` limit when no carrier has a non-zero `co2_emissions`.
+
+**Decided:** list it with no numbers, marked as not applied, with a reason the page can
+show. By @jdunkerley, 2026-11-07. Each entry of `global_constraints` is a
+`GlobalConstraintResult`: `ConstraintResult` with `is_applied` and `detail`, both
+required. One not applied has null `value`, `slack` and `dual`, `binding` false, and
+`detail` a sentence: "No carrier has a co2_emissions other than 0." for a
+`primary_energy` limit, and "Nothing in the network falls under it." otherwise. The
+solver writes the sentence under `global:constraint_not_applied:<name>` in the metadata.
+The network page's Constraints list shows the row with empty numbers and a "Not applied"
+tag with the sentence.
+
 ## Changes by package
 
 - `contracts/openapi/core-api.yaml`: `list_components?outputs=true` (15), `results_run_id`
@@ -471,8 +629,11 @@ estimate is refitted with the new numbers if they move it.
 | A derived-values save keeps the results' run; an input edit clears it | HTTP scenario on the network resource |
 | Each custom constraint answers its value and slack, single-row and per cell, on PyPSA and Calliope | Library tests through each solver's public solve; HTTP scenario on `GET …/results` |
 | A GlobalConstraint answers its value, slack, dual and binding | HTTP scenario on a solved PyPSA network |
+| A constraint's value is its left side as written, single-row and per cell, on PyPSA and Calliope (23) | HTTP scenarios with a constant beside a variable, a constant alone on the left, and variables on both sides |
+| A GlobalConstraint PyPSA adds no row for is listed as not applied, with its reason (24) | HTTP scenarios on a `primary_energy` limit with no emitting carrier, and a capacity limit on a carrier nothing has |
+| A GlobalConstraint not applied shows "Not applied" and its reason (24) | MSW test of the network page's Constraints list |
 | A draft custom statistic is worked out against a run without a save | HTTP scenario on `POST /runs/{id}/derived-values:calculate` |
-| Output columns sit after their inputs, stay empty without a solve, and blank on a drafted row only | MSW test of the components page |
+| Output columns sit after their inputs, are hidden without a solve, and blank on a drafted row only | MSW test of the components page |
 | The Results switch hides every output and keeps the choice | MSW test of the components page |
 | An older version opens read-only, with a Latest version link | MSW test of the components route with `?version=` |
 | A derived-values save leaves the Latest run card unchanged | MSW test of the network page |
@@ -480,6 +641,9 @@ estimate is refitted with the new numbers if they move it.
 | The Constraints list shows Value, Slack, Dual and Binding beside each expression | MSW test of the network page |
 | The editor shows the whole formula's value after a pause, or a Preview button above the size | MSW test of the Statistics page |
 | A pinned statistic is a read-only column | MSW test of the components page |
+| An older version's pinned statistic uses that version's definitions | MSW test of the components route with `?version=` |
+| An unsolved network's picker lists the statistics | MSW test of the components page |
+| No derived values are read until a statistic is pinned | MSW test of the components page |
 | The quickstarts still solve and show their numbers in the grid | Playwright journeys, rewritten off the Results tab |
 
 Every test is proven by breaking the code it pins.

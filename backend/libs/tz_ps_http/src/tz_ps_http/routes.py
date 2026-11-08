@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import itertools
 import math
-from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
@@ -124,6 +124,7 @@ from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import get_correlation_id
 from tz_ps_http.derived_value_results import (
+    LiveEvaluationLimits,
     build_derived_value_results,
     build_expression_preview,
 )
@@ -145,6 +146,7 @@ from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
 from tz_ps_http.results import (
     build_component_outputs,
     build_constraint_results,
+    build_global_constraint_results,
     build_outputs,
     get_objective,
 )
@@ -180,6 +182,14 @@ def build_capabilities_dependency() -> Capabilities:
 
 def read_max_import_bytes() -> int:
     return get_config(HttpServerConfig).max_import_bytes
+
+
+def read_live_evaluation_limits() -> LiveEvaluationLimits:
+    config = get_config(HttpServerConfig)
+    return LiveEvaluationLimits(
+        max_values=config.live_evaluation_max_values,
+        max_components=config.live_evaluation_max_components,
+    )
 
 
 def read_check_releases() -> bool:
@@ -237,6 +247,7 @@ def build_network_imports_dependency(
 
 NetworkImportsDep = Annotated[NetworkImports, Depends(build_network_imports_dependency)]
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
+LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_evaluation_limits)]
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
@@ -2188,6 +2199,7 @@ def get_network_results(
         snapshots=list(result.timesteps),
         outputs=outputs,
         constraints=build_constraint_results(result),
+        global_constraints=build_global_constraint_results(result),
     )
 
 
@@ -2355,10 +2367,11 @@ def get_network_derived_value_results(
     project: ProjectSegment,
     name: NetworkNameSegment,
     projects: ProjectsDep,
+    live_limits: LiveEvaluationLimitsDep,
     version: VersionQuery = None,
 ) -> schemas.DerivedValueResults:
     results = projects.get(project).calculate_derived_values(name, version_id=version)
-    return build_derived_value_results(results)
+    return build_derived_value_results(results, live_limits=live_limits)
 
 
 @router.get(
@@ -3233,6 +3246,7 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
         snapshots=list(result.timesteps),
         outputs=build_outputs(result),
         constraints=build_constraint_results(result),
+        global_constraints=build_global_constraint_results(result),
     )
 
 
@@ -3287,26 +3301,63 @@ def _read_run_measures(
     ),
 )
 def get_run_derived_values(
-    run_id: RunIdSegment, runner: RunnerDep, projects: ProjectsDep
+    run_id: RunIdSegment,
+    runner: RunnerDep,
+    projects: ProjectsDep,
+    live_limits: LiveEvaluationLimitsDep,
 ) -> schemas.DerivedValueResults:
-    return _calculate_run_derived_values(run_id, runner, projects)
+    return _calculate_run_derived_values(run_id, runner, projects, live_limits)
+
+
+@router.post(
+    "/runs/{id}/derived-values:calculate",
+    operation_id="calculate_run_derived_values",
+    response_model=schemas.DerivedValueResults,
+    responses=schemas.build_problem_responses(404, 409, 422),
+    tags=["runs"],
+    description=(
+        "The derived values sent, worked out from the results of the run as "
+        "`GET /runs/{id}/derived-values` works out the network's own, and saved nowhere. "
+        "A derived value that cannot be worked out answers its problem in place of a "
+        "value, as `…/derived-values:check` words it. `is_live` says whether the network "
+        "is small enough to work out on each pause in typing."
+    ),
+)
+def calculate_run_derived_values(
+    run_id: RunIdSegment,
+    body: schemas.NetworkDerivedValues,
+    runner: RunnerDep,
+    projects: ProjectsDep,
+    live_limits: LiveEvaluationLimitsDep,
+) -> schemas.DerivedValueResults:
+    sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
+    return _calculate_run_derived_values(run_id, runner, projects, live_limits, sent)
 
 
 def _calculate_run_derived_values(
-    run_id: str, runner: Runner, projects: ProjectFactory
+    run_id: str,
+    runner: Runner,
+    projects: ProjectFactory,
+    live_limits: LiveEvaluationLimits,
+    derived_values: Sequence[DerivedValue] | None = None,
 ) -> schemas.DerivedValueResults:
     key, version = runner.get_authored_version(run_id)
     holder = projects.get(key.project)
-    latest = holder.get_network_record(key.name).derived_values
+    held = (
+        holder.get_network_record(key.name).derived_values
+        if derived_values is None
+        else derived_values
+    )
     try:
         status = read_measure_status(runner.networks, key, version, runner.solvers)
-        results = holder.calculate_derived_values(
-            key.name, version_id=version, derived_values=latest
-        )
+        results = holder.calculate_derived_values(key.name, version_id=version, derived_values=held)
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     return build_derived_value_results(
-        results, status.computing, build_unavailable_measures(status.failed)
+        results,
+        status.computing,
+        build_unavailable_measures(status.failed),
+        live_limits=live_limits,
     )
 
 
@@ -3325,7 +3376,10 @@ def _calculate_run_derived_values(
     ),
 )
 def compare_runs(
-    body: schemas.RunComparisonQuery, runner: RunnerDep, projects: ProjectsDep
+    body: schemas.RunComparisonQuery,
+    runner: RunnerDep,
+    projects: ProjectsDep,
+    live_limits: LiveEvaluationLimitsDep,
 ) -> schemas.RunComparison:
     # An unknown run answers 404 before a server that keeps no measures answers 501.
     views = {run_id: runner.get_run_view(run_id) for run_id in body.runs}
@@ -3338,7 +3392,7 @@ def compare_runs(
                 run=_build_run_resource(view.run, view.latest_attempt),
                 framework=framework,
                 measures=measures,
-                derived_values=_calculate_run_derived_values(run_id, runner, projects),
+                derived_values=_calculate_run_derived_values(run_id, runner, projects, live_limits),
             )
         )
     return build_run_comparison(body, readings)

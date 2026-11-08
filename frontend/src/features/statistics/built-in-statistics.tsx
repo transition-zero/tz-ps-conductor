@@ -8,11 +8,16 @@ import {
 import { useMemo, useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { readProblem } from "#/features/forms/problem";
-import { seriesHeader } from "#/features/series/csv";
 import {
-	type VersionRef,
-	versionBodyQueryOptions,
-} from "#/features/versions/version-body";
+	keyColumn,
+	scaleFor,
+	ValuesGrid,
+	valueColumn,
+	writeCsv,
+} from "#/features/runs/cells";
+import { RUN_POLL_MS } from "#/features/runs/run-status";
+import { StillComputing, Unavailable } from "#/features/runs/still-computing";
+import { seriesHeader } from "#/features/series/csv";
 import { formatCount } from "#/lib/format-number";
 import { saveFile } from "#/lib/save-file";
 import type { MeasureQuery } from "#/sdk/generated/model/measureQuery";
@@ -32,15 +37,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
-import {
-	keyColumn,
-	scaleFor,
-	ValuesGrid,
-	valueColumn,
-	writeCsv,
-} from "./cells";
-import { RUN_POLL_MS } from "./run-status";
-import { StillComputing, Unavailable } from "./still-computing";
 
 export const BY_COMPONENT = "component";
 export const TYPE = "component_type";
@@ -56,7 +52,11 @@ export function keyLabel(key: string): string {
 	return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
-function measuresQueryOptions(id: string, query: MeasureQuery, enabled = true) {
+export function measuresQueryOptions(
+	id: string,
+	query: MeasureQuery,
+	enabled = true,
+) {
 	return queryOptions({
 		queryKey: [...getQueryRunMeasuresMutationKey(), id, query],
 		queryFn: ({ signal }) => queryRunMeasures(id, query, { signal }),
@@ -67,12 +67,12 @@ function measuresQueryOptions(id: string, query: MeasureQuery, enabled = true) {
 	});
 }
 
-export function RunMeasures({
+export function BuiltInStatistics({
 	id,
-	solved,
+	framework,
 }: {
 	id: string;
-	solved: VersionRef | undefined;
+	framework: string;
 }) {
 	const {
 		data: { run_measures: capability },
@@ -80,34 +80,20 @@ export function RunMeasures({
 	if (!capability.is_available) {
 		return <p className="text-muted-foreground text-sm">{capability.detail}</p>;
 	}
-	return <MeasuresTable id={id} solved={solved} />;
+	return <MeasuresTable id={id} framework={framework} />;
 }
 
-function useMeasureKeys(solved: VersionRef | undefined): string[] {
-	const network = useQuery({
-		...versionBodyQueryOptions(
-			solved ?? { project: "", network: "", version: "" },
-		),
-		enabled: solved !== undefined,
-	});
-	const framework = network.data?.framework;
-	const vocabulary = useQuery({
-		...getGetFrameworkConstraintVocabularyQueryOptions(framework ?? ""),
-		enabled: framework !== undefined,
-	});
+function useMeasureKeys(framework: string): string[] {
+	const vocabulary = useQuery(
+		getGetFrameworkConstraintVocabularyQueryOptions(framework),
+	);
 	return vocabulary.data?.measure_keys ?? [];
 }
 
-function MeasuresTable({
-	id,
-	solved,
-}: {
-	id: string;
-	solved: VersionRef | undefined;
-}) {
+function MeasuresTable({ id, framework }: { id: string; framework: string }) {
 	const [grouping, setGrouping] = useState(BY_COMPONENT);
 	const [filters, setFilters] = useState<Record<string, string[]>>({});
-	const keys = useMeasureKeys(solved);
+	const keys = useMeasureKeys(framework);
 	const query = { group_by: groupKeys(grouping), filters };
 	const measures = useQuery(measuresQueryOptions(id, query));
 	const groupings = [BY_COMPONENT, TYPE, ...keys];
@@ -116,7 +102,7 @@ function MeasuresTable({
 		<div className="flex flex-col gap-3">
 			<div className="flex items-start gap-3">
 				<search
-					aria-label="Measures"
+					aria-label="Grouping and filters"
 					className="flex flex-1 flex-wrap items-end gap-3"
 				>
 					<Select
@@ -173,7 +159,7 @@ function MeasuresTable({
 				<Alert variant="destructive">
 					<AlertDescription>
 						{readProblem(measures.error)?.detail ??
-							"Could not read the measures."}
+							"Could not read the built-in statistics."}
 					</AlertDescription>
 				</Alert>
 			) : (
