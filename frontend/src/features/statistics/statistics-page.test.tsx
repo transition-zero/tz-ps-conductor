@@ -351,3 +351,40 @@ test("the breadcrumbs name the page and link back to the network", async () => {
 		"/projects/Iberia%202035/networks/iberia-base",
 	);
 });
+
+test("the picker looks past a full page of failed runs for the runs that succeeded", async () => {
+	// Arrange
+	arrange({ results_run_id: null });
+	const failed = Array.from({ length: 50 }, (_, index) =>
+		finished(
+			`7a1c0000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+			"2026-11-07T10:00:00Z",
+			"failed",
+		),
+	);
+	const history = [...failed, ...RUNS];
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			const offset = Number(query.get("offset") ?? 0);
+			const limit = Number(query.get("limit") ?? 50);
+			return HttpResponse.json({
+				items: history.slice(offset, offset + limit),
+				total: history.length,
+				limit,
+				offset,
+			});
+		}),
+	);
+
+	// Act
+	await open(`${PAGE}?run=${NEWER}`);
+	await userEvent.click(screen.getByRole("combobox", { name: "Run" }));
+
+	// Assert
+	const options = await screen.findAllByRole("option");
+	expect(options.map((option) => option.textContent)).toEqual([
+		expect.stringContaining(NEWER.slice(0, 8)),
+		expect.stringContaining(OLDER.slice(0, 8)),
+	]);
+});

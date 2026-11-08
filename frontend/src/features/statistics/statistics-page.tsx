@@ -18,7 +18,7 @@ import {
 	getGetNetworkSuspenseQueryOptions,
 	getNetwork,
 } from "#/sdk/generated/networks/networks";
-import { getListRunsQueryOptions } from "#/sdk/generated/runs/runs";
+import { getListRunsQueryKey, listRuns } from "#/sdk/generated/runs/runs";
 import {
 	PageBody,
 	PageHeader,
@@ -39,6 +39,25 @@ import { BuiltInStatistics } from "./built-in-statistics";
 import { CustomStatistics } from "./custom-statistics";
 
 const LISTED_RUNS = 50;
+const MAX_RUN_PAGES = 20;
+
+// The runs API has no status filter, so page until enough runs have succeeded.
+async function listSucceededRuns(project: string, network: string) {
+	const succeeded: Run[] = [];
+	for (let page = 0; page < MAX_RUN_PAGES; page++) {
+		const { items, total } = await listRuns({
+			project,
+			network,
+			limit: LISTED_RUNS,
+			offset: page * LISTED_RUNS,
+		});
+		succeeded.push(...items.filter(({ status }) => status === "succeeded"));
+		if (succeeded.length >= LISTED_RUNS || (page + 1) * LISTED_RUNS >= total) {
+			break;
+		}
+	}
+	return succeeded.slice(0, LISTED_RUNS);
+}
 
 export interface StatisticsSearch {
 	run?: string;
@@ -87,14 +106,12 @@ export function StatisticsPage({
 	);
 	const navigate = useNavigate();
 	useEffect(() => track("statistics_opened"), []);
-	const runs = useQuery(
-		getListRunsQueryOptions({ project, network: name, limit: LISTED_RUNS }),
-	);
+	const runs = useQuery({
+		queryKey: [...getListRunsQueryKey({ project, network: name }), "succeeded"],
+		queryFn: () => listSucceededRuns(project, name),
+	});
 	const chosen = search.run ?? network.results_run_id ?? undefined;
-	const succeeded = (runs.data?.items ?? []).filter(
-		({ status }) => status === "succeeded",
-	);
-	const items = succeeded.map((run) => ({
+	const items = (runs.data ?? []).map((run) => ({
 		value: run.id,
 		label: runLabel(run),
 	}));
