@@ -4,3 +4,7 @@ allowBuilds:
 
 # A day, in minutes. pnpm 12 reads this here and not from .npmrc.
 minimumReleaseAge: 1440
+
+# Every parent pins minimatch to a major that has an open advisory; its fix is in 11.0.1.
+overrides:
+  "minimatch@>=7.0.0 <11.0.1": 11.0.5

@@ -271,9 +271,9 @@ def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, tmp_
     telemetry_context.env_overrides["OTEL_EXPORTER_OTLP_TIMEOUT"] = "1"
 
 
-@given(parsers.parse('the OpenTelemetry exporter timeout variable is set to "{value}"'))
+@given(parsers.parse('the OpenTelemetry exporter credential provider variable is set to "{value}"'))
 def _(telemetry_context: TelemetryContext, value: str) -> None:
-    telemetry_context.env_overrides["OTEL_EXPORTER_OTLP_TIMEOUT"] = value
+    telemetry_context.env_overrides["OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER"] = value
     telemetry_context.run_in_child_process = True
 
 
