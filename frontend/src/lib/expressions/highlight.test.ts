@@ -109,7 +109,13 @@ test("a character outside the Basic Multilingual Plane stays whole in its span",
 	const spans = highlight(text);
 
 	// Assert
-	expect(coloured(spans)).toContainEqual(["value", '"𝒳 café"']);
+	expect(coloured(spans)).toEqual([
+		["type", "Generator"],
+		["attribute", "name"],
+		["value", '"𝒳 café"'],
+		["attribute", "p"],
+		["value", "1"],
+	]);
 });
 
 test.each([

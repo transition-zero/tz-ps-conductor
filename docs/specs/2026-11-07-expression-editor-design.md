@@ -2,9 +2,7 @@
 
 The design of epic #1623. Owner: @jdunkerley
 
-This document holds the design, and epic #1623 records every decision. The design page
-holds the mocks and the comparison the decisions refer to, and may not outlast the epic:
-https://claude.ai/artifact/5uN2rquwA2Gt4EyG7PjVtp
+This document holds the design, and epic #1623 records every decision.
 
 Line numbers are at `origin/main` `c203a49f1`.
 
@@ -183,8 +181,8 @@ the dialog but keeps `ConstraintEditor`.
   problem logic in one hook, so #1614's side panel reuses it rather than copying it from
   the dialog.
 
-**Recommendation:** C. Most of the work is independent of #1600, and #1614 is unbuilt, so
-building first lets it start from a better editor. A note on #1613 and #1614 says what
+**Recommended, not taken:** C. Most of the work is independent of #1600, and #1614 is
+unbuilt, so building first lets it start from a better editor. A note on #1613 and #1614 says what
 they must carry.
 
 **Decided:** B. Stack on #1600's top rung: rung 1 of this epic builds on the top of #1600's stack once #1614 is built, so the lists and the panel are highlighted where they finally live, and every cascade of #1600 cascades this stack too. By @jdunkerley, 2026-11-07.
