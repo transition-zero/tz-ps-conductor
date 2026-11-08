@@ -59,10 +59,6 @@ export function isInGroup(group: FunctionGroup, name: string): boolean {
 	return SIGNATURES[name]?.[GROUP_FLAGS[group]] === true;
 }
 
-export function takesNothing(name: string): boolean {
-	return SIGNATURES[name]?.arguments.length === 0;
-}
-
 /** The `checks` message that refuses a call of `name` given `count` arguments, or
  * undefined when the count is one the signature takes. */
 export function findArityMessage(

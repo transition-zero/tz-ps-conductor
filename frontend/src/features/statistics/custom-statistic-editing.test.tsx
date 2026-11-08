@@ -1,6 +1,8 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { CHECK_DELAY_MS } from "#/features/networks/constraint-check";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ConstraintCheckProblem } from "#/sdk/generated/model/constraintCheckProblem";
 import type { DerivedValue } from "#/sdk/generated/model/derivedValue";
 import type { ExpressionPreview } from "#/sdk/generated/model/expressionPreview";
 import type { ExpressionPreviewRequest } from "#/sdk/generated/model/expressionPreviewRequest";
@@ -435,12 +437,14 @@ test("a shape error elsewhere in the expression, such as supply(Generator.p), sh
 	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
 		"supply",
 	);
-	expect(checked.at(-1)).toEqual({
-		derived_values: [
-			PRICE,
-			{ name: "Supply", expression: "supply(Generator.p)" },
-		],
-	});
+	await waitFor(() =>
+		expect(checked.at(-1)).toEqual({
+			derived_values: [
+				PRICE,
+				{ name: "Supply", expression: "supply(Generator.p)" },
+			],
+		}),
+	);
 });
 
 test("a warning from the check shows below the expression", async () => {
@@ -493,7 +497,7 @@ test("the custom statistic editor offers a measure and a built-in with its unit"
 	// Assert
 	await waitFor(() => expect(optionLabels()).toEqual(["supplyMWh"]));
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("supply(");
+	expect(box).toHaveValue("supply()");
 	await userEvent.clear(box);
 	await userEvent.type(box, "capacity_f");
 	await waitFor(() => expect(optionLabels()).toEqual(["capacity_factorp.u."]));
@@ -612,7 +616,7 @@ test("the custom statistic editor offers the functions, and accepting one writes
 	// Assert
 	await waitFor(() => expect(optionLabels()).toEqual(["countfunction"]));
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("count(");
+	expect(box).toHaveValue("count()");
 	await userEvent.clear(box);
 	await userEvent.type(box, "obj");
 	await waitFor(() => expect(optionLabels()).toEqual(["objectivecurrency"]));
@@ -632,11 +636,11 @@ test("in a condition the custom statistic editor offers and, or and not as they 
 	// Assert
 	await waitFor(() => expect(optionLabels()).toEqual(["and"]));
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("count(Bus.marginal_price > 100 and ");
-	await userEvent.type(box, "no");
+	expect(box).toHaveValue("count(Bus.marginal_price > 100 and )");
+	await userEvent.keyboard("no");
 	await waitFor(() => expect(optionLabels()).toEqual(["not"]));
 	await userEvent.keyboard("{Enter}");
-	await userEvent.type(box, "Bu");
+	await userEvent.keyboard("Bu");
 	await waitFor(() => expect(optionLabels()).toEqual(["Bus"]));
 	await userEvent.keyboard("{Enter}.mar");
 	await waitFor(() =>
@@ -1082,3 +1086,185 @@ test("Alt+Space opens the completions, and the field's tooltip names both shortc
 function markedArgument(reading: HTMLElement | null) {
 	return reading?.querySelector("[aria-current=true]")?.textContent;
 }
+
+// Holds every check until the test answers it, with the same problems for each
+// custom statistic sent.
+function holdChecks() {
+	const held: {
+		expressions: string[];
+		answer: (problems: ConstraintCheckProblem[]) => void;
+	}[] = [];
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const sent = (await request.json()) as NetworkDerivedValues;
+			const problems = await new Promise<ConstraintCheckProblem[]>((answer) =>
+				held.push({
+					expressions: sent.derived_values.map(({ expression }) => expression),
+					answer,
+				}),
+			);
+			return {
+				derived_values: sent.derived_values.map(({ name }) => ({
+					name,
+					problems,
+				})),
+			};
+		}),
+	);
+	return held;
+}
+
+function unknownNames(box: HTMLElement) {
+	const overlay = box.parentElement?.querySelector("[aria-hidden]");
+	return [...(overlay?.querySelectorAll("[data-unknown]") ?? [])].map(
+		(span) => span.textContent,
+	);
+}
+
+const NOT_AN_ATTRIBUTE = "`Generator.pp` is not an attribute.";
+
+test("an attribute the type does not have is refused while the check is held", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, { name: "Total", expression: "sum(Generator.pp)" });
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			expect.stringContaining(NOT_AN_ATTRIBUTE),
+		),
+	);
+	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
+		"pp",
+	);
+	await waitFor(() => expect(held).toHaveLength(1));
+	held[0]?.answer([]);
+});
+
+test("once the check answers the text typed, its problems replace the browser's", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+	await fillDialog(dialog, { name: "Total", expression: "sum(Generator.pp)" });
+	await within(dialog).findByTestId("expression-underline");
+	await waitFor(() => expect(held).toHaveLength(1));
+
+	// Act
+	held[0]?.answer([
+		{ severity: "error", message: "The server says no.", position: 0, end: 3 },
+	]);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(dialog).getByTestId("expression-underline"),
+		).toHaveTextContent("sum"),
+	);
+	expect(box).toHaveAccessibleDescription(
+		expect.stringContaining("The server says no."),
+	);
+	expect(box).not.toHaveAccessibleDescription(
+		expect.stringContaining(NOT_AN_ATTRIBUTE),
+	);
+});
+
+test("a measure the framework does not list is left to the check", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				measureDescription("supply", "MWh", ["components", "time"], ""),
+			],
+			built_ins: [],
+		}),
+	);
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+	await fillDialog(dialog, { name: "Total", expression: "sum(revenue())" });
+	await waitFor(() => expect(held).toHaveLength(1));
+	expect(
+		within(dialog).queryByTestId("expression-underline"),
+	).not.toBeInTheDocument();
+
+	// Act
+	held[0]?.answer([
+		{
+			severity: "error",
+			message: "`revenue` needs prices.",
+			position: 4,
+			end: 13,
+		},
+	]);
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			expect.stringContaining("`revenue` needs prices."),
+		),
+	);
+	expect(box).not.toHaveAccessibleDescription(
+		expect.stringContaining("can't be used in a derived value yet"),
+	);
+});
+
+test("a type or an attribute the framework does not have is coloured as an error as it is typed", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	holdChecks();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.click(box);
+	await userEvent.paste("sum(Generatr.p) + sum(Generator.pp) + sum(Bus.v_nom)");
+
+	// Assert
+	await waitFor(() => expect(unknownNames(box)).toEqual(["Generatr", "pp"]));
+});
+
+test("typing fast sends one check and reads each named type's fields once", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const checked: string[] = [];
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const sent = (await request.json()) as NetworkDerivedValues;
+			checked.push(...sent.derived_values.map(({ expression }) => expression));
+			return {
+				derived_values: sent.derived_values.map(({ name }) => ({
+					name,
+					problems: [],
+				})),
+			};
+		}),
+	);
+	const read: string[] = [];
+	server.events.on("request:start", ({ request }) => {
+		const path = new URL(request.url).pathname;
+		if (path.includes("/component-types/")) {
+			read.push(path.split("/").at(-1) ?? "");
+		}
+	});
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(Generator.p) + sum(Bus.v_nom)", {
+		delay: 10,
+	});
+	await new Promise((resolve) => setTimeout(resolve, CHECK_DELAY_MS + 300));
+
+	// Assert
+	server.events.removeAllListeners("request:start");
+	expect(checked).toEqual(["sum(Generator.p) + sum(Bus.v_nom)"]);
+	expect([...read].sort()).toEqual(["buses", "generators"]);
+});

@@ -1,9 +1,13 @@
 import { useMemo } from "react";
+import type { Range } from "#/lib/expressions/expression-text";
 import { underlined, utf16Range } from "#/lib/expressions/position";
-import type { SyntaxRefusal } from "#/lib/expressions/syntax";
+import type { ExpressionMode } from "#/lib/expressions/syntax";
 import type { ConstraintCheckProblem } from "#/sdk/generated/model/constraintCheckProblem";
+import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
+import type { Network } from "#/sdk/generated/model/network";
 import type { ProblemSeverity } from "#/sdk/generated/model/problemSeverity";
 import { errorsOf, warningsOf } from "./constraint-check";
+import { useLocalCheck } from "./local-check";
 
 /** A save's refusal of `expression`, in code points. */
 export interface Refused {
@@ -27,33 +31,42 @@ export interface ExpressionProblems {
 	warnings: ConstraintCheckProblem[];
 	/** The problem a caret at `cursor` is in, an error before a warning. */
 	atCursor: Located | undefined;
+	/** The names the framework does not have, in UTF-16 units. */
+	unknown: Range[];
 }
 
 /**
  * Every problem of `expression` at its range. `problems` is the check's, and
  * `evaluation` the one a calculation reported; each is `undefined` until it describes
- * `expression`.
+ * `expression`. Until the check describes it, the browser's own check of the live text
+ * stands in for it.
  */
 export function useExpressionProblems({
+	network,
+	mode,
+	vocabulary,
 	expression,
 	cursor,
-	syntax,
 	refused,
 	problems,
 	evaluation,
 }: {
+	network: Network;
+	mode: ExpressionMode;
+	vocabulary: readonly ConstraintQuantity[];
 	expression: string;
 	cursor: number;
-	syntax: SyntaxRefusal | undefined;
 	refused: Refused | undefined;
 	problems: readonly ConstraintCheckProblem[] | undefined;
 	evaluation: ConstraintCheckProblem | null | undefined;
 }): ExpressionProblems {
+	const local = useLocalCheck({ network, mode, vocabulary, expression });
+	const refusal = problems === undefined ? local.refusal : undefined;
 	return useMemo(() => {
 		const errors = [
-			...(syntax === undefined
+			...(refusal === undefined
 				? []
-				: [{ ...syntax, severity: "error" as const }]),
+				: [{ ...refusal, severity: "error" as const }]),
 			...errorsOf(problems ?? []),
 			...(evaluation?.severity === "error" ? [evaluation] : []),
 		];
@@ -96,6 +109,15 @@ export function useExpressionProblems({
 			error: errors[0]?.message,
 			warnings,
 			atCursor: here[0],
+			unknown: local.unknown,
 		};
-	}, [expression, cursor, syntax, refused, problems, evaluation]);
+	}, [
+		expression,
+		cursor,
+		refusal,
+		refused,
+		problems,
+		evaluation,
+		local.unknown,
+	]);
 }
