@@ -760,6 +760,9 @@ export function componentColumns(
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),
+				...(isStatisticName(field.name) && !visible.has(field.name)
+					? { exported: false }
+					: {}),
 				width: columnWidth(field, subtitle, context.series),
 				cellClass: (row) =>
 					row?.changed.includes(field.name) ||

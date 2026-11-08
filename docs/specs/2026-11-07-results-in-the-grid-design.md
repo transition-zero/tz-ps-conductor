@@ -228,6 +228,19 @@ artifact.
 **Decided:** yes, in this work, opt-in. By @jdunkerley, 2026-11-07, from the review of the
 design artifact. Where the pin is kept is decision 20.
 
+**Decided (owner, 2026-11-08):**
+
+- **An older version's pinned statistic is worked out with that version's own
+  definitions,** through `GET …/results/derived-values?version=`, not with the network's
+  current ones. The editing grid, which shows the current version, reads
+  `GET /runs/{id}/derived-values`.
+- **The picker lists the Statistics section always,** also on an unsolved network, where
+  the cells are empty: every saved custom statistic, and each built-in one with a
+  component dimension. A custom statistic has a value per component only once it is read,
+  so one with no component dimension pins to blank cells.
+- **Nothing is read for a statistic that is not shown.** The derived values are read only
+  while at least one custom statistic column is shown, and the built-in measures likewise.
+
 ### 13. A custom-statistics edit is not "changed since this run" — **Decided**
 
 **Decided:** an edit to custom statistics alone does not count as "changed since this run".
@@ -628,6 +641,9 @@ tag with the sentence.
 | The Constraints list shows Value, Slack, Dual and Binding beside each expression | MSW test of the network page |
 | The editor shows the whole formula's value after a pause, or a Preview button above the size | MSW test of the Statistics page |
 | A pinned statistic is a read-only column | MSW test of the components page |
+| An older version's pinned statistic uses that version's definitions | MSW test of the components route with `?version=` |
+| An unsolved network's picker lists the statistics | MSW test of the components page |
+| No derived values are read until a statistic is pinned | MSW test of the components page |
 | The quickstarts still solve and show their numbers in the grid | Playwright journeys, rewritten off the Results tab |
 
 Every test is proven by breaking the code it pins.

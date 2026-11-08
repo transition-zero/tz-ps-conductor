@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { measuresQueryOptions } from "#/features/statistics/built-in-statistics";
 import { derivedValuesQueryOptions } from "#/features/statistics/custom-statistics";
+import type { DerivedValue } from "#/sdk/generated/model/derivedValue";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import { getGetNetworkDerivedValueResultsQueryOptions } from "#/sdk/generated/networks/networks";
 import { getGetFrameworkMeasuresQueryOptions } from "#/sdk/generated/registry/registry";
 
 const MEASURE = "measure:";
@@ -47,62 +49,90 @@ function put(
 	}
 }
 
-// Only a solved version has a run to read, and only a statistic with a component
-// dimension has one value per component.
-export function useStatisticFields({
-	framework,
+// Any custom statistic may have a value per component, which only reading it tells, so
+// each is listed; a built-in one says so in the framework's description.
+export function useStatisticFields(
+	framework: string,
+	custom: readonly DerivedValue[] | undefined,
+): FieldDescription[] {
+	const published = useQuery(
+		getGetFrameworkMeasuresQueryOptions(framework),
+	).data;
+	return useMemo(
+		() => [
+			...(published?.measures ?? [])
+				.filter((measure) => measure.dimensions.includes("components"))
+				.map((measure) =>
+					statisticField(MEASURE + measure.name, measure.name, measure.unit),
+				),
+			...(custom ?? []).map((statistic) =>
+				statisticField(
+					STATISTIC + statistic.name,
+					statistic.name,
+					statistic.unit ?? "",
+				),
+			),
+		],
+		[published, custom],
+	);
+}
+
+interface StatisticReads {
+	runId: string | undefined;
+	// The network's version, so an edit to its statistics reads them again.
+	versionId: string | undefined;
+	// Given, the custom statistics are those of `versionId`, not the network's current.
+	network: { project: string; name: string } | undefined;
+	componentType: string;
+	fields: readonly FieldDescription[];
+	shown: ReadonlySet<string>;
+}
+
+export function useStatisticValues({
 	runId,
 	versionId,
-	hasCustom,
+	network,
 	componentType,
-}: {
-	framework: string;
-	runId: string | undefined;
-	versionId: string | undefined;
-	hasCustom: boolean;
-	componentType: string;
-}) {
-	const published = useQuery({
-		...getGetFrameworkMeasuresQueryOptions(framework),
-		enabled: runId !== undefined,
-	}).data;
-	const derived = useQuery(
+	fields,
+	shown,
+}: StatisticReads): ByComponent {
+	const measured = useMeasureValues(runId, componentType, shown);
+	const wanted =
+		runId !== undefined &&
+		fields.some(({ name }) => name.startsWith(STATISTIC) && shown.has(name));
+	const ofRun = useQuery(
 		derivedValuesQueryOptions(
 			runId,
 			versionId,
-			runId !== undefined && hasCustom,
+			wanted && network === undefined,
 		),
 	).data;
+	const ofVersion = useQuery(
+		getGetNetworkDerivedValueResultsQueryOptions(
+			network?.project ?? "",
+			network?.name ?? "",
+			{ version: versionId },
+			{ query: { enabled: wanted && network !== undefined } },
+		),
+	).data;
+	const derived = network === undefined ? ofRun : ofVersion;
 	return useMemo(() => {
-		const fields: FieldDescription[] = [];
-		const values: ByComponent = {};
-		if (runId === undefined) {
-			return { fields, values };
-		}
-		for (const measure of published?.measures ?? []) {
-			if (measure.dimensions.includes("components")) {
-				fields.push(
-					statisticField(MEASURE + measure.name, measure.name, measure.unit),
-				);
-			}
-		}
+		const values: ByComponent = { ...measured };
 		for (const statistic of derived?.derived_values ?? []) {
 			if (statistic.value?.dimensions.includes("components")) {
-				const id = STATISTIC + statistic.name;
-				fields.push(statisticField(id, statistic.name, statistic.unit));
 				for (const row of statistic.value.rows) {
 					if (row.component_type === componentType && row.component !== null) {
-						put(values, row.component, id, row.total);
+						put(values, row.component, STATISTIC + statistic.name, row.total);
 					}
 				}
 			}
 		}
-		return { fields, values };
-	}, [runId, published, derived, componentType]);
+		return values;
+	}, [measured, derived, componentType]);
 }
 
-// The built-in statistics are read only once one is pinned.
-export function useMeasureValues(
+// The built-in statistics are read only once one is shown.
+function useMeasureValues(
 	runId: string | undefined,
 	componentType: string,
 	chosen: ReadonlySet<string>,

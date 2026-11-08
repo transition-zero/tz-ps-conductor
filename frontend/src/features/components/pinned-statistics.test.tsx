@@ -7,6 +7,7 @@ import type { DerivedValueResults } from "#/sdk/generated/model/derivedValueResu
 import type { MeasureQuery } from "#/sdk/generated/model/measureQuery";
 import type { Network } from "#/sdk/generated/model/network";
 import {
+	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
@@ -98,6 +99,7 @@ const STATISTICS = [
 
 const COLUMNS_KEY = "composer.columns.PyPSA/generators";
 const FACTOR = "statistic:Capacity factor";
+const WIND = "statistic:Wind energy";
 const CAPACITY = "measure:optimal_capacity";
 
 function derivedValues(
@@ -157,6 +159,7 @@ function arrange({
 	shown = ["bus", "p_nom", "p_nom_opt"],
 }: Arrangement = {}) {
 	const asked: { run: string; query: MeasureQuery }[] = [];
+	const reads: string[] = [];
 	const iberia = (versionId: string, run: string | null): Network =>
 		network("Iberia 2035", "iberia-base", {
 			version_id: versionId,
@@ -190,11 +193,17 @@ function arrange({
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
 		getListRunsMockHandler(runPage([])),
 		getGetNetworkVersionMockHandler(version(5, "Solved")),
-		getGetRunDerivedValuesMockHandler(({ params }) =>
-			params.id === "run-5"
-				? derivedValues({ "ES1-ccgt": 0.1, "ES1-solar": 0.2 })
-				: derivedValues({ "ES1-ccgt": 0.5, "ES1-solar": 0.25 }),
-		),
+		getGetRunDerivedValuesMockHandler(({ params }) => {
+			reads.push(`run ${params.id}`);
+			return params.id === "run-5"
+				? derivedValues({ "ES1-ccgt": 0.9, "ES1-solar": 0.8 })
+				: derivedValues({ "ES1-ccgt": 0.5, "ES1-solar": 0.25 });
+		}),
+		getGetNetworkDerivedValueResultsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			reads.push(`version ${version}`);
+			return derivedValues({ "ES1-ccgt": 0.1, "ES1-solar": 0.2 });
+		}),
 		getQueryRunMeasuresMockHandler(async ({ request, params }) => {
 			const query = (await request.json()) as MeasureQuery;
 			asked.push({ run: String(params.id), query });
@@ -221,7 +230,7 @@ function arrange({
 	if (shown !== null) {
 		localStorage.setItem(COLUMNS_KEY, JSON.stringify(shown));
 	}
-	return asked;
+	return { asked, reads };
 }
 
 const cell = (row: string, column: string) =>
@@ -260,22 +269,21 @@ describe("a pinned statistic in the editable grid", () => {
 		expect(await cell("ES1-ccgt", FACTOR)).toHaveTextContent("0.5");
 		expect(await cell("ES1-solar", FACTOR)).toHaveTextContent("0.25");
 		expect(stored()).toContain(FACTOR);
-		expect(header(FACTOR)).toHaveTextContent("Capacity factor");
+		await waitFor(() =>
+			expect(header(FACTOR)).toHaveTextContent("Capacity factor"),
+		);
 	});
 
-	test("a statistic with no component dimension cannot be pinned", async () => {
+	test("a statistic with no component dimension pins to blank cells", async () => {
 		// Arrange
-		arrange();
-		await renderComponentGrid();
+		arrange({ shown: ["bus", "p_nom", WIND] });
 
 		// Act
-		const picker = await openPicker();
-		await picker.findByRole("checkbox", { name: "Show Capacity factor" });
+		await renderComponentGrid();
 
 		// Assert
-		expect(
-			picker.queryByRole("checkbox", { name: "Show Wind energy" }),
-		).not.toBeInTheDocument();
+		expect(await cell("ES1-ccgt", WIND)).toHaveTextContent("—");
+		expect(await cell("ES1-solar", WIND)).toHaveTextContent("—");
 	});
 
 	test("unticking a pinned statistic unpins it", async () => {
@@ -308,7 +316,7 @@ describe("a pinned statistic in the editable grid", () => {
 
 	test("pinning a built-in statistic reads it for this type against the version's run", async () => {
 		// Arrange
-		const asked = arrange();
+		const { asked } = arrange();
 		await renderComponentGrid();
 		const picker = await openPicker();
 
@@ -330,9 +338,9 @@ describe("a pinned statistic in the editable grid", () => {
 		});
 	});
 
-	test("without a solve the pin is hidden and the picker lists no statistic", async () => {
+	test("without a solve the pin is hidden and the picker still lists the statistics", async () => {
 		// Arrange
-		arrange({
+		const { reads } = arrange({
 			outputs: UNSOLVED,
 			solved: false,
 			shown: ["bus", "p_nom", FACTOR, CAPACITY],
@@ -347,11 +355,32 @@ describe("a pinned statistic in the editable grid", () => {
 		expect(header(FACTOR)).not.toBeInTheDocument();
 		expect(header(CAPACITY)).not.toBeInTheDocument();
 		expect(
-			picker.queryByRole("checkbox", { name: "Show Capacity factor" }),
-		).not.toBeInTheDocument();
+			await picker.findByRole("checkbox", { name: "Show Capacity factor" }),
+		).toBeInTheDocument();
 		expect(
-			picker.queryByRole("checkbox", { name: "Show optimal_capacity" }),
-		).not.toBeInTheDocument();
+			picker.getByRole("checkbox", { name: "Show optimal_capacity" }),
+		).toBeInTheDocument();
+		expect(reads).toEqual([]);
+	});
+
+	test("a solved grid with no statistic pinned reads no derived values, and pinning one reads them once", async () => {
+		// Arrange
+		const { reads } = arrange();
+		await renderComponentGrid();
+		const picker = await openPicker();
+		await picker.findByRole("checkbox", { name: "Show Capacity factor" });
+
+		// Assert
+		expect(reads).toEqual([]);
+
+		// Act
+		await userEvent.click(
+			await picker.findByRole("checkbox", { name: "Show Capacity factor" }),
+		);
+
+		// Assert
+		expect(await cell("ES1-ccgt", FACTOR)).toHaveTextContent("0.5");
+		expect(reads).toEqual(["run run-1"]);
 	});
 
 	test("the Results switch hides a pinned statistic and shows it again", async () => {
@@ -398,9 +427,9 @@ describe("a pinned statistic in the editable grid", () => {
 });
 
 describe("a pinned statistic in an older version", () => {
-	test("shows that version's statistic against its own run, read-only", async () => {
+	test("shows that version's statistic worked out with its own definitions, read-only", async () => {
 		// Arrange
-		arrange({ shown: ["bus", "p_nom", FACTOR, CAPACITY] });
+		const { reads } = arrange({ shown: ["bus", "p_nom", FACTOR, CAPACITY] });
 
 		// Act
 		await renderWithRouter({
@@ -413,5 +442,6 @@ describe("a pinned statistic in an older version", () => {
 		expect(await cell("ES1-solar", FACTOR)).toHaveTextContent("0.2");
 		expect(await cell("ES1-ccgt", CAPACITY)).toHaveTextContent("3,600");
 		expect(screen.getByText("Read-only")).toBeInTheDocument();
+		expect(reads).toEqual(["version v-5"]);
 	});
 });
