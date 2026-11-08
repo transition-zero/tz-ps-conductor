@@ -1,8 +1,9 @@
 """Generate the Python parser of ``contracts/grammar/Expression.g4`` into ``tz_ps_expressions``.
 
 Runs the ANTLR tool jar with Java; ``make grammar`` fetches the jar and checks its
-checksum first. The refusal table, ``contracts/grammar/messages.json``, is copied beside
-the parser so that the wheel carries it. The output is committed and never hand-edited.
+checksum first. The refusal table and the function table, ``messages.json`` and
+``functions.json`` in ``contracts/grammar/``, are copied beside the parser so that the
+wheel carries them. The output is committed and never hand-edited.
 
 Usage:
     make grammar        # (re)generate the parser
@@ -22,7 +23,7 @@ from pathlib import Path
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 GRAMMAR_DIR = BACKEND_DIR.parent / "contracts" / "grammar"
 GRAMMAR = "Expression.g4"
-MESSAGES = "messages.json"
+TABLES = ("messages.json", "functions.json")
 OUTPUT = BACKEND_DIR / "libs" / "tz_ps_expressions" / "src" / "tz_ps_expressions" / "_generated"
 
 
@@ -50,7 +51,8 @@ def write_parser(jar: Path, destination: Path) -> None:
         for generated in sorted(Path(scratch).glob("*.py")):
             shutil.copyfile(generated, destination / generated.name)
     (destination / "__init__.py").write_text("")
-    shutil.copyfile(GRAMMAR_DIR / MESSAGES, destination / MESSAGES)
+    for table in TABLES:
+        shutil.copyfile(GRAMMAR_DIR / table, destination / table)
 
 
 def list_drift(expected: Path, committed: Path) -> list[str]:

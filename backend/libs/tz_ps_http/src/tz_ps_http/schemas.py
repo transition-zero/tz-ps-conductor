@@ -641,6 +641,8 @@ class ConstraintVocabulary(BaseModel):
 
 class MeasureDescription(BaseModel):
     name: str
+    arguments: list[str]
+    description: str
     unit: str
     dimensions: list[Dimension]
 

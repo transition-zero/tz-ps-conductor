@@ -56,6 +56,13 @@ import type { MeasureDescriptionDimensionsItem } from './measureDescriptionDimen
 
 export interface MeasureDescription {
   name: string;
+  /**
+     * The call's arguments in order. A trailing `?` marks an optional one, and the
+     * list is empty for a function that takes nothing.
+     */
+  arguments: string[];
+  /** One sentence on what it answers. */
+  description: string;
   /** The base unit its values are in, as `MeasureValues.unit` says. */
   unit: string;
   /** Empty for one number for the whole run. */

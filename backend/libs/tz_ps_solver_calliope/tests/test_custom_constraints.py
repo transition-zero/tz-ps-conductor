@@ -412,10 +412,13 @@ def test_a_per_cell_constraint_over_carriers_holds_and_writes_no_run_values(
     assert build_constraint_binding_key("caps") not in _metadata(written)
 
 
-def test_hours_and_a_mean_over_time_compile(build_solve_request: Any) -> None:
+def test_total_timestep_weight_and_a_mean_over_time_compile(build_solve_request: Any) -> None:
     # Arrange
     model = _build_network(
-        ("peaker_mean", 'mean(TechNode["peaker@region1"].flow_out, over=time) >= 40 / hours()')
+        (
+            "peaker_mean",
+            'mean(TechNode["peaker@region1"].flow_out, over=time) >= 40 / total_timestep_weight()',
+        )
     )
 
     # Act
@@ -447,9 +450,11 @@ def test_a_collapse_over_sides_holding_different_cells_adds_only_the_shared_cell
     assert _flow_cap(written, "ccgt") == pytest.approx(60.0, abs=1e-6)
 
 
-def test_a_sum_of_hours_alone_fails_the_run_as_invalid(build_solve_request: Any) -> None:
+def test_a_sum_of_total_timestep_weight_alone_fails_the_run_as_invalid(
+    build_solve_request: Any,
+) -> None:
     # Arrange
-    model = _build_network(("hours_only", "sum(hours()) <= 1"))
+    model = _build_network(("weight_only", "sum(total_timestep_weight()) <= 1"))
 
     # Act
     with pytest.raises(SolveError) as raised:
@@ -457,7 +462,7 @@ def test_a_sum_of_hours_alone_fails_the_run_as_invalid(build_solve_request: Any)
 
     # Assert
     assert raised.value.reason is FailureReason.INVALID
-    assert "`hours_only`" in str(raised.value)
+    assert "`weight_only`" in str(raised.value)
 
 
 def _build_heat_and_power_network(*constraints: tuple[str, str]) -> NetworkModel:

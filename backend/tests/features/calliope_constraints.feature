@@ -115,7 +115,7 @@ Feature: Calliope checks and solves a network's custom constraints in its own vo
 
   Scenario: A Calliope network takes a constraint with a row per cell
     Given the notebook network with its demand as a series, as the two-region notebook builds it
-    When the constraints of the network are replaced with [{"name": "per_cell", "expression": "TechNode[techs like \"cc*\"].flow_out <= 2 * TechNode[\"ccgt@region1\"].flow_cap"}, {"name": "hourly", "expression": "mean(Tech[techs=\"ac\"].flow_out, over=components) <= 0.5 * hours()"}]
+    When the constraints of the network are replaced with [{"name": "per_cell", "expression": "TechNode[techs like \"cc*\"].flow_out <= 2 * TechNode[\"ccgt@region1\"].flow_cap"}, {"name": "hourly", "expression": "mean(Tech[techs=\"ac\"].flow_out, over=components) <= 0.5 * total_timestep_weight()"}]
     Then the API answers 200
 
   Scenario: A Calliope run reports where a per-timestep constraint binds, with a value, slack and dual at each timestep

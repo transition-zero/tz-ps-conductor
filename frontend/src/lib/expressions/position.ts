@@ -26,8 +26,9 @@ export function utf16Range(
 }
 
 /**
- * The span, in UTF-16 units, to underline for a problem at `position` (code points):
- * the token it starts, else the one character, else a blank past the end.
+ * The span, in UTF-16 units, to underline for a problem at `position` (code points)
+ * that names no end: the token it starts, else the one character, else a blank past
+ * the end.
  */
 export function underlined(
 	text: string,

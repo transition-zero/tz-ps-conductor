@@ -24,7 +24,7 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       | each other filter operator    | Generator[carrier != \"gas\", carrier not in (coal), carrier like \"W*\", p_nom < 1, p_nom <= 0].p_nom <= 5    |
       | sums that keep time           | sum(Generator.p, over=components) >= 0.3 * sum(Load.p_set, over=components)                                    |
       | one component per timestep    | Generator[\"wind\"].p <= 50                                                                                    |
-      | the horizon's hours           | sum(Generator.p) <= 100 * hours()                                                                              |
+      | the total timestep weight        | sum(Generator.p) <= 100 * total_timestep_weight()                                                                              |
 
   Scenario Outline: A check refuses a new form at its position, <case>
     Given a running API against an empty warehouse

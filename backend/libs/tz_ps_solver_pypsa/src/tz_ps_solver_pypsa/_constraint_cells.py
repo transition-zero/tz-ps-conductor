@@ -159,7 +159,7 @@ class CellBuilder:
         return dividend / divisor
 
     def _build_call(self, node: Call) -> Cells:
-        if node.function == "hours":
+        if node.function == "total_timestep_weight":
             return Cells(xr.DataArray(float(self._weights.sum())), {})
         argument = self.build(node.arguments[0])
         dims = _COLLAPSED.get(node.over, ())
@@ -180,7 +180,7 @@ class CellBuilder:
         raise self.build_error("does not resolve on PyPSA")
 
     def _build_sum(self, value: Value, dims: Sequence[str]) -> Value:
-        """Over time weighted by each snapshot's hours, as PyPSA weights energy."""
+        """Over time weighted by each snapshot's weighting, as PyPSA weights energy."""
         if SNAPSHOT in dims and SNAPSHOT in value.dims:
             value = _build_scaled(value, self._weights)
         present = [dim for dim in dims if dim in value.dims]

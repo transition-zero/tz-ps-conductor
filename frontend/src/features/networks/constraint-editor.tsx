@@ -10,16 +10,20 @@ import {
 	useState,
 } from "react";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
+import { bracketPairAt } from "#/lib/expressions/brackets";
 import {
 	accept,
+	CONSTRAINT_FUNCTIONS,
 	type Completion,
 	completionAt,
-	functionCall,
 	LANGUAGE_FUNCTIONS,
 	offersFor,
 } from "#/lib/expressions/completion";
-import { ExpressionText } from "#/lib/expressions/expression-text";
-import { underlined } from "#/lib/expressions/position";
+import {
+	ExpressionText,
+	type Range,
+	type Underline,
+} from "#/lib/expressions/expression-text";
 import type { ExpressionMode } from "#/lib/expressions/syntax";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
@@ -41,11 +45,17 @@ import { measuresOf } from "./measures";
 
 const DIMENSIONS = ["components", "time"];
 
+const PAIRS: Record<string, string> = { "(": ")", "[": "]", '"': '"' };
+const STEPPED_OVER = new Set([")", "]", '"']);
+const WORD = /[\p{L}\p{N}_]/u;
+
 interface Offer {
 	text: string;
 	hint?: string;
 	/** What accepting it writes, where that is not `text`. */
 	insert?: string;
+	/** A function: accepting it writes its brackets, or steps into ones already there. */
+	call?: true;
 }
 
 // The overlay repeats the textarea's box, so its text lands on the characters it colours.
@@ -61,7 +71,8 @@ export function ConstraintEditor({
 	onChange,
 	onBlur,
 	onCursorChange,
-	problemAt,
+	underlines,
+	unknown,
 	className,
 	"aria-invalid": invalid,
 	"aria-describedby": describedBy,
@@ -75,8 +86,9 @@ export function ConstraintEditor({
 	onBlur: () => void;
 	/** In UTF-16 units, as the textarea counts. */
 	onCursorChange?: (cursor: number) => void;
-	/** In code points, as the API counts. */
-	problemAt?: number;
+	underlines?: readonly Underline[];
+	/** Names drawn in the error colour, in UTF-16 units. */
+	unknown?: readonly Range[];
 	className?: string;
 	"aria-invalid"?: boolean;
 	"aria-describedby"?: string;
@@ -86,6 +98,7 @@ export function ConstraintEditor({
 	const pendingCursor = useRef<number | undefined>(undefined);
 	const [cursor, setCursor] = useState(value.length);
 	const [open, setOpen] = useState(false);
+	const [focused, setFocused] = useState(false);
 	const [selected, setSelected] = useState(0);
 	const completion = useMemo(
 		() => (open ? completionAt(value, cursor) : undefined),
@@ -146,6 +159,10 @@ export function ConstraintEditor({
 			targetFields,
 		],
 	);
+	const paired = useMemo(
+		() => (focused ? bracketPairAt(value, cursor) : []),
+		[focused, value, cursor],
+	);
 	const showing = completion !== undefined && offers.length > 0;
 	const active = Math.min(selected, offers.length - 1);
 
@@ -168,21 +185,71 @@ export function ConstraintEditor({
 			return;
 		}
 		const next = accept(value, cursor, completion, offer.insert ?? offer.text);
+		if (offer.call) {
+			if (next.text[next.cursor] === "(") {
+				next.cursor += 1;
+			} else {
+				next.text = `${next.text.slice(0, next.cursor)}()${next.text.slice(next.cursor)}`;
+				next.cursor += 1;
+			}
+		}
 		pendingCursor.current = next.cursor;
+		const [from, to, inserted] = changeBetween(value, next.text);
+		if (!insertNatively(box.current, from, to, inserted)) {
+			onChange(next.text);
+		}
 		setCursor(next.cursor);
 		setOpen(false);
-		onChange(next.text);
+	};
+
+	const autoPair = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		const area = event.currentTarget;
+		const at = area.selectionStart;
+		if (
+			at !== area.selectionEnd ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.altKey ||
+			event.nativeEvent.isComposing
+		) {
+			return false;
+		}
+		if (STEPPED_OVER.has(event.key) && value[at] === event.key) {
+			event.preventDefault();
+			area.setSelectionRange(at + 1, at + 1);
+			setCursor(at + 1);
+			return true;
+		}
+		const closer = PAIRS[event.key];
+		const before = value[at - 1] ?? "";
+		const after = value[at] ?? "";
+		if (
+			closer === undefined ||
+			WORD.test(after) ||
+			(event.key === '"' && (WORD.test(before) || before === '"'))
+		) {
+			return false;
+		}
+		event.preventDefault();
+		if (!insertNatively(area, at, at, event.key + closer)) {
+			onChange(value.slice(0, at) + event.key + closer + value.slice(at));
+		}
+		pendingCursor.current = at + 1;
+		setCursor(at + 1);
+		setSelected(0);
+		setOpen(true);
+		return true;
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-		if (event.ctrlKey && event.code === "Space") {
+		if ((event.ctrlKey || event.altKey) && event.code === "Space") {
 			event.preventDefault();
 			setCursor(event.currentTarget.selectionStart);
 			setSelected(0);
 			setOpen(true);
 			return;
 		}
-		if (!showing) {
+		if (autoPair(event) || !showing) {
 			return;
 		}
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -199,11 +266,6 @@ export function ConstraintEditor({
 		}
 	};
 
-	const mark = useMemo(
-		() => (problemAt === undefined ? undefined : underlined(value, problemAt)),
-		[value, problemAt],
-	);
-
 	return (
 		<div className="relative grid">
 			<Textarea
@@ -213,6 +275,7 @@ export function ConstraintEditor({
 				spellCheck={false}
 				autoComplete="off"
 				role="combobox"
+				title="Completions: Ctrl+Space or Alt+Space"
 				aria-autocomplete="list"
 				aria-expanded={showing}
 				aria-controls={showing ? listId : undefined}
@@ -229,8 +292,10 @@ export function ConstraintEditor({
 				}}
 				onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
 				onKeyDown={onKeyDown}
+				onFocus={() => setFocused(true)}
 				onBlur={() => {
 					setOpen(false);
+					setFocused(false);
 					onBlur();
 				}}
 			/>
@@ -241,7 +306,12 @@ export function ConstraintEditor({
 					"pointer-events-none border-transparent text-foreground",
 				)}
 			>
-				<ExpressionText text={value} underline={mark} />
+				<ExpressionText
+					text={value}
+					underlines={underlines}
+					marked={paired}
+					unknown={unknown}
+				/>
 				{value.endsWith("\n") && " "}
 			</div>
 			{showing && (
@@ -279,6 +349,45 @@ export function ConstraintEditor({
 	);
 }
 
+// Where the browser has `execCommand`, the edit goes through it, so that Undo takes back
+// this change alone; a value set through React drops the step from the undo stack.
+function insertNatively(
+	box: HTMLTextAreaElement | null,
+	from: number,
+	to: number,
+	inserted: string,
+): boolean {
+	if (box === null || typeof document.execCommand !== "function") {
+		return false;
+	}
+	box.setSelectionRange(from, to);
+	return document.execCommand("insertText", false, inserted);
+}
+
+// The range of `before` that `after` replaces, and what it is replaced with.
+function changeBetween(
+	before: string,
+	after: string,
+): [number, number, string] {
+	let head = 0;
+	while (
+		head < before.length &&
+		head < after.length &&
+		before[head] === after[head]
+	) {
+		head += 1;
+	}
+	let tail = 0;
+	while (
+		tail < before.length - head &&
+		tail < after.length - head &&
+		before[before.length - 1 - tail] === after[after.length - 1 - tail]
+	) {
+		tail += 1;
+	}
+	return [head, before.length - tail, after.slice(head, after.length - tail)];
+}
+
 interface OfferSources {
 	mode: ExpressionMode;
 	/** Every component type, which a derived value may name. */
@@ -308,7 +417,14 @@ function offersOf(
 	if (completion.kind === "type") {
 		if (mode === "constraint") {
 			const types = [...new Set(quantities.map(({ type }) => type))];
-			return offersFor(completion, types).map((text) => ({ text }));
+			return [
+				...offersFor(completion, types).map((text) => ({ text })),
+				...offersFor(completion, CONSTRAINT_FUNCTIONS).map((text) => ({
+					text,
+					hint: "function",
+					call: true as const,
+				})),
+			];
 		}
 		const units = new Map(
 			sources.measures.map(({ name, unit }) => [name, unit]),
@@ -319,12 +435,12 @@ function offersOf(
 			...offersFor(completion, functions).map((text) => ({
 				text,
 				hint: "function",
-				insert: functionCall(text),
+				call: true as const,
 			})),
 			...offersFor(completion, [...units.keys()]).map((text) => ({
 				text,
 				hint: units.get(text),
-				insert: functionCall(text),
+				call: true as const,
 			})),
 			...keywordOffers(completion),
 		];
@@ -409,7 +525,9 @@ function attributeOffers(
 	);
 	return offersFor(completion, [...kinds.keys()]).map((text) => ({
 		text,
-		hint: kinds.get(text),
+		hint: [kinds.get(text), fields.find(({ name }) => name === text)?.unit]
+			.filter(Boolean)
+			.join(" · "),
 	}));
 }
 

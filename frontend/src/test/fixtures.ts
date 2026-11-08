@@ -322,25 +322,100 @@ export function pypsaConstraintVocabulary(): ConstraintVocabulary {
 	};
 }
 
+export function measureDescription(
+	name: string,
+	unit: string,
+	dimensions: MeasureDescription["dimensions"],
+	description: string,
+): MeasureDescription {
+	return {
+		name,
+		arguments: dimensions.length === 0 ? [] : ["components?"],
+		description,
+		unit,
+		dimensions,
+	};
+}
+
 export function pypsaMeasures(): FrameworkMeasures {
 	const each = ["components"] as MeasureDescription["dimensions"];
 	const overTime = ["components", "time"] as MeasureDescription["dimensions"];
 	return {
 		measures: [
-			{ name: "optimal_capacity", unit: "MW", dimensions: each },
-			{ name: "installed_capacity", unit: "MW", dimensions: each },
-			{ name: "supply", unit: "MWh", dimensions: overTime },
-			{ name: "withdrawal", unit: "MWh", dimensions: overTime },
-			{ name: "capex", unit: "currency", dimensions: each },
-			{ name: "opex", unit: "currency", dimensions: overTime },
-			{ name: "revenue", unit: "currency", dimensions: overTime },
+			measureDescription(
+				"optimal_capacity",
+				"MW",
+				each,
+				"The capacity the solve chose for each component.",
+			),
+			measureDescription(
+				"installed_capacity",
+				"MW",
+				each,
+				"The capacity each component had before the solve.",
+			),
+			measureDescription(
+				"supply",
+				"MWh",
+				overTime,
+				"The energy each component put into the system in each timestep.",
+			),
+			measureDescription(
+				"withdrawal",
+				"MWh",
+				overTime,
+				"The energy each component took out of the system in each timestep.",
+			),
+			measureDescription(
+				"capex",
+				"currency",
+				each,
+				"The capital cost of each component's capacity.",
+			),
+			measureDescription(
+				"opex",
+				"currency",
+				overTime,
+				"The operating cost of each component in each timestep.",
+			),
+			measureDescription(
+				"revenue",
+				"currency",
+				overTime,
+				"What each component earned at the market price in each timestep.",
+			),
 		],
 		built_ins: [
-			{ name: "capacity_factor", unit: "p.u.", dimensions: each },
-			{ name: "curtailment", unit: "MWh", dimensions: overTime },
-			{ name: "market_value", unit: "currency/MWh", dimensions: each },
-			{ name: "hours", unit: "h", dimensions: [] },
-			{ name: "objective", unit: "currency", dimensions: [] },
+			measureDescription(
+				"capacity_factor",
+				"p.u.",
+				each,
+				"The supply over the horizon as a share of what the optimal capacity could supply.",
+			),
+			measureDescription(
+				"curtailment",
+				"MWh",
+				overTime,
+				"The energy each component could have supplied but did not, in each timestep.",
+			),
+			measureDescription(
+				"market_value",
+				"currency/MWh",
+				each,
+				"The average price each component's supply earned, which is revenue over supply.",
+			),
+			measureDescription(
+				"total_timestep_weight",
+				"unitless",
+				[],
+				"The sum of the timestep weightings.",
+			),
+			measureDescription(
+				"objective",
+				"currency",
+				[],
+				"The objective value of the solve.",
+			),
 		],
 	};
 }
