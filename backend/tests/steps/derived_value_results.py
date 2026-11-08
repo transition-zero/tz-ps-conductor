@@ -285,18 +285,22 @@ def _(lifecycle_context: LifecycleContext, position: int, message: str) -> None:
 @given(
     parsers.parse(
         "a running API against an empty versioned warehouse whose live evaluation takes at most "
-        "{limit:d} values"
+        "{values:d} values and {components:d} components"
     )
 )
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
     storage_by_backend: dict[str, dict[str, str]],
-    limit: int,
+    values: int,
+    components: int,
 ) -> None:
     config = {
         "storage": storage_by_backend["versioned"],
-        "http_server": {"live_evaluation_max_values": limit},
+        "http_server": {
+            "live_evaluation_max_values": values,
+            "live_evaluation_max_components": components,
+        },
     }
     monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()

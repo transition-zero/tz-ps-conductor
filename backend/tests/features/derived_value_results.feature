@@ -168,14 +168,15 @@ Feature: Calculate a network's derived values from a solve's results
     Then the API answers 404
     And the problem is a "run-not-found"
 
-  Scenario Outline: A draft is live while the network holds at most the limit of values, <case>
-    Given a running API against an empty versioned warehouse whose live evaluation takes at most <limit> values
+  Scenario Outline: A draft is live while the network holds at most the limits of values and components, <case>
+    Given a running API against an empty versioned warehouse whose live evaluation takes at most <values> values and <components> components
     And a succeeded run of the two-bus network in "acme"/"baseline"
     When the derived values [{"name": "total", "expression": "sum(Generator.p)"}] are drafted against the run
     Then the API answers 200
     And the drafts are <liveness>
 
     Examples:
-      | case             | limit | liveness |
-      | at the limit     | 16    | live     |
-      | above the limit  | 15    | not live |
+      | case                          | values  | components | liveness |
+      | at both limits                | 16      | 8          | live     |
+      | above the values limit        | 15      | 8          | not live |
+      | above the components limit    | 1000000 | 7          | not live |

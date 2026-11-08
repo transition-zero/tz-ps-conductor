@@ -409,9 +409,14 @@ the 90th percentile, in milliseconds. "Where over=time" is a statistic that sums
 - The machine was loaded during the measurements, so the figures are accurate to about
   30%.
 - At 250,000 values a draft is live on a year of Iberia and on SciGrid-DE for a day, and is
-  not live on SciGrid-DE for a week, which takes 1.3 s or more a call.
-- **Open, for the owner:** whether to add a bound on components as well as on values. None
-  is added.
+  not live on SciGrid-DE for a week, which takes 1.3 s or more a call. The components limit
+  below also refuses SciGrid-DE for a day.
+- **Decided (owner, 2026-11-08):** a bound on components as well as on values. A new key,
+  `http_server.live_evaluation_max_components`, defaults to **1,000**, and a draft is live
+  only within both limits. The component count dominates the time, so the values limit alone
+  admitted SciGrid-DE for a day (3,499 components, 0.7 to 1.5 s a call) while refusing
+  nothing on a small network; Iberia for a year (28 components, 245k values, about 0.3 s)
+  stays live.
 
 ### 20. Where a pinned statistic column is kept — **Decided**
 

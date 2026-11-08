@@ -1074,8 +1074,9 @@ components:
           type: boolean
           description: >-
             Whether the version's components times its timesteps is within
-            `http_server.live_evaluation_max_values`, so a client may work out a
-            draft on each pause in typing.
+            `http_server.live_evaluation_max_values` and its components within
+            `http_server.live_evaluation_max_components`, so a client may work out
+            a draft on each pause in typing.
 
     DerivedValueResult:
       type: object
