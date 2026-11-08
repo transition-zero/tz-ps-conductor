@@ -11,6 +11,7 @@ import {
 } from "#/features/runs/run-format";
 import { PreviewedRunPill } from "#/features/runs/run-log-preview";
 import { RUN_POLL_MS } from "#/features/runs/run-status";
+import { RunResultsLink } from "#/features/versions/version-components";
 import { formatDate } from "#/lib/format-date";
 import type { Network } from "#/sdk/generated/model/network";
 import type { Run } from "#/sdk/generated/model/run";
@@ -87,16 +88,21 @@ export function changedSinceRun(
 }
 
 export function RunLink({ run }: { run: Run }) {
-	const results = run.status === "succeeded";
-	return (
-		<Link
-			to="/runs/$id"
-			params={{ id: run.id }}
-			search={{ tab: results ? "results" : "log" }}
-			className="inline-flex items-center gap-1 font-medium text-link"
-		>
-			{results ? "View results" : "View log"}
+	const label = run.status === "succeeded" ? "View results" : "View log";
+	const className = "inline-flex items-center gap-1 font-medium text-link";
+	const content = (
+		<>
+			{label}
 			<ArrowRightIcon aria-hidden className="size-3.5" />
+		</>
+	);
+	return run.status === "succeeded" ? (
+		<RunResultsLink run={run} className={className}>
+			{content}
+		</RunResultsLink>
+	) : (
+		<Link to="/runs/$id" params={{ id: run.id }} className={className}>
+			{content}
 		</Link>
 	);
 }

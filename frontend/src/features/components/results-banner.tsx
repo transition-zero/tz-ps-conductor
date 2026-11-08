@@ -43,9 +43,9 @@ export function ResultsBanner({
 		>
 			Results are for{" "}
 			<Link
-				to="/projects/$project/networks/$name/versions/$version"
-				params={{ project, name: network, version: solvedVersion }}
-				search={{ type }}
+				to="/projects/$project/networks/$name/components/$type"
+				params={{ project, name: network, type }}
+				search={{ version: solvedVersion }}
 				className="text-link"
 			>
 				v{version.data.version_number}

@@ -2,6 +2,10 @@ import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
+import {
+	useShownOlderVersion,
+	versionSearch,
+} from "#/features/components/older-version";
 import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
 import { formatCount } from "#/lib/format-number";
 import {
@@ -128,6 +132,7 @@ export function TypePicker({
 		...getListFrameworkComponentTypesQueryOptions(read.data?.framework ?? ""),
 		enabled: read.data !== undefined,
 	});
+	const older = useShownOlderVersion(project, network, read.data?.version_id);
 	const counts = read.data?.component_counts ?? {};
 
 	return (
@@ -154,6 +159,7 @@ export function TypePicker({
 										void navigate({
 											to: "/projects/$project/networks/$name/components/$type",
 											params: { project, name: network, type: type.url_token },
+											search: versionSearch(older),
 										})
 									}
 								>

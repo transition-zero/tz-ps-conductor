@@ -8,6 +8,8 @@ from tz_ps_models import Config
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
 DEFAULT_MAX_IMPORT_BYTES = 1 << 30
+DEFAULT_LIVE_EVALUATION_MAX_VALUES = 250_000
+DEFAULT_LIVE_EVALUATION_MAX_COMPONENTS = 1_000
 
 
 class HttpServerConfig(Config):
@@ -18,3 +20,11 @@ class HttpServerConfig(Config):
     """0 asks the OS for a free port."""
     allowed_origins: list[str] = Field(default_factory=list)
     max_import_bytes: int = Field(default=DEFAULT_MAX_IMPORT_BYTES, ge=1)
+    live_evaluation_max_values: int = Field(default=DEFAULT_LIVE_EVALUATION_MAX_VALUES, ge=0)
+    """Components times timesteps, above which a network is not worked out on each pause
+    in typing a draft custom statistic."""
+    live_evaluation_max_components: int = Field(
+        default=DEFAULT_LIVE_EVALUATION_MAX_COMPONENTS, ge=0
+    )
+    """Components above which a network is not worked out on each pause in typing, however
+    few its timesteps: the time a draft takes follows the component count."""

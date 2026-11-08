@@ -45,6 +45,7 @@ import {
 	type TypeSeries,
 } from "./grid-fields";
 import { isEditing, useGridScope } from "./grid-scope";
+import { isStatisticName } from "./statistic-columns";
 
 // What a read-only grid needs: links and series chips, no editing. With `openSeries`
 // a chip opens its series, and in an editing grid a row's empty series-capable cell
@@ -469,7 +470,8 @@ function headerSubtitle(
 	tokens: ReadonlyMap<string, string>,
 ): string | undefined {
 	if (field.is_output) {
-		return field.unit === null ? "output" : `${field.unit} · output`;
+		const kind = isStatisticName(field.name) ? "statistic" : "output";
+		return field.unit === null ? kind : `${field.unit} · ${kind}`;
 	}
 	if (field.unit !== null) {
 		return field.unit;
@@ -758,6 +760,9 @@ export function componentColumns(
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),
+				...(isStatisticName(field.name) && !visible.has(field.name)
+					? { exported: false }
+					: {}),
 				width: columnWidth(field, subtitle, context.series),
 				cellClass: (row) =>
 					row?.changed.includes(field.name) ||
