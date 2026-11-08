@@ -493,7 +493,7 @@ test("the custom statistic editor offers a measure and a built-in with its unit"
 	// Assert
 	await waitFor(() => expect(optionLabels()).toEqual(["supplyMWh"]));
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("supply(");
+	expect(box).toHaveValue("supply()");
 	await userEvent.clear(box);
 	await userEvent.type(box, "capacity_f");
 	await waitFor(() => expect(optionLabels()).toEqual(["capacity_factorp.u."]));
@@ -612,7 +612,7 @@ test("the custom statistic editor offers the functions, and accepting one writes
 	// Assert
 	await waitFor(() => expect(optionLabels()).toEqual(["countfunction"]));
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("count(");
+	expect(box).toHaveValue("count()");
 	await userEvent.clear(box);
 	await userEvent.type(box, "obj");
 	await waitFor(() => expect(optionLabels()).toEqual(["objectivecurrency"]));

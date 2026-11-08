@@ -1574,3 +1574,63 @@ test("where the browser has execCommand, a completion and an auto-closed bracket
 		Reflect.deleteProperty(document, "execCommand");
 	}
 });
+
+test("accepting a function writes its brackets with the caret between them, and a typed ) steps over the closing one", async () => {
+	// Arrange
+	serveNetwork();
+	const { dialog, box } = await openAddDialog();
+	await userEvent.type(box, "su");
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue("sum()");
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(4);
+	expect(
+		within(dialog).getByRole("region", { name: "At the cursor" }),
+	).toHaveTextContent("sum(value)");
+	await userEvent.keyboard(")");
+	expect(box).toHaveValue("sum()");
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(5);
+});
+
+test("accepting a function before a bracket already there adds no second pair and puts the caret inside it", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await enter(box, "su(Link.p_nom)");
+	await userEvent.keyboard("{ArrowLeft>12/}");
+
+	// Act
+	await userEvent.keyboard("{Control>}[Space]{/Control}{Enter}");
+
+	// Assert
+	expect(box).toHaveValue("sum(Link.p_nom)");
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(4);
+});
+
+test("accepting a function is one insertText, so one Undo takes back the name and its brackets", async () => {
+	// Arrange
+	serveNetwork();
+	const written: unknown[][] = [];
+	Object.assign(document, {
+		execCommand: (...args: unknown[]) => {
+			written.push(args);
+			return false;
+		},
+	});
+	try {
+		const { box } = await openAddDialog();
+		await userEvent.type(box, "su");
+		written.length = 0;
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(written).toEqual([["insertText", false, "m()"]]);
+	} finally {
+		Reflect.deleteProperty(document, "execCommand");
+	}
+});

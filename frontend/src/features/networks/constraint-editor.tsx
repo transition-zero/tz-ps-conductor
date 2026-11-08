@@ -16,7 +16,6 @@ import {
 	CONSTRAINT_FUNCTIONS,
 	type Completion,
 	completionAt,
-	functionCall,
 	LANGUAGE_FUNCTIONS,
 	offersFor,
 } from "#/lib/expressions/completion";
@@ -54,6 +53,8 @@ interface Offer {
 	hint?: string;
 	/** What accepting it writes, where that is not `text`. */
 	insert?: string;
+	/** A function: accepting it writes its brackets, or steps into ones already there. */
+	call?: true;
 }
 
 // The overlay repeats the textarea's box, so its text lands on the characters it colours.
@@ -180,6 +181,14 @@ export function ConstraintEditor({
 			return;
 		}
 		const next = accept(value, cursor, completion, offer.insert ?? offer.text);
+		if (offer.call) {
+			if (next.text[next.cursor] === "(") {
+				next.cursor += 1;
+			} else {
+				next.text = `${next.text.slice(0, next.cursor)}()${next.text.slice(next.cursor)}`;
+				next.cursor += 1;
+			}
+		}
 		pendingCursor.current = next.cursor;
 		setCursor(next.cursor);
 		const [from, to, inserted] = changeBetween(value, next.text);
@@ -404,7 +413,7 @@ function offersOf(
 				...offersFor(completion, CONSTRAINT_FUNCTIONS).map((text) => ({
 					text,
 					hint: "function",
-					insert: functionCall(text),
+					call: true as const,
 				})),
 			];
 		}
@@ -417,12 +426,12 @@ function offersOf(
 			...offersFor(completion, functions).map((text) => ({
 				text,
 				hint: "function",
-				insert: functionCall(text),
+				call: true as const,
 			})),
 			...offersFor(completion, [...units.keys()]).map((text) => ({
 				text,
 				hint: units.get(text),
-				insert: functionCall(text),
+				call: true as const,
 			})),
 			...keywordOffers(completion),
 		];
