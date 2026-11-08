@@ -522,6 +522,32 @@ test("Delete in the panel asks first, then writes the list without the statistic
 	);
 });
 
+test("cancelling the Delete confirmation keeps the panel open with its edits", async () => {
+	// Arrange
+	const state = arrange();
+	const panel = await openEdit("Mean price");
+	await enter(panel, "Expression", "1 + 1");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Delete" }));
+	const confirm = await screen.findByRole("alertdialog", {
+		name: "Delete Mean price?",
+	});
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Cancel" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+	);
+	const stillOpen = within(
+		screen.getByRole("dialog", { name: "Edit custom statistic" }),
+	);
+	expect(stillOpen.getByLabelText("Expression")).toHaveValue("1 + 1");
+	expect(state.written).toEqual([]);
+});
+
 test("an Add panel has no Delete", async () => {
 	// Arrange
 	arrange();

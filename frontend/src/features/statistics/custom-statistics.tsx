@@ -49,6 +49,12 @@ export function CustomStatistics({
 	const write = useWriteNetworkDerivedValues({
 		request: { headers: ifMatch(network.version_id) },
 	});
+	const deleteStatistic = (name: string) =>
+		write.mutateAsync({
+			project: network.project,
+			name: network.name,
+			data: { derived_values: saved.filter((one) => one.name !== name) },
+		});
 	const results = useQuery({
 		...getGetRunDerivedValuesQueryOptions(runId ?? "", {
 			query: {
@@ -127,21 +133,13 @@ export function CustomStatistics({
 						setPanel(undefined);
 					}
 				}}
-				onDelete={setDeleting}
+				onDelete={deleteStatistic}
 			/>
 			<DeleteListedDialog
 				network={network}
 				name={deleting?.name}
 				noun="custom statistic"
-				write={(name) =>
-					write.mutateAsync({
-						project: network.project,
-						name: network.name,
-						data: {
-							derived_values: saved.filter((one) => one.name !== name),
-						},
-					})
-				}
+				write={deleteStatistic}
 				onClose={() => setDeleting(undefined)}
 			/>
 		</PageSection>

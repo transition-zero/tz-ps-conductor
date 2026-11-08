@@ -20,6 +20,7 @@ import {
 	warningsOf,
 } from "#/features/networks/constraint-check";
 import { ConstraintEditor } from "#/features/networks/constraint-editor";
+import { DeleteListedDialog } from "#/features/networks/delete-listed-dialog";
 import { ExpressionReference } from "#/features/networks/expression-reference";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { syntaxRefusal } from "#/lib/expressions/syntax";
@@ -86,9 +87,10 @@ export function CustomStatisticPanel({
 	editing?: DerivedValue;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	onDelete: (statistic: DerivedValue) => void;
+	onDelete: (name: string) => Promise<unknown>;
 }) {
 	const [submitting, setSubmitting] = useState(false);
+	const [confirming, setConfirming] = useState(false);
 
 	return (
 		<Sheet
@@ -118,15 +120,20 @@ export function CustomStatisticPanel({
 						onSubmittingChange={setSubmitting}
 						onDone={() => onOpenChange(false)}
 						onDelete={
-							editing === undefined
-								? undefined
-								: () => {
-										onOpenChange(false);
-										onDelete(editing);
-									}
+							editing === undefined ? undefined : () => setConfirming(true)
 						}
 					/>
 				)}
+				<DeleteListedDialog
+					network={network}
+					name={confirming ? editing?.name : undefined}
+					noun="custom statistic"
+					write={(name) => {
+						onOpenChange(false);
+						return onDelete(name);
+					}}
+					onClose={() => setConfirming(false)}
+				/>
 			</SheetContent>
 		</Sheet>
 	);
