@@ -199,6 +199,39 @@ describe("output columns in the editable grid", () => {
 		await waitFor(() => expect(screen.getAllByRole("textbox")).toHaveLength(2));
 	});
 
+	test("Outputs only in the column picker leaves the outputs and the required columns", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		await cell("ES1-ccgt", "p_nom");
+		const picker = await openPicker();
+
+		// Act
+		await userEvent.click(picker.getByRole("button", { name: "Outputs only" }));
+
+		// Assert
+		await waitFor(() => expect(header("p_nom")).not.toBeInTheDocument());
+		expect(header("bus")).toBeInTheDocument();
+		for (const output of ["p_nom_opt", "mu_upper", "p"]) {
+			expect(header(output)).toBeInTheDocument();
+		}
+	});
+
+	test("Outputs only on an unsolved type turns the results on", async () => {
+		// Arrange
+		arrange({ outputs: UNSOLVED });
+		await renderComponentGrid();
+		await cell("ES1-ccgt", "p_nom");
+		const picker = await openPicker();
+
+		// Act
+		await userEvent.click(picker.getByRole("button", { name: "Outputs only" }));
+
+		// Assert
+		await waitFor(() => expect(header("p_nom_opt")).toBeInTheDocument());
+		expect(await resultsSwitch()).toBeChecked();
+	});
+
 	test("an unsolved type opens with no output columns, the switch off and the banner kept", async () => {
 		// Arrange
 		arrange({
