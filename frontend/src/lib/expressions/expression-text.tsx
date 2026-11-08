@@ -10,32 +10,54 @@ const COLOURS: Record<SyntaxKind, string> = {
 	keyword: "text-syntax-keyword",
 };
 
+export interface Underline {
+	start: number;
+	end: number;
+	severity?: "error" | "warning";
+}
+
+const MARKS = {
+	error: "decoration-destructive",
+	warning: "decoration-warning-accent",
+};
+
 /**
- * An expression coloured by class, as spans with no wrapper. `underline` is a range in
- * UTF-16 units; an empty one draws a blank at its start.
+ * An expression coloured by class, as spans with no wrapper. `underlines` are ranges
+ * in UTF-16 units; an empty one draws a blank at its start, and where two overlap the
+ * error, then the earlier, is drawn.
  */
 export function ExpressionText({
 	text,
-	underline,
+	underlines = [],
 }: {
 	text: string;
-	underline?: { start: number; end: number };
+	underlines?: readonly Underline[];
 }) {
 	const spans = useMemo(() => highlight(text), [text]);
-	if (underline === undefined) {
+	if (underlines.length === 0) {
 		return <>{spans.map(show)}</>;
 	}
-	const { before, inside, after } = split(spans, underline);
 	return (
 		<>
-			<span>{before.map(show)}</span>
-			<span
-				data-testid="expression-underline"
-				className="underline decoration-2 decoration-destructive decoration-wavy"
-			>
-				{inside.length === 0 ? " " : inside.map(show)}
-			</span>
-			<span>{after.map(show)}</span>
+			{groups(spans, underlines).map(({ owner, spans: held }, index) =>
+				owner === undefined ? (
+					// biome-ignore lint/suspicious/noArrayIndexKey: the groups are positional
+					<span key={index}>{held.map(show)}</span>
+				) : (
+					<span
+						// biome-ignore lint/suspicious/noArrayIndexKey: the groups are positional
+						key={index}
+						data-testid="expression-underline"
+						data-severity={underlines[owner]?.severity ?? "error"}
+						className={cn(
+							"underline decoration-2 decoration-wavy",
+							MARKS[underlines[owner]?.severity ?? "error"],
+						)}
+					>
+						{held.map(show)}
+					</span>
+				),
+			)}
 		</>
 	);
 }
@@ -52,29 +74,59 @@ function show({ text, kind }: Span, index: number): ReactNode {
 	);
 }
 
-function split(spans: Span[], { start, end }: { start: number; end: number }) {
-	const parts: Record<"before" | "inside" | "after", Span[]> = {
-		before: [],
-		inside: [],
-		after: [],
+interface Group {
+	owner: number | undefined;
+	spans: Span[];
+}
+
+// Cuts every span at the marks' edges, then joins neighbours the same mark owns.
+function groups(spans: Span[], marks: readonly Underline[]): Group[] {
+	const out: Group[] = [];
+	const add = (owner: number | undefined, span: Span) => {
+		const last = out[out.length - 1];
+		if (last !== undefined && last.owner === owner) {
+			last.spans.push(span);
+		} else {
+			out.push({ owner, spans: [span] });
+		}
 	};
+	const blanks = (at: number) => {
+		marks.forEach(({ start, end }, owner) => {
+			if (start === end && start === at) {
+				out.push({ owner, spans: [{ text: " ", kind: undefined }] });
+			}
+		});
+	};
+	const ownerAt = (at: number) => {
+		let found: number | undefined;
+		marks.forEach(({ start, end, severity }, owner) => {
+			if (start <= at && at < end) {
+				const held = found === undefined ? undefined : marks[found];
+				if (
+					held === undefined ||
+					(held.severity === "warning" && severity !== "warning")
+				) {
+					found = owner;
+				}
+			}
+		});
+		return found;
+	};
+	const edges = [...new Set(marks.flatMap(({ start, end }) => [start, end]))];
 	let at = 0;
 	for (const { text, kind } of spans) {
-		const cuts = [
-			Math.max(0, Math.min(text.length, start - at)),
-			Math.max(0, Math.min(text.length, end - at)),
-		];
-		const pieces = [
-			["before", text.slice(0, cuts[0])],
-			["inside", text.slice(cuts[0], cuts[1])],
-			["after", text.slice(cuts[1])],
-		] as const;
-		for (const [part, piece] of pieces) {
-			if (piece !== "") {
-				parts[part].push({ text: piece, kind });
-			}
+		let from = 0;
+		const cuts = edges
+			.map((edge) => edge - at)
+			.filter((cut) => cut > 0 && cut < text.length)
+			.sort((a, b) => a - b);
+		for (const to of [...cuts, text.length]) {
+			blanks(at + from);
+			add(ownerAt(at + from), { text: text.slice(from, to), kind });
+			from = to;
 		}
 		at += text.length;
 	}
-	return parts;
+	blanks(at);
+	return out;
 }

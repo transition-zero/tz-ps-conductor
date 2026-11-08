@@ -21,6 +21,7 @@ import {
 } from "#/sdk/generated/registry/registry";
 import { useDebounced } from "./constraint-check";
 import { targetOf, typeFieldsQueryOptions, wordsOf } from "./expression-fields";
+import type { Located } from "./expression-problems";
 import { findMeasure } from "./measures";
 
 /** The reference at the cursor, in words, and a preview of what it reads. */
@@ -30,6 +31,7 @@ export function ExpressionReference({
 	text,
 	cursor,
 	id,
+	problem,
 }: {
 	network: Network;
 	mode: ExpressionMode;
@@ -38,6 +40,8 @@ export function ExpressionReference({
 	cursor: number;
 	/** For the textarea's `aria-describedby`. */
 	id: string;
+	/** The problem the cursor is in, announced as it changes. */
+	problem?: Located;
 }) {
 	const reference = useMemo(
 		() => referenceAt(text, cursor, mode),
@@ -72,31 +76,54 @@ export function ExpressionReference({
 			? preview.data
 			: undefined;
 
-	if (reference === undefined) {
-		return null;
-	}
-	const reading = readReference(
-		reference,
-		(type, attribute) => {
-			const held =
-				type === reference.type ? fields : type === target ? targetFields : [];
-			return wordsOf(held?.find(({ name }) => name === attribute));
-		},
-		(name) => {
-			const measure = findMeasure(measures, name);
-			return measure === undefined
-				? undefined
-				: { unit: measure.unit, overTime: measure.dimensions.includes("time") };
-		},
-	);
+	const reading =
+		reference === undefined
+			? undefined
+			: readReference(
+					reference,
+					(type, attribute) => {
+						const held =
+							type === reference.type
+								? fields
+								: type === target
+									? targetFields
+									: [];
+						return wordsOf(held?.find(({ name }) => name === attribute));
+					},
+					(name) => {
+						const measure = findMeasure(measures, name);
+						return measure === undefined
+							? undefined
+							: {
+									unit: measure.unit,
+									overTime: measure.dimensions.includes("time"),
+								};
+					},
+				);
 	return (
-		<section
-			aria-label="At the cursor"
-			className="grid gap-1 rounded-lg bg-muted/50 px-3 py-2 text-sm"
-		>
-			<p id={id}>{reading}</p>
-			{shown !== undefined && <Preview preview={shown} />}
-		</section>
+		<div aria-live="polite">
+			{(reading !== undefined || problem !== undefined) && (
+				<section
+					aria-label="At the cursor"
+					className="grid gap-1 rounded-lg bg-muted/50 px-3 py-2 text-sm"
+				>
+					{problem !== undefined && (
+						<p
+							data-severity={problem.severity}
+							className={
+								problem.severity === "error"
+									? "text-destructive"
+									: "text-warning"
+							}
+						>
+							{problem.message}
+						</p>
+					)}
+					{reading !== undefined && <p id={id}>{reading}</p>}
+					{shown !== undefined && <Preview preview={shown} />}
+				</section>
+			)}
+		</div>
 	);
 }
 

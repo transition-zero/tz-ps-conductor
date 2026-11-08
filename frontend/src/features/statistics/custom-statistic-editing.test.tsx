@@ -807,6 +807,7 @@ test("a refusal underlines the position the server gives, not the syntax check's
 							location: "body.derived_values.0.expression",
 							message: "`Generator.p_nim` is not an attribute.",
 							position: 10,
+							end: 15,
 						},
 					],
 				},

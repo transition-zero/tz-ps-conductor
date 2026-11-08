@@ -18,8 +18,10 @@ import {
 	LANGUAGE_FUNCTIONS,
 	offersFor,
 } from "#/lib/expressions/completion";
-import { ExpressionText } from "#/lib/expressions/expression-text";
-import { underlined } from "#/lib/expressions/position";
+import {
+	ExpressionText,
+	type Underline,
+} from "#/lib/expressions/expression-text";
 import type { ExpressionMode } from "#/lib/expressions/syntax";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
@@ -61,7 +63,7 @@ export function ConstraintEditor({
 	onChange,
 	onBlur,
 	onCursorChange,
-	problemAt,
+	underlines,
 	className,
 	"aria-invalid": invalid,
 	"aria-describedby": describedBy,
@@ -75,8 +77,7 @@ export function ConstraintEditor({
 	onBlur: () => void;
 	/** In UTF-16 units, as the textarea counts. */
 	onCursorChange?: (cursor: number) => void;
-	/** In code points, as the API counts. */
-	problemAt?: number;
+	underlines?: readonly Underline[];
 	className?: string;
 	"aria-invalid"?: boolean;
 	"aria-describedby"?: string;
@@ -199,11 +200,6 @@ export function ConstraintEditor({
 		}
 	};
 
-	const mark = useMemo(
-		() => (problemAt === undefined ? undefined : underlined(value, problemAt)),
-		[value, problemAt],
-	);
-
 	return (
 		<div className="relative grid">
 			<Textarea
@@ -241,7 +237,7 @@ export function ConstraintEditor({
 					"pointer-events-none border-transparent text-foreground",
 				)}
 			>
-				<ExpressionText text={value} underline={mark} />
+				<ExpressionText text={value} underlines={underlines} />
 				{value.endsWith("\n") && " "}
 			</div>
 			{showing && (

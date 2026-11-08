@@ -727,11 +727,9 @@ test("a syntax error is underlined at its position, with its message, and no che
 	await enter(box, "sum(Link.p_nom) <= 5 5");
 
 	// Assert
-	expect(
-		await within(dialog).findByText(
-			"Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `5`.",
-		),
-	).toBeInTheDocument();
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `5`.",
+	);
 	const underline = within(dialog).getByTestId("expression-underline");
 	expect(underline).toHaveTextContent("5");
 	expect(underline.previousSibling?.textContent).toBe("sum(Link.p_nom) <= 5 ");
@@ -749,9 +747,9 @@ test("an unclosed quote is refused at the quote, before the syntax error after i
 	await enter(box, 'sum(Link[bus="a].p_nom) <= ');
 
 	// Assert
-	expect(
-		await within(dialog).findByText('This value has no closing ".'),
-	).toBeInTheDocument();
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		'This value has no closing ".',
+	);
 	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
 		'"a].p_nom) <=',
 	);
@@ -906,6 +904,7 @@ test("a refused save underlines the position the API names", async () => {
 						location: "body.constraints.0.expression",
 						message: "There is no quantity `Link.p_max`.",
 						position: 9,
+						end: 14,
 					},
 				],
 			}),
@@ -919,9 +918,9 @@ test("a refused save underlines the position the API names", async () => {
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
 	// Assert
-	expect(
-		await within(dialog).findByText("There is no quantity `Link.p_max`."),
-	).toBeInTheDocument();
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"There is no quantity `Link.p_max`.",
+	);
 	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
 		"p_max",
 	);
@@ -1144,4 +1143,168 @@ test("the expression is coloured by class as it is typed", async () => {
 	]);
 	expect(overlay).toHaveTextContent('sum(Generator[carrier="gas"].p) <= 4000');
 	expect(dialog).toContainElement(box);
+});
+
+const TWO_PROBLEMS = "sum(Link.p_max) <= sum(Generator.pp)";
+
+test("two problems are underlined, each over its own range", async () => {
+	// Arrange
+	serveNetwork();
+	serveCheck(TWO_PROBLEMS, {
+		problems: [
+			{
+				severity: "error",
+				message: "There is no quantity `Link.p_max`.",
+				position: 9,
+				end: 14,
+			},
+			{
+				severity: "error",
+				message: "There is no quantity `Generator.pp`.",
+				position: 33,
+				end: 35,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, TWO_PROBLEMS);
+
+	// Assert
+	await within(dialog).findAllByTestId("expression-underline");
+	expect(
+		within(dialog)
+			.getAllByTestId("expression-underline")
+			.map((mark) => mark.textContent),
+	).toEqual(["p_max", "pp"]);
+});
+
+test("a problem in a condition underlines the whole condition", async () => {
+	// Arrange
+	serveNetwork();
+	const expression = "count(Generator.p_nom > 1) >= 1";
+	serveCheck(expression, {
+		problems: [
+			{
+				severity: "error",
+				message: "A condition needs a number on each side.",
+				position: 6,
+				end: 25,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, expression);
+
+	// Assert
+	expect(
+		await within(dialog).findByTestId("expression-underline"),
+	).toHaveTextContent("Generator.p_nom > 1");
+});
+
+test("a warning is underlined apart from an error", async () => {
+	// Arrange
+	serveNetwork();
+	serveCheck(TWO_PROBLEMS, {
+		problems: [
+			{
+				severity: "error",
+				message: "There is no quantity `Link.p_max`.",
+				position: 9,
+				end: 14,
+			},
+			{
+				severity: "warning",
+				message: "No Generator has carrier `gas`.",
+				position: 33,
+				end: 35,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, TWO_PROBLEMS);
+
+	// Assert
+	await within(dialog).findAllByTestId("expression-underline");
+	expect(
+		within(dialog)
+			.getAllByTestId("expression-underline")
+			.map((mark) => [mark.textContent, mark.getAttribute("data-severity")]),
+	).toEqual([
+		["p_max", "error"],
+		["pp", "warning"],
+	]);
+});
+
+test("the message of the problem at the caret shows in a live region, and follows the caret", async () => {
+	// Arrange
+	serveNetwork();
+	serveCheck(TWO_PROBLEMS, {
+		problems: [
+			{
+				severity: "error",
+				message: "There is no quantity `Link.p_max`.",
+				position: 9,
+				end: 14,
+			},
+			{
+				severity: "warning",
+				message: "No Generator has carrier `gas`.",
+				position: 33,
+				end: 35,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+	await enter(box, TWO_PROBLEMS);
+	await within(dialog).findAllByTestId("expression-underline");
+	const panel = () =>
+		within(dialog).getByRole("region", { name: "At the cursor" });
+
+	// Act
+	await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+
+	// Assert
+	expect(
+		within(panel()).getByText("No Generator has carrier `gas`."),
+	).toBeInTheDocument();
+	expect(panel().closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
+	await userEvent.keyboard("{Home}");
+	await userEvent.keyboard("{ArrowRight>10/}");
+	expect(
+		within(panel()).getByText("There is no quantity `Link.p_max`."),
+	).toBeInTheDocument();
+	expect(
+		within(panel()).queryByText("No Generator has carrier `gas`."),
+	).not.toBeInTheDocument();
+});
+
+test("a problem that ends where the text ends is underlined as a blank", async () => {
+	// Arrange
+	serveNetwork();
+	const expression = "sum(Link.p_nom) <=";
+	serveCheck(expression, {
+		problems: [
+			{
+				severity: "error",
+				message: "Expected a value.",
+				position: 18,
+				end: 18,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, expression);
+
+	// Assert
+	const underline = await within(dialog).findByTestId("expression-underline");
+	expect(underline.textContent).toBe(" ");
+	expect(underline.previousSibling?.textContent).toBe(expression);
 });
