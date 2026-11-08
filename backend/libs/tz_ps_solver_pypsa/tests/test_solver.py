@@ -8,7 +8,7 @@ import math
 import threading
 import weakref
 from collections import namedtuple
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
@@ -493,6 +493,33 @@ def test_the_solver_is_released_before_the_output_handover_is_written(
     write_input_handover(source, _single_bus_network(generator_capacity=2000))
     written = (ObjectKey("out/topology.json"), ObjectKey("out/series.parquet"))
     output = NetworkHandover(watching_store, topology=written[0], series=written[1])
+
+    # Act
+    _solver().solve(SolveRequest("run-1", {}, source, output))
+
+    # Assert
+    assert [watching_store.alive_at_write[key] for key in written] == [[], []]
+
+
+@requires_pypsa
+def test_the_solver_is_released_before_the_output_handover_is_written_with_a_custom_constraint(
+    watching_store: _WatchingWrites, build_three_node_network: Callable[..., NetworkModel]
+) -> None:
+    # Arrange
+    source = NetworkHandover(
+        watching_store,
+        topology=ObjectKey("in/topology.json"),
+        series=ObjectKey("in/series.parquet"),
+    )
+    floor = ("gas_floor", 'Generator[carrier="gas"].p_nom + 5 >= 100')
+    write_input_handover(source, build_three_node_network(floor))
+    written = (ObjectKey("out/topology.json"), ObjectKey("out/series.parquet"))
+    output = NetworkHandover(
+        watching_store,
+        topology=written[0],
+        series=written[1],
+        run_values=ObjectKey("out/run_values.parquet"),
+    )
 
     # Act
     _solver().solve(SolveRequest("run-1", {}, source, output))

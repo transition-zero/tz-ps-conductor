@@ -101,6 +101,7 @@ def solve_handover(
         if request.output_handover.run_values is not None
         else None
     )
+    added.clear()
     _clear_model(read.network)
     logger.info(
         "run %r solved: objective %s in %.3f seconds",
