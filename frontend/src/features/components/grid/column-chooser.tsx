@@ -10,6 +10,7 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/ui/components/popover";
+import { isStatisticName } from "./statistic-columns";
 
 const storageKey = (framework: string, type: string) =>
 	`composer.columns.${framework}/${type}`;
@@ -132,8 +133,10 @@ const OTHER = "Other";
 // a field with no group goes last.
 function sections(fields: readonly FieldDescription[]) {
 	const order = [...Object.values(ParameterGroup), null] as const;
-	return order.flatMap((group) => {
-		const members = fields.filter((field) => field.group === group);
+	const attributes = order.flatMap((group) => {
+		const members = fields.filter(
+			(field) => !isStatisticName(field.name) && field.group === group,
+		);
 		return members.length === 0
 			? []
 			: [
@@ -143,6 +146,10 @@ function sections(fields: readonly FieldDescription[]) {
 					},
 				];
 	});
+	const statistics = fields.filter((field) => isStatisticName(field.name));
+	return statistics.length === 0
+		? attributes
+		: [...attributes, { label: "Statistics", fields: statistics }];
 }
 
 export const isRequired = (field: FieldDescription) => field.required === true;
@@ -267,7 +274,11 @@ export function ColumnChooser({
 												{field.display_name}
 											</span>
 											<span className="max-w-28 shrink-0 truncate text-muted-foreground text-xs">
-												{pinned ? "Required" : field.name}
+												{pinned
+													? "Required"
+													: isStatisticName(field.name)
+														? field.unit
+														: field.name}
 											</span>
 										</label>
 									);

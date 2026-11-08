@@ -10,6 +10,7 @@ import {
 } from "#/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
 import {
@@ -96,6 +97,7 @@ function arrange(
 		component_counts: { [description.url_token]: rows.length },
 	});
 	server.use(
+		getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
 		getGetNetworkMockHandler(iberia),
 		getListNetworksMockHandler(networkPage([iberia])),
 		getListFrameworkComponentTypesMockHandler(
