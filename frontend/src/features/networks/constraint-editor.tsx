@@ -12,6 +12,7 @@ import {
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import {
 	accept,
+	CONSTRAINT_FUNCTIONS,
 	type Completion,
 	completionAt,
 	functionCall,
@@ -176,7 +177,7 @@ export function ConstraintEditor({
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-		if (event.ctrlKey && event.code === "Space") {
+		if ((event.ctrlKey || event.altKey) && event.code === "Space") {
 			event.preventDefault();
 			setCursor(event.currentTarget.selectionStart);
 			setSelected(0);
@@ -209,6 +210,7 @@ export function ConstraintEditor({
 				spellCheck={false}
 				autoComplete="off"
 				role="combobox"
+				title="Completions: Ctrl+Space or Alt+Space"
 				aria-autocomplete="list"
 				aria-expanded={showing}
 				aria-controls={showing ? listId : undefined}
@@ -304,7 +306,14 @@ function offersOf(
 	if (completion.kind === "type") {
 		if (mode === "constraint") {
 			const types = [...new Set(quantities.map(({ type }) => type))];
-			return offersFor(completion, types).map((text) => ({ text }));
+			return [
+				...offersFor(completion, types).map((text) => ({ text })),
+				...offersFor(completion, CONSTRAINT_FUNCTIONS).map((text) => ({
+					text,
+					hint: "function",
+					insert: functionCall(text),
+				})),
+			];
 		}
 		const units = new Map(
 			sources.measures.map(({ name, unit }) => [name, unit]),
@@ -405,7 +414,9 @@ function attributeOffers(
 	);
 	return offersFor(completion, [...kinds.keys()]).map((text) => ({
 		text,
-		hint: kinds.get(text),
+		hint: [kinds.get(text), fields.find(({ name }) => name === text)?.unit]
+			.filter(Boolean)
+			.join(" · "),
 	}));
 }
 

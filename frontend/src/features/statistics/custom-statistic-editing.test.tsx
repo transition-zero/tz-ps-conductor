@@ -110,6 +110,7 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 				unit: "MW",
 				display_name: "Active power",
 			}),
+			field("p_set", { unit: "MW" }),
 			field("p_nom_opt", {
 				is_output: true,
 				unit: "MW",
@@ -584,14 +585,18 @@ test("the custom statistic editor offers every component type, and a type's resu
 	await userEvent.keyboard("{Enter}.");
 	await waitFor(() =>
 		expect(optionLabels()).toEqual([
-			"pvariable",
-			"p_nom_optresult",
+			"pvariable · MW",
+			"p_setinput · MW",
+			"p_nom_optresult · MW",
 			"bus→ Bus",
 		]),
 	);
 	await userEvent.type(box, "bus.");
 	await waitFor(() =>
-		expect(optionLabels()).toEqual(["v_nominput", "marginal_priceresult"]),
+		expect(optionLabels()).toEqual([
+			"v_nominput · kV",
+			"marginal_priceresult · currency/MWh",
+		]),
 	);
 });
 
@@ -634,7 +639,9 @@ test("in a condition the custom statistic editor offers and, or and not as they 
 	await userEvent.type(box, "Bu");
 	await waitFor(() => expect(optionLabels()).toEqual(["Bus"]));
 	await userEvent.keyboard("{Enter}.mar");
-	await waitFor(() => expect(optionLabels()).toEqual(["marginal_priceresult"]));
+	await waitFor(() =>
+		expect(optionLabels()).toEqual(["marginal_priceresult · currency/MWh"]),
+	);
 });
 
 test("a condition missing after and is refused as it is typed", async () => {
@@ -973,3 +980,105 @@ test("a custom statistic's expression is coloured by class as it is typed", asyn
 		["attribute", "time"],
 	]);
 });
+
+test("the caret inside where( shows its signature and description, with the current argument marked", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await userEvent.click(box);
+	await userEvent.paste("where(");
+
+	// Assert
+	const reading = within(dialog).getByRole("region", { name: "At the cursor" });
+	expect(reading).toHaveTextContent("where(condition, value, otherwise?)");
+	expect(reading).toHaveTextContent(
+		"The value where the condition holds, else otherwise, else nothing.",
+	);
+	expect(markedArgument(reading)).toBe("condition");
+	await userEvent.paste("1, ");
+	expect(markedArgument(reading)).toBe("value");
+});
+
+test("a measure's signature and description come from its framework", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await userEvent.click(box);
+	await userEvent.paste("capacity_factor(");
+
+	// Assert
+	const reading = within(dialog).getByRole("region", { name: "At the cursor" });
+	await waitFor(() =>
+		expect(reading).toHaveTextContent("capacity_factor(components?)"),
+	);
+	expect(reading).toHaveTextContent(
+		"The supply over the horizon as a share of what the optimal capacity could supply.",
+	);
+	expect(markedArgument(reading)).toBe("components?");
+});
+
+test("moving the caret between arguments updates the signature in the live region", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { dialog, box } = await openAddDialog();
+	await userEvent.click(box);
+	await userEvent.paste("where(1, 2, 3)");
+	const reading = () =>
+		within(dialog).queryByRole("region", { name: "At the cursor" });
+
+	// Act
+	await userEvent.keyboard("{Home}{ArrowRight>9/}");
+
+	// Assert
+	expect(reading()?.closest("[aria-live=polite]")).not.toBeNull();
+	expect(markedArgument(reading())).toBe("value");
+	await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+	expect(markedArgument(reading())).toBe("otherwise?");
+	await userEvent.keyboard("{End}");
+	expect(reading()?.textContent ?? "").not.toContain("where(condition");
+});
+
+test("an attribute offer shows its unit beside its kind", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "Generator.p_s");
+
+	// Assert
+	await waitFor(() => expect(optionLabels()).toEqual(["p_setinput · MW"]));
+});
+
+test("Alt+Space opens the completions, and the field's tooltip names both shortcuts", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { box } = await openAddDialog();
+	await userEvent.click(box);
+	await userEvent.paste("Gen");
+	await userEvent.keyboard("{Escape}");
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.keyboard("{Alt>}[Space]{/Alt}");
+
+	// Assert
+	await waitFor(() => expect(optionLabels()).toEqual(["Generator"]));
+	expect(box).toHaveValue("Gen");
+	expect(box).toHaveAttribute("title", "Completions: Ctrl+Space or Alt+Space");
+});
+
+function markedArgument(reading: HTMLElement | null) {
+	return reading?.querySelector("[aria-current=true]")?.textContent;
+}

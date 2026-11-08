@@ -201,18 +201,23 @@ test("typing sum(Li offers the component types, and the arrow keys and Enter wri
 test("after a type's dot its attributes are offered, each with its kind", async () => {
 	// Arrange
 	serveNetwork();
+	serveTypes();
 	const { box } = await openAddDialog();
 
 	// Act
 	await userEvent.type(box, "sum(Link.");
 
 	// Assert
-	expect(optionTexts()).toEqual(["p_nom", "p0", "p1", "efficiency"]);
-	expect(
-		within(screen.getByRole("listbox", { name: "Completions" }))
-			.getAllByRole("option")
-			.map((option) => option.textContent),
-	).toEqual(["p_nomvariable", "p0variable", "p1variable", "efficiencyinput"]);
+	await waitFor(() =>
+		expect(optionLabels()).toEqual([
+			"p_nomvariable · MW",
+			"p0variable",
+			"p1variable",
+			"efficiencyinput",
+			"bus0→ Bus",
+			"bus1→ Bus",
+		]),
+	);
 	await userEvent.keyboard("{Enter}");
 	expect(box).toHaveValue("sum(Link.p_nom");
 });
@@ -346,8 +351,8 @@ test("after a type's dot, an attribute naming a component is offered as bus → 
 	// Assert
 	await waitFor(() =>
 		expect(optionLabels()).toEqual([
-			"p_nomvariable",
-			"pvariable",
+			"p_nomvariable · MW",
+			"pvariable · MW",
 			"p_max_puinput",
 			"bus→ Bus",
 		]),
@@ -1360,4 +1365,67 @@ test("a problem that ends where the text ends is underlined as a blank", async (
 	const underline = await within(dialog).findByTestId("expression-underline");
 	expect(underline.textContent).toBe(" ");
 	expect(underline.previousSibling?.textContent).toBe(expression);
+});
+
+test("the caret inside sum( shows its signature and description", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, "sum(");
+
+	// Assert
+	const reading = within(dialog).getByRole("region", { name: "At the cursor" });
+	expect(reading).toHaveTextContent("sum(value)");
+	expect(reading).toHaveTextContent(
+		"The total of the values, over components and time or over one of them.",
+	);
+	expect(reading.querySelector("[aria-current=true]")?.textContent).toBe(
+		"value",
+	);
+});
+
+test("a constraint offers the functions it may use where a name starts, and no others", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.click(box);
+	await userEvent.keyboard("{Control>}[Space]{/Control}");
+
+	// Assert
+	const functions = within(screen.getByRole("listbox", { name: "Completions" }))
+		.getAllByRole("option")
+		.filter((option) => option.textContent?.endsWith("function"))
+		.map((option) => option.firstChild?.textContent);
+	expect(functions).toEqual(["sum", "mean", "min", "max", "abs"]);
+	expect(optionTexts()).not.toContain("where");
+	expect(optionTexts()).not.toContain("optimal_capacity");
+	await userEvent.keyboard("{Escape}");
+	await userEvent.type(box, "sum(m");
+	expect(optionTexts()).toContain("max");
+});
+
+test("Alt+Space opens the completions, and the field's tooltip names both shortcuts", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { box } = await openAddDialog();
+	await enter(box, "sum(Li");
+	await userEvent.keyboard("{Escape}");
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.keyboard("{Alt>}[Space]{/Alt}");
+
+	// Assert
+	expect(optionTexts()).toEqual(["Line", "Link"]);
+	expect(box).toHaveValue("sum(Li");
+	expect(box).toHaveAttribute("title", "Completions: Ctrl+Space or Alt+Space");
 });
