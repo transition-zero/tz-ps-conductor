@@ -2,6 +2,7 @@ import type { ParserRuleContext, Token } from "antlr4ng";
 import { findArityMessage, isInGroup } from "./functions";
 import {
 	type ArgumentsContext,
+	type ComparisonContext,
 	type ConditionContext,
 	ConjunctionContext,
 	type ExpressionContext,
@@ -44,6 +45,19 @@ export type FindAttribute = (
 	attribute: string,
 ) => AttributeFacts | undefined;
 
+export interface MeasureFacts {
+	overTime: boolean;
+}
+
+/** The facts of the measure or built-in `name` on the framework, undefined when it has none. */
+export type FindMeasure = (name: string) => MeasureFacts | undefined;
+
+interface Rules {
+	find: FindAttribute;
+	/** Set for a derived value, which reads results and measures; unset for a constraint. */
+	findMeasure?: FindMeasure;
+}
+
 /** Code points, as the API counts them; `end` is just past the text. */
 interface Span {
 	position: number;
@@ -80,13 +94,20 @@ type Node = Span &
 				step?: Name;
 				attribute: Name;
 		  }
-		| { kind: "selection"; type: string }
-		| { kind: "condition" }
+		| { kind: "selection"; type: string; filters: Filter[] }
+		| {
+				kind: "comparison" | "logical";
+				operator: Name;
+				left: Node;
+				right: Node;
+		  }
+		| { kind: "not"; operand: Node }
 	);
 
 interface Checked {
 	shape: Shape;
 	variable: string | undefined;
+	isCondition?: boolean;
 }
 
 class CheckRefusal extends Error {
@@ -111,12 +132,41 @@ export function checkConstraint(
 	}
 	const tree = new ExpressionParser(tokenStream(text)).constraint();
 	const [left, right] = tree.expression();
+	const rules = { find };
+	return settle(
+		() =>
+			combine(
+				checkValue(buildExpression(left as ExpressionContext), rules),
+				checkValue(buildExpression(right as ExpressionContext), rules),
+			).shape,
+	);
+}
+
+/**
+ * A syntax refusal, the first check refusal, or the shape of a derived value. It leaves
+ * to the server what only the server knows: a measure's availability on the framework,
+ * and that the two sides of a comparison share a component.
+ */
+export function checkDerived(
+	text: string,
+	find: FindAttribute,
+	findMeasure: FindMeasure,
+): { shape: Shape } | { refusal: SyntaxRefusal } {
+	const syntax = syntaxRefusal(text, "derived");
+	if (syntax !== undefined) {
+		return { refusal: syntax };
+	}
+	const tree = new ExpressionParser(tokenStream(text)).expression();
+	return settle(
+		() => checkValue(buildExpression(tree), { find, findMeasure }).shape,
+	);
+}
+
+function settle(
+	read: () => Shape,
+): { shape: Shape } | { refusal: SyntaxRefusal } {
 	try {
-		const shape = combine(
-			check(buildExpression(left as ExpressionContext), find),
-			check(buildExpression(right as ExpressionContext), find),
-		).shape;
-		return { shape };
+		return { shape: read() };
 	} catch (error) {
 		if (error instanceof CheckRefusal) {
 			return { refusal: error.refusal };
@@ -125,32 +175,85 @@ export function checkConstraint(
 	}
 }
 
-function check(node: Node, find: FindAttribute): Checked {
+function checkValue(node: Node, rules: Rules): Checked {
+	const checked = check(node, rules);
+	if (checked.isCondition) {
+		throw refuse("condition_here", { position: startOf(node), end: node.end });
+	}
+	return checked;
+}
+
+function checkTest(node: Node, rules: Rules, word: string): Checked {
+	const checked = check(node, rules);
+	if (!checked.isCondition) {
+		throw refuse(
+			"condition_wanted",
+			{ position: startOf(node), end: node.end },
+			{ word },
+		);
+	}
+	return checked;
+}
+
+function check(node: Node, rules: Rules): Checked {
 	switch (node.kind) {
 		case "number":
 			return SCALAR;
 		case "negation":
-			return check(node.operand, find);
+			return checkValue(node.operand, rules);
 		case "operation": {
-			const left = check(node.left, find);
-			const right = check(node.right, find);
-			if (node.operator.name === "*" && left.variable && right.variable) {
-				throw refuse("product", node.operator);
-			}
-			if (node.operator.name === "/" && right.variable) {
-				throw refuse("divisor", node.operator, { name: right.variable });
+			const left = checkValue(node.left, rules);
+			const right = checkValue(node.right, rules);
+			if (rules.findMeasure === undefined) {
+				if (node.operator.name === "*" && left.variable && right.variable) {
+					throw refuse("product", node.operator);
+				}
+				if (node.operator.name === "/" && right.variable) {
+					throw refuse("divisor", node.operator, { name: right.variable });
+				}
 			}
 			return combine(left, right);
 		}
+		case "comparison":
+		case "logical":
+		case "not":
+			return checkCondition(node, rules);
 		case "call":
-			return checkCall(node, find);
+			return checkCall(node, rules);
 		case "quantity":
-			return checkQuantity(node, find);
+			return checkQuantity(node, rules);
 		case "selection":
 			throw refuse("selection", node, { type: node.type });
-		case "condition":
-			throw refuse("condition_in_constraint", node);
 	}
+}
+
+function checkCondition(
+	node: Extract<Node, { kind: "comparison" | "logical" | "not" }>,
+	rules: Rules,
+): Checked {
+	if (rules.findMeasure === undefined) {
+		throw refuse("condition_in_constraint", {
+			position: startOf(node),
+			end: node.end,
+		});
+	}
+	const joined = (() => {
+		switch (node.kind) {
+			case "comparison":
+				return combine(
+					checkValue(node.left, rules),
+					checkValue(node.right, rules),
+				);
+			case "logical":
+				return combine(
+					checkTest(node.left, rules, node.operator.name),
+					checkTest(node.right, rules, node.operator.name),
+				);
+			case "not":
+				return checkTest(node.operand, rules, "not");
+		}
+	})();
+	return { ...joined, isCondition: true };
 }
 
 function combine(left: Checked, right: Checked): Checked {
@@ -165,10 +268,12 @@ function combine(left: Checked, right: Checked): Checked {
 
 function checkCall(
 	node: Extract<Node, { kind: "call" }>,
-	find: FindAttribute,
+	rules: Rules,
 ): Checked {
 	const { fn, over } = node;
-	if (isInGroup("results", fn)) {
+	const derived = rules.findMeasure !== undefined;
+	const isResult = isInGroup("results", fn);
+	if (isResult && !derived) {
 		throw refuse("measure", node, { function: fn });
 	}
 	if (isInGroup("run_level", fn)) {
@@ -178,8 +283,11 @@ function checkCall(
 		refuseArity(node, fn);
 		return SCALAR;
 	}
+	if (isResult) {
+		return checkMeasure(node, rules.findMeasure as FindMeasure);
+	}
 	if (fn === "where") {
-		throw refuse("condition_in_constraint", node);
+		return checkWhere(node, rules);
 	}
 	if (!isInGroup("collapsing", fn) && !isInGroup("inputs_only", fn)) {
 		throw refuse("unknown_function", node, { function: fn });
@@ -197,8 +305,14 @@ function checkCall(
 			throw refuse("over", over);
 		}
 	}
-	const argument = check(first, find);
-	if (isInGroup("inputs_only", fn) && argument.variable) {
+	const argument = check(first, rules);
+	if (argument.isCondition && !isInGroup("conditional", fn)) {
+		throw refuse("condition_here", {
+			position: startOf(first),
+			end: first.end,
+		});
+	}
+	if (!derived && isInGroup("inputs_only", fn) && argument.variable) {
 		throw refuse("inputs_only", node, {
 			function: fn,
 			name: argument.variable,
@@ -217,6 +331,58 @@ function checkCall(
 	return { shape: kept, variable: argument.variable };
 }
 
+function checkWhere(
+	node: Extract<Node, { kind: "call" }>,
+	rules: Rules,
+): Checked {
+	if (rules.findMeasure === undefined) {
+		throw refuse("condition_in_constraint", node);
+	}
+	if (node.over !== undefined) {
+		throw refuse("over_function", node.over, { function: node.fn });
+	}
+	refuseArity(node, node.fn);
+	const [condition, ...values] = node.args as [Node, ...Node[]];
+	return values.reduce(
+		(joined, value) => combine(joined, checkValue(value, rules)),
+		checkTest(condition, rules, "where"),
+	);
+}
+
+function checkMeasure(
+	node: Extract<Node, { kind: "call" }>,
+	findMeasure: FindMeasure,
+): Checked {
+	const { fn } = node;
+	const measure = findMeasure(fn);
+	if (measure === undefined) {
+		throw refuse("not_yet", node, { function: fn });
+	}
+	if (node.over !== undefined) {
+		throw refuse("over_function", node.over, { function: fn });
+	}
+	if (node.args.length > 1) {
+		throw refuse("arguments", node, { function: fn });
+	}
+	const [selection] = node.args;
+	if (selection === undefined) {
+		return {
+			shape: { components: true, time: measure.overTime },
+			variable: undefined,
+		};
+	}
+	if (selection.kind !== "selection") {
+		throw refuse("measure_selection", node, { function: fn });
+	}
+	return {
+		shape: {
+			components: !isOneName(selection.filters),
+			time: measure.overTime,
+		},
+		variable: undefined,
+	};
+}
+
 function refuseArity(node: Extract<Node, { kind: "call" }>, fn: string): void {
 	const key = findArityMessage(fn, node.args.length);
 	if (key !== undefined) {
@@ -226,7 +392,7 @@ function refuseArity(node: Extract<Node, { kind: "call" }>, fn: string): void {
 
 function checkQuantity(
 	node: Extract<Node, { kind: "quantity" }>,
-	find: FindAttribute,
+	{ find, findMeasure }: Rules,
 ): Checked {
 	for (const filter of node.filters) {
 		if (filter.step !== undefined) {
@@ -246,7 +412,7 @@ function checkQuantity(
 			: stepTarget(find, node.type, node.step.name, node.step);
 	const attribute = node.attribute.name;
 	const found = facts(find, owner, attribute, node.attribute);
-	if (found.kind === "result") {
+	if (found.kind === "result" && findMeasure === undefined) {
 		throw resultRefusal(find, owner, attribute, node.attribute);
 	}
 	return {
@@ -379,24 +545,61 @@ function buildFactor(node: FactorContext): Node {
 		: buildReference(name, node.reference() as ReferenceContext, end);
 }
 
-// A constraint refuses every condition, so one is built only as far as where it starts.
 function buildCondition(node: ConditionContext | ConjunctionContext): Node {
-	const operands = node.children.filter(
-		(child): child is ConjunctionContext | InversionContext =>
-			"ruleIndex" in child,
-	);
-	const [only] = operands;
-	if (operands.length > 1 || only === undefined) {
-		return { kind: "condition", position: start(node), end: endOf(node) };
+	const children = node.children;
+	let built = buildLogical(children[0] as ParserRuleContext);
+	for (let index = 1; index + 1 < children.length; index += 2) {
+		const { symbol } = children[index] as unknown as { symbol: Token };
+		const operand = children[index + 1] as ParserRuleContext;
+		built = {
+			kind: "logical",
+			operator: {
+				name: symbol.text ?? "",
+				position: symbol.start,
+				end: symbol.stop + 1,
+			},
+			left: built,
+			right: buildLogical(operand),
+			position: symbol.start,
+			end: endOf(operand),
+		};
 	}
-	if (only instanceof ConjunctionContext) {
-		return buildCondition(only);
+	return built;
+}
+
+function buildLogical(node: ParserRuleContext): Node {
+	if (node instanceof ConjunctionContext) {
+		return buildCondition(node);
 	}
-	const comparison = only.comparison();
-	if (comparison === null || comparison.comparator() !== null) {
-		return { kind: "condition", position: start(only), end: endOf(only) };
+	const inversion = node as InversionContext;
+	const negated = inversion.inversion();
+	if (negated !== null) {
+		return {
+			kind: "not",
+			operand: buildLogical(negated),
+			position: start(inversion),
+			end: endOf(inversion),
+		};
 	}
-	return buildExpression(comparison.expression()[0] as ExpressionContext);
+	const comparison = inversion.comparison() as ComparisonContext;
+	const [first, second] = comparison.expression();
+	const left = buildExpression(first as ExpressionContext);
+	const comparator = comparison.comparator();
+	if (comparator === null) {
+		return left;
+	}
+	return {
+		kind: "comparison",
+		operator: {
+			name: comparator.getText(),
+			position: start(comparator),
+			end: endOf(comparator),
+		},
+		left,
+		right: buildExpression(second as ExpressionContext),
+		position: start(comparator),
+		end: endOf(comparison),
+	};
 }
 
 function buildCall(
@@ -436,7 +639,7 @@ export function buildReference(
 	const position = start(type);
 	const attribute = names.at(-1);
 	if (attribute === undefined) {
-		return { kind: "selection", type: type.getText(), position, end };
+		return { kind: "selection", type: type.getText(), filters, position, end };
 	}
 	const step = names.length > 1 ? names[0] : undefined;
 	return {
@@ -493,6 +696,14 @@ function buildFilter(node: FilterContext): Filter {
 		position: key === undefined ? 0 : start(key),
 		end: endOf(node),
 	};
+}
+
+function startOf(node: Node): number {
+	return node.kind === "operation" ||
+		node.kind === "comparison" ||
+		node.kind === "logical"
+		? startOf(node.left)
+		: node.position;
 }
 
 function start(node: ParserRuleContext): number {

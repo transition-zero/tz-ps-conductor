@@ -42,15 +42,21 @@ export function listLanguageFunctions(): string[] {
 	return Object.keys(SIGNATURES);
 }
 
+export function listConstraintFunctions(): string[] {
+	return Object.keys(SIGNATURES).filter(
+		(name) => SIGNATURES[name]?.in_constraint,
+	);
+}
+
+export function signatureOf(name: string): FunctionSignature | undefined {
+	return SIGNATURES[name];
+}
+
 export function isInGroup(group: FunctionGroup, name: string): boolean {
 	if (group === "results") {
 		return table.results.includes(name);
 	}
 	return SIGNATURES[name]?.[GROUP_FLAGS[group]] === true;
-}
-
-export function takesNothing(name: string): boolean {
-	return SIGNATURES[name]?.arguments.length === 0;
 }
 
 /** The `checks` message that refuses a call of `name` given `count` arguments, or

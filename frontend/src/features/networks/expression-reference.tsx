@@ -3,8 +3,10 @@ import {
 	queryOptions,
 	useQuery,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import { CellsTable, formatCell } from "#/features/runs/cells";
+import { callAt } from "#/lib/expressions/call-at";
+import { signatureOf } from "#/lib/expressions/functions";
 import { readReference, referenceAt } from "#/lib/expressions/reference";
 import type { ExpressionMode } from "#/lib/expressions/syntax";
 import { formatCount, plural } from "#/lib/format-number";
@@ -62,10 +64,18 @@ export function ExpressionReference({
 	const targetFields = useQuery(
 		typeFieldsQueryOptions(network.framework, types.data, target),
 	).data?.fields;
+	const call = useMemo(() => callAt(text, cursor), [text, cursor]);
 	const measures = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(network.framework),
-		enabled: reference?.measure !== undefined,
+		enabled:
+			reference?.measure !== undefined ||
+			(mode === "derived" && call !== undefined),
 	}).data;
+	const measure =
+		mode === "derived" && call !== undefined
+			? findMeasure(measures, call.name)
+			: undefined;
+	const signature = measure ?? (call && signatureOf(call.name));
 	const previewed = useDebounced(reference?.text);
 	const preview = useQuery({
 		...expressionPreviewQueryOptions(network, mode, previewed ?? ""),
@@ -102,7 +112,9 @@ export function ExpressionReference({
 				);
 	return (
 		<div aria-live="polite">
-			{(reading !== undefined || problem !== undefined) && (
+			{(reading !== undefined ||
+				problem !== undefined ||
+				signature !== undefined) && (
 				<section
 					aria-label="At the cursor"
 					className="grid gap-1 rounded-lg bg-muted/50 px-3 py-2 text-sm"
@@ -119,10 +131,51 @@ export function ExpressionReference({
 							{problem.message}
 						</p>
 					)}
+					{call !== undefined && signature != null && (
+						<Signature
+							name={call.name}
+							arguments={signature.arguments}
+							current={call.argument}
+							description={signature.description}
+						/>
+					)}
 					{reading !== undefined && <p id={id}>{reading}</p>}
 					{shown !== undefined && <Preview preview={shown} />}
 				</section>
 			)}
+		</div>
+	);
+}
+
+function Signature({
+	name,
+	arguments: names,
+	current,
+	description,
+}: {
+	name: string;
+	arguments: readonly string[];
+	current: number;
+	description: string;
+}) {
+	return (
+		<div>
+			<p className="font-mono">
+				{name}(
+				{names.map((one, index) => (
+					<Fragment key={one}>
+						{index > 0 && ", "}
+						<span
+							aria-current={index === current || undefined}
+							className={index === current ? "font-bold" : undefined}
+						>
+							{one}
+						</span>
+					</Fragment>
+				))}
+				)
+			</p>
+			<p className="text-muted-foreground">{description}</p>
 		</div>
 	);
 }

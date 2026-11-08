@@ -1,6 +1,6 @@
 import { CodeCompletionCore } from "antlr4-c3";
 import type { Token } from "antlr4ng";
-import { listLanguageFunctions, takesNothing } from "./functions";
+import { listConstraintFunctions, listLanguageFunctions } from "./functions";
 import { ExpressionParser } from "./generated/ExpressionParser";
 import { tokenStream } from "./syntax";
 
@@ -68,10 +68,8 @@ const OPERATORS = new Set([
 /** The functions the language itself defines; a measure is its framework's. */
 export const LANGUAGE_FUNCTIONS = listLanguageFunctions();
 
-/** What accepting a function writes: its name and `(`, or `()` when it takes nothing. */
-export function functionCall(name: string): string {
-	return takesNothing(name) ? `${name}()` : `${name}(`;
-}
+/** The functions a constraint may call. */
+export const CONSTRAINT_FUNCTIONS = listConstraintFunctions();
 
 export function completionAt(
 	text: string,
