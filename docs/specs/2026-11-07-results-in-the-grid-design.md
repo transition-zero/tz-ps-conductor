@@ -461,7 +461,7 @@ not model.energy's series.
 | Iberia, a year | 748 (743-798) | 752 (748-811) | +0.6% | 649 to 653 | 3.7 to 3.7 |
 
 The solve memory limit on this machine is 9.6 GiB (the default share of 36 GiB), and the
-largest peak is 0.55 GiB.
+largest peak, 811 MiB (0.79 GiB), is Iberia's year with the duals on.
 
 The size estimate's error against the peak footprint (estimate over measured, less one):
 

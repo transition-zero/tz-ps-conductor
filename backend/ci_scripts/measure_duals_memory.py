@@ -394,8 +394,11 @@ def run_in_a_process(case: str, setting: str) -> dict[str, Any]:
         [sys.executable, __file__, "--one", case, setting],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
+    if done.returncode != 0:
+        print(done.stderr, file=sys.stderr)
+        raise SystemExit(f"measuring {case} ({setting}) exited with {done.returncode}")
     result: dict[str, Any] = json.loads(done.stdout.strip().splitlines()[-1])
     return result
 
@@ -408,25 +411,32 @@ def summarise(runs: Sequence[dict[str, Any]], key: str) -> tuple[float, float, f
 def build_table(results: Sequence[dict[str, Any]], cases: Sequence[str]) -> str:
     lines = [
         "| Network | Setting | Peak RSS MiB (median, min-max) | Peak footprint MiB | "
-        "Estimate MiB | Estimate error | Solve s | Load avg |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "Estimate MiB | Estimate error | Solve s | Load avg | Failed runs |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for case in cases:
         for setting in SETTINGS:
             runs = [r for r in results if r["case"] == case and r["setting"] == setting]
             if not runs:
                 continue
+            failed = sum(1 for r in runs if not r["ok"])
+            runs = [r for r in runs if r["ok"]]
+            if not runs:
+                lines.append(f"| {case} | {setting} |{' n/a |' * 6} {failed}/{failed} |")
+                continue
+            total = len(runs) + failed
             rss, rss_low, rss_high = summarise(runs, "peak_rss_bytes")
             footprint, _, _ = summarise(runs, "peak_footprint_bytes")
             seconds, _, _ = summarise(runs, "seconds")
             estimate = runs[0]["estimate_bytes"]
             loads = [load for r in runs for load in (r["load_before"], r["load_after"])]
+            error = f"{estimate / footprint - 1:+.1%}" if footprint else "n/a"
             lines.append(
                 f"| {case} | {setting} | {rss / BYTES_PER_MIB:,.0f} "
                 f"({rss_low / BYTES_PER_MIB:,.0f}-{rss_high / BYTES_PER_MIB:,.0f}) "
                 f"| {footprint / BYTES_PER_MIB:,.0f} | {estimate / BYTES_PER_MIB:,.0f} "
-                f"| {estimate / footprint - 1:+.1%} | {seconds:.1f} "
-                f"| {min(loads):.1f}-{max(loads):.1f} |"
+                f"| {error} | {seconds:.1f} "
+                f"| {min(loads):.1f}-{max(loads):.1f} | {failed}/{total} |"
             )
     return "\n".join(lines)
 
@@ -442,6 +452,9 @@ def main() -> None:
         print(json.dumps(measure_one(*arguments.one)))
         return
     cases = arguments.cases.split(",")
+    unknown = [case for case in cases if case not in CASES]
+    if unknown:
+        parser.error(f"unknown cases {unknown}; choose from {list(CASES)}")
     results: list[dict[str, Any]] = []
     for repeat in range(arguments.repeats):
         for case in cases:
