@@ -130,7 +130,7 @@ Feature: OpenTelemetry scaffolding
 
   Scenario: A start that fails part-way leaves nothing set up
     Given telemetry is enabled with the endpoint of an OTLP receiver
-    And the OpenTelemetry exporter credential provider variable is set to "not-a-provider"
+    And the OpenTelemetry metric exporter credential provider variable is set to "not-a-provider"
     When the service starts
     Then the service does not start
     And the global tracer, meter and logger providers are still the OpenTelemetry API's proxy providers

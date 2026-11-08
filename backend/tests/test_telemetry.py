@@ -106,7 +106,9 @@ def test_a_start_that_fails_part_way_shuts_down_what_it_built(
     meter_provider_before = metrics.get_meter_provider()
     threads_before = {thread.name for thread in threading.enumerate()}
 
-    monkeypatch.setenv("OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER", "not-a-provider")
+    monkeypatch.setenv(
+        "OTEL_PYTHON_EXPORTER_OTLP_HTTP_METRICS_CREDENTIAL_PROVIDER", "not-a-provider"
+    )
 
     with pytest.raises(RuntimeError):
         start_telemetry(_config())
