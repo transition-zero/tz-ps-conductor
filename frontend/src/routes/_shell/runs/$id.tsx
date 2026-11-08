@@ -23,6 +23,5 @@ export const Route = createFileRoute("/_shell/runs/$id")({
 
 function RunRoute() {
 	const { id } = Route.useParams();
-	const search = Route.useSearch();
-	return <RunPage id={id} search={search} />;
+	return <RunPage id={id} />;
 }

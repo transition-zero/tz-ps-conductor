@@ -4,7 +4,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, redirect, useNavigate } from "@tanstack/react-router";
+import { Link, redirect } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import {
 	capabilitiesQueryOptions,
@@ -12,8 +12,6 @@ import {
 } from "#/features/capabilities/capabilities";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
-import { RESULTS_TABS, type ResultsTab } from "#/features/product-tips/events";
-import { track } from "#/features/product-tips/track";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
@@ -39,18 +37,11 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/ui/components/tooltip";
 import { CancelRunButton } from "./cancel-run";
 import { RunCards } from "./run-cards";
-import { RunDerivedValues } from "./run-derived-values";
 import { formatMoment, formatNetworkAsRead, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
 import { PreviewedRunPill } from "./run-log-preview";
-import { RunMeasures } from "./run-measures";
 import { RUN_POLL_MS } from "./run-status";
 import { formatSolveParam } from "./solve-options";
 import {
@@ -59,36 +50,32 @@ import {
 	solvedFrom,
 } from "./solved";
 
-const RESULT_TABS = [
-	{ value: "measures", label: "Measures" },
-	{ value: "derived-values", label: "Derived values" },
-] as const satisfies readonly { value: ResultsTab; label: string }[];
-
-type RunTab = ResultsTab;
-
 const NO_NETWORK: VersionRef = { project: "", network: "", version: "" };
 
 // `results` and `type` are what a link to the removed Results tab carries, and
-// `constraints` what one to the removed Constraints tab does; the route redirects both.
-type RemovedTab = "results" | "constraints";
+// `constraints`, `measures` and `derived-values` what one to the other removed tabs
+// does; the route redirects each.
+type RemovedTab = "results" | "constraints" | "measures" | "derived-values";
 
 export interface RunPageSearch {
-	tab?: RunTab | RemovedTab;
+	tab?: RemovedTab;
 	type?: string;
 }
 
 function isRemovedTab(tab: unknown): tab is RemovedTab {
-	return tab === "results" || tab === "constraints";
+	return (
+		tab === "results" ||
+		tab === "constraints" ||
+		tab === "measures" ||
+		tab === "derived-values"
+	);
 }
 
 export function readRunPageSearch(
 	search: Record<string, unknown>,
 ): RunPageSearch {
 	return {
-		...((isRemovedTab(search.tab) ||
-			RESULTS_TABS.some((tab) => tab === search.tab)) && {
-			tab: search.tab as RunTab | RemovedTab,
-		}),
+		...(isRemovedTab(search.tab) && { tab: search.tab }),
 		...(typeof search.type === "string" && { type: search.type }),
 	};
 }
@@ -110,11 +97,27 @@ export async function redirectRemovedTab(
 	if (!isRemovedTab(search.tab)) {
 		return;
 	}
-	let solved: VersionRef | undefined;
+	let run: Run;
 	try {
-		solved = solvedFrom(await queryClient.ensureQueryData(runQueryOptions(id)));
+		run = await queryClient.ensureQueryData(runQueryOptions(id));
 	} catch {
 		return;
+	}
+	const solved = solvedFrom(run);
+	if (search.tab === "measures" || search.tab === "derived-values") {
+		throw run.network == null
+			? redirect({
+					to: "/runs/$id",
+					params: { id },
+					search: {},
+					replace: true,
+				})
+			: redirect({
+					to: "/projects/$project/networks/$name/statistics",
+					params: { project: run.network.project, name: run.network.name },
+					search: { run: id },
+					replace: true,
+				});
 	}
 	if (search.tab === "constraints") {
 		return redirectConstraintsTab(queryClient, id, solved);
@@ -202,9 +205,8 @@ async function readCurrentVersion(
 	).catch(() => undefined);
 }
 
-export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
+export function RunPage({ id }: { id: string }) {
 	const { data: run } = useSuspenseQuery(runQueryOptions(id));
-	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const seen = useRef<Run>(run);
 	useEffect(() => {
@@ -218,10 +220,6 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 	}, [run, queryClient]);
 
 	const succeeded = run.status === "succeeded";
-	const tab: RunTab =
-		succeeded && search.tab !== undefined && !isRemovedTab(search.tab)
-			? search.tab
-			: "log";
 	const solved = solvedFrom(run);
 	const {
 		data: { network_history: history },
@@ -305,47 +303,12 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 					replaced={replaced}
 				/>
 			)}
-			<Tabs
-				value={tab}
-				onValueChange={(value: RunTab) => {
-					track("results_tab_opened", { tab: value });
-					void navigate({
-						to: "/runs/$id",
-						params: { id },
-						search: (previous) => ({ ...previous, tab: value }),
-					});
-				}}
-				className="min-h-0 flex-1 gap-4"
-			>
+			<Tabs value="log" className="min-h-0 flex-1 gap-4">
 				<TabsList variant="line">
 					<TabsTrigger value="log">Log</TabsTrigger>
-					{RESULT_TABS.map(({ value, label }) =>
-						succeeded ? (
-							<TabsTrigger key={value} value={value}>
-								{label}
-							</TabsTrigger>
-						) : (
-							<Tooltip key={value}>
-								<TooltipTrigger render={<span />}>
-									<TabsTrigger value={value} disabled>
-										{label}
-									</TabsTrigger>
-								</TooltipTrigger>
-								<TooltipContent>
-									Results are ready once the run succeeds.
-								</TooltipContent>
-							</Tooltip>
-						),
-					)}
 				</TabsList>
 				<TabsContent value="log">
 					<RunLog run={run} />
-				</TabsContent>
-				<TabsContent value="measures">
-					{succeeded && <RunMeasures id={run.id} solved={offered} />}
-				</TabsContent>
-				<TabsContent value="derived-values">
-					{succeeded && <RunDerivedValues run={run} />}
 				</TabsContent>
 			</Tabs>
 		</PageBody>
