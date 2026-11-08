@@ -58,7 +58,7 @@ export interface FrameworkMeasures {
   /** The measures the framework provides, in the order they are declared. */
   measures: MeasureDescription[];
   /**
-     * The built-ins worked out from those measures, then `hours` and
+     * The built-ins worked out from those measures, then `total_timestep_weight` and
      * `objective`, which read one number for the whole run.
      */
   built_ins: MeasureDescription[];

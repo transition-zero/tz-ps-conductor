@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
+import type { ConstraintCheckProblem } from "#/sdk/generated/model/constraintCheckProblem";
 import type { DerivedValue } from "#/sdk/generated/model/derivedValue";
 import type { DerivedValueCells } from "#/sdk/generated/model/derivedValueCells";
 import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
@@ -364,6 +365,7 @@ test("a problem from the evaluation underlines its position and leaves the value
 				severity: "error",
 				message: "`over=` takes time or components.",
 				position: 4,
+				end: 5,
 			},
 		}),
 	});
@@ -623,7 +625,12 @@ test("the check still names a problem when there is no run to work the value out
 				derived_values: sent.derived_values.map(({ name }) => ({
 					name,
 					problems: [
-						{ severity: "error", message: "Unknown quantity.", position: 0 },
+						{
+							severity: "error",
+							message: "Unknown quantity.",
+							position: 0,
+							end: 4,
+						},
 					],
 				})),
 			};
@@ -641,4 +648,150 @@ test("the check still names a problem when there is no run to work the value out
 			expect.stringContaining("Unknown quantity."),
 		),
 	);
+});
+
+function serveCheck(problems: ConstraintCheckProblem[]) {
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const sent = (await request.json()) as NetworkDerivedValues;
+			return {
+				derived_values: sent.derived_values.map(({ name }) => ({
+					name,
+					problems,
+				})),
+			};
+		}),
+	);
+}
+
+const MIXED = "sum(Link.p_max) + sum(Generator.pp)";
+
+test("a check's problems are underlined beside the evaluation's, error apart from warning", async () => {
+	// Arrange
+	arrange({
+		answer: ({ derived_values: [one] }) => ({
+			name: one?.name ?? "",
+			expression: one?.expression ?? "",
+			unit: "",
+			description: "",
+			value: null,
+			problem: {
+				severity: "error",
+				message: "Cannot add these.",
+				position: 0,
+				end: 15,
+			},
+		}),
+	});
+	serveCheck([
+		{
+			severity: "warning",
+			message: "No Generator has carrier `gas`.",
+			position: 32,
+			end: 34,
+		},
+	]);
+	const panel = await openAdd();
+
+	// Act
+	await enter(panel, "Name", "Total");
+	await enter(panel, "Expression", MIXED);
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.getAllByTestId("expression-underline")).toHaveLength(2),
+	);
+	expect(
+		panel
+			.getAllByTestId("expression-underline")
+			.map((mark) => [mark.textContent, mark.getAttribute("data-severity")]),
+	).toEqual([
+		["sum(Link.p_max)", "error"],
+		["pp", "warning"],
+	]);
+});
+
+test("a problem over a whole call underlines the whole call", async () => {
+	// Arrange
+	arrange({ solved: false, saved: [] });
+	serveCheck([
+		{
+			severity: "error",
+			message: "Nothing to sum.",
+			position: 0,
+			end: 16,
+		},
+	]);
+	const panel = await openAdd();
+
+	// Act
+	await enter(panel, "Name", "Total");
+	await enter(panel, "Expression", "sum(Generator.p)");
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.getByTestId("expression-underline").textContent).toBe(
+			"sum(Generator.p)",
+		),
+	);
+});
+
+test("the caret's problem shows in the live region of the panel", async () => {
+	// Arrange
+	arrange({ solved: false, saved: [] });
+	serveCheck([
+		{
+			severity: "error",
+			message: "There is no quantity `Link.p_max`.",
+			position: 9,
+			end: 14,
+		},
+		{
+			severity: "warning",
+			message: "No Generator has carrier `gas`.",
+			position: 32,
+			end: 34,
+		},
+	]);
+	const dialog = await openAdd();
+	await enter(dialog, "Name", "Total");
+	await enter(dialog, "Expression", MIXED);
+	await waitFor(() =>
+		expect(dialog.getAllByTestId("expression-underline")).toHaveLength(2),
+	);
+	const reading = () => dialog.getByRole("region", { name: "At the cursor" });
+
+	// Act
+	await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+
+	// Assert
+	expect(
+		within(reading()).getByText("No Generator has carrier `gas`."),
+	).toBeInTheDocument();
+	expect(reading().closest("[aria-live]")).toHaveAttribute(
+		"aria-live",
+		"polite",
+	);
+	await userEvent.keyboard("{Home}");
+	await userEvent.keyboard("{ArrowRight>10/}");
+	expect(
+		within(reading()).getByText("There is no quantity `Link.p_max`."),
+	).toBeInTheDocument();
+});
+
+test("a problem that ends where the text ends is underlined as a blank", async () => {
+	// Arrange
+	arrange({ solved: false, saved: [] });
+	serveCheck([
+		{ severity: "error", message: "Expected a value.", position: 8, end: 8 },
+	]);
+	const panel = await openAdd();
+
+	// Act
+	await enter(panel, "Name", "Total");
+	await enter(panel, "Expression", "sum(a) +");
+
+	// Assert
+	const underline = await panel.findByTestId("expression-underline");
+	expect(underline.textContent).toBe(" ");
 });

@@ -107,7 +107,7 @@ def _compile(model: NetworkModel, constraint: CustomConstraint) -> CompiledConst
         ) from refusal
     errors = [
         message
-        for message, _, severity in list_form_problems(model, parsed, with_unset_inputs=False)
+        for message, _, _, severity in list_form_problems(model, parsed, with_unset_inputs=False)
         if severity is ProblemSeverity.ERROR
     ]
     if errors:

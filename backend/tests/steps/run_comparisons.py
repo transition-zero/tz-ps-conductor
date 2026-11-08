@@ -185,6 +185,13 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
         assert "different time axes" in result["problem"]["message"], result
 
 
+@then(parsers.parse('the problem of compared derived value "{name}" has no position and no end'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    for result in _find_derived_value_results(lifecycle_context, name):
+        problem = result["problem"]
+        assert (problem["position"], problem["end"]) == (None, None), result
+
+
 @then(parsers.parse('compared derived value "{name}" is "{listed}" over time'))
 def _(lifecycle_context: LifecycleContext, name: str, listed: str) -> None:
     rows = _find_derived_value_rows(lifecycle_context, name)

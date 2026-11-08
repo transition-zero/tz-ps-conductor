@@ -1,7 +1,7 @@
 import { CodeCompletionCore } from "antlr4-c3";
 import type { Token } from "antlr4ng";
+import { listConstraintFunctions, listLanguageFunctions } from "./functions";
 import { ExpressionParser } from "./generated/ExpressionParser";
-import messages from "./generated/messages.json";
 import { tokenStream } from "./syntax";
 
 /**
@@ -65,22 +65,11 @@ const OPERATORS = new Set([
 	ExpressionParser.GE,
 ]);
 
-const { functions } = messages;
-
 /** The functions the language itself defines; a measure is its framework's. */
-export const LANGUAGE_FUNCTIONS = [
-	...new Set([
-		...functions.collapsing,
-		...functions.inputs_only,
-		...functions.conditional,
-		...functions.run_level,
-	]),
-];
+export const LANGUAGE_FUNCTIONS = listLanguageFunctions();
 
-/** What accepting a function writes: its name and `(`, or `()` when it takes nothing. */
-export function functionCall(name: string): string {
-	return functions.run_level.includes(name) ? `${name}()` : `${name}(`;
-}
+/** The functions a constraint may call. */
+export const CONSTRAINT_FUNCTIONS = listConstraintFunctions();
 
 export function completionAt(
 	text: string,

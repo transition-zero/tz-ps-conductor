@@ -189,11 +189,16 @@ def _(lifecycle_context: LifecycleContext, name: str, first: float, second: floa
     assert row["total"] == pytest.approx(first + second), row
 
 
-@then(parsers.parse('derived value "{name}" has the problem "{message}"'))
-def _(lifecycle_context: LifecycleContext, name: str, message: str) -> None:
+@then(
+    parsers.parse('derived value "{name}" has the problem "{message}" from {position:d} to {end:d}')
+)
+def _(
+    lifecycle_context: LifecycleContext, name: str, message: str, position: int, end: int
+) -> None:
     held = _find_derived_value(lifecycle_context, name)
     assert held["value"] is None, held
-    assert held["problem"]["message"] == message, held
+    problem = held["problem"]
+    assert (problem["message"], problem["position"], problem["end"]) == (message, position, end)
 
 
 @then(parsers.parse('derived value "{name}" has a gap for "{component}"'))
@@ -276,10 +281,11 @@ def _(lifecycle_context: LifecycleContext, labels: str) -> None:
     assert _body(lifecycle_context)["timesteps"] == _parse_names(labels)
 
 
-@then(parsers.parse('the preview is refused at {position:d} with "{message}"'))
-def _(lifecycle_context: LifecycleContext, position: int, message: str) -> None:
+@then(parsers.parse('the preview is refused from {position:d} to {end:d} with "{message}"'))
+def _(lifecycle_context: LifecycleContext, position: int, end: int, message: str) -> None:
     problem = _body(lifecycle_context)["problem"]
-    assert (problem["position"], problem["message"]) == (position, message), problem
+    found = (problem["position"], problem["end"], problem["message"])
+    assert found == (position, end, message), problem
 
 
 @given(
@@ -325,11 +331,16 @@ def _(lifecycle_context: LifecycleContext, derived: str, run: str) -> None:
     _draft(lifecycle_context, run, derived)
 
 
-@then(parsers.parse('derived value "{name}" is refused at position {position:d} with "{message}"'))
-def _(lifecycle_context: LifecycleContext, name: str, position: int, message: str) -> None:
+@then(
+    parsers.parse('derived value "{name}" is refused from {position:d} to {end:d} with "{message}"')
+)
+def _(
+    lifecycle_context: LifecycleContext, name: str, position: int, end: int, message: str
+) -> None:
     held = _find_derived_value(lifecycle_context, name)
     assert held["value"] is None, held
-    assert held["problem"] == {"severity": "error", "message": message, "position": position}
+    expected = {"severity": "error", "message": message, "position": position, "end": end}
+    assert held["problem"] == expected, held
 
 
 @then(parsers.parse('derived value "{name}" has a problem'))

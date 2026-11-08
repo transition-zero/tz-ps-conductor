@@ -15,12 +15,14 @@ import { CheckWarnings } from "#/features/networks/check-warnings";
 import {
 	derivedValueCheckQueryOptions,
 	draftList,
-	errorsOf,
 	useDebounced,
-	warningsOf,
 } from "#/features/networks/constraint-check";
 import { ConstraintEditor } from "#/features/networks/constraint-editor";
 import { DeleteListedDialog } from "#/features/networks/delete-listed-dialog";
+import {
+	type Refused,
+	useExpressionProblems,
+} from "#/features/networks/expression-problems";
 import { ExpressionReference } from "#/features/networks/expression-reference";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { syntaxRefusal } from "#/lib/expressions/syntax";
@@ -62,11 +64,6 @@ type DerivedValueField = "name" | "expression";
 interface Base {
 	version: Network["version_id"];
 	derivedValues: DerivedValue[];
-}
-
-interface Refused {
-	expression: string;
-	position: number;
 }
 
 interface PanelContext {
@@ -244,12 +241,16 @@ function CustomStatisticForm({
 						setStale(true);
 						return;
 					}
-					const position = problem?.errors?.find(
+					const failing = problem?.errors?.find(
 						({ location }) =>
 							location === `body.derived_values.${at}.expression`,
-					)?.position;
-					if (position !== undefined) {
-						setRefused({ expression: value.expression, position });
+					);
+					if (failing?.position !== undefined) {
+						setRefused({
+							expression: value.expression,
+							position: failing.position,
+							end: failing.end ?? null,
+						});
 					}
 					const located = mapProblem(error, [
 						`derived_values.${at}.name`,
@@ -317,8 +318,6 @@ function CustomStatisticForm({
 				: syntaxRefusal(checking.expression, "derived"),
 		[checking.expression],
 	);
-	const syntax =
-		checking.expression === expression ? settledRefusal : undefined;
 	const check = useQuery({
 		...derivedValueCheckQueryOptions(network, sent),
 		enabled:
@@ -332,10 +331,6 @@ function CustomStatisticForm({
 		check.isSuccess
 			? check.data.derived_values[at]
 			: undefined;
-	const checkError =
-		syntax ??
-		(checked === undefined ? undefined : errorsOf(checked.problems)[0]);
-	const warnings = checked === undefined ? [] : warningsOf(checked.problems);
 	const [previewed, setPreviewed] = useState<string | undefined>(undefined);
 	const live = isLive === true;
 	const wanted = live ? checking.expression : previewed;
@@ -364,13 +359,16 @@ function CustomStatisticForm({
 		current && !calculation.isPlaceholderData && calculation.isSuccess
 			? calculation.data.derived_values[0]
 			: undefined;
-	const calculatedError =
-		calculated?.problem?.severity === "error" ? calculated.problem : undefined;
-	const problem = checkError ?? calculatedError;
-	const underlineAt =
-		refused !== undefined && refused.expression === expression
-			? refused.position
-			: (problem?.position ?? undefined);
+	const problems = useExpressionProblems({
+		network,
+		mode: "derived",
+		vocabulary: vocabulary.data?.quantities ?? [],
+		expression,
+		cursor,
+		refused,
+		problems: checked?.problems,
+		evaluation: calculated?.problem,
+	});
 
 	return (
 		<form
@@ -485,10 +483,7 @@ function CustomStatisticForm({
 								<FieldLabel htmlFor="derived-value-expression">
 									Expression
 								</FieldLabel>
-								<FieldControl
-									error={message ?? problem?.message}
-									place="top-end"
-								>
+								<FieldControl error={message ?? problems.error} place="top-end">
 									<ConstraintEditor
 										id="derived-value-expression"
 										network={network}
@@ -502,16 +497,18 @@ function CustomStatisticForm({
 										}}
 										onCursorChange={setCursor}
 										aria-describedby={readingId}
-										problemAt={underlineAt}
+										underlines={problems.located}
+										unknown={problems.unknown}
 									/>
 								</FieldControl>
-								<CheckWarnings warnings={warnings} />
+								<CheckWarnings warnings={problems.warnings} />
 								<ExpressionReference
 									network={network}
 									mode="derived"
 									text={field.state.value}
 									cursor={cursor}
 									id={readingId}
+									problem={problems.atCursor}
 								/>
 							</Field>
 						);

@@ -61,4 +61,9 @@ export type ErrorErrorsItem = {
      * @minimum 0
      */
   position?: number;
+  /**
+     * Present exactly when `position` is: the offset, in code points, just past the end of what starts at `position`. An operator is marked alone.
+     * @minimum 0
+     */
+  end?: number;
 };

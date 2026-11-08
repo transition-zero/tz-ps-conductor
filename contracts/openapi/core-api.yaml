@@ -273,6 +273,13 @@ components:
                   `/problems/invalid-derived-values`, the 0-based offset of the
                   character at fault in the expression the location names, counted
                   in Unicode code points.
+              end:
+                type: integer
+                minimum: 0
+                description: >-
+                  Present exactly when `position` is: the offset, in code points,
+                  just past the end of what starts at `position`. An operator is
+                  marked alone.
 
     Project:
       type: object
@@ -1500,7 +1507,7 @@ components:
 
     ConstraintCheckProblem:
       type: object
-      required: [severity, message, position]
+      required: [severity, message, position, end]
       properties:
         severity:
           $ref: '#/components/schemas/ProblemSeverity'
@@ -1510,6 +1517,13 @@ components:
           description: |
             The 0-based offset, in code points, of the character at fault in the
             expression.
+        end:
+          type: [integer, 'null']
+          description: |
+            The offset, in code points, just past the end of what starts at
+            `position`: a token, or the whole call, reference, filter or condition
+            the problem names. An operator is marked alone. Null exactly when
+            `position` is.
 
     ProblemSeverity:
       type: string
@@ -1992,14 +2006,23 @@ components:
           type: array
           items: {$ref: '#/components/schemas/MeasureDescription'}
           description: |
-            The built-ins worked out from those measures, then `hours` and
+            The built-ins worked out from those measures, then `total_timestep_weight` and
             `objective`, which read one number for the whole run.
 
     MeasureDescription:
       type: object
-      required: [name, unit, dimensions]
+      required: [name, arguments, description, unit, dimensions]
       properties:
         name: {type: string}
+        arguments:
+          type: array
+          items: {type: string}
+          description: |
+            The call's arguments in order. A trailing `?` marks an optional one, and the
+            list is empty for a function that takes nothing.
+        description:
+          type: string
+          description: One sentence on what it answers.
         unit:
           type: string
           description: The base unit its values are in, as `MeasureValues.unit` says.
@@ -3820,7 +3843,7 @@ paths:
             network's framework does not offer (`/problems/invalid-constraints`): `errors`
             holds one entry per error, located as
             `body.constraints.<n>.expression`, with the `position` of the character
-            at fault, and `detail` names the constraints. Or the network's framework
+            at fault and the `end` of what starts there, and `detail` names the constraints. Or the network's framework
             takes no custom constraints (`/problems/constraints-not-supported`). Or a
             validation error (`validation-failed`): the body names no constraints, or
             names another field, a name is blank or repeated, an expression is
@@ -3900,7 +3923,7 @@ paths:
             calls a measure that framework does not provide
             (`/problems/invalid-derived-values`): `errors` holds one entry per error,
             located as `body.derived_values.<n>.expression`, with the `position` of
-            the character at fault, and `detail` names the derived values. Or a
+            the character at fault and the `end` of what starts there, and `detail` names the derived values. Or a
             validation error (`validation-failed`): the body names no derived values,
             or names another field, a name is blank or repeated ignoring case, an
             expression is empty, a derived value names another field, or the
@@ -6174,8 +6197,8 @@ paths:
       summary: Read the measures and built-ins a derived value on this framework may call.
       description: |
         Each measure and built-in a derived value on a network of this framework may
-        call, with the base unit its values are in and its dimensions, for a client
-        to show. Empty for a framework that provides none.
+        call, with its arguments, a description, the base unit its values are in and its
+        dimensions, for a client to show. Empty for a framework that provides none.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:

@@ -113,7 +113,7 @@ def _compile(
         raise _build_error(constraint.name, "does not resolve on Calliope") from refusal
     errors = [
         message
-        for message, _, severity in list_form_problems(network, parsed)
+        for message, _, _, severity in list_form_problems(network, parsed)
         if severity is ProblemSeverity.ERROR
     ]
     if errors:
