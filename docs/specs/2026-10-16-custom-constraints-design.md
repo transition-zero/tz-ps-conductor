@@ -10,10 +10,17 @@ this body links to it.
 
 A modeller can add **custom constraints** to a network as linear expressions, and have them applied when the network is solved, for both PyPSA and Calliope networks. This is what PyPSA examples do with `extra_functionality` (for example the battery charger and discharger ratio in [3-node capacity expansion](https://github.com/PyPSA/PyPSA/blob/master/docs/examples/3-node-cem.ipynb)). Composer does it without running user code.
 
+> **Note (2026-11-08):** the expression language has changed since this design. A filter now
+> goes in a selection before the attribute, `sum(Link[carrier="wind"].p_nom)`, not after it,
+> `sum(Link.p_nom[carrier="wind"])`. The examples below use the current spelling. The grammar
+> block under them records the first version as it was designed; the grammar today is
+> `contracts/grammar/Expression.g4`, and the change is decision 11 of
+> `2026-10-27-expressions-and-results-design.md`.
+
 ```
-sum(Link.p_nom[carrier="battery charger", bus="VIC"]) == 0.95 * sum(Link.p_nom[carrier="battery discharger", bus="VIC battery"])
-sum(Generator.p[carrier="wind"]) >= 0.3 * sum(Load.p_set)
-sum(Generator.p_nom[carrier="solar", bus="SA"]) <= 5000
+sum(Link[carrier="battery charger", bus="VIC"].p_nom) == 0.95 * sum(Link[carrier="battery discharger", bus="VIC battery"].p_nom)
+sum(Generator[carrier="wind"].p) >= 0.3 * sum(Load.p_set)
+sum(Generator[carrier="solar", bus="SA"].p_nom) <= 5000
 ```
 
 - **The grammar is shared, and each framework supplies its own names.**
