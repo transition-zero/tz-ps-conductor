@@ -107,7 +107,7 @@ Feature: A network's derived values
     Then the API answers 200
     When the results of network "baseline" of "acme" are fetched
     Then the API answers 200
-    And the results report the constraints [{"name": "gas_floor", "dual": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 10.0, "values": null}]}, "binding": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 1.0, "values": null}]}}]
+    And the results report the constraints [{"name": "gas_floor", "value": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 40.0, "values": null}]}, "slack": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 0.0, "values": null}]}, "dual": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 10.0, "values": null}]}, "binding": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 1.0, "values": null}]}}]
 
   Scenario: Derived values added, removed and changed are compared by name
     Given a running API against an empty versioned warehouse

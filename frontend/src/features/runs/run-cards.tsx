@@ -118,6 +118,31 @@ export function RunCards({
 									Components
 								</VersionComponentsLink>
 							)}
+							{!replaced && run.network != null && (
+								<Link
+									to="/projects/$project/networks/$name/statistics"
+									params={{
+										project: run.network.project,
+										name: run.network.name,
+									}}
+									search={{ run: run.id }}
+									className="text-link"
+								>
+									Statistics for this run
+								</Link>
+							)}
+							{!replaced &&
+								(keepsHistory ? (
+									<VersionLink version={solved}>Constraints</VersionLink>
+								) : (
+									<Link
+										to="/projects/$project/networks/$name"
+										params={{ project: solved.project, name: solved.network }}
+										className="text-link"
+									>
+										Constraints
+									</Link>
+								))}
 							{run.network?.version_id != null && (
 								<span className="text-muted-foreground">
 									Solved from{" "}

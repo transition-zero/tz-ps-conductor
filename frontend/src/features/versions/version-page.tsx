@@ -1,6 +1,7 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { NetworkConstraints } from "#/features/networks/network-constraints";
 import { NetworkStatus } from "#/features/networks/network-status";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
@@ -206,6 +207,7 @@ export function VersionPage({
 			<PageSection title="Summary">
 				<VersionSummary network={body} runId={runId} />
 			</PageSection>
+			<NetworkConstraints network={body} version={versionId} />
 			<VersionComponentsLink
 				version={{ project, network: name, version: versionId }}
 			>

@@ -401,7 +401,7 @@ export function pypsaSolveOptions(
 				description: "How many tangents approximate the losses.",
 			}),
 			solveOption("assign_all_duals", "boolean", {
-				default: false,
+				default: true,
 				description: "Whether every constraint's dual is kept.",
 			}),
 			solveOption("compute_infeasibilities", "boolean", {

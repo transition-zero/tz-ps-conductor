@@ -1,5 +1,6 @@
-"""The duals of the custom constraints that have a row per cell, and whether each cell
-binds, as run values. A single-row constraint keeps both in the network metadata."""
+"""The dual, value and slack of each cell of the custom constraints that have a row per
+cell, and whether it binds, as run values. A single-row constraint keeps them in the
+network metadata."""
 
 from __future__ import annotations
 
@@ -13,14 +14,15 @@ from tz_ps_models import RUN_VALUES_COLUMNS, RunValueKind
 
 from tz_ps_solver_pypsa._constraint_cells import NAME, SNAPSHOT
 from tz_ps_solver_pypsa._custom_constraints import (
-    BINDING_TOLERANCE,
     AddedConstraint,
+    calculate_binding,
+    calculate_slack,
+    calculate_value,
     has_duals,
     read_dual,
 )
 
 if TYPE_CHECKING:
-    import linopy
     import pypsa
 
 _VALUE = "value"
@@ -31,15 +33,21 @@ def build_constraint_values(
 ) -> pd.DataFrame:
     """In ``RUN_VALUES_COLUMNS``: a row per cell the constraint holds a row for, and, where
     the cells vary over time, a total over the horizon per component. A MILP has no
-    duals, so it reports only where each cell binds."""
+    duals, so it reports no dual."""
     is_dual_kept = has_duals(network.model)
     frames: list[pd.DataFrame] = []
     for constraint in added:
         held = network.model.constraints[constraint.model_name]
         if not held.labels.ndim:
             continue
-        frames.append(
-            _build_rows(network, constraint, RunValueKind.BINDING, _read_binding(held, constraint))
+        compiled = held.lhs.solution
+        frames.extend(
+            _build_rows(network, constraint, kind, values)
+            for kind, values in (
+                (RunValueKind.BINDING, calculate_binding(compiled, held.rhs, constraint.sense)),
+                (RunValueKind.VALUE, calculate_value(held, constraint)),
+                (RunValueKind.SLACK, calculate_slack(compiled, held.rhs, constraint.sense)),
+            )
         )
         dual = read_dual(held) if is_dual_kept else None
         if dual is not None:
@@ -51,14 +59,6 @@ def build_constraint_values(
         np.full(len(values), -1, dtype=np.int8), categories=pd.Index([], dtype=str)
     )
     return values[list(RUN_VALUES_COLUMNS)]
-
-
-def _read_binding(held: linopy.Constraint, constraint: AddedConstraint) -> xr.DataArray:
-    right_hand_side = held.rhs
-    if constraint.sense == "==":
-        return xr.ones_like(right_hand_side, dtype=np.float64)
-    slack = abs(held.lhs.solution - right_hand_side)
-    return (slack <= BINDING_TOLERANCE * np.maximum(1.0, abs(right_hand_side))).astype(np.float64)
 
 
 def _build_rows(
