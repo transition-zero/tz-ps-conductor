@@ -282,6 +282,21 @@ export function AttributeSeriesPage({
 				: [...inputs, extra],
 		[inputs, extra],
 	);
+	const solved = networkRead.results_run_id != null;
+	const pickable = useMemo(
+		() =>
+			solved
+				? [
+						...fields,
+						...description.fields.filter(
+							(item) =>
+								isOutputSeries(item) &&
+								!fields.some((listed) => listed.name === item.name),
+						),
+					]
+				: fields,
+		[solved, fields, description],
+	);
 	const typeHeld = useMemo(
 		() =>
 			output === undefined
@@ -372,7 +387,7 @@ export function AttributeSeriesPage({
 	}
 	const attributePicker = (
 		<AttributePicker
-			fields={fields}
+			fields={pickable}
 			held={typeHeld ?? {}}
 			chosen={field.name}
 			onChoose={(next) => refine({ attribute: next })}
@@ -539,10 +554,17 @@ function AttributePicker({
 	onChoose: (attribute: string) => void;
 }) {
 	const items = fields.map((field) => {
-		const count = Object.keys(held[field.name] ?? {}).length;
+		const read = held[field.name];
+		const count = Object.keys(read ?? {}).length;
 		return {
 			value: field.name,
-			label: `${field.name} · ${count === 0 ? "none" : plural(count, "series", "series")}`,
+			label: `${field.name} · ${
+				read === undefined && field.is_output
+					? "output"
+					: count === 0
+						? "none"
+						: plural(count, "series", "series")
+			}`,
 		};
 	});
 	return (

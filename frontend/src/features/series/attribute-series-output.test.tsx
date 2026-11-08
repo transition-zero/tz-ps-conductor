@@ -78,6 +78,11 @@ function arrangeSolvedVersion({
 				version_id: new URL(request.url).searchParams.get("version") ?? current,
 				timesteps: LABELS,
 				component_counts: { generators: 3 },
+				results_run_id:
+					(new URL(request.url).searchParams.get("version") ?? current) ===
+					"v-10"
+						? RUN
+						: null,
 			}),
 		),
 		getGetNetworkSeriesIndexMockHandler(({ request }) => ({
@@ -445,4 +450,44 @@ test("Download CSV on an output sends results_downloaded with the table and no n
 	expect(
 		track.mock.calls.filter(([event]) => event === "results_downloaded"),
 	).toEqual([["results_downloaded", { table: "generators.p" }]]);
+});
+
+test("a solved version's attribute list ends with its output series, and choosing one opens it read-only", async () => {
+	// Arrange
+	arrangeSolvedVersion({ current: "v-10" });
+	await renderWithRouter({ initialLocation: `${SET}?attribute=p_max_pu` });
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Attribute" }));
+	const options = (await screen.findAllByRole("option")).map(
+		(option) => option.textContent,
+	);
+	await userEvent.click(screen.getByRole("option", { name: "p · output" }));
+
+	// Assert
+	expect(options).toEqual([
+		"p_max_pu · 1 series",
+		"p_set · none",
+		"p · output",
+	]);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "p" }),
+	).toBeInTheDocument();
+	expect(screen.getByText("Read-only")).toBeInTheDocument();
+});
+
+test("an unsolved version's attribute list holds no output series", async () => {
+	// Arrange
+	arrangeSolvedVersion({ current: "v-11" });
+	await renderWithRouter({ initialLocation: `${SET}?attribute=p_max_pu` });
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Attribute" }));
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((option) => option.textContent),
+	).toEqual(["p_max_pu · 1 series", "p_set · none"]);
 });
