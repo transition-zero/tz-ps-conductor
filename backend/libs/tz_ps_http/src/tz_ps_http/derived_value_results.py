@@ -4,6 +4,7 @@ answer them, and a reference as ``POST …/expressions:preview`` does."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import numpy as np
 from tz_ps_expressions import Cells
@@ -28,6 +29,12 @@ from tz_ps_http.schemas import (
 )
 from tz_ps_http.schemas import DerivedValueResult as DerivedValueResultBody
 from tz_ps_http.schemas import DerivedValueResults as DerivedValueResultsBody
+
+
+@dataclass(frozen=True)
+class LiveEvaluationLimits:
+    max_values: int
+    max_components: int
 
 
 def build_expression_preview(preview: ReferencePreview) -> ExpressionPreview:
@@ -55,8 +62,12 @@ def build_derived_value_results(
     results: DerivedValueResults,
     measures_computing: Sequence[str] = (),
     measures_unavailable: Sequence[UnavailableMeasure] = (),
+    *,
+    live_limits: LiveEvaluationLimits,
 ) -> DerivedValueResultsBody:
     record = results.record
+    component_count = sum(record.component_counts.values())
+    value_count = component_count * len(record.timesteps)
     return DerivedValueResultsBody(
         version_id=record.version.version_id,
         authoring_run_id=record.version.authoring_run_id,
@@ -64,6 +75,8 @@ def build_derived_value_results(
         derived_values=[_build_result(result) for result in results.results],
         measures_computing=list(measures_computing),
         measures_unavailable=list(measures_unavailable),
+        is_live=value_count <= live_limits.max_values
+        and component_count <= live_limits.max_components,
     )
 
 

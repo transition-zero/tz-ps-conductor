@@ -55,11 +55,7 @@ export function NetworkButtons({ network }: { network: Network }) {
 			) : (
 				<LatestRunPill
 					run={latest}
-					changed={changedSinceRun(
-						latest,
-						network.version_id,
-						draft !== undefined,
-					)}
+					changed={changedSinceRun(latest, network, draft !== undefined)}
 				/>
 			)}
 			<RunNetworkButton

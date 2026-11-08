@@ -75,7 +75,7 @@ function serveDerivedValues(derivedValues: DerivedValue[] | undefined) {
 				version_id: "v-8",
 				derived_values: body.derived_values,
 			};
-			return HttpResponse.json(version(8, "Saved derived values"));
+			return HttpResponse.json(version(8, "Saved custom statistics"));
 		}),
 	);
 	return state;
@@ -164,19 +164,19 @@ function preview(
 
 async function openPage() {
 	await renderWithRouter({
-		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base/statistics",
 	});
-	await screen.findByRole("heading", { name: "Derived values" });
-	return within(screen.getByRole("region", { name: "Derived values" }));
+	await screen.findByRole("heading", { name: "Custom statistics" });
+	return within(screen.getByRole("region", { name: "Custom statistics" }));
 }
 
 async function openAddDialog() {
 	const section = await openPage();
 	await userEvent.click(
-		section.getByRole("button", { name: "Add derived value" }),
+		section.getByRole("button", { name: "Add custom statistic" }),
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "Add derived value",
+		name: "Add custom statistic",
 	});
 	return { dialog, box: within(dialog).getByLabelText("Expression") };
 }
@@ -211,7 +211,7 @@ function optionLabels() {
 		.map((option) => option.textContent);
 }
 
-test("the Derived values section lists each one's name, unit, expression and description", async () => {
+test("the Custom statistics section lists each one's name, unit, expression and description", async () => {
 	// Arrange
 	serveDerivedValues([FACTOR, PRICE]);
 
@@ -219,9 +219,9 @@ test("the Derived values section lists each one's name, unit, expression and des
 	const section = await openPage();
 
 	// Assert
-	const rows = within(
-		section.getByRole("list", { name: "Derived values" }),
-	).getAllByRole("listitem");
+	const rows = [
+		...section.getByRole("list", { name: "Custom statistics" }).children,
+	];
 	expect(rows).toHaveLength(2);
 	expect(rows[0]).toHaveTextContent("Wind capacity factor");
 	expect(rows[0]).toHaveTextContent("p.u.");
@@ -233,7 +233,7 @@ test("the Derived values section lists each one's name, unit, expression and des
 	expect(rows[1]).toHaveTextContent("currency/MWh");
 });
 
-test("a network with no derived values says so and offers Add derived value", async () => {
+test("a network with no custom statistics says so and offers Add custom statistic", async () => {
 	// Arrange
 	serveDerivedValues(undefined);
 
@@ -241,13 +241,13 @@ test("a network with no derived values says so and offers Add derived value", as
 	const section = await openPage();
 
 	// Assert
-	expect(section.getByText(/No derived values/)).toBeInTheDocument();
+	expect(section.getByText(/No custom statistics/)).toBeInTheDocument();
 	expect(
-		section.getByRole("button", { name: "Add derived value" }),
+		section.getByRole("button", { name: "Add custom statistic" }),
 	).toBeEnabled();
 });
 
-test("Add derived value writes the whole list with the version's If-Match", async () => {
+test("Add custom statistic writes the whole list with the version's If-Match", async () => {
 	// Arrange
 	const state = serveDerivedValues([FACTOR]);
 	const { dialog } = await openAddDialog();
@@ -262,19 +262,19 @@ test("Add derived value writes the whole list with the version's If-Match", asyn
 
 	// Assert
 	expect(
-		await screen.findByText("Saved derived value Mean price."),
+		await screen.findByText("Saved custom statistic Mean price."),
 	).toBeInTheDocument();
 	expect(state.written).toEqual([
 		{ ifMatch: '"v-7"', body: { derived_values: [FACTOR, PRICE] } },
 	]);
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("dialog", { name: "Add derived value" }),
+			screen.queryByRole("dialog", { name: "Add custom statistic" }),
 		).not.toBeInTheDocument(),
 	);
 });
 
-test("editing a derived value replaces it in place", async () => {
+test("editing a custom statistic replaces it in place", async () => {
 	// Arrange
 	const state = serveDerivedValues([FACTOR, PRICE]);
 	const section = await openPage();
@@ -282,7 +282,7 @@ test("editing a derived value replaces it in place", async () => {
 		section.getByRole("button", { name: "Edit Wind capacity factor" }),
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "Edit derived value",
+		name: "Edit custom statistic",
 	});
 	expect(within(dialog).getByLabelText("Unit (optional)")).toHaveValue("p.u.");
 
@@ -294,7 +294,7 @@ test("editing a derived value replaces it in place", async () => {
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
 	// Assert
-	await screen.findByText("Saved derived value Wind capacity factor.");
+	await screen.findByText("Saved custom statistic Wind capacity factor.");
 	expect(state.written).toEqual([
 		{
 			ifMatch: '"v-7"',
@@ -312,7 +312,7 @@ test("editing a derived value replaces it in place", async () => {
 	]);
 });
 
-test("deleting a derived value writes the list without it", async () => {
+test("deleting a custom statistic writes the list without it", async () => {
 	// Arrange
 	const state = serveDerivedValues([FACTOR, PRICE]);
 	const section = await openPage();
@@ -325,19 +325,19 @@ test("deleting a derived value writes the list without it", async () => {
 		name: "Delete Wind capacity factor?",
 	});
 	await userEvent.click(
-		within(confirm).getByRole("button", { name: "Delete derived value" }),
+		within(confirm).getByRole("button", { name: "Delete custom statistic" }),
 	);
 
 	// Assert
 	expect(
-		await screen.findByText("Deleted derived value Wind capacity factor."),
+		await screen.findByText("Deleted custom statistic Wind capacity factor."),
 	).toBeInTheDocument();
 	expect(state.written).toEqual([
 		{ ifMatch: '"v-7"', body: { derived_values: [PRICE] } },
 	]);
 });
 
-test("a comparison is refused as a derived value as it is typed, and Save still sends it", async () => {
+test("a comparison is refused as a custom statistic as it is typed, and Save still sends it", async () => {
 	// Arrange
 	const state = serveDerivedValues([]);
 	server.use(
@@ -346,7 +346,7 @@ test("a comparison is refused as a derived value as it is typed, and Save still 
 			return problemResponse(
 				422,
 				"invalid-derived-values",
-				"Mean price is not a derived value.",
+				"Mean price is not a custom statistic.",
 				{
 					errors: [
 						{
@@ -384,7 +384,7 @@ test("a comparison is refused as a derived value as it is typed, and Save still 
 		),
 	);
 	expect(
-		screen.getByRole("dialog", { name: "Add derived value" }),
+		screen.getByRole("dialog", { name: "Add custom statistic" }),
 	).toBeInTheDocument();
 });
 
@@ -476,7 +476,7 @@ test("a warning from the check shows below the expression", async () => {
 	);
 });
 
-test("the derived editor offers a measure and a built-in with its unit", async () => {
+test("the custom statistic editor offers a measure and a built-in with its unit", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -494,7 +494,7 @@ test("the derived editor offers a measure and a built-in with its unit", async (
 	await waitFor(() => expect(optionLabels()).toEqual(["capacity_factorp.u."]));
 });
 
-test("the derived editor offers the measures of the network's framework alone", async () => {
+test("the custom statistic editor offers the measures of the network's framework alone", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -519,7 +519,7 @@ test("the derived editor offers the measures of the network's framework alone", 
 	).not.toBeInTheDocument();
 });
 
-test("the derived editor offers a Calliope measure and the run-level built-ins in the framework's own words, unscaled", async () => {
+test("the custom statistic editor offers a Calliope measure and the run-level built-ins in the framework's own words, unscaled", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -548,7 +548,7 @@ test("the derived editor offers a Calliope measure and the run-level built-ins i
 	expect(box).toHaveValue("objective()");
 });
 
-test("the derived editor offers every component type, and a type's results and references", async () => {
+test("the custom statistic editor offers every component type, and a type's results and references", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -575,7 +575,7 @@ test("the derived editor offers every component type, and a type's results and r
 	);
 });
 
-test("the derived editor offers the functions, and accepting one writes its call", async () => {
+test("the custom statistic editor offers the functions, and accepting one writes its call", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -595,7 +595,7 @@ test("the derived editor offers the functions, and accepting one writes its call
 	expect(box).toHaveValue("objective()");
 });
 
-test("in a condition the derived editor offers and, or and not as they are typed", async () => {
+test("in a condition the custom statistic editor offers and, or and not as they are typed", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -639,7 +639,7 @@ test("a condition missing after and is refused as it is typed", async () => {
 	);
 });
 
-test("the derived editor offers a type's input fields as filter keys after its bracket", async () => {
+test("the custom statistic editor offers a type's input fields as filter keys after its bracket", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -654,7 +654,7 @@ test("the derived editor offers a type's input fields as filter keys after its b
 	);
 });
 
-test("a valid derived value previews the values of the reference at the cursor", async () => {
+test("a valid custom statistic previews the values of the reference at the cursor", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -796,7 +796,7 @@ test("a refusal underlines the position the server gives, not the syntax check's
 			return problemResponse(
 				422,
 				"invalid-derived-values",
-				"Mean price is not a derived value.",
+				"Mean price is not a custom statistic.",
 				{
 					errors: [
 						{
@@ -844,7 +844,7 @@ test("after a 412 and Reload, Save sends the version Reload fetched", async () =
 					"The network changed.",
 				);
 			}
-			return HttpResponse.json(version(10, "Saved derived values"));
+			return HttpResponse.json(version(10, "Saved custom statistics"));
 		}),
 	);
 	const { dialog } = await openAddDialog();
@@ -866,14 +866,14 @@ test("after a 412 and Reload, Save sends the version Reload fetched", async () =
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
 	// Assert
-	await screen.findByText("Saved derived value Mean price.");
+	await screen.findByText("Saved custom statistic Mean price.");
 	expect(state.written.map(({ ifMatch }) => ifMatch)).toEqual([
 		'"v-7"',
 		'"v-9"',
 	]);
 });
 
-test("a refusal of another derived value in the list names it", async () => {
+test("a refusal of another custom statistic in the list names it", async () => {
 	// Arrange
 	serveDerivedValues([FACTOR, PRICE]);
 	server.use(
@@ -881,7 +881,7 @@ test("a refusal of another derived value in the list names it", async () => {
 			problemResponse(
 				422,
 				"invalid-derived-values",
-				"A derived value is not valid.",
+				"A custom statistic is not valid.",
 				{
 					errors: [
 						{
@@ -899,7 +899,7 @@ test("a refusal of another derived value in the list names it", async () => {
 		section.getByRole("button", { name: "Edit Mean price" }),
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "Edit derived value",
+		name: "Edit custom statistic",
 	});
 
 	// Act

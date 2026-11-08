@@ -125,18 +125,25 @@ function afterItsInput(
 
 // The input fields a row may carry, ranked first, each port-family member a row or
 // `series` holds (a name the family's published `pattern` matches) placed after its
-// family's base, and with `outputs` the output fields and output family members too.
+// family's base, and with `outputs` the output fields and output family members too;
+// `extraKeys` are further names a member may be found among, such as an output's.
 export function gridFields(
 	description: ComponentTypeDescription,
 	rows: readonly ComponentBody[],
 	{
 		outputs = false,
 		series = NO_SERIES,
-	}: { outputs?: boolean; series?: TypeSeries } = {},
+		extraKeys = [],
+	}: {
+		outputs?: boolean;
+		series?: TypeSeries;
+		extraKeys?: Iterable<string>;
+	} = {},
 ): FieldDescription[] {
 	const keys = new Set([
 		...rows.flatMap((row) => Object.keys(row)),
 		...Object.keys(series),
+		...extraKeys,
 	]);
 	const membersByBase = new Map<string, FieldDescription[]>();
 	for (const family of description.port_families) {
