@@ -65,7 +65,14 @@ export function findArityMessage(
 	}
 	const most = signature.arguments.length;
 	const fewest = signature.arguments.filter((one) => !one.endsWith("?")).length;
-	return count >= fewest && count <= most
-		? undefined
-		: ARITY_MESSAGES[`${fewest},${most}`];
+	if (count >= fewest && count <= most) {
+		return undefined;
+	}
+	const message = ARITY_MESSAGES[`${fewest},${most}`];
+	if (message === undefined) {
+		throw new Error(
+			`No arity message for ${name} taking ${fewest} to ${most}.`,
+		);
+	}
+	return message;
 }
