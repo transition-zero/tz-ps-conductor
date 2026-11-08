@@ -811,3 +811,51 @@ test("the network page links to its statistics in place of listing custom statis
 	).toHaveAttribute("href", `${PAGE}/statistics`);
 	expect(screen.queryByText("Add custom statistic")).toBeNull();
 });
+
+test("the component tiles count the draft in and mark a changed type as unsaved", async () => {
+	// Arrange
+	arrange([]);
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-2",
+				component_counts: { buses: 2 },
+			}),
+		),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+	);
+	storeDraft(
+		[
+			{ op: "create", type: "generators", name: "new-1", body: {} },
+			{ op: "create", type: "generators", name: "new-2", body: {} },
+			{
+				op: "delete",
+				type: "buses",
+				name: "ES1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		{ baseVersion: "v-2" },
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const generators = await region("Components").findByRole("link", {
+		name: /^Generator/,
+	});
+	expect(generators).toHaveTextContent("Generator, unsaved changes2");
+	expect(
+		region("Components").getByRole("link", { name: /^Bus/ }),
+	).toHaveTextContent("Bus, unsaved changes1");
+	expect(
+		region("Components").queryByText("No components yet."),
+	).not.toBeInTheDocument();
+});

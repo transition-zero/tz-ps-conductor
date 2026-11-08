@@ -28,7 +28,13 @@ import {
 	version,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
-import { screen, userEvent, waitFor, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
@@ -192,7 +198,7 @@ async function typeInto(
 	await userEvent.type(input, text);
 }
 
-test("Add puts a create in the draft, shown first in the grid, which counts it while the tree counts what is saved", async () => {
+test("Add puts a create in the draft, shown first in the grid, which the tree counts too", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -221,7 +227,7 @@ test("Add puts a create in the draft, shown first in the grid, which counts it w
 	]);
 	const types = tree().getByRole("list", { name: "iberia-base types" });
 	const generators = within(types).getByRole("link", { name: /^Generator/ });
-	expect(generators).toHaveAccessibleName(/2\s*components/);
+	expect(generators).toHaveAccessibleName(/3\s*components/);
 	expect(generators).toHaveTextContent("unsaved changes");
 	expect(
 		within(screen.getByRole("main")).getByText(/^3 components/),
@@ -263,7 +269,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 	// Assert
 	const types = tree().getByRole("list", { name: "iberia-base types" });
 	const loads = await within(types).findByRole("link", { name: /^Load/ });
-	expect(loads).toHaveAccessibleName(/0\s*components/);
+	expect(loads).toHaveAccessibleName(/1\s*component/);
 	expect(loads).toHaveTextContent("unsaved changes");
 	expect(within(types).queryByRole("link", { name: /^Store/ })).toBeNull();
 	expect(within(types).getByText("+ 1 empty type")).toBeVisible();
@@ -1377,6 +1383,35 @@ describe("several names", () => {
 			expect(gridCell("G0", "p_nom")).not.toHaveTextContent("7"),
 		);
 		expect(storedDraft().entries).toEqual([existing]);
+	});
+
+	test("an add begun from the network page returns to it after Add to draft", async () => {
+		// Arrange
+		arrange();
+		const { router } = await renderWithRouter({
+			initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+		});
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Add component" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Generator" }),
+		);
+		const sheet = within(
+			await screen.findByRole("dialog", { name: "Add generator" }),
+		);
+		await pick(sheet, "Bus", "ES1");
+
+		// Act
+		await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+		// Assert
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(1));
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base",
+			),
+		);
 	});
 
 	test("a single add gets no toast", async () => {

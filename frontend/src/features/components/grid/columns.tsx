@@ -339,17 +339,16 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 				<span className="min-w-0 flex-1">{value}</span>
 				<Button
 					variant="outline"
-					size="xs"
+					size="icon-xs"
 					aria-label={`Add series for ${field.name} of ${row.key}`}
-					title={isUnsaved ? "Save the component first" : undefined}
+					title={isUnsaved ? "Save the component first" : "Add series"}
 					disabled={isUnsaved}
 					onClick={(event) => {
 						event.stopPropagation();
 						openSeries(field, row);
 					}}
 				>
-					<PlusIcon data-icon="inline-start" />
-					Add series
+					<PlusIcon />
 				</Button>
 			</span>
 		);

@@ -466,3 +466,28 @@ export function typeCounts(draft: Draft): Map<string, number> {
 	}
 	return counts;
 }
+
+// A cascade's referrers go with the delete that takes them.
+export function countsWithDraft(
+	saved: Readonly<Record<string, number>>,
+	draft: Draft | undefined,
+): Record<string, number> {
+	const counts = { ...saved };
+	if (draft === undefined) {
+		return counts;
+	}
+	const bump = (type: string, by: number) => {
+		counts[type] = Math.max(0, (counts[type] ?? 0) + by);
+	};
+	for (const entry of draft.entries) {
+		if (entry.op === "create") {
+			bump(entry.type, 1);
+		} else if (entry.op === "delete") {
+			bump(entry.type, -1);
+			for (const referrer of entry.cascade ? entry.referrers : []) {
+				bump(referrer.type, -1);
+			}
+		}
+	}
+	return counts;
+}
