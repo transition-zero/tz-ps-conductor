@@ -76,10 +76,10 @@ Change a row there and in this table together.
   not be used somewhere, its ban comes with it.
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
   it,** so a global ban goes in the top level and every override.
-- **Only tests import the SDK's `*.msw` and `*.faker` files.** The last overrides in
-  `biome.json` repeat the top-level list and each layer's list with that ban, for every
-  file but `*.test.ts(x)` and `src/test/**`. A new layer override, and a new global ban,
-  needs its twin there.
+- **Only tests import the SDK's `*.msw` and `*.faker` files, `msw` and `@faker-js/faker`.**
+  The last overrides in `biome.json` repeat the top-level list and each layer's list with
+  that ban, for every file but `*.test.ts(x)` and `src/test/**`. A new layer override, and
+  a new global ban, needs its twin there.
 - **The overrides see only `@/` paths, and the SDK's package name.** Cross a layer
   through `@/`; a relative import that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
@@ -102,6 +102,13 @@ Change a row there and in this table together.
   `src/routes/_shell/`.
 - The root route holds the app-wide providers. No devtools in `__root.tsx`: inside the
   route tree they throw on unmount under jsdom.
+- **A URL is Composer's, one segment per tab:** `/projects/$project/networks/$name` is
+  Overview, then `map`, `components` and `components/$type`, `visualisation`, `versions`
+  (History) and `solve`. An earlier version is `versions/$version/<tab>`, where
+  `$version` is its `version_id`, and mounts the same tab components. Network names are
+  unique only within a project, so no URL names a network without its project.
+- **A not-found shows inside the shell.** A loader throws `notFound()` and `_shell`'s
+  one `notFoundComponent` draws it; an unmatched URL reaches it through `_shell/$`.
 
 ## UI
 
@@ -113,6 +120,10 @@ Change a row there and in this table together.
   rules reject a raw colour or an arbitrary value there, with no
   exemption list; a missing token is added to `styles.css`, not worked around.
 - **A piece used a second time moves to `src/components`.**
+- **Every icon comes from `@/ui/icons`,** the one file that imports `lucide-react`. It
+  re-exports Lucide and adds the `Custom*` icons, drawn with `createLucideIcon`. An
+  animated part names itself with `className` on its node, never `class`, and its
+  keyframes go in `src/styles.css` under `prefers-reduced-motion: no-preference`.
 - **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR to
   `main` with nothing else in it.** Another epic that needs it waits for that PR or
   merges it in, and never adds its own copy.

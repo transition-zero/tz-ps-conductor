@@ -1,0 +1,177 @@
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
+	getGetNetworkVersionResponseMock,
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { HttpResponse, http } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import { renderWithRouter, screen, userEvent, within } from "@/test/render";
+import { server } from "@/test/server";
+
+const NETWORK = "/projects/gb/networks/zonal";
+
+function notFound() {
+	return HttpResponse.json(
+		{ type: "about:blank", title: "Not Found", status: 404 },
+		{ status: 404 },
+	);
+}
+
+beforeEach(() => {
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: "v2",
+			}),
+		),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			getGetNetworkVersionResponseMock({
+				version_id: String(params.versionId),
+				version_number: params.versionId === "v1" ? 1 : 2,
+			}),
+		),
+	);
+});
+
+function tabs() {
+	return within(screen.getByRole("navigation", { name: "Network" }));
+}
+
+test("a network's map shows its placeholder with Map selected among five tabs", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(await screen.findByRole("heading", { name: "Map" })).toBeVisible();
+	expect(
+		tabs()
+			.getAllByRole("link")
+			.map((link) => link.textContent),
+	).toEqual(["Overview", "Map", "Components", "Visualisation", "History"]);
+	expect(tabs().getByRole("link", { name: "Map" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+});
+
+test("clicking History opens the network's versions", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+
+	// Act
+	await userEvent.click(await screen.findByRole("link", { name: "History" }));
+
+	// Assert
+	expect(await screen.findByRole("heading", { name: "History" })).toBeVisible();
+	expect(router.state.location.pathname).toBe(`${NETWORK}/versions`);
+});
+
+test("a component type opens under Components", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/Bus` });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Components" }),
+	).toBeVisible();
+	expect(tabs().getByRole("link", { name: "Components" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+});
+
+test("an earlier version's map shows the same tabs under the version", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1/map` });
+
+	// Assert
+	expect(await screen.findByRole("heading", { name: "Map" })).toBeVisible();
+	expect(tabs().getByRole("link", { name: "Map" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	expect(tabs().getByRole("link", { name: "Overview" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/versions/v1`,
+	);
+	expect(tabs().getByRole("link", { name: "Components" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/versions/v1/components`,
+	);
+});
+
+test("the current version's id redirects to the same tab without the version", async () => {
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v2/map`,
+	});
+
+	// Assert
+	expect(await screen.findByRole("heading", { name: "Map" })).toBeVisible();
+	expect(router.state.location.pathname).toBe(`${NETWORK}/map`);
+	expect(tabs().getByRole("link", { name: "Overview" })).toHaveAttribute(
+		"href",
+		NETWORK,
+	);
+});
+
+test("a version that answers 404 shows Not found inside the shell", async () => {
+	// Arrange
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/versions/:versionId",
+			notFound,
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v9/map` });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Not found" }),
+	).toBeVisible();
+	expect(screen.getByRole("banner")).toBeInTheDocument();
+	expect(screen.queryByRole("heading", { name: "Map" })).toBeNull();
+});
+
+test("a network that answers 404 shows Not found inside the shell", async () => {
+	// Arrange
+	server.use(http.get("*/projects/:project/networks/:name", notFound));
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Not found" }),
+	).toBeVisible();
+	expect(screen.getByRole("banner")).toBeInTheDocument();
+});
+
+test("a URL that is no page shows Not found inside the shell", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: "/nowhere" });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Not found" }),
+	).toBeVisible();
+	expect(screen.getByRole("banner")).toBeInTheDocument();
+});
+
+test("/projects shows its placeholder inside the shell", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Projects" }),
+	).toBeVisible();
+	expect(screen.getByText("Coming soon")).toBeVisible();
+	expect(screen.getByRole("banner")).toBeInTheDocument();
+});

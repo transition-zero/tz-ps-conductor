@@ -11,6 +11,15 @@ msgstr ""
 msgid "Close toast"
 msgstr "Close toast"
 
+#: src/features/shell/placeholder.tsx
+msgid "Coming soon"
+msgstr "Coming soon"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Components"
+msgstr "Components"
+
 #: src/routes/_shell/index.tsx
 msgid "Composer"
 msgstr "Composer"
@@ -19,9 +28,40 @@ msgstr "Composer"
 msgid "Dark"
 msgstr "Dark"
 
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "History"
+msgstr "History"
+
 #: src/components/theme-toggle.tsx
 msgid "Light"
 msgstr "Light"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Map"
+msgstr "Map"
+
+#: src/features/shell/network-tabs.tsx
+msgid "Network"
+msgstr "Network"
+
+#: src/features/shell/shell-not-found.tsx
+msgid "Not found"
+msgstr "Not found"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Overview"
+msgstr "Overview"
+
+#: src/features/shell/placeholder.tsx
+msgid "Projects"
+msgstr "Projects"
+
+#: src/features/shell/placeholder.tsx
+msgid "Solve"
+msgstr "Solve"
 
 #: src/components/theme-toggle.tsx
 msgid "System"
@@ -30,3 +70,12 @@ msgstr "System"
 #: src/components/theme-toggle.tsx
 msgid "Theme"
 msgstr "Theme"
+
+#: src/features/shell/shell-not-found.tsx
+msgid "There is no page at this address."
+msgstr "There is no page at this address."
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Visualisation"
+msgstr "Visualisation"
