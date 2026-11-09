@@ -122,8 +122,7 @@ Change a row there and in this table together.
   exemption list; a missing token is added to `styles.css`, not worked around.
 - **A piece used a second time moves to `src/components`.**
 - **Every icon comes from `@/ui/icons`,** the one file that imports `lucide-react`. A
-  hover animation's keyframes go in `src/styles.css` under
-  `prefers-reduced-motion: no-preference`.
+  hover animation goes in `src/ui/icons.css` under `prefers-reduced-motion: no-preference`.
 - **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR to
   `main` with nothing else in it.** Another epic that needs it waits for that PR or
   merges it in, and never adds its own copy.

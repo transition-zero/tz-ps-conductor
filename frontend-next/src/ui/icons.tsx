@@ -2,9 +2,6 @@ import { createLucideIcon } from "lucide-react";
 
 export * from "lucide-react";
 
-// Animated parts carry `className`, not `class`: lucide passes a node's attributes to
-// React as they are.
-
 export const CustomGauge = createLucideIcon("custom-gauge", [
 	["path", { d: "m12 14 4-4", className: "icon-needle", key: "needle" }],
 	["path", { d: "M3.34 19a10 10 0 1 1 17.32 0", key: "dial" }],

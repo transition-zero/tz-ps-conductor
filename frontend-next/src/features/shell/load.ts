@@ -10,24 +10,19 @@ import {
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 
-async function orNotFound<T>(load: Promise<T>): Promise<T> {
-	try {
-		return await load;
-	} catch (error) {
-		throw error instanceof ApiError && error.status === 404
-			? notFound()
-			: error;
-	}
-}
-
 export async function loadNetwork(
 	queryClient: QueryClient,
 	project: string,
 	name: string,
 ) {
-	return orNotFound(
-		queryClient.ensureQueryData(getGetNetworkQueryOptions(project, name)),
-	);
+	try {
+		await queryClient.ensureQueryData(getGetNetworkQueryOptions(project, name));
+	} catch (error) {
+		if (error instanceof ApiError && error.status === 404) {
+			throw notFound();
+		}
+		throw error;
+	}
 }
 
 export async function loadReadOnlyVersion(
@@ -39,19 +34,24 @@ export async function loadReadOnlyVersion(
 	}: { project: string; name: string; version: string },
 	location: ParsedLocation,
 ) {
-	// fetchQuery, not ensureQueryData: a landed run moves the current version, and a cached
-	// one would redirect away from the version asked for.
-	const [network] = await Promise.all([
-		orNotFound(
+	let currentVersion: string | null | undefined;
+	try {
+		// fetchQuery, not ensureQueryData: a landed run moves the current version, and a
+		// cached one would redirect away from the version asked for.
+		const [network] = await Promise.all([
 			queryClient.fetchQuery(getGetNetworkQueryOptions(project, name)),
-		),
-		orNotFound(
 			queryClient.ensureQueryData(
 				getGetNetworkVersionQueryOptions(project, name, version),
 			),
-		),
-	]);
-	if (network.version_id === version) {
+		]);
+		currentVersion = network.version_id;
+	} catch (error) {
+		if (error instanceof ApiError && error.status === 404) {
+			throw notFound();
+		}
+		throw error;
+	}
+	if (currentVersion === version) {
 		const segments = location.pathname.split("/");
 		// Drops `versions/$version` from /projects/$project/networks/$name/versions/$version/…
 		segments.splice(5, 2);
