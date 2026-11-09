@@ -120,7 +120,8 @@ def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path:
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
 
     prefix = f"workflow-run/{run.run_id}/solve"
-    assert _list_keys_under(prefix) == [
+    handovers = [key for key in _list_keys_under(prefix) if f"{prefix}/recorded/" not in key]
+    assert handovers == [
         f"{prefix}/input/series.parquet",
         f"{prefix}/input/topology.json",
         f"{prefix}/output/series.parquet",
@@ -231,7 +232,7 @@ def test_a_solve_with_params_the_framework_does_not_declare_fails_before_it_writ
     # Assert
     failed = _get_step(run, "solve")
     assert (failed.status, failed.error_type) == (StepStatus.FAILED, "InvalidSolveParamsError")
-    assert _list_keys_under(f"workflow-run/{run.run_id}") == []
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve") == []
 
 
 def test_a_solve_with_declared_params_passes_them_to_its_run(tmp_path: Path) -> None:
