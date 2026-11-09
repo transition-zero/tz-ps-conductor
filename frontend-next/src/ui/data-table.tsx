@@ -60,6 +60,8 @@ function DataTable<Row>({
 	const { t } = useLingui();
 	const grid = useRef<AgGridReact<Row>>(null);
 
+	// The grid's api does not exist yet at the first effect, so onGridReady names it
+	// at mount and this follows a later label.
 	useEffect(() => {
 		grid.current?.api?.setGridAriaProperty("label", label);
 	}, [label]);
