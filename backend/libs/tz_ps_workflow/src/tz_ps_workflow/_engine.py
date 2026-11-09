@@ -28,6 +28,11 @@ class PassLimitReachedError(Exception):
     converged."""
 
 
+class RunCancelledError(Exception):
+    """A step that a cancel of the run comes before raises it, and the run then ends as
+    cancelled."""
+
+
 @dataclass(frozen=True)
 class StepInvocation:
     function: Callable[..., object]
@@ -75,6 +80,7 @@ class _ActiveRun:
     async def _run_step(self, invocation: StepInvocation, step_key: str) -> object:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
         shows a long step as running."""
+        await self._validate_not_cancelled(step_key)
         _CURRENT_STEP.set(CurrentStep(self.run_id, step_key, self.solve_params))
         write_steps = self._build_step_writer(invocation.definition)
         self.report.record_step_started(step_key)
@@ -97,6 +103,12 @@ class _ActiveRun:
         self._record_step_ended(step_key, output)
         await write_steps()
         return output
+
+    async def _validate_not_cancelled(self, step_key: str) -> None:
+        """A step that runs when the cancel comes, such as a solve, runs to its end and keeps
+        its output; the run stops before the next step."""
+        if await asyncio.to_thread(self.report.is_cancel_requested):
+            raise RunCancelledError(f"the run was cancelled before the step {step_key!r}")
 
     def _build_step_writer(self, definition: StepDefinition) -> Callable[[], Awaitable[None]]:
         if definition.recovery is Recovery.RECORD:
@@ -292,11 +304,16 @@ async def _run_module(run: EngineRun) -> WorkflowRunStatus:
     try:
         await asyncio.to_thread(run.report.record_run_started)
         await asyncio.to_thread(run.entry, **run.values)
+        if await asyncio.to_thread(run.report.is_cancel_requested):
+            raise RunCancelledError("the run was cancelled before its end")
     except StepNotRecordedError:
         raise
     except PassLimitReachedError as reached:
         logger.info("workflow run %s did not converge: %s", run.run_id, reached)
         return WorkflowRunStatus.NOT_CONVERGED
+    except RunCancelledError as cancelled:
+        logger.info("workflow run %s stopped: %s", run.run_id, cancelled)
+        return WorkflowRunStatus.CANCELLED
     except Exception as error:
         logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
         return WorkflowRunStatus.FAILED
