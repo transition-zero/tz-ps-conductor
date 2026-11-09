@@ -96,11 +96,12 @@ The frontend computes the values and writes them with the weightings write (deci
 
 Writing:
 
-- `PUT …/networks/{name}/snapshot-weightings` replaces the whole set as a new version, with `If-Match`, as `PUT …/constraints` does. The body is `{"weightings": {"objective": [...], "generators": [...], "stores": [...]}}`. A name left out is 1 at every snapshot. The same weightings the network holds write nothing, and the response reports the current version.
+- `PUT …/networks/{name}/snapshot-weightings` replaces the whole set as a new version, with `If-Match`, as `PUT …/constraints` does. The body is `{"weightings": {"objective": [...], "generators": [...], "stores": [...]}}`. A name left out is 1 at every snapshot. The same weightings the network holds write nothing, and the response reports the current version, even for a stale `If-Match`.
 - The response is `200` with `NetworkVersion` and its `ETag`.
 - Refusals:
   - `404` for the project or network;
-  - `409` `/problems/version-conflict`;
+  - `412` `/problems/precondition-failed` for a stale `If-Match`, before the weightings are checked;
+  - `409` `/problems/version-conflict` when another request changes the network while this one is written;
   - `422` `/problems/invalid-snapshot-weightings`, with `errors` located as `objective[3]`, for a wrong length, a negative or non-finite value, or a name the framework does not declare.
 - The write is allowed while input series are held, because it changes no label.
 - Like any other edit, it drops the network's results.
@@ -571,7 +572,7 @@ Runs `snapshot_weightings.feature` under `http`.
 
 Contract checks (`tests/contract/snapshot_weightings.py`):
 
-- `PUT …/snapshot-weightings`: `200` with `NetworkVersion` and `ETag`; the same weightings write nothing and return the current version; `404`; `409` `/problems/version-conflict` on a stale `If-Match`; `422` `/problems/invalid-snapshot-weightings` with `errors` located as `objective[3]` for each refusal in the outline above;
+- `PUT …/snapshot-weightings`: `200` with `NetworkVersion` and `ETag`; the same weightings write nothing and return the current version, even for a stale `If-Match`; `404`; `412` `/problems/precondition-failed` on a stale `If-Match`; `422` `/problems/invalid-snapshot-weightings` with `errors` located as `objective[3]` for each refusal in the outline above;
 - `GET …/snapshot-weightings` returns every name the framework declares;
 - `PUT …/timesteps` with and without `snapshot_weightings`;
 - `POST …/timesteps:slice` answers `warnings` (decision 10);
