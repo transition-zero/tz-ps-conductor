@@ -15,7 +15,10 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
+import {
+	getGetRunMockHandler,
+	getListRunsMockHandler,
+} from "#/sdk/generated/runs/runs.msw";
 import { storeDraft } from "#/test/draft";
 import {
 	capabilities,
@@ -104,6 +107,7 @@ interface Arrangement {
 	history?: "kept" | "one version";
 	runs?: ReturnType<typeof run>[];
 	shown?: string[] | null;
+	resultsRunId?: string;
 }
 
 function arrange({
@@ -111,9 +115,11 @@ function arrange({
 	history = "kept",
 	runs = [],
 	shown = ["bus", "p_nom", "p_nom_opt", "mu_upper", "p"],
+	resultsRunId,
 }: Arrangement = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-8",
+		results_run_id: resultsRunId ?? null,
 		timesteps: LABELS,
 		component_counts: { generators: GENERATORS.length },
 	});
@@ -197,6 +203,29 @@ describe("output columns in the editable grid", () => {
 
 		// Assert
 		await waitFor(() => expect(screen.getAllByRole("textbox")).toHaveLength(2));
+	});
+
+	test("a solved type names the run whose results it shows, with that run's options", async () => {
+		// Arrange
+		arrange({ resultsRunId: "run-2" });
+		server.use(
+			getGetRunMockHandler(
+				run("run-2", { status: "succeeded", solve_params: { method: "ipm" } }),
+			),
+		);
+
+		// Act
+		await renderComponentGrid();
+
+		// Assert
+		const named = await screen.findByText(/^Results of run/);
+		await waitFor(() =>
+			expect(named).toHaveTextContent("Results of run run-2 · method ipm"),
+		);
+		expect(within(named).getByRole("link", { name: "run-2" })).toHaveAttribute(
+			"href",
+			"/runs/run-2",
+		);
 	});
 
 	test("Outputs only in the column picker leaves the outputs and the required columns", async () => {

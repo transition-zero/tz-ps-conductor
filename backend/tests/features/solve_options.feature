@@ -98,6 +98,19 @@ Feature: Choosing how a run is solved
     When the run's results are read
     Then the outputs report no "mu_upper" for any generator
 
+  Scenario: A solved version runs again with other solve params, and each run keeps its own results
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When a run is submitted for "acme"/"baseline" with solve params '{"method": "ipm"}'
+    Then the API answers 202
+    When the run is polled until it reaches a terminal state
+    Then the run succeeded
+    And the second run solved the version the first run authored
+    And each run's results are read at the version it authored, naming that run
+
   Scenario Outline: A solve param the framework does not offer is refused, and no run starts
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
