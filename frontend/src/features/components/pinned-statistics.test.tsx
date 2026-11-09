@@ -404,6 +404,39 @@ describe("a pinned statistic in the editable grid", () => {
 		expect(await cell("ES1-ccgt", FACTOR)).toHaveTextContent("0.5");
 	});
 
+	test("a pinned built-in statistic is empty once the version loses its results, with the Results switch on", async () => {
+		// Arrange
+		arrange({ shown: ["bus", "p_nom", "p_nom_opt", CAPACITY] });
+		const { queryClient } = await renderComponentGrid();
+		expect(await cell("ES1-ccgt", CAPACITY)).toHaveTextContent("3,600");
+		server.use(
+			getGetNetworkMockHandler(() =>
+				network("Iberia 2035", "iberia-base", {
+					version_id: "v-9",
+					timesteps: LABELS,
+					component_counts: { generators: GENERATORS.length },
+					derived_values: STATISTICS,
+					status: "not_run",
+					results_run_id: null,
+				}),
+			),
+			getListComponentsMockHandler(() =>
+				componentPage(GENERATORS, { versionId: "v-9", outputs: UNSOLVED }),
+			),
+		);
+		await queryClient.invalidateQueries();
+		await waitFor(() => expect(header(CAPACITY)).not.toBeInTheDocument());
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("switch", { name: "Results" }),
+		);
+
+		// Assert
+		expect(await cell("ES1-ccgt", CAPACITY)).toHaveTextContent("—");
+		expect(await cell("ES1-solar", CAPACITY)).toHaveTextContent("—");
+	});
+
 	test("an edited row's statistic is blank and the others keep theirs", async () => {
 		// Arrange
 		arrange({ shown: ["bus", "p_nom", FACTOR] });

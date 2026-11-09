@@ -6,6 +6,7 @@ except the names below; the whole-network checks then refuse a family held at tw
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Iterable, Mapping
 from typing import Final
@@ -13,7 +14,6 @@ from typing import Final
 from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentType,
-    GroupOrderError,
     ParameterGroup,
     PortFamily,
     build_group_order,
@@ -35,6 +35,8 @@ from tz_ps_calliope.registry.attribute_groups import (
     PAIRED_INPUTS,
     POSITION_BY_NAME,
 )
+
+logger = logging.getLogger(__name__)
 
 GLOBAL: Final = "Global"
 NODE: Final = "Node"
@@ -205,12 +207,17 @@ def _build_parameter_type(type_name: str, entry: Entry, declared_inputs: set[str
         paired_input = next(
             (name for name in PAIRED_INPUTS.get(entry.name, ()) if name in declared_inputs), None
         )
-    group = GROUP_BY_NAME.get(paired_input or entry.name)
+    grouped_by = paired_input or entry.name
+    group = GROUP_BY_NAME.get(grouped_by)
     if group is None:
-        raise GroupOrderError(
-            f"{type_name}.{entry.name}: no attribute group; add {entry.name!r} to "
-            "tz_ps_calliope/registry/attribute_groups.py."
+        logger.warning(
+            "%s.%s: no attribute group, so it is listed under Operation; add %r to "
+            "tz_ps_calliope/registry/attribute_groups.py.",
+            type_name,
+            entry.name,
+            grouped_by,
         )
+        group = ParameterGroup.OPERATION
     return ParameterType(
         name=entry.name,
         framework_name=FRAMEWORK_NAME,

@@ -1,5 +1,6 @@
 import type { Page, TestInfo } from "@playwright/test";
 import {
+	type AxisSpec,
 	addComponent,
 	newNetwork,
 	newProject,
@@ -78,13 +79,18 @@ async function output(page: Page, row: string, column: string) {
 	return numberIn(await found.innerText());
 }
 
-const ONE_HOUR = { start: "2026-01-01T00:00", end: "2026-01-01T00:00" };
+const ONE_HOUR: AxisSpec = {
+	start: "2026-01-01T00:00",
+	step: "Hourly",
+	length: "1",
+	lengthUnit: "hours",
+};
 
 async function buildQuickstart1(
 	page: Page,
 	testInfo: TestInfo,
 	network: string,
-	axis?: { start: string; end: string },
+	axis?: AxisSpec,
 ) {
 	await newProject(page, uniqueName(testInfo, "Quickstart 1"));
 	await newNetwork(page, network, axis);
@@ -153,7 +159,9 @@ async function buildQuickstart3(
 	await newProject(page, uniqueName(testInfo, "Quickstart 3"));
 	await newNetwork(page, network, {
 		start: "2011-01-01T00:00",
-		end: "2011-12-31T23:00",
+		step: "Hourly",
+		length: "1",
+		lengthUnit: "years",
 	});
 	await expect(
 		page

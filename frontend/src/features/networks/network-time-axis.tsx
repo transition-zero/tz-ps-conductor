@@ -7,13 +7,13 @@ import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { EditTimeAxisButton } from "./edit-time-axis-dialog";
 import { seriesCount } from "./network-components";
-import { spanOf, stepWords } from "./timesteps";
+import { axisStep, stepWords } from "./timesteps";
 
 function stepOf(timesteps: readonly string[]): string {
 	if (timesteps.length < 2) {
 		return "One timestep";
 	}
-	const span = spanOf(timesteps);
+	const span = axisStep(timesteps);
 	if (span === undefined) {
 		return "Irregular";
 	}

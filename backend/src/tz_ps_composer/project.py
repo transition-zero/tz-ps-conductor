@@ -54,6 +54,7 @@ from tz_ps_models import (
     parse_network_without_series,
 )
 from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
@@ -1020,8 +1021,9 @@ class Project:
         expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
         """Replace the time axis of one of this project's networks, as the
-        ``Network.timesteps`` setter does, dropping the results. The axis already held
-        writes nothing and answers the current version.
+        ``Network.timesteps`` setter does, dropping the results. Labels that name the
+        timesteps already held, by ``find_unmatched_timestep``, write nothing and answer the
+        current version.
 
         Whether a series is in the way is read off the document, so a refusal loads no
         number. A stale ``expected_version_id`` raises VersionConflictError before that
@@ -1031,7 +1033,8 @@ class Project:
         """
         index = self.get_series_index(name)
         current = index.record.version.version_id
-        if tuple(timesteps) == index.record.timesteps:
+        held = index.record.timesteps
+        if len(timesteps) == len(held) and find_unmatched_timestep(timesteps, held) is None:
             return index.record.version
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(index.record.key, expected_version_id, current)

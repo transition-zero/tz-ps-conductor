@@ -603,7 +603,7 @@ tag with the sentence.
 - `tz_ps_solver_pypsa`, `tz_ps_solver_calliope`: write each custom constraint's value and
   slack; PyPSA also each GlobalConstraint's.
 - `tz_ps_runner`: write the results' run id; `fold.build_run_result` reads value and slack.
-- `tz_ps_pypsa`: `assign_all_duals` defaults to True, if decision 22 allows.
+- `tz_ps_pypsa`: `assign_all_duals` defaults to True, as decision 22's measurement allowed.
 - `src/tz_ps_composer`: the config key for live evaluation.
 - `frontend/src/features/components`: output columns, the Results switch, one column
   choice, the read-only version mode, pinned statistic columns. `ComponentVersionGrid`

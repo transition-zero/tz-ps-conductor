@@ -245,6 +245,8 @@ Calliope.
 
 **Decided:** the generator raises for PyPSA, with a stale-entry test, and option A for Calliope, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1580#issuecomment-6695781432).
 
+Under option A, a Calliope attribute with no group is listed under Operation, and a warning names the entry to add to `attribute_groups.py`. The CI test fails while any attribute takes that fallback. Decided by @jdunkerley in the review of #1586, on 9 Nov 2026.
+
 ### 10. What the Unit commitment default-columns rule reads — **Decided**
 
 `UNIT_COMMITMENT` (`grid-fields.ts:178-191`) shows its attributes by default when a

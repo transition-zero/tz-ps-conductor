@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import { defineAxis } from "./support/build";
 import { expect, test } from "./support/fixtures";
 import {
 	createNetwork,
@@ -84,15 +85,14 @@ test.describe("a new network", () => {
 		await createProject(request, { name: "Iberia" });
 		const dialog = await openNewNetwork(page, "Iberia");
 		await dialog.getByLabel("Name").fill("Winter week");
-		await dialog
-			.getByRole("group", { name: "Time axis" })
-			.getByRole("tab", { name: "Define" })
-			.click();
-		await dialog.getByLabel("Start").fill("2030-01-01T00:00");
-		await dialog.getByLabel("End (inclusive)").fill("2030-01-07T23:00");
-		await dialog.getByRole("button", { name: "Hourly" }).click();
+		await defineAxis(dialog, {
+			start: "2030-01-01T00:00",
+			step: "Hourly",
+			length: "7",
+			lengthUnit: "days",
+		});
 		await expect(dialog.getByRole("status")).toHaveText(
-			"168 timesteps hourly, 2030-01-01T00:00 to 2030-01-07T23:00",
+			"168 steps · 2030-01-01 00:00 to 2030-01-07 23:00",
 		);
 
 		// Act
@@ -111,10 +111,10 @@ test.describe("a new network", () => {
 		).toBeVisible();
 		await expect(definition(timeAxis(page), "Timesteps")).toHaveText("168");
 		await expect(definition(timeAxis(page), "First")).toHaveText(
-			"2030-01-01T00:00",
+			"2030-01-01 00:00",
 		);
 		await expect(definition(timeAxis(page), "Last")).toHaveText(
-			"2030-01-07T23:00",
+			"2030-01-07 23:00",
 		);
 		await expect(definition(timeAxis(page), "Step")).toHaveText("Hourly");
 		await expectScreen(page, "network-new");
@@ -306,9 +306,12 @@ test.describe("Edit time axis", () => {
 		await page.goto(networkUrl(project, "Day"));
 		await page.getByRole("button", { name: "Edit time axis" }).click();
 		const dialog = page.getByRole("dialog", { name: "Edit time axis" });
-		await dialog.getByLabel("Start").fill("2030-06-01T00:00");
-		await dialog.getByLabel("End (inclusive)").fill("2030-06-07T00:00");
-		await dialog.getByRole("button", { name: "Daily" }).click();
+		await defineAxis(dialog, {
+			start: "2030-06-01",
+			step: "Daily",
+			length: "7",
+			lengthUnit: "days",
+		});
 
 		// Act
 		await dialog.getByRole("button", { name: /^Replace/ }).click();
@@ -319,10 +322,10 @@ test.describe("Edit time axis", () => {
 		).toBeVisible();
 		await expect(definition(timeAxis(page), "Timesteps")).toHaveText("7");
 		await expect(definition(timeAxis(page), "First")).toHaveText(
-			"2030-06-01T00:00",
+			"2030-06-01 00:00",
 		);
 		await expect(definition(timeAxis(page), "Last")).toHaveText(
-			"2030-06-07T00:00",
+			"2030-06-07 00:00",
 		);
 		await expect(page.getByRole("link", { name: /^v2 / })).toBeVisible();
 	});

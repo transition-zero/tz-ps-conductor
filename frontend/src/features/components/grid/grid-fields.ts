@@ -106,13 +106,20 @@ function inRankOrder(fields: readonly FieldDescription[]): FieldDescription[] {
 	);
 }
 
-// Each output follows the input it is paired with, after the rank order has parted them.
+// Each output follows the input it is paired with, after the rank order has parted them,
+// unless the output is ranked and its input is not: it then keeps its rank.
 function afterItsInput(
 	fields: readonly FieldDescription[],
 ): FieldDescription[] {
-	const names = new Set(fields.map((field) => field.name));
-	const paired = (field: FieldDescription) =>
-		field.paired_input !== null && names.has(field.paired_input);
+	const byName = new Map(fields.map((field) => [field.name, field]));
+	const paired = (field: FieldDescription) => {
+		const input =
+			field.paired_input === null ? undefined : byName.get(field.paired_input);
+		return (
+			input !== undefined &&
+			(field.default_rank === null || input.default_rank !== null)
+		);
+	};
 	return fields
 		.filter((field) => !paired(field))
 		.flatMap((field) => [
@@ -185,7 +192,9 @@ export function defaultColumns(
 					field.required === true ||
 					series[field.name] !== undefined ||
 					rows.some((row) => isSet(row, field.name)) ||
-					(committable && field.group === ParameterGroup.unit_commitment),
+					(committable &&
+						!field.is_output &&
+						field.group === ParameterGroup.unit_commitment),
 			)
 			.map((field) => field.name),
 	);

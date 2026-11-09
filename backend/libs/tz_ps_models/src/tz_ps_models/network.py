@@ -242,13 +242,14 @@ class NetworkModel(NamedModel):
     (never sorted); each timestep is canonicalised to a string by type and must
     be unique after canonicalisation. See ``normalise_timesteps``.
 
-    Canonicalisation is by *representation*, not deep value: datetime-like labels
-    must expose ``isoformat()`` (a pandas ``Timestamp`` does; a bare
-    ``numpy.datetime64`` does not and would fall through to ``str()``), so the
-    caller is responsible for handing a consistent representation. The PyPSA
-    adapter satisfies this by passing a pandas ``DatetimeIndex`` of ``Timestamp``.
-    Integer-valued numbers are normalised (``1`` and ``1.0`` both become ``"1"``)
-    so a series built from either representation aligns."""
+    Canonicalisation is by *representation*, not deep value: a ``datetime`` (a
+    pandas ``Timestamp`` is one) is written ``2013-01-01 00:00:00``, while a bare
+    ``numpy.datetime64`` falls through to ``str()``, so the caller is responsible for
+    handing a consistent representation. The PyPSA adapter satisfies this by passing
+    a pandas ``DatetimeIndex`` of ``Timestamp``. Integer-valued numbers are normalised
+    (``1`` and ``1.0`` both become ``"1"``) so a series built from either
+    representation aligns. A series still matches labels written in another date and
+    time form, by ``find_unmatched_timestep``."""
 
     @field_validator("timesteps", mode="before")
     @classmethod
