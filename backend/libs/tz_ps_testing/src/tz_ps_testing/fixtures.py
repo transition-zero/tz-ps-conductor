@@ -165,7 +165,13 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
     # Imported inside the body, not at module scope: this module is a pytest11 plugin
     # and so loads for every suite in the workspace, including ones with no durable
     # dependency at all.
-    from tz_ps_datawarehouse import StorageConfig, build_run_store, build_solved_network_writer
+    from tz_ps_datawarehouse import (
+        StorageConfig,
+        build_heartbeat_store,
+        build_run_store,
+        build_solved_network_writer,
+        build_workflow_run_store,
+    )
     from tz_ps_durable_runner import (
         DbosExecutor,
         DurableConfig,
@@ -201,6 +207,8 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
         start_durable_runtime(
             DurableRuntime(
                 system_database_url=build_workflows_url(storage),
+                heartbeats=build_heartbeat_store(storage),
+                workflow_run_store=build_workflow_run_store(storage),
                 work=runner.worker,
                 config=config,
             )

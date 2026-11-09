@@ -1,20 +1,20 @@
-import { delay, HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import { writeDraft } from "#/features/components/draft/store";
-import { writeSeriesDraft } from "#/features/series/series-draft-store";
-import type { Run } from "#/sdk/generated/model/run";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
-import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { delay, HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import { writeDraft } from "#/features/components/draft/store";
+import { writeSeriesDraft } from "#/features/series/series-draft-store";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {

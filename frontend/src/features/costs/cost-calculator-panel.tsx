@@ -1,11 +1,11 @@
 import { CalculatorIcon } from "@phosphor-icons/react";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { cn } from "cn";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { withoutGrouping } from "#/features/components/grid/values";
 import { FieldControl } from "#/features/forms/field-message";
 import { axisStep, stepWords } from "#/features/networks/timesteps";
 import { formatNumber } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import {

@@ -5,6 +5,21 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkSeriesIndexQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+	getListNetworksQueryKey,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsQueryOptions,
+	updateNetwork,
+	useUpdateNetwork,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkConstraintVocabularyQueryOptions,
+	getGetFrameworkQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useRef } from "react";
 import { toast } from "sonner";
 import { DraftBar } from "#/features/components/draft-bar";
@@ -16,21 +31,6 @@ import {
 } from "#/features/forms/problem";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { invalidateAll } from "#/lib/invalidate-all";
-import {
-	getGetNetworkQueryKey,
-	getGetNetworkSeriesIndexQueryOptions,
-	getGetNetworkSuspenseQueryOptions,
-	getListNetworksQueryKey,
-	getListNetworkVersionsQueryKey,
-	getListNetworkVersionsQueryOptions,
-	updateNetwork,
-	useUpdateNetwork,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetFrameworkConstraintVocabularyQueryOptions,
-	getGetFrameworkQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { EditableText } from "#/ui/components/editable-text";
 import {
 	PageBody,

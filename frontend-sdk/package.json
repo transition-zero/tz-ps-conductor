@@ -1,0 +1,51 @@
+{
+  "name": "@tz-ps-composer/sdk",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=24",
+      "onFail": "error"
+    }
+  },
+  "exports": {
+    "./generated/model": "./src/generated/model/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "generate-api": "orval",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint",
+    "check": "biome check"
+  },
+  "peerDependencies": {
+    "@faker-js/faker": "^10.0.0",
+    "@tanstack/react-query": "^5.105.0",
+    "msw": "^3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@faker-js/faker": {
+      "optional": true
+    },
+    "msw": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.4",
+    "@faker-js/faker": "10.6.0",
+    "@tanstack/react-query": "5.105.0",
+    "@types/react": "19.3.0",
+    "msw": "3.0.3",
+    "orval": "8.46.0",
+    "react": "19.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.5",
+    "vitest": "5.0.5"
+  }
+}

@@ -1,5 +1,5 @@
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { createContext, useContext } from "react";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { GridContext, ViewContext } from "./columns";
 
 // What a component grid's cells and editors read by their column id, so that each is a

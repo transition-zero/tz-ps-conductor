@@ -7,6 +7,17 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { ComparedDerivedValue } from "@tz-ps-composer/sdk/generated/model/comparedDerivedValue";
+import type { ComparedRun } from "@tz-ps-composer/sdk/generated/model/comparedRun";
+import type { DerivedValueCellRow } from "@tz-ps-composer/sdk/generated/model/derivedValueCellRow";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { RunComparison } from "@tz-ps-composer/sdk/generated/model/runComparison";
+import type { RunComparisonQuery } from "@tz-ps-composer/sdk/generated/model/runComparisonQuery";
+import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import {
+	compareRuns,
+	getCompareRunsMutationKey,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useMemo, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { runFacts } from "#/features/networks/latest-run";
@@ -20,17 +31,6 @@ import {
 import { RunResultsLink } from "#/features/versions/version-components";
 import type { DataGridColumn } from "#/lib/data-grid";
 import { shortId } from "#/lib/short-id";
-import type { ComparedDerivedValue } from "#/sdk/generated/model/comparedDerivedValue";
-import type { ComparedRun } from "#/sdk/generated/model/comparedRun";
-import type { DerivedValueCellRow } from "#/sdk/generated/model/derivedValueCellRow";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { RunComparison } from "#/sdk/generated/model/runComparison";
-import type { RunComparisonQuery } from "#/sdk/generated/model/runComparisonQuery";
-import { getGetFrameworkConstraintVocabularyQueryOptions } from "#/sdk/generated/registry/registry";
-import {
-	compareRuns,
-	getCompareRunsMutationKey,
-} from "#/sdk/generated/runs/runs";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { buttonVariants } from "#/ui/components/button";
 import {

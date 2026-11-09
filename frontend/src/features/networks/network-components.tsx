@@ -1,14 +1,14 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesIndex } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndex";
+import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { countsWithDraft, typeCounts } from "#/features/components/draft/draft";
 import { DraftDot } from "#/features/components/draft-dot";
 import { useDraft } from "#/features/components/use-draft";
 import { formatCount, plural } from "#/lib/format-number";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesIndex";
-import { getGetNetworkSeriesIndexQueryOptions } from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import {
 	DropdownMenu,

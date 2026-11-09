@@ -1,7 +1,10 @@
-import type { Run } from "#/sdk/generated/model/run";
-import type { RunCreateSolveParams } from "#/sdk/generated/model/runCreateSolveParams";
-import type { SolveOption } from "#/sdk/generated/model/solveOption";
-import { getListRunsQueryKey, listRuns } from "#/sdk/generated/runs/runs";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { RunCreateSolveParams } from "@tz-ps-composer/sdk/generated/model/runCreateSolveParams";
+import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
+import {
+	getListRunsQueryKey,
+	listRuns,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
 
 const RUNS_PER_PAGE = 200;
 

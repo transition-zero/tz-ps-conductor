@@ -1,5 +1,5 @@
 import type { QueryKey } from "@tanstack/react-query";
-import { getGetNetworkQueryKey } from "#/sdk/generated/networks/networks";
+import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 
 // A generated key opens with its URL path, so this matches the network's own read and
 // every read under its path. Reads keyed elsewhere, such as the latest run under

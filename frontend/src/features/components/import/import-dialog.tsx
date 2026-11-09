@@ -1,14 +1,14 @@
 import { FileCsvIcon, WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQueries } from "@tanstack/react-query";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import { formatCount } from "#/lib/format-number";
 import { saveFile } from "#/lib/save-file";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {

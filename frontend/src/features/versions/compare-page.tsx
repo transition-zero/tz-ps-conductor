@@ -6,6 +6,17 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { NetworkVersionComparison } from "@tz-ps-composer/sdk/generated/model/networkVersionComparison";
+import {
+	getCompareNetworkVersionsSuspenseQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+	getListNetworkVersionsSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useEffect, useState } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { problemSlug, readProblem } from "#/features/forms/problem";
@@ -14,17 +25,6 @@ import { track } from "#/features/product-tips/track";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { shortId } from "#/lib/short-id";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import type { NetworkVersionComparison } from "#/sdk/generated/model/networkVersionComparison";
-import {
-	getCompareNetworkVersionsSuspenseQueryOptions,
-	getGetNetworkSuspenseQueryOptions,
-	getListNetworkVersionsSuspenseQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button, buttonVariants } from "#/ui/components/button";
 import {

@@ -1,7 +1,7 @@
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import { getCompareNetworkVersionsMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import { getCompareNetworkVersionsMockHandler } from "#/sdk/generated/networks/networks.msw";
 import { network, version } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {

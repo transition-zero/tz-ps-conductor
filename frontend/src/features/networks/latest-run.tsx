@@ -1,6 +1,10 @@
 import { ArrowRightIcon } from "@phosphor-icons/react";
 import type { QueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { toast } from "sonner";
 import { runToastId } from "#/features/runs/cancel-run";
 import {
@@ -13,10 +17,6 @@ import { PreviewedRunPill } from "#/features/runs/run-log-preview";
 import { RUN_POLL_MS } from "#/features/runs/run-status";
 import { RunResultsLink } from "#/features/versions/version-components";
 import { formatDate } from "#/lib/format-date";
-import type { Network } from "#/sdk/generated/model/network";
-import type { Run } from "#/sdk/generated/model/run";
-import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
-import { getListRunsQueryOptions } from "#/sdk/generated/runs/runs";
 import { StatusPill } from "#/ui/components/status";
 import { isNetworkQuery } from "./network-query";
 

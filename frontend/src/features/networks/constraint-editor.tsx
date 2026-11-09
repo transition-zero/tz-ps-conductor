@@ -1,4 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ConstraintQuantity } from "@tz-ps-composer/sdk/generated/model/constraintQuantity";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import {
+	getGetFrameworkMeasuresQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import {
 	type KeyboardEvent,
@@ -25,15 +34,6 @@ import {
 	type Underline,
 } from "#/lib/expressions/expression-text";
 import type { ExpressionMode } from "#/lib/expressions/syntax";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { MeasureDescription } from "#/sdk/generated/model/measureDescription";
-import type { Network } from "#/sdk/generated/model/network";
-import {
-	getGetFrameworkMeasuresQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { Textarea } from "#/ui/components/textarea";
 import {
 	fieldOfFilterKey,

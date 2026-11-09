@@ -1,7 +1,7 @@
 import { ColumnsIcon } from "@phosphor-icons/react";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
 import { useMemo, useState } from "react";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import { ParameterGroup } from "#/sdk/generated/model/parameterGroup";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import { Input } from "#/ui/components/input";

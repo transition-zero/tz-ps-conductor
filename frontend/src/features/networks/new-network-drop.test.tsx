@@ -1,11 +1,11 @@
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import type { NetworkImport } from "#/sdk/generated/model/networkImport";
-import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
+import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
 import { chosenFolder, directory, drop, fakeFile, textDrag } from "#/test/drop";
 import {
 	network,

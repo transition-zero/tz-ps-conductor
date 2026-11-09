@@ -546,16 +546,96 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   call, for a test of the step. `@step` refuses a return type that is not a `Network`, a
   plain value, or a frozen pydantic model whose fields are of these; a type it cannot yet
   resolve is checked again at `add_step`.
-- **The engine runs the generated module, on a thread and an event loop of its own.**
-  `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with no
-  version becomes the current version, a saved `Network` becomes the version it holds,
-  and a `Network` with unsaved changes is `UnsavedNetworkError`), executes the text
-  `build_module_text` gives, and answers a `WorkflowRun` at once. The entry function runs
-  through `asyncio.to_thread`, and each step call goes back to the loop: an async step through
-  `StepRecorder.run_async_step`, a sync step through `asyncio.to_thread` and
-  `StepRecorder.run_step`, because the DBOS form of a sync step refuses a running loop. The
-  thread starts in a copy of the caller's context, so a context variable reaches each step.
+- **A run is a durable workflow, `run_workflow_durably(run_id)`, on the run queue of the
+  process that submits it, `tz-ps-workflow-run:<executor id>`.** `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with
+  no version becomes the current version, a saved `Network` becomes the version it holds,
+  and a `Network` with unsaved changes is `UnsavedNetworkError`), writes the text
+  `build_module_text` gives to `workflow-code/<code hash>.py` in the object store, creates
+  the record, submits the run through `get_workflow_run_executor()`, and answers a
+  `WorkflowRun` at once. The workflow's id is `workflow-run:<run_id>`, and it calls the
+  `WorkflowRuns` port (`tz_ps_ports`) with a `DbosStepRecorder`.
+- **The composition root reaches the engine through an entry point** (owner, decision 33).
+  `tz_ps_workflow` announces `WorkflowEngine` in the `tz_ps_composer.workflow_runs` group,
+  and `get_runner()` loads it with `discover_workflow_runs(workflow_run_store, object_store)`
+  into `DurableRuntime.workflow_runs`, so every process with `tz-ps-workflow` installed can
+  run a run. The entry point names a callable that takes the two stores, as a solver's takes
+  `SolverDependencies`, and the engine reads only the stores it holds. A run recovered into a runtime with none fails with `WorkflowRunsNotBoundError`.
+  `tests/test_workflow_engine_announcement.py` checks the announcement.
+- **The engine reads every run from storage, the first attempt too.** `WorkflowEngine.run`
+  reads the record, reads the module by its hash, and parses it with `parse_generated_text`,
+  so no other Python from storage runs. A module that is missing
+  (`StoredModuleNotFoundError`), that has another hash (`StoredModuleChangedError`) or that
+  is not the exact generated text (`NotGeneratedCodeError`) fails the run with a
+  `WorkflowRunRecord.note`, and runs no step. **Any other error before the first step fails
+  the run too,** noted `the run could not start: ...`, because an escape would leave it
+  queued or running for good, and `await run` with it. A run that has ended is left as it
+  is. The values come back through each variable's type (`parse_run_values`).
+- **The engine runs the module on an event loop of its own, in the durable workflow's
+  thread.** The entry function runs through `asyncio.to_thread`, and each step call goes
+  back to the loop: an async step through `StepRecorder.run_async_step`, a sync step through
+  `asyncio.to_thread` and `StepRecorder.run_step`, because the DBOS form of a sync step
+  refuses a running loop. Each step runs in the caller's context, so DBOS's context reaches
+  each step. **Do not close that loop with DBOS's pool as its default:** an async DBOS step
+  makes DBOS's own pool the loop's default, and `run_to_end` puts a pool of its own back
+  before the loop closes, or the close shuts DBOS down and waits on its own thread.
   `get_current_step` gives a built-in step its run id and step key.
+- **Only a RECORD step goes through the recorder.** A RECOMPUTE step runs again on a
+  replay. The recorder gets a function that runs the step and writes its output with
+  `StepOutputs.write_output`, and records what that answers: the JSON record, never the
+  output. When the step ran in this attempt, the engine passes on the output itself; on a
+  replay it reads the record back with `StepOutputs.load_output`, and writes nothing.
+  `DbosStepRecorder` passes `StepOptions(name=<step key>)`, so a replay that meets another
+  step at a recorded place raises. **DBOS pickles a RECORD step's error,** and reads it back
+  on a replay, so an error that pickle cannot carry there and back reaches the recorder as a
+  `RecordedStepError` with the error's type name and message. The engine still raises the
+  step's own error when the step ran in this attempt.
+- **A workflow submitted inside a DBOS workflow or step is a root workflow of its own.**
+  DBOS refuses a workflow started inside a step and makes one started inside a workflow its
+  child, so `submit_root_workflow` leaves the caller's DBOS context behind. The `solve` step
+  submits `solve_durably` that way.
+- **Each process has an executor id of its own, and takes over the work of a process that
+  stopped** (owner, decision 29 and #966 decisions 1, 2 and 6). Each launch of the durable
+  runtime makes a random executor id, writes a beat to the `executor_heartbeats` table of
+  `jobs.sqlite` (`ExecutorHeartbeatStore`, built by `build_heartbeat_store`, whose async form
+  `AsyncExecutorHeartbeatStore` no adapter implements yet) before DBOS
+  launches, and then every `durable.heartbeat_seconds` (10). Each cycle of `TakeOverLoop`
+  (`tz_ps_durable_runner.takeover`) treats an executor with no beat in the last
+  `durable.takeover_seconds` (300) as stopped, and recovers its pending workflows with
+  DBOS's private `_recover_pending_workflows`, which `tests/test_durable_recovery.py` holds
+  a DBOS upgrade to. A restarted process does not know its old id, so its own unfinished
+  work continues after the limit. `DurableConfig` refuses a limit no longer than the beat.
+- **A workflow run reaches only a process that has its step packages** (owner, decision
+  33). Each process takes workflow runs only from a run queue of its own,
+  `tz-ps-workflow-run:<executor id>` (`DBOS.listen_queues`), so a recovered run goes back
+  to the stopped process's queue, where no process takes it. Each cycle reads every live
+  run whose executor is not live (`WorkflowRunStore.list_unowned_runs`), queued and never
+  started included. A process that has every step package moves the run to itself with
+  `record_takeover`, a write guarded on the old executor, and then onto its own queue with
+  `DBOS.resume_workflow(id, queue_name=...)` (`submit_taken_over_run`), or submits it when no
+  workflow was ever enqueued. **Claim before you resume:** `resume_workflow` checks no
+  executor. A run whose durable workflow ended, while the store holds no end for it, fails
+  with the note `its durable workflow ended before the run recorded its end`, because
+  `resume_workflow` leaves an ended workflow as it is. A process without a package writes
+  the note `waiting for a process with step package '<name>'` with `record_note`, guarded
+  on the owner it read, and leaves the run. The engine passes `record_outcome` the executor
+  the record named when the run started, so a process that resumes after another took its
+  run over records no end. A process has a step's package when an entry point announces the
+  step's module, the module imports cleanly, and the installed step's version is the one
+  `WorkflowRunRequest.steps` recorded or newer (`StepRegistry.can_run`). SQLite revision 0014
+  adds the beats, the run's `executor_id` and its `steps`.
+- **`run.cancel()` stops a run before its next step** (#966 decision 5).
+  `WorkflowRunStore.record_cancel_request` marks a live run, and the engine reads the mark
+  in the store before each step, so a cancel works from any process; SQLite revision 0015
+  adds it. A step that runs when the cancel comes, such as a solve, runs to its end and
+  keeps its output. The private `RunCancelledError` then ends the run as `cancelled`, and
+  each loop around the step as `cancelled`. Until then `get_status()` reads `running, cancel
+  requested`. A cancel of a run that has ended changes nothing.
+- **`get_workflow_run(run_id)` is a handle to a run that any process started.** It starts
+  the durable runtime and reads the record. The first read of `values` or of a step output
+  reads the stored module and rebuilds the values and the output types from the parsed
+  graph, so the status reads also in a process that cannot parse the code.
+  `WorkflowRun.get_status()` answers a `WorkflowRunState`, the status and the note, written
+  as `failed, the stored code cannot run: ...`.
 - **A run is recorded in the workflow run store** (`WorkflowRunStore`): the run's
   `WorkflowRunStatus`, its code hash, the JSON of each variable's value and its solve
   params, and one `StepRecord` for each step, with its error type and message when it
@@ -566,7 +646,6 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   can end the run. A step key has one part for each loop around the step,
   `<loop key>/<pass>/`, then the step id, as `outer/2/inner/3/solve`. Passes count from 1,
   and a condition adds no part.
-  `InProcessStepRecorder` (`tz_ps_ports`) keeps nothing, so a run stops with its process.
 - **Step statuses go to the store in batches.** `RunReport` holds each change, and the
   engine writes the batch when a RECORD step starts, when it ends, and when the run ends.
   So a running solve shows as `running`, and a stop loses only the statuses of RECOMPUTE
@@ -574,6 +653,26 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   when the last batch cannot be written, and `await run` then raises the store's error. The
   code hash is the SHA-256 of the generated text, in hex, with no `sha256:` prefix, so it
   can name an object.
+- **The engine keeps the output of each RECORD step that answers, and nothing of a
+  RECOMPUTE step** (`StepOutputs`). It writes one JSON object at
+  `workflow-run/<run_id>/<step key>/recorded/output.json` in the object store, before the
+  step's end goes to the store. Each `Network` in the output becomes a handover under
+  `.../recorded/value/`, with one more part for each model field around it, as
+  `.../recorded/value/network/`. Every other value is JSON. Each node of the object is
+  tagged `network`, `model` or `plain`, and `run.get_step_output(step_key)` reads it back
+  through the step's return type, so a tuple, an Enum member and a frozen model come back
+  as they were. A `model` node is `{"class": "<module>.<qualname>", "fields": {...}}`. The
+  read builds the member of the return type that has that class, with `model_construct`,
+  so no validator runs again; a `model` node with no `class` is malformed. A class that is
+  not a member is imported by that name, so the read runs its module's top-level code, and
+  is built only when it is a subclass of a member. A class defined in a function, or one
+  that is not such a subclass, raises `UnreadableOutputError` at the read. A parametrised
+  generic model such as `Gen[int]` fails the step with `UnsupportedValueError` unless it is
+  a member, as no import resolves the `[int]` in its name. Nothing is pickled. A step that kept no output, a RECOMPUTE step or one that failed, raises
+  `StepOutputNotRecordedError`. A plain value holds only finite floats, so an infinity or a
+  NaN in a RECORD step's output fails the step with `UnsupportedValueError`: JSON holds
+  neither, and pydantic would write each as `null`. A dict with a tuple key fails the step
+  the same way, as JSON writes the key `(1, 2)` as the string `"1,2"`.
 - **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
   warehouse's database (PostgreSQL revision 0004), and in `jobs.sqlite` for every other kind
   (SQLite revisions 0012 to 0015). The `workflow_runs`, `workflow_steps` and

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { shortId } from "#/lib/short-id";
-import { getGetRunQueryOptions } from "#/sdk/generated/runs/runs";
 import { formatSolveParam } from "./solve-options";
 
 export function ResultsOfRun({ runId }: { runId: string }) {

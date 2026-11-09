@@ -1,23 +1,23 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { CHECK_DELAY_MS } from "#/features/networks/constraint-check";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { ConstraintCheckProblem } from "#/sdk/generated/model/constraintCheckProblem";
-import type { DerivedValue } from "#/sdk/generated/model/derivedValue";
-import type { ExpressionPreview } from "#/sdk/generated/model/expressionPreview";
-import type { ExpressionPreviewRequest } from "#/sdk/generated/model/expressionPreviewRequest";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkDerivedValues } from "#/sdk/generated/model/networkDerivedValues";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
+import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
+import type { ExpressionPreview } from "@tz-ps-composer/sdk/generated/model/expressionPreview";
+import type { ExpressionPreviewRequest } from "@tz-ps-composer/sdk/generated/model/expressionPreviewRequest";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/networkDerivedValues";
 import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
 	getPreviewNetworkExpressionMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { CHECK_DELAY_MS } from "#/features/networks/constraint-check";
 import { colouredText, expressionOf } from "#/test/expression";
 import {
 	componentTypeDescription,

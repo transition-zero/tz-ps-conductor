@@ -5,6 +5,12 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, redirect } from "@tanstack/react-router";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import {
+	getGetNetworkQueryKey,
+	getNetwork,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetRunSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
 import {
 	capabilitiesQueryOptions,
@@ -22,12 +28,6 @@ import { firstHeldType } from "#/features/versions/version-components";
 import { VersionName } from "#/features/versions/version-name";
 import { fetchFresh } from "#/lib/fetch-fresh";
 import { shortId } from "#/lib/short-id";
-import type { Run } from "#/sdk/generated/model/run";
-import {
-	getGetNetworkQueryKey,
-	getNetwork,
-} from "#/sdk/generated/networks/networks";
-import { getGetRunSuspenseQueryOptions } from "#/sdk/generated/runs/runs";
 import {
 	PageBody,
 	PageHeader,

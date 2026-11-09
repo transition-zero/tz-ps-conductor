@@ -1,11 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { readDraft, writeDraft } from "#/features/components/draft/store";
 import {
 	loadSeriesDraft,
 	writeSeriesDraft,
 } from "#/features/series/series-draft-store";
-import type { Network } from "#/sdk/generated/model/network";
-import { getGetNetworkVersionQueryOptions } from "#/sdk/generated/networks/networks";
 
 // A draft the new name already holds is kept, and the old name's then stays put. A
 // draft based on the version the rename was written on is moved onto the rename's

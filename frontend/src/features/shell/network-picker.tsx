@@ -1,6 +1,11 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import {
+	getGetNetworkQueryOptions,
+	getListNetworksQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { type ReactNode, useState } from "react";
 import {
 	useShownOlderVersion,
@@ -8,11 +13,6 @@ import {
 } from "#/features/components/older-version";
 import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
 import { formatCount } from "#/lib/format-number";
-import {
-	getGetNetworkQueryOptions,
-	getListNetworksQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	Command,
 	CommandEmpty,

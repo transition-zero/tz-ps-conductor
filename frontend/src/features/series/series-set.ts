@@ -1,7 +1,7 @@
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { isSeriesCapable } from "#/features/components/grid/grid-fields";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 
 export const PAGE_SIZE = 8;
 

@@ -5,6 +5,7 @@ import logging
 from tz_ps_workflow._blocks import Branch, LoopBody
 from tz_ps_workflow._comparisons import Equal, NotEqual
 from tz_ps_workflow._conditions import All, Any, Not
+from tz_ps_workflow._launch import get_workflow_run
 from tz_ps_workflow._loop_until import loop_until
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._references import LoopInput, Output, Var
@@ -28,13 +29,17 @@ from tz_ps_workflow.errors import (
     NotGeneratedCodeError,
     ReservedNameError,
     StepNotFoundError,
+    StepOutputNotRecordedError,
     StepOutsideRunError,
     StepPackageBrokenError,
+    StoredModuleChangedError,
+    StoredModuleNotFoundError,
     TypeMismatchError,
     UnimportableStepError,
     UnknownArgumentError,
     UnknownOutputAttributeError,
     UnknownStepError,
+    UnreadableOutputError,
     UnresolvedAnnotationError,
     UnsavedNetworkError,
     UnsupportedConditionError,
@@ -79,13 +84,17 @@ __all__ = [
     "ReservedNameError",
     "StepDescription",
     "StepNotFoundError",
+    "StepOutputNotRecordedError",
     "StepOutsideRunError",
     "StepPackageBrokenError",
+    "StoredModuleChangedError",
+    "StoredModuleNotFoundError",
     "TypeMismatchError",
     "UnimportableStepError",
     "UnknownArgumentError",
     "UnknownOutputAttributeError",
     "UnknownStepError",
+    "UnreadableOutputError",
     "UnresolvedAnnotationError",
     "UnsavedNetworkError",
     "UnsupportedConditionError",
@@ -99,6 +108,7 @@ __all__ = [
     "Workflow",
     "WorkflowError",
     "WorkflowRun",
+    "get_workflow_run",
     "list_steps",
     "loop_until",
     "step",

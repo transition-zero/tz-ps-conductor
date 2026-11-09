@@ -14,6 +14,12 @@ from typing import override
 
 import pytest
 from dbos import DBOS
+from tz_ps_datawarehouse.adapters.outbound.sqlite.heartbeat_store import (
+    SqliteExecutorHeartbeatStore,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
+    SqliteWorkflowRunStore,
+)
 from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
@@ -21,7 +27,7 @@ from tz_ps_durable_runner import (
     stop_durable_runtime,
 )
 from tz_ps_models import NetworkRef, Outcome, StoredVersionInput, VersionId
-from tz_ps_ports import Published, SolveAttempt, SolveSteps, SolveTask
+from tz_ps_ports import MeasuresSteps, Published, SolveAttempt, SolveSteps, SolveTask
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -119,17 +125,21 @@ def jobs_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def runtime_for(build_workflows_url: str) -> RuntimeFactory:
+def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
     def _runtime(
         work: SolveSteps,
         *,
         url: str | None = None,
         config: DurableConfig | None = None,
+        measures: MeasuresSteps | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
             system_database_url=url or build_workflows_url,
             work=work,
             config=config or DurableConfig(),
+            heartbeats=SqliteExecutorHeartbeatStore(jobs_url),
+            workflow_run_store=SqliteWorkflowRunStore(jobs_url),
+            measures=measures,
         )
 
     return _runtime

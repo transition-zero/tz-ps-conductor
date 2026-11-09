@@ -1,6 +1,9 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useEffect, useRef, useState } from "react";
 import { countsWithDraft, typeCounts } from "#/features/components/draft/draft";
 import { DraftDot } from "#/features/components/draft-dot";
@@ -25,9 +28,6 @@ import { NetworkStatusDot } from "#/features/networks/network-status";
 import { RunNetworkButton } from "#/features/networks/run-network";
 import { isInFlight } from "#/features/runs/run-format";
 import { plural } from "#/lib/format-number";
-import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	DropdownMenu,
 	DropdownMenuContent,

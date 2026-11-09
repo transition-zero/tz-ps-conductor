@@ -15,6 +15,7 @@ from tz_ps_durable_runner.errors import SystemDatabaseMismatchError
 from tz_ps_durable_runner.executor import (
     DbosExecutor,
     DbosImportExecutor,
+    DbosWorkflowRunExecutor,
     get_measures_backfill_result,
     submit_measures_backfill,
 )
@@ -26,6 +27,7 @@ from tz_ps_durable_runner.runtime import (
     start_durable_runtime,
     stop_durable_runtime,
 )
+from tz_ps_durable_runner.step_recorder import DbosStepRecorder
 from tz_ps_durable_runner.storage import WORKFLOWS_DATABASE, build_workflows_url
 from tz_ps_durable_runner.sweep import mark_stranded_jobs_failed, submit_stranded_imports
 
@@ -37,6 +39,8 @@ __all__ = [
     "WORKFLOWS_DATABASE",
     "DbosExecutor",
     "DbosImportExecutor",
+    "DbosStepRecorder",
+    "DbosWorkflowRunExecutor",
     "DurableConfig",
     "DurableRuntime",
     "JobCompletion",

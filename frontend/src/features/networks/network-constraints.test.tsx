@@ -1,8 +1,8 @@
+import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import type { Constraint } from "#/sdk/generated/model/constraint";
-import type { Network } from "#/sdk/generated/model/network";
-import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
 import { colouredText, expressionOf } from "#/test/expression";
 import { network, version } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";

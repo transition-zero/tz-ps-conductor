@@ -1,3 +1,4 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { createContext, useContext } from "react";
 import { TextEditor } from "#/features/components/grid/editors";
 import {
@@ -8,7 +9,6 @@ import {
 	type PastedCell,
 } from "#/lib/data-grid";
 import { formatNumber } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { readValue } from "./csv";
 import type { SeriesCells } from "./series-draft";
 

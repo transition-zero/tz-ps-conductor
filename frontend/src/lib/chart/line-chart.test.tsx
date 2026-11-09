@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent } from "@testing-library/react";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { afterEach, expect, test } from "vitest";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import {
 	CHAR_WIDTH,
 	drawnLabels,

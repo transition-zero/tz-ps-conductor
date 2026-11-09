@@ -1,6 +1,22 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getListFrameworkComponentTypesQueryOptions,
+	getListFrameworkSolveOptionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
+import {
+	createRun,
+	useCreateRun,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -39,19 +55,6 @@ import { SolveOptionsFields } from "#/features/runs/solve-options-fields";
 import { ifMatch } from "#/features/series/series-write";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
 import { shortId } from "#/lib/short-id";
-import type { Network } from "#/sdk/generated/model/network";
-import type { Run } from "#/sdk/generated/model/run";
-import {
-	getGetNetworkQueryKey,
-	getGetNetworkQueryOptions,
-	getListNetworkVersionsQueryKey,
-	getListNetworkVersionsQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getListFrameworkComponentTypesQueryOptions,
-	getListFrameworkSolveOptionsQueryOptions,
-} from "#/sdk/generated/registry/registry";
-import { createRun, useCreateRun } from "#/sdk/generated/runs/runs";
 import { Alert } from "#/ui/components/alert";
 import {
 	AlertDialog,

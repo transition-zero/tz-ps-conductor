@@ -8,6 +8,8 @@ on:
     paths:
       - "frontend-next/**"
       - "!frontend-next/**/*.md"
+      - "frontend-sdk/**"
+      - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend-next.yml"
   pull_request:
@@ -15,6 +17,8 @@ on:
     paths:
       - "frontend-next/**"
       - "!frontend-next/**/*.md"
+      - "frontend-sdk/**"
+      - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend-next.yml"
 

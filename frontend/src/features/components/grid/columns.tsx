@@ -8,6 +8,9 @@ import {
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import {
@@ -16,9 +19,6 @@ import {
 	startEditing,
 } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import {
