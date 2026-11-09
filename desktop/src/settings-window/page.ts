@@ -119,7 +119,8 @@ function changes(): Partial<OwnedSettings> {
 			: "NON_VERSIONED";
 	}
 	if (gitPath.value !== shownGitPath) {
-		changed["storage.git_path"] = gitPath.value.trim() || undefined;
+		changed["storage.warehouse_settings.git_path"] =
+			gitPath.value.trim() || undefined;
 	}
 	if (solves.value !== shownSolves) {
 		changed["durable.worker_concurrency"] = solves.valueAsNumber;
@@ -300,7 +301,7 @@ function renderStorage(readOnly: boolean): void {
 			: `The config file sets the storage to ${view.settings["storage.warehouse_kind"]}. Change it there.`,
 		"warning",
 	);
-	const gitError = errors["storage.git_path"];
+	const gitError = errors["storage.warehouse_settings.git_path"];
 	showMessage(
 		"git-control",
 		gitError ??
@@ -419,7 +420,7 @@ async function load(): Promise<void> {
 	showOld.setAttribute("aria-label", `Show the old folder in ${fileManager}`);
 	shownHistory = settings["storage.warehouse_kind"] === "GIT";
 	history.checked = shownHistory;
-	shownGitPath = settings["storage.git_path"] ?? "";
+	shownGitPath = settings["storage.warehouse_settings.git_path"] ?? "";
 	gitPath.value = shownGitPath;
 	shownSolves = String(settings["durable.worker_concurrency"]);
 	shownShare = String(

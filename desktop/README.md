@@ -63,9 +63,10 @@ pages that show history say so.
   few seconds, up to the limit on a slow shell setup, and a git that you install later is
   found at the next start.
 - **Windows:** install [Git for Windows](https://gitforwindows.org).
-- **Any OS:** to name a git that is not on the PATH, set `storage.git_path` in
-  `~/tz-ps-composer/config.json`. If the same file sets `storage.warehouse_kind` to `GIT`
-  and no git runs, the app cannot start and says why.
+- **Any OS:** to name a git that is not on the PATH, set `git_path` under
+  `storage.warehouse_settings` in `~/tz-ps-composer/config.json`. The app moves an old
+  `storage.git_path` there when it reads the file. If the same file sets
+  `storage.warehouse_kind` to `GIT` and no git runs, the app cannot start and says why.
 
 ### Updates
 
