@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import type { NetworkVersionComparison } from "#/sdk/generated/model/networkVersionComparison";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { NetworkVersionComparison } from "@tz-ps-composer/sdk/generated/model/networkVersionComparison";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import {
 	componentTypeDescription,
 	componentTypeSummary,
@@ -30,6 +30,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const V2 = version(2, "Solar profiles refreshed", {
 	version_id: "a1c9e0f2-v2",
@@ -64,6 +65,7 @@ const NOTHING: NetworkVersionComparison = {
 	components: {},
 	series: { added: [], removed: [], changed: [] },
 	constraints: { added: [], removed: [], changed: [] },
+	derived_values: { added: [], removed: [], changed: [] },
 	summary: { added: 0, removed: 0, changed: 0 },
 };
 
@@ -653,4 +655,42 @@ test("save as new network also copies the version compared to when it is not the
 	// Assert
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 	await waitFor(() => expect(sent.version_id).toBe(V2.version_id));
+});
+
+test("a comparison that loads sends versions_compared once, and a swap of it sends none more", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serve((from) => (from === V4.version_id ? swapped(COMPARISON) : COMPARISON));
+	const { router } = await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
+	await screen.findByRole("list", { name: "Summary" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Swap" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({
+			from: V4.version_id,
+			to: V2.version_id,
+		}),
+	);
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("versions_compared");
+});
+
+test("a comparison naming a version that is not there sends nothing", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serve(() => problemResponse(404, "version-not-found", "No such version."));
+
+	// Act
+	await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
+
+	// Assert
+	await screen.findByText("Version not found");
+	expect(track).not.toHaveBeenCalled();
 });

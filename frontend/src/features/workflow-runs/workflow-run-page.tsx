@@ -1,21 +1,21 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { problemSlug, readProblem } from "#/features/forms/problem";
-import { projectLabel } from "#/features/projects/reserved-project";
-import { notFoundFrom } from "#/features/shell/shell-not-found";
-import { fetchFresh } from "#/lib/fetch-fresh";
-import { formatCount, plural } from "#/lib/format-number";
-import type { WorkflowRunGraphValues } from "#/sdk/generated/model/workflowRunGraphValues";
-import type { WorkflowRunStepPage } from "#/sdk/generated/model/workflowRunStepPage";
-import type { WorkflowValue } from "#/sdk/generated/model/workflowValue";
-import type { WorkflowVariable } from "#/sdk/generated/model/workflowVariable";
+import type { WorkflowRunGraphValues } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphValues";
+import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
+import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
+import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import {
 	getGetWorkflowRunGraphQueryKey,
 	getGetWorkflowRunGraphSuspenseQueryOptions,
 	getGetWorkflowRunSuspenseQueryOptions,
 	getListWorkflowRunStepsSuspenseQueryOptions,
 	getWorkflowRunGraph,
-} from "#/sdk/generated/workflow-runs/workflow-runs";
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import { problemSlug, readProblem } from "#/features/forms/problem";
+import { projectLabel } from "#/features/projects/reserved-project";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { fetchFresh } from "#/lib/fetch-fresh";
+import { formatCount, plural } from "#/lib/format-number";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
 	PageBody,

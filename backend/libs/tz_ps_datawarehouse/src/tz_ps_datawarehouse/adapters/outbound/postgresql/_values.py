@@ -294,6 +294,7 @@ def _build_network_document(
         "metadata": rows.version.metadata,
         "timesteps": list(rows.version.timesteps),
         "constraints": rows.version.constraints,
+        "derived_values": rows.version.derived_values,
         "components": components,
         "parameters": parameters,
     }

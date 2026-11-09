@@ -1,3 +1,11 @@
+import type { WorkflowConditionNode } from "@tz-ps-composer/sdk/generated/model/workflowConditionNode";
+import type { WorkflowFinishedWhenNode } from "@tz-ps-composer/sdk/generated/model/workflowFinishedWhenNode";
+import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
+import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
+import type { WorkflowRunGraphStepDescriptions } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphStepDescriptions";
+import type { WorkflowStepNode } from "@tz-ps-composer/sdk/generated/model/workflowStepNode";
+import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
 import type {
 	FlowBox,
 	FlowGroup,
@@ -6,14 +14,6 @@ import type {
 	FlowLink,
 	FlowNote,
 } from "#/lib/flow/flow-layout";
-import type { WorkflowConditionNode } from "#/sdk/generated/model/workflowConditionNode";
-import type { WorkflowFinishedWhenNode } from "#/sdk/generated/model/workflowFinishedWhenNode";
-import type { WorkflowForm } from "#/sdk/generated/model/workflowForm";
-import type { WorkflowLoopUntilNode } from "#/sdk/generated/model/workflowLoopUntilNode";
-import type { WorkflowNode } from "#/sdk/generated/model/workflowNode";
-import type { WorkflowRunGraphStepDescriptions } from "#/sdk/generated/model/workflowRunGraphStepDescriptions";
-import type { WorkflowStepNode } from "#/sdk/generated/model/workflowStepNode";
-import type { WorkflowValue } from "#/sdk/generated/model/workflowValue";
 import { formatWorkflowValue, listReads } from "./workflow-values";
 
 export interface WorkflowFlow {

@@ -527,10 +527,10 @@ class TestGetRunner:
         assert after.runs.get_job(job_id).job_id == job_id
 
 
-def _slow_build_runner() -> Runner:
+def _slow_build_runner(*, submits_measures_backfill: bool) -> Runner:
     """Widen the build window so an unguarded get_runner() would race."""
     time.sleep(0.01)
-    return build_runner()
+    return build_runner(submits_measures_backfill=submits_measures_backfill)
 
 
 def test_get_runner_builds_one_runner_under_concurrent_first_calls(
@@ -817,7 +817,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
             Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
         ),
     )
-    monkeypatch.setattr(dependencies, "build_runner", lambda: object())
+    monkeypatch.setattr(dependencies, "build_runner", lambda **_: object())
     monkeypatch.setattr(dependencies, "_persistence", None)
     monkeypatch.setattr(dependencies, "_runner", None)
 
@@ -976,7 +976,7 @@ class TestTheSolveProcesses:
         assert limits.solve_memory_limit_bytes is None
         assert limits.visible_memory_bytes == 32 * 1024**3
 
-    def test_a_document_without_a_solve_limit_shares_the_visible_memory_between_the_solves(
+    def test_a_document_without_a_solve_limit_shares_the_visible_memory_with_the_backfill(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
         # Arrange
@@ -988,7 +988,7 @@ class TestTheSolveProcesses:
         settings = build_solve_process_settings(storage)
 
         # Assert
-        assert settings.memory_limit_bytes == 6_871_947_673
+        assert settings.memory_limit_bytes == 5_497_558_138
 
     def test_a_document_without_a_query_limit_gives_a_quarter_of_the_solve_limit(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig

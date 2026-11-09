@@ -1,7 +1,7 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { formatCount, plural } from "#/lib/format-number";
 import { unguardFormula } from "#/lib/formula-guard";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import { type CsvTable, readValue } from "./csv";
+import { type CsvRead, type CsvTable, parseCsv, readValue } from "./csv";
 
 export type YearMatch = "calendar" | "position";
 export type Between = "line" | "hold";
@@ -210,6 +210,55 @@ export function tableHeaders(table: CsvTable): string[] | undefined {
 				cell(first.cells, index),
 			)
 		: undefined;
+}
+
+/**
+ * Reads a CSV, with a second header row (region, then technology) joined into the first,
+ * one name per column with a space between the parts. A first-row name over blank cells
+ * heads them too, as a merged cell is saved, and a pandas frame's third row, the index
+ * name alone above a timed row, names the time column.
+ */
+export function readSeriesTable(text: string): CsvRead {
+	const table = parseCsv(text);
+	if ("problem" in table) {
+		return table;
+	}
+	const [first, second, third] = table.rows;
+	if (
+		first === undefined ||
+		second === undefined ||
+		third === undefined ||
+		!isHeader(first.cells, table.delimiter) ||
+		!isHeader(second.cells, table.delimiter)
+	) {
+		return table;
+	}
+	const rest = table.rows.slice(3);
+	const restTime = timeColumnOf({ ...table, rows: rest });
+	const indexName =
+		isHeader(third.cells, table.delimiter) &&
+		third.cells.filter((text) => text.trim() !== "").length === 1 &&
+		cell(third.cells, restTime) !== "" &&
+		readInstant(cell(rest[0]?.cells ?? [], restTime)) !== undefined
+			? third
+			: undefined;
+	const body = table.rows.slice(indexName === undefined ? 2 : 3);
+	const time = timeColumnOf({ ...table, rows: body });
+	let region = "";
+	const joined = Array.from({ length: table.columns }, (_, index) => {
+		if (index === time) {
+			return indexName === undefined
+				? [cell(first.cells, index), cell(second.cells, index)]
+						.filter((part) => part !== "")
+						.join(" ")
+				: cell(indexName.cells, index);
+		}
+		region = cell(first.cells, index) || region;
+		return [region, cell(second.cells, index)]
+			.filter((part) => part !== "")
+			.join(" ");
+	});
+	return { ...table, rows: [{ ...first, cells: joined }, ...body] };
 }
 
 // The first column whose first value row reads as a date and time, else the first.

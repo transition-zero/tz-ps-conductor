@@ -37,7 +37,10 @@ def build_solve_request() -> BuildRequest:
         )
         write_input_handover(source, model)
         output = NetworkHandover(
-            store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
+            store,
+            topology=ObjectKey("out/topology.json"),
+            series=ObjectKey("out/series.parquet"),
+            run_values=ObjectKey("out/run_values.parquet"),
         )
         return SolveRequest("run-1", params or {}, source, output)
 
