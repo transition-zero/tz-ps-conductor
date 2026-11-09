@@ -90,3 +90,17 @@ test("a Lucide icon in a feature passes", () => {
 	// Assert
 	expect(categories).toEqual([]);
 });
+
+test("src/ui importing a route fails", () => {
+	// Arrange
+	const file = "src/ui/components/fixture.tsx";
+
+	// Act
+	const categories = lint(
+		file,
+		`import { Route } from "@/routes/__root";\nexport const Fixture = Route;`,
+	);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+});

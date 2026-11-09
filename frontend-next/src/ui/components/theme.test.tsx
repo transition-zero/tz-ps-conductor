@@ -17,6 +17,7 @@ function stubSystem(dark: boolean) {
 
 afterEach(() => {
 	window.matchMedia = originalMatchMedia;
+	vi.restoreAllMocks();
 });
 
 test("the toggle switches to dark, keeps the choice and offers light", async () => {
@@ -82,5 +83,4 @@ test("the toggle outside the provider fails loudly", () => {
 
 	// Assert
 	expect(render).toThrow("useTheme must be used inside ThemeProvider");
-	vi.restoreAllMocks();
 });

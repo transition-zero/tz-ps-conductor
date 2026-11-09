@@ -63,14 +63,7 @@
 						"noTailwindArbitraryValue": "off",
 						"noTailwindRawColors": "off",
 						"noTailwindRestyledComponents": "off"
-					}
-				}
-			}
-		},
-		{
-			"includes": ["**/src/ui/**"],
-			"linter": {
-				"rules": {
+					},
 					"style": {
 						"noRestrictedImports": {
 							"level": "error",
