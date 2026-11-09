@@ -155,6 +155,10 @@ _Avoid_: Revision, commit
 The version that a read of a network gives when the read names no version.
 _Avoid_: Latest, head, tip
 
+**Last updated**:
+For a network, when its current version was recorded, whether a person saved it or a solve wrote it. For a project, the later of its own last change and the last updated of each of its networks.
+_Avoid_: Modified, last edited, last activity
+
 **Parent version**:
 The version that a new version was built on.
 _Avoid_: Base, previous version

@@ -181,6 +181,13 @@ class Project(BaseModel):
     description: str = ""
     created_at: datetime
     updated_at: datetime
+    network_count: int
+    last_updated_at: datetime
+
+
+class ProjectSort(StrEnum):
+    NAME = "name"
+    LAST_UPDATED_FIRST = "-last_updated_at"
 
 
 class ProjectPage(BaseModel):
@@ -335,6 +342,7 @@ class Network(BaseModel):
     name: str
     framework: str
     created_at: datetime
+    updated_at: datetime
     version_id: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
     metadata: dict[str, MetadataValue] = {}
@@ -348,6 +356,24 @@ class Network(BaseModel):
 
 class NetworkPage(BaseModel):
     items: list[Network]
+
+
+class NetworkSummary(BaseModel):
+    project: str
+    name: str
+    framework: str
+    created_at: datetime
+    updated_at: datetime
+    version_id: str
+    component_counts: dict[str, int]
+    snapshot_count: int
+
+
+class NetworkSummaryPage(BaseModel):
+    items: list[NetworkSummary]
+    total: int
+    limit: int
+    offset: int
 
 
 class CopiedFrom(BaseModel):

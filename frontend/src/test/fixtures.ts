@@ -33,6 +33,8 @@ export function project(
 		description: "",
 		created_at: "2026-08-11T09:00:00Z",
 		updated_at: "2026-09-26T09:00:00Z",
+		network_count: 0,
+		last_updated_at: "2026-09-26T09:00:00Z",
 		...overrides,
 	};
 }
@@ -57,6 +59,7 @@ export function network(
 		name,
 		framework: "PyPSA",
 		created_at: "2026-08-11T09:00:00Z",
+		updated_at: "2026-08-11T09:00:00Z",
 		version_id: `${name}-v1`,
 		status: "not_run",
 		metadata: {},

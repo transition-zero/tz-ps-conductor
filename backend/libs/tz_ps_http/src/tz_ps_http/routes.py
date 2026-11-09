@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import itertools
 import math
+from collections import defaultdict
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, TypeVar
@@ -318,7 +319,7 @@ def create_project(
 ) -> schemas.Project:
     project = projects.create(body.name, body.description)
     response.headers["Location"] = _build_path("projects", serialize_project_name(project.name))
-    return _build_project_resource(project.record)
+    return _build_project_resource(project.record, [])
 
 
 @router.get(
@@ -327,20 +328,32 @@ def create_project(
     response_model=schemas.ProjectPage,
     responses=schemas.build_problem_responses(422, 503),
     tags=["projects"],
-    description="List the projects, by name.",
+    description=(
+        "List the projects, by name, or with sort=-last_updated_at the one whose last "
+        "change, its own or a network's, came last first."
+    ),
 )
 def list_projects(
     projects: ProjectsDep,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
+    sort: schemas.ProjectSort = schemas.ProjectSort.NAME,
 ) -> schemas.ProjectPage:
-    records = sorted(
-        projects.list_project_records(),
-        key=lambda record: serialize_project_name(record.project.name),
+    networks_by_project: defaultdict[str, list[NetworkRecord]] = defaultdict(list)
+    for network in projects.list_network_records():
+        networks_by_project[network.key.project].append(network)
+    resources = sorted(
+        (
+            _build_project_resource(record, networks_by_project[record.project.name])
+            for record in projects.list_project_records()
+        ),
+        key=lambda resource: resource.name,
     )
+    if sort is schemas.ProjectSort.LAST_UPDATED_FIRST:
+        resources.sort(key=lambda resource: resource.last_updated_at, reverse=True)
     return schemas.ProjectPage(
-        items=[_build_project_resource(record) for record in records[offset : offset + limit]],
-        total=len(records),
+        items=resources[offset : offset + limit],
+        total=len(resources),
         limit=limit,
         offset=offset,
     )
@@ -354,7 +367,9 @@ def list_projects(
     tags=["projects"],
 )
 def get_project(project: ProjectSegment, projects: ProjectsDep) -> schemas.Project:
-    return _build_project_resource(projects.get_project_record(project))
+    return _build_project_resource(
+        projects.get_project_record(project), projects.list_network_records(project)
+    )
 
 
 @router.patch(
@@ -380,7 +395,7 @@ def update_project(
         response.headers["Content-Location"] = _build_path(
             "projects", serialize_project_name(found.name)
         )
-    return _build_project_resource(found.record)
+    return _build_project_resource(found.record, projects.list_network_records(found.name))
 
 
 @router.delete(
@@ -398,12 +413,18 @@ def delete_project(project: ProjectSegment, projects: ProjectsDep, cascade: bool
     projects.get(project).delete(cascade=cascade)
 
 
-def _build_project_resource(record: ProjectRecord) -> schemas.Project:
+def _build_project_resource(
+    record: ProjectRecord, networks: Sequence[NetworkRecord]
+) -> schemas.Project:
     return schemas.Project(
         name=serialize_project_name(record.project.name),
         description=record.project.description,
         created_at=record.created_at,
         updated_at=record.updated_at,
+        network_count=len(networks),
+        last_updated_at=max(
+            [record.updated_at, *(network.version.created_at for network in networks)]
+        ),
     )
 
 
@@ -459,6 +480,32 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
     by_key = sorted(records, key=lambda record: record.key)
     newest_first = sorted(by_key, key=lambda record: record.created_at, reverse=True)
     return schemas.NetworkPage(items=[_build_network_resource(record) for record in newest_first])
+
+
+@router.get(
+    "/networks",
+    operation_id="list_all_networks",
+    response_model=schemas.NetworkSummaryPage,
+    responses=schemas.build_problem_responses(422, 500, 503),
+    tags=["networks"],
+    description=(
+        "List every project's networks, the one updated last first, ties by project then "
+        "name. A summary carries no time axis, metadata or constraints."
+    ),
+)
+def list_all_networks(
+    projects: ProjectsDep,
+    limit: PageLimit = 50,
+    offset: PageOffset = 0,
+) -> schemas.NetworkSummaryPage:
+    by_key = sorted(projects.list_network_records(), key=lambda record: record.key)
+    newest_first = sorted(by_key, key=lambda record: record.version.created_at, reverse=True)
+    return schemas.NetworkSummaryPage(
+        items=[_build_network_summary(record) for record in newest_first[offset : offset + limit]],
+        total=len(newest_first),
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get(
@@ -1567,6 +1614,7 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         name=record.key.name,
         framework=record.framework_name,
         created_at=record.created_at,
+        updated_at=record.version.created_at,
         version_id=record.version.version_id,
         status=record.version.status,
         metadata=dict(record.metadata),
@@ -1576,6 +1624,19 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         constraints=[_build_constraint_resource(held) for held in record.constraints],
         derived_values=[_build_derived_value_resource(held) for held in record.derived_values],
         component_counts=_count_components_by_url_token(record),
+    )
+
+
+def _build_network_summary(record: NetworkRecord) -> schemas.NetworkSummary:
+    return schemas.NetworkSummary(
+        project=serialize_project_name(record.key.project),
+        name=record.key.name,
+        framework=record.framework_name,
+        created_at=record.created_at,
+        updated_at=record.version.created_at,
+        version_id=record.version.version_id,
+        component_counts=_count_components_by_url_token(record),
+        snapshot_count=len(record.timesteps),
     )
 
 
