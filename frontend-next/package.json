@@ -37,6 +37,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.5",
+    "@faker-js/faker": "^10.6.0",
     "@lingui/cli": "^6.12.0",
     "@lingui/format-po": "^6.12.0",
     "@lingui/vite-plugin": "^6.12.0",
@@ -52,6 +53,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.2.1",
     "jsdom": "^31.0.0",
+    "msw": "^3.0.4",
     "typescript": "^7.0.2",
     "vite": "^8.3.6",
     "vitest": "^5.1.0"

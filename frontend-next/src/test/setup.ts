@@ -1,11 +1,15 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterAll, afterEach, beforeAll } from "vitest";
+import { server } from "./server";
 
-// shortcut: stands in for MSW's server until the SDK package brings MSW.
-const server = { listen: (_options: { onUnhandledFrame: "error" }) => {} };
+beforeAll(() => {
+	server.listen({ onUnhandledFrame: "error" });
+});
 
-server.listen({ onUnhandledFrame: "error" });
+afterAll(() => {
+	server.close();
+});
 
 // jsdom lacks these. The theme provider reads matchMedia, and Base UI popups observe
 // sizes, scroll their active item into view and poll running animations.
@@ -33,6 +37,7 @@ window.scrollTo = () => {};
 
 afterEach(() => {
 	cleanup();
+	server.resetHandlers();
 	localStorage.clear();
 	document.documentElement.className = "";
 });

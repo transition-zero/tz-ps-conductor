@@ -193,3 +193,178 @@
 		@apply font-sans;
 	}
 }
+
+/* Tab icons: each animated part plays once per hover of its link or button. */
+.icon-needle,
+.icon-col-1,
+.icon-col-2,
+.icon-col-3,
+.lucide-history path:nth-child(3) {
+	transform-box: view-box;
+}
+.icon-needle {
+	transform-origin: 12px 14px;
+}
+.icon-col-1,
+.icon-col-2,
+.icon-col-3 {
+	transform-origin: 0 17px;
+}
+.lucide-history path:nth-child(3) {
+	transform-origin: 12px 12px;
+}
+.lucide-custom-folder {
+	transform-origin: 70% 80%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:is(a, button):hover > .lucide-custom-gauge .icon-needle {
+		animation: icon-needle 0.9s ease-in-out;
+	}
+	:is(a, button):hover > .lucide-custom-map .icon-sheet {
+		animation: icon-map-sheet 1s ease-in-out;
+	}
+	:is(a, button):hover > .lucide-custom-map .icon-fold-a {
+		animation: icon-map-fold-a 1s ease-in-out;
+	}
+	:is(a, button):hover > .lucide-custom-map .icon-fold-b {
+		animation: icon-map-fold-b 1s ease-in-out;
+	}
+	:is(a, button):hover > .lucide-custom-table .icon-col {
+		animation: icon-slide-x 0.7s ease-in-out;
+	}
+	:is(a, button):hover > .lucide-custom-table .icon-row {
+		animation: icon-slide-y 0.7s ease-in-out 0.08s;
+	}
+	:is(a, button):hover > .lucide-custom-results .icon-col-1 {
+		animation: icon-bob-1 0.9s ease-in-out;
+	}
+	:is(a, button):hover > .lucide-custom-results .icon-col-2 {
+		animation: icon-bob-2 0.9s ease-in-out 0.06s;
+	}
+	:is(a, button):hover > .lucide-custom-results .icon-col-3 {
+		animation: icon-bob-3 0.9s ease-in-out 0.12s;
+	}
+	:is(a, button):hover > .lucide-custom-home :is(.icon-tl, .icon-tr, .icon-br, .icon-bl) {
+		animation: 0.55s cubic-bezier(0.45, 0, 0.25, 1);
+	}
+	:is(a, button):hover > .lucide-custom-home .icon-tl {
+		animation-name: icon-square-tl;
+	}
+	:is(a, button):hover > .lucide-custom-home .icon-tr {
+		animation-name: icon-square-tr;
+	}
+	:is(a, button):hover > .lucide-custom-home .icon-br {
+		animation-name: icon-square-br;
+	}
+	:is(a, button):hover > .lucide-custom-home .icon-bl {
+		animation-name: icon-square-bl;
+	}
+	:is(a, button):hover > .lucide-custom-folder {
+		animation: icon-tilt 0.5s ease-in-out;
+	}
+	:is(a, button):hover > .lucide-history path:nth-child(3) {
+		animation: icon-turn-back 1.6s cubic-bezier(0.4, 0, 0.2, 1);
+	}
+}
+
+@keyframes icon-needle {
+	0% {
+		transform: rotate(0);
+	}
+	35% {
+		transform: rotate(-70deg);
+	}
+	75% {
+		transform: rotate(18deg);
+	}
+	100% {
+		transform: rotate(0);
+	}
+}
+@keyframes icon-map-sheet {
+	0%,
+	100% {
+		d: path("M3 6 L9 3 L15 6 L21 3 L21 18 L15 21 L9 18 L3 21 Z");
+	}
+	40%,
+	60% {
+		d: path("M3 4.5 L9 4.5 L15 4.5 L21 4.5 L21 19.5 L15 19.5 L9 19.5 L3 19.5 Z");
+	}
+}
+@keyframes icon-map-fold-a {
+	0%,
+	100% {
+		d: path("M9 3 L9 18");
+	}
+	40%,
+	60% {
+		d: path("M9 4.5 L9 19.5");
+	}
+}
+@keyframes icon-map-fold-b {
+	0%,
+	100% {
+		d: path("M15 6 L15 21");
+	}
+	40%,
+	60% {
+		d: path("M15 4.5 L15 19.5");
+	}
+}
+@keyframes icon-slide-x {
+	50% {
+		transform: translateX(3px);
+	}
+}
+@keyframes icon-slide-y {
+	50% {
+		transform: translateY(3px);
+	}
+}
+@keyframes icon-bob-1 {
+	45% {
+		transform: scaleY(2.4);
+	}
+}
+@keyframes icon-bob-2 {
+	45% {
+		transform: scaleY(0.6);
+	}
+}
+@keyframes icon-bob-3 {
+	45% {
+		transform: scaleY(1.35);
+	}
+}
+/* Each square ends where the next one starts, so the snap back is invisible. */
+@keyframes icon-square-tl {
+	to {
+		transform: translate(11px, 0);
+	}
+}
+@keyframes icon-square-tr {
+	to {
+		transform: translate(0, 11px);
+	}
+}
+@keyframes icon-square-br {
+	to {
+		transform: translate(-11px, 0);
+	}
+}
+@keyframes icon-square-bl {
+	to {
+		transform: translate(0, -11px);
+	}
+}
+@keyframes icon-tilt {
+	50% {
+		transform: rotate(8deg);
+	}
+}
+@keyframes icon-turn-back {
+	to {
+		transform: rotate(-360deg);
+	}
+}
