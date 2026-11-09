@@ -200,13 +200,13 @@ For each killed or surviving mutant, the kit:
 
 The tests run where they are, not in mutmut's copy, so a library's mutant meets the BDD
 scenarios too. Before the first mutant, the kit runs one mutant's tests with no mutant, and
-stops unless pytest runs each of them. A test that pytest does not reach counts as killed
-when pytest stops early, so a test that pytest cannot find would be a false kill. Then
-the kit runs the same tests with `MUTANT_UNDER_TEST=fail`. The trampolines raise for that value. A package that calls its own
-function on import, such as `tz_ps_http` in a route's decorator, then stops pytest in its
-`conftest.py` before any test runs, which counts as a failure. If no test fails, something
-earlier on the path hides the mutated copy, such as pytest's `pythonpath` setting, and the
-kit stops.
+stops unless each of them passes. A test that fails with no mutant would count as a kill
+of every mutant. A test that pytest cannot find would count as killed when pytest stops
+early. Then the kit runs the same tests with `MUTANT_UNDER_TEST=fail`. The trampolines
+raise for that value. A package that calls its own function on import, such as
+`tz_ps_http` in a route's decorator, then stops pytest in its `conftest.py` before any
+test runs, which counts as a failure. If no test fails, something earlier on the path
+hides the mutated copy, such as pytest's `pythonpath` setting, and the kit stops.
 
 The rows are cached in `mutants/mutation_kit/kill-matrix.jsonl` under a stamp of the
 function's hash, the tests and the content of their files. A changed stamp runs the

@@ -135,7 +135,7 @@ def _run_stale(
 def _validate_mutants_are_imported(plan: PlannedMutant, run: MatrixRun) -> None:
     """mutmut's wrappers raise for the mutant ``fail``, so some test must fail with it; none
     does when an earlier path entry, such as pytest's ``pythonpath``, hides the copy."""
-    _validate_tests_are_found(plan, run)
+    _validate_tests_pass(plan, run)
     result_by_test = _run_tests(run, FORCED_FAILURE, plan)
     if not _FAILED & set(result_by_test.values()):
         raise MatrixSetupError(
@@ -145,16 +145,16 @@ def _validate_mutants_are_imported(plan: PlannedMutant, run: MatrixRun) -> None:
         )
 
 
-def _validate_tests_are_found(plan: PlannedMutant, run: MatrixRun) -> None:
-    """A test pytest does not reach counts as killed when pytest stops early, so with no
-    mutant pytest must run every planned test."""
+def _validate_tests_pass(plan: PlannedMutant, run: MatrixRun) -> None:
+    """A test that does not pass with no mutant would count as a kill of every mutant, and a
+    test pytest does not reach counts as killed when pytest stops early."""
     recorded, finished = _run_session(run, _NO_MUTANT, plan)
-    found = recorded.keys() & set(plan.tests)
-    if finished.exit_code not in SESSION_RAN or len(found) < len(plan.tests):
+    passed = [test for test in plan.tests if recorded.get(test) == "passed"]
+    if finished.exit_code != 0 or len(passed) < len(plan.tests):
         raise MatrixSetupError(
-            f"with no mutant, pytest ended with exit code {finished.exit_code} and ran "
-            f"{len(found)} of the {len(plan.tests)} tests of {plan.mutant}, so the kit "
-            "cannot tell which test kills a mutant"
+            f"with no mutant, pytest ended with exit code {finished.exit_code} and "
+            f"{len(passed)} of the {len(plan.tests)} tests of {plan.mutant} passed, so the "
+            "kit cannot tell which test kills a mutant"
         )
 
 

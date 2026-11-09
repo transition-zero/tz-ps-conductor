@@ -462,6 +462,36 @@ def core(request):
     assert "cannot tell which test kills a mutant" in completed.stderr
 
 
+@_RUNS_MUTMUT
+def test_a_matrix_whose_tests_fail_with_no_mutant_stops(tmp_path: Path) -> None:
+    # Arrange
+    matrix_only_conftest = """
+import os
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def passes_outside_the_matrix():
+    assert "MUTATION_KIT_RECORD" not in os.environ or "COVERAGE_CORE" in os.environ
+"""
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "conftest.py").write_text(matrix_only_conftest)
+    results = tmp_path / "results"
+    assert _run_kit(settings, "coverage", "--output", str(results / "coverage")).returncode == 0
+
+    # Act
+    completed = _run_kit(
+        settings,
+        *("mutate", "--package", "calc", "--coverage", str(results / "coverage")),
+        *("--output", str(results / "packages" / "calc")),
+    )
+
+    # Assert
+    assert completed.returncode != 0
+    assert "cannot tell which test kills a mutant" in completed.stderr
+
+
 def test_the_backend_settings_name_every_package_but_the_test_fixtures() -> None:
     settings = _load_kit("settings").load_settings(_SETTINGS)
 
