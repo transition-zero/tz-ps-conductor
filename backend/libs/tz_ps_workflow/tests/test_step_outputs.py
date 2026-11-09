@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import types
 from collections.abc import Callable
 
@@ -12,6 +13,7 @@ from tz_ps_workflow import (
     LoopInput,
     Output,
     StepOutputNotRecordedError,
+    UnreadableOutputError,
     Var,
     Workflow,
     WorkflowRun,
@@ -163,6 +165,40 @@ def pairs(value: float) -> dict[tuple[int, int], float]:
 @step(name="kept.fail", version=1)
 def fail(value: float) -> float:
     raise RuntimeError("the cost table is missing")
+
+
+class Base(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    x: int
+
+
+class Child(Base):
+    y: int = 5
+
+
+class Holder(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    inner: Base
+
+
+@step(name="kept.child", version=1)
+def child(value: float) -> Base:
+    return Child(x=1)
+
+
+@step(name="kept.held_child", version=1)
+def held_child(value: float) -> Holder:
+    return Holder(inner=Child(x=1))
+
+
+@step(name="kept.local_child", version=1)
+def local_child(value: float) -> Base:
+    class Local(Base):
+        pass
+
+    return Local(x=1)
 """
 
 
@@ -214,6 +250,61 @@ def test_a_recorded_member_of_a_union_reads_back_as_the_member_the_step_returned
     output = run.get_step_output("answer")
 
     assert output == build_expected(kept)
+
+
+@pytest.mark.parametrize(
+    ("step_name", "build_expected"),
+    [
+        ("child", lambda kept: kept.Child(x=1)),
+        ("held_child", lambda kept: kept.Holder(inner=kept.Child(x=1))),
+    ],
+    ids=["return-type", "model-field"],
+)
+def test_a_recorded_subclass_of_the_declared_model_reads_back_as_the_subclass(
+    kept: types.ModuleType,
+    step_name: str,
+    build_expected: Callable[[types.ModuleType], object],
+) -> None:
+    run = _run_steps(("answer", getattr(kept, step_name)))
+
+    output = run.get_step_output("answer")
+
+    assert output == build_expected(kept)
+    assert type(output) is type(build_expected(kept))
+
+
+def test_a_recorded_class_defined_in_a_function_is_unreadable(kept: types.ModuleType) -> None:
+    run = _run_steps(("answer", kept.local_child))
+
+    with pytest.raises(UnreadableOutputError, match="Local"):
+        run.get_step_output("answer")
+
+
+@pytest.mark.parametrize(
+    "class_name",
+    ["kept_steps.steps.Small", "kept_steps.missing.Child", "no_such_package.Child"],
+    ids=["not-a-subclass", "missing-attribute", "missing-module"],
+)
+def test_a_record_that_names_a_class_outside_the_declared_type_is_unreadable(
+    kept: types.ModuleType, class_name: str
+) -> None:
+    # Arrange
+    run = _run_steps(("answer", kept.child))
+    _set_recorded_class_name(run, "answer", class_name)
+
+    # Act / Assert
+    with pytest.raises(UnreadableOutputError, match=class_name):
+        run.get_step_output("answer")
+
+
+def _set_recorded_class_name(run: WorkflowRun, step_key: str, class_name: str) -> None:
+    key = ObjectKey(f"workflow-run/{run.run_id}/{step_key}/recorded/output.json")
+    object_store = get_object_store()
+    with object_store.open_for_read_seekable(key) as stream:
+        record = json.loads(stream.read())
+    record["value"]["model"]["class"] = class_name
+    with object_store.open_for_write(key) as stream:
+        stream.write(json.dumps(record).encode("utf-8"))
 
 
 def test_a_recorded_model_with_an_aliased_field_reads_back(kept: types.ModuleType) -> None:
