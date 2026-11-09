@@ -44,9 +44,10 @@ def list_pass_statuses(
     passes of a loop inside it. The status is the first of ``failed``, ``running``,
     ``cancelled``, ``infeasible`` and ``not_converged`` that a node of the pass has, but not a
     node inside a loop in the pass. While a node of the pass has not started, the loop's own
-    status counts too. Then the pass is ``skipped`` when the loop is skipped, ``not_started``
-    when no node started, and ``succeeded``. The ``detail`` is the detail of the first node,
-    or of the loop, with the status."""
+    status counts too, and the status of a failed loop always counts for its last pass. Then
+    the pass is ``skipped`` when the loop is skipped, ``not_started`` when no node started,
+    and ``succeeded``. The ``detail`` is the detail of the first node, or of the loop, with
+    the status."""
     node_states = list_node_statuses(graph, step_records, run_status)
     states_by_key = {state.step_key: state for state in node_states}
     return list(_iterate_pass_states(graph.steps, "", states_by_key))
@@ -65,6 +66,14 @@ def _iterate_pass_states(
 def _iterate_passes(
     loop: LoopStep, loop_state: NodeState, states: Mapping[str, NodeState]
 ) -> Iterator[_Pass]:
+    found = list(_iterate_pass_nodes(loop, loop_state, states))
+    for number, (pass_key, nodes) in enumerate(found, start=1):
+        yield _Pass(loop_state, pass_key, nodes, is_last=number == len(found))
+
+
+def _iterate_pass_nodes(
+    loop: LoopStep, loop_state: NodeState, states: Mapping[str, NodeState]
+) -> Iterator[tuple[str, tuple[NodeState, ...]]]:
     """``list_node_statuses`` gives all the nodes of a pass, or none of them."""
     steps = list(iterate_steps_in_pass(loop.steps))
     for number in itertools.count(1):
@@ -72,7 +81,7 @@ def _iterate_passes(
         keys = [build_step_key_in_pass(pass_key, step.step_id) for step in steps]
         if not keys or keys[0] not in states:
             return
-        yield _Pass(loop_state, pass_key, tuple(states[key] for key in keys))
+        yield pass_key, tuple(states[key] for key in keys)
 
 
 @dataclass(frozen=True)
@@ -80,6 +89,7 @@ class _Pass:
     loop: NodeState
     key: str
     nodes: tuple[NodeState, ...]
+    is_last: bool
 
     def build_state(self) -> PassState:
         status = self._build_status()
@@ -102,5 +112,9 @@ class _Pass:
 
     def _is_unfinished_in_loop_with(self, status: NodeStatus) -> bool:
         """A pass that did not reach its end takes the status of its loop, which runs, failed
-        or was cancelled."""
-        return self.loop.status is status and self._has_node_with(NodeStatus.NOT_STARTED)
+        or was cancelled. The last pass of a failed loop takes it too, because the loop can
+        fail after every step of the pass has a record, in its "finished when" test."""
+        if self.loop.status is not status:
+            return False
+        is_failed_after_last_step = self.is_last and status is NodeStatus.FAILED
+        return is_failed_after_last_step or self._has_node_with(NodeStatus.NOT_STARTED)
