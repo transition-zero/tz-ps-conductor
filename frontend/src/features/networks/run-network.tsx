@@ -262,8 +262,8 @@ export function RunNetworkButton({
 		}
 	};
 
-	// True when the dialog must not run: the network's runs, read fresh, hold one that
-	// already solved `target` with the chosen options, or they could not be read.
+	// True when the network's runs, read fresh, hold one that already solved `target`
+	// with the chosen options. A failed read lets the run go: the check is advice only.
 	const refusesRepeat = async (target: Network) => {
 		if (options === undefined) {
 			return false;
@@ -280,9 +280,8 @@ export function RunNetworkButton({
 			);
 			setFound(again);
 			return again !== undefined;
-		} catch (error) {
-			toastProblem(error, "Could not check the earlier runs.");
-			return true;
+		} catch {
+			return false;
 		}
 	};
 

@@ -1168,6 +1168,35 @@ test.each(["failed", "cancelled"] as const)(
 	},
 );
 
+test("a runs read that fails at submit still posts the run", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	let failing = false;
+	server.use(
+		http.get("*/runs", ({ request }) =>
+			failing && new URL(request.url).searchParams.get("limit") !== "1"
+				? problemResponse(500, "internal", "The runs could not be read.")
+				: HttpResponse.json(runPage([])),
+		),
+	);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Solver");
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled(),
+	);
+	failing = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	await waitFor(() => expect(bodies).toHaveLength(1));
+});
+
 test("a repeat on a later page of the runs is found", async () => {
 	// Arrange
 	arrangeNetwork();
