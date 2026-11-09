@@ -2,8 +2,8 @@
 
 The redesign of Composer's React SPA, built beside `frontend/` until it replaces it. It
 is for local development and CI only: the desktop app, the image, the wheel and the
-release workflows build from `frontend/`. No code is shared or mirrored between the two
-trees.
+release workflows build from `frontend/`. The two trees share only `frontend-sdk/`, the
+API SDK both depend on; its `CLAUDE.md` holds its rules.
 
 The root `CLAUDE.md` holds what spans the subprojects: pre-commit, secrets, specs,
 comments and docstrings. `.github/CLAUDE.md` holds the rules every workflow follows.
@@ -54,27 +54,28 @@ concrete demands it.
 
     routes -> features -> { ui, sdk }
 
+The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
+
 | Layer          | May import                                   |
 | -------------- | -------------------------------------------- |
 | `src/ui`       | only `src/ui`                                |
-| `src/sdk`      | only `src/sdk`                               |
-| `src/lib`      | `src/lib`, `src/ui`, `src/sdk`               |
-| `src/features` | `src/features`, `src/lib`, `src/ui`, `src/sdk` |
+| `src/lib`      | `src/lib`, `src/ui`, the SDK                 |
+| `src/features` | `src/features`, `src/lib`, `src/ui`, the SDK |
 | `src/routes`   | anything but `src/test`                      |
 | `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
 | `src/test`     | anything                                     |
 
-`biome.json` holds the `src/ui`, `src/sdk`, `src/lib` and `src/features` rows as one
-`noRestrictedImports` override each. Change a row there and in this table together.
+`biome.json` holds the `src/ui`, `src/lib` and `src/features` rows as one
+`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-composer/sdk`. Change a row there and in this table together.
 
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
-  it,** so each override repeats the global bans. A new global ban goes in all five.
+  it,** so each override repeats the global bans. A new global ban goes in all four.
 - **The overrides see only `@/` paths.** Cross a layer through `@/`; a relative import
   that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
-  own layer's row: a `src/ui` test may not mock `src/sdk`.
-- `src/ui` and `src/sdk` import nothing outside themselves, nor outside `src/`. They are
-  packages in waiting; keep them extractable by `git mv`.
+  own layer's row: a `src/ui` test may not mock the SDK.
+- `src/ui` imports nothing outside itself, nor outside `src/`. It is a package in
+  waiting; keep it extractable by `git mv`.
 - `src/ui` holds no data fetching and no domain types. A component that knows about a
   `Network`, a `Run` or a `Component` belongs in `src/features`.
 - A new directory under `src/` is not a layer until it has a row here and, if it is
