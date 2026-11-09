@@ -19,6 +19,8 @@ export default defineConfig({
 		command:
 			"node e2e/support/serve.ts --host 127.0.0.1 --port 4173 --strictPort",
 		url: `${url}/api/capabilities`,
+		// Above server.ts's 60 s, so its error, with the backend's log, is the one shown.
+		timeout: 120_000,
 		gracefulShutdown: { signal: "SIGTERM", timeout: 15_000 },
 	},
 });

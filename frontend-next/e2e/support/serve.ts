@@ -13,11 +13,15 @@ const preview = spawn(
 	},
 );
 
-const stop = async () => {
-	preview.kill("SIGTERM");
-	await backend.stop();
-	process.exit();
+// Killing the preview fires its "exit" too, so only the first call stops anything.
+let stopping: Promise<void> | undefined;
+const stop = (code: number) => {
+	stopping ??= (async () => {
+		preview.kill("SIGTERM");
+		await backend.stop();
+		process.exit(code);
+	})();
 };
-process.once("SIGTERM", stop);
-process.once("SIGINT", stop);
-preview.once("exit", stop);
+process.once("SIGTERM", () => stop(0));
+process.once("SIGINT", () => stop(0));
+preview.once("exit", (code) => stop(code ?? 1));
