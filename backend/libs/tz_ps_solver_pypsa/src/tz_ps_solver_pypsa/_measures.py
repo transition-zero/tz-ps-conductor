@@ -40,7 +40,9 @@ _OPEX_WEIGHTING_BY_COST_TYPE: dict[str, str | None] = {
 stands for. PyPSA's per-snapshot ``opex`` adds the cost types up unweighted, so each is
 weighted on its own before they are added."""
 
-_OVER_TIME = {"groupby": _GROUPS, "groupby_time": False, "nice_names": False}
+_OVER_TIME = {"groupby": _GROUPS, "groupby_time": False, "nice_names": False, "round": 0}
+"""``round=0`` here and on the totals, because PyPSA rounds every statistic to five decimal
+places by default, and a value rounded before it is weighted does not add up to its total."""
 
 _LEFT_OUT = {"optimal_capacity": frozenset({"Store"}), "installed_capacity": frozenset({"Store"})}
 """A Store's capacity is its ``e_nom``, in MWh, where these measures are in MW."""
@@ -98,7 +100,7 @@ def _build_measure_frames(
     if measure.name in _LEFT_OUT:
         components = network.branch_components | network.one_port_components
         statistic = partial(statistic, components=sorted(components - _LEFT_OUT[measure.name]))
-    totals = statistic(groupby=_GROUPS, nice_names=False, drop_zero=False).dropna()
+    totals = statistic(groupby=_GROUPS, nice_names=False, drop_zero=False, round=0).dropna()
     frames = [_build_total_rows(measure.name, names, totals)]
     if measure.is_over_time:
         over_time = _build_contributions(network, measure.name, statistic)
