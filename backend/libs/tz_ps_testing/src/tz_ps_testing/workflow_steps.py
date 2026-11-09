@@ -132,5 +132,23 @@ def _build_network_summary(model: NetworkModel) -> dict[str, object]:
     return {"status": model.status.value, "objective": model.metadata.get(OBJECTIVE)}
 
 
+@step(name="testing.tally_recorded", version=1)
+def tally_recorded(net: Network, path: str) -> Network:
+    """Appends one line for each call, so a test counts the calls across processes."""
+    _append_tally(path, "recorded")
+    return net
+
+
+@step(name="testing.tally_recomputed", version=1, recovery=Recovery.RECOMPUTE)
+def tally_recomputed(net: Network, path: str) -> Network:
+    _append_tally(path, "recomputed")
+    return net
+
+
+def _append_tally(path: str, name: str) -> None:
+    with Path(path).open("a", encoding="utf-8") as tally:
+        tally.write(name + "\n")
+
+
 def build_unchanged_network(net: Network) -> Network:
     return net

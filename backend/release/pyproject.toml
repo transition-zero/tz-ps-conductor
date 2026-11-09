@@ -66,6 +66,9 @@ linopy = "linopy"
 [project.entry-points."tz_ps_workflow.steps"]
 workflow = "tz_ps_workflow.steps"
 
+[project.entry-points."tz_ps_composer.workflow_runs"]
+engine = "tz_ps_workflow._durable_runs:WorkflowEngine"
+
 [tool.hatch.build]
 artifacts = [
     "libs/tz_ps_app/src/tz_ps_app/static",

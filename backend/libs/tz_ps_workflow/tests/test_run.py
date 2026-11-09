@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import math
 import threading
 import types
 from collections.abc import Callable
@@ -23,6 +24,7 @@ from tz_ps_workflow import (
     StepPackageBrokenError,
     TypeMismatchError,
     UnknownStepError,
+    UnsupportedValueError,
     Var,
     VariableNotFoundError,
     Workflow,
@@ -125,7 +127,7 @@ def test_a_step_of_an_installed_package_runs(steps: types.ModuleType, tmp_path: 
     run = get_finished_run(workflow.run(start=1.0, path=str(written)))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert written.read_text(encoding="utf-8") == "2.0"
 
 
@@ -169,7 +171,7 @@ def test_a_step_that_raises_fails_the_run_and_its_status_records_the_error(
     run = get_finished_run(workflow.run(start=1.0, path=str(written)))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     assert list_step_keys_and_statuses(run) == [
         ("add", StepStatus.SUCCEEDED),
         ("fail", StepStatus.FAILED),
@@ -198,7 +200,7 @@ def test_a_step_that_is_cancelled_cancels_the_run_and_its_status_records_the_can
     run = get_finished_run(workflow.run(start=1.0, path=""))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.CANCELLED
+    assert run.get_status().status is WorkflowRunStatus.CANCELLED
     assert list_step_keys_and_statuses(run) == [
         ("add", StepStatus.SUCCEEDED),
         ("cancel", StepStatus.CANCELLED),
@@ -222,7 +224,7 @@ def test_a_step_that_exits_fails_the_run_and_its_status_records_the_exit(
     run = get_finished_run(workflow.run(start=1.0, path=""))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     assert list_step_keys_and_statuses(run) == [
         ("add", StepStatus.SUCCEEDED),
         ("exit", StepStatus.FAILED),
@@ -285,6 +287,18 @@ def test_a_value_of_another_type_is_refused(steps: types.ModuleType) -> None:
         workflow.run(start="1", path="out.txt")
 
 
+@pytest.mark.parametrize(
+    "value", [math.inf, -math.inf, math.nan], ids=["infinity", "minus-infinity", "nan"]
+)
+def test_a_value_that_is_not_a_finite_number_is_refused(
+    steps: types.ModuleType, value: float
+) -> None:
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    with pytest.raises(UnsupportedValueError, match="'start'"):
+        workflow.run(start=value, path="out.txt")
+
+
 def test_a_workflow_that_uses_no_step_of_a_broken_module_runs(
     install_step_package: Callable[..., None], steps: types.ModuleType, tmp_path: Path
 ) -> None:
@@ -298,7 +312,7 @@ def test_a_workflow_that_uses_no_step_of_a_broken_module_runs(
     run = get_finished_run(workflow.run(start=1.0, path=str(tmp_path / "out.txt")))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
 
 
 def test_a_workflow_that_uses_a_step_of_a_broken_module_is_refused_with_the_cause(
@@ -364,7 +378,7 @@ def test_a_step_of_a_module_that_two_entry_points_announce_runs(
     run = get_finished_run(workflow.run(start=1.0, path=""))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
 
 
 def test_a_step_that_no_entry_point_announces_is_refused(
@@ -406,7 +420,7 @@ def test_a_loop_runs_its_passes_from_1_until_its_stop_condition_holds(
     run = get_finished_run(workflow.run(start=1.0, path=str(written), goal=4.5))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert list_step_keys_and_statuses(run) == [
         ("first", StepStatus.SUCCEEDED),
         ("count", StepStatus.SUCCEEDED),
@@ -433,7 +447,7 @@ def test_a_loop_at_its_pass_limit_ends_the_run_as_not_converged_and_keeps_its_la
     run = get_finished_run(workflow.run(start=1.0, path=str(written), goal=10.0))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.NOT_CONVERGED
+    assert run.get_status().status is WorkflowRunStatus.NOT_CONVERGED
     assert list_step_keys_and_statuses(run) == [
         ("first", StepStatus.SUCCEEDED),
         ("count", StepStatus.NOT_CONVERGED),
@@ -481,7 +495,7 @@ def test_a_loop_that_continues_at_its_limit_gives_its_value_and_whether_it_conve
 
     # Assert
     statuses = dict(list_step_keys_and_statuses(run))
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert (statuses["count"], statuses[branch]) == (loop_status, StepStatus.SUCCEEDED)
     assert skipped not in statuses
     assert written.read_text(encoding="utf-8") == value
@@ -543,7 +557,7 @@ def test_a_pass_limit_below_1_fails_the_loop_before_its_first_pass(
     )
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     assert list_step_keys_and_statuses(run) == [
         ("first", StepStatus.SUCCEEDED),
         ("count", StepStatus.FAILED),
@@ -563,7 +577,7 @@ def test_a_step_that_fails_in_a_pass_fails_its_loop_and_the_run(
 
     run = get_finished_run(workflow.run(start=1.0, path=str(tmp_path / "out.txt"), goal=4.5))
 
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     assert list_step_keys_and_statuses(run) == [
         ("first", StepStatus.SUCCEEDED),
         ("count", StepStatus.FAILED),
@@ -647,7 +661,7 @@ def test_a_step_that_its_module_holds_under_two_names_runs(
 
     run = get_finished_run(workflow.run(start=1.0))
 
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
 
 
 _WAITING_STEPS = """\
@@ -704,7 +718,7 @@ def test_a_run_started_while_an_event_loop_runs_uses_a_loop_and_a_thread_of_its_
     run, notebook_loop = asyncio.run(asyncio.wait_for(start_and_wait(), timeout=RUN_SECONDS))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     ((thread, loop),) = waiting.seen
     assert loop is not notebook_loop
     assert thread != threading.get_ident()
@@ -720,11 +734,11 @@ def test_run_answers_while_its_first_step_still_runs(waiting: types.ModuleType) 
     # Assert
     try:
         assert waiting.started.wait(timeout=RUN_SECONDS)
-        assert run.get_status() is WorkflowRunStatus.RUNNING
+        assert run.get_status().status is WorkflowRunStatus.RUNNING
         assert list_step_keys_and_statuses(run) == [("wait", StepStatus.RUNNING)]
     finally:
         waiting.released.set()
-    assert get_finished_run(run).get_status() is WorkflowRunStatus.SUCCEEDED
+    assert get_finished_run(run).get_status().status is WorkflowRunStatus.SUCCEEDED
 
 
 def test_a_step_inside_a_branch_that_no_entry_point_announces_is_refused(

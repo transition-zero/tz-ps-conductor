@@ -57,32 +57,36 @@ class StepOutputs:
         self._object_store = object_store
         self._output_types: dict[str, Any] = dict(output_types)
 
-    def write_output(self, step_key: str, output: object) -> None:
+    def write_output(self, step_key: str, output: object) -> str:
+        """Answers the JSON record that it wrote, which ``load_output`` reads back."""
         prefix = self._build_prefix(step_key)
-        record = {
-            _VALUE: _write_value(output, self._get_output_type(step_key), f"{prefix}/{_VALUE}")
-        }
+        record = json.dumps(
+            {_VALUE: _write_value(output, self._get_output_type(step_key), f"{prefix}/{_VALUE}")}
+        )
         with self._object_store.open_for_write(ObjectKey(f"{prefix}/{_RECORD_FILE}")) as stream:
-            stream.write(json.dumps(record).encode("utf-8"))
+            stream.write(record.encode("utf-8"))
+        return record
 
     def read_output(self, step_key: str) -> object:
         """Raises StepOutputNotRecordedError when the step kept no output."""
-        node = self._read_record(step_key)[_VALUE]
+        return self.load_output(step_key, self._read_record(step_key))
+
+    def load_output(self, step_key: str, record: str) -> object:
+        node = json.loads(record)[_VALUE]
         return _load_value(node, self._get_output_type(step_key))
 
     def _get_output_type(self, step_key: str) -> Any:
         # Only a step of this run's workflow keeps an output, and its last key part is its id.
         return self._output_types[step_key.rsplit("/", 1)[-1]]
 
-    def _read_record(self, step_key: str) -> dict[str, JsonValue]:
+    def _read_record(self, step_key: str) -> str:
         key = ObjectKey(f"{self._build_prefix(step_key)}/{_RECORD_FILE}")
         try:
             stream = self._object_store.open_for_read_seekable(key)
         except ObjectNotFoundError:
             raise _build_not_recorded_error(step_key) from None
         with stream:
-            record: dict[str, JsonValue] = json.loads(stream.read().decode("utf-8"))
-        return record
+            return stream.read().decode("utf-8")
 
     def _build_prefix(self, step_key: str) -> str:
         return f"{build_step_prefix(self._run_id, step_key)}/{_RECORDED}"

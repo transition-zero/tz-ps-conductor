@@ -1,22 +1,22 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import logging
-import threading
 from collections.abc import Awaitable, Callable, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Final, cast
 
 from tz_ps_models import WorkflowRunStatus
-from tz_ps_ports import StepRecorder
+from tz_ps_ports import StepNotRecordedError, StepRecorder
 
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_definition import Recovery, StepDefinition
+from tz_ps_workflow._step_errors import build_recordable_error
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.errors import StepExitedError, StepOutsideRunError
 
@@ -76,37 +76,35 @@ class _ActiveRun:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
         shows a long step as running."""
         _CURRENT_STEP.set(CurrentStep(self.run_id, step_key, self.solve_params))
-        keeping = self._build_keeping(invocation.definition)
+        write_steps = self._build_step_writer(invocation.definition)
         self.report.record_step_started(step_key)
         try:
-            await keeping.write_steps()
-            output = await self._run_through_recorder(step_key, invocation)
-            await keeping.write_output(step_key, output)
+            await write_steps()
+            output = await self._run_step_function(step_key, invocation)
+        except StepNotRecordedError:
+            raise
         except asyncio.CancelledError:
             self.report.record_step_cancelled(step_key)
             raise
         except Exception as error:
             self.report.record_step_failed(step_key, error)
-            await keeping.write_steps()
+            await write_steps()
             raise
         except BaseException as error:
             self.report.record_step_failed(step_key, error)
             message = f"the step {step_key!r} raised {type(error).__name__}: {error}"
             raise StepExitedError(message) from error
         self._record_step_ended(step_key, output)
-        await keeping.write_steps()
+        await write_steps()
         return output
 
-    def _build_keeping(self, definition: StepDefinition) -> _StepKeeping:
+    def _build_step_writer(self, definition: StepDefinition) -> Callable[[], Awaitable[None]]:
         if definition.recovery is Recovery.RECORD:
-            return _StepKeeping(self._write_steps, self._write_output)
-        return _StepKeeping(_write_no_steps, _write_no_output)
+            return self._write_steps
+        return _write_no_steps
 
     async def _write_steps(self) -> None:
         await asyncio.to_thread(self.report.write_steps)
-
-    async def _write_output(self, step_key: str, output: object) -> None:
-        await asyncio.to_thread(self.outputs.write_output, step_key, output)
 
     def _record_step_ended(self, step_key: str, output: object) -> None:
         if isinstance(output, FeasibilityReport) and not output.is_feasible:
@@ -114,35 +112,94 @@ class _ActiveRun:
         else:
             self.report.record_step_succeeded(step_key)
 
-    async def _run_through_recorder(self, step_key: str, invocation: StepInvocation) -> object:
-        function, arguments, keywords = (
-            invocation.function,
-            invocation.arguments,
-            invocation.keywords,
-        )
+    async def _run_step_function(self, step_key: str, invocation: StepInvocation) -> object:
+        """Only a RECORD step goes through the recorder: a RECOMPUTE step runs again on a
+        replay."""
+        if invocation.definition.recovery is Recovery.RECOMPUTE:
+            return await _run_invocation(invocation)
+        attempt = _ThisAttempt()
+        try:
+            record = await self._record_through_recorder(step_key, invocation, attempt)
+        except StepNotRecordedError:
+            raise
+        except Exception as recorded:
+            # The step's own error, when it ran in this attempt, and not what DBOS read back.
+            raise attempt.error or recorded from None
+        if attempt.has_output:
+            return attempt.output
+        # A replay answers the record, and the step did not run, so its output is read back.
+        return await asyncio.to_thread(self.outputs.load_output, step_key, record)
+
+    async def _record_through_recorder(
+        self, step_key: str, invocation: StepInvocation, attempt: _ThisAttempt
+    ) -> str:
+        """The recorder keeps the JSON record of the output, never the output itself."""
+
+        async def run_and_write() -> str:
+            output = await attempt.run_async_step(invocation)
+            return await asyncio.to_thread(self._write_output, step_key, output, attempt)
+
+        def run_and_write_in_thread() -> str:
+            return self._write_output(step_key, attempt.run_step(invocation), attempt)
+
         if invocation.definition.is_async:
-            awaited = cast(Callable[..., Awaitable[object]], function)
-            return await self.recorder.run_async_step(step_key, awaited, *arguments, **keywords)
+            return await self.recorder.run_async_step(step_key, run_and_write)
         # Off the loop, because a recorder may block, and DBOS refuses its sync form on a loop.
-        return await asyncio.to_thread(
-            self.recorder.run_step, step_key, function, *arguments, **keywords
-        )
+        return await asyncio.to_thread(self.recorder.run_step, step_key, run_and_write_in_thread)
+
+    def _write_output(self, step_key: str, output: object, attempt: _ThisAttempt) -> str:
+        record = self.outputs.write_output(step_key, output)
+        attempt.set_output(output)
+        return record
 
 
-@dataclass(frozen=True)
-class _StepKeeping:
-    """What the engine writes for one step, by its recovery."""
+class _ThisAttempt:
+    """What a RECORD step did in this attempt, so the engine passes on the output itself and
+    the step's own error, not what the recorder read back."""
 
-    write_steps: Callable[[], Awaitable[None]]
-    write_output: Callable[[str, object], Awaitable[None]]
+    def __init__(self) -> None:
+        self.has_output = False
+        self.output: object = None
+        self.error: Exception | None = None
+
+    def run_step(self, invocation: StepInvocation) -> object:
+        function, arguments, keywords = _as_call_parts(invocation)
+        try:
+            return function(*arguments, **keywords)
+        except Exception as error:
+            raise self._set_error(error) from None
+
+    async def run_async_step(self, invocation: StepInvocation) -> object:
+        try:
+            return await _run_invocation(invocation)
+        except Exception as error:
+            raise self._set_error(error) from None
+
+    def set_output(self, output: object) -> None:
+        self.output = output
+        self.has_output = True
+
+    def _set_error(self, error: Exception) -> Exception:
+        self.error = error
+        return build_recordable_error(error)
+
+
+def _as_call_parts(
+    invocation: StepInvocation,
+) -> tuple[Callable[..., object], tuple[object, ...], Mapping[str, object]]:
+    return invocation.function, invocation.arguments, invocation.keywords
+
+
+async def _run_invocation(invocation: StepInvocation) -> object:
+    function, arguments, keywords = _as_call_parts(invocation)
+    if invocation.definition.is_async:
+        awaited = cast(Callable[..., Awaitable[object]], function)
+        return await awaited(*arguments, **keywords)
+    return await asyncio.to_thread(function, *arguments, **keywords)
 
 
 async def _write_no_steps() -> None:
     """A RECOMPUTE step leaves its status in the batch, for the next write."""
-
-
-async def _write_no_output(step_key: str, output: object) -> None:
-    """A RECOMPUTE step runs again on a replay, so it keeps no output."""
 
 
 _ACTIVE_RUN: Final[ContextVar[_ActiveRun]] = ContextVar("tz_ps_workflow_active_run")
@@ -151,18 +208,17 @@ _CURRENT_STEP: Final[ContextVar[CurrentStep]] = ContextVar("tz_ps_workflow_curre
 _PASS_KEY: Final[ContextVar[str]] = ContextVar("tz_ps_workflow_pass_key", default="")
 
 
-def run_in_worker_thread(run: EngineRun) -> None:
-    """Runs ``run`` on an event loop of its own, in a thread of its own, and returns at once.
-    The thread starts in a copy of the caller's context, so what the caller set reaches every
-    step."""
-    context = contextvars.copy_context()
-    thread = threading.Thread(
-        target=context.run,
-        args=(asyncio.run, _run_entry(run)),
-        name=f"workflow-run-{run.run_id}",
-        daemon=True,
-    )
-    thread.start()
+def run_to_end(run: EngineRun) -> None:
+    """Runs ``run`` on an event loop of its own in the calling thread, and returns once its
+    end is recorded. Each step runs in the caller's context, so what the caller set, such as
+    the context of a durable workflow, reaches every step."""
+    with asyncio.Runner() as runner:
+        try:
+            runner.run(_run_entry(run))
+        finally:
+            # An async DBOS step makes DBOS's own pool the loop's default, and the close of the
+            # loop shuts its default down, which would stop DBOS and wait on this thread.
+            runner.get_loop().set_default_executor(ThreadPoolExecutor())
 
 
 def run_step_of_active_run(invocation: StepInvocation) -> object:
@@ -219,20 +275,25 @@ async def _run_entry(run: EngineRun) -> None:
     status = WorkflowRunStatus.FAILED
     try:
         status = await _run_module(run)
+    except StepNotRecordedError as error:
+        # No end is recorded, so the run continues when the recorder replays it.
+        logger.warning("workflow run %s stopped: %s", run.run_id, error)
+        raise
     except asyncio.CancelledError:
         status = WorkflowRunStatus.CANCELLED
         logger.warning("workflow run %s was cancelled", run.run_id)
     except BaseException as error:
         logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
-    finally:
-        # Ended whatever escapes, or an await of the run never returns.
-        await asyncio.to_thread(run.report.record_run_ended, status)
+    # Ended whatever else escapes, or an await of the run never returns.
+    await asyncio.to_thread(run.report.record_run_ended, status)
 
 
 async def _run_module(run: EngineRun) -> WorkflowRunStatus:
     try:
         await asyncio.to_thread(run.report.record_run_started)
         await asyncio.to_thread(run.entry, **run.values)
+    except StepNotRecordedError:
+        raise
     except PassLimitReachedError as reached:
         logger.info("workflow run %s did not converge: %s", run.run_id, reached)
         return WorkflowRunStatus.NOT_CONVERGED

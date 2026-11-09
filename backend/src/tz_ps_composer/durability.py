@@ -22,7 +22,7 @@ from tz_ps_durable_runner import (
     submit_measures_backfill,
     submit_stranded_imports,
 )
-from tz_ps_ports import ImportSteps, ObjectStore
+from tz_ps_ports import ImportSteps, ObjectStore, WorkflowRuns
 from tz_ps_runner import (
     HandoverSpace,
     Runner,
@@ -46,6 +46,7 @@ class DurableRunnerDependencies:
     config: DurableConfig
     imports: ImportSteps
     import_store: ImportStore
+    workflow_runs: WorkflowRuns | None
 
 
 def start_durable_runner(
@@ -79,6 +80,7 @@ def start_durable_runner(
             work=runner.worker,
             config=dependencies.config,
             imports=dependencies.imports,
+            workflow_runs=dependencies.workflow_runs,
             measures=MeasuresBackfill(runner, dependencies.solvers, handover),
         )
     )

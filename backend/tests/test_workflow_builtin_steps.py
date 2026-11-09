@@ -61,7 +61,7 @@ def test_load_check_change_and_save_make_one_new_version() -> None:
     # Assert
     project = Project.get("Demo")
     versions = project.list_versions("short-of-supply")
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert [version.version_id for version in versions][0] == first.version_id
     assert len(versions) == 2
     saved = versions[-1]
@@ -80,7 +80,7 @@ def test_a_network_with_no_gas_generator_fails_at_the_check() -> None:
     run = get_finished_run(_build_raise_gas(("p_nom", Add(Var("step_mw")))).run(base=_base()))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     assert list_step_keys_and_statuses(run) == [
         ("load", StepStatus.SUCCEEDED),
         ("check-gas", StepStatus.FAILED),
@@ -101,7 +101,7 @@ def test_scale_and_set_change_static_values() -> None:
     gas = (
         Project.get("Demo").get_network("short-of-supply").get_component_handle("Generator", "gas")
     )
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert (gas.find_value("p_nom"), gas.find_value("marginal_cost")) == (60.0, 35.0)
 
 
@@ -172,7 +172,7 @@ def test_a_save_after_another_save_of_base_keeps_both_versions_and_current_stays
     versions = project.list_versions("short-of-supply")
     theirs = next(version for version in versions if version.title == "another writer's save")
     saved = next(version for version in versions if version.authoring_step is not None)
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert len(versions) == 3
     assert saved.parent_version_id == first.version_id
     assert project.get_network_record("short-of-supply").version.version_id == theirs.version_id
@@ -197,7 +197,7 @@ def test_save_as_a_new_network_writes_its_first_version_in_any_project() -> None
 
     # Assert
     created = Project.get("Branch").list_versions("raised")
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert [version.authoring_step for version in created] == [
         AuthoringStep(workflow_run_id=run.run_id, step_key="save")
     ]
@@ -214,7 +214,7 @@ def test_save_as_a_new_network_refuses_a_name_that_another_writer_holds() -> Non
     run = get_finished_run(_build_save_as_new_network().run(base=_base()))
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     assert _read_failure(run, "save")[0] == "NetworkAlreadyExistsError"
     assert len(branch.list_versions("raised")) == 1
 
@@ -256,7 +256,7 @@ def test_load_refuses_a_network_named_inline_at_no_version() -> None:
     run = get_finished_run(workflow.run())
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     assert _read_failure(run, "load")[0] == "UnpinnedNetworkError"
 
 
@@ -270,7 +270,7 @@ def test_load_reads_a_network_named_inline_at_its_version() -> None:
     run = get_finished_run(workflow.run())
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
 
 
 @pytest.mark.parametrize(

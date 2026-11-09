@@ -120,7 +120,7 @@ def test_the_passes_are_infeasible_at_30_50_70_and_90_mw_then_feasible_at_110_mw
     run = _run_raise_gas()
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert [_read_gas_and_status(_load_solved_pass(run, number)) for number in range(1, 6)] == [
         (30.0, NetworkStatus.INFEASIBLE),
         (50.0, NetworkStatus.INFEASIBLE),
@@ -148,7 +148,7 @@ def test_with_a_pass_limit_of_3_the_loop_ends_not_converged_and_keeps_its_last_p
     run = _run_raise_gas(max_passes=3)
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.NOT_CONVERGED
+    assert run.get_status().status is WorkflowRunStatus.NOT_CONVERGED
     steps = list_step_keys_and_statuses(run)
     assert steps[2:] == [
         ("raise-loop", StepStatus.NOT_CONVERGED),
