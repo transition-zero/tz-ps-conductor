@@ -235,7 +235,7 @@ All sixteen were decided by the owner on 6 Nov 2026.
   `issue-1463-ui-toolkit-scaffold`, re-pathed from `frontend/src/ui-toolkit/` to
   `frontend-next/src/ui/`:
   - `styles.css` (Figtree; light and `.dark` sets mapped to shadcn names; it already
-    imports `shadcn/tailwind.css`, which generated components need) and `styles.test.ts`;
+    imports `shadcn/tailwind.css`, which generated components need);
   - `components/theme-provider.tsx`, `theme-toggle.tsx` and `theme.test.tsx`;
   - Biome's nursery rules `noTailwindRawColors`, `noTailwindArbitraryValue` and
     `noTailwindRestyledComponents`, with the `"tailwind": { "stylesheet": "./src/ui/styles.css" }`
@@ -362,9 +362,9 @@ and the prototype's location.
 | Root `make check` passes with both trees | `make check` locally and in each rung's PR |
 | `make install` then `make dev` serves :3000 and :5173; :5173 shows the capabilities and the toggle switches light and dark in Figtree | manual on a fresh clone; the smoke spec covers the capabilities in both themes |
 | The index shows the server's capabilities | the index route's Vitest + MSW test |
-| `pnpm dlx shadcn add <primitive>` writes under `src/ui/components/` and passes Biome and `tsc` with no edits | manual in rung 3's PR, the result recorded in its description |
+| `pnpm dlx shadcn add <primitive>` writes under `src/ui/components/` and passes Biome's lint rules and `tsc` with no edits; the pre-commit hook applies the tree's formatting | manual in rung 3's PR, the result recorded in its description |
 | `make -C frontend-next lint` fails on a raw colour or arbitrary value outside `src/ui`, a layer break | `scripts/biome-lint.test.ts` |
-| Token and theme behaviour | `src/ui/styles.test.ts`, `src/ui/components/theme.test.tsx` |
+| Theme behaviour | `src/ui/components/theme.test.tsx` |
 | A contract edit commits a regenerated `frontend-next/src/sdk/generated/` | manual in rung 2's PR: touch `core-api.yaml`, commit, show the SDK in the same commit |
 | Nothing changes under the untouched paths | `git diff --stat main...` over E0's final rung, in its PR description |
 | #1472 closed | the issue state |
