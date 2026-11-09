@@ -18,6 +18,8 @@ if TYPE_CHECKING:
     from tz_ps_ports import ObjectStore
     from tz_ps_runner import Runner, SolverRegistry
 
+    from tz_ps_composer import Project
+
 BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
 
 
@@ -84,6 +86,13 @@ def object_store() -> ObjectStore:
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
     return InMemoryObjectStore()
+
+
+@pytest.fixture
+def run_project() -> Project:
+    from tz_ps_testing.workflow_runs import create_run_project
+
+    return create_run_project()
 
 
 @pytest.fixture(scope="session")

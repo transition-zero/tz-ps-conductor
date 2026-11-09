@@ -13,7 +13,12 @@ from tz_ps_models import NetworkRef, StepStatus, WorkflowRunStatus
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry
 from tz_ps_solver_pypsa import PyPSASolver
-from tz_ps_testing.workflow_runs import RUN_SECONDS, get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import (
+    RUN_PROJECT,
+    RUN_SECONDS,
+    get_finished_run,
+    list_step_keys_and_statuses,
+)
 from tz_ps_workflow import Output, Var, Workflow
 from tz_ps_workflow.steps import SolveResult, load, save, solve
 
@@ -77,7 +82,7 @@ def test_a_cancel_during_a_solve_keeps_the_solve_s_result_and_runs_no_later_step
         .add_step("solve", solve)
         .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))
     )
-    run = workflow.run(base=base)
+    run = workflow.run(project=RUN_PROJECT, base=base)
     assert gated_solver.started.wait(timeout=RUN_SECONDS)
 
     # Act

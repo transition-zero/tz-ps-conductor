@@ -23,6 +23,7 @@ from tz_ps_models import ComponentKey, NetworkRef
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry
 from tz_ps_solver_pypsa import PyPSASolver
+from tz_ps_testing.workflow_runs import RUN_PROJECT
 from tz_ps_testing.workflow_steps import tally_recomputed, tally_recorded
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow
 from tz_ps_workflow.steps import (
@@ -132,7 +133,9 @@ def main(state_dir: Path, block_at_mw: float) -> None:
     solvers = build_noting_solvers(state_dir, "child", block_at_mw)
     with patch.object(dependencies, "build_solvers", solvers):
         base = save_short_of_supply()
-        run = build_tallied_raise_gas().run(base=base, tally=str(state_dir / TALLY))
+        run = build_tallied_raise_gas().run(
+            project=RUN_PROJECT, base=base, tally=str(state_dir / TALLY)
+        )
         (state_dir / RUN_ID).write_text(run.run_id, encoding="utf-8")
         time.sleep(_BLOCK_SECONDS)
 

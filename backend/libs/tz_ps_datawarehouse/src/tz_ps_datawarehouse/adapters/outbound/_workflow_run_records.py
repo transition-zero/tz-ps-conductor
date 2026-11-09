@@ -45,6 +45,8 @@ def serialize_solve_params(solve_params: Mapping[str, Mapping[str, JsonValue]]) 
 
 def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
     request = WorkflowRunRequest(
+        project=row.project,
+        workflow_name=row.workflow_name,
         code_hash=row.code_hash,
         values=_VALUES.validate_json(row.values_json),
         steps=_STEPS.validate_json(row.steps_json),

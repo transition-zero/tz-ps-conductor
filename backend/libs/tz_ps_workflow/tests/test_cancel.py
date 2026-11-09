@@ -7,7 +7,12 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import StepStatus, WorkflowRunStatus
-from tz_ps_testing.workflow_runs import RUN_SECONDS, get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import (
+    RUN_PROJECT,
+    RUN_SECONDS,
+    get_finished_run,
+    list_step_keys_and_statuses,
+)
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, get_workflow_run
 
 _HELD_STEPS = """\
@@ -60,7 +65,7 @@ def test_a_cancel_during_a_step_keeps_its_output_and_runs_no_later_step(
         .add_step("hold", held.hold, Var("start"))
         .add_step("write", held.write, path=Var("path"))
     )
-    run = workflow.run(start=1.0, path=str(written))
+    run = workflow.run(project=RUN_PROJECT, start=1.0, path=str(written))
     assert held.started.wait(timeout=RUN_SECONDS)
 
     # Act
@@ -82,7 +87,7 @@ def test_a_cancel_during_the_last_step_ends_the_run_as_cancelled(held: types.Mod
     workflow = (
         Workflow("held").add_variable("start", float).add_step("hold", held.hold, Var("start"))
     )
-    run = workflow.run(start=1.0)
+    run = workflow.run(project=RUN_PROJECT, start=1.0)
     assert held.started.wait(timeout=RUN_SECONDS)
 
     # Act
@@ -109,7 +114,7 @@ def test_a_cancel_in_a_pass_ends_the_loop_as_cancelled(held: types.ModuleType) -
         .add_step("add", held.add_one, Var("start"))
         .add_loop_until("raise-loop", max_passes=5, body=body)
     )
-    run = workflow.run(start=1.0)
+    run = workflow.run(project=RUN_PROJECT, start=1.0)
     assert held.started.wait(timeout=RUN_SECONDS)
 
     # Act
@@ -129,7 +134,9 @@ def test_a_cancel_in_a_pass_ends_the_loop_as_cancelled(held: types.ModuleType) -
 def test_a_cancel_of_a_run_that_has_ended_leaves_it_as_it_ended(held: types.ModuleType) -> None:
     held.released.set()
     workflow = Workflow("held").add_variable("start", float)
-    run = get_finished_run(workflow.add_step("hold", held.hold, Var("start")).run(start=1.0))
+    run = get_finished_run(
+        workflow.add_step("hold", held.hold, Var("start")).run(project=RUN_PROJECT, start=1.0)
+    )
 
     run.cancel()
 

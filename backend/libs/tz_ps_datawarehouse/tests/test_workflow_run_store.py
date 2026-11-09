@@ -75,6 +75,20 @@ def test_a_created_run_reads_back_its_solve_params(store: WorkflowRunStore) -> N
     assert store.get(_RUN).request.solve_params == solve_params
 
 
+def test_a_created_run_reads_back_its_project_and_its_workflow_name(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    request = _REQUEST.model_copy(update={"project": "Demo", "workflow_name": "raise-gas"})
+
+    # Act
+    store.create(_RUN, request, executor_id="executor-1")
+
+    # Assert
+    read = store.get(_RUN).request
+    assert (read.project, read.workflow_name) == ("Demo", "raise-gas")
+
+
 def test_a_second_run_with_one_id_is_refused(store: WorkflowRunStore) -> None:
     store.create(_RUN, _REQUEST, executor_id="executor-1")
 

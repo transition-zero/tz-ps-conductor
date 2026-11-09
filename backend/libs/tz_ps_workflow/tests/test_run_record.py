@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
-from tz_ps_testing.workflow_runs import RUN_SECONDS, get_finished_run
+from tz_ps_testing.workflow_runs import RUN_PROJECT, RUN_SECONDS, get_finished_run
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
 
 from tz_ps_composer.dependencies import get_workflow_run_store
@@ -104,7 +104,7 @@ def test_the_run_record_keeps_the_values_of_the_variables_and_the_code_hash(
     )
 
     # Act
-    run = get_finished_run(workflow.run(start=1.5))
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.5))
 
     # Assert
     record = get_workflow_run_store().get(run.run_id)
@@ -114,13 +114,26 @@ def test_the_run_record_keeps_the_values_of_the_variables_and_the_code_hash(
     assert record.started_at is not None and record.finished_at is not None
 
 
+def test_the_run_record_names_the_project_and_the_workflow(followed: types.ModuleType) -> None:
+    # Arrange
+    workflow = Workflow("raise-gas").add_variable("start", float)
+    workflow.add_step("add", followed.add_one, Var("start"))
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0))
+
+    # Assert
+    request = get_workflow_run_store().get(run.run_id).request
+    assert (request.project, request.workflow_name) == (RUN_PROJECT, "raise-gas")
+
+
 def test_a_run_is_in_the_store_as_queued_or_running_when_run_answers(
     followed: types.ModuleType, release: None
 ) -> None:
     workflow = Workflow("followed").add_variable("start", float)
     workflow.add_step("wait", followed.wait_to_record, Var("start"))
 
-    run = workflow.run(start=1.0)
+    run = workflow.run(project=RUN_PROJECT, start=1.0)
 
     assert get_workflow_run_store().get(run.run_id).status in {
         WorkflowRunStatus.QUEUED,
@@ -140,7 +153,7 @@ def test_the_store_holds_a_recorded_step_as_running_while_it_runs(
     )
 
     # Act
-    run = workflow.run(start=1.0)
+    run = workflow.run(project=RUN_PROJECT, start=1.0)
 
     # Assert
     _wait_until_started(followed)
@@ -161,7 +174,7 @@ def test_a_recomputed_step_waits_in_the_batch_until_a_recorded_step_starts_or_en
     )
 
     # Act
-    run = workflow.run(start=1.0)
+    run = workflow.run(project=RUN_PROJECT, start=1.0)
 
     # Assert
     _wait_until_started(followed)
@@ -178,7 +191,7 @@ def test_the_run_end_writes_the_steps_that_wait_in_the_batch(
         .add_step("add", followed.add_one)
     )
 
-    run = get_finished_run(workflow.run(start=1.0))
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0))
 
     assert _list_stored_steps(run) == [
         ("keep", StepStatus.SUCCEEDED),
@@ -204,7 +217,7 @@ def test_the_statuses_show_the_solve_of_pass_3_as_running_while_it_runs(
     )
 
     # Act
-    run = workflow.run(start=1.0)
+    run = workflow.run(project=RUN_PROJECT, start=1.0)
 
     # Assert
     _wait_until_started(followed)
@@ -228,7 +241,7 @@ def test_a_failed_step_whose_message_holds_the_nul_character_is_listed(
     workflow.add_step("fail", followed.fail_with_nul, Var("start"))
 
     # Act
-    run = get_finished_run(workflow.run(start=1.0))
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0))
 
     # Assert
     assert [(step.step_key, step.status) for step in run.list_step_statuses()] == [
@@ -253,7 +266,7 @@ def test_the_store_gets_the_message_of_a_failed_step_with_each_nul_character_rep
     workflow.add_step("fail", followed.fail_with_nul, Var("start"))
 
     # Act
-    get_finished_run(workflow.run(start=1.0))
+    get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0))
 
     # Assert
     assert [step.error_message for step in written if step.status is StepStatus.FAILED] == [
@@ -275,7 +288,7 @@ def test_the_end_of_the_run_is_recorded_when_the_last_batch_cannot_be_written(
     workflow.add_step("add", followed.add_one, Var("start"))
 
     # Act
-    run = workflow.run(start=1.0)
+    run = workflow.run(project=RUN_PROJECT, start=1.0)
 
     # Assert
     with pytest.raises(RuntimeError, match="database is locked"):
@@ -295,7 +308,7 @@ def test_an_await_that_starts_after_the_end_still_raises_the_store_s_error(
     monkeypatch.setattr(store, "record_steps", refuse_steps)
     workflow = Workflow("followed").add_variable("start", float)
     workflow.add_step("add", followed.add_one, Var("start"))
-    run = workflow.run(start=1.0)
+    run = workflow.run(project=RUN_PROJECT, start=1.0)
     deadline = time.monotonic() + RUN_SECONDS
     while not store.get(run.run_id).status.is_terminal:
         assert time.monotonic() < deadline, "the run did not end"

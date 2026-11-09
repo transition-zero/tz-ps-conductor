@@ -155,7 +155,9 @@ def _build_one_solve() -> Workflow:
 
 def _run_to_end(context: WorkflowRunContext, workflow: Workflow, **values: Any) -> None:
     base = NetworkRef(project=_PROJECT, name=_NETWORK)
-    context.run = get_finished_run(workflow.run(base=base, **values), seconds=_RUN_SECONDS)
+    context.run = get_finished_run(
+        workflow.run(project=_PROJECT, base=base, **values), seconds=_RUN_SECONDS
+    )
 
 
 def _list_records(context: WorkflowRunContext) -> list[StepRecord]:

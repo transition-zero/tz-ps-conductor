@@ -6,7 +6,15 @@ from typing import Final
 from tz_ps_models import StepStatus
 from tz_ps_workflow import WorkflowRun
 
+from tz_ps_composer import Project
+
 RUN_SECONDS: Final = 30.0
+
+RUN_PROJECT: Final = "Demo"
+
+
+def create_run_project() -> Project:
+    return Project.create(RUN_PROJECT)
 
 
 def get_finished_run(run: WorkflowRun, seconds: float = RUN_SECONDS) -> WorkflowRun:
