@@ -1,4 +1,4 @@
-.PHONY: install api refresh drift lint lint-fix typecheck test check
+.PHONY: install api refresh drift lock-check lint lint-fix typecheck test check
 
 install:
 	pnpm install
@@ -28,6 +28,11 @@ drift:
 		exit 1; \
 	fi
 
+# pnpm leaves the peer ranges it recorded for this `file:` package alone when
+# package.json changes, and a frozen install does not notice.
+lock-check:
+	node scripts/check-peer-locks.mjs
+
 lint:
 	pnpm exec biome check
 
@@ -40,4 +45,4 @@ typecheck:
 test:
 	pnpm test
 
-check: drift lint typecheck test
+check: drift lock-check lint typecheck test

@@ -42,9 +42,12 @@ test:
 # package, which `check` does not need. The build is a gate rather than a
 # by-product - an import can resolve for tsc and vitest and still fail the bundler.
 check: lint test
+	$(MAKE) -C frontend-sdk drift
+	$(MAKE) -C frontend-sdk lock-check
 	$(MAKE) -C frontend-sdk typecheck
 	$(MAKE) -C frontend typecheck
 	$(MAKE) -C frontend build
+	$(MAKE) -C frontend mocks-check
 	$(MAKE) -C frontend-next typecheck
 	$(MAKE) -C frontend-next build
 	$(MAKE) -C desktop typecheck

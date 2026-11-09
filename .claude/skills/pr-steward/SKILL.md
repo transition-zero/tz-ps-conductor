@@ -310,7 +310,7 @@ run, lowest stack rung first.
      `needs owner`. Do the same when the conflict is in a path the hard rules below keep
      out of a fix, and the PR's own diff does not already change it.
 4. **Prove it before pushing:** `make lint`, the full suite of each subproject the PR or
-   the resolution touches, and `make -C frontend-sdk api` with a clean `git status` when the
+   the resolution touches, and `make -C frontend-sdk drift` when the
    contract is involved. Check that every hunk of the PR's own diff survived: compare
    `git diff <fork> <old head>` with `git diff origin/<base> HEAD`, where `<fork>` is
    `git merge-base <old head> origin/<base>` taken before step 2 (the

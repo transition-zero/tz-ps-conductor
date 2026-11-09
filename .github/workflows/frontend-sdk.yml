@@ -58,6 +58,9 @@ jobs:
       - name: Check the committed client matches the contract
         run: make drift
 
+      - name: Check both apps' lockfiles record the peer ranges
+        run: make lock-check
+
       - name: Typecheck
         run: make typecheck
 

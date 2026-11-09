@@ -226,8 +226,8 @@ make dev        # both dev servers; open http://localhost:3000
 repo-wide pre-commit hook — ruff, mypy, biome, secret scanning, and the GitHub Actions
 pin check. The hook then runs on every commit; the first commit also fetches the
 TruffleHog binary (see [Secret scanning](#secret-scanning)). The frontend half installs
-the shared SDK in `frontend-sdk/`, then each app's packages. Run the whole thing even if you only intend
-to work on one side — the backend is what wires up the shared git hook.
+the shared SDK in `frontend-sdk/`, then each app's packages. Run the whole thing even if
+you only intend to work on one side — the backend is what wires up the shared git hook.
 
 `make dev` starts the API on :8080 and the frontend on :3000, and Ctrl-C stops both.
 **Use http://localhost:3000** — the frontend proxies the API's paths through to the
@@ -254,7 +254,7 @@ from a subproject or with `make -C <subproject> <target>`:
 | `make -C frontend lint` | Biome: lint, format and import order (`lint-fix` applies them). |
 | `make -C frontend typecheck` | Typecheck with `tsc`. |
 | `make -C frontend test` | Run the test suite with Vitest (`test-watch`, `coverage`). |
-| `make -C frontend-sdk api` | Regenerate the SDK from `contracts/openapi`, and refresh both frontends' copies. |
+| `make -C frontend-sdk api` | Regenerate the SDK from `contracts/openapi`; refresh both apps. |
 | `make -C frontend build` | Production build to `frontend/dist/`. |
 
 See [`backend/README.md`](backend/README.md), [`frontend/README.md`](frontend/README.md)

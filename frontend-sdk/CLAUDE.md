@@ -12,7 +12,7 @@ handlers and the faker factories.
 - **`client.ts` is the one hand-written file in `src/`,** besides its test. Adding
   another is a decision, not a fix.
 - **Orval is pinned exactly.** Another version generates different code, and the drift
-  check then fails on a contract nobody changed.
+  check then fails on a contract nobody changed. An orval bump regenerates in the same PR.
 
 ## How the apps get it
 
@@ -26,8 +26,10 @@ handlers and the faker factories.
 - **`file:`, never `link:`.** A symlinked package resolves `@tanstack/react-query` from
   this directory's `node_modules`, so the app holds two copies and the hooks fail with
   "No QueryClient set". Each app's `src/sdk.test.ts` checks for one copy.
-- **A change to `package.json` here needs `pnpm install` in both apps,** and their
-  lockfiles committed. A frozen install does not notice that a peer range moved.
+- **A change to a peer range here needs the same edit in both apps' lockfiles.**
+  Neither `pnpm install` nor `--lockfile-only` rewrites the peer ranges recorded for a
+  `file:` package, and a frozen install does not notice. `make lock-check` fails on a
+  lockfile that differs, in CI and in the root `make check`.
 - **`msw` and `@faker-js/faker` are optional peers,** imported only by the `*.msw.ts`
   and `*.faker.ts` files. An app imports those from its tests alone, which keeps them out
   of its bundle.

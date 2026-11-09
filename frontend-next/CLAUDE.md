@@ -66,12 +66,13 @@ The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
 | `src/test`     | anything                                     |
 
 `biome.json` holds the `src/ui`, `src/lib` and `src/features` rows as one
-`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-composer/sdk`. Change a row there and in this table together.
+`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-composer/sdk`.
+Change a row there and in this table together.
 
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
   it,** so each override repeats the global bans. A new global ban goes in all four.
-- **The overrides see only `@/` paths.** Cross a layer through `@/`; a relative import
-  that climbs into another layer is not caught.
+- **The overrides catch only `@/` paths, and the SDK's package name.** Cross a layer
+  through `@/`; a relative import that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
   own layer's row: a `src/ui` test may not mock the SDK.
 - `src/ui` imports nothing outside itself, nor outside `src/`. It is a package in

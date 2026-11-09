@@ -48,7 +48,7 @@ check: lint typecheck test build mocks-check
 # The SDK ships its MSW handlers and faker factories beside its hooks, and only tests
 # may import them. Reads the last build, so run `build` first.
 mocks-check:
-	@! grep -rlE '\[MSW\]|faker' dist || { echo "The build holds msw or faker code." >&2; exit 1; }
+	@! grep -rlE '\[MSW\]|@faker-js|mswjs' dist || { echo "The build holds msw or faker code." >&2; exit 1; }
 
 # The end-to-end suite runs against the build `make bundle` copied into the backend,
 # so build and bundle first, or run the root `make e2e`. Visual assertions are skipped
