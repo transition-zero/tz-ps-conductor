@@ -626,9 +626,10 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   each loop around the step as `cancelled`. Until then `get_status()` reads `running, cancel
   requested`. A cancel of a run that has ended changes nothing.
 - **`get_workflow_run(run_id)` is a handle to a run that any process started.** It starts
-  the durable runtime and reads the record. The first read of `values` or of a step output
-  reads the stored module and rebuilds the values and the output types from the parsed
-  graph, so the status reads also in a process that cannot parse the code.
+  the durable runtime and reads the record. The first read of `values`, of a step output or
+  of the node or pass statuses reads the stored module and rebuilds the values and the output
+  types from the parsed graph, so the status reads also in a process that cannot parse the
+  code.
   `WorkflowRun.get_status()` answers a `WorkflowRunState`, the status and the note, written
   as `failed, the stored code cannot run: ...`.
 - **A run is recorded in the workflow run store** (`WorkflowRunStore`): the run's
