@@ -1631,6 +1631,10 @@ components:
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}
+          description: >-
+            How many components the network holds of each type, keyed by the
+            type's url token. A type it holds none of is absent, as is one the
+            framework does not declare.
         snapshot_count:
           type: integer
           minimum: 0
@@ -3217,12 +3221,12 @@ paths:
           schema: {type: string, enum: [name, -last_updated_at], default: name}
       responses:
         '200':
-          description: One page of projects, by name.
+          description: One page of projects in `sort` order, ties by name.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProjectPage'}
         '422':
-          description: A paging query outside its bounds.
+          description: A paging query outside its bounds, or an unknown `sort`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -1,10 +1,8 @@
 # Bound to tests/steps/last_updated.py and run by tests/test_features.py.
 #
-# A network was last updated when its current version was recorded, whether a person saved
-# it or a solve wrote it. A project was last updated at the later of its own last change
-# and each of its networks'. The git warehouse dates a version to the whole second, so the
-# steps wait a second between writes that must order. An unversioned warehouse keeps one
-# version dated when the network was created, so there a network's last update never moves.
+# The git warehouse dates a version to the whole second, so the steps wait a second between
+# writes that must order. An unversioned warehouse keeps one version dated when the network
+# was created, so there a network's last update never moves.
 
 Feature: Listing networks and projects by when they were last updated
 
@@ -76,6 +74,7 @@ Feature: Listing networks and projects by when they were last updated
   Scenario: A project whose network was saved last lists first
     Given a running API against an empty versioned warehouse
     When the projects are listed
+    And network "loose" is created in "_unassigned" on the "pypsa" framework
     And the clock passes a whole second
     And project "quiet" is created
     And the clock passes a whole second
@@ -90,6 +89,7 @@ Feature: Listing networks and projects by when they were last updated
     And the project listing reads "acme", "zeta", "quiet", "_unassigned"
     And listed project "acme" counts 1 network and was updated when its network was
     And listed project "quiet" counts 0 networks and was updated when it was
+    And listed project "_unassigned" counts 1 network and was updated when its network was
     When the projects are listed
     Then the project listing reads "_unassigned", "acme", "quiet", "zeta"
 
@@ -97,9 +97,11 @@ Feature: Listing networks and projects by when they were last updated
     Given a running API against an empty <backend> warehouse
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
+    And the clock passes a whole second
+    And network "central" is created in "acme" on the "pypsa" framework
     And project "acme" is fetched
     Then the API answers 200
-    And the project counts 1 network and was updated when its network was
+    And the project counts 2 networks and was updated when its network "central" was
 
     Examples:
       | backend     |

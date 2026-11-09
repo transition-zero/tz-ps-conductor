@@ -328,7 +328,7 @@ def create_project(
     response_model=schemas.ProjectPage,
     responses=schemas.build_problem_responses(422, 500, 503),
     tags=["projects"],
-    description="List the projects, by name.",
+    description="List the projects in `sort` order, ties by name.",
 )
 def list_projects(
     projects: ProjectsDep,
@@ -365,7 +365,7 @@ def list_projects(
 )
 def get_project(project: ProjectSegment, projects: ProjectsDep) -> schemas.Project:
     return _build_project_resource(
-        projects.get_project_record(project), projects.list_network_records(project)
+        projects.get_project_record(project), projects.get(project).list_network_records()
     )
 
 
@@ -392,7 +392,7 @@ def update_project(
         response.headers["Content-Location"] = _build_path(
             "projects", serialize_project_name(found.name)
         )
-    return _build_project_resource(found.record, projects.list_network_records(found.name))
+    return _build_project_resource(found.record, found.list_network_records())
 
 
 @router.delete(

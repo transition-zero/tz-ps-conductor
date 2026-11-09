@@ -26,10 +26,14 @@ def _recorded_at(context: LifecycleContext, project: str, network: str, version_
     return str(response.json()["created_at"])
 
 
-def _network_updated_at(context: LifecycleContext, project: str) -> str:
+def _network_updated_at(context: LifecycleContext, project: str, name: str | None = None) -> str:
     response = get(_client(context), f"/api/projects/{project}/networks")
     assert response.status_code == 200, response.text
-    (network,) = response.json()["items"]
+    items = response.json()["items"]
+    if name is None:
+        (network,) = items
+    else:
+        (network,) = [item for item in items if item["name"] == name]
     return str(network["updated_at"])
 
 
@@ -114,12 +118,16 @@ def _(lifecycle_context: LifecycleContext, project: str, count: str) -> None:
 
 
 @then(
-    parsers.re(r"the project counts (?P<count>\d+) networks? and was updated when its network was$")
+    parsers.re(
+        r"the project counts (?P<count>\d+) networks? "
+        r'and was updated when its network "(?P<network>[^"]+)" was$'
+    )
 )
-def _(lifecycle_context: LifecycleContext, count: str) -> None:
+def _(lifecycle_context: LifecycleContext, count: str, network: str) -> None:
     body = _body(lifecycle_context)
     assert body["network_count"] == int(count), body
-    assert body["last_updated_at"] == _network_updated_at(lifecycle_context, body["name"]), body
+    updated_at = _network_updated_at(lifecycle_context, body["name"], network)
+    assert body["last_updated_at"] == updated_at, body
 
 
 @when(parsers.parse('the stored file of network "{network}" is unreadable'))
