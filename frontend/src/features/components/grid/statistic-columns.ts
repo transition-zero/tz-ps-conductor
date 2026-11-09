@@ -138,7 +138,7 @@ function useMeasureValues(
 	chosen: ReadonlySet<string>,
 ): ByComponent {
 	const pinned = [...chosen].some((name) => name.startsWith(MEASURE));
-	const read = useQuery(
+	const query = useQuery(
 		measuresQueryOptions(
 			runId ?? "",
 			{
@@ -147,7 +147,11 @@ function useMeasureValues(
 			},
 			runId !== undefined && pinned,
 		),
-	).data;
+	);
+	// The options keep the previous run's data as a placeholder, which here would show a
+	// run's values on a version that no longer holds them.
+	const read =
+		runId === undefined || query.isPlaceholderData ? undefined : query.data;
 	return useMemo(() => {
 		const values: ByComponent = {};
 		for (const measure of read?.measures ?? []) {

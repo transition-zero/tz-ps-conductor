@@ -517,7 +517,7 @@ describe("a link to the removed Measures or Derived values tab", () => {
 });
 
 describe("a link to the removed Results tab", () => {
-	test("opens the components at the output version, on the first type held", async () => {
+	test("opens the components at the output version, on the first type held, naming no version where it is the latest", async () => {
 		// Arrange
 		arrangeNetwork();
 		arrangeRun(SUCCEEDED);
@@ -529,7 +529,7 @@ describe("a link to the removed Results tab", () => {
 		expect(router.state.location.pathname).toBe(
 			"/projects/Iberia 2035/networks/iberia-base/components/buses",
 		);
-		expect(router.state.location.search).toEqual({ version: "v-10" });
+		await waitFor(() => expect(router.state.location.search).toEqual({}));
 	});
 
 	test("opens the type it names", async () => {
@@ -544,7 +544,7 @@ describe("a link to the removed Results tab", () => {
 		expect(router.state.location.pathname).toBe(
 			"/projects/Iberia 2035/networks/iberia-base/components/generators",
 		);
-		expect(router.state.location.search).toEqual({ version: "v-10" });
+		await waitFor(() => expect(router.state.location.search).toEqual({}));
 	});
 
 	test("opens the run's Log where the run stored no results", async () => {

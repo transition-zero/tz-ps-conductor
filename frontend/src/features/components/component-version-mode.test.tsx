@@ -238,6 +238,31 @@ describe("the components route at a named version", () => {
 		expect(screen.queryByRole("link", { name: "Latest version" })).toBeNull();
 	});
 
+	test("a named latest version stays editable once a save moves the latest on", async () => {
+		// Arrange
+		arrange();
+		const { queryClient, router } = await open("?version=v-8");
+		await cell("ES1-ccgt", "p_nom");
+		server.use(
+			getGetNetworkMockHandler(({ params }) =>
+				network("Iberia 2035", String(params.name), {
+					version_id: "v-9",
+					timesteps: LABELS,
+					component_counts: { generators: 1, buses: 2 },
+				}),
+			),
+		);
+
+		// Act
+		await queryClient.invalidateQueries();
+
+		// Assert
+		await waitFor(() => expect(router.state.location.search).toEqual({}));
+		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("4,000");
+		expect(screen.getByRole("button", { name: /^Add / })).toBeInTheDocument();
+		expect(screen.queryByText("Read-only")).toBeNull();
+	});
+
 	test("storage that keeps one version has no read-only mode", async () => {
 		// Arrange
 		arrange("one version");

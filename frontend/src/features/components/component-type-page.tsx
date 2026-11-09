@@ -3,6 +3,8 @@ import {
 	useQuery,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
 import {
 	capabilitiesQueryOptions,
 	keepsHistory,
@@ -86,6 +88,21 @@ export function ComponentTypePage({
 	);
 	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	const older = olderVersion(search.version, current.version_id, isHistoryKept);
+	const navigate = useNavigate();
+	// A `version` naming the latest would turn the page read-only once a save moves the
+	// latest on, so it is dropped while it still names it.
+	const namesLatest =
+		search.version !== undefined && search.version === current.version_id;
+	useEffect(() => {
+		if (namesLatest) {
+			void navigate({
+				to: "/projects/$project/networks/$name/components/$type",
+				params: { project, name: network, type },
+				search: ({ version: _, ...rest }) => rest,
+				replace: true,
+			});
+		}
+	}, [namesLatest, navigate, project, network, type]);
 	return older === undefined ? (
 		<ComponentTypeGridPage
 			project={project}
