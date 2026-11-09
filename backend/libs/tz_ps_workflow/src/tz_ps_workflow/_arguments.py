@@ -69,7 +69,6 @@ def bind_arguments(step_call: StepCall) -> dict[str, object]:
     positional-only or a ``*`` parameter, given or not."""
     signature = inspect.signature(step_call.function)
     bound = _build_bound_arguments(signature, step_call)
-    _validate_entry_names(step_call, signature)
     return dict(_iterate_named_values(signature, bound))
 
 
@@ -119,6 +118,7 @@ def _build_bound_arguments(signature: inspect.Signature, call: StepCall) -> insp
         signature.bind_partial(*call.arguments, **keywords)
     except TypeError as error:
         raise UnknownArgumentError(f"step {call.step_id!r}: {error}") from error
+    _validate_entry_names(call, signature)
     try:
         return signature.bind(*call.arguments, **keywords)
     except TypeError as error:
