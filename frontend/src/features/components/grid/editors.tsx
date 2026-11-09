@@ -36,6 +36,7 @@ import { isNumeric, referenceTargets } from "./grid-fields";
 import { useEditScope } from "./grid-scope";
 import {
 	defaultPlaceholder,
+	hasShownDefault,
 	nameProblem,
 	namesInUse,
 	parseValue,
@@ -68,9 +69,9 @@ function EditorPanel({
 }
 
 function defaultLabel(field: FieldDescription): string {
-	return field.default === null || field.default === ""
-		? "Reset to default"
-		: `Reset to default (${String(field.default)})`;
+	return hasShownDefault(field)
+		? `Reset to default (${String(field.default)})`
+		: "Reset to default";
 }
 
 // Enter or a click elsewhere keeps a valid edit; Escape, or an edit that does not

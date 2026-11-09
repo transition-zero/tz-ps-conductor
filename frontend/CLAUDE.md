@@ -237,6 +237,8 @@ them is a review finding. Paths are under `src/`.
 | The measures a run's results still wait on, and those they cannot have, with why | `StillComputing`, `Unavailable` | `features/runs/still-computing` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |
+| Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
+| A network's runs, every page; the earlier succeeded run of a version's inputs with the same solve options | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
 | A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
@@ -256,7 +258,7 @@ them is a review finding. Paths are under `src/`.
 | Importing a type's components from a file | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
-| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; one series by its own labels, `fitSeries` | `features/series/fit` |
+| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; the series CSV reader both dialogs use, `readSeriesTable`; one series by its own labels, `fitSeries` | `features/series/fit` |
 | A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a `highlight` band over a range of steps, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |

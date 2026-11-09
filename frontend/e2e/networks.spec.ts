@@ -148,6 +148,32 @@ test("New network shows a taken name's 409 at the field", async ({
 	await expect(dialog).toBeVisible();
 });
 
+test("New network scrolls its fields at a short viewport and keeps its buttons in view", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const project = uniqueName(testInfo, "Iberia");
+	await createProject(request, { name: project });
+	await page.setViewportSize({ width: 1280, height: 400 });
+
+	// Act
+	const dialog = await openNewNetwork(page, project);
+	const lastField = dialog.getByRole("group", { name: "Time axis" });
+	await expect(lastField).not.toBeInViewport({ ratio: 1 });
+	await dialog.getByLabel("Name").hover();
+	await page.mouse.wheel(0, 1000);
+
+	// Assert
+	await expect(lastField).toBeInViewport({ ratio: 1 });
+	await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
+	await expect(
+		dialog.getByRole("button", { name: "Create network" }),
+	).toBeInViewport();
+	await page.mouse.wheel(0, -1000);
+	await expect(dialog.getByLabel("Name")).toBeInViewport();
+});
+
 test("the description is edited in place and survives a reload", async ({
 	page,
 	request,

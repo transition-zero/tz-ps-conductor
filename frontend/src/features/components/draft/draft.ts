@@ -466,3 +466,42 @@ export function typeCounts(draft: Draft): Map<string, number> {
 	}
 	return counts;
 }
+
+// A cascade's referrers go with the delete that takes them, and a component a draft
+// removes twice counts once. A draft the network has moved past holds names the saved
+// counts cannot check, so only a rebase puts it in.
+export function countsWithDraft(
+	saved: Readonly<Record<string, number>>,
+	draft: Draft | undefined,
+	currentVersion?: string | null,
+): Record<string, number> {
+	const counts = { ...saved };
+	if (
+		draft === undefined ||
+		(currentVersion != null && draft.baseVersion !== currentVersion)
+	) {
+		return counts;
+	}
+	const bump = (type: string, by: number) => {
+		counts[type] = Math.max(0, (counts[type] ?? 0) + by);
+	};
+	const removed = new Set<string>();
+	const remove = (key: EntryKey) => {
+		const id = JSON.stringify([key.type, key.name]);
+		if (!removed.has(id)) {
+			removed.add(id);
+			bump(key.type, -1);
+		}
+	};
+	for (const entry of draft.entries) {
+		if (entry.op === "create") {
+			bump(entry.type, 1);
+		} else if (entry.op === "delete") {
+			remove(entry);
+			for (const referrer of entry.cascade ? entry.referrers : []) {
+				remove(referrer);
+			}
+		}
+	}
+	return counts;
+}

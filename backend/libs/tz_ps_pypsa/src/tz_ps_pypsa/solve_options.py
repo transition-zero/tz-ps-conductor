@@ -87,7 +87,10 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             name=SOLVER,
             value_type=SolveOptionType.STRING,
             default=HIGHS,
-            description="The solver linopy hands the model to.",
+            description=(
+                "HiGHS comes with Composer. Another solver is offered only when it is "
+                "installed and licensed."
+            ),
         ),
         _build_highs_option(
             METHOD,

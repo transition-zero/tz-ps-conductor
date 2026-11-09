@@ -144,12 +144,43 @@ describe("Built-in statistics", () => {
 		expect(headersOf(table)).toEqual([
 			"Component type",
 			"Component",
-			"optimal_capacityGW",
-			"supplyTWh · total over time",
+			"Optimal CapacityGW",
+			"SupplyTWh · total over time",
 		]);
 		expect(rowsOf(table)).toEqual([
 			["Generator", "ES1-ccgt", "3.6", "1.5"],
 			["Generator", "ES1-solar", "6.912", "2.25"],
+		]);
+	});
+
+	test("a column shows every row in one unit, the one its largest value takes", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures(() =>
+			measures({}, [
+				{
+					...OPTIMAL_CAPACITY,
+					rows: [
+						{ group: CCGT, total: 900, values: null },
+						{ group: SOLAR, total: 6912, values: null },
+					],
+				},
+			]),
+		);
+
+		// Act
+		await renderPage();
+		const table = await findGrid();
+
+		// Assert
+		expect(headersOf(table)).toEqual([
+			"Component type",
+			"Component",
+			"Optimal CapacityGW",
+		]);
+		expect(rowsOf(table)).toEqual([
+			["Generator", "ES1-ccgt", "0.9"],
+			["Generator", "ES1-solar", "6.912"],
 		]);
 	});
 
@@ -172,7 +203,7 @@ describe("Built-in statistics", () => {
 		const table = await findGrid();
 
 		// Assert
-		expect(headersOf(table)).toContain("flow_cappower");
+		expect(headersOf(table)).toContain("Flow Cappower");
 		expect(rowsOf(table)).toEqual([["Generator", "ES1-ccgt", "5,000,000"]]);
 	});
 
@@ -205,7 +236,7 @@ describe("Built-in statistics", () => {
 		await waitFor(() =>
 			expect(headersOf(screen.getByRole("grid"))).toEqual([
 				"Carrier",
-				"optimal_capacityGW",
+				"Optimal CapacityGW",
 			]),
 		);
 		expect(queries.at(-1)).toEqual({ group_by: ["carrier"], filters: {} });

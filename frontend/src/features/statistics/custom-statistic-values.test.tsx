@@ -130,7 +130,7 @@ describe("Custom statistics", () => {
 		return within(screen.getByRole("region", { name }));
 	}
 
-	test("a number shows with its unit, scaled", async () => {
+	test("a number shows in the unit it was given", async () => {
 		// Arrange
 		arrangeRun();
 		arrangeDerived([
@@ -161,9 +161,42 @@ describe("Custom statistics", () => {
 		expect(
 			wind.getByText(expressionOf('sum(supply(Generator[carrier="wind"]))')),
 		).toBeVisible();
-		expect(wind.getByText("1.2345")).toBeVisible();
-		expect(wind.getByText("GWh")).toBeVisible();
+		expect(wind.getByText("1,234.5").parentElement).toHaveTextContent(
+			"1,234.5MWh",
+		);
 		expect(wind.queryByRole("grid")).toBeNull();
+	});
+
+	test("a currency amount is not rescaled to thousands", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Congestion rent",
+				unit: "currency",
+				value: {
+					dimensions: [],
+					rows: [
+						{
+							component_type: null,
+							component: null,
+							total: 6400.008,
+							values: null,
+						},
+					],
+				},
+			}),
+		]);
+
+		// Act
+		await renderPage();
+		await screen.findByRole("region", { name: "Congestion rent" });
+
+		// Assert
+		const rent = section("Congestion rent");
+		expect(rent.getByText("6,400.008").parentElement).toHaveTextContent(
+			"6,400.008currency",
+		);
 	});
 
 	test("a value per component shows a table by component", async () => {
@@ -298,11 +331,11 @@ describe("Custom statistics", () => {
 		const table = within(
 			screen.getByRole("region", { name: "Output" }),
 		).getByRole("grid");
-		expect(headersOf(table)).toEqual(["Timestep", "GW"]);
+		expect(headersOf(table)).toEqual(["Timestep", "MW"]);
 		expect(rowsOf(table)).toEqual([
-			["t1", "1"],
-			["t2", "2"],
-			["t3", "3"],
+			["t1", "1,000"],
+			["t2", "2,000"],
+			["t3", "3,000"],
 		]);
 	});
 
