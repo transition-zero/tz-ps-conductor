@@ -214,13 +214,13 @@ Create the `walkthrough` label once if `gh label list` lacks it:
    refused, say so in the report and leave the other pins alone.
    - Write the section to `$run/section.md`: `## [<walkthrough>](<wiki page url>)`, a
      line `Built with <short sha> on <d MMM yyyy>.`, and `![](./<slug>.mp4)`.
-   - `gh issue view <n> --json body --jq .body > $run/body.md`
+   - `gh issue view <n> -R transition-zero/tz-ps-composer --json body --jq .body > $run/body.md`
    - `bash $skill/video-section.sh put $run/body.md <slug> $run/section.md > $run/new-body.md`
-   - From `$run`: `gh issue edit <n> --body-file new-body.md --attach ./<slug>.mp4`. gh
+   - From `$run`: `gh issue edit <n> -R transition-zero/tz-ps-composer --body-file new-body.md --attach ./<slug>.mp4`. gh
      uploads the file and rewrites the reference into its URL. Passing the reference in
      the body keeps the footer last; an attachment the body does not name is appended
      after it.
-   - Read the URL back: `gh issue view <n> --json body --jq .body > $run/body.md` and
+   - Read the URL back: `gh issue view <n> -R transition-zero/tz-ps-composer --json body --jq .body > $run/body.md` and
      `bash $skill/video-section.sh url $run/body.md <slug>`. An empty answer means the
      upload failed: stop.
 5. Put that URL on the page under its title line. A refresh replaces it; no old video
