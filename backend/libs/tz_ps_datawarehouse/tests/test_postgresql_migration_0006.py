@@ -1,4 +1,4 @@
-"""Revision 0005 records the project and the workflow name of a workflow run on PostgreSQL,
+"""Revision 0006 records the project and the workflow name of a workflow run on PostgreSQL,
 as 0016 does on SQLite."""
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_workflow_run
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
 from tz_ps_models import WorkflowRunRequest
 
-_REVISION_BEFORE_THE_PROJECT = "0004"
+_REVISION_BEFORE_THE_PROJECT = "0005"
 
 _RUN = "workflow-run-before"
 
@@ -56,7 +56,7 @@ def _downgrade_to_the_revision_before_the_project(connection: Connection) -> Non
     command.downgrade(configuration, _REVISION_BEFORE_THE_PROJECT)
 
 
-def _insert_workflow_run_at_0004(url: str) -> None:
+def _insert_workflow_run_at_0005(url: str) -> None:
     async def insert(connection: AsyncConnection) -> None:
         await connection.run_sync(_upgrade_to_the_revision_before_the_project)
         await connection.execute(text(_INSERT_WORKFLOW_RUN), {"run_id": _RUN})
@@ -72,7 +72,7 @@ def test_a_run_from_before_the_project_names_no_project_and_no_workflow(
     postgresql_url: str,
 ) -> None:
     # Arrange
-    _insert_workflow_run_at_0004(postgresql_url)
+    _insert_workflow_run_at_0005(postgresql_url)
 
     # Act
     store = build_workflow_run_store(_build_storage(postgresql_url))
@@ -86,7 +86,7 @@ def test_the_downgrade_removes_the_project_and_keeps_the_workflow_runs(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
     # Arrange
-    _insert_workflow_run_at_0004(postgresql_url)
+    _insert_workflow_run_at_0005(postgresql_url)
     named = WorkflowRunRequest(
         code_hash="abc", values={}, project="Demo", workflow_name="raise-gas"
     )
