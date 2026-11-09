@@ -254,9 +254,9 @@ The epic's proof is 7 of the PyPSA examples in `docs/examples/pypsa/`. Each has 
 |---|---|
 | capacity-expansion-planning-single-node | objective weighting 3 |
 | islanded-methanol-production | objective weighting 3 |
-| demand-elasticity | objective weighting 15 |
+| demand-elasticity | objective weighting 15, and a stores weighting of 3 that differs from it |
 | generation-investment-screening-curve | objective weighting 1/1001 |
-| modular-expansion | a stores weighting that differs from the objective weighting |
+| modular-expansion | objective weighting 3 in a mixed-integer solve (`p_nom_mod`) |
 | maintenance-scheduling | `maintenance_duration` in weighted hours |
 | transport-delay | Link `delay` in weighted hours; it compares the pipeline flows, because its objective weighting is 1 |
 
