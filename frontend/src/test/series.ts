@@ -74,7 +74,7 @@ export function arrangeSeries({
 }: {
 	series?: NetworkSeriesIndexSeries;
 	timesteps?: string[];
-	version?: string;
+	version?: string | null;
 } = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: version,

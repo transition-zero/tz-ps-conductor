@@ -490,6 +490,45 @@ test("a field that may name a standard type also lists the framework's", async (
 	);
 });
 
+test("a reference picker's reset names a default it can show, and not NaN", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/lines", () =>
+			HttpResponse.json(
+				componentTypeDescription("Line", "lines", {
+					fields: [
+						field("bus0", {
+							display_name: "Bus0",
+							value_type: "string",
+							required: true,
+							references: fieldReference("Bus"),
+						}),
+						field("type", {
+							display_name: "Type",
+							value_type: "string",
+							default: "NaN",
+							references: fieldReference("LineType", {
+								strength: "advisory",
+								also_catalogue: true,
+							}),
+						}),
+					],
+				}),
+			),
+		),
+	);
+	await renderComponentGrid("lines");
+
+	// Act
+	await userEvent.dblClick(await cell("L1", "type"));
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: "Reset to default" }),
+	).toBeInTheDocument();
+});
+
 test("a rename rewrites a draft reference to the old name", async () => {
 	// Arrange
 	arrange();

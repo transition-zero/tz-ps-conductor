@@ -206,6 +206,18 @@ test("the first page shows eight generators and reads only the series of those t
 	).toBeDisabled();
 });
 
+test("a value shows rounded as the grid rounds it", async () => {
+	// Arrange
+	arrangeSet();
+	serveTypeSeries({ ...HELD, "ES1-solar": [25.483073507895668, 1, 2] });
+
+	// Act
+	await renderSet();
+
+	// Assert
+	expect(await cell(0, "ES1-solar")).toHaveTextContent(/^25\.483074$/);
+});
+
 test("Next shows the next eight, reading only theirs, and the page is in the URL and survives a reload", async () => {
 	// Arrange
 	const reads = arrangeSet();
@@ -469,6 +481,39 @@ test("the attribute picker counts each attribute's series, and choosing one keep
 		attribute: "p_set",
 		series: "without",
 	});
+});
+
+test("with no attribute chosen and no series held, the page opens on the attribute the grid ranks first, not the first declared", async () => {
+	// Arrange
+	arrangeSet();
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators", {
+				fields: [
+					field("q_set", {
+						display_name: "Q Set",
+						unit: "MVAr",
+						series_support: "optional",
+					}),
+					field("p_set", {
+						display_name: "P Set",
+						unit: "MW",
+						series_support: "optional",
+						default_rank: 1,
+					}),
+				],
+			}),
+		),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-7", series: {} }),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: /p_set/ }),
+	).toBeInTheDocument();
 });
 
 test("the page's chart draws a line for each generator on it that holds a series", async () => {

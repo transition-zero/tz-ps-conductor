@@ -482,3 +482,58 @@ test("selected cells show their timesteps as a band on the chart, and a single f
 		expect(band()).toBe(`${seconds(2)},${seconds(2) + 3600}`),
 	);
 });
+
+test("Start from the static value fills every timestep of the draft with the component's value, then the panel edits it", async () => {
+	// Arrange
+	arrangeSeries();
+	const writes = writesSent();
+	const sheet = await openSheet("Add series for p_set of ES1-ccgt");
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Start from the static value" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(draftChanges()).toEqual({
+			generators: {
+				p_set: { "ES1-ccgt": { "0": "300", "1": "300", "2": "300" } },
+			},
+		}),
+	);
+	for (const timestep of ["0", "1", "2"]) {
+		expect(
+			await screen.findByTestId(gridTestId.cell(timestep, "ES1-ccgt")),
+		).toHaveTextContent("300");
+	}
+	expect(sheet.queryByText("No series held.")).toBeNull();
+	expect(writes).toEqual([]);
+});
+
+test("Start from the static value is disabled while the network has no saved version to base a draft on", async () => {
+	// Arrange
+	arrangeSeries({ version: null });
+
+	// Act
+	const sheet = await openSheet("Add series for p_set of ES1-ccgt");
+
+	// Assert
+	expect(
+		sheet.getByRole("button", { name: "Start from the static value" }),
+	).toBeDisabled();
+});
+
+test("a field with no static value or default offers no start from the static value", async () => {
+	// Arrange
+	arrangeSeries();
+
+	// Act
+	const sheet = await openSheet("Add series for p_set of ES1-solar");
+
+	// Assert
+	expect(sheet.getByText("No series held.")).toBeInTheDocument();
+	expect(
+		sheet.queryByRole("button", { name: "Start from the static value" }),
+	).toBeNull();
+});
