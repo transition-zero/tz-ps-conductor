@@ -6,8 +6,10 @@ import {
 	getWriteNetworkSnapshotWeightingsMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getGetFrameworkMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { http } from "msw";
 import { expect, test } from "vitest";
 import { framework, network, version } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
 	screen,
@@ -95,10 +97,11 @@ function timeAxis() {
 }
 
 async function openTimeAxis() {
-	await renderWithRouter({
+	const rendered = await renderWithRouter({
 		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
 	});
 	await screen.findByRole("heading", { name: "Time axis" });
+	return rendered;
 }
 
 async function shownWeighting(name: string): Promise<string[]> {
@@ -241,10 +244,11 @@ test("A network whose framework declares no weightings shows none and offers no 
 	});
 
 	// Act
-	await openTimeAxis();
+	const { queryClient } = await openTimeAxis();
 
 	// Assert
 	await waitFor(() => expect(state.weightingReads).toBeGreaterThan(0));
+	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 	expect(timeAxis().queryByText("Snapshot weightings")).toBeNull();
 	expect(
 		timeAxis().queryByRole("button", { name: "Set weightings" }),
@@ -253,3 +257,40 @@ test("A network whose framework declares no weightings shows none and offers no 
 		timeAxis().queryByRole("button", { name: "Set from spacing" }),
 	).toBeNull();
 });
+
+test.each([
+	[
+		"a refused write",
+		problemResponse(
+			503,
+			"storage-unavailable",
+			"The warehouse is unreachable.",
+		),
+		"The warehouse is unreachable.",
+	],
+	[
+		"a stale version",
+		problemResponse(412, "precondition-failed", "stale"),
+		"iberia-base changed since it was shown. Try again.",
+	],
+])(
+	"Set from spacing toasts %s, not a time axis banner",
+	async (_, refusal, message) => {
+		// Arrange
+		givenNetwork(hoursFrom("2030-01-01T00:00:00", 4));
+		server.use(
+			http.put(
+				"*/projects/:project/networks/:name/snapshot-weightings",
+				() => refusal,
+			),
+		);
+		await openTimeAxis();
+
+		// Act
+		await setWeightingsFromSpacing();
+
+		// Assert
+		expect(await screen.findByText(message)).toBeInTheDocument();
+		expect(timeAxis().queryByRole("alert")).toBeNull();
+	},
+);

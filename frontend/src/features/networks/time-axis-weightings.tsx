@@ -7,7 +7,11 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
 import { toast } from "sonner";
-import { problemSlug, readProblem } from "#/features/forms/problem";
+import {
+	problemSlug,
+	readProblem,
+	toastProblem,
+} from "#/features/forms/problem";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { formatCount, formatNumber, plural } from "#/lib/format-number";
 import { Alert, AlertDescription } from "#/ui/components/alert";
@@ -98,9 +102,9 @@ export function TimeAxisWeightings({ network }: { network: Network }) {
 				problemSlug(problem) === "precondition-failed"
 			) {
 				await settle(queryClient, network);
-				setMessage(`${name} changed since it was shown. Try again.`);
+				toast.error(`${name} changed since it was shown. Try again.`);
 			} else {
-				setMessage(problem?.detail ?? "Could not set the weightings.");
+				toastProblem(error, "Could not set the weightings.");
 			}
 			return;
 		}
