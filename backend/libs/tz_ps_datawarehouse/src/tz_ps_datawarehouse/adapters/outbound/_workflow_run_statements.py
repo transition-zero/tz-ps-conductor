@@ -14,6 +14,7 @@ from sqlalchemy import (
     Select,
     Table,
     Update,
+    and_,
     delete,
     func,
     or_,
@@ -162,10 +163,30 @@ class WorkflowRunStatements:
         return delete(self._heartbeats).where(self._heartbeats.c.beat_at < before)
 
     def _build_columns_naming(self, filter: WorkflowRunFilter | None) -> list[ColumnElement[bool]]:
-        # A project left None is skipped, not compared: `== None` renders as IS NULL.
-        if filter is None or filter.project is None:
+        if filter is None:
             return []
-        return [self._runs.c.project == filter.project]
+        columns: list[ColumnElement[bool]] = []
+        # A project left None is skipped, not compared: `== None` renders as IS NULL.
+        if filter.project is not None:
+            columns.append(self._runs.c.project == filter.project)
+        if filter.is_latest_of_each_workflow:
+            columns.extend(self._build_latest_of_each_workflow())
+        return columns
+
+    def _build_latest_of_each_workflow(self) -> list[ColumnElement[bool]]:
+        runs = self._runs
+        newer = runs.alias("newer")
+        # The tie on created_at falls to run_id, as the list's order does.
+        is_newer = or_(
+            newer.c.created_at > runs.c.created_at,
+            and_(newer.c.created_at == runs.c.created_at, newer.c.run_id > runs.c.run_id),
+        )
+        newer_run_of_workflow = select(newer.c.run_id).where(
+            newer.c.workflow_name == runs.c.workflow_name,
+            newer.c.project.is_not_distinct_from(runs.c.project),
+            is_newer,
+        )
+        return [runs.c.workflow_name.is_not(None), ~newer_run_of_workflow.exists()]
 
     def _build_held_update(
         self, run_id: str, held_by: str | None, values: dict[str, Any]

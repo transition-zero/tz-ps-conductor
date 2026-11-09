@@ -3104,6 +3104,21 @@ def list_workflow_runs(
 
 
 @router.get(
+    "/projects/{project}/workflows",
+    operation_id="list_workflows",
+    response_model=schemas.WorkflowPage,
+    tags=["workflow-runs"],
+    description=(
+        "Each workflow that a run of the project names, with its newest run, newest first. "
+        "The server stores no workflow, so a workflow is the name that its runs give it."
+    ),
+)
+def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schemas.WorkflowPage:
+    latest_runs = store.list(WorkflowRunFilter(project=project, is_latest_of_each_workflow=True))
+    return schemas.WorkflowPage(items=[_build_workflow(record) for record in latest_runs])
+
+
+@router.get(
     "/workflow-runs/{id}",
     operation_id="get_workflow_run",
     response_model=schemas.WorkflowRun,
@@ -3280,6 +3295,12 @@ def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowR
         started_at=record.started_at,
         finished_at=record.finished_at,
     )
+
+
+def _build_workflow(latest_run: WorkflowRunRecord) -> schemas.Workflow:
+    name = latest_run.request.workflow_name
+    assert name is not None  # the filter keeps no run that names no workflow
+    return schemas.Workflow(name=name, latest_run=_build_workflow_run_resource(latest_run))
 
 
 def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
