@@ -216,7 +216,7 @@ export function tableHeaders(table: CsvTable): string[] | undefined {
  * Reads a CSV, with a second header row (region, then technology) joined into the first,
  * one name per column with a space between the parts. A first-row name over blank cells
  * heads them too, as a merged cell is saved, and a pandas frame's third row, the index
- * name alone, names the time column.
+ * name alone above a timed row, names the time column.
  */
 export function readSeriesTable(text: string): CsvRead {
 	const table = parseCsv(text);
@@ -233,9 +233,13 @@ export function readSeriesTable(text: string): CsvRead {
 	) {
 		return table;
 	}
+	const rest = table.rows.slice(3);
+	const restTime = timeColumnOf({ ...table, rows: rest });
 	const indexName =
 		isHeader(third.cells, table.delimiter) &&
-		third.cells.filter((text) => text.trim() !== "").length === 1
+		third.cells.filter((text) => text.trim() !== "").length === 1 &&
+		cell(third.cells, restTime) !== "" &&
+		readInstant(cell(rest[0]?.cells ?? [], restTime)) !== undefined
 			? third
 			: undefined;
 	const body = table.rows.slice(indexName === undefined ? 2 : 3);

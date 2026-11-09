@@ -376,6 +376,25 @@ test.each([
 	},
 );
 
+test("a two-header file whose first data row has a single label cell keeps that row", async () => {
+	// Arrange
+	arrange(HOURS, ["VIC wind", "VIC solar"], {});
+
+	// Act
+	const dialog = await choose(
+		csv(
+			",VIC,VIC",
+			",wind,solar",
+			"first,,",
+			"second,0.1,0.5",
+			"third,0.2,0.6",
+		),
+	);
+
+	// Assert
+	expect(await dialog.findByText("3 rows · 3 columns")).toBeInTheDocument();
+});
+
 test("a region merged over several columns in the first header row heads each of them", async () => {
 	// Arrange
 	const { patches } = arrange(HOURS, ["VIC wind", "VIC solar", "SA wind"], {});
