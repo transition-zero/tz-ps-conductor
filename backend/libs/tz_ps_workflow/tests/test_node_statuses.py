@@ -906,6 +906,24 @@ def test_the_last_pass_of_a_loop_that_failed_after_every_step_of_the_pass_answer
     ]
 
 
+def test_a_pass_answers_the_reason_of_the_first_step_in_the_path_of_a_condition() -> None:
+    # Arrange
+    condition = _build_condition(
+        "if-short", then=(_build_step("solve-gas"), _build_step("solve-coal")), otherwise=()
+    )
+    graph = WorkflowGraph("order", steps=(_build_loop("loop", condition),))
+    records = [
+        _build_record("loop/1/solve-gas", StepStatus.INFEASIBLE, "the gas is short"),
+        _build_record("loop/1/solve-coal", StepStatus.INFEASIBLE, "the coal is short"),
+    ]
+
+    # Act
+    states = list_pass_statuses(graph, records, WorkflowRunStatus.RUNNING)
+
+    # Assert
+    assert states == [PassState("loop", (1,), NodeStatus.INFEASIBLE, "the gas is short")]
+
+
 def test_a_pass_that_a_cancel_stopped_before_its_end_answers_cancelled(
     steps: types.ModuleType,
 ) -> None:
