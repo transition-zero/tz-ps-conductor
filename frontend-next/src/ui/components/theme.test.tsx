@@ -15,30 +15,31 @@ function stubSystem(dark: boolean) {
 	})) as unknown as typeof window.matchMedia;
 }
 
-afterEach(() => {
-	window.matchMedia = originalMatchMedia;
-	vi.restoreAllMocks();
-});
-
-test("the toggle switches to dark, keeps the choice and offers light", async () => {
-	// Arrange
+function renderToggle() {
 	renderWithQuery(
 		<ThemeProvider>
 			<ThemeToggle />
 		</ThemeProvider>,
 	);
+}
+
+afterEach(() => {
+	window.matchMedia = originalMatchMedia;
+	vi.restoreAllMocks();
+});
+
+test("picking Dark in the menu switches to dark and keeps the choice", async () => {
+	// Arrange
+	renderToggle();
 
 	// Act
-	await userEvent.click(
-		screen.getByRole("button", { name: "Switch to dark theme" }),
-	);
+	await userEvent.click(screen.getByRole("button", { name: "Theme" }));
+	await userEvent.click(await screen.findByRole("radio", { name: "Dark" }));
 
 	// Assert
 	expect(html).toHaveClass("dark");
 	expect(localStorage.getItem("theme")).toBe("dark");
-	expect(
-		screen.getByRole("button", { name: "Switch to light theme" }),
-	).toBeInTheDocument();
+	expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
 });
 
 test("a stored choice is restored", () => {
@@ -46,32 +47,23 @@ test("a stored choice is restored", () => {
 	localStorage.setItem("theme", "dark");
 
 	// Act
-	renderWithQuery(
-		<ThemeProvider>
-			<ThemeToggle />
-		</ThemeProvider>,
-	);
+	renderToggle();
 
 	// Assert
 	expect(html).toHaveClass("dark");
 });
 
-test("with no choice the system preference applies", () => {
+test("with no choice System is picked and the system preference applies", async () => {
 	// Arrange
 	stubSystem(true);
+	renderToggle();
 
 	// Act
-	renderWithQuery(
-		<ThemeProvider>
-			<ThemeToggle />
-		</ThemeProvider>,
-	);
+	await userEvent.click(screen.getByRole("button", { name: "Theme" }));
 
 	// Assert
 	expect(html).toHaveClass("dark");
-	expect(
-		screen.getByRole("button", { name: "Switch to light theme" }),
-	).toBeInTheDocument();
+	expect(await screen.findByRole("radio", { name: "System" })).toBeChecked();
 });
 
 test("the toggle outside the provider fails loudly", () => {

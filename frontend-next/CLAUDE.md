@@ -112,6 +112,7 @@ The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 - **Every user-facing string goes through Lingui,** attributes included: `` t`Run solve` ``
   from `useLingui()` in `@lingui/react/macro`. `<Trans>` only where the message holds
   markup, and `plural` or `<Plural>` for a count, never a hand-rolled `s`.
+  `src/ui` calls Lingui itself rather than taking its labels as props.
 - **The English text is the message's ID.** Write no keys. Editing the English makes a
   new message and orphans its translations. Add `context` only where a translator needs
   it, as "Run" the verb against the noun.
