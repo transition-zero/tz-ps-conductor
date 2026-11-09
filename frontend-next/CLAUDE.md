@@ -101,8 +101,9 @@ Change a row there and in this table together.
 - **A route loads its own data with the SDK's query options,** with no load functions
   between them:
   - `beforeLoad` awaits `ensureQueryData` for what the route cannot render without, and
-    maps a 404 in place: `if (isNotFound(error)) throw notFound(); throw error;`, with
-    `isNotFound` from `@/lib/errors`. A redirect that depends on data goes here too.
+    maps a 404 in place: `if (isApiNotFound(error)) throw notFound(); throw error;`,
+    with `isApiNotFound` from `@/lib/errors`, not the router's `isNotFound`. A redirect
+    that depends on data goes here too.
   - `loader` starts what the page will want with `void queryClient.prefetchQuery(...)`.
   - A component calls `useSuspenseQuery` or `useQuery` with the same options at the call
     site, so the caller sees whether it suspends.

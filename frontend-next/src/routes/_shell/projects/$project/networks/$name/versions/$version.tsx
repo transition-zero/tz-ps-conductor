@@ -4,7 +4,7 @@ import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { isNotFound } from "@/lib/errors";
+import { isApiNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version",
@@ -25,7 +25,7 @@ export const Route = createFileRoute(
 				),
 			]);
 		} catch (error) {
-			if (isNotFound(error)) throw notFound();
+			if (isApiNotFound(error)) throw notFound();
 
 			throw error;
 		}

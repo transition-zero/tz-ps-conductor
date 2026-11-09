@@ -1,7 +1,7 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { NetworkTabs } from "@/features/shell/network-tabs";
-import { isNotFound } from "@/lib/errors";
+import { isApiNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name",
@@ -12,7 +12,7 @@ export const Route = createFileRoute(
 				getGetNetworkQueryOptions(params.project, params.name),
 			);
 		} catch (error) {
-			if (isNotFound(error)) throw notFound();
+			if (isApiNotFound(error)) throw notFound();
 
 			throw error;
 		}
