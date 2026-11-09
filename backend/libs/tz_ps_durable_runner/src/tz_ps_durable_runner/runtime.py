@@ -212,8 +212,7 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
 
 
 def _list_listened_queues(runtime: DurableRuntime, executor_id: str) -> list[str]:
-    """A process without scheduled jobs leaves their queue, or it would take a run it cannot
-    do."""
+    # A new queue goes here too, or no process takes its work.
     queues = [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME, build_run_queue_name(executor_id)]
     if runtime.scheduled_jobs is not None:
         queues.append(SCHEDULED_JOB_QUEUE_NAME)

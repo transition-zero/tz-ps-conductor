@@ -3,19 +3,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
-from typing import Any
 
 import pytest
 from dbos import DBOS
 from tz_ps_durable_runner import start_durable_runtime, stop_durable_runtime
-from tz_ps_durable_runner.runtime import (
-    SCHEDULED_JOB_QUEUE_NAME,
-    run_scheduled_job,
-)
-from tz_ps_ports import ScheduledJob, UnknownScheduledJobError
-
-WorkFactory = Any
-RuntimeFactory = Any
+from tz_ps_durable_runner.runtime import SCHEDULED_JOB_QUEUE_NAME, DurableRuntime, run_scheduled_job
+from tz_ps_ports import ScheduledJob, SolveSteps, UnknownScheduledJobError
 
 JOB = ScheduledJob("remove-deleted-networks", "0 */5 * * * *")
 
@@ -41,7 +34,7 @@ class CountedJobs:
 
 @pytest.fixture()
 def start_with_jobs(
-    runtime_for: RuntimeFactory, recording_work: WorkFactory
+    runtime_for: Callable[..., DurableRuntime], recording_work: Callable[[], SolveSteps]
 ) -> Callable[[CountedJobs | None], None]:
     def start(jobs: CountedJobs | None) -> None:
         start_durable_runtime(runtime_for(recording_work(), scheduled_jobs=jobs))
@@ -146,7 +139,8 @@ def test_only_a_runtime_with_scheduled_jobs_takes_runs_from_their_queue(
     stop_durable_runtime()
 
     # Assert
-    assert [SCHEDULED_JOB_QUEUE_NAME in queues for queues in calls] == [is_listened]
+    (queues,) = calls
+    assert (SCHEDULED_JOB_QUEUE_NAME in queues) is is_listened
 
 
 def test_a_runtime_without_scheduled_jobs_applies_no_schedule(
