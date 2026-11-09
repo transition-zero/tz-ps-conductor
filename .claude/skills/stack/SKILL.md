@@ -261,7 +261,7 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
 
 - `make check`, the root target: lint, the backend, frontend and desktop test suites,
   and the frontend and desktop typecheck and build, as CI runs them.
-- `make -C frontend api`, then `git status --short`, which must print nothing: the
+- `make -C frontend-sdk api`, then `git status --short`, which must print nothing: the
   generated SDK is up to date.
 
 Before a failing test counts as a failure, rerun it on its own. Report both results.

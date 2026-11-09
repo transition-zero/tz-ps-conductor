@@ -298,9 +298,9 @@ run, lowest stack rung first.
    - **A PR ready for review** is never rebased. Pause CodeRabbit on it first, as step 4
      does, then `git merge --no-edit origin/<base>`.
 3. Resolve each conflicting hunk:
-   - **Generated files** (`frontend/src/sdk/generated/`, the generated models and contract
+   - **Generated files** (`frontend-sdk/src/generated/`, the generated models and contract
      components, `uv.lock`, `pnpm-lock.yaml`): take the base's version, then regenerate
-     with the repo's own target (`make -C frontend api`, the backend's models or lock
+     with the repo's own target (`make -C frontend-sdk api`, the backend's models or lock
      target). Never merge a generated file by hand.
    - **A list** (imports, `__all__`, an export index, a changelog): keep both sides' entries.
    - **The two sides change different things in one hunk:** keep both.
@@ -310,7 +310,7 @@ run, lowest stack rung first.
      `needs owner`. Do the same when the conflict is in a path the hard rules below keep
      out of a fix, and the PR's own diff does not already change it.
 4. **Prove it before pushing:** `make lint`, the full suite of each subproject the PR or
-   the resolution touches, and `make -C frontend api` with a clean `git status` when the
+   the resolution touches, and `make -C frontend-sdk api` with a clean `git status` when the
    contract is involved. Check that every hunk of the PR's own diff survived: compare
    `git diff <fork> <old head>` with `git diff origin/<base> HEAD`, where `<fork>` is
    `git merge-base <old head> origin/<base>` taken before step 2 (the
