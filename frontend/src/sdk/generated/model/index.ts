@@ -196,6 +196,7 @@ export * from './networkVersionStatus.ts';
 export * from './newerRelease.ts';
 export * from './pageLimitParameter.ts';
 export * from './pageOffsetParameter.ts';
+export * from './parameterGroup.ts';
 export * from './portFamily.ts';
 export * from './previewedComponent.ts';
 export * from './problemSeverity.ts';

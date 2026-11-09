@@ -78,7 +78,7 @@ test("the columns chosen persist across a reload, and Default columns restores t
 	await main.getByRole("button", { name: "Columns 11 / 46" }).click();
 
 	// Act
-	await page.getByRole("menuitemcheckbox", { name: "Efficiency" }).click();
+	await page.getByRole("checkbox", { name: "Show Efficiency" }).click();
 	await page.keyboard.press("Escape");
 
 	// Assert
@@ -99,7 +99,7 @@ test("the columns chosen persist across a reload, and Default columns restores t
 
 	// Act
 	await main.getByRole("button", { name: "Columns 10 / 46" }).click();
-	await page.getByRole("menuitem", { name: "Default columns" }).click();
+	await page.getByRole("button", { name: "Default columns" }).click();
 
 	// Assert
 	await expect(

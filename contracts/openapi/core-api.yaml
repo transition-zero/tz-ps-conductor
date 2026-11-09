@@ -1942,7 +1942,10 @@ components:
           description: Present only when the read is sent `descriptions=true`.
         fields:
           type: array
-          description: In the order the framework declares them.
+          description: >-
+            By group, in the order of the `group` values. Within a group the inputs come in the
+            framework's order, each followed by the outputs paired with it, and the outputs
+            with no paired input come last.
           items: {$ref: '#/components/schemas/FieldDescription'}
         port_families:
           type: array
@@ -2148,6 +2151,27 @@ components:
       enum: [bool, int, float, string]
       description: The scalar type of the field's value.
 
+    ParameterGroup:
+      type: string
+      enum:
+        - basics
+        - electrical
+        - capacity
+        - costs
+        - operation
+        - storage
+        - unit_commitment
+        - maintenance
+        - emissions
+        - constraint
+        - model_settings
+        - time
+        - spores
+        - results
+      description: >-
+        The section a client lists an attribute under. The members are in
+        column order, and every framework shares them.
+
     SeriesSupport:
       type: string
       enum: [none, optional, required]
@@ -2241,6 +2265,8 @@ components:
         - curve
         - references
         - default_rank
+        - group
+        - paired_input
       properties:
         name:
           type: string
@@ -2291,6 +2317,19 @@ components:
             Where a client shows the field by default, counting from 1 among
             the type's inputs or, for an output, among its outputs; null where
             the field is shown only on request. A framework may rank none.
+        group:
+          oneOf:
+            - $ref: '#/components/schemas/ParameterGroup'
+            - type: 'null'
+          description: >-
+            The group a client lists the field under, or null where the
+            framework assigns none.
+        paired_input:
+          type: [string, 'null']
+          description: >-
+            For an output, the `name` of the input of the same component type
+            that it sits after and shares a group with; null for an input, and
+            for an output with no such input.
 
     RunNetwork:
       type: object

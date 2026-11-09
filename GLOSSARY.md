@@ -64,6 +64,13 @@ _Avoid_: Parameter, setting
 An attribute that only a solve writes, for example the power `p` of a generator.
 _Avoid_: Result field, variable
 
+**Attribute group**:
+The section a client lists an attribute under, one of a fixed list that every framework shares and that the API publishes in column order, for example `capacity` or `unit_commitment`. An attribute has no group until its framework assigns one.
+_Avoid_: Category, section
+
+**`paired_input`**:
+For an output attribute, the input attribute of the same component type that it sits after and shares a group with, for example `p_nom` for `p_nom_opt`.
+
 **Constant**:
 One number that an attribute holds for every snapshot.
 _Avoid_: Static value
