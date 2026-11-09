@@ -1,8 +1,10 @@
+import { useLingui } from "@lingui/react/macro";
 import { MoonIcon, SunIcon } from "lucide-react";
 import { Button } from "./button";
 import { useTheme } from "./theme-provider";
 
 function ThemeToggle() {
+	const { t } = useLingui();
 	const { resolvedTheme, setTheme } = useTheme();
 	const next = resolvedTheme === "dark" ? "light" : "dark";
 
@@ -10,7 +12,9 @@ function ThemeToggle() {
 		<Button
 			variant="ghost"
 			size="sm"
-			aria-label={`Switch to ${next} theme`}
+			aria-label={
+				next === "dark" ? t`Switch to dark theme` : t`Switch to light theme`
+			}
 			onClick={() => setTheme(next)}
 		>
 			{resolvedTheme === "dark" ? <SunIcon /> : <MoonIcon />}
