@@ -6,20 +6,22 @@
 
 Feature: Listing networks and projects by when they were last updated
 
-  Scenario: Every network lists newest-updated first, and a solve moves one to the top
+  Scenario: Every network lists by name or newest-updated first, and a solve moves one to the top
     Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the clock passes a whole second
     And project "zeta" is created
     And network "central" is created in "zeta" on the "pypsa" framework
-    And every network is listed
+    And every network is listed with "sort=-updated_at"
     Then the API answers 200
     And the network listing reads "zeta"/"central", "acme"/"baseline"
+    When every network is listed
+    Then the network listing reads "acme"/"baseline", "zeta"/"central"
     When the clock passes a whole second
     And a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     Then the run succeeded
-    When every network is listed
+    When every network is listed with "sort=-updated_at"
     Then the network listing reads "acme"/"baseline", "zeta"/"central"
     And listed network "acme"/"baseline" was updated when the run's output version was recorded
 
@@ -29,7 +31,7 @@ Feature: Listing networks and projects by when they were last updated
     And network "baseline" is created in "acme" on the "pypsa" framework with timesteps "t1, t2, t3"
     And the clock passes a whole second
     And network "central" is created in "acme" on the "pypsa" framework
-    And every network is listed with "limit=1&offset=1"
+    And every network is listed with "sort=-updated_at&limit=1&offset=1"
     Then the API answers 200
     And the network listing reads "acme"/"baseline"
     And the network listing reports 2 networks in total
@@ -54,7 +56,7 @@ Feature: Listing networks and projects by when they were last updated
     And network "loose" is created in "_unassigned" on the "pypsa" framework
     And project "Beta" is created
     And network "solo" is created in "Beta" on the "pypsa" framework
-    And every network is listed
+    And every network is listed with "sort=-updated_at"
     Then the network listing reads "Beta"/"solo", "_unassigned"/"loose", "acme"/"early", "acme"/"later", "zeta"/"central"
 
   Scenario: An older version reports when that version was recorded

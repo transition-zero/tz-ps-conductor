@@ -190,6 +190,11 @@ class ProjectSort(StrEnum):
     LAST_UPDATED_FIRST = "-last_updated_at"
 
 
+class NetworkSort(StrEnum):
+    NAME = "name"
+    LAST_UPDATED_FIRST = "-updated_at"
+
+
 class ProjectPage(BaseModel):
     items: list[Project]
     total: int

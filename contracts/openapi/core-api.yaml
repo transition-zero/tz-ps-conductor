@@ -3252,16 +3252,18 @@ paths:
       parameters:
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageOffset'
+        - name: sort
+          in: query
+          required: false
+          schema: {type: string, enum: [name, -updated_at], default: name}
       responses:
         '200':
-          description: >-
-            One page of networks, the latest `updated_at` first, ties by project
-            then name.
+          description: One page of networks in `sort` order, ties by project then name.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSummaryPage'}
         '422':
-          description: A paging query outside its bounds.
+          description: A paging query outside its bounds, or an unknown `sort`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

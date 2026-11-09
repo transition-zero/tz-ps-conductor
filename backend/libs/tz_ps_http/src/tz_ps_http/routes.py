@@ -486,23 +486,25 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
     responses=schemas.build_problem_responses(422, 500, 503),
     tags=["networks"],
     description=(
-        "List every project's networks, the one updated last first, ties by project then "
-        "name. A summary carries no time axis, metadata or constraints."
+        "List every project's networks in `sort` order, ties by project then name. A "
+        "summary carries no time axis, metadata or constraints."
     ),
 )
 def list_all_networks(
     projects: ProjectsDep,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
+    sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
 ) -> schemas.NetworkSummaryPage:
     by_key = sorted(
         projects.list_network_records(),
         key=lambda record: (serialize_project_name(record.key.project), record.key.name),
     )
-    newest_first = sorted(by_key, key=lambda record: record.version.created_at, reverse=True)
+    if sort is schemas.NetworkSort.LAST_UPDATED_FIRST:
+        by_key.sort(key=lambda record: record.version.created_at, reverse=True)
     return schemas.NetworkSummaryPage(
-        items=[_build_network_summary(record) for record in newest_first[offset : offset + limit]],
-        total=len(newest_first),
+        items=[_build_network_summary(record) for record in by_key[offset : offset + limit]],
+        total=len(by_key),
         limit=limit,
         offset=offset,
     )
