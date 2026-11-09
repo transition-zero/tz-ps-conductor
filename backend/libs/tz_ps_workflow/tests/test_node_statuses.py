@@ -9,7 +9,16 @@ from typing import Final
 import pytest
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, RUN_SECONDS, get_finished_run
-from tz_ps_workflow import Branch, LoopBody, LoopInput, OnLimit, Output, Var, Workflow, WorkflowRun
+from tz_ps_workflow import (
+    Branch,
+    LoopBody,
+    LoopInput,
+    OnLimit,
+    Output,
+    Var,
+    Workflow,
+    get_workflow_run,
+)
 from tz_ps_workflow.graph import (
     ConditionStep,
     FinishCheck,
@@ -22,11 +31,8 @@ from tz_ps_workflow.graph import (
     WorkflowGraph,
     list_node_statuses,
     list_pass_statuses,
-    read_run_graph,
 )
 from tz_ps_workflow.steps import update_component
-
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
 
 _NODE_STEPS = """\
 import threading
@@ -113,22 +119,6 @@ def _build_supply_body(steps: types.ModuleType) -> LoopBody:
     )
 
 
-def _read_node_statuses(run: WorkflowRun) -> list[NodeState]:
-    return list_node_statuses(*_read_status_inputs(run))
-
-
-def _read_pass_statuses(run: WorkflowRun) -> list[PassState]:
-    return list_pass_statuses(*_read_status_inputs(run))
-
-
-def _read_status_inputs(
-    run: WorkflowRun,
-) -> tuple[WorkflowGraph, list[StepRecord], WorkflowRunStatus]:
-    record = get_workflow_run_store().get(run.run_id)
-    graph = read_run_graph(record, get_object_store())
-    return graph, run.list_step_statuses(), record.status
-
-
 def _list_keys_and_statuses(states: Iterable[NodeState]) -> list[tuple[str, NodeStatus]]:
     return [(state.step_key, state.status) for state in states]
 
@@ -192,7 +182,7 @@ def test_a_node_that_the_run_can_still_reach_answers_not_started(
     # Act
     try:
         assert steps.started.wait(timeout=RUN_SECONDS)
-        states = _read_node_statuses(run)
+        states = run.list_node_statuses()
     finally:
         steps.released.set()
 
@@ -220,7 +210,7 @@ def test_a_step_after_a_failed_check_answers_not_started(steps: types.ModuleType
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-5.0))
 
     # Act
-    states = _read_node_statuses(run)
+    states = run.list_node_statuses()
 
     # Assert
     assert [(state.step_key, state.status, state.detail) for state in states] == [
@@ -229,6 +219,33 @@ def test_a_step_after_a_failed_check_answers_not_started(steps: types.ModuleType
         ("count", NodeStatus.NOT_STARTED, None),
         ("count/1/add", NodeStatus.NOT_STARTED, None),
         ("last", NodeStatus.NOT_STARTED, None),
+    ]
+
+
+def test_a_handle_read_from_storage_answers_the_statuses_from_the_graph_that_the_run_stored(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("stored")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("count", body=_build_counting_body(steps), max_passes=3)
+    )
+    run_id = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0)).run_id
+
+    # Act
+    stored = get_workflow_run(run_id)
+
+    # Assert
+    assert _list_keys_and_statuses(stored.list_node_statuses()) == [
+        ("first", NodeStatus.SUCCEEDED),
+        ("count", NodeStatus.SUCCEEDED),
+        ("count/1/add", NodeStatus.SUCCEEDED),
+        ("count/2/add", NodeStatus.SUCCEEDED),
+    ]
+    assert stored.list_pass_statuses() == [
+        PassState("count", (1,), NodeStatus.SUCCEEDED),
+        PassState("count", (2,), NodeStatus.SUCCEEDED),
     ]
 
 
@@ -258,7 +275,7 @@ def test_a_step_in_the_path_of_a_condition_that_did_not_run_answers_skipped(
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=start))
 
     # Act
-    states = _read_node_statuses(run)
+    states = run.list_node_statuses()
 
     # Assert
     assert _list_keys_and_statuses(states) == [
@@ -287,7 +304,7 @@ def test_a_step_in_the_path_that_did_not_run_answers_skipped_when_an_empty_path_
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-1.0))
 
     # Act
-    states = _read_node_statuses(run)
+    states = run.list_node_statuses()
 
     # Assert
     assert _list_keys_and_statuses(states) == [
@@ -310,7 +327,7 @@ def test_each_pass_of_a_loop_has_its_own_state_with_the_pass_number(
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0, goal=10.0))
 
     # Act
-    states = _read_node_statuses(run)
+    states = run.list_node_statuses()
 
     # Assert
     assert [(state.step_key, state.step_id, state.passes, state.status) for state in states] == [
@@ -341,7 +358,7 @@ def test_a_step_in_a_loop_inside_a_loop_has_the_pass_of_each_loop(
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0))
 
     # Act
-    states = _read_node_statuses(run)
+    states = run.list_node_statuses()
 
     # Assert
     assert [(state.step_key, state.passes, state.status) for state in states] == [
@@ -371,7 +388,7 @@ def test_a_step_after_the_finished_when_test_of_the_last_pass_answers_skipped(
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0, goal=3.5))
 
     # Act
-    states = _read_node_statuses(run)
+    states = run.list_node_statuses()
 
     # Assert
     assert _list_keys_and_statuses(states) == [
@@ -400,7 +417,7 @@ def test_a_condition_in_the_last_pass_of_a_loop_at_its_pass_limit_answers_succee
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-1.0, goal=10.0))
 
     # Act
-    states = _read_node_statuses(run)
+    states = run.list_node_statuses()
 
     # Assert
     assert _list_keys_and_statuses(states) == [
@@ -431,7 +448,7 @@ def test_a_loop_whose_finished_when_test_comes_first_answers_the_pass_that_the_t
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-1.0))
 
     # Act
-    states = _read_node_statuses(run)
+    states = run.list_node_statuses()
 
     # Assert
     assert [(state.step_key, state.passes, state.status) for state in states] == [
@@ -754,7 +771,7 @@ def test_each_pass_answers_infeasible_with_its_reason_until_the_pass_that_the_te
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0))
 
     # Act
-    states = _read_pass_statuses(run)
+    states = run.list_pass_statuses()
 
     # Assert
     assert states == [
@@ -828,7 +845,7 @@ def test_a_pass_with_a_failed_node_answers_failed_with_its_reason(
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-5.0))
 
     # Act
-    states = _read_pass_statuses(run)
+    states = run.list_pass_statuses()
 
     # Assert
     assert states == [
@@ -851,7 +868,7 @@ def test_a_pass_of_a_loop_that_failed_before_the_pass_ran_answers_failed_with_it
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0, limit=0))
 
     # Act
-    states = _read_pass_statuses(run)
+    states = run.list_pass_statuses()
 
     # Assert
     assert states == [
@@ -888,7 +905,7 @@ def test_a_pass_that_a_cancel_stopped_before_its_end_answers_cancelled(
     get_finished_run(run)
 
     # Act
-    states = _read_pass_statuses(run)
+    states = run.list_pass_statuses()
 
     # Assert
     assert states == [PassState("raise-loop", (1,), NodeStatus.CANCELLED)]
@@ -927,7 +944,7 @@ def test_a_pass_that_a_loop_inside_it_stopped_answers_not_converged(
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0, goal=10.0))
 
     # Act
-    states = _read_pass_statuses(run)
+    states = run.list_pass_statuses()
 
     # Assert
     assert states == [
@@ -955,7 +972,7 @@ def test_a_pass_answers_from_its_own_nodes_and_not_from_the_passes_of_a_loop_ins
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=3.0))
 
     # Act
-    states = _read_pass_statuses(run)
+    states = run.list_pass_statuses()
 
     # Assert
     assert states == [
@@ -984,7 +1001,7 @@ def test_a_pass_of_a_loop_in_a_path_that_did_not_run_answers_skipped(
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-1.0))
 
     # Act
-    states = _read_pass_statuses(run)
+    states = run.list_pass_statuses()
 
     # Assert
     assert states == [PassState("count", (1,), NodeStatus.SKIPPED)]
@@ -1003,7 +1020,7 @@ def test_a_pass_of_a_loop_that_has_not_started_answers_not_started(
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-5.0))
 
     # Act
-    states = _read_pass_statuses(run)
+    states = run.list_pass_statuses()
 
     # Assert
     assert states == [PassState("count", (1,), NodeStatus.NOT_STARTED)]
@@ -1023,7 +1040,7 @@ def test_a_pass_that_the_finished_when_test_ended_before_its_first_step_answers_
     run = get_finished_run(workflow.run(project=RUN_PROJECT, start=-1.0))
 
     # Act
-    states = _read_pass_statuses(run)
+    states = run.list_pass_statuses()
 
     # Assert
     assert states == [

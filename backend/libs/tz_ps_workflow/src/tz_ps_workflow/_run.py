@@ -9,8 +9,11 @@ from typing import Any, Final
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import StepRecord, WorkflowRunState
+from tz_ps_models import StepRecord, WorkflowRunState, WorkflowRunStatus
 
+from tz_ps_workflow._graph import WorkflowGraph
+from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
+from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_outputs import StepOutputs
 
@@ -19,9 +22,10 @@ DEFAULT_POLL_SECONDS: Final = 1.0
 
 @dataclass(frozen=True)
 class RunContents:
-    """What a handle reads through the run's stored code: the values, the solve params and the
-    step outputs."""
+    """What a handle reads through the run's stored code: the graph, the values, the solve
+    params and the step outputs."""
 
+    graph: WorkflowGraph
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     outputs: StepOutputs
@@ -38,9 +42,10 @@ class WorkflowRun:
         load_contents: Callable[[], RunContents],
         ended: Future[None] | None,
     ) -> None:
-        """``load_contents`` runs on the first read of the values or an output, so the status
-        reads also where the stored code cannot be parsed. ``ended`` ends when this process
-        ends the run, and is ``None`` for a run that this process did not start."""
+        """``load_contents`` runs on the first read of the values, an output or the node or
+        pass statuses, so the status reads also where the stored code cannot be parsed.
+        ``ended`` ends when this process ends the run, and is ``None`` for a run that this
+        process did not start."""
         self._run_id = run_id
         self._store = store
         self._load_contents = load_contents
@@ -76,10 +81,27 @@ class WorkflowRun:
     def list_step_statuses(self) -> list[StepRecord]:
         return self._store.list_steps(self._run_id)
 
+    def list_node_statuses(self) -> list[NodeState]:
+        """``tz_ps_workflow.graph.list_node_statuses`` for the graph that the run stored."""
+        return list_node_statuses(*self._read_status_inputs())
+
+    def list_pass_statuses(self) -> list[PassState]:
+        """``tz_ps_workflow.graph.list_pass_statuses`` for the graph that the run stored."""
+        return list_pass_statuses(*self._read_status_inputs())
+
     def get_step_output(self, step_key: str) -> object:
         """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
         keeps none, so it raises StepOutputNotRecordedError."""
         return self._get_contents().outputs.read_output(step_key)
+
+    def _read_status_inputs(
+        self,
+    ) -> tuple[WorkflowGraph, list[StepRecord], WorkflowRunStatus]:
+        graph = self._get_contents().graph
+        # The status goes first: a run that ends between the reads then shows as running, not
+        # as ended without its last step records.
+        status = self.get_status().status
+        return graph, self.list_step_statuses(), status
 
     def _get_contents(self) -> RunContents:
         if self._contents is None:
