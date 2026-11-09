@@ -1,5 +1,6 @@
-"""The duals of the custom constraints that have a row per cell, and whether each cell
-binds, as run values. A single-row constraint keeps both in the network metadata."""
+"""The dual, value and slack of each cell of the custom constraints that have a row per
+cell, and whether it binds, as run values. A single-row constraint keeps them in the
+network metadata."""
 
 from __future__ import annotations
 
@@ -40,7 +41,11 @@ def build_constraint_values(
         constraint = found.constraint
         if not constraint.foreach or not set(constraint.dimensions) <= _COMPONENT_DIMENSIONS:
             continue
-        kinds = [(RunValueKind.BINDING, found.binding)]
+        kinds = [
+            (RunValueKind.BINDING, found.binding),
+            (RunValueKind.VALUE, found.value),
+            (RunValueKind.SLACK, found.slack),
+        ]
         if found.dual is not None:
             kinds.append((RunValueKind.DUAL, found.dual))
         for kind, values in kinds:

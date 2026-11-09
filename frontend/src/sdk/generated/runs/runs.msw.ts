@@ -65,6 +65,7 @@ import type {
 import type {
   DerivedValueResults,
   MeasureQuery,
+  NetworkDerivedValues,
   Run,
   RunComparison,
   RunComparisonQuery,
@@ -76,6 +77,7 @@ import type {
 } from '../model';
 
 import {
+  getCalculateRunDerivedValuesResponseMock,
   getCancelRunResponseMock,
   getCompareRunsResponseMock,
   getCreateRunResponseMock,
@@ -87,7 +89,7 @@ import {
   getQueryRunMeasuresResponseMock
 } from './runs.faker.ts';
 
-export { getCreateRunResponseMock, getListRunsResponseMock, getCompareRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock, getGetRunDerivedValuesResponseMock, getQueryRunMeasuresResponseMock } from './runs.faker.ts';
+export { getCreateRunResponseMock, getListRunsResponseMock, getCompareRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock, getGetRunDerivedValuesResponseMock, getCalculateRunDerivedValuesResponseMock, getQueryRunMeasuresResponseMock } from './runs.faker.ts';
 
 
 export const getCreateRunMockHandler = (overrideResponse?: Run | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }, RunCreate>>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
@@ -186,6 +188,18 @@ export const getGetRunDerivedValuesMockHandler = (overrideResponse?: DerivedValu
   }, options)
 }
 
+export const getCalculateRunDerivedValuesMockHandler = (overrideResponse?: DerivedValueResults | ((info: Parameters<HttpResponseResolver<{ id: string }, NetworkDerivedValues>>[0]) => Promise<DerivedValueResults> | DerivedValueResults), options?: RequestHandlerOptions) => {
+  return http.post<{ id: string }, NetworkDerivedValues>('*/runs/:id/derived-values\\:calculate', async (info: Parameters<HttpResponseResolver<{ id: string }, NetworkDerivedValues>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCalculateRunDerivedValuesResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getQueryRunMeasuresMockHandler = (overrideResponse?: RunMeasures | ((info: Parameters<HttpResponseResolver<{ id: string }, MeasureQuery>>[0]) => Promise<RunMeasures> | RunMeasures), options?: RequestHandlerOptions) => {
   return http.post<{ id: string }, MeasureQuery>('*/runs/:id/measures\\:query', async (info: Parameters<HttpResponseResolver<{ id: string }, MeasureQuery>>[0]) => {
 
@@ -206,5 +220,6 @@ export const getRunsMock = () => [
   getGetRunLogMockHandler(),
   getGetRunResultsMockHandler(),
   getGetRunDerivedValuesMockHandler(),
+  getCalculateRunDerivedValuesMockHandler(),
   getQueryRunMeasuresMockHandler()
 ]

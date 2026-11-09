@@ -679,16 +679,18 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 	await expect(main.getByRole("list", { name: "Timeline" })).toContainText(
 		"Finished",
 	);
-	await main.getByRole("tab", { name: "Results" }).click();
+	const output = main.getByRole("region", { name: "Output version" });
+	await expect(output).toContainText("Solved from v3 update series");
+	await output.getByRole("link", { name: "Components" }).click();
 	await expect(
-		main.getByRole("region", { name: "Output version" }),
-	).toContainText("Solved from v3 update series");
-	await expect(
-		main.getByRole("button", { name: "Open the marginal_price series of ES" }),
+		main.getByRole("button", { name: "Open the p series of ES" }),
 	).toHaveText("Series · 24");
 
 	// Act
-	await header.getByRole("link", { name: `${project} / ${network}` }).click();
+	await page
+		.getByRole("navigation", { name: "breadcrumb" })
+		.getByRole("link", { name: network, exact: true })
+		.click();
 
 	// Assert
 	await expect(

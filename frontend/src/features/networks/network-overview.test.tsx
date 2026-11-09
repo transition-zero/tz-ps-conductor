@@ -19,7 +19,7 @@ import {
 	version,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, within } from "#/test/render";
+import { renderWithRouter, screen, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
 
 const PAGE = "/projects/Iberia%202035/networks/iberia-base";
@@ -52,11 +52,15 @@ function solved(id: string, versionId: string, submittedAt: string) {
 function arrange(
 	runs: ReturnType<typeof run>[],
 	history: Parameters<typeof capabilities>[0] = "kept",
+	overrides: Parameters<typeof network>[2] = {},
 ) {
 	server.use(
 		getGetCapabilitiesMockHandler(capabilities(history)),
 		getGetNetworkMockHandler(
-			network("Iberia 2035", "iberia-base", { version_id: "v-2" }),
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-2",
+				...overrides,
+			}),
 		),
 		getListNetworkVersionsMockHandler({ items: [V2, V1] }),
 		getListRunsMockHandler(runPage(runs)),
@@ -69,7 +73,16 @@ function region(name: string) {
 
 test("the latest run card shows the objective and solve time, and links to the results", async () => {
 	// Arrange
-	arrange([solved("r-1", "v-2", "2026-10-23T09:00:00Z")]);
+	arrange([solved("r-1", "v-2", "2026-10-23T09:00:00Z")], "kept", {
+		component_counts: { generators: 3 },
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -79,9 +92,11 @@ test("the latest run card shows the objective and solve time, and links to the r
 	const card = region("Latest run");
 	expect(await card.findByText("1,234.5")).toBeInTheDocument();
 	expect(card.getByText(/2m 41s/)).toBeInTheDocument();
-	expect(card.getByRole("link", { name: "View results" })).toHaveAttribute(
-		"href",
-		"/runs/r-1?tab=results",
+	await waitFor(() =>
+		expect(card.getByRole("link", { name: "View results" })).toHaveAttribute(
+			"href",
+			"/projects/Iberia%202035/networks/iberia-base/components/generators?version=v-2",
+		),
 	);
 	expect(card.queryByText(/changed since/)).not.toBeInTheDocument();
 });
@@ -89,6 +104,77 @@ test("the latest run card shows the objective and solve time, and links to the r
 test("the latest run card says when the network has changed since the run", async () => {
 	// Arrange
 	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Latest run" });
+	expect(
+		await region("Latest run").findByText(
+			"The network has changed since this run.",
+		),
+	).toBeInTheDocument();
+});
+
+test("the latest run card says nothing has changed after a derived-values save, which keeps the run's results", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")], "kept", {
+		results_run_id: "r-1",
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Latest run" });
+	expect(await region("Latest run").findByText("1,234.5")).toBeVisible();
+	expect(
+		region("Latest run").queryByText("The network has changed since this run."),
+	).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("link", { name: "Changed since the last run" }),
+	).not.toBeInTheDocument();
+});
+
+test("the latest run card says the network has changed after an input edit, which holds no results", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")], "kept", {
+		results_run_id: null,
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Latest run" });
+	expect(
+		await region("Latest run").findByText(
+			"The network has changed since this run.",
+		),
+	).toBeInTheDocument();
+	expect(
+		screen.getByRole("link", { name: "Changed since the last run" }),
+	).toBeVisible();
+});
+
+test("the latest run card still says the network has changed with a draft over the run's results", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-2", "2026-10-23T09:00:00Z")], "kept", {
+		results_run_id: "r-1",
+	});
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 3600 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "v-2" },
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -186,7 +272,7 @@ test("the history is one timeline, newest first, led by the current version", as
 	expect(entries[2]).toMatch(/^v1 Imported/);
 	expect(
 		region("History").getByRole("link", { name: "View results" }),
-	).toHaveAttribute("href", "/runs/r-1?tab=results");
+	).toHaveAttribute("href", "/runs/r-1");
 });
 
 test("a version shows its date without Saved", async () => {
@@ -313,7 +399,7 @@ test("a current results version leads the history under a short title, with its 
 	expect(within(list).queryByText("Run succeeded")).not.toBeInTheDocument();
 	expect(
 		within(entryAt(list, 0)).getByRole("link", { name: "View results" }),
-	).toHaveAttribute("href", `/runs/${RUN_ID}?tab=results`);
+	).toHaveAttribute("href", `/runs/${RUN_ID}`);
 });
 
 test("a linear history draws one lane", async () => {
@@ -710,4 +796,18 @@ test("each component type is a tile with its count and how many input series it 
 			"No series",
 		),
 	).toBeInTheDocument();
+});
+
+test("the network page links to its statistics in place of listing custom statistics", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Open statistics" }),
+	).toHaveAttribute("href", `${PAGE}/statistics`);
+	expect(screen.queryByText("Add custom statistic")).toBeNull();
 });
