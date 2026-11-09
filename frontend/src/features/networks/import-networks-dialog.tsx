@@ -1,5 +1,7 @@
 import { FileIcon, FolderOpenIcon, SpinnerIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import {
 	type ReactNode,
 	type RefObject,
@@ -20,8 +22,6 @@ import {
 	type LeftOutFile,
 } from "#/lib/collect-files";
 import { plural } from "#/lib/format-number";
-import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
-import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import { CheckTree } from "#/ui/components/check-tree";

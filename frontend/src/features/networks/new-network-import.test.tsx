@@ -1,19 +1,19 @@
 import { File as NodeFile } from "node:buffer";
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import type { NetworkImport } from "#/sdk/generated/model/networkImport";
+import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
 import {
 	componentTypeSummary,
 	componentTypeSummaryPage,

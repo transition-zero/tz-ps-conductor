@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import { useEffect, useRef } from "react";
 import { useDraft } from "#/features/components/use-draft";
 import { isInFlight } from "#/features/runs/run-format";
-import type { Network } from "#/sdk/generated/model/network";
-import type { Run } from "#/sdk/generated/model/run";
 import { Button } from "#/ui/components/button";
 import { Skeleton } from "#/ui/components/skeleton";
 import {

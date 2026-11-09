@@ -5,6 +5,12 @@ import {
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import type { CheckedConstraint } from "@tz-ps-composer/sdk/generated/model/checkedConstraint";
+import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
+import type { ConstraintResult } from "@tz-ps-composer/sdk/generated/model/constraintResult";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { useWriteNetworkConstraints } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetFrameworkQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { problemSlug, readProblem } from "#/features/forms/problem";
@@ -12,12 +18,6 @@ import { track } from "#/features/product-tips/track";
 import { ifMatch } from "#/features/series/series-write";
 import { ExpressionText } from "#/lib/expressions/expression-text";
 import { plural } from "#/lib/format-number";
-import type { CheckedConstraint } from "#/sdk/generated/model/checkedConstraint";
-import type { Constraint } from "#/sdk/generated/model/constraint";
-import type { ConstraintResult } from "#/sdk/generated/model/constraintResult";
-import type { Network } from "#/sdk/generated/model/network";
-import { useWriteNetworkConstraints } from "#/sdk/generated/networks/networks";
-import { getGetFrameworkQueryOptions } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";

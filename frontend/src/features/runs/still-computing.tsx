@@ -1,4 +1,4 @@
-import type { UnavailableMeasure } from "#/sdk/generated/model/unavailableMeasure";
+import type { UnavailableMeasure } from "@tz-ps-composer/sdk/generated/model/unavailableMeasure";
 
 function listed(names: readonly string[]): string {
 	if (names.length < 2) {

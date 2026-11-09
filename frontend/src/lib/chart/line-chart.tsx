@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { formatDate } from "#/lib/format-date";
 import { formatNumber } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { Button } from "#/ui/components/button";
 import {
 	type ChartLines,

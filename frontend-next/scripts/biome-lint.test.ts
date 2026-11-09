@@ -92,9 +92,9 @@ test("src/ui importing a route fails", () => {
 });
 
 test.each([
-	["src/components", "@/sdk/client"],
+	["src/ui", "@tz-ps-composer/sdk/client"],
+	["src/components", "@tz-ps-composer/sdk/client"],
 	["src/hooks", "@/ui/button"],
-	["src/sdk", "@/lib/utils"],
 ])("%s importing %s fails", (dir, path) => {
 	// Arrange
 	const file = `${dir}/fixture.tsx`;

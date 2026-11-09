@@ -1,4 +1,11 @@
 import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import {
+	getNetworkOutputSeriesCsv,
+	getNetworkSeriesCsv,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
 import type { TypeNames } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
@@ -6,13 +13,6 @@ import { track } from "#/features/product-tips/track";
 import { formatCount, plural } from "#/lib/format-number";
 import { progressToast } from "#/lib/progress-toast";
 import { saveFile } from "#/lib/save-file";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
-import {
-	getNetworkOutputSeriesCsv,
-	getNetworkSeriesCsv,
-} from "#/sdk/generated/networks/networks";
 import { Button } from "#/ui/components/button";
 import { ImportSheetDialog } from "./import-sheet-dialog";
 import type { SeriesCells, SeriesDraft } from "./series-draft";

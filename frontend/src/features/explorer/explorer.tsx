@@ -5,6 +5,8 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
+import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { cn } from "cn";
 import { useState } from "react";
 import { NetworkNode } from "#/features/explorer/network-node";
@@ -32,8 +34,6 @@ import {
 	reservedNetworksQueryOptions,
 	shownProjectNames,
 } from "#/features/projects/reserved-project";
-import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
-import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
 	DropdownMenu,
 	DropdownMenuContent,

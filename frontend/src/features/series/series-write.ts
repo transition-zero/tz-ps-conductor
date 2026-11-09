@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { isNetworkQuery } from "#/features/networks/network-query";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 
 export function ifMatch(
 	version: Network["version_id"],

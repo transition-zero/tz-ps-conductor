@@ -29,6 +29,9 @@ importers:
       '@tanstack/react-router':
         specifier: ^1.170.46
         version: 1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@tz-ps-composer/sdk':
+        specifier: file:../frontend-sdk
+        version: file:../frontend-sdk(@tanstack/react-query@5.106.1(@types/react@19.3.0)(react@19.3.1))
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1065,6 +1068,19 @@ packages:
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [win32]
+
+  '@tz-ps-composer/sdk@file:../frontend-sdk':
+    resolution: {directory: ../frontend-sdk, type: directory}
+    engines: {node: '>=24'}
+    peerDependencies:
+      '@faker-js/faker': ^10.0.0
+      '@tanstack/react-query': ^5.105.0
+      msw: ^3.0.0
+    peerDependenciesMeta:
+      '@faker-js/faker':
+        optional: true
+      msw:
+        optional: true
 
   '@vitejs/plugin-react@6.2.1':
     resolution: {integrity: sha512-9KyWCij3r0+qLG3Q62vBmv0VyevmYibAtxaCIVK9o0k6CXgaajZRIe8tpfchQcdZArJ5b/7OrIz4W3b2uxVRDA==}
@@ -3357,6 +3373,10 @@ snapshots:
 
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
+
+  '@tz-ps-composer/sdk@file:../frontend-sdk(@tanstack/react-query@5.106.1(@types/react@19.3.0)(react@19.3.1))':
+    dependencies:
+      '@tanstack/react-query': 5.106.1(@types/react@19.3.0)(react@19.3.1)
 
   '@vitejs/plugin-react@6.2.1(vite@8.3.6(@types/node@26.6.6)(jiti@2.7.0))':
     dependencies:

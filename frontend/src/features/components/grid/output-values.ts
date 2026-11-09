@@ -1,4 +1,4 @@
-import type { ComponentOutputs } from "#/sdk/generated/model/componentOutputs";
+import type { ComponentOutputs } from "@tz-ps-composer/sdk/generated/model/componentOutputs";
 
 // The outputs by component then attribute, and the lengths of the longer ones by
 // attribute then component, leaving out the components in `skip`.

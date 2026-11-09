@@ -2,8 +2,8 @@
 
 The redesign of Composer's React SPA, built beside `frontend/` until it replaces it. It
 is for local development and CI only: the desktop app, the image, the wheel and the
-release workflows build from `frontend/`. No code is shared or mirrored between the two
-trees.
+release workflows build from `frontend/`. The two trees share only `frontend-sdk/`, the
+API SDK both depend on; its `CLAUDE.md` holds its rules.
 
 The root `CLAUDE.md` holds what spans the subprojects: pre-commit, secrets, specs,
 comments and docstrings. `.github/CLAUDE.md` holds the rules every workflow follows.
@@ -54,33 +54,38 @@ concrete demands it.
 
     routes -> features -> { components -> ui, sdk }
 
-| Layer            | May import                                                             |
-| ---------------- | ---------------------------------------------------------------------- |
-| `src/ui`         | `src/ui`, `src/hooks`, `src/lib/utils.ts`                              |
-| `src/components` | `src/components`, `src/ui`, `src/hooks`, `src/lib/utils.ts`            |
-| `src/hooks`      | `src/hooks`, `src/lib/utils.ts`                                        |
-| `src/sdk`        | only `src/sdk`                                                         |
-| `src/lib`        | `src/lib`, `src/ui`, `src/components`, `src/hooks`, `src/sdk`          |
-| `src/features`   | `src/features`, `src/lib`, `src/ui`, `src/components`, `src/hooks`, `src/sdk` |
-| `src/routes`     | anything but `src/test`                                                |
-| `src/*.ts(x)`    | anything but `src/features` and `src/test`                             |
-| `src/test`       | anything                                                               |
+The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
+
+| Layer            | May import                                                                  |
+| ---------------- | --------------------------------------------------------------------------- |
+| `src/ui`         | `src/ui`, `src/hooks`, `src/lib/utils.ts`                                   |
+| `src/components` | `src/components`, `src/ui`, `src/hooks`, `src/lib/utils.ts`                 |
+| `src/hooks`      | `src/hooks`, `src/lib/utils.ts`                                             |
+| `src/lib`        | `src/lib`, `src/ui`, `src/components`, `src/hooks`, the SDK                 |
+| `src/features`   | `src/features`, `src/lib`, `src/ui`, `src/components`, `src/hooks`, the SDK |
+| `src/routes`     | anything but `src/test`                                                     |
+| `src/*.ts(x)`    | anything but `src/features` and `src/test`                                  |
+| `src/test`       | anything                                                                    |
 
 `src/lib/utils.ts` imports nothing from `src/`, since `src/ui` imports it. `biome.json`
-holds each restricted row, and `src/lib/utils.ts`, as one `noRestrictedImports` override.
+holds each restricted row, and `src/lib/utils.ts`, as one `noRestrictedImports` override;
+the `src/ui`, `src/components` and `src/hooks` ones ban `@tz-ps-composer/sdk`.
 Change a row there and in this table together.
 
 - **Biome bans no package that isn't installed here.** When a package is added that must
   not be used somewhere, its ban comes with it.
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
   it,** so a global ban goes in the top level and every override.
-- **The overrides see only `@/` paths.** Cross a layer through `@/`; a relative import
-  that climbs into another layer is not caught.
+- **Only tests import the SDK's `*.msw` and `*.faker` files.** The last overrides in
+  `biome.json` repeat the top-level list and each layer's list with that ban, for every
+  file but `*.test.ts(x)` and `src/test/**`. A new layer override, and a new global ban,
+  needs its twin there.
+- **The overrides see only `@/` paths, and the SDK's package name.** Cross a layer
+  through `@/`; a relative import that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
-  own layer's row: a `src/ui` test may not mock `src/sdk`.
-- `src/ui` and `src/sdk` import nothing outside `src/`. They are packages in waiting; keep
-  them extractable by `git mv`, `src/ui` with `src/hooks`, `src/lib/utils.ts` and
-  `src/styles.css`.
+  own layer's row: a `src/ui` test may not mock the SDK.
+- `src/ui` imports nothing outside `src/`. It is a package in waiting; keep it
+  extractable by `git mv` with `src/hooks`, `src/lib/utils.ts` and `src/styles.css`.
 - `src/ui`, `src/components` and `src/hooks` hold no data fetching and no domain types. A
   component that knows about a `Network`, a `Run` or a `Component` belongs in
   `src/features`.

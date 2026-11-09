@@ -1,15 +1,15 @@
-import { HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
-import type { Network } from "#/sdk/generated/model/network";
-import type { UnavailableMeasure } from "#/sdk/generated/model/unavailableMeasure";
-import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
-import { getGetFrameworkMeasuresMockHandler } from "#/sdk/generated/registry/registry.msw";
+import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { UnavailableMeasure } from "@tz-ps-composer/sdk/generated/model/unavailableMeasure";
+import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getGetFrameworkMeasuresMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
 	getListRunsMockHandler,
-} from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
 import { expressionOf } from "#/test/expression";
 import { measureDescription, network, run, runPage } from "#/test/fixtures";

@@ -13,12 +13,10 @@
 			"**/index.html",
 			"**/vite.config.ts",
 			"**/lingui.config.ts",
-			"**/orval.config.ts",
 			"**/scripts/**/*",
 			"**/e2e/**/*",
 			"**/playwright.config.ts",
 			"!**/src/routeTree.gen.ts",
-			"!**/src/sdk/generated",
 			"!**/src/styles.css",
 			"!**/playwright-report",
 			"!**/test-results"
@@ -88,8 +86,8 @@
 										"message": "src/ui fetches no data."
 									},
 									{
-										"group": ["@/sdk", "@/sdk/**"],
-										"message": "src/ui may not import src/sdk."
+										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
+										"message": "src/ui may not import @tz-ps-composer/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
@@ -143,8 +141,8 @@
 										"message": "src/components fetches no data."
 									},
 									{
-										"group": ["@/sdk", "@/sdk/**"],
-										"message": "src/components may not import src/sdk."
+										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
+										"message": "src/components may not import @tz-ps-composer/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
@@ -194,8 +192,8 @@
 										"message": "src/hooks fetches no data."
 									},
 									{
-										"group": ["@/sdk", "@/sdk/**"],
-										"message": "src/hooks may not import src/sdk."
+										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
+										"message": "src/hooks may not import @tz-ps-composer/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
@@ -227,49 +225,6 @@
 									"fetch": "src/hooks fetches no data.",
 									"XMLHttpRequest": "src/hooks fetches no data."
 								}
-							}
-						}
-					}
-				}
-			}
-		},
-		{
-			"includes": ["**/src/sdk/**"],
-			"linter": {
-				"rules": {
-					"style": {
-						"noRestrictedImports": {
-							"level": "error",
-							"options": {
-								"paths": {
-									"cn": "Import cn from @/lib/utils, which knows the tokens."
-								},
-								"patterns": [
-									{
-										"group": ["@/ui", "@/ui/**"],
-										"message": "src/sdk may not import src/ui."
-									},
-									{
-										"group": ["@/components", "@/components/**"],
-										"message": "src/sdk may not import src/components."
-									},
-									{
-										"group": ["@/hooks", "@/hooks/**"],
-										"message": "src/sdk may not import src/hooks."
-									},
-									{
-										"group": ["@/lib", "@/lib/**"],
-										"message": "src/sdk may not import src/lib."
-									},
-									{
-										"group": ["@/features", "@/features/**"],
-										"message": "src/sdk may not import src/features."
-									},
-									{
-										"group": ["@/routes", "@/routes/**"],
-										"message": "src/sdk may not import src/routes."
-									}
-								]
 							}
 						}
 					}
@@ -341,6 +296,347 @@
 									{
 										"group": ["@/routes", "@/routes/**"],
 										"message": "src/features may not import src/routes."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/**/*",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
+								"patterns": [
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/ui/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
+								"patterns": [
+									{
+										"group": [
+											"@tanstack/react-query",
+											"@tanstack/react-query/**"
+										],
+										"message": "src/ui fetches no data."
+									},
+									{
+										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
+										"message": "src/ui may not import @tz-ps-composer/sdk."
+									},
+									{
+										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
+										"message": "src/ui may import only @/lib/utils from src/lib."
+									},
+									{
+										"group": ["@/components", "@/components/**"],
+										"message": "src/ui may not import src/components."
+									},
+									{
+										"group": ["@/features", "@/features/**"],
+										"message": "src/ui may not import src/features."
+									},
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/ui may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						},
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "src/ui fetches no data.",
+									"XMLHttpRequest": "src/ui fetches no data."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/components/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
+								"patterns": [
+									{
+										"group": [
+											"@tanstack/react-query",
+											"@tanstack/react-query/**"
+										],
+										"message": "src/components fetches no data."
+									},
+									{
+										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
+										"message": "src/components may not import @tz-ps-composer/sdk."
+									},
+									{
+										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
+										"message": "src/components may import only @/lib/utils from src/lib."
+									},
+									{
+										"group": ["@/features", "@/features/**"],
+										"message": "src/components may not import src/features."
+									},
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/components may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						},
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "src/components fetches no data.",
+									"XMLHttpRequest": "src/components fetches no data."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/hooks/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
+								"patterns": [
+									{
+										"group": [
+											"@tanstack/react-query",
+											"@tanstack/react-query/**"
+										],
+										"message": "src/hooks fetches no data."
+									},
+									{
+										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
+										"message": "src/hooks may not import @tz-ps-composer/sdk."
+									},
+									{
+										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
+										"message": "src/hooks may import only @/lib/utils from src/lib."
+									},
+									{
+										"group": ["@/ui", "@/ui/**"],
+										"message": "src/hooks may not import src/ui."
+									},
+									{
+										"group": ["@/components", "@/components/**"],
+										"message": "src/hooks may not import src/components."
+									},
+									{
+										"group": ["@/features", "@/features/**"],
+										"message": "src/hooks may not import src/features."
+									},
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/hooks may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						},
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "src/hooks fetches no data.",
+									"XMLHttpRequest": "src/hooks fetches no data."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/lib/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
+								"patterns": [
+									{
+										"group": ["@/features", "@/features/**"],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/lib may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/lib/utils.ts",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
+								"patterns": [
+									{
+										"group": ["@/**"],
+										"message": "src/lib/utils.ts imports nothing from src/: src/ui imports it."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/features/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
+								"patterns": [
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/features may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
 									}
 								]
 							}

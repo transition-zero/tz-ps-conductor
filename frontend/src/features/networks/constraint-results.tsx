@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ConstraintResult } from "@tz-ps-composer/sdk/generated/model";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getGetNetworkResultsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import type { ReactNode } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { formatCell } from "#/features/runs/cells";
-import type { ConstraintResult } from "#/sdk/generated/model";
-import type { Network } from "#/sdk/generated/model/network";
-import { getGetNetworkResultsQueryOptions } from "#/sdk/generated/networks/networks";
-import { getGetFrameworkComponentTypeQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import { BindingSummary } from "./constraint-cells";
 

@@ -1,5 +1,10 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, redirect, useNavigate } from "@tanstack/react-router";
+import {
+	getGetNetworkSuspenseQueryOptions,
+	getGetNetworkVersionSuspenseQueryOptions,
+	getListNetworkVersionsSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
 import { NetworkConstraints } from "#/features/networks/network-constraints";
 import { NetworkStatus } from "#/features/networks/network-status";
@@ -7,11 +12,6 @@ import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog"
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { shortId } from "#/lib/short-id";
-import {
-	getGetNetworkSuspenseQueryOptions,
-	getGetNetworkVersionSuspenseQueryOptions,
-	getListNetworkVersionsSuspenseQueryOptions,
-} from "#/sdk/generated/networks/networks";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import {

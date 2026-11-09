@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
-import type { ComparedMeasure } from "#/sdk/generated/model/comparedMeasure";
-import type { ComparedRun } from "#/sdk/generated/model/comparedRun";
-import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
-import type { RunComparison } from "#/sdk/generated/model/runComparison";
-import type { RunComparisonQuery } from "#/sdk/generated/model/runComparisonQuery";
-import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import type { ComparedMeasure } from "@tz-ps-composer/sdk/generated/model/comparedMeasure";
+import type { ComparedRun } from "@tz-ps-composer/sdk/generated/model/comparedRun";
+import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
+import type { RunComparison } from "@tz-ps-composer/sdk/generated/model/runComparison";
+import type { RunComparisonQuery } from "@tz-ps-composer/sdk/generated/model/runComparisonQuery";
+import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { describe, expect, test } from "vitest";
 import {
 	capabilities,
 	componentTypeSummary,

@@ -13,11 +13,13 @@ as Layout does below.
 tz-ps-composer/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md: its rules.
   frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md: its rules.
+  frontend-sdk/  # the API SDK both frontends depend on (pnpm + Orval). See
+                 # frontend-sdk/CLAUDE.md: how it is generated and refreshed.
   frontend-next/  # the redesign (React SPA, pnpm + Vite). See frontend-next/CLAUDE.md: its rules.
   desktop/       # Electron shell that runs the backend (pnpm). See desktop/CLAUDE.md:
                  # its traps and dependency rule.
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
-                 # and the frontend generates its client from it
+                 # and frontend-sdk generates the client from it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
   deploy/        # the image's config file for each DATABASE, and entrypoint.sh
   Dockerfile     # the full-stack image: frontend, release wheel, slim runtime
