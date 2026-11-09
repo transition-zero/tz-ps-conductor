@@ -7,7 +7,12 @@ from datetime import UTC, datetime
 import pytest
 from dbos import DBOS
 from tz_ps_durable_runner import start_durable_runtime, stop_durable_runtime
-from tz_ps_durable_runner.runtime import SCHEDULED_JOB_QUEUE_NAME, DurableRuntime, run_scheduled_job
+from tz_ps_durable_runner.runtime import (
+    MAX_PARTS_PER_SCHEDULED_RUN,
+    SCHEDULED_JOB_QUEUE_NAME,
+    DurableRuntime,
+    run_scheduled_job,
+)
 from tz_ps_ports import ScheduledJob, SolveSteps, UnknownScheduledJobError
 
 JOB = ScheduledJob("remove-deleted-networks", "0 */5 * * * *")
@@ -58,6 +63,24 @@ def test_a_scheduled_job_runs_a_part_at_a_time_until_nothing_is_left(
 
     # Assert
     assert jobs.runs == [JOB.name] * 3
+
+
+def test_a_scheduled_run_stops_at_its_part_limit(
+    start_with_jobs: Callable[[CountedJobs | None], None],
+    run_through_dbos: Callable[..., None],
+) -> None:
+    # Arrange
+    jobs = CountedJobs(parts=MAX_PARTS_PER_SCHEDULED_RUN + 1)
+    start_with_jobs(jobs)
+
+    # Act
+    try:
+        run_through_dbos(run_scheduled_job, FIRED_AT, JOB.name)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert len(jobs.runs) == MAX_PARTS_PER_SCHEDULED_RUN
 
 
 def test_a_run_of_a_job_no_backend_holds_ends_with_a_warning(

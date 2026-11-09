@@ -65,6 +65,9 @@ _RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
 # One worker: the backfill works out one run's measures at a time, beside the solves.
 MEASURES_QUEUE_NAME = "tz-ps-measures"
 SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
+# About a minute of PostgreSQL deletes; the schedule's next run takes what is left, so one job
+# cannot hold the queue's only slot.
+MAX_PARTS_PER_SCHEDULED_RUN = 100
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded
@@ -534,8 +537,9 @@ def _write_missing_measures(run_id: str) -> MeasuresWritten:
 @DBOS.workflow()
 def run_scheduled_job(scheduled_at: datetime, job_name: str) -> None:
     """DBOS passes the time the schedule fired first and the schedule's context second."""
-    while _run_part_of_scheduled_job(job_name):
-        pass
+    for _ in range(MAX_PARTS_PER_SCHEDULED_RUN):
+        if not _run_part_of_scheduled_job(job_name):
+            return
 
 
 @DBOS.step()
