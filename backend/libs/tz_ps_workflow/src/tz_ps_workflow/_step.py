@@ -32,6 +32,7 @@ def step[F: Callable[..., object]](
     recovery: Recovery = Recovery.RECORD,
     label: str | None = None,
     group: str | None = None,
+    description: str | None = None,
 ) -> Callable[[F], F]:
     """The step that a generated module calls takes ``id=`` beside the function's own
     arguments, and runs in the workflow run. A call with no ``id`` is a plain call."""
@@ -41,7 +42,7 @@ def step[F: Callable[..., object]](
         _validate_signature(function)
         _validate_resolvable_return_type(function)
         is_async = inspect.iscoroutinefunction(function)
-        definition = StepDefinition(name, version, recovery, label, group, is_async)
+        definition = StepDefinition(name, version, recovery, label, group, description, is_async)
         return cast(F, _build_step_function(function, definition))
 
     return build_step
