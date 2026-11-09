@@ -293,6 +293,20 @@ Each option also needs a choice of how a message names a snapshot: by its label 
 
 Decided: A, with the label in each message. Decided by @jed72 on 2026-11-07.
 
+### 15. Calliope timestep weights other than 1 - Decided
+
+Decision 4 keeps `Global.timestep_weights` as it is, and says Calliope's weights are 1 today because Composer refuses clustering. But a modeller can still write `Global.timestep_weights` as a series, and Calliope drops it without a warning. Calliope 0.7.0's `add_inferred_time_params` (`calliope/preprocess/time.py`) sets `timestep_weights` to 1 everywhere when it builds an unclustered model. Checked on Calliope's own `national_scale` example: a data table of alternating 1 and 5 reads back as all 1. So #937's Calliope scenario ("A Calliope flow sum counts hours by the timestep weights") cannot pass, and #932's weighting cannot be exercised. Found while building sub-issue 7 (#1597).
+
+Calliope gives a weight other than 1 only to a clustered model (`time_cluster`): each representative day's timesteps get the number of days that day stands for (`calliope/preprocess/time.py`, `cluster`). Composer refuses `time_cluster` at import. So a Calliope network in Composer can hold only weights of 1.
+
+- **Option A: set `timestep_weights` on the Calliope model after it is read and before it is built.** The scenario can pass, and the objective is weighted too, as in PyPSA. It writes to a Calliope internal, which an upgrade can break.
+- **Option B: refuse a `Global.timestep_weights` other than 1 as a validation error.** Nothing is dropped without a word, and no Calliope internal is touched. The scenario becomes a refusal, and weighted Calliope sums wait for the follow-up to decision 4.
+- **Option C: compile Composer's own weights into each custom constraint.** The constraint counts hours, but the objective stays unweighted, so a constraint and the objective count hours differently.
+
+**Recommendation:** B. It matches decision 4 (Calliope weightings are a follow-up), it ends the silent drop, and it touches no Calliope internal. A is the follow-up's work once Calliope offers a public way to set the weights.
+
+Decided: B. The refusal is a Calliope network rule (`Framework.list_network_problems`, in `tz_ps_calliope/rules.py`), so `Network.validate()` and every solve make it, and it raises `InvalidNetworkValuesError`. Decided by @jed72 on 2026-11-09.
+
 ## Changes by package
 
 - `backend/tests/acceptance/`: the support code of decision 8, and the features, DSL and drivers below.
@@ -727,7 +741,7 @@ Feature: Custom constraints count the hours each snapshot stands for
 
   Scenario: A PyPSA energy share counts hours by the generators weighting
     Given a project with the "varying weightings" network
-    And the constraint "wind share" holds sum(Generator.p[carrier="wind"]) >= 0.3 * sum(Load.p_set)
+    And the constraint "wind share" holds sum(Generator[carrier="wind"].p) >= 0.3 * sum(Load.p_set)
     When the modeller solves the network
     Then the run succeeds
     And the objective is PyPSA's objective for the "varying weightings" network with the "wind share" constraint
@@ -736,20 +750,16 @@ Feature: Custom constraints count the hours each snapshot stands for
     And wind does not supply 0.3 of the load, counted by the objective weighting
     And wind does not supply 0.3 of the load, counted with every snapshot weighted 1
 
-  Scenario: A Calliope flow sum counts hours by the timestep weights
+  @calliope
+  Scenario: A Calliope network refuses timestep weights other than 1
     Given a project with the Calliope "national scale" network
-    And the network's timestep weights alternate 1 and 5
-    And the constraint "csp share" holds sum(flow_out[techs="csp"]) >= 0.3 * sum(flow_in[techs="demand_power"])
-    When the modeller solves the network
-    Then the run succeeds
-    And the constraint "csp share" is binding
-    And csp supplies 0.3 of the demand, counted by the timestep weights
-    And csp does not supply 0.3 of the demand, counted with every timestep weighted 1
+    When the modeller sets the network's timestep weights to alternate 1 and 5
+    Then the change is refused because a Calliope network weighs every timestep 1
 ```
 
-Every weighting changes from snapshot to snapshot, and so do the load, the demand and the wind and solar availability. So the weighting does not cancel between the two sides of the constraint. In the PyPSA network, the generators and objective weightings are not multiples of each other, so the scenario fails if the constraint is weighted by `objective`, or not weighted at all.
+Every weighting changes from snapshot to snapshot, and so do the load and the wind and solar availability. So the weighting does not cancel between the two sides of the constraint. The generators and objective weightings are not multiples of each other, so the PyPSA scenario fails if the constraint is weighted by `objective`, or not weighted at all. The Calliope scenario is a refusal (decision 15).
 
-DSL: `has_constraint(name, expression)`, `has_alternating_timestep_weights(first, second)`, `confirm_constraint_binding(name)`, `confirm_objective_matches_reference(template, constraints)`, `confirm_share(supply, demand, share, weighting)`, `confirm_not_share(supply, demand, share, weighting)`. The shares are computed from the run's per-snapshot outputs and the network's weightings, read through the drivers.
+DSL: `has_constraint(name, expression)`, `set_alternating_timestep_weights(first, second)`, `confirm_constraint_binding(name)`, `confirm_objective_matches_reference(template, constraints)`, `confirm_share(supply, demand, share, weighting)`, `confirm_not_share(supply, demand, share, weighting)`. The shares are computed from the run's per-snapshot outputs and the network's weightings, read through the drivers.
 
 Contract checks: none new.
 
