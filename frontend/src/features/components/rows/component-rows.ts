@@ -1,4 +1,4 @@
-import { getListComponentsSuspenseQueryOptions } from "#/sdk/generated/components/components";
+import { getListComponentsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/components/components";
 
 // The whole type in one request, since a list sent without a `limit` holds every
 // component. Without a version it is the latest.

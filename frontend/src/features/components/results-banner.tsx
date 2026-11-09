@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
 import { runHistoryQueryOptions } from "#/features/networks/latest-run";
-import { getGetNetworkVersionQueryOptions } from "#/sdk/generated/networks/networks";
 
 // Shown where this version holds no solve and an earlier one does, so the empty output
 // columns say where the numbers are.

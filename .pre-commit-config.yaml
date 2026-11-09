@@ -16,9 +16,9 @@ repos:
       # drift check (the frontend workflow's, `make grammar-check`) compares the two
       # byte for byte.
       - id: trailing-whitespace
-        exclude: ^(frontend/src/sdk/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
+        exclude: ^(frontend-sdk/src/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: end-of-file-fixer
-        exclude: ^(frontend/src/sdk/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
+        exclude: ^(frontend-sdk/src/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
@@ -133,6 +133,16 @@ repos:
         entry: bash -c 'cd frontend && exec pnpm exec biome check --write'
         language: system
         files: ^frontend/(.*\.(ts|tsx|js|jsx|json|css|html)|biome\.json)$
+        pass_filenames: false
+
+  # --- Frontend SDK (TS) -------------------------------------------------
+  - repo: local
+    hooks:
+      - id: frontend-sdk-biome
+        name: frontend-sdk biome (lint + format)
+        entry: bash -c 'cd frontend-sdk && exec pnpm exec biome check --write'
+        language: system
+        files: ^frontend-sdk/(.*\.(ts|tsx|js|jsx|json|css|html)|biome\.json)$
         pass_filenames: false
 
   # --- Frontend-next (TS/React) -------------------------------------------

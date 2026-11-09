@@ -1,21 +1,21 @@
-import { http } from "msw";
-import { afterEach, describe, expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ComponentOutputs } from "#/sdk/generated/model/componentOutputs";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ComponentOutputs } from "@tz-ps-composer/sdk/generated/model/componentOutputs";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { http } from "msw";
+import { afterEach, describe, expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
 import { tree } from "#/test/explorer";
 import {

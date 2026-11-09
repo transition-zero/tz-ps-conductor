@@ -1,13 +1,13 @@
-import { http } from "msw";
-import { expect, test } from "vitest";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { http } from "msw";
+import { expect, test } from "vitest";
 import { storeDraft } from "#/test/draft";
 import {
 	capabilities,

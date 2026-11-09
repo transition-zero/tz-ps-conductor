@@ -11,6 +11,15 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import {
+	getGetNetworkSeriesIndexQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeSuspenseQueryOptions,
+	getListFrameworkComponentTypesSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
@@ -30,15 +39,6 @@ import {
 	type PastedCell,
 } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import {
-	getGetNetworkSeriesIndexQueryOptions,
-	getGetNetworkSuspenseQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeSuspenseQueryOptions,
-	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { Button, buttonVariants } from "#/ui/components/button";
 import {
 	PageBody,

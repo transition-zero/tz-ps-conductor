@@ -1,3 +1,14 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import type { ComponentBatchWrite } from "@tz-ps-composer/sdk/generated/model/componentBatchWrite";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import {
@@ -5,17 +16,6 @@ import {
 	writeSeriesDraft,
 } from "#/features/series/series-draft-store";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
-import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWrite";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import {
-	getGetNetworkMockHandler,
-	getGetNetworkSeriesIndexMockHandler,
-	getListNetworksMockHandler,
-	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	capabilities,

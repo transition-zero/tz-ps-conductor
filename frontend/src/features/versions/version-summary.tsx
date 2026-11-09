@@ -1,4 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import {
 	heldTypes,
 	singular,
@@ -7,9 +10,6 @@ import {
 import { axisStep, stepWords } from "#/features/networks/timesteps";
 import { RunPill } from "#/features/runs/run-status";
 import { formatCount, plural } from "#/lib/format-number";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
-import { getGetRunQueryOptions } from "#/sdk/generated/runs/runs";
 import { Skeleton } from "#/ui/components/skeleton";
 
 function axisWords(labels: readonly string[]): string {

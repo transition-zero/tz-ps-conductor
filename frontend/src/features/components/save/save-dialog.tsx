@@ -1,5 +1,17 @@
 import { ArrowCounterClockwiseIcon, PlayIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	editComponents,
+	getListComponentsQueryKey,
+	useEditComponents,
+} from "@tz-ps-composer/sdk/generated/components/components";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkSeriesIndexQueryKey,
+	getListNetworksQueryKey,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { cn } from "cn";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -16,18 +28,6 @@ import { useSeriesDraft } from "#/features/series/series-draft-store";
 import { findVersion } from "#/features/versions/version-label";
 import { plural } from "#/lib/format-number";
 import { invalidateAll } from "#/lib/invalidate-all";
-import {
-	editComponents,
-	getListComponentsQueryKey,
-	useEditComponents,
-} from "#/sdk/generated/components/components";
-import {
-	getGetNetworkQueryKey,
-	getGetNetworkSeriesIndexQueryKey,
-	getListNetworksQueryKey,
-	getListNetworkVersionsQueryKey,
-	getListNetworkVersionsQueryOptions,
-} from "#/sdk/generated/networks/networks";
 import { Alert } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {

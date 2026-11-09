@@ -1,10 +1,8 @@
-.PHONY: install dev build preview lint lint-fix typecheck test test-watch coverage api grammar routes check e2e e2e-visual e2e-update-snapshots a11y-audit
+.PHONY: install dev build preview lint lint-fix typecheck test test-watch coverage grammar routes check mocks-check e2e e2e-visual e2e-update-snapshots a11y-audit
 
-# `api` runs here too, so a contract that moved under you is picked up on install.
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
 install:
 	pnpm install
-	$(MAKE) api
 
 dev:
 	pnpm dev
@@ -33,11 +31,6 @@ test-watch:
 coverage:
 	pnpm test:coverage
 
-# Regenerate the typed client, Query hooks and MSW handlers from
-# contracts/openapi. Rerun after any change to the contract.
-api:
-	pnpm generate-api
-
 # Regenerate the expression parser in src/lib/expressions/generated from
 # contracts/grammar. Rerun after any change to the grammar or its messages.
 grammar:
@@ -50,7 +43,12 @@ routes:
 
 # `build` earns its place here: an import that resolves for tsc and vitest but not
 # for the bundler — a moved stylesheet, say — fails nothing else.
-check: lint typecheck test build
+check: lint typecheck test build mocks-check
+
+# The SDK ships its MSW handlers and faker factories beside its hooks, and only tests
+# may import them. Reads the last build, so run `build` first.
+mocks-check:
+	@! grep -rlE '\[MSW\]|faker' dist || { echo "The build holds msw or faker code." >&2; exit 1; }
 
 # The end-to-end suite runs against the build `make bundle` copied into the backend,
 # so build and bundle first, or run the root `make e2e`. Visual assertions are skipped

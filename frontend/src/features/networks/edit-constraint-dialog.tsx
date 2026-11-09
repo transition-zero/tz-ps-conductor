@@ -1,5 +1,12 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import {
+	getGetNetworkQueryOptions,
+	useWriteNetworkConstraints,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
@@ -10,13 +17,6 @@ import { shownError, useRefusal } from "#/features/forms/refusal";
 import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { syntaxRefusal } from "#/lib/expressions/syntax";
-import type { Constraint } from "#/sdk/generated/model/constraint";
-import type { Network } from "#/sdk/generated/model/network";
-import {
-	getGetNetworkQueryOptions,
-	useWriteNetworkConstraints,
-} from "#/sdk/generated/networks/networks";
-import { getGetFrameworkConstraintVocabularyQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	Alert,
 	AlertAction,

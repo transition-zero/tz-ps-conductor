@@ -6,8 +6,8 @@ export default defineConfig({
 			target: "../contracts/openapi/core-api.yaml",
 		},
 		output: {
-			target: "./src/sdk/generated",
-			schemas: "./src/sdk/generated/model",
+			target: "./src/generated",
+			schemas: "./src/generated/model",
 			mode: "tags-split",
 			// Orval otherwise leaves behind every file it no longer generates, and the
 			// drift check in CI only sees changed and untracked files.
@@ -20,7 +20,7 @@ export default defineConfig({
 			urlEncodeParameters: true,
 			override: {
 				mutator: {
-					path: "./src/sdk/client.ts",
+					path: "./src/client.ts",
 					name: "customFetch",
 				},
 				fetch: {
