@@ -62,6 +62,10 @@ async function openRunPage() {
 	return screen.findByRole("application", { name: "Workflow raise-gas" });
 }
 
+function stepDescription(label: string) {
+	return { version: 1, label, group: "Model", description: null };
+}
+
 function node(name: string) {
 	return screen.getByRole("group", { name });
 }
@@ -318,6 +322,59 @@ test("each argument of a step shows on its node, a reference as a modeller write
 			selector: "dd",
 		}),
 	).toBeVisible();
+});
+
+test("the steps that add, change and remove a constraint show its name, its expression and the change of its bound", async () => {
+	// Arrange
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{
+			kind: "step",
+			id: "add-cap",
+			step: "workflow.add_constraint",
+			keywords: {
+				name: "gas-cap",
+				expression: 'sum(Generator[carrier="gas"].p) <= 1800',
+			},
+		},
+		{
+			kind: "step",
+			id: "lower",
+			step: "workflow.update_constraint",
+			keywords: { name: "gas-cap", bound: { $scale: { $var: "cut" } } },
+		},
+		{
+			kind: "step",
+			id: "uncap",
+			step: "workflow.remove_constraint",
+			keywords: { name: "gas-cap" },
+		},
+	];
+	graph.step_descriptions = {
+		"workflow.add_constraint": stepDescription("Add constraint"),
+		"workflow.update_constraint": stepDescription("Change constraint"),
+		"workflow.remove_constraint": stepDescription("Remove constraint"),
+	};
+	answerRun(graph);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const shown = [
+		"Add constraint (add-cap)",
+		"Change constraint (lower)",
+		"Remove constraint (uncap)",
+	].map((name) =>
+		within(node(name))
+			.getAllByRole("definition")
+			.map((value) => value.textContent),
+	);
+	expect(shown).toEqual([
+		['"gas-cap"', '"sum(Generator[carrier=\\"gas\\"].p) <= 1800"'],
+		['"gas-cap"', "× cut"],
+		['"gas-cap"'],
+	]);
 });
 
 test("a step that reads a node other than the one above it has an edge from that node", async () => {

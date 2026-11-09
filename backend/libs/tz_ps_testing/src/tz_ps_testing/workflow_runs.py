@@ -12,11 +12,15 @@ from tz_ps_workflow.steps import (
     Add,
     ComponentId,
     OnInfeasible,
+    Scale,
+    add_constraint,
     check_predicate,
     load,
+    remove_constraint,
     save,
     solve,
     update_component,
+    update_constraint,
 )
 
 from tz_ps_composer import Project
@@ -122,6 +126,32 @@ def build_raise_gas_workflow() -> Workflow:
         )
         .add_loop_until("raise-loop", max_passes=Var("max_passes"), body=body)
         .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def build_cut_gas_workflow() -> Workflow:
+    """The constraint steps of the design of milestone 1c, in the form of its sample."""
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(Var("cut")))
+    )
+    return (
+        Workflow("cut-gas")
+        .add_variable("base", NetworkRef)
+        .add_variable("cut", float, default=0.5)
+        .add_variable("max_passes", int, default=10)
+        .add_step("load", load, Var("base"))
+        .add_step(
+            "add-cap",
+            add_constraint,
+            name="gas-cap",
+            expression='sum(Generator[carrier="gas"].p) <= 1800',
+        )
+        .add_loop_until("cut-loop", max_passes=Var("max_passes"), body=body)
+        .add_step("uncap", remove_constraint, Output("cut-loop"), name="gas-cap")
+        .add_step("save-uncapped", save, as_new_version_of=Var("base"))
     )
 
 
