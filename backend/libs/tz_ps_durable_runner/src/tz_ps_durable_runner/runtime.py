@@ -26,6 +26,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import (
     ImportSteps,
+    MeasuresSteps,
+    MeasuresWritten,
     Published,
     SolveAttempt,
     SolveSteps,
@@ -39,6 +41,7 @@ from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
     ImportStepsNotBoundError,
+    MeasuresStepsNotBoundError,
     PublishFailedError,
     SystemDatabaseMismatchError,
     WorkflowRunsNotBoundError,
@@ -56,6 +59,8 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # Each process takes workflow runs from a run queue of its own, so a run reaches only the
 # process that started it or a process that took it over with its step packages.
 _RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
+# One worker: the backfill works out one run's measures at a time, beside the solves.
+MEASURES_QUEUE_NAME = "tz-ps-measures"
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded
@@ -68,13 +73,17 @@ _RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
 # 10: Outcome, held in SolveAttempt and Published, replaces is_success with status.
 # 11: solve_durably takes the run's input and target in place of its network.
 # 12: HandoverKeys, held in the solve request, gains run_values.
-APPLICATION_VERSION = "12"
+# 13: write_missing_measures_durably joins, which a process on 12 has not registered.
+APPLICATION_VERSION = "13"
 
 _SUFFIX_LENGTH = 8
 
 # DBOS's default is 1.0. Its listener thread sleeps this long between polls, and
 # DBOS.destroy() joins it, so every stop waits up to one interval.
 _NOTIFICATION_POLL_SECONDS = 0.05
+
+# The shortest time between two checks of the import queue for new work; DBOS's default is 1.0.
+_IMPORT_QUEUE_POLL_SECONDS = 0.1
 
 # The name dbos._logger.init_logger gives the handler.
 _DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
@@ -100,6 +109,9 @@ class DurableRuntime:
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
     workflow_runs: WorkflowRuns | None = None
     """``None`` for a runtime that runs no workflow runs; one recovered into it fails."""
+    measures: MeasuresSteps | None = None
+    """``None`` for a runtime that backfills no measures; a backfill recovered into it
+    fails."""
 
 
 _lock = threading.Lock()
@@ -180,7 +192,9 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     # read the run's owner as stopped.
     runtime.heartbeats.record_beat(executor_id, time.time())
     DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
-    DBOS.listen_queues([QUEUE_NAME, IMPORT_QUEUE_NAME, build_run_queue_name(executor_id)])
+    DBOS.listen_queues(
+        [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME, build_run_queue_name(executor_id)]
+    )
     DBOS.launch()
     _remove_the_dbos_console_handler()
     # register_queue refuses to run on a thread with a running event loop.
@@ -225,10 +239,15 @@ def _build_take_over(stranded_run_ids: set[str]) -> TakeOver:
 
 def _register_queues(config: DurableConfig, executor_id: str) -> None:
     DBOS.register_queue(QUEUE_NAME, worker_concurrency=config.worker_concurrency)
-    DBOS.register_queue(IMPORT_QUEUE_NAME, worker_concurrency=config.import_concurrency)
+    DBOS.register_queue(
+        IMPORT_QUEUE_NAME,
+        worker_concurrency=config.import_concurrency,
+        polling_interval_sec=_IMPORT_QUEUE_POLL_SECONDS,
+    )
     DBOS.register_queue(
         build_run_queue_name(executor_id), worker_concurrency=config.worker_concurrency
     )
+    DBOS.register_queue(MEASURES_QUEUE_NAME, worker_concurrency=1)
 
 
 def build_run_queue_name(executor_id: str) -> str:
@@ -312,6 +331,13 @@ def _get_workflow_runs() -> WorkflowRuns:
     if workflow_runs is None:
         raise WorkflowRunsNotBoundError
     return workflow_runs
+
+
+def _get_measures_steps() -> MeasuresSteps:
+    measures = _get_runtime().measures
+    if measures is None:
+        raise MeasuresStepsNotBoundError
+    return measures
 
 
 def _get_import_steps() -> ImportSteps:
@@ -452,3 +478,20 @@ def run_workflow_durably(run_id: str) -> None:
     """Takes the run id alone: the engine reads the run and its code from storage again, and
     each recorded step answers from its record."""
     _get_workflow_runs().run(run_id, DbosStepRecorder())
+
+
+@DBOS.workflow()
+def write_missing_measures_durably() -> list[MeasuresWritten]:
+    """Lists the runs once, then a step per run, so a replay after a restart reads each
+    finished run's result and works out only the runs still to do."""
+    return [_write_missing_measures(run_id) for run_id in _list_runs_missing_measures()]
+
+
+@DBOS.step()
+def _list_runs_missing_measures() -> list[str]:
+    return _get_measures_steps().list_runs_missing_measures()
+
+
+@DBOS.step()
+def _write_missing_measures(run_id: str) -> MeasuresWritten:
+    return _get_measures_steps().write_missing_measures(run_id)

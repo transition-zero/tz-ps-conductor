@@ -1,8 +1,8 @@
 import { ArrowCircleUpIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { getGetVersionQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
 import { useState } from "react";
 import { CopyButton } from "#/features/runs/copy-button";
-import { getGetVersionQueryOptions } from "#/sdk/generated/capabilities/capabilities";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import { isInDesktopApp } from "./desktop-bridge";

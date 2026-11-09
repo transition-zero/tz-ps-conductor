@@ -1,8 +1,8 @@
+import type { RemovedComponent } from "@tz-ps-composer/sdk/generated/model/removedComponent";
+import type { WriteWarning } from "@tz-ps-composer/sdk/generated/model/writeWarning";
 import { toast } from "sonner";
 import type { FollowingSave } from "#/features/series/series-draft-save";
 import { plural } from "#/lib/format-number";
-import type { RemovedComponent } from "#/sdk/generated/model/removedComponent";
-import type { WriteWarning } from "#/sdk/generated/model/writeWarning";
 import { type Draft, type EntryKey, entryId } from "../draft/draft";
 import { type TypeNames, typeNameOf } from "../type-label";
 

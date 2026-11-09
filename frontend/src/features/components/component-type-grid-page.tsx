@@ -11,6 +11,15 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import {
+	getGetNetworkSeriesIndexQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeSuspenseQueryOptions,
+	getListFrameworkComponentTypesSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
@@ -30,15 +39,6 @@ import {
 	type PastedCell,
 } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import {
-	getGetNetworkSeriesIndexQueryOptions,
-	getGetNetworkSuspenseQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeSuspenseQueryOptions,
-	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { Button, buttonVariants } from "#/ui/components/button";
 import {
 	PageBody,
@@ -52,12 +52,16 @@ import { AddComponentSheet, type SheetSource } from "./add/add-component-sheet";
 import { bulkRows } from "./bulk-cost-rows";
 import { DeleteComponentsDialog } from "./delete/delete-dialog";
 import { useDeleteComponents } from "./delete/use-delete-components";
-import { componentBody, type DraftRow, overlayRows } from "./draft/draft";
+import { type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import type { FieldHelper } from "./field-helper";
 import { planCells, toastSkipped } from "./grid/bulk-edit";
-import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
-import { columnarBodies } from "./grid/columnar-export";
+import {
+	ColumnChooser,
+	outputNames,
+	requiredNames,
+	useColumnChoice,
+} from "./grid/column-chooser";
 import {
 	componentColumns,
 	DRAFT_ROW_CLASSES,
@@ -69,28 +73,26 @@ import { draftEdits } from "./grid/draft-edits";
 import {
 	defaultColumns,
 	gridFields,
+	inDeclaredOrder,
 	isSeriesCapable,
 	NO_SERIES,
 	referenceTargets,
 } from "./grid/grid-fields";
 import { GridScopeContext } from "./grid/grid-scope";
+import { outputKeysOf, outputsBeside } from "./grid/output-values";
+import { ResultsSwitch, useResultsShown } from "./grid/results-switch";
 import { SetCellsDialog } from "./grid/set-cells-dialog";
+import {
+	useStatisticFields,
+	useStatisticValues,
+	withStatistics,
+} from "./grid/statistic-columns";
 import { ImportComponentsDialog } from "./import/import-dialog";
 import { incomingFields } from "./incoming";
-import { componentRowsQueryOptions } from "./rows/component-rows";
+import { ResultsBanner } from "./results-banner";
+import { componentRowsWithOutputsQueryOptions } from "./rows/component-rows";
 import { singular, typeLabel, typeMaps } from "./type-label";
 import { useDraft } from "./use-draft";
-
-// `add` opens the Add sheet once the page shows, as a link from elsewhere asks.
-export interface ComponentTypeSearch {
-	add?: true;
-}
-
-export function readComponentTypeSearch(
-	search: Record<string, unknown>,
-): ComponentTypeSearch {
-	return search.add === true || search.add === "true" ? { add: true } : {};
-}
 
 export async function loadComponentTypeGridPage(
 	queryClient: QueryClient,
@@ -113,7 +115,7 @@ export async function loadComponentTypeGridPage(
 				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
 			),
 			queryClient.ensureQueryData(
-				componentRowsQueryOptions(project, network, type),
+				componentRowsWithOutputsQueryOptions(project, network, type),
 			),
 		]);
 	} catch (error) {
@@ -158,7 +160,7 @@ export function ComponentTypeGridPage({
 		getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 	);
 	const { data: saved } = useSuspenseQuery(
-		componentRowsQueryOptions(project, network, type),
+		componentRowsWithOutputsQueryOptions(project, network, type),
 	);
 	const draft = useDraft(project, network);
 	const seriesDraft = useSeriesDraft(project, network)?.draft;
@@ -197,27 +199,121 @@ export function ComponentTypeGridPage({
 		return merged;
 	}, [indexed, unsaved]);
 
+	const solved = saved.outputs?.status === "succeeded";
+	const drafted = useMemo(() => {
+		const keys = new Set(
+			rows.filter((row) => row.status !== undefined).map((row) => row.key),
+		);
+		for (const held of Object.values(unsaved)) {
+			for (const key of Object.keys(held)) {
+				keys.add(key);
+			}
+		}
+		return keys;
+	}, [rows, unsaved]);
+	// A drafted row's outputs are for the inputs it no longer has.
+	const outputs = useMemo(
+		() => outputsBeside(saved.outputs, drafted),
+		[saved.outputs, drafted],
+	);
+	const outputKeys = useMemo(
+		() => outputKeysOf(saved.outputs),
+		[saved.outputs],
+	);
 	const fields = useMemo(
 		() => gridFields(description, bodies, { series }),
 		[description, bodies, series],
+	);
+	const runId = solved ? (networkRead.results_run_id ?? undefined) : undefined;
+	const statisticFields = useStatisticFields(
+		framework,
+		networkRead.derived_values,
+	);
+	const gridded = useMemo(
+		() =>
+			gridFields(description, bodies, {
+				outputs: true,
+				series,
+				extraKeys: outputKeys,
+			}),
+		[description, bodies, series, outputKeys],
+	);
+	const allFields = useMemo(
+		() => [...gridded, ...statisticFields],
+		[gridded, statisticFields],
+	);
+	const shownSeries = useMemo(
+		() => ({ ...outputs.series, ...series }),
+		[outputs.series, series],
+	);
+	const listed = useMemo(
+		() => [...inDeclaredOrder(description, gridded), ...statisticFields],
+		[description, gridded, statisticFields],
 	);
 	const { names: typeNames, tokens } = useMemo(
 		() => typeMaps(types.items),
 		[types],
 	);
+	const pinned = useMemo(() => requiredNames(allFields), [allFields]);
+	const outputFields = useMemo(() => outputNames(allFields), [allFields]);
+	const [widthsReset, setWidthsReset] = useState(0);
 	const [gridWidth, setGridWidth] = useState(0);
 	const defaults = useMemo(
 		() =>
-			fillToWidth(
-				fields,
-				defaultColumns(fields, bodies),
-				gridWidth,
-				{ series, tokens },
-				true,
-			),
-		[fields, bodies, gridWidth, series, tokens],
+			new Set([
+				...fillToWidth(
+					fields,
+					defaultColumns(fields, bodies),
+					gridWidth,
+					{ series, tokens },
+					true,
+				),
+				...allFields
+					.filter((field) => field.is_output && field.default_rank !== null)
+					.map((field) => field.name),
+			]),
+		[fields, allFields, bodies, gridWidth, series, tokens],
 	);
-	const [visible, choose] = useColumnChoice(framework, type, defaults);
+	const [chosen, choose] = useColumnChoice(
+		framework,
+		type,
+		defaults,
+		pinned,
+		outputFields,
+	);
+	const [resultsShown, showResults] = useResultsShown(
+		`${project}/${network}/${type}`,
+		solved,
+	);
+	const visible = useMemo(
+		() =>
+			resultsShown
+				? chosen
+				: new Set([...chosen].filter((name) => !outputFields.has(name))),
+		[chosen, resultsShown, outputFields],
+	);
+	const hasOutputs = outputFields.size > 0;
+	const statisticValues = useStatisticValues({
+		runId,
+		versionId: networkRead.version_id ?? undefined,
+		network: undefined,
+		componentType: description.component_type,
+		fields: statisticFields,
+		shown: visible,
+	});
+	const shownOutputs = useMemo(
+		() => withStatistics(outputs.values, drafted, statisticValues),
+		[outputs.values, drafted, statisticValues],
+	);
+	const chooseColumns = (next: ReadonlySet<string> | undefined) => {
+		const ticked = next ?? defaults;
+		if (
+			[...ticked].some((name) => outputFields.has(name) && !chosen.has(name))
+		) {
+			showResults(true);
+		}
+		choose(next);
+	};
 	const [adding, setAdding] = useState(add);
 	const [importing, setImporting] = useState<{
 		dropped: FileDrop | undefined;
@@ -229,7 +325,7 @@ export function ComponentTypeGridPage({
 			setSeriesOf({ field: field.name, key: row.key }),
 		[],
 	);
-	const seriesField = fields.find((field) => field.name === seriesOf?.field);
+	const seriesField = allFields.find((field) => field.name === seriesOf?.field);
 	const seriesRow = rows.find((row) => row.key === seriesOf?.key);
 	const [selection, setSelection] = useState({ type, ids: NONE });
 	const selected = selection.type === type ? selection.ids : NONE;
@@ -338,8 +434,9 @@ export function ComponentTypeGridPage({
 			componentType: description.component_type,
 			helpers: HELPERS,
 			tokens,
-			series,
+			series: shownSeries,
 			unsaved,
+			outputs: shownOutputs,
 			openSeries,
 			...edits,
 			writeCells,
@@ -354,8 +451,9 @@ export function ComponentTypeGridPage({
 			type,
 			description,
 			tokens,
-			series,
+			shownSeries,
 			unsaved,
+			shownOutputs,
 			openSeries,
 			edits,
 			writeCells,
@@ -363,17 +461,17 @@ export function ComponentTypeGridPage({
 		],
 	);
 	const scope = useMemo(
-		() => ({ fields, context: gridContext }),
-		[fields, gridContext],
+		() => ({ fields: allFields, context: gridContext }),
+		[allFields, gridContext],
 	);
 	const columns = useMemo(
-		() => componentColumns(fields, visible, gridContext),
-		[fields, visible, gridContext],
+		() => componentColumns(allFields, visible, gridContext),
+		[allFields, visible, gridContext],
 	);
 
 	useWindowDropHandler({
-		label: `Drop a .csv or .json file to import ${typeLabel(type)}`,
-		accept: [".csv", ".json"],
+		label: `Drop a .csv file to import ${typeLabel(type)}`,
+		accept: [".csv"],
 		onDrop: (dropped) => {
 			if (seriesIndex.data === undefined) {
 				toast.error(
@@ -417,6 +515,12 @@ export function ComponentTypeGridPage({
 						<NetworkButtons network={networkRead} />
 					</PageHeaderActions>
 				</PageHeader>
+				<ResultsBanner
+					project={project}
+					network={network}
+					type={type}
+					solved={solved}
+				/>
 				<GridScopeContext value={scope}>
 					<DataGrid
 						key={`${project}/${network}/${type}`}
@@ -432,10 +536,9 @@ export function ComponentTypeGridPage({
 						onPaste={writeCells}
 						filterPlaceholder="Filter rows…"
 						exportName={`${network}-${type}`}
-						exportJson={componentBody}
-						exportColumnar={(shown) => columnarBodies(shown.map(componentBody))}
 						exportRow={exportedRow}
 						onMeasured={setGridWidth}
+						widthsReset={widthsReset}
 						selection={{ selected, onChange: select }}
 						summary={summaryOf(count, selected.length, seriesIndex.isError)}
 						actions={
@@ -471,10 +574,14 @@ export function ComponentTypeGridPage({
 										}}
 									/>
 								)}
+								{hasOutputs && (
+									<ResultsSwitch shown={resultsShown} onChange={showResults} />
+								)}
 								<ColumnChooser
-									fields={fields}
-									visible={visible}
-									onChange={choose}
+									fields={listed}
+									visible={chosen}
+									onChange={chooseColumns}
+									onResetWidths={() => setWidthsReset((count) => count + 1)}
 								/>
 								<Button
 									variant="outline"
@@ -510,7 +617,7 @@ export function ComponentTypeGridPage({
 					held={
 						seriesField &&
 						seriesRow &&
-						series[seriesField.name]?.[seriesRow.key]
+						shownSeries[seriesField.name]?.[seriesRow.key]
 					}
 					draftOnly={
 						seriesField &&
@@ -558,7 +665,6 @@ export function ComponentTypeGridPage({
 					tokens={tokens}
 					rows={rows}
 					series={series}
-					timesteps={networkRead.timesteps?.length ?? 0}
 				/>
 				<AddComponentSheet
 					open={adding || sourced !== undefined}

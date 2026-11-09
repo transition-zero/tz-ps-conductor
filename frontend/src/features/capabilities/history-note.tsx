@@ -1,5 +1,5 @@
+import type { Capability } from "@tz-ps-composer/sdk/generated/model/capability";
 import type { ReactNode } from "react";
-import type { Capability } from "#/sdk/generated/model/capability";
 
 export function HistoryNote({
 	history,

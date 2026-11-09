@@ -1,4 +1,4 @@
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 
 export interface ChartSeries {
 	// Seconds since the epoch when every label is a date, else the position.

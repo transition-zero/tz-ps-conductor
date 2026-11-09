@@ -14,6 +14,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
+    MeasureFailure,
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
@@ -32,6 +33,8 @@ from tz_ps_models import (
     RunLog,
     RunMeasurements,
     RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     RunView,
     SeriesIndex,
     SeriesSelection,
@@ -269,6 +272,34 @@ class SyncNetworkWarehouse:
     ) -> list[RunValueName]:
         return self._loop_thread.run_until_complete(
             self._networks.list_run_value_names(key, version_id=version_id)
+        )
+
+    def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_run_values(key, query, version_id=version_id)
+        )
+
+    def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.update_run_values(key, run_values, version_id=version_id)
+        )
+
+    def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.record_measure_failures(key, failures, version_id=version_id)
+        )
+
+    def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_measure_failures(key, version_id=version_id)
         )
 
     def list_versions(

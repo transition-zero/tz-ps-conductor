@@ -2,6 +2,18 @@ import { PlusIcon, SpinnerIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useImportNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import {
+	getGetNetworkQueryKey,
+	getListNetworksQueryKey,
+	getListNetworksQueryOptions,
+	useCreateNetwork,
+	useUpdateNetwork,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -9,19 +21,8 @@ import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
 import { removeQueriesUnder } from "#/features/projects/remove-queries-under";
-import { useImportNetwork } from "#/sdk/generated/imports/imports";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkImport } from "#/sdk/generated/model/networkImport";
-import {
-	getGetNetworkQueryKey,
-	getListNetworksQueryKey,
-	getListNetworksQueryOptions,
-	useCreateNetwork,
-	useUpdateNetwork,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
-import { getListRunsQueryKey } from "#/sdk/generated/runs/runs";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -155,7 +156,7 @@ export function NewNetworkDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-lg" {...drop.targetProps}>
+			<DialogContent className="sm:max-w-xl" {...drop.targetProps}>
 				{open && (
 					<NewNetworkForm
 						project={project}
@@ -521,6 +522,9 @@ function NewNetworkForm({
 					refuse(error, FIELDS);
 					return;
 				}
+				track("network_created", {
+					framework: value.framework.toLowerCase(),
+				});
 				await queryClient.invalidateQueries({
 					queryKey: getListNetworksQueryKey(project),
 				});

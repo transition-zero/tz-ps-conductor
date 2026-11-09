@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { generateTimesteps } from "#/features/networks/timesteps";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { generateTimesteps } from "#/features/networks/timesteps";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storedDraft } from "#/test/draft";
 import {
 	component,
@@ -73,7 +73,10 @@ const SAVED: Record<string, ComponentBody[]> = {
 
 const HOURLY_YEAR = generateTimesteps({
 	start: "2030-01-01T00:00",
-	end: "2030-12-31T23:00",
+	connector: "for",
+	length: "1",
+	lengthUnit: "years",
+	until: "",
 	every: "1",
 	unit: "hours",
 });

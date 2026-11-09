@@ -8,6 +8,9 @@ import {
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import {
@@ -16,8 +19,6 @@ import {
 	startEditing,
 } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import {
@@ -44,6 +45,7 @@ import {
 	type TypeSeries,
 } from "./grid-fields";
 import { isEditing, useGridScope } from "./grid-scope";
+import { isStatisticName } from "./statistic-columns";
 
 // What a read-only grid needs: links and series chips, no editing. With `openSeries`
 // a chip opens its series, and in an editing grid a row's empty series-capable cell
@@ -58,6 +60,11 @@ export interface ViewContext {
 	// The series the draft holds, which `series` already includes.
 	unsaved?: TypeSeries;
 	openSeries?: (field: FieldDescription, row: DraftRow) => void;
+	// The version a read-only grid shows, where its series counts open the set view.
+	version?: string;
+	// Output constants by component name, then attribute, for a grid whose rows hold
+	// inputs only. Where it is given, an output field reads from it and no row holds one.
+	outputs?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 }
 
 export interface GridContext extends ViewContext, EditContext {
@@ -81,11 +88,25 @@ export const DRAFT_ROW_CLASSES = {
 		(row: DraftRow) => row.status === "deleted",
 };
 
-function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
+function bodyOf(
+	field: FieldDescription,
+	row: DraftRow,
+	context: Pick<ViewContext, "outputs">,
+): ComponentBody {
+	return field.is_output && context.outputs !== undefined
+		? { ...row.body, ...context.outputs[row.key] }
+		: row.body;
+}
+
+function sortValue(
+	field: FieldDescription,
+	draftRow: DraftRow | undefined,
+	context: Pick<ViewContext, "outputs">,
+) {
 	if (draftRow === undefined) {
 		return null;
 	}
-	const row = draftRow.body;
+	const row = bodyOf(field, draftRow, context);
 	const value = isSet(row, field.name)
 		? row[field.name]
 		: field.is_output
@@ -132,7 +153,8 @@ function SeriesCount({
 			{plural(held, "series", "series")}
 		</>
 	);
-	return isEditing(context) ? (
+	const version = isEditing(context) ? undefined : context.version;
+	return version !== undefined || (isEditing(context) && !field.is_output) ? (
 		<Badge
 			variant="outline"
 			className="hover:bg-muted"
@@ -144,7 +166,7 @@ function SeriesCount({
 						name: context.network,
 						type: context.type,
 					}}
-					search={{ attribute: field.name }}
+					search={{ attribute: field.name, ...(version && { version }) }}
 				/>
 			}
 		>
@@ -160,13 +182,13 @@ function SeriesCount({
 function exportValue(
 	field: FieldDescription,
 	row: DraftRow,
-	series: TypeSeries,
+	context: Pick<ViewContext, "series" | "outputs">,
 ) {
-	const timesteps = timestepsOf(field, row.key, series);
+	const timesteps = timestepsOf(field, row.key, context.series);
 	if (timesteps !== undefined) {
 		return seriesChip(timesteps);
 	}
-	const value = row.body[field.name];
+	const value = bodyOf(field, row, context)[field.name];
 	if (
 		typeof value === "string" ||
 		typeof value === "number" ||
@@ -365,7 +387,7 @@ function FieldValue({
 	row: DraftRow;
 }) {
 	const { context } = useGridScope();
-	const data = row.body;
+	const data = bodyOf(field, row, context);
 	const timesteps = timestepsOf(field, row.key, context.series);
 	if (timesteps !== undefined) {
 		const { openSeries } = context;
@@ -401,7 +423,11 @@ function FieldValue({
 				value={asBool(isSet(data, field.name) ? data[field.name] : null)}
 				fallback={asBool(field.default)}
 				resettable={field.required !== true}
-				disabled={!isEditing(context) || !editableIn(field, context)(row)}
+				disabled={
+					field.is_output ||
+					!isEditing(context) ||
+					!editableIn(field, context)(row)
+				}
 				onChange={(value) => {
 					if (isEditing(context)) {
 						context.edit(row, field.name, value);
@@ -444,7 +470,8 @@ function headerSubtitle(
 	tokens: ReadonlyMap<string, string>,
 ): string | undefined {
 	if (field.is_output) {
-		return field.unit === null ? "output" : `${field.unit} · output`;
+		const kind = isStatisticName(field.name) ? "statistic" : "output";
+		return field.unit === null ? kind : `${field.unit} · ${kind}`;
 	}
 	if (field.unit !== null) {
 		return field.unit;
@@ -712,10 +739,10 @@ export function componentColumns(
 							),
 						}),
 				exportHeader: field.name,
-				exportValue: (row) => exportValue(field, row, context.series),
+				exportValue: (row) => exportValue(field, row, context),
 				valueGetter: ({ data }) =>
 					timestepsOf(field, data?.key, context.series) === undefined
-						? sortValue(field, data)
+						? sortValue(field, data, context)
 						: null,
 				...(context.series[field.name] === undefined
 					? {}
@@ -733,6 +760,9 @@ export function componentColumns(
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),
+				...(isStatisticName(field.name) && !visible.has(field.name)
+					? { exported: false }
+					: {}),
 				width: columnWidth(field, subtitle, context.series),
 				cellClass: (row) =>
 					row?.changed.includes(field.name) ||
@@ -742,7 +772,7 @@ export function componentColumns(
 						: field.is_output
 							? OUTPUT
 							: undefined,
-				...(isEditing(context) && editing(field, context)),
+				...(isEditing(context) && !field.is_output && editing(field, context)),
 			};
 		}),
 		...(isEditing(context) ? [FILL_COLUMN, actionsColumn(context)] : []),

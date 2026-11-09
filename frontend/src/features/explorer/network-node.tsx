@@ -1,8 +1,15 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useEffect, useRef, useState } from "react";
 import { typeCounts } from "#/features/components/draft/draft";
+import {
+	useShownOlderVersion,
+	versionSearch,
+} from "#/features/components/older-version";
 import { useDraft } from "#/features/components/use-draft";
 import {
 	TreeCount,
@@ -20,9 +27,6 @@ import { NetworkStatusDot } from "#/features/networks/network-status";
 import { RunNetworkButton } from "#/features/networks/run-network";
 import { isInFlight } from "#/features/runs/run-format";
 import { plural } from "#/lib/format-number";
-import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -236,6 +240,7 @@ function TypeItems({
 	changed: ReadonlyMap<string, number>;
 }) {
 	const [unfolded, setUnfolded] = useState(false);
+	const older = useShownOlderVersion(project, network.name, network.version_id);
 	const counts = network.component_counts ?? {};
 	const countOf = (type: ComponentTypeSummary) => counts[type.url_token] ?? 0;
 	const unused = types.filter(
@@ -265,6 +270,7 @@ function TypeItems({
 									name: network.name,
 									type: type.url_token,
 								}}
+								search={versionSearch(older)}
 							/>
 						}
 					>

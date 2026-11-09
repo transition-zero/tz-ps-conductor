@@ -13,18 +13,24 @@ from pydantic import (
     JsonValue,
     RootModel,
     ValidationError,
+    field_validator,
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import AttributeKind
+from tz_ps_expressions import AttributeKind, find_measure
 from tz_ps_models import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
+    Dimension,
+    ExpressionMode,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
     ImportStatus,
     NetworkRef,
     NetworkStatus,
+    ParameterGroup,
     ProblemSeverity,
     ReferenceKind,
     ReferenceStrength,
@@ -38,10 +44,12 @@ from tz_ps_models import (
 )
 from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
+from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 
 from tz_ps_composer.capabilities import CapabilityReason
+from tz_ps_composer.measures_backfill import UnavailableMeasureReason
 from tz_ps_composer.release import ReleaseChannel
 
 PROBLEM_JSON = "application/problem+json"
@@ -66,6 +74,8 @@ class PositionedError(LocatedError):
     position: int
     """The 0-based offset, in code points, of the character at fault in the text the
     location names."""
+    end: int
+    """Just past what starts at ``position``, in code points."""
 
 
 class Error(BaseModel):
@@ -205,6 +215,20 @@ def _validate_distinct_constraints(constraints: list[Constraint]) -> list[Constr
     return constraints
 
 
+class DerivedValue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: TrimmedName
+    expression: Annotated[StorableText, Field(min_length=1)]
+    unit: StorableText = ""
+    description: StorableText = ""
+
+
+def _validate_distinct_derived_values(derived_values: list[DerivedValue]) -> list[DerivedValue]:
+    validate_distinct_derived_value_names(held.name for held in derived_values)
+    return derived_values
+
+
 class NetworkCreate(BaseModel):
     name: AddressableName
     # Trimmed for the same reason a name is: Framework.get strips before it looks the
@@ -249,6 +273,12 @@ class NetworkConstraints(BaseModel):
     constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
 
 
+class NetworkDerivedValues(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    derived_values: Annotated[list[DerivedValue], AfterValidator(_validate_distinct_derived_values)]
+
+
 class ConstraintCheckProblem(BaseModel):
     severity: ProblemSeverity
     """A save refuses an ``error`` and keeps a constraint whose problems are all
@@ -256,6 +286,9 @@ class ConstraintCheckProblem(BaseModel):
     message: str
     position: int | None
     """The 0-based offset, in code points, of the character at fault in the expression."""
+    end: int | None
+    """Just past what starts at ``position``, in code points; null exactly when
+    ``position`` is."""
 
 
 class QuantityMatchCount(BaseModel):
@@ -281,6 +314,16 @@ class ConstraintCheck(BaseModel):
     """One per constraint sent, in the order sent."""
 
 
+class CheckedDerivedValue(BaseModel):
+    name: str
+    problems: list[ConstraintCheckProblem]
+
+
+class DerivedValueCheck(BaseModel):
+    derived_values: list[CheckedDerivedValue]
+    """One per derived value sent, in the order sent."""
+
+
 class TimestepsSlice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -295,9 +338,11 @@ class Network(BaseModel):
     version_id: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
     metadata: dict[str, MetadataValue] = {}
+    results_run_id: str | None = None
     timesteps: list[str] = []
     description: str = ""
     constraints: list[Constraint] = []
+    derived_values: list[DerivedValue] = []
     component_counts: dict[str, int] = {}
 
 
@@ -349,10 +394,29 @@ class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
 
 
+class CellRow(BaseModel):
+    component_type: str | None
+    component: str | None
+    total: float
+    values: list[float | None] | None
+
+
+class CellValues(BaseModel):
+    dimensions: list[Dimension]
+    rows: list[CellRow]
+
+
 class ConstraintResult(BaseModel):
     name: str
-    dual: float | None
-    binding: bool
+    value: float | CellValues | None
+    slack: float | CellValues | None
+    dual: float | CellValues | None
+    binding: bool | CellValues
+
+
+class GlobalConstraintResult(ConstraintResult):
+    is_applied: bool
+    detail: str | None
 
 
 class NetworkResults(BaseModel):
@@ -362,6 +426,7 @@ class NetworkResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+    global_constraints: list[GlobalConstraintResult] = []
 
 
 class _ComponentAttributes(BaseModel):
@@ -486,12 +551,21 @@ class NetworkCopy(BaseModel):
     description: StorableText | None = None
 
 
+class ComponentOutputs(BaseModel):
+    status: NetworkStatus
+    values: dict[str, dict[str, float]]
+    series: dict[str, dict[str, int]]
+
+
 class ComponentPage(BaseModel):
     version_id: str
     items: list[ComponentBody]
     total: int
     limit: int | None
     offset: int
+    outputs: Annotated[
+        ComponentOutputs | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
+    ] = None
 
 
 class WriteWarning(BaseModel):
@@ -562,6 +636,20 @@ class ConstraintQuantity(BaseModel):
 class ConstraintVocabulary(BaseModel):
     quantities: list[ConstraintQuantity]
     filter_keys: list[str]
+    measure_keys: list[str]
+
+
+class MeasureDescription(BaseModel):
+    name: str
+    arguments: list[str]
+    description: str
+    unit: str
+    dimensions: list[Dimension]
+
+
+class FrameworkMeasures(BaseModel):
+    measures: list[MeasureDescription]
+    built_ins: list[MeasureDescription]
 
 
 class FrameworkPage(BaseModel):
@@ -648,6 +736,8 @@ class FieldDescription(BaseModel):
     curve: CurveSupport | None
     references: FieldReference | None
     default_rank: int | None
+    group: ParameterGroup | None
+    paired_input: str | None
 
 
 class PortFamily(BaseModel):
@@ -845,6 +935,17 @@ class ConstraintComparison(BaseModel):
     changed: list[ChangedConstraint]
 
 
+class ChangedDerivedValue(BaseModel):
+    name: str
+    fields: list[FieldChange]
+
+
+class DerivedValueComparison(BaseModel):
+    added: list[DerivedValue]
+    removed: list[DerivedValue]
+    changed: list[ChangedDerivedValue]
+
+
 class ComparisonSummary(BaseModel):
     added: int
     removed: int
@@ -859,6 +960,7 @@ class NetworkVersionComparison(BaseModel):
     components: dict[str, ComponentTypeComparison]
     series: SeriesComparison
     constraints: ConstraintComparison
+    derived_values: DerivedValueComparison
     summary: ComparisonSummary
     """Components only, across every type."""
 
@@ -891,3 +993,172 @@ class RunResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+    global_constraints: list[GlobalConstraintResult] = []
+
+
+class DerivedValueCellRow(BaseModel):
+    """As a constraint's ``CellRow``, where a cell holding no value, such as a
+    component the version lacks, is null."""
+
+    component_type: str | None
+    component: str | None
+    total: ExtendedFloat | None
+    values: list[ExtendedFloat | None] | None
+
+
+class DerivedValueCells(BaseModel):
+    dimensions: list[Dimension]
+    rows: list[DerivedValueCellRow]
+
+
+class DerivedValueResult(BaseModel):
+    name: str
+    expression: str
+    unit: str
+    description: str
+    value: DerivedValueCells | None
+    """Null where ``problem`` says why the value could not be worked out."""
+    problem: ConstraintCheckProblem | None
+
+
+class DerivedValueResults(BaseModel):
+    version_id: str
+    """The version whose results were read."""
+    authoring_run_id: str | None
+    timesteps: list[str]
+    derived_values: list[DerivedValueResult]
+    measures_computing: list[str]
+    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    measures_unavailable: list[UnavailableMeasure]
+    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    is_live: bool
+    """Whether the version's components times its timesteps is within
+    ``http_server.live_evaluation_max_values`` and its components within
+    ``http_server.live_evaluation_max_components``, so a client may work out a draft on each
+    pause in typing."""
+
+
+class ExpressionPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: ExpressionMode
+    reference: Annotated[StorableText, Field(min_length=1)]
+    limit: Annotated[int, Field(ge=1, le=100)] = 5
+
+
+class PreviewedComponent(BaseModel):
+    component_type: str
+    component: str
+
+
+class ExpressionPreview(BaseModel):
+    version_id: str
+    """The version read: in the derived mode, the one holding the latest results where
+    there is one."""
+    timesteps: list[str]
+    matched: int
+    components: list[PreviewedComponent]
+    value: DerivedValueCells | None
+    """Null for a selection, and for a variable or a result in a constraint or before a
+    solve."""
+    problem: ConstraintCheckProblem | None
+
+
+class MeasureQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    measures: list[str] = []
+    group_by: list[str] = [COMPONENT_TYPE_KEY, COMPONENT_KEY]
+    filters: dict[str, list[str]] = {}
+    over_time: bool = False
+
+    @field_validator("measures")
+    @classmethod
+    def _validate_declared_measures(cls, measures: list[str]) -> list[str]:
+        unknown = [name for name in measures if find_measure(name) is None]
+        if unknown:
+            raise ValueError(f"no measure is called {', '.join(map(repr, unknown))}")
+        return measures
+
+
+class MeasureRow(BaseModel):
+    group: dict[str, str | None]
+    total: float
+    values: list[float] | None
+
+
+class MeasureValues(BaseModel):
+    name: str
+    unit: str
+    dimensions: list[str]
+    rows: list[MeasureRow]
+
+
+class UnavailableMeasure(BaseModel):
+    name: str
+    reason: UnavailableMeasureReason
+    detail: str
+
+
+class RunMeasures(BaseModel):
+    run_id: str
+    timesteps: list[str]
+    group_by: list[str]
+    measures: list[MeasureValues]
+    measures_computing: list[str]
+    """The measures the run's framework declares that its version does not hold yet. The
+    measures backfill adds them; until then each answers no rows."""
+    measures_unavailable: list[UnavailableMeasure]
+    """The measures the run's version does not hold that the backfill could not work out,
+    and will not try again until the application changes how measures are worked out."""
+
+
+class RunComparisonQuery(MeasureQuery):
+    runs: Annotated[list[str], Field(min_length=2, max_length=10)]
+
+    @field_validator("runs")
+    @classmethod
+    def _validate_distinct_runs(cls, runs: list[str]) -> list[str]:
+        repeated = [run for run, count in Counter(runs).items() if count > 1]
+        if repeated:
+            raise ValueError(f"each run is compared once: {', '.join(map(repr, repeated))}")
+        return runs
+
+
+class ComparedRun(BaseModel):
+    run: Run
+    framework: str
+    version_id: str
+    measures_computing: list[str]
+    measures_unavailable: list[UnavailableMeasure]
+
+
+class ComparedMeasureCell(BaseModel):
+    total: float
+    values: list[float] | None
+
+
+class ComparedMeasureRow(BaseModel):
+    group: dict[str, str | None]
+    cells: list[ComparedMeasureCell | None]
+
+
+class ComparedMeasure(BaseModel):
+    name: str
+    units: list[str]
+    dimensions: list[str]
+    absent_from: list[str]
+    rows: list[ComparedMeasureRow]
+
+
+class ComparedDerivedValue(BaseModel):
+    name: str
+    results: list[DerivedValueResult | None]
+
+
+class RunComparison(BaseModel):
+    runs: list[ComparedRun]
+    timesteps: list[str] | None
+    group_by: list[str]
+    measures: list[ComparedMeasure]
+    derived_values: list[ComparedDerivedValue]

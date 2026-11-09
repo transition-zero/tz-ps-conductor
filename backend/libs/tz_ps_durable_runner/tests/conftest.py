@@ -27,7 +27,7 @@ from tz_ps_durable_runner import (
     stop_durable_runtime,
 )
 from tz_ps_models import NetworkRef, Outcome, StoredVersionInput, VersionId
-from tz_ps_ports import Published, SolveAttempt, SolveSteps, SolveTask
+from tz_ps_ports import MeasuresSteps, Published, SolveAttempt, SolveSteps, SolveTask
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -131,6 +131,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
         *,
         url: str | None = None,
         config: DurableConfig | None = None,
+        measures: MeasuresSteps | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
             system_database_url=url or build_workflows_url,
@@ -138,6 +139,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
             config=config or DurableConfig(),
             heartbeats=SqliteExecutorHeartbeatStore(jobs_url),
             workflow_run_store=SqliteWorkflowRunStore(jobs_url),
+            measures=measures,
         )
 
     return _runtime

@@ -1,25 +1,28 @@
-import type { Capabilities } from "#/sdk/generated/model/capabilities";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentPage } from "#/sdk/generated/model/componentPage";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
-import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
-import type { ConstraintVocabulary } from "#/sdk/generated/model/constraintVocabulary";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
-import type { Framework } from "#/sdk/generated/model/framework";
-import type { FrameworkPage } from "#/sdk/generated/model/frameworkPage";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkImport } from "#/sdk/generated/model/networkImport";
-import type { NetworkPage } from "#/sdk/generated/model/networkPage";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import type { PortFamily } from "#/sdk/generated/model/portFamily";
-import type { Project } from "#/sdk/generated/model/project";
-import type { ProjectPage } from "#/sdk/generated/model/projectPage";
-import type { Run } from "#/sdk/generated/model/run";
-import type { RunPage } from "#/sdk/generated/model/runPage";
-import type { SolveOption } from "#/sdk/generated/model/solveOption";
-import type { SolveOptionPage } from "#/sdk/generated/model/solveOptionPage";
+import type { Capabilities } from "@tz-ps-composer/sdk/generated/model/capabilities";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentOutputs } from "@tz-ps-composer/sdk/generated/model/componentOutputs";
+import type { ComponentPage } from "@tz-ps-composer/sdk/generated/model/componentPage";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
+import type { ComponentTypeSummaryPage } from "@tz-ps-composer/sdk/generated/model/componentTypeSummaryPage";
+import type { ConstraintVocabulary } from "@tz-ps-composer/sdk/generated/model/constraintVocabulary";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
+import type { Framework } from "@tz-ps-composer/sdk/generated/model/framework";
+import type { FrameworkMeasures } from "@tz-ps-composer/sdk/generated/model/frameworkMeasures";
+import type { FrameworkPage } from "@tz-ps-composer/sdk/generated/model/frameworkPage";
+import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import type { NetworkPage } from "@tz-ps-composer/sdk/generated/model/networkPage";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { PortFamily } from "@tz-ps-composer/sdk/generated/model/portFamily";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { ProjectPage } from "@tz-ps-composer/sdk/generated/model/projectPage";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { RunPage } from "@tz-ps-composer/sdk/generated/model/runPage";
+import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
+import type { SolveOptionPage } from "@tz-ps-composer/sdk/generated/model/solveOptionPage";
 
 export function project(
 	name: string,
@@ -121,6 +124,8 @@ export function field(
 		curve: null,
 		references: null,
 		default_rank: null,
+		group: null,
+		paired_input: null,
 		...overrides,
 	};
 }
@@ -202,9 +207,22 @@ export function componentPage(
 		total = items.length,
 		offset = 0,
 		versionId = "v-1",
-	}: { total?: number; offset?: number; versionId?: string } = {},
+		outputs,
+	}: {
+		total?: number;
+		offset?: number;
+		versionId?: string;
+		outputs?: ComponentOutputs;
+	} = {},
 ): ComponentPage {
-	return { version_id: versionId, items, total, limit: null, offset };
+	return {
+		version_id: versionId,
+		items,
+		total,
+		limit: null,
+		offset,
+		...(outputs === undefined ? {} : { outputs }),
+	};
 }
 
 export function run(id: string, overrides: Partial<Run> = {}): Run {
@@ -300,6 +318,105 @@ export function pypsaConstraintVocabulary(): ConstraintVocabulary {
 			},
 		],
 		filter_keys: two,
+		measure_keys: two.filter((key) => key !== "name"),
+	};
+}
+
+export function measureDescription(
+	name: string,
+	unit: string,
+	dimensions: MeasureDescription["dimensions"],
+	description: string,
+): MeasureDescription {
+	return {
+		name,
+		arguments: dimensions.length === 0 ? [] : ["components?"],
+		description,
+		unit,
+		dimensions,
+	};
+}
+
+export function pypsaMeasures(): FrameworkMeasures {
+	const each = ["components"] as MeasureDescription["dimensions"];
+	const overTime = ["components", "time"] as MeasureDescription["dimensions"];
+	return {
+		measures: [
+			measureDescription(
+				"optimal_capacity",
+				"MW",
+				each,
+				"The capacity the solve chose for each component.",
+			),
+			measureDescription(
+				"installed_capacity",
+				"MW",
+				each,
+				"The capacity each component had before the solve.",
+			),
+			measureDescription(
+				"supply",
+				"MWh",
+				overTime,
+				"The energy each component put into the system in each timestep.",
+			),
+			measureDescription(
+				"withdrawal",
+				"MWh",
+				overTime,
+				"The energy each component took out of the system in each timestep.",
+			),
+			measureDescription(
+				"capex",
+				"currency",
+				each,
+				"The capital cost of each component's capacity.",
+			),
+			measureDescription(
+				"opex",
+				"currency",
+				overTime,
+				"The operating cost of each component in each timestep.",
+			),
+			measureDescription(
+				"revenue",
+				"currency",
+				overTime,
+				"What each component earned at the market price in each timestep.",
+			),
+		],
+		built_ins: [
+			measureDescription(
+				"capacity_factor",
+				"p.u.",
+				each,
+				"The supply over the horizon as a share of what the optimal capacity could supply.",
+			),
+			measureDescription(
+				"curtailment",
+				"MWh",
+				overTime,
+				"The energy each component could have supplied but did not, in each timestep.",
+			),
+			measureDescription(
+				"market_value",
+				"currency/MWh",
+				each,
+				"The average price each component's supply earned, which is revenue over supply.",
+			),
+			measureDescription(
+				"total_timestep_weight",
+				"unitless",
+				[],
+				"The sum of the timestep weightings.",
+			),
+			measureDescription(
+				"objective",
+				"currency",
+				[],
+				"The objective value of the solve.",
+			),
+		],
 	};
 }
 
@@ -359,7 +476,7 @@ export function pypsaSolveOptions(
 				description: "How many tangents approximate the losses.",
 			}),
 			solveOption("assign_all_duals", "boolean", {
-				default: false,
+				default: true,
 				description: "Whether every constraint's dual is kept.",
 			}),
 			solveOption("compute_infeasibilities", "boolean", {

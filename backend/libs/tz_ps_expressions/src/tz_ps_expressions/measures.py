@@ -1,0 +1,200 @@
+"""The measures a solve computes and stores per component, and the built-in derived values
+worked out from them on request: each declared once, with the unit its values are in,
+whether it varies over time, and the frameworks that provide it."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from tz_ps_expressions._dimensions import COMPONENTS, TIME
+from tz_ps_expressions._functions import find_function
+
+PYPSA = "pypsa"
+CALLIOPE = "calliope"
+
+MEGAWATT = "MW"
+MEGAWATT_HOUR = "MWh"
+CURRENCY = "currency"
+PER_UNIT = "p.u."
+CURRENCY_PER_MEGAWATT_HOUR = "currency/MWh"
+
+# Calliope fixes no units, so a model may be in kW or GWh; its registry names them in words.
+POWER = "power"
+ENERGY = "energy"
+COST = "cost"
+UNITLESS = "unitless"
+
+
+@dataclass(frozen=True)
+class Measure:
+    name: str
+    description: str
+    unit: str
+    """The base unit, on a framework ``framework_units`` does not name. A value is never
+    converted; a client scales it for display."""
+    is_over_time: bool
+    frameworks: frozenset[str]
+    """Each framework's name lowercased, as the framework registry keys it."""
+    is_priced: bool = False
+    """Worked out from prices, so a framework that reports none cannot provide it."""
+    is_per_component: bool = True
+    """False for one number for the whole run."""
+    framework_units: Mapping[str, str] = field(default_factory=dict, hash=False)
+    """The unit on a framework that reports its own, keyed as ``frameworks`` is."""
+
+    def get_unit(self, framework: str) -> str:
+        return self.framework_units.get(framework.strip().lower(), self.unit)
+
+    @property
+    def arguments(self) -> tuple[str, ...]:
+        """In the notation of ``FunctionSignature.arguments``."""
+        return ("components?",) if self.is_per_component else ()
+
+    @property
+    def dimensions(self) -> tuple[str, ...]:
+        if not self.is_per_component:
+            return ()
+        return (COMPONENTS, TIME) if self.is_over_time else (COMPONENTS,)
+
+
+MEASURES = (
+    Measure(
+        "optimal_capacity",
+        "The capacity the solve chose for each component.",
+        MEGAWATT,
+        False,
+        frozenset({PYPSA, CALLIOPE}),
+        framework_units={CALLIOPE: POWER},
+    ),
+    Measure(
+        "installed_capacity",
+        "The capacity each component had before the solve.",
+        MEGAWATT,
+        False,
+        frozenset({PYPSA}),
+    ),
+    Measure(
+        "supply",
+        "The energy each component put into the system in each timestep.",
+        MEGAWATT_HOUR,
+        True,
+        frozenset({PYPSA, CALLIOPE}),
+        framework_units={CALLIOPE: ENERGY},
+    ),
+    Measure(
+        "withdrawal",
+        "The energy each component took out of the system in each timestep.",
+        MEGAWATT_HOUR,
+        True,
+        frozenset({PYPSA, CALLIOPE}),
+        framework_units={CALLIOPE: ENERGY},
+    ),
+    Measure(
+        "capex",
+        "The capital cost of each component's capacity.",
+        CURRENCY,
+        False,
+        frozenset({PYPSA, CALLIOPE}),
+        framework_units={CALLIOPE: COST},
+    ),
+    Measure(
+        "opex",
+        "The operating cost of each component in each timestep.",
+        CURRENCY,
+        True,
+        frozenset({PYPSA, CALLIOPE}),
+        framework_units={CALLIOPE: COST},
+    ),
+    Measure(
+        "revenue",
+        "What each component earned at the market price in each timestep.",
+        CURRENCY,
+        True,
+        frozenset({PYPSA}),
+        is_priced=True,
+    ),
+)
+
+
+def find_measure(name: str) -> Measure | None:
+    return next((measure for measure in MEASURES if measure.name == name), None)
+
+
+def list_framework_measures(framework: str) -> list[Measure]:
+    return _list_provided(MEASURES, framework)
+
+
+def _list_provided(declared: tuple[Measure, ...], framework: str) -> list[Measure]:
+    normalised = framework.strip().lower()
+    return [measure for measure in declared if normalised in measure.frameworks]
+
+
+BUILT_INS = (
+    Measure(
+        "capacity_factor",
+        "The supply over the horizon as a share of what the optimal capacity could supply.",
+        PER_UNIT,
+        False,
+        frozenset({PYPSA, CALLIOPE}),
+        framework_units={CALLIOPE: UNITLESS},
+    ),
+    Measure(
+        "curtailment",
+        "The energy each component could have supplied but did not, in each timestep.",
+        MEGAWATT_HOUR,
+        True,
+        frozenset({PYPSA}),
+    ),
+    Measure(
+        "market_value",
+        "The average price each component's supply earned, which is revenue over supply.",
+        CURRENCY_PER_MEGAWATT_HOUR,
+        False,
+        frozenset({PYPSA}),
+        is_priced=True,
+    ),
+)
+"""``capacity_factor``: supply over the horizon over optimal capacity times the total
+timestep weight. ``curtailment``: what the component, a generator or a link, could have
+supplied (``p_max_pu`` times ``p_nom_opt``) less what it did (``p``), each timestep.
+``market_value``: revenue over supply. A component a measure holds no row of, or whose
+divisor is zero, is a gap."""
+
+
+def find_built_in(name: str) -> Measure | None:
+    return next((built_in for built_in in BUILT_INS if built_in.name == name), None)
+
+
+def _read_function_description(name: str) -> str:
+    signature = find_function(name)
+    assert signature is not None
+    return signature.description
+
+
+RUN_LEVEL_BUILT_INS = (
+    Measure(
+        "total_timestep_weight",
+        _read_function_description("total_timestep_weight"),
+        UNITLESS,
+        False,
+        frozenset({PYPSA, CALLIOPE}),
+        is_per_component=False,
+    ),
+    Measure(
+        "objective",
+        _read_function_description("objective"),
+        CURRENCY,
+        False,
+        frozenset({PYPSA, CALLIOPE}),
+        is_per_component=False,
+        framework_units={CALLIOPE: COST},
+    ),
+)
+"""Declared for their units alone: the checker and the evaluator handle
+``total_timestep_weight()`` and ``objective()`` by name, as the grammar's ``run_level``
+functions."""
+
+
+def list_framework_built_ins(framework: str) -> list[Measure]:
+    return _list_provided((*BUILT_INS, *RUN_LEVEL_BUILT_INS), framework)

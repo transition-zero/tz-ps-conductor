@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { describe, expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
@@ -1625,6 +1625,32 @@ describe("separate values", () => {
 				body: { bus: "ES2", p_nom: 250 },
 			},
 			{ op: "create", type: "generators", name: "G3", body: { bus: "ES2" } },
+		]);
+	});
+
+	test("a separate field gives each name its own value, a shared field gives every name the same one, and an empty value is left out", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2", "G3"]);
+		await pick(sheet, "Bus", "ES2");
+		await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+		await typeInto(sheet, "Marginal Cost", "7");
+		await separate(sheet, "P Nom");
+		await typeInto(sheet, "P Nom for G1", "100");
+		await typeInto(sheet, "P Nom for G3", "300");
+
+		// Act
+		await submit(sheet, 3);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(
+			storedDraft().entries.map((entry: { body: unknown }) => entry.body),
+		).toEqual([
+			{ bus: "ES2", marginal_cost: 7, p_nom: 100 },
+			{ bus: "ES2", marginal_cost: 7 },
+			{ bus: "ES2", marginal_cost: 7, p_nom: 300 },
 		]);
 	});
 

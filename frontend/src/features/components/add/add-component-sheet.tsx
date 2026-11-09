@@ -1,7 +1,7 @@
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { formatCount } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -39,7 +39,6 @@ import {
 	type Parsed,
 	parseValue,
 } from "../grid/values";
-import { expandColumnar } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular, typeLabel } from "../type-label";
 import { MOST_NAMES, type NameEntry, NamesField } from "./names-field";
@@ -538,31 +537,33 @@ function AddComponentForm({
 		) {
 			return;
 		}
-		const values = inputs.map(
-			(field) =>
-				[
-					field.name,
-					isSeparate(field)
-						? names.map((entry) => parsedValue(parse(field, entry.id)))
-						: parsedValue(parse(field)),
-				] as const,
-		);
+		const parsed = inputs.map((field) => ({
+			name: field.name,
+			separate: isSeparate(field),
+			values: isSeparate(field)
+				? names.map((entry) => parsedValue(parse(field, entry.id)))
+				: [parsedValue(parse(field))],
+		}));
 		if (editing !== undefined) {
-			applyEdit(editing, values);
+			applyEdit(
+				editing,
+				parsed.map(({ name, separate, values }) => [
+					name,
+					separate ? values : values[0],
+				]),
+			);
 			return;
 		}
-		const records = expandColumnar({
-			...Object.fromEntries(values),
-			name: trimmedNames,
-		});
-		if ("problem" in records) {
-			return;
-		}
-		const bodies = records.map((record) => ({
+		const bodies = trimmedNames.map((name, index) => ({
 			...Object.fromEntries(
-				Object.entries(record).filter(([, value]) => value !== null),
+				parsed
+					.map(
+						({ name: field, separate, values }) =>
+							[field, separate ? values[index] : values[0]] as const,
+					)
+					.filter(([, value]) => value !== null),
 			),
-			name: String(record.name),
+			name,
 		}));
 		const add = () =>
 			updateDraft(scope.project, scope.network, baseVersion, (draft) =>
