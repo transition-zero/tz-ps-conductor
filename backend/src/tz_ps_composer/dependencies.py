@@ -449,7 +449,8 @@ def _build_import_steps() -> ImportSteps:
 def build_persistence() -> Persistence:
     configure_logging(build_logging_config())
     storage = _build_warehouse_storage_config()
-    logger.info("opening a %s warehouse at %s", storage.warehouse_kind, storage.warehouse_location)
+    location = datawarehouse.build_log_location(storage)
+    logger.info("opening a %s warehouse at %s", storage.warehouse_kind, location)
     return datawarehouse.build_persistence(storage, get_config(DurableConfig).log_cap)
 
 
@@ -464,13 +465,16 @@ def _build_warehouse_storage_config() -> StorageConfig:
         "network; install git, or set storage.warehouse_kind, to choose",
         WarehouseKind.NON_VERSIONED.value,
     )
-    return storage.model_copy(update={"warehouse_kind": WarehouseKind.NON_VERSIONED})
+    return StorageConfig.model_validate(
+        storage.model_dump(exclude={"warehouse_settings"})
+        | {"warehouse_kind": WarehouseKind.NON_VERSIONED}
+    )
 
 
 def _is_git_fallback(storage: StorageConfig) -> bool:
     return (
         "warehouse_kind" not in storage.model_fields_set
-        and storage.git_path is None
+        and "warehouse_settings" not in storage.model_fields_set
         and not datawarehouse.is_git_installed()
     )
 

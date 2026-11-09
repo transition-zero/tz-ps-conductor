@@ -64,5 +64,13 @@ def build_heartbeat_store(storage: StorageConfig) -> ExecutorHeartbeatStore:
     return get_backend(storage.warehouse_kind).build_heartbeat_store(storage)
 
 
+def build_log_location(storage: StorageConfig) -> str:
+    return get_backend(storage.warehouse_kind).build_log_location(storage)
+
+
+def find_workflows_url(storage: StorageConfig) -> str | None:
+    return get_backend(storage.warehouse_kind).find_workflows_url(storage)
+
+
 def _build_log_cap(log_cap: LogCap | None) -> LogCap:
     return log_cap if log_cap is not None else LogCap()

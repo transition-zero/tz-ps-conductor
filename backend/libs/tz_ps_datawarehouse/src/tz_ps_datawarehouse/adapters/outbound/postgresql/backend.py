@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
 
-from tz_ps_datawarehouse.config import POSTGRESQL_SCHEME, WarehouseKind
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
+from tz_ps_datawarehouse.config import WarehouseKind
 
 if TYPE_CHECKING:
     from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import LoopBoundEngine
@@ -18,19 +18,19 @@ if TYPE_CHECKING:
     from tz_ps_datawarehouse.persistence import Persistence
     from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
     from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+    from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
     from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
 
 
 class PostgresqlBackend:
     kind: str = WarehouseKind.POSTGRESQL
-    storage_keys = frozenset(
-        {"warehouse_url", "keyframe_interval", "postgresql_limits", "deleted_networks_cron"}
-    )
+    settings_type: type[WarehouseSettings] = PostgresqlSettings
 
-    def validate_storage(self, storage: StorageConfig) -> None:
-        if storage.warehouse_url is None:
-            raise ValueError("a POSTGRESQL warehouse needs a warehouse_url")
-        _validate_postgresql_url(storage.warehouse_url)
+    def build_log_location(self, storage: StorageConfig) -> str:
+        return _get_settings(storage).location
+
+    def find_workflows_url(self, storage: StorageConfig) -> str | None:
+        return _get_settings(storage).libpq_url
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
         from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
@@ -39,7 +39,7 @@ class PostgresqlBackend:
 
         started = _start_engine(storage)
         warehouse = build_postgresql_warehouse(
-            started, storage.duckdb_limits, storage.keyframe_interval
+            started, storage.duckdb_limits, _get_settings(storage).keyframe_interval
         )
         return replace(warehouse, stop=started.stop)
 
@@ -48,11 +48,9 @@ class PostgresqlBackend:
             build_async_postgresql_warehouse,
         )
 
+        settings = _get_settings(storage)
         return build_async_postgresql_warehouse(
-            _get_url(storage),
-            storage.duckdb_limits,
-            storage.keyframe_interval,
-            storage.postgresql_limits,
+            settings.url, storage.duckdb_limits, settings.keyframe_interval, settings.limits
         )
 
     def build_persistence(self, storage: StorageConfig, log_cap: LogCap) -> Persistence:
@@ -77,9 +75,8 @@ class PostgresqlBackend:
             build_async_postgresql_run_store,
         )
 
-        return build_async_postgresql_run_store(
-            _get_url(storage), storage.postgresql_limits, log_cap
-        )
+        settings = _get_settings(storage)
+        return build_async_postgresql_run_store(settings.url, settings.limits, log_cap)
 
     def build_import_store(self, storage: StorageConfig) -> ImportStore:
         from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import (
@@ -93,7 +90,8 @@ class PostgresqlBackend:
             build_async_postgresql_import_store,
         )
 
-        return build_async_postgresql_import_store(_get_url(storage), storage.postgresql_limits)
+        settings = _get_settings(storage)
+        return build_async_postgresql_import_store(settings.url, settings.limits)
 
     def build_workflow_run_store(self, storage: StorageConfig) -> WorkflowRunStore:
         from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
@@ -133,37 +131,26 @@ def _build_persistence_on(
     )
     from tz_ps_datawarehouse.persistence import Persistence
 
+    settings = _get_settings(storage)
     return Persistence(
         warehouse=build_postgresql_warehouse(
-            started, storage.duckdb_limits, storage.keyframe_interval
+            started, storage.duckdb_limits, settings.keyframe_interval
         ),
         run_store=build_postgresql_run_store(started, log_cap),
         import_store=build_postgresql_import_store(started),
         workflow_run_store=build_postgresql_workflow_run_store(started),
         heartbeat_store=build_postgresql_heartbeat_store(started),
         stop=started.stop,
-        scheduled_jobs=PostgresqlScheduledJobs(started, storage.deleted_networks_cron),
+        scheduled_jobs=PostgresqlScheduledJobs(started, settings.deleted_networks_cron),
     )
 
 
 def _start_engine(storage: StorageConfig) -> LoopBoundEngine:
     from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import start_migrated_engine
 
-    return start_migrated_engine(_get_url(storage), storage.postgresql_limits)
+    settings = _get_settings(storage)
+    return start_migrated_engine(settings.url, settings.limits)
 
 
-def _get_url(storage: StorageConfig) -> str:
-    assert storage.warehouse_url is not None
-    return storage.warehouse_url
-
-
-def _validate_postgresql_url(url: str) -> None:
-    parts = urlsplit(url)
-    if parts.scheme != POSTGRESQL_SCHEME:
-        raise ValueError(f"warehouse_url must start {POSTGRESQL_SCHEME}://, not {parts.scheme}://")
-    if parts.password:
-        raise ValueError("warehouse_url must carry no password; set PGPASSWORD instead")
-    if not parts.path.lstrip("/"):
-        raise ValueError(
-            f"warehouse_url must name its database, as {POSTGRESQL_SCHEME}://host/name"
-        )
+def _get_settings(storage: StorageConfig) -> PostgresqlSettings:
+    return storage.get_warehouse_settings(PostgresqlSettings)

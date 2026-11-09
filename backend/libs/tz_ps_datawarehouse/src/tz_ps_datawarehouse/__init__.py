@@ -48,11 +48,13 @@ from tz_ps_datawarehouse.factories import (
     build_async_warehouse,
     build_heartbeat_store,
     build_import_store,
+    build_log_location,
     build_persistence,
     build_run_store,
     build_solved_network_writer,
     build_warehouse,
     build_workflow_run_store,
+    find_workflows_url,
 )
 from tz_ps_datawarehouse.git_installed import is_git_installed
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore, ExecutorHeartbeatStore
@@ -87,6 +89,7 @@ from tz_ps_datawarehouse.warehouse import (
     TimestepsChange,
     Warehouse,
 )
+from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
 from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore, WorkflowRunStore
 
 # No adapter is exported here: build one with build_warehouse/build_run_store, or
@@ -100,6 +103,7 @@ __all__ = [
     "StorageConfig",
     "WarehouseKind",
     "WarehouseBackend",
+    "WarehouseSettings",
     "WAREHOUSE_ENTRY_POINT_GROUP",
     "DuckdbLimits",
     "PostgresqlLimits",
@@ -170,11 +174,13 @@ __all__ = [
     "build_async_run_store",
     "build_async_warehouse",
     "build_import_store",
+    "build_log_location",
     "build_persistence",
     "build_run_store",
     "build_solved_network_writer",
     "build_warehouse",
     "build_heartbeat_store",
     "build_workflow_run_store",
+    "find_workflows_url",
     "is_git_installed",
 ]

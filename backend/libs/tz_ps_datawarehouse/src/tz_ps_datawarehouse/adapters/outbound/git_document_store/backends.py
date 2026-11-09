@@ -3,6 +3,10 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
+    GitSettings,
+    NonVersionedSettings,
+)
 from tz_ps_datawarehouse.config import WarehouseKind
 from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
@@ -13,6 +17,7 @@ if TYPE_CHECKING:
     from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
     from tz_ps_datawarehouse.log_cap import LogCap
     from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
+    from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
     from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
 
 
@@ -21,12 +26,14 @@ class _FileWarehouseBackend(ABC):
     workflow runs and heartbeats in SQLite beside them."""
 
     kind: str
-    storage_keys: frozenset[str]
 
     @abstractmethod
     def build_warehouse(self, storage: StorageConfig) -> Warehouse: ...
 
-    def validate_storage(self, storage: StorageConfig) -> None:
+    def build_log_location(self, storage: StorageConfig) -> str:
+        return str(storage.resolved_root_path)
+
+    def find_workflows_url(self, storage: StorageConfig) -> str | None:
         return None
 
     def build_async_warehouse(self, storage: StorageConfig) -> AsyncWarehouse:
@@ -93,7 +100,7 @@ class _FileWarehouseBackend(ABC):
 
 class GitBackend(_FileWarehouseBackend):
     kind: str = WarehouseKind.GIT
-    storage_keys = frozenset({"git_path"})
+    settings_type: type[WarehouseSettings] = GitSettings
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
@@ -102,7 +109,7 @@ class GitBackend(_FileWarehouseBackend):
             git_json_project_warehouse,
         )
 
-        _git.configure_git(storage.git_path)
+        _git.configure_git(storage.get_warehouse_settings(GitSettings).git_path)
         root = storage.resolved_root_path
         networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
             root, storage.max_inline_series_length, storage.duckdb_limits
@@ -113,7 +120,7 @@ class GitBackend(_FileWarehouseBackend):
 
 class NonVersionedBackend(_FileWarehouseBackend):
     kind: str = WarehouseKind.NON_VERSIONED
-    storage_keys: frozenset[str] = frozenset()
+    settings_type: type[WarehouseSettings] = NonVersionedSettings
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (  # noqa: E501

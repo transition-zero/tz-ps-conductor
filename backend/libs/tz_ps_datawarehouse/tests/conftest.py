@@ -52,6 +52,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import PostgresqlImportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
     PostgresqlWorkflowRunStore,
 )
@@ -383,7 +384,7 @@ def _git_warehouses(root: Path) -> _Warehouses:
 def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Warehouses:
     storage = StorageConfig(
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=request.getfixturevalue("postgresql_url"),
+        warehouse_settings=PostgresqlSettings(url=request.getfixturevalue("postgresql_url")),
         root_path=str(root),
     )
     warehouse = build_warehouse(storage)

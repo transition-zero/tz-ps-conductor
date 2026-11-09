@@ -16,6 +16,7 @@ from tz_ps_datawarehouse import (
     StorageConfig,
     WarehouseBackend,
     WarehouseKind,
+    WarehouseSettings,
     build_persistence,
     build_warehouse,
 )
@@ -39,9 +40,16 @@ SHIPPED_BACKENDS: list[WarehouseBackend] = [
 """mypy checks here that each backend this package ships keeps the protocol."""
 
 
+class ElsewhereSettings(WarehouseSettings):
+    tidy_cron: str = "0 0 * * * *"
+
+
+@dataclass(frozen=True)
 class ElsewhereJobs:
+    tidy_cron: str
+
     def list_scheduled_jobs(self) -> list[ScheduledJob]:
-        return [ScheduledJob("tidy-elsewhere", "0 0 * * * *")]
+        return [ScheduledJob("tidy-elsewhere", self.tidy_cron)]
 
     def run_scheduled_job(self, name: str) -> bool:
         return False
@@ -51,10 +59,11 @@ class ElsewhereBackend(NonVersionedBackend):
     """A kind another package could announce: JSON files, with a job of its own."""
 
     kind = ELSEWHERE
-    storage_keys = frozenset({"git_path"})
+    settings_type: type[WarehouseSettings] = ElsewhereSettings
 
     def build_persistence(self, storage: StorageConfig, log_cap: LogCap) -> Persistence:
-        return replace(super().build_persistence(storage, log_cap), scheduled_jobs=ElsewhereJobs())
+        jobs = ElsewhereJobs(storage.get_warehouse_settings(ElsewhereSettings).tidy_cron)
+        return replace(super().build_persistence(storage, log_cap), scheduled_jobs=jobs)
 
 
 @dataclass(frozen=True)
@@ -165,18 +174,27 @@ def test_a_kind_that_fails_to_load_is_left_out_and_logged(
     assert "'BROKEN'" in caplog.text
 
 
-def test_a_key_two_kinds_read_is_taken_by_both_and_refused_by_the_others(
+def test_an_announced_kind_reads_a_setting_of_its_own(
     announce: Callable[..., None], tmp_path: Path
 ) -> None:
     # Arrange
     announce(_announce(ELSEWHERE, ElsewhereBackend))
+    storage = StorageConfig.model_validate(
+        {
+            "warehouse_kind": ELSEWHERE,
+            "root_path": str(tmp_path),
+            "warehouse_settings": {"tidy_cron": "0 30 * * * *"},
+        }
+    )
 
     # Act
-    accepted = StorageConfig(warehouse_kind=ELSEWHERE, git_path="/usr/bin/git")
+    persistence = build_persistence(storage)
 
     # Assert
-    assert accepted.git_path == "/usr/bin/git"
-    with pytest.raises(
-        ValidationError, match="git_path is read only when warehouse_kind is GIT or ELSEWHERE"
-    ):
-        StorageConfig(warehouse_kind=WarehouseKind.NON_VERSIONED, git_path="/usr/bin/git")
+    try:
+        assert persistence.scheduled_jobs is not None
+        assert [job.cron for job in persistence.scheduled_jobs.list_scheduled_jobs()] == [
+            "0 30 * * * *"
+        ]
+    finally:
+        persistence.stop()

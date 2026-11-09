@@ -32,6 +32,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql import _crossings as _post
 from tz_ps_datawarehouse.adapters.outbound.postgresql import (
     network_warehouse as postgresql_network_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_expressions import AttributeKind
@@ -139,9 +140,8 @@ def _start_warehouse(url: str, root: Path, limits: PostgresqlLimits) -> Iterator
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=url,
+            warehouse_settings=PostgresqlSettings(url=url, limits=limits),
             root_path=str(root),
-            postgresql_limits=limits,
         )
     )
     try:

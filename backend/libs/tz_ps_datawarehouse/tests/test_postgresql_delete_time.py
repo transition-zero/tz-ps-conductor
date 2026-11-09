@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import ComponentModel, NetworkModel, Parameter, ProjectModel
 
 pytestmark = pytest.mark.slow
@@ -39,7 +40,7 @@ measurement in ``_MEASURED_DELETE_SHARE_OF_THE_SAVE``."""
 def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
     storage = StorageConfig(
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=postgresql_url,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
         root_path=str(tmp_path),
     )
     built = build_warehouse(storage)

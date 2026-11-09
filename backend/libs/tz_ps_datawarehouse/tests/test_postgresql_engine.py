@@ -27,6 +27,7 @@ from tz_ps_datawarehouse import (
     build_persistence,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import ProjectModel
 
 _SHORT_SECONDS = 0.5
@@ -57,8 +58,7 @@ def _restart(server: PostgresServer) -> None:
 def _start_warehouse(url: str, **limits: Any) -> Iterator[Warehouse]:
     storage = StorageConfig(
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=url,
-        postgresql_limits=PostgresqlLimits(**limits),
+        warehouse_settings=PostgresqlSettings(url=url, limits=PostgresqlLimits(**limits)),
     )
     with ExitStack() as running:
         warehouse = build_warehouse(storage)
@@ -216,8 +216,7 @@ def _list_networks_until_cancelled(warehouse: Warehouse) -> None:
 def _start_persistence(url: str, **limits: Any) -> Iterator[Persistence]:
     storage = StorageConfig(
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=url,
-        postgresql_limits=PostgresqlLimits(**limits),
+        warehouse_settings=PostgresqlSettings(url=url, limits=PostgresqlLimits(**limits)),
     )
     with ExitStack() as running:
         persistence = build_persistence(storage)
@@ -291,7 +290,10 @@ def test_a_persistence_that_fails_to_build_leaves_no_loop_thread(
 ) -> None:
     # Arrange
     monkeypatch.setattr(failing_step, _fail_to_build)
-    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url),
+    )
     before = _count_loop_threads()
 
     # Act
@@ -326,8 +328,9 @@ def test_a_start_against_a_server_that_never_answers_fails_after_the_connect_tim
     with _start_a_server_that_never_answers() as url:
         storage = StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=url,
-            postgresql_limits=PostgresqlLimits(connect_timeout_seconds=_SHORT_SECONDS),
+            warehouse_settings=PostgresqlSettings(
+                url=url, limits=PostgresqlLimits(connect_timeout_seconds=_SHORT_SECONDS)
+            ),
         )
         started = time.monotonic()
 

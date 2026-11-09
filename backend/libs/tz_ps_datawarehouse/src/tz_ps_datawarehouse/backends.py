@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from tz_ps_datawarehouse.persistence import Persistence
     from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
     from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+    from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
     from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
 
 logger = logging.getLogger(__name__)
@@ -33,11 +34,16 @@ class WarehouseBackend(Protocol):
     kind: str
     """The value of ``storage.warehouse_kind`` that chooses this backend."""
 
-    storage_keys: frozenset[str]
-    """The ``StorageConfig`` keys that only this kind reads; every other kind refuses them."""
+    settings_type: type[WarehouseSettings]
+    """Parses ``storage.warehouse_settings``, so a key it does not declare is refused."""
 
-    def validate_storage(self, storage: StorageConfig) -> None:
-        """Raises ValueError for a config of this kind that no warehouse could open."""
+    def build_log_location(self, storage: StorageConfig) -> str:
+        """Where the warehouse is, with nothing that can carry a password."""
+        ...
+
+    def find_workflows_url(self, storage: StorageConfig) -> str | None:
+        """A database DBOS can keep its checkpoints in, as psycopg reads it, or None for
+        SQLite under the storage root."""
         ...
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse: ...

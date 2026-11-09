@@ -26,6 +26,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     migrate_to_head,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import METADATA, VALUE
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 
 SPINE_TABLES = {"project", "project_alias", "network", "version"}
 LINEAGE_TABLES = {"component", "component_removal", "value", "value_removal"}
@@ -131,7 +132,10 @@ def test_the_run_store_migrates_a_fresh_database_with_the_warehouse_under_one_ve
 ) -> None:
     # Act
     build_run_store(
-        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_settings=PostgresqlSettings(url=postgresql_url),
+        )
     )
 
     # Assert

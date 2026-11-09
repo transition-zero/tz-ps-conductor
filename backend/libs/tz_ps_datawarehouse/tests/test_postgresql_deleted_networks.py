@@ -25,6 +25,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _deleted_networks
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.postgresql.scheduled_jobs import DELETED_NETWORKS_JOB
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -54,10 +55,10 @@ NETWORK_TABLES = (
 def persistence(postgresql_url: str, tmp_path: Path) -> Iterator[Persistence]:
     storage = StorageConfig(
         warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url=postgresql_url,
+        warehouse_settings=PostgresqlSettings(
+            url=postgresql_url, keyframe_interval=1, deleted_networks_cron=CRON
+        ),
         root_path=str(tmp_path),
-        keyframe_interval=1,
-        deleted_networks_cron=CRON,
     )
     built = build_persistence(storage)
     try:

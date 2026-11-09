@@ -264,8 +264,8 @@ class GitNotInstalledError(RuntimeError):
     def __init__(self, git_path: str | None = None) -> None:
         if git_path is not None:
             super().__init__(
-                f'storage.git_path is "{git_path}", which is not an executable this process '
-                "can run as git, and the GIT warehouse backend needs one"
+                f'storage.warehouse_settings.git_path is "{git_path}", which is not an '
+                "executable this process can run as git, and the GIT warehouse backend needs one"
             )
             return
         super().__init__(

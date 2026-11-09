@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_durable_runner import DurableConfig, RetryPolicy, build_workflows_url
 
 
@@ -80,6 +81,9 @@ def test_the_workflows_database_is_separate_from_the_jobs_database() -> None:
 def test_a_postgresql_warehouse_keeps_the_workflows_in_its_own_database(
     warehouse_url: str, workflows_url: str
 ) -> None:
-    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=warehouse_url)
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=warehouse_url),
+    )
 
     assert build_workflows_url(storage) == workflows_url

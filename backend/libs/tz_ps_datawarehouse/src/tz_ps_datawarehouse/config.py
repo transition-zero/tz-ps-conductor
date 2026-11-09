@@ -6,19 +6,18 @@ from __future__ import annotations
 
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar, Literal, Self
-from urllib.parse import urlsplit, urlunsplit
+from typing import Any, ClassVar, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SerializeAsAny, ValidationInfo, field_validator, model_validator
 from tz_ps_models import Config
 
-from tz_ps_datawarehouse.backends import WarehouseBackend, get_backend, list_backends
+from tz_ps_datawarehouse.backends import get_backend
 from tz_ps_datawarehouse.duckdb_limits import (
     DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES,
     DUCKDB_TEMP_DIRECTORY,
     DuckdbLimits,
 )
-from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
+from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
 
 DEFAULT_MAX_INLINE_SERIES_LENGTH = 512
 """Above a multi-year annual series, which is tens of values, and below a year of
@@ -28,10 +27,13 @@ DEFAULT_ROOT_PATH = "~/tz-ps-composer"
 STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
-POSTGRESQL_SCHEME = "postgresql+asyncpg"
-LIBPQ_SCHEME = "postgresql"
-DEFAULT_KEYFRAME_INTERVAL = 50
-DEFAULT_DELETED_NETWORKS_CRON = "0 */5 * * * *"
+MOVED_KEYS: dict[str, str] = {
+    "git_path": "git_path",
+    "warehouse_url": "url",
+    "keyframe_interval": "keyframe_interval",
+    "postgresql_limits": "limits",
+    "deleted_networks_cron": "deleted_networks_cron",
+}
 
 
 class WarehouseKind(StrEnum):
@@ -50,28 +52,14 @@ class StorageConfig(Config):
     warehouse_kind: str = WarehouseKind.GIT.value
     """The ``kind`` that one installed warehouse backend declares."""
 
-    warehouse_url: str | None = None
-    """The database of a ``POSTGRESQL`` warehouse, as ``postgresql+asyncpg://host/name``.
-
-    It must carry no password: the driver reads ``PGPASSWORD`` or a password file."""
-
-    postgresql_limits: PostgresqlLimits = PostgresqlLimits()
-
-    keyframe_interval: int = Field(default=DEFAULT_KEYFRAME_INTERVAL, ge=1)
-    """How many changed rows a ``POSTGRESQL`` warehouse lets a version's read apply past
-    its nearest keyframe. Lower, and an old version reads faster and each keyframe costs
-    another copy of the rows in a version."""
-
-    deleted_networks_cron: str = DEFAULT_DELETED_NETWORKS_CRON
-    """When a ``POSTGRESQL`` warehouse removes the rows of deleted networks, as a cron
-    expression of six fields, seconds first. A delete only hides a network; its storage
-    stays in use until then."""
+    # After warehouse_kind, whose validated value the settings validator reads from info.data.
+    warehouse_settings: SerializeAsAny[WarehouseSettings] = Field(
+        default_factory=dict, validate_default=True
+    )
+    """The settings only the kind of ``warehouse_kind`` reads, parsed by its backend's
+    ``settings_type``."""
 
     root_path: str = DEFAULT_ROOT_PATH
-
-    git_path: str | None = None
-    """The git a ``GIT`` warehouse runs, such as one bundled with the desktop app, in place
-    of the one on the path."""
 
     max_inline_series_length: int = DEFAULT_MAX_INLINE_SERIES_LENGTH
     """Longer than this and a series is stored as parquet beside the network document.
@@ -84,38 +72,42 @@ class StorageConfig(Config):
     disk instead. Lower it on a small machine; a query then takes longer rather than
     failing."""
 
+    @model_validator(mode="before")
+    @classmethod
+    def _validate_no_moved_key(cls, raw: Any) -> Any:
+        moved = sorted(MOVED_KEYS.keys() & raw.keys()) if isinstance(raw, dict) else []
+        if moved:
+            raise ValueError(
+                "; ".join(
+                    f"storage.{old} moved to storage.warehouse_settings.{MOVED_KEYS[old]}"
+                    for old in moved
+                )
+            )
+        return raw
+
     @field_validator("warehouse_kind")
     @classmethod
     def _validate_warehouse_kind(cls, kind: str) -> str:
         get_backend(kind)
         return kind
 
-    @model_validator(mode="after")
-    def _validate_keys_of_the_kind(self) -> Self:
-        backend = get_backend(self.warehouse_kind)
-        for key in sorted(self._list_keys_set()):
-            _validate_key_is_read_by(backend, key)
-        backend.validate_storage(self)
-        return self
+    @field_validator("warehouse_settings", mode="before")
+    @classmethod
+    def _validate_warehouse_settings(cls, raw: object, info: ValidationInfo) -> object:
+        if "warehouse_kind" not in info.data:
+            return WarehouseSettings()
+        settings_type = get_backend(info.data["warehouse_kind"]).settings_type
+        if isinstance(raw, settings_type):
+            return raw
+        return settings_type.model_validate(raw)
 
-    def _list_keys_set(self) -> list[str]:
-        return [key for key in self.model_fields_set if getattr(self, key) is not None]
-
-    @property
-    def warehouse_location(self) -> str:
-        """For the log, so a URL loses its query string, which can carry a password."""
-        if self.warehouse_url is None:
-            return str(self.resolved_root_path)
-        return urlunsplit(urlsplit(self.warehouse_url)._replace(query=""))
-
-    @property
-    def warehouse_libpq_url(self) -> str | None:
-        """``warehouse_url`` without asyncpg's driver name, as libpq and psycopg read it."""
-        if self.warehouse_url is None:
-            return None
-        # Not urlunsplit, which drops the "//" of a Unix socket URL that names no host.
-        _, _, rest = self.warehouse_url.partition(":")
-        return f"{LIBPQ_SCHEME}:{rest}"
+    def get_warehouse_settings[T: WarehouseSettings](self, settings_type: type[T]) -> T:
+        if not isinstance(self.warehouse_settings, settings_type):
+            raise TypeError(
+                f"the {self.warehouse_kind} warehouse holds "
+                f"{type(self.warehouse_settings).__name__}, not {settings_type.__name__}"
+            )
+        return self.warehouse_settings
 
     @property
     def duckdb_limits(self) -> DuckdbLimits:
@@ -142,10 +134,3 @@ class StorageConfig(Config):
     def build_url(self, database: str) -> str:
         # as_posix, or the url carries backslashes on Windows.
         return f"sqlite:///{(self.state_path / f'{database}.sqlite').as_posix()}"
-
-
-def _validate_key_is_read_by(backend: WarehouseBackend, key: str) -> None:
-    """A key that no backend claims is shared, so every kind reads it."""
-    owners = [other.kind for other in list_backends() if key in other.storage_keys]
-    if owners and key not in backend.storage_keys:
-        raise ValueError(f"{key} is read only when warehouse_kind is {' or '.join(owners)}")
