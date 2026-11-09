@@ -25,7 +25,7 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
-import { type CsvRead, type CsvTable, parseCsv, readValue } from "./csv";
+import { type CsvRead, type CsvTable, readValue } from "./csv";
 import {
 	type Between,
 	type Fit,
@@ -34,6 +34,7 @@ import {
 	fitSummary,
 	fitTable,
 	readAxis,
+	readSeriesTable,
 	resolution,
 	tableHeaders,
 	timeColumnOf,
@@ -260,7 +261,7 @@ function LoadSeries({
 				if (form.getFieldValue("file") !== file) {
 					return;
 				}
-				const table = parseCsv(text);
+				const table = readSeriesTable(text);
 				if ("rows" in table) {
 					const time = timeColumnOf(table);
 					form.setFieldValue("time", time);

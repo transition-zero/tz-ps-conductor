@@ -31,6 +31,7 @@ import {
 	updateDraft,
 	writeDraft,
 } from "../draft/store";
+import { displayValue } from "../format-value";
 import type { TypeSeries } from "../grid/grid-fields";
 import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular, typeLabel } from "../type-label";
@@ -484,10 +485,15 @@ function notesOf({ state, name, fileName, values }: PlannedRow): string[] {
 	if (state === "refused") {
 		return [];
 	}
-	const changed = Object.keys(values);
 	return [
 		...(name === fileName ? [] : [`Imported as ${name}.`]),
-		...(state === "changed" && changed.length > 0 ? [changed.join(", ")] : []),
+		...(state === "new" || state === "changed"
+			? Object.entries(values).map(([attribute, value]) =>
+					value === null
+						? `${attribute} cleared`
+						: `${attribute} = ${typeof value === "number" ? String(value) : displayValue(value)}`,
+				)
+			: []),
 	];
 }
 

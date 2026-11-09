@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
 import { NetworkButtons } from "#/features/networks/network-buttons";
+import { ResultsOfRun } from "#/features/runs/results-of-run";
 import { draftedSeries } from "#/features/series/series-draft";
 import { SeriesDraftBar } from "#/features/series/series-draft-bar";
 import { useSeriesDraft } from "#/features/series/series-draft-store";
@@ -45,6 +46,7 @@ import {
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
+	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import type { FileDrop } from "#/ui/hooks/use-file-drop";
@@ -499,6 +501,11 @@ export function ComponentTypeGridPage({
 				<PageHeader>
 					<PageHeaderHeading>
 						<PageHeaderTitle>{description.component_type}</PageHeaderTitle>
+						{runId !== undefined && (
+							<PageHeaderSubtitle>
+								<ResultsOfRun runId={runId} />
+							</PageHeaderSubtitle>
+						)}
 					</PageHeaderHeading>
 					<PageHeaderActions>
 						{seriesPageField !== undefined && (
