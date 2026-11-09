@@ -13,7 +13,7 @@ from tz_ps_solver_support._output_document import (
     SolvedParameter,
     build_output_document,
 )
-from tz_ps_solver_support._output_handover import write_output_handover
+from tz_ps_solver_support._output_handover import write_output_handover, write_run_values
 from tz_ps_solver_support._wide_frames import RaggedSeriesError, WideFrame, read_wide_frames
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
@@ -30,4 +30,5 @@ __all__ = [
     "read_input_document",
     "read_wide_frames",
     "write_output_handover",
+    "write_run_values",
 ]

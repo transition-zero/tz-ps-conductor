@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
-from tz_ps_datawarehouse import WorkflowRunStore
+from tz_ps_datawarehouse import ReservedProjectError, WorkflowRunStore
 from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
 
 from tz_ps_composer import Project
@@ -66,15 +66,15 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
         set_run_end(run_id)
         raise
     outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
-    contents = RunContents(values, run_params, outputs)
+    contents = RunContents(graph, values, run_params, outputs)
     return WorkflowRun(run_id, store, lambda: contents, ended)
 
 
 def get_workflow_run(run_id: str) -> WorkflowRun:
     """A handle to a run that any process started, read from storage. It starts the durable
     runtime, so this process can continue an unfinished run. Raises
-    WorkflowRunNotFoundError. The values and the outputs raise the error of stored code
-    that this process cannot parse, and the status reads still."""
+    WorkflowRunNotFoundError. The values, the outputs and the node and pass statuses raise the
+    error of stored code that this process cannot parse, and the status reads still."""
     get_runner()
     store = get_workflow_run_store()
     store.get(run_id)
@@ -84,13 +84,14 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
 def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
     stored = load_stored_run(store.get(run_id), get_object_store())
     outputs = stored.build_outputs(get_object_store())
-    return RunContents(stored.values, stored.solve_params, outputs)
+    return RunContents(stored.graph, stored.values, stored.solve_params, outputs)
 
 
 def _validate_project(project: object) -> str:
     if not isinstance(project, str):
         raise TypeMismatchError(f"the run names the project {project!r}, which is not a str")
-    Project.get(project)
+    if Project.get(project).is_reserved:
+        raise ReservedProjectError(project)
     return project
 
 

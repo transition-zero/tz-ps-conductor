@@ -12,6 +12,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     HANDOVER_INLINE_LIMIT,
     read_network_from_handover,
     read_topology,
+    write_metadata_entry,
     write_network_into_handover,
     write_version_into_handover,
 )
@@ -53,6 +54,12 @@ class SolvedNetworkWriter:
 
 def read_handover_metadata(handover: NetworkHandover) -> dict[str, MetadataValue]:
     return dict(read_topology(handover).get(_METADATA) or {})
+
+
+def write_handover_metadata_entry(
+    handover: NetworkHandover, name: str, value: MetadataValue
+) -> None:
+    write_metadata_entry(handover, name, value)
 
 
 def write_network_handover(

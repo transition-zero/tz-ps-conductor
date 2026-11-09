@@ -142,14 +142,19 @@ class NetworkMirror:
             )
             return int(path.stat().st_mtime_ns)
 
-    def save_network_onto_held_partitions(self, key: NetworkKey, document: dict[str, Any]) -> int:
+    def save_network_onto_held_partitions(
+        self, key: NetworkKey, document: dict[str, Any], *, keeps_run_values: bool = False
+    ) -> int:
         """Call under ``hold(key)``, and only while the mirror record holds the version
         ``document`` was built from, whose partitions it keeps. Returns as ``save_network``
         does."""
         path = build_network_record_path(self._root, key.project, key.name)
         with record_lock(path):
             self._warehouse._write_document_onto_held_partitions(
-                path, document, StoredNetwork.created_at_in(path)
+                path,
+                document,
+                StoredNetwork.created_at_in(path),
+                keeps_run_values=keeps_run_values,
             )
             return int(path.stat().st_mtime_ns)
 

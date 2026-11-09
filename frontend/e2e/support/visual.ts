@@ -13,6 +13,9 @@ const SERVER_TIMESTAMPS = [
 	'[col-id="updated"]',
 ];
 
+// A save with no message is described by the id of its request, which differs per run.
+const REQUEST_DESCRIPTION = /^request urn:uuid:/;
+
 export type Theme = "light" | "dark";
 
 async function settle(page: Page) {
@@ -42,7 +45,10 @@ export async function expectScreen(page: Page, name: string) {
 		await applyTheme(page, theme);
 		await settle(page);
 		await expect(page).toHaveScreenshot(`${name}-${theme}.png`, {
-			mask: SERVER_TIMESTAMPS.map((selector) => page.locator(selector)),
+			mask: [
+				...SERVER_TIMESTAMPS.map((selector) => page.locator(selector)),
+				page.getByText(REQUEST_DESCRIPTION),
+			],
 		});
 	}
 }

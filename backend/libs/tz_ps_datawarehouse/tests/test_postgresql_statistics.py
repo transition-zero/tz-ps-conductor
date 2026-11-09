@@ -47,7 +47,7 @@ KEYFRAME_INTERVAL = 4
 """One save that changes the ``p_nom`` of both generators: it removes two value rows and
 adds two."""
 SCALAR_VALUE_COUNT = 6
-"""The values of ``_network``, which ``add`` inserts through ``executemany``."""
+"""The values of ``_network``, which ``add`` writes as rows of their own."""
 SERIES_VALUES = (0.1, 0.2, 0.3)
 
 Reader = Callable[..., list[Any]]

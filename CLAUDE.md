@@ -13,10 +13,13 @@ as Layout does below.
 tz-ps-composer/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md: its rules.
   frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md: its rules.
+  frontend-sdk/  # the API SDK both frontends depend on (pnpm + Orval). See
+                 # frontend-sdk/CLAUDE.md: how it is generated and refreshed.
+  frontend-next/  # the redesign (React SPA, pnpm + Vite). See frontend-next/CLAUDE.md: its rules.
   desktop/       # Electron shell that runs the backend (pnpm). See desktop/CLAUDE.md:
                  # its traps and dependency rule.
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
-                 # and the frontend generates its client from it
+                 # and frontend-sdk generates the client from it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
   deploy/        # the image's config file for each DATABASE, and entrypoint.sh
   Dockerfile     # the full-stack image: frontend, release wheel, slim runtime
@@ -80,6 +83,11 @@ serve` and the root `make dev` run the first and the last, in `backend/scripts/s
   descendant does. Do not act on that class of comment. The slicing of a stack belongs to
   the person who sliced it, and a later rung repairing a consumer is the design, not an
   oversight.
+- **Fix a vulnerable transitive npm package no parent update fixes with an override in
+  that workspace's `pnpm-workspace.yaml`** (`frontend/` and `desktop/` each have one),
+  scoped to the vulnerable range only, with a comment beside it saying why and when to
+  remove it. Remove it once every parent's own range allows the fixed version (owner,
+  2026-11-08).
 - **A fix for a layer the work does not reach is a note, not a change.** A review often
   finds work in another package, such as an HTTP error mapping for an error type no
   endpoint raises yet. Record it against the work that first reaches that package, and do

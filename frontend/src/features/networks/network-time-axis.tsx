@@ -1,19 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useMemo } from "react";
 import { formatCount } from "#/lib/format-number";
-import type { Network } from "#/sdk/generated/model/network";
-import { getGetNetworkSeriesIndexQueryOptions } from "#/sdk/generated/networks/networks";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { EditTimeAxisButton } from "./edit-time-axis-dialog";
 import { seriesCount } from "./network-components";
-import { spanOf, stepWords } from "./timesteps";
+import { axisStep, stepWords } from "./timesteps";
 
 function stepOf(timesteps: readonly string[]): string {
 	if (timesteps.length < 2) {
 		return "One timestep";
 	}
-	const span = spanOf(timesteps);
+	const span = axisStep(timesteps);
 	if (span === undefined) {
 		return "Irregular";
 	}

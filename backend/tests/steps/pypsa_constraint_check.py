@@ -119,10 +119,11 @@ def _(lifecycle_context: LifecycleContext, docstring: str) -> None:
     assert body == json.loads(docstring), body
 
 
-@then(parsers.parse('the check warns "{message}" at position {position:d}'))
-def _(lifecycle_context: LifecycleContext, message: str, position: int) -> None:
+@then(parsers.parse('the check warns "{message}" from {position:d} to {end:d}'))
+def _(lifecycle_context: LifecycleContext, message: str, position: int, end: int) -> None:
     problems = _body(lifecycle_context)["constraints"][0]["problems"]
-    assert problems == [{"severity": "warning", "message": message, "position": position}], problems
+    expected = {"severity": "warning", "message": message, "position": position, "end": end}
+    assert problems == [expected], problems
 
 
 @then(
@@ -143,7 +144,8 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert checked["problems"] == [], checked
 
 
-@then(parsers.parse('the check refuses "{message}" at position {position:d}'))
-def _(lifecycle_context: LifecycleContext, message: str, position: int) -> None:
+@then(parsers.parse('the check refuses "{message}" from {position:d} to {end:d}'))
+def _(lifecycle_context: LifecycleContext, message: str, position: int, end: int) -> None:
     problems = _body(lifecycle_context)["constraints"][0]["problems"]
-    assert problems == [{"severity": "error", "message": message, "position": position}], problems
+    expected = {"severity": "error", "message": message, "position": position, "end": end}
+    assert problems == [expected], problems

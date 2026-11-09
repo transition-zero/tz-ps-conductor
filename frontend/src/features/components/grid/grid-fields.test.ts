@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { field } from "#/test/fixtures";
-import { isSeriesCapable } from "./grid-fields";
+import { component, componentTypeDescription, field } from "#/test/fixtures";
+import { defaultColumns, gridFields, isSeriesCapable } from "./grid-fields";
 
 test("an input that takes a series is series-capable, an output or an input that takes none is not", () => {
 	// Act
@@ -22,4 +22,50 @@ test("an input that takes a series is series-capable, an output or an input that
 		none: false,
 		output: false,
 	});
+});
+
+test("a ranked output keeps its rank when its input has none, and an unranked output follows its input", () => {
+	// Arrange
+	const description = componentTypeDescription("Generator", "generators", {
+		fields: [
+			field("bus", { default_rank: 1 }),
+			field("p_nom", { default_rank: 2 }),
+			field("p_set"),
+			field("efficiency"),
+			field("p", { is_output: true, default_rank: 1, paired_input: "p_set" }),
+			field("p_nom_opt", { is_output: true, paired_input: "p_nom" }),
+		],
+	});
+
+	// Act
+	const names = gridFields(description, [], { outputs: true }).map(
+		(described) => described.name,
+	);
+
+	// Assert
+	expect(names).toEqual([
+		"bus",
+		"p_nom",
+		"p_nom_opt",
+		"p",
+		"p_set",
+		"efficiency",
+	]);
+});
+
+test("a committable row shows the unit-commitment inputs by default, not its outputs", () => {
+	// Arrange
+	const fields = [
+		field("committable", { value_type: "bool", group: "unit_commitment" }),
+		field("min_up_time", { group: "unit_commitment" }),
+		field("status", { is_output: true, group: "unit_commitment" }),
+	];
+
+	// Act
+	const shown = defaultColumns(fields, [
+		component("Generator", "ES1-ccgt", { committable: true }),
+	]);
+
+	// Assert
+	expect([...shown].sort()).toEqual(["committable", "min_up_time"]);
 });

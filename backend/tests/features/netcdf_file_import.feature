@@ -79,3 +79,13 @@ Feature: Importing a network from a NetCDF file
     Then the generator keeps its p_nom of 400
     And the returned Network's model equals the separately-produced one's model
     And the generator holds the marginal_cost curve
+
+  Scenario: Timesteps the file holds as datetimes are labelled as PyPSA writes them to a CSV
+    Given a NetCDF file written by PyPSA whose snapshots are hourly datetimes from "2013-01-01"
+    When the file is passed to the file-import entrypoint
+    Then the returned Network's timesteps are "2013-01-01 00:00:00" and "2013-01-01 01:00:00"
+
+  Scenario: Timesteps the file holds as text keep their text
+    Given a NetCDF file written by PyPSA whose snapshots are the text "2013-01-01T00:00" and "2013-01-01T01:00"
+    When the file is passed to the file-import entrypoint
+    Then the returned Network's timesteps are "2013-01-01T00:00" and "2013-01-01T01:00"

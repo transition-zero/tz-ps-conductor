@@ -263,7 +263,7 @@ Scheduled by @<ME>: one person runs this routine for the repo.
 - Never change `.github/`, `ci_scripts/`, `.pre-commit-config.yaml`, any `CLAUDE.md`, or
   this skill's directory, in a build or a fix. A finding that needs one of those goes in
   the checklist. A build may change `contracts/`, and then regenerates and commits the SDK
-  (`make -C frontend api`).
+  (`make -C frontend-sdk api`).
 - Never add a dependency (the Decisions rule in the root `CLAUDE.md`): report it.
 - Never force-push.
 - Never delete a branch, close an issue or a PR, or resolve a person's review thread.

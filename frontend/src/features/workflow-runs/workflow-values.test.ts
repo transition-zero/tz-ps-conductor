@@ -1,5 +1,5 @@
+import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
 import { expect, test } from "vitest";
-import type { WorkflowValue } from "#/sdk/generated/model/workflowValue";
 import { formatWorkflowValue } from "./workflow-values";
 
 test.each<[string, WorkflowValue, string]>([
