@@ -32,6 +32,47 @@ def test_a_stale_version_conflicts_before_the_weightings_are_checked() -> None:
         )
 
 
+def test_the_weightings_already_held_answer_the_current_version_when_stale() -> None:
+    # Arrange
+    project = Project.create("acme")
+    stale = project.save_network(_build_network(), title="create").version_id
+    network = project.get_network("baseline")
+    network.description = "changed elsewhere"
+    current = project.save_network(network, title="describe")
+
+    # Act
+    answered = project.update_snapshot_weightings(
+        "baseline",
+        {"objective": [3.0] * len(_FOUR), "stores": [1.0] * len(_FOUR)},
+        title="weigh",
+        expected_version_id=stale,
+    )
+
+    # Assert
+    assert answered == current
+    assert len(project.list_versions("baseline")) == 2
+
+
+@pytest.mark.parametrize(
+    "weightings",
+    [
+        {"objective": [3.0] * len(_FOUR), "hours": [1.0] * len(_FOUR)},
+        {"objective": [3.0] * len(_FOUR), "stores": [1.0] * len(_SIX)},
+    ],
+    ids=["a name not declared", "a count that is not the snapshot count"],
+)
+def test_a_refused_weighting_is_never_the_weightings_already_held(
+    weightings: dict[str, list[float]],
+) -> None:
+    # Arrange
+    project = Project.create("acme")
+    project.save_network(_build_network(), title="create")
+
+    # Act
+    with pytest.raises(InvalidSnapshotWeightingsError):
+        project.update_snapshot_weightings("baseline", weightings, title="weigh")
+
+
 def test_a_project_save_refuses_weightings_whose_count_is_not_the_snapshot_count() -> None:
     # Arrange
     project = Project.create("acme")

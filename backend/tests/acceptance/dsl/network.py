@@ -15,6 +15,8 @@ _COPY = "copy"
 _SERIES_ATTRIBUTE = "p_set"
 _SERIES_COMPONENT = "load"
 _COMPONENT_TYPES = {"load": "Load"}
+_STALE = "the network changed since it was read"
+_DESCRIPTION_BY_ANOTHER = "changed by another modeller"
 
 
 class NetworkDsl:
@@ -47,6 +49,9 @@ class NetworkDsl:
 
     def read(self) -> None:
         self._driver.read()
+
+    def has_description_changed_by_another(self) -> None:
+        self._driver.has_description_changed(_DESCRIPTION_BY_ANOTHER)
 
     def set_weighting(self, name: str, values: Weighting) -> None:
         self._driver.set_weighting(name, values)
@@ -118,4 +123,10 @@ class NetworkDsl:
         self._driver.confirm_comparison_unchanged(weightings)
 
     def confirm_refused(self, reason: str) -> None:
+        if reason == _STALE:
+            self._driver.confirm_refused_as_stale()
+            return
         self._driver.confirm_refused(reason)
+
+    def confirm_not_refused(self) -> None:
+        self._driver.confirm_not_refused()

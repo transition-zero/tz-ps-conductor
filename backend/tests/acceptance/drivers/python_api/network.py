@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
+from tz_ps_datawarehouse import VersionConflictError
 from tz_ps_models.errors import InvalidSnapshotWeightingsError, PartYearInvestmentWarning
 
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots
@@ -13,7 +14,7 @@ from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
-    from tz_ps_models import VersionInfo
+    from tz_ps_models import VersionId, VersionInfo
 
     from tests.acceptance.drivers.interfaces import SeriesKey, Weighting
     from tests.acceptance.dsl.templates import NetworkTemplate
@@ -32,7 +33,8 @@ class PythonNetworkDriver:
         self._copy_name: str | None = None
         self._series: dict[SeriesKey, tuple[float, ...]] = {}
         self._versions_before: list[VersionInfo] = []
-        self._refusal: InvalidSnapshotWeightingsError | None = None
+        self._version_read: VersionId | None = None
+        self._refusal: InvalidSnapshotWeightingsError | VersionConflictError | None = None
         self._comparison: VersionComparison | None = None
         self._unsaved: Network | None = None
         self._slice_warnings: list[str] = []
@@ -90,19 +92,21 @@ class PythonNetworkDriver:
         self._update_weightings(self._expand_all(value))
 
     def read(self) -> None:
-        self._get_project().get_network(self._name)
+        self._version_read = self._get_project().get_network(self._name).version
+
+    def has_description_changed(self, description: str) -> None:
+        network = self._get_project().get_network(self._name)
+        network.description = description
+        network.save(title=_TITLE)
 
     def set_weighting(self, name: str, values: Weighting) -> None:
         self._start_action()
-        try:
-            self._update_weightings({name: self._expand(values)})
-        except InvalidSnapshotWeightingsError as refusal:
-            self._refusal = refusal
+        self._try_update_weightings({name: self._expand(values)})
 
     def set_all_weightings(self, value: float, *, unsaved: bool = False) -> None:
         self._start_action()
         if not unsaved:
-            self._update_weightings(self._expand_all(value))
+            self._try_update_weightings(self._expand_all(value))
             return
         self._unsaved = self._get_project().get_network(self._name)
         self._unsaved.snapshot_weightings = self._expand_all(value)
@@ -234,11 +238,19 @@ class PythonNetworkDriver:
                 raise AssertionError(f"expected {name!r} listed unchanged, found {entry}")
 
     def confirm_refused(self, reason: str) -> None:
-        if self._refusal is None:
-            raise AssertionError(f"expected a refusal because {reason}, found none")
+        if not isinstance(self._refusal, InvalidSnapshotWeightingsError):
+            raise AssertionError(f"expected a refusal because {reason}, found {self._refusal!r}")
         messages = [problem.message for problem in self._refusal.problems]
         if reason not in messages:
             raise AssertionError(f"expected a refusal because {reason}, found {messages}")
+
+    def confirm_refused_as_stale(self) -> None:
+        if not isinstance(self._refusal, VersionConflictError):
+            raise AssertionError(f"expected a version conflict, found {self._refusal!r}")
+
+    def confirm_not_refused(self) -> None:
+        if self._refusal is not None:
+            raise AssertionError(f"expected no refusal, found {self._refusal!r}")
 
     def _save_new(self, project: str, network: Network) -> None:
         self._project = Project.create(project)
@@ -262,7 +274,15 @@ class PythonNetworkDriver:
         self._versions_before = self._list_versions()
 
     def _update_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
-        self._get_project().update_snapshot_weightings(self._name, weightings, title=_TITLE)
+        self._get_project().update_snapshot_weightings(
+            self._name, weightings, title=_TITLE, expected_version_id=self._version_read
+        )
+
+    def _try_update_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
+        try:
+            self._update_weightings(weightings)
+        except (InvalidSnapshotWeightingsError, VersionConflictError) as refusal:
+            self._refusal = refusal
 
     def _count_snapshots(self) -> int:
         return len(self._get_project().get_network_record(self._name).timesteps)

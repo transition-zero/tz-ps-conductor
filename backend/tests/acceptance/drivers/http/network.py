@@ -48,6 +48,9 @@ class HttpNetworkDriver:
     def read(self) -> None:
         raise NotImplementedError(_NOT_YET)
 
+    def has_description_changed(self, description: str) -> None:
+        raise NotImplementedError(_NOT_YET)
+
     def set_weighting(self, name: str, values: Weighting) -> None:
         raise NotImplementedError(_NOT_YET)
 
@@ -105,4 +108,10 @@ class HttpNetworkDriver:
         raise NotImplementedError(_NOT_YET)
 
     def confirm_refused(self, reason: str) -> None:
+        raise NotImplementedError(_NOT_YET)
+
+    def confirm_refused_as_stale(self) -> None:
+        raise NotImplementedError(_NOT_YET)
+
+    def confirm_not_refused(self) -> None:
         raise NotImplementedError(_NOT_YET)

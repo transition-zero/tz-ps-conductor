@@ -76,6 +76,32 @@ Feature: Snapshot weightings
       | 3, NaN, 3, 3      | each weighting must be a finite number       |
       | 3, Infinity, 3, 3 | each weighting must be a finite number       |
 
+  Scenario: A change from an old version is refused
+    Given a project with a PyPSA network over 4 three-hourly snapshots
+    And the modeller has set every snapshot weighting to 3
+    And the modeller has read the network
+    And another modeller has since changed the network's description
+    When the modeller sets the objective weighting to 2 at each snapshot
+    Then the change is refused because the network changed since it was read
+    And every snapshot weighting of the network is 3 at each snapshot
+
+  Scenario: A refused weighting from an old version is refused as stale
+    Given a project with a PyPSA network over 4 three-hourly snapshots
+    And the modeller has set every snapshot weighting to 3
+    And the modeller has read the network
+    And another modeller has since changed the network's description
+    When the modeller sets the objective weighting to 3, -1, 3, 3
+    Then the change is refused because the network changed since it was read
+
+  Scenario: The weightings already held, from an old version, change nothing
+    Given a project with a PyPSA network over 4 three-hourly snapshots
+    And the modeller has set every snapshot weighting to 3
+    And the modeller has read the network
+    And another modeller has since changed the network's description
+    When the modeller sets every snapshot weighting to 3
+    Then the network has no new version
+    And the change is not refused
+
   Scenario: A snapshot weighting the framework does not use is refused
     Given a project with a PyPSA network over 4 three-hourly snapshots
     When the modeller sets the "hours" weighting to 3 at each snapshot

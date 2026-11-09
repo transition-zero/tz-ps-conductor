@@ -56,7 +56,6 @@ from tz_ps_models import (
     parse_network_without_series,
 )
 from tz_ps_models.framework import get_framework_or_fallback
-from tz_ps_models.snapshot_weightings import normalise_snapshot_weightings
 from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -1135,7 +1134,8 @@ class Project:
     ) -> VersionInfo:
         """Replace the snapshot weightings of one of this project's networks, as the
         ``Network.snapshot_weightings`` setter does, dropping the results. The weightings
-        already held write nothing and answer the current version.
+        already held write nothing and answer the current version, even to a stale
+        ``expected_version_id``.
 
         A stale ``expected_version_id`` raises VersionConflictError before the weightings
         are checked. Raises InvalidSnapshotWeightingsError before anything is written. The
@@ -1144,14 +1144,17 @@ class Project:
         key = NetworkKey(project=self.name, name=name)
         stored = self._warehouse.networks.get_document(key)
         current = stored.record.version.version_id
+        checked = _build_model_for_check(stored)
+        held = checked.build_snapshot_weightings()
+        # Compared in full form, so an undeclared name or a wrong count that is 1
+        # everywhere is refused below rather than taken for the weightings held.
+        given = dict.fromkeys(held, (1.0,) * len(checked.timesteps))
+        given.update((weighting, tuple(values)) for weighting, values in weightings.items())
+        if given == held:
+            return stored.record.version
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)
-        checked = _build_model_for_check(stored)
         checked.set_snapshot_weightings(weightings)
-        if checked.snapshot_weightings == normalise_snapshot_weightings(
-            stored.document.get("snapshot_weightings")
-        ):
-            return stored.record.version
         network = self.get_network(name, version_id=current)
         network.snapshot_weightings = weightings
         return self.save_network(

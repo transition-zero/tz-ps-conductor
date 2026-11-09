@@ -56,6 +56,16 @@ def _has_weighting(dsl: Dsl, name: str, values: str) -> None:
     dsl.network.has_weighting(name, _parse_values(values))
 
 
+@given("the modeller has read the network")
+def _has_read(dsl: Dsl) -> None:
+    dsl.network.read()
+
+
+@given("another modeller has since changed the network's description")
+def _has_description_changed_by_another(dsl: Dsl) -> None:
+    dsl.network.has_description_changed_by_another()
+
+
 @when("the modeller reads the network")
 def _read(dsl: Dsl) -> None:
     dsl.network.read()
@@ -181,6 +191,11 @@ def _confirm_comparison_unchanged_for_any(dsl: Dsl) -> None:
 @then(parsers.re(r"the change is refused because (?P<reason>.+)"))
 def _confirm_refused(dsl: Dsl, reason: str) -> None:
     dsl.network.confirm_refused(reason)
+
+
+@then("the change is not refused")
+def _confirm_not_refused(dsl: Dsl) -> None:
+    dsl.network.confirm_not_refused()
 
 
 @then("the slice is saved")

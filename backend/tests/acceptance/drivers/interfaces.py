@@ -47,14 +47,21 @@ class NetworkDriver(Protocol):
 
     def has_all_weightings(self, value: float) -> None: ...
 
-    def read(self) -> None: ...
+    def read(self) -> None:
+        """The modeller's later writes send the version read as the version they expect."""
+        ...
+
+    def has_description_changed(self, description: str) -> None:
+        """Another modeller's write, which expects no version."""
+        ...
 
     def set_weighting(self, name: str, values: Weighting) -> None:
         """A refusal is kept for ``confirm_refused``, not raised."""
         ...
 
     def set_all_weightings(self, value: float, *, unsaved: bool = False) -> None:
-        """``unsaved`` sets them on the network object and leaves the save to ``save``."""
+        """``unsaved`` sets them on the network object and leaves the save to ``save``. A
+        refusal is kept for ``confirm_refused``, not raised."""
         ...
 
     def slice(self, keep: Sequence[int]) -> None:
@@ -98,6 +105,12 @@ class NetworkDriver(Protocol):
         ...
 
     def confirm_refused(self, reason: str) -> None: ...
+
+    def confirm_refused_as_stale(self) -> None:
+        """The write expected a version the network has since moved on from."""
+        ...
+
+    def confirm_not_refused(self) -> None: ...
 
 
 class ImportDriver(Protocol):
