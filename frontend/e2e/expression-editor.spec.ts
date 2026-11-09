@@ -174,47 +174,57 @@ test.describe("the expression editor", () => {
 		await expect(reading).not.toContainText("is not an attribute");
 	});
 
-	test("colours an expression in the editor and in the constraints and statistics lists @visual", async ({
-		page,
-		request,
-	}, testInfo) => {
-		// Arrange
-		const names = await iberia(request, {
-			project: uniqueName(testInfo, "Iberia"),
-			network: "Iberia 2035",
+	test.describe("in a warehouse of its own", () => {
+		test.use({ isolatedServer: true });
+
+		test("colours an expression in the editor and in the constraints and statistics lists @visual", async ({
+			page,
+			request,
+		}, testInfo) => {
+			// Arrange
+			const names = await iberia(request, {
+				project: uniqueName(testInfo, "Iberia"),
+				network: "Iberia 2035",
+			});
+			await writeConstraints(request, names.project, names.network, [
+				WIND_SHARE,
+			]);
+			await writeDerivedValues(request, names.project, names.network, [
+				{
+					name: "Mean price",
+					expression: "mean(Bus.marginal_price, over=time)",
+					unit: "currency/MWh",
+				},
+			]);
+			await page.goto(networkUrl(names.project, names.network));
+
+			// Act
+			const { box } = await openAddConstraint(page);
+			await box.fill(
+				'sum(Generator[carrier="wind"].p) >= 0.3 * sum(Load.p_set)',
+			);
+
+			// Assert
+			await expect(
+				box.locator("..").locator("[data-syntax=function]").first(),
+			).toHaveText("sum");
+			await expect(
+				page.getByRole("dialog").getByText("Matches 3 components"),
+			).toBeVisible();
+			await expectScreen(page, "expression-editor");
+			await page.keyboard.press("Escape");
+			await expect(
+				page
+					.getByRole("region", { name: "Constraints" })
+					.getByText("Wind share"),
+			).toBeVisible();
+			await expectScreen(page, "constraints-list");
+			await page.goto(`${networkUrl(names.project, names.network)}/statistics`);
+			await expect(
+				page.getByRole("region", { name: "Custom statistics" }),
+			).toContainText("Mean price");
+			await expectScreen(page, "custom-statistics-list");
 		});
-		await writeConstraints(request, names.project, names.network, [WIND_SHARE]);
-		await writeDerivedValues(request, names.project, names.network, [
-			{
-				name: "Mean price",
-				expression: "mean(Bus.marginal_price, over=time)",
-				unit: "currency/MWh",
-			},
-		]);
-		await page.goto(networkUrl(names.project, names.network));
-
-		// Act
-		const { box } = await openAddConstraint(page);
-		await box.fill('sum(Generator[carrier="wind"].p) >= 0.3 * sum(Load.p_set)');
-
-		// Assert
-		await expect(
-			box.locator("..").locator("[data-syntax=function]").first(),
-		).toHaveText("sum");
-		await expect(
-			page.getByRole("dialog").getByText("Matches 3 components"),
-		).toBeVisible();
-		await expectScreen(page, "expression-editor");
-		await page.keyboard.press("Escape");
-		await expect(
-			page.getByRole("region", { name: "Constraints" }).getByText("Wind share"),
-		).toBeVisible();
-		await expectScreen(page, "constraints-list");
-		await page.goto(`${networkUrl(names.project, names.network)}/statistics`);
-		await expect(
-			page.getByRole("region", { name: "Custom statistics" }),
-		).toContainText("Mean price");
-		await expectScreen(page, "custom-statistics-list");
 	});
 
 	test("undo after accepting a completion takes back that completion alone", async ({
