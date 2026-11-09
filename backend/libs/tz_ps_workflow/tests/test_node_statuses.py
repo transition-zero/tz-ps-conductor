@@ -881,6 +881,31 @@ def test_a_pass_of_a_loop_that_failed_before_the_pass_ran_answers_failed_with_it
     ]
 
 
+def test_the_last_pass_of_a_loop_that_failed_after_every_step_of_the_pass_answers_failed() -> None:
+    # Arrange
+    finish_check = FinishCheck(Output("solve").is_feasible, Output("solve").network)
+    graph = WorkflowGraph(
+        "finish", steps=(_build_loop("loop", _build_step("solve"), finish_check),)
+    )
+    reason = "'>' not supported between instances of 'NoneType' and 'float'"
+    records = [
+        StepRecord(
+            step_key="loop", status=StepStatus.FAILED, started_at=_STARTED_AT, error_message=reason
+        ),
+        _build_record("loop/1/solve", StepStatus.SUCCEEDED),
+        _build_record("loop/2/solve", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    states = list_pass_statuses(graph, records, WorkflowRunStatus.FAILED)
+
+    # Assert
+    assert states == [
+        PassState("loop", (1,), NodeStatus.SUCCEEDED),
+        PassState("loop", (2,), NodeStatus.FAILED, reason),
+    ]
+
+
 def test_a_pass_that_a_cancel_stopped_before_its_end_answers_cancelled(
     steps: types.ModuleType,
 ) -> None:
