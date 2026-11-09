@@ -23,6 +23,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.workflow_runs import (
     RAISE_GAS_FORM,
     RUN_PROJECT,
+    build_cut_gas_workflow,
     build_raise_gas_workflow,
     write_run_code,
 )
@@ -323,6 +324,40 @@ def test_a_loop_gives_its_pass_limit_and_what_it_does_at_the_limit(tmp_path: Pat
     # Assert
     loop = _list_steps_by_id(form)["lower-loop"]
     assert (loop["max_passes"], loop["on_limit"]) == (4, "continue")
+
+
+def test_the_constraint_steps_read_as_steps_whose_bound_is_a_change(tmp_path: Path) -> None:
+    # Act
+    form = _build_form(build_cut_gas_workflow(), tmp_path)
+
+    # Assert
+    nodes = _list_steps_by_id(form)
+    body = nodes["cut-loop"]["body"]
+    assert isinstance(body, list)
+    assert [nodes["add-cap"], body[-1], nodes["uncap"]] == [
+        {
+            "kind": "step",
+            "id": "add-cap",
+            "step": "workflow.add_constraint",
+            "keywords": {
+                "name": "gas-cap",
+                "expression": 'sum(Generator[carrier="gas"].p) <= 1800',
+            },
+        },
+        {
+            "kind": "step",
+            "id": "lower",
+            "step": "workflow.update_constraint",
+            "input": {"$loop_input": {}},
+            "keywords": {"name": "gas-cap", "bound": {"$scale": {"$var": "cut"}}},
+        },
+        {
+            "kind": "step",
+            "id": "uncap",
+            "step": "workflow.remove_constraint",
+            "keywords": {"name": "gas-cap"},
+        },
+    ]
 
 
 @pytest.mark.parametrize(

@@ -22,6 +22,13 @@ from tz_ps_models.values import is_series_value
 
 from tz_ps_composer import ComponentHandle, Network, Project
 from tz_ps_workflow._changes import AttributeChange
+from tz_ps_workflow._constraints import (
+    ConstraintBound,
+    build_constraint,
+    find_constraint_index,
+    get_bound,
+    get_constraint_index,
+)
 from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
@@ -31,6 +38,7 @@ from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow.errors import (
     AttributeHasSeriesError,
     CheckFailedError,
+    DuplicateConstraintError,
     InvalidOperandError,
     MissingArgumentError,
     SaveTargetError,
@@ -141,6 +149,59 @@ def update_component(
             for attribute, changed in attributes.items()
         }
     )
+    return net
+
+
+@step(
+    name="workflow.add_constraint",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Add constraint",
+    group="Model",
+    description="Adds a custom constraint to the network.",
+)
+def add_constraint(net: Network, name: str, expression: str, description: str = "") -> Network:
+    """The solve checks the expression, as it checks a constraint that the network holds."""
+    index = find_constraint_index(net.constraints, name)
+    if index is not None:
+        raise DuplicateConstraintError(
+            f"the network {net.name!r} holds the constraint {net.constraints[index].name!r}, and "
+            "constraint names ignore case"
+        )
+    net.constraints = [*net.constraints, build_constraint(name, expression, description)]
+    return net
+
+
+@step(
+    name="workflow.update_constraint",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Change constraint",
+    group="Model",
+    description="Sets, adds to or multiplies the number alone on one side of a custom constraint.",
+)
+def update_constraint(net: Network, name: str, bound: Set | Add | Scale) -> Network:
+    """Writes the new number in place of the old one, and leaves the rest of the text as it is."""
+    constraints = list(net.constraints)
+    index = get_constraint_index(constraints, name)
+    old_bound = get_bound(constraints[index], index)
+    constraints[index] = old_bound.build_changed_constraint(_calculate_bound(old_bound, bound))
+    net.constraints = constraints
+    return net
+
+
+@step(
+    name="workflow.remove_constraint",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Remove constraint",
+    group="Model",
+    description="Removes a custom constraint from the network.",
+)
+def remove_constraint(net: Network, name: str) -> Network:
+    constraints = list(net.constraints)
+    del constraints[get_constraint_index(constraints, name)]
+    net.constraints = constraints
     return net
 
 
@@ -256,6 +317,19 @@ def _build_changed_value(
             f"{attribute!r} for {type(changed).__name__} to change; give it one with Set"
         )
     return _OPERATIONS[type(changed)](held, _get_operand(changed))
+
+
+def _calculate_bound(old_bound: ConstraintBound, changed: AttributeChange) -> float:
+    operand = _get_operand(changed)
+    if isinstance(changed, Set):
+        return operand
+    bound = _OPERATIONS[type(changed)](old_bound.value, operand)
+    if not math.isfinite(bound):
+        raise InvalidOperandError(
+            f"{changed!r} gives {bound} as the bound of the constraint {old_bound.name!r}, and a "
+            "bound is a finite number"
+        )
+    return bound
 
 
 def _get_operand(changed: AttributeChange) -> float:
