@@ -39,6 +39,8 @@ import {
 	type Parsed,
 	parseValue,
 } from "../grid/values";
+import { isNameKey } from "../import/map-columns";
+import { readComponents } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular, typeLabel } from "../type-label";
 import { MOST_NAMES, type NameEntry, NamesField } from "./names-field";
@@ -432,7 +434,56 @@ function AddComponentForm({
 		}
 		setFocusName(kept[Math.max(0, index - 1)]?.id);
 	};
-	const pasteNames = (index: number, lines: readonly string[]) => {
+	// A header row naming `name` and one row per component fills the names and every
+	// field it heads; a column whose rows agree is shared, any other is separate.
+	const pasteTable = (text: string): boolean => {
+		const read = readComponents(text);
+		const nameHeader =
+			"problem" in read ? undefined : read.headers.find(isNameKey);
+		if ("problem" in read || nameHeader === undefined) {
+			return false;
+		}
+		const rows = read.rows
+			.filter((row) => (row.cells.get(nameHeader) ?? "").trim() !== "")
+			.slice(0, MOST_NAMES);
+		const added = newNames(
+			rows.map((row) => (row.cells.get(nameHeader) ?? "").trim()),
+		);
+		const shared: Record<string, string> = {};
+		const split: Record<string, Record<number, string>> = {};
+		for (const field of inputs) {
+			const header = read.headers.find(
+				(candidate) =>
+					candidate === field.name || candidate === field.display_name,
+			);
+			if (header === undefined) {
+				continue;
+			}
+			const values = rows.map((row) => (row.cells.get(header) ?? "").trim());
+			if (values.every((value) => value === values[0])) {
+				shared[field.name] = values[0] ?? "";
+			} else {
+				split[field.name] = Object.fromEntries(
+					added.map((entry, at) => [entry.id, values[at] ?? ""]),
+				);
+			}
+		}
+		setNames(added);
+		setTexts((current) => ({ ...current, ...shared }));
+		setSeparate(split);
+		setWarnings({});
+		setListedErrors({});
+		touch(added);
+		return true;
+	};
+	const pasteNames = (
+		index: number,
+		lines: readonly string[],
+		text: string,
+	) => {
+		if (pasteTable(text)) {
+			return;
+		}
 		const replaced = names[index];
 		const added = newNames(lines.slice(0, MOST_NAMES - names.length + 1));
 		setNames(spliced(names, index, 1, added));

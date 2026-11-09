@@ -1734,6 +1734,35 @@ describe("separate values", () => {
 		]);
 	});
 
+	test("a table pasted into a name, a header row and a row per component, fills the names and each field, sharing a column whose rows agree", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tbus\tp_nom\nG1\tES2\t100\nG2\tES2\t250\n");
+		await submit(sheet, 2);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(storedDraft().entries).toEqual([
+			{
+				op: "create",
+				type: "generators",
+				name: "G1",
+				body: { bus: "ES2", p_nom: 100 },
+			},
+			{
+				op: "create",
+				type: "generators",
+				name: "G2",
+				body: { bus: "ES2", p_nom: 250 },
+			},
+		]);
+	});
+
 	test("separate bool and reference fields use their own controls, named for each name", async () => {
 		// Arrange
 		arrange();

@@ -31,10 +31,13 @@ function pastedNames(event: ClipboardEvent<HTMLInputElement>) {
 		return undefined;
 	}
 	event.preventDefault();
-	return text
-		.split(/[\r\n\t]+/)
-		.map((line) => line.trim())
-		.filter((line) => line !== "");
+	return {
+		text,
+		lines: text
+			.split(/[\r\n\t]+/)
+			.map((line) => line.trim())
+			.filter((line) => line !== ""),
+	};
 }
 
 export function NamesField({
@@ -56,7 +59,7 @@ export function NamesField({
 	onChange: (index: number, text: string) => void;
 	onAdd: (after: number) => void;
 	onRemove: (index: number) => void;
-	onPaste: (index: number, lines: readonly string[]) => void;
+	onPaste: (index: number, lines: readonly string[], text: string) => void;
 }) {
 	const prefix = useId();
 	const single = names.length === 1;
@@ -76,9 +79,9 @@ export function NamesField({
 
 	const paste =
 		(index: number) => (event: ClipboardEvent<HTMLInputElement>) => {
-			const lines = several ? pastedNames(event) : undefined;
-			if (lines !== undefined && lines.length > 0) {
-				onPaste(index, lines);
+			const pasted = several ? pastedNames(event) : undefined;
+			if (pasted !== undefined && pasted.lines.length > 0) {
+				onPaste(index, pasted.lines, pasted.text);
 			}
 		};
 
