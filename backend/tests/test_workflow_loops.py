@@ -14,7 +14,7 @@ from tz_ps_models import (
     StepStatus,
     WorkflowRunStatus,
 )
-from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_workflow import (
     LoopBody,
     LoopInput,
@@ -26,6 +26,7 @@ from tz_ps_workflow import (
 )
 from tz_ps_workflow.steps import (
     Add,
+    ComponentId,
     OnInfeasible,
     SolveResult,
     check_predicate,
@@ -67,7 +68,11 @@ def _build_raise_gas() -> Workflow:
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
-        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
+        .add_step(
+            "check-gas",
+            check_predicate,
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
         .add_loop_until(
             "raise-loop",
             max_passes=Var("max_passes"),
@@ -91,7 +96,9 @@ def _build_raise_gas() -> Workflow:
 
 def _run_raise_gas(**values: Any) -> WorkflowRun:
     base = NetworkRef(project="Demo", name="short-of-supply")
-    return get_finished_run(_build_raise_gas().run(base=base, **values), seconds=_LOOP_SECONDS)
+    return get_finished_run(
+        _build_raise_gas().run(project=RUN_PROJECT, base=base, **values), seconds=_LOOP_SECONDS
+    )
 
 
 def _load_solved_pass(run: WorkflowRun, pass_number: int) -> Network:

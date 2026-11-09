@@ -13,7 +13,7 @@ _CODE_PREFIX: Final = "workflow-code"
 
 def hash_module_text(text: str) -> str:
     """The SHA-256 of the text in hex, which names its object, so it holds no colon."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return _hash_content(text.encode("utf-8"))
 
 
 def write_module_text(object_store: ObjectStore, text: str) -> str:
@@ -33,12 +33,17 @@ def read_module_text(object_store: ObjectStore, code_hash: str) -> str:
             f"the object store holds no module under the run's code hash {code_hash!r}"
         ) from None
     with stream:
-        text = stream.read().decode("utf-8")
-    if hash_module_text(text) != code_hash:
+        content = stream.read()
+    # The hash goes first, so bytes that are not UTF-8 are a changed module.
+    if _hash_content(content) != code_hash:
         raise StoredModuleChangedError(
             f"the module stored under the run's code hash {code_hash!r} has another hash"
         )
-    return text
+    return content.decode("utf-8")
+
+
+def _hash_content(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
 
 
 def _build_code_key(code_hash: str) -> ObjectKey:

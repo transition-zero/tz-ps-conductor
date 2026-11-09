@@ -40,10 +40,29 @@ def load_stored_run(record: WorkflowRunRecord, object_store: ObjectStore) -> Sto
     """Accepts the stored module only when it is the exact text that the generator writes, so
     no other Python from storage runs. Raises StoredModuleNotFoundError,
     StoredModuleChangedError or NotGeneratedCodeError."""
+    code = _load_stored_code(record, object_store)
+    values = parse_run_values(code.graph, record.request.values)
+    return StoredRun(record, code.graph, code.text, values, record.request.solve_params)
+
+
+def read_run_graph(record: WorkflowRunRecord, object_store: ObjectStore) -> WorkflowGraph:
+    """Runs none of the stored code. Raises the parser's error, whose message says why:
+    ``StoredModuleNotFoundError`` for a module that the object store does not hold,
+    ``StoredModuleChangedError`` for one with another hash, ``NotGeneratedCodeError`` for one
+    that is not generated code or that imports a module no entry point announces, and
+    ``StepPackageBrokenError`` for an announced step module that failed to import."""
+    return _load_stored_code(record, object_store).graph
+
+
+@dataclass(frozen=True)
+class _StoredCode:
+    text: str
+    graph: WorkflowGraph
+
+
+def _load_stored_code(record: WorkflowRunRecord, object_store: ObjectStore) -> _StoredCode:
     text = read_module_text(object_store, record.request.code_hash)
-    graph = parse_generated_text(text)
-    values = parse_run_values(graph, record.request.values)
-    return StoredRun(record, graph, text, values, record.request.solve_params)
+    return _StoredCode(text, parse_generated_text(text))
 
 
 def build_output_types(graph: WorkflowGraph) -> dict[str, object]:

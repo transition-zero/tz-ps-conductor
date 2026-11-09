@@ -17,6 +17,7 @@ from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow._step_errors import build_recordable_error
+from tz_ps_workflow._step_keys import build_pass_key, build_step_key_in_pass
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.errors import StepExitedError, StepOutsideRunError
 
@@ -244,13 +245,13 @@ def get_active_report(caller: str) -> RunReport:
 
 def build_step_key(step_id: str) -> str:
     """One part for each loop around the step, as ``outer/2/inner/3/solve``."""
-    return f"{_PASS_KEY.get()}{step_id}"
+    return build_step_key_in_pass(_PASS_KEY.get(), step_id)
 
 
 @contextmanager
 def set_pass_key(loop_key: str, pass_number: int) -> Iterator[None]:
     """For the ``with`` block alone; the key of the pass around it comes back after."""
-    token = _PASS_KEY.set(f"{loop_key}/{pass_number}/")
+    token = _PASS_KEY.set(build_pass_key(loop_key, pass_number))
     try:
         yield
     finally:

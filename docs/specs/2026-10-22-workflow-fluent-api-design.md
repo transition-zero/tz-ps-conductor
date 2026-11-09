@@ -150,6 +150,13 @@ for status in run.list_step_statuses():
 print(run.get_step_output("raise-loop/3/solve").detail)
 ```
 
+*Superseded by #1492:* the check takes
+`has_component=ComponentId(component_type="Generator", name="gas")`, not a tuple (decision 3 of
+`docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
+
+*Superseded by #1494:* the run also names its project, `wf.run(project="Demo", ...)`
+(decision 24 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
+
 In a loop body, the output of the last step is the input of the next pass. When the
 condition of `set_finished_when` holds, the loop stops, and its output is `value`. A loop
 that reaches `max_passes` ends the run as `not_converged` by default (decision 23).
@@ -196,6 +203,10 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
     raise_output = update_component(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
     return NextPass(raise_output)
 ```
+
+*Superseded by #1492:* the module writes
+`has_component=ComponentId(component_type="Generator", name="gas")`, and imports `ComponentId`
+(decision 3 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
 
 A modeller opens it again with `Workflow.load_module("raise_gas.py")`, changes it through the
 fluent API or by hand inside the grammar (decision 24), and writes it again.
@@ -517,6 +528,10 @@ with no value takes its default from the generated function's signature. The eng
 each value against its type before the first step, and the workflow run record keeps the
 values. This answers open question 1 of #817. By @thomaschristopherking on 2026-10-19.
 
+*Superseded by #1494:* the run also names its project, for example
+`wf.run(project="Demo", base=..., step_mw=25)`, so no variable can take the name `project`
+(decisions 23 and 24 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
+
 ### 15. The built-in steps: **Decided**
 
 **Decided:**
@@ -531,6 +546,9 @@ values. This answers open question 1 of #817. By @thomaschristopherking on 2026-
 | `loop_until(body, start, max_passes)` | (a loop) | Calls `body` once per pass, until it returns `Finished`, or until the limit. |
 
 A plain `if` on a step's result is the condition. By @thomaschristopherking on 2026-10-19.
+
+*Superseded by #1492:* `check_predicate` takes `has_component: ComponentId`, not a tuple
+(decision 3 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
 
 ### 16. How a notebook starts and follows a run: **Decided**
 
@@ -603,6 +621,9 @@ sub-issue's body holds the options that were considered.
   member of an `Enum` that a step module defines, or `Set`, `Add` or `Scale`. A network and
   its time series go from step to step as references, never as plain values. Enso, which
   allows any expression, was read for comparison.
+  *Superseded by #1492:* a plain value holds no tuple, and a Pydantic model that a step module
+  defines is a plain value (decision 3 of
+  `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
 
 ### 22. Conditions: **Decided**
 
@@ -745,6 +766,8 @@ person who starts the run knows the machine, so the run must give them.
   solve params: `wf.run(base=..., solve_params={"PyPSA": {"threads": 8}})`. The names of the
   options are not the same in each framework, and a solve step learns its framework only when
   it runs, so the key is the framework.
+  *Superseded by #1494:* the run also names its project, `wf.run(project="Demo", ...)`
+  (decision 24 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
 - Every option can be a default of the run. A step can set any option, `threads` included, and
   its value wins.
 - An option that a step leaves out, or sets to `None`, takes the run's value. A mapping, such

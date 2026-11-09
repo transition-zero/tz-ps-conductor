@@ -227,6 +227,45 @@ test.describe("the expression editor", () => {
 		});
 	});
 
+	test("a constraint card puts its figures and Edit on the name line, above the expression", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const names = await iberia(request, {
+			project: uniqueName(testInfo, "Iberia"),
+			network: "Iberia 2035",
+		});
+		await writeConstraints(request, names.project, names.network, [WIND_SHARE]);
+
+		// Act
+		await page.goto(networkUrl(names.project, names.network));
+		const card = page
+			.getByRole("list", { name: "Constraints" })
+			.getByRole("listitem")
+			.first();
+		await expect(card.getByText("Wind share")).toBeVisible();
+
+		// Assert
+		const box = async (locator: Locator) =>
+			(await locator.boundingBox()) as NonNullable<
+				Awaited<ReturnType<Locator["boundingBox"]>>
+			>;
+		const name = await box(card.getByText("Wind share"));
+		const figures = await box(card.getByRole("term").first());
+		const edit = await box(
+			card.getByRole("button", { name: "Edit Wind share" }),
+		);
+		const expression = await box(card.locator("code"));
+		const centre = (rect: { y: number; height: number }) =>
+			rect.y + rect.height / 2;
+		expect(Math.abs(centre(edit) - centre(name))).toBeLessThan(edit.height);
+		expect(figures.y).toBeLessThan(expression.y);
+		expect(edit.y + edit.height).toBeLessThanOrEqual(expression.y);
+		expect(figures.x).toBeGreaterThan(name.x + name.width);
+		expect(edit.x).toBeGreaterThan(figures.x);
+	});
+
 	test("undo after accepting a completion takes back that completion alone", async ({
 		page,
 		request,

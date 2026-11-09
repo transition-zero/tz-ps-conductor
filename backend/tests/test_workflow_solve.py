@@ -31,7 +31,7 @@ from tz_ps_ports import (
     SolveRequest,
 )
 from tz_ps_runner import SolverRegistry
-from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow._durable_runs import WorkflowEngine
@@ -73,7 +73,10 @@ def _build_one_solve(**solve_arguments: object) -> Workflow:
 def _run(workflow: Workflow, kept: Path, **run_arguments: Any) -> WorkflowRun:
     return get_finished_run(
         workflow.run(
-            base=NetworkRef(project="Demo", name="one-bus"), kept=str(kept), **run_arguments
+            project=RUN_PROJECT,
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(kept),
+            **run_arguments,
         ),
         seconds=TIMEOUT_SECONDS,
     )
@@ -364,6 +367,7 @@ def test_a_run_refuses_solve_params_its_framework_does_not_offer_before_it_start
     # Act
     with pytest.raises(InvalidSolveParamsError) as refused:
         workflow.run(
+            project=RUN_PROJECT,
             base=NetworkRef(project="Demo", name="one-bus"),
             kept=str(tmp_path / "kept.jsonl"),
             solve_params={tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 0}},
@@ -382,6 +386,7 @@ def test_a_run_refuses_solve_params_for_a_framework_nothing_registers(tmp_path: 
 
     with pytest.raises(UnknownFrameworkError):
         workflow.run(
+            project=RUN_PROJECT,
             base=NetworkRef(project="Demo", name="one-bus"),
             kept=str(tmp_path / "kept.jsonl"),
             solve_params={"no-such-framework": {}},
@@ -396,6 +401,7 @@ def test_a_run_refuses_two_solve_params_keys_that_name_one_framework(tmp_path: P
     # Act
     with pytest.raises(InvalidSolveParamsError) as refused:
         workflow.run(
+            project=RUN_PROJECT,
             base=NetworkRef(project="Demo", name="one-bus"),
             kept=str(tmp_path / "kept.jsonl"),
             solve_params={"PyPSA": {"threads": 1}, "pypsa": {"threads": 2}},

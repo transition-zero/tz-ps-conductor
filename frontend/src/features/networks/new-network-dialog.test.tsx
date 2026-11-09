@@ -1610,3 +1610,22 @@ test("a refused create sends nothing", async () => {
 	await within(dialog).findByText("scratch exists.");
 	expect(track).not.toHaveBeenCalled();
 });
+
+test("the dialog's fields scroll within it while its buttons stay out of the scrolling part", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler(networkPage([])));
+
+	// Act
+	const dialog = await openDialog();
+
+	// Assert
+	const body = within(dialog)
+		.getByLabelText("Name")
+		.closest(".overflow-y-auto");
+	expect(body).not.toBeNull();
+	expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
+	for (const name of ["Cancel", "Create network"]) {
+		const button = within(dialog).getByRole("button", { name });
+		expect(body).not.toContainElement(button);
+	}
+});

@@ -15,6 +15,7 @@ import { useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
+import { ResultsOfRun } from "#/features/runs/results-of-run";
 import { ifMatch } from "#/features/series/series-write";
 import { ExpressionText } from "#/lib/expressions/expression-text";
 import { plural } from "#/lib/format-number";
@@ -95,6 +96,13 @@ export function NetworkConstraints({
 			{failure !== undefined && (
 				<p className="text-destructive text-sm">{failure}</p>
 			)}
+			{results !== undefined &&
+				network.results_run_id != null &&
+				constraints.length + globals.length > 0 && (
+					<p className="text-muted-foreground text-sm">
+						<ResultsOfRun runId={network.results_run_id} />
+					</p>
+				)}
 			{constraints.length === 0 && globals.length === 0 ? (
 				<p className="text-muted-foreground text-sm">
 					No constraints. A constraint is a linear expression a solve holds,
@@ -105,10 +113,10 @@ export function NetworkConstraints({
 					{constraints.map((constraint, index) => (
 						<li
 							key={constraint.name}
-							className="flex items-start gap-3 px-3 py-2 text-sm"
+							className="flex flex-col gap-1 px-3 py-2 text-sm"
 						>
-							<div className="flex min-w-0 grow flex-col gap-1">
-								<span className="flex items-center gap-2">
+							<div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+								<span className="flex min-w-0 grow items-center gap-2">
 									<span className="font-medium">{constraint.name}</span>
 									<CheckState
 										checked={
@@ -121,42 +129,42 @@ export function NetworkConstraints({
 										}
 									/>
 								</span>
-								<code className="whitespace-pre-wrap break-words font-mono text-xs">
-									<ExpressionText text={constraint.expression} />
-								</code>
-								{constraint.description !== undefined &&
-									constraint.description !== "" && (
-										<span className="text-muted-foreground">
-											{constraint.description}
-										</span>
-									)}
+								{missingNote(constraint.name) ?? (
+									<ConstraintFigures
+										result={resultOf(constraint.name)}
+										onOpenCells={() => setOpened(resultOf(constraint.name))}
+									/>
+								)}
+								{!readOnly && (
+									<div className="flex">
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											aria-label={`Edit ${constraint.name}`}
+											onClick={() => setEditing(constraint)}
+										>
+											<PencilSimpleIcon />
+										</Button>
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											aria-label={`Delete ${constraint.name}`}
+											onClick={() => setDeleting(constraint)}
+										>
+											<TrashIcon />
+										</Button>
+									</div>
+								)}
 							</div>
-							{missingNote(constraint.name) ?? (
-								<ConstraintFigures
-									result={resultOf(constraint.name)}
-									onOpenCells={() => setOpened(resultOf(constraint.name))}
-								/>
-							)}
-							{!readOnly && (
-								<>
-									<Button
-										variant="ghost"
-										size="icon-sm"
-										aria-label={`Edit ${constraint.name}`}
-										onClick={() => setEditing(constraint)}
-									>
-										<PencilSimpleIcon />
-									</Button>
-									<Button
-										variant="ghost"
-										size="icon-sm"
-										aria-label={`Delete ${constraint.name}`}
-										onClick={() => setDeleting(constraint)}
-									>
-										<TrashIcon />
-									</Button>
-								</>
-							)}
+							<code className="whitespace-pre-wrap break-words font-mono text-xs">
+								<ExpressionText text={constraint.expression} />
+							</code>
+							{constraint.description !== undefined &&
+								constraint.description !== "" && (
+									<span className="text-muted-foreground">
+										{constraint.description}
+									</span>
+								)}
 						</li>
 					))}
 					{globals.map((result) => (

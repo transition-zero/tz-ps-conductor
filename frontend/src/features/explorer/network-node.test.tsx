@@ -495,3 +495,70 @@ test("a run in flight in the row offers a stop button, which asks before cancell
 	).toBeInTheDocument();
 	expect(posted).toEqual(["r-1"]);
 });
+
+test("a long network name wraps in the rail instead of being cut short", async () => {
+	// Arrange
+	const long = network(
+		"Iberia 2035",
+		"minimum-capacity-factor-with-ramp-limits",
+		{
+			component_counts: { buses: 3 },
+		},
+	);
+	arrange({ shown: long });
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	const link = await tree().findByRole("link", {
+		name: "minimum-capacity-factor-with-ramp-limits",
+	});
+	expect(link.className).not.toMatch(/(^| )h-7( |$)/);
+	expect(link.className).toContain("[&>span:last-child]:whitespace-normal!");
+	expect(
+		within(link).getByText("minimum-capacity-factor-with-ramp-limits")
+			.className,
+	).not.toContain("truncate");
+});
+
+test("the counts take the draft's creates and deletes in", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{ op: "create", type: "generators", name: "new-1", body: {} },
+			{ op: "create", type: "generators", name: "new-2", body: {} },
+			{
+				op: "delete",
+				type: "buses",
+				name: "ES1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+
+	// Assert
+	const row = within(
+		(await tree().findByRole("link", { name: /^iberia-base/ })).closest(
+			"li",
+		) as HTMLElement,
+	);
+	expect(row.getByText("482")).toBeVisible();
+	await tree().findByRole("link", { name: /^Generator/ });
+	expect(typeLinks()).toEqual([
+		"Bus, unsaved changes411 components",
+		"Carrier9 components",
+		"Generator, unsaved changes62 components",
+	]);
+});

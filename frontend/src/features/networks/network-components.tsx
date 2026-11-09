@@ -5,7 +5,9 @@ import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import type { NetworkSeriesIndex } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndex";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { heldTypes } from "#/features/components/type-label";
+import { countsWithDraft, typeCounts } from "#/features/components/draft/draft";
+import { DraftDot } from "#/features/components/draft-dot";
+import { useDraft } from "#/features/components/use-draft";
 import { formatCount, plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import {
@@ -63,8 +65,16 @@ export function NetworkComponents({ network }: { network: Network }) {
 	const index = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(network.project, network.name),
 	);
-	const counts = network.component_counts ?? {};
-	const held = heldTypes(types.data?.items ?? [], counts);
+	const draft = useDraft(network.project, network.name);
+	const counts = countsWithDraft(
+		network.component_counts ?? {},
+		draft,
+		network.version_id,
+	);
+	const changed = draft === undefined ? undefined : typeCounts(draft);
+	const held = (types.data?.items ?? []).filter(
+		(type) => (counts[type.url_token] ?? 0) > 0 || changed?.has(type.url_token),
+	);
 
 	const add = (type: string) =>
 		void navigate({
@@ -120,7 +130,10 @@ export function NetworkComponents({ network }: { network: Network }) {
 								}}
 								className="flex h-full flex-col gap-0.5 rounded-lg border p-3 transition-colors hover:border-foreground/30 hover:bg-muted/40"
 							>
-								<span className="text-foreground">{type.component_type}</span>
+								<span className="flex items-center gap-1.5 text-foreground">
+									{type.component_type}
+									{changed?.has(type.url_token) && <DraftDot />}
+								</span>
 								<span className="font-semibold text-2xl tabular-nums">
 									{formatCount(counts[type.url_token] ?? 0)}
 								</span>

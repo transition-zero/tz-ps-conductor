@@ -634,15 +634,16 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   each loop around the step as `cancelled`. Until then `get_status()` reads `running, cancel
   requested`. A cancel of a run that has ended changes nothing.
 - **`get_workflow_run(run_id)` is a handle to a run that any process started.** It starts
-  the durable runtime and reads the record. The first read of `values` or of a step output
-  reads the stored module and rebuilds the values and the output types from the parsed
-  graph, so the status reads also in a process that cannot parse the code.
+  the durable runtime and reads the record. The first read of `values`, of a step output or
+  of the node or pass statuses reads the stored module and rebuilds the values and the output
+  types from the parsed graph, so the status reads also in a process that cannot parse the
+  code.
   `WorkflowRun.get_status()` answers a `WorkflowRunState`, the status and the note, written
   as `failed, the stored code cannot run: ...`.
 - **A run is recorded in the workflow run store** (`WorkflowRunStore`): the run's
-  `WorkflowRunStatus`, its code hash, the JSON of each variable's value and its solve
-  params, and one `StepRecord` for each step, with its error type and message when it
-  failed.
+  `WorkflowRunStatus`, its project, its workflow name, its code hash, the JSON of each
+  variable's value and its solve params, and one `StepRecord` for each step, with its error
+  type and message when it failed.
   `Workflow.run` creates the record before it answers, and `get_status` and
   `list_step_statuses` read the store. `await run` waits for the end whatever the outcome:
   it wakes on the end in this process, and reads the store each second, as another process
@@ -677,8 +678,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   neither, and pydantic would write each as `null`. A dict with a tuple key fails the step
   the same way, as JSON writes the key `(1, 2)` as the string `"1,2"`.
 - **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
-  warehouse's database (PostgreSQL revision 0004), and in `jobs.sqlite` for every other kind
-  (SQLite revisions 0012 to 0015). The `workflow_runs`, `workflow_steps` and
+  warehouse's database (PostgreSQL revisions 0004 and 0006), and in `jobs.sqlite` for every
+  other kind (SQLite revisions 0012 to 0016). The `workflow_runs`, `workflow_steps` and
   `executor_heartbeats` tables are behind `WorkflowRunStore` and `ExecutorHeartbeatStore`,
   built by `build_workflow_run_store(storage)` and `build_heartbeat_store(storage)`, and
   reached through `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged
@@ -1215,6 +1216,12 @@ above and stand as they are.
 - **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
   `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
   part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
+- **`bind_arguments` keeps its name.** It gives each argument of a step call under the name
+  of its parameter, as `inspect.Signature.bind` does. But each entry of a `**` parameter
+  comes under its own name. Decision 21 of
+  `docs/specs/2026-11-04-watch-a-workflow-run-design.md` names it.
+  `tests/test_function_verbs.py` names it in `_EXCEPTIONS`. Do not read it as licence for a
+  second `bind_` call.
 
 ## Coding practices
 

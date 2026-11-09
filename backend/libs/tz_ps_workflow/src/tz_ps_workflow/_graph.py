@@ -1,3 +1,6 @@
+"""``tz_ps_workflow.graph`` publishes these types, so a change of a field changes a contract
+that other packages read."""
+
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
@@ -26,7 +29,10 @@ class Variable:
 
 @dataclass(frozen=True)
 class StepCall:
-    """``arguments`` holds the input a step reads from the step before it, as an ``Output``."""
+    """``arguments`` and ``keywords`` keep the form that the fluent call gave them, and
+    ``bind_arguments`` gives one form for every form of a call. A call that names no input
+    gets the reference that it reads, such as the output of the step before it, first in
+    ``arguments``."""
 
     step_id: str
     function: Callable[..., object]
@@ -122,6 +128,21 @@ def iterate_steps(steps: Iterable[Step]) -> Iterator[Step]:
 
 def iterate_loops(steps: Iterable[Step]) -> Iterator[LoopStep]:
     return (step for step in iterate_steps(steps) if isinstance(step, LoopStep))
+
+
+def iterate_steps_in_pass(steps: Iterable[Step]) -> Iterator[Step]:
+    """Every step of one pass, also in the paths of a condition, each before the steps inside
+    it. Not a step inside a loop, which runs in a pass of its own."""
+    pending = list(reversed(tuple(steps)))
+    while pending:
+        step = pending.pop()
+        yield step
+        if isinstance(step, ConditionStep):
+            pending.extend(reversed((*step.then, *step.otherwise)))
+
+
+def iterate_loops_in_pass(steps: Iterable[Step]) -> Iterator[LoopStep]:
+    return (step for step in iterate_steps_in_pass(steps) if isinstance(step, LoopStep))
 
 
 def iterate_step_values(step: Step) -> Iterator[object]:

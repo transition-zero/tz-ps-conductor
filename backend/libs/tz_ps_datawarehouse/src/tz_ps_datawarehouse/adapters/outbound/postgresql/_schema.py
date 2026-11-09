@@ -396,6 +396,8 @@ WORKFLOW_RUNS = Table(
     # The durable executor that runs the run; a take-over moves it with a guarded write.
     Column("executor_id", Text, nullable=True),
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
+    Column("project", Text, nullable=True),
+    Column("workflow_name", Text, nullable=True),
 )
 
 WORKFLOW_STEPS = Table(

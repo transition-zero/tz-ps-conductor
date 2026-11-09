@@ -238,6 +238,38 @@ test("a value the component sets is in full ink, and one it leaves out shows the
 	expect(cell("ES1-solar", "p_nom")).toHaveClass("tabular-nums");
 });
 
+test("a field whose default is NaN shows a dash where a component leaves it out", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators", {
+				fields: [
+					field("bus", {
+						display_name: "Bus",
+						value_type: "string",
+						required: true,
+					}),
+					field("overnight_cost", {
+						display_name: "Overnight Cost",
+						unit: "currency/MW",
+						default: "NaN",
+						default_rank: 1,
+					}),
+				],
+			}),
+		),
+	);
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
+	expect(cell("ES1-solar", "overnight_cost")).toHaveTextContent("—");
+	expect(cell("ES1-solar", "overnight_cost")).not.toHaveTextContent("NaN");
+});
+
 test("a header shows the field's display name with its unit beneath", async () => {
 	// Arrange
 	arrange();

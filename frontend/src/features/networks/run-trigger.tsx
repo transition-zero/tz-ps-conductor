@@ -74,14 +74,8 @@ export function RunTrigger({
 		);
 	}
 	if (!saveFirst) {
-		const solved = network.status === "succeeded";
 		return (
-			<Button
-				size="lg"
-				disabled={solved}
-				title={solved ? "This version is already solved." : undefined}
-				onClick={onClick}
-			>
+			<Button size="lg" onClick={onClick}>
 				<PlayIcon weight="fill" />
 				Run…
 			</Button>
