@@ -24,3 +24,12 @@ for (const [scheme, other, label] of [
 		});
 	});
 }
+
+test("the preview proxies /api to the backend", async ({ request }) => {
+	// Act
+	const response = await request.get("/api/capabilities");
+
+	// Assert
+	expect(response.ok()).toBe(true);
+	expect(response.headers()["content-type"]).toContain("application/json");
+});

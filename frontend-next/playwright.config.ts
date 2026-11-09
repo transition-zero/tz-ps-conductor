@@ -19,8 +19,10 @@ export default defineConfig({
 		baseURL: url,
 		trace: "retain-on-failure",
 	},
-	// Playwright refuses a port that already answers before it runs a command, so a
-	// second run fails there rather than wiping the first run's warehouse.
+	// shortcut: Playwright refuses a port that already answers, so a second run fails
+	// rather than wiping a running warehouse, but only once the first backend answers.
+	// A second run started in that window still wipes it; add a run lock outside the
+	// warehouse if concurrent local runs ever matter.
 	webServer: [
 		{
 			// --no-sync: a syncing `uv run` strips the dev group, and pre-commit with it,
