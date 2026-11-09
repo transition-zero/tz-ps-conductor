@@ -15,6 +15,7 @@ from typing import Any, Final
 import yaml
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.errors import Inconsistency
+from tz_ps_models.values import is_series_value
 
 from tz_ps_calliope.attribute_names import AttributeName, AttributeNameError, parse_attribute_name
 from tz_ps_calliope.component_types import FREE_TEXT, GLOBAL, NODE, TECH, TECH_NODE
@@ -24,6 +25,7 @@ from tz_ps_calliope.registry import load_registry
 GLOBAL_NAME: Final = "global"
 TRANSMISSION: Final = "transmission"
 _LINKS: Final = ("link_from", "link_to")
+_TIMESTEP_WEIGHTS: Final = "timestep_weights"
 # A TechNode's values are its Tech's at one node, so the two are one level.
 _LEVELS: Final = {TECH: TECH, TECH_NODE: TECH, NODE: NODE, GLOBAL: GLOBAL}
 _MOST_SPECIFIC_FIRST: Final = (TECH, NODE, GLOBAL)
@@ -44,6 +46,7 @@ def list_network_problems(model: NetworkModel) -> list[Inconsistency]:
     components = _group_by_type(model)
     return [
         *_list_global_problems(components),
+        *_list_timestep_weight_problems(components),
         *_list_tech_node_problems(components),
         *_list_link_problems(model, components),
         *_list_math_problems(model, components),
@@ -97,6 +100,29 @@ def _list_global_problems(components: _Components) -> list[Inconsistency]:
         for held in components.get(GLOBAL, ())
         if held.name != GLOBAL_NAME
     ]
+
+
+# Calliope 0.7.0 weighs every timestep of a model that is not clustered 1, and drops the
+# weights it is given without a word; Composer refuses clustering.
+def _list_timestep_weight_problems(components: _Components) -> list[Inconsistency]:
+    return [
+        _build_problem(held, _TIMESTEP_WEIGHTS, "a Calliope network weighs every timestep 1")
+        for held in components.get(GLOBAL, ())
+        if not all(_is_one(value) for value in _list_timestep_weights(held))
+    ]
+
+
+def _list_timestep_weights(component: ComponentModel) -> list[object]:
+    held = component.metadata.get(_TIMESTEP_WEIGHTS)
+    values: list[object] = [] if held is None else list(held) if is_series_value(held) else [held]
+    for parameter in component.parameters:
+        if parameter.attribute == _TIMESTEP_WEIGHTS:
+            values.extend(parameter.values)
+    return values
+
+
+def _is_one(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and value == 1
 
 
 def _list_tech_node_problems(components: _Components) -> list[Inconsistency]:
