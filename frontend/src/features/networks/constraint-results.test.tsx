@@ -10,6 +10,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { captureDownloads } from "#/test/download";
@@ -19,6 +20,7 @@ import {
 	componentTypeDescription,
 	field,
 	network,
+	run,
 	version,
 } from "#/test/fixtures";
 import { headersOf, rowsOf } from "#/test/grid-text";
@@ -164,6 +166,28 @@ describe("the network page's Constraints list", () => {
 			Dual: "-12,400",
 			Binding: "Yes",
 		});
+	});
+
+	test("a solved network's constraints name the run whose results they show", async () => {
+		// Arrange
+		serveNetwork([WIND_SHARE], results(SINGLE));
+		server.use(
+			getGetRunMockHandler(
+				run("r-1", { status: "succeeded", solve_params: { mip_gap: 0.01 } }),
+			),
+		);
+
+		// Act
+		const list = await openList();
+
+		// Assert
+		const section = screen.getByRole("region", { name: "Constraints" });
+		await waitFor(() =>
+			expect(within(section).getByText(/^Results of run/)).toHaveTextContent(
+				"Results of run r-1 · mip_gap 0.01",
+			),
+		);
+		expect(list.getByText("wind_share")).toBeVisible();
 	});
 
 	test("a constraint with no dual, as in a mixed-integer solve, shows a dash", async () => {

@@ -8,6 +8,7 @@ import {
 	type DataGridEditorProps,
 	type PastedCell,
 } from "#/lib/data-grid";
+import { formatNumber } from "#/lib/format-number";
 import { readValue } from "./csv";
 import type { SeriesCells } from "./series-draft";
 
@@ -76,12 +77,21 @@ export function timestepRows(
 	}));
 }
 
+function shownText({ text, state }: Cell): string {
+	const value = Number(text);
+	return (state === "held" || state === "fallback") &&
+		text !== "" &&
+		Number.isFinite(value)
+		? formatNumber(value)
+		: text;
+}
+
 export function ValueCell({ data, colDef }: DataGridCellProps<TimestepRow>) {
 	const cell =
 		colDef?.colId === undefined ? undefined : data?.cells[colDef.colId];
 	return (
 		<span aria-invalid={cell?.state === "invalid" || undefined}>
-			{cell?.text}
+			{cell === undefined ? undefined : shownText(cell)}
 		</span>
 	);
 }

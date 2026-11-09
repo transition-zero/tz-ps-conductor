@@ -37,7 +37,7 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
-import { type CsvRead, parseCsv, readSeriesHeader } from "./csv";
+import { type CsvRead, readSeriesHeader } from "./csv";
 import {
 	type Between,
 	type Fit,
@@ -46,6 +46,7 @@ import {
 	fitSummary,
 	fitTable,
 	readAxis,
+	readSeriesTable,
 	tableHeaders,
 	timeColumnOf,
 	type YearMatch,
@@ -231,7 +232,7 @@ function ImportSheet({
 				if (form.getFieldValue("file") !== file) {
 					return;
 				}
-				const table = parseCsv(text);
+				const table = readSeriesTable(text);
 				const time = "rows" in table ? timeColumnOf(table) : 0;
 				form.setFieldValue("time", time);
 				form.setFieldValue("targets", matchColumns(table, time));

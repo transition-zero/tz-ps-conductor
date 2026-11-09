@@ -69,12 +69,15 @@ export function seriesFields(
 }
 
 // The attribute shown without one in the URL: the first holding a series, else the
-// first that can.
+// first that can, each in the grid's rank order.
 export function defaultAttribute(
 	fields: readonly FieldDescription[],
 	held: Readonly<Record<string, unknown>>,
 ): string | undefined {
-	return (fields.find((field) => held[field.name] !== undefined) ?? fields[0])
+	const rank = (field: FieldDescription) =>
+		field.default_rank ?? Number.MAX_SAFE_INTEGER;
+	const ranked = [...fields].sort((a, b) => rank(a) - rank(b));
+	return (ranked.find((field) => held[field.name] !== undefined) ?? ranked[0])
 		?.name;
 }
 

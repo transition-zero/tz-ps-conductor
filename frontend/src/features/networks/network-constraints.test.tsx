@@ -103,6 +103,22 @@ test("the Constraints section lists each constraint's name, expression and descr
 	expect(section.getByText(expressionOf(CAP.expression))).toBeInTheDocument();
 });
 
+test("a constraint's expression has the card's whole width, with its figures and buttons on the line above", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	const card = section.getByRole("listitem");
+	const expression = section.getByText(expressionOf(CHARGE.expression));
+	expect(expression.parentElement).toBe(card);
+	expect(
+		within(card).getByRole("button", { name: "Edit Battery balance" }),
+	).toBeInTheDocument();
+});
+
 test("a network with no constraints says so and offers Add constraint", async () => {
 	// Arrange
 	serveConstraints(undefined);

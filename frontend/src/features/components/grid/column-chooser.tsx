@@ -288,7 +288,7 @@ export function ColumnChooser({
 					})}
 				</div>
 				<div className="flex flex-col border-t pt-1.5">
-					<div className="flex gap-1">
+					<div className="flex flex-wrap gap-1">
 						<Button
 							variant="ghost"
 							size="sm"
@@ -316,6 +316,23 @@ export function ColumnChooser({
 						>
 							All
 						</Button>
+						{fields.some((field) => field.is_output) && (
+							<Button
+								variant="ghost"
+								size="sm"
+								onClick={() =>
+									onChange(
+										new Set(
+											fields
+												.filter((field) => isRequired(field) || field.is_output)
+												.map((field) => field.name),
+										),
+									)
+								}
+							>
+								Outputs only
+							</Button>
+						)}
 						<Button
 							variant="ghost"
 							size="sm"

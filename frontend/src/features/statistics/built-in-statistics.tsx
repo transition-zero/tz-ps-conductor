@@ -52,6 +52,13 @@ export function keyLabel(key: string): string {
 	return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
+function measureLabel(name: string): string {
+	return name
+		.split("_")
+		.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+		.join(" ");
+}
+
 export function measuresQueryOptions(
 	id: string,
 	query: MeasureQuery,
@@ -305,7 +312,7 @@ function MeasuresGrid({ measures }: { measures: Measures }) {
 					const scale = scaleFor(measure.unit, totals[index]?.values() ?? []);
 					return valueColumn<GroupRow>({
 						colId: `measure:${measure.name}`,
-						headerName: measure.name,
+						headerName: measureLabel(measure.name),
 						headerSubtitle: `${scale.unit}${isOverTime(measure) ? " · total over time" : ""}`,
 						exportHeader: seriesHeader(measure.name, scale.unit),
 						divisor: scale.divisor,
