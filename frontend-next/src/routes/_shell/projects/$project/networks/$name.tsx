@@ -1,12 +1,22 @@
-import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { loadNetwork } from "@/features/shell/load";
+import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
+import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { NetworkTabs } from "@/features/shell/network-tabs";
+import { isNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name",
 )({
-	loader: ({ context, params }) =>
-		loadNetwork(context.queryClient, params.project, params.name),
+	beforeLoad: async ({ context, params }) => {
+		try {
+			await context.queryClient.ensureQueryData(
+				getGetNetworkQueryOptions(params.project, params.name),
+			);
+		} catch (error) {
+			if (isNotFound(error)) throw notFound();
+
+			throw error;
+		}
+	},
 	component: NetworkLayout,
 });
 

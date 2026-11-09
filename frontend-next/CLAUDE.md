@@ -98,7 +98,15 @@ Change a row there and in this table together.
 
 ## Routes
 
-- **A route file is routing and wiring only,** and its loader calls a feature.
+- **A route loads its own data with the SDK's query options,** with no load functions
+  between them:
+  - `beforeLoad` awaits `ensureQueryData` for what the route cannot render without, and
+    maps a 404 in place: `if (isNotFound(error)) throw notFound(); throw error;`, with
+    `isNotFound` from `@/lib/errors`. A redirect that depends on data goes here too.
+  - `loader` starts what the page will want with `void queryClient.prefetchQuery(...)`.
+  - A component calls `useSuspenseQuery` or `useQuery` with the same options at the call
+    site, so the caller sees whether it suspends.
+- Otherwise a route file is wiring: its components come from `src/features`.
 - **`_shell.tsx` is the pathless layout every page sits under.** A new page goes in
   `src/routes/_shell/`.
 - The root route holds the app-wide providers. No devtools in `__root.tsx`: inside the
@@ -108,7 +116,7 @@ Change a row there and in this table together.
   (History) and `solve`. An earlier version is `versions/$version/<tab>`, where
   `$version` is its `version_id`, and mounts the same tab components. Network names are
   unique only within a project, so no URL names a network without its project.
-- **A not-found shows inside the shell.** A loader throws `notFound()` and `_shell`'s
+- **A not-found shows inside the shell.** A `beforeLoad` throws `notFound()` and `_shell`'s
   one `notFoundComponent` draws it; an unmatched URL reaches it through `_shell/$`.
 
 ## UI
