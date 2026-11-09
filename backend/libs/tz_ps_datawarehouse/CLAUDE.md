@@ -9,8 +9,8 @@ storage rules other packages can break.
   and the factories, never an adapter or a wrapper.** A backend imports its adapters
   inside each method body; that is the one late import, with no lazy attribute
   machinery. The exception is the module of its `settings_type`, which the class needs at
-  import, so that module must import no driver. A test whose subject is a backend imports it at its full path;
-  shipped code does not.
+  import, so that module must import no driver. A test whose subject is a backend imports
+  it at its full path; shipped code does not.
 - **A kind of warehouse is a `WarehouseBackend` announced under the
   `tz_ps_datawarehouse.warehouses` entry point, and its class declares the `kind`.**
   `factories.py` and `config.py` name no kind and no adapter: each asks

@@ -516,8 +516,9 @@ The run and job contracts are the `RunStore` docstrings
   do.
 - **On a `POSTGRESQL` warehouse, DBOS keeps its checkpoints in the warehouse's database,**
   in its own `dbos` schema, so a deployment has one database and no `state` directory.
-  `find_workflows_url` answers `PostgresqlSettings.libpq_url`, the warehouse URL
-  without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
+  `build_workflows_url`, which the durable runner calls, takes `find_workflows_url`
+  and falls back to SQLite. `find_workflows_url` answers `PostgresqlSettings.libpq_url`,
+  the warehouse URL without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
   that schema itself at launch, so the database role needs `CREATE` on the database.
 - **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in

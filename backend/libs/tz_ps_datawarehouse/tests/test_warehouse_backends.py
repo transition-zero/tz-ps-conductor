@@ -68,6 +68,10 @@ class ElsewhereBackend(NonVersionedBackend):
         return replace(super().build_persistence(storage, log_cap), scheduled_jobs=jobs)
 
 
+class SettingslessBackend:
+    kind = "SETTINGSLESS"
+
+
 def _announce_a_broken_one(name: str) -> AnnouncedEntryPoint:
     return AnnouncedEntryPoint(name=name, value=f"tests:{name}", load=_refuse_to_load)
 
@@ -179,3 +183,16 @@ def test_an_announced_kind_reads_a_setting_of_its_own(
         ]
     finally:
         persistence.stop()
+
+
+def test_a_kind_whose_backend_declares_no_settings_type_is_refused_naming_it(
+    announce: Callable[..., None],
+) -> None:
+    # Arrange
+    announce(build_announced_entry_point("SETTINGSLESS", SettingslessBackend))  # type: ignore[arg-type]
+
+    # Act / Assert
+    with pytest.raises(
+        ValidationError, match="SETTINGSLESS warehouse backend declares no settings_type"
+    ):
+        StorageConfig(warehouse_kind="SETTINGSLESS")

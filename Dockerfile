@@ -34,7 +34,8 @@ RUN make -C backend release VERSION="$VERSION"
 
 FROM python:3.13-slim-trixie@sha256:8296499feed1c18bd8064c279d45e2a1b4b6be586f8b9e16dcf2aaf843480d88
 # The warehouse's database, and the only one the image installs: git (the default) or
-# postgresql. A postgresql image runs only with a config that names its storage.warehouse_settings.url.
+# postgresql. A postgresql image runs only with a config that names its
+# storage.warehouse_settings.url.
 ARG DATABASE=git
 RUN case "$DATABASE" in \
         git | postgresql) ;; \

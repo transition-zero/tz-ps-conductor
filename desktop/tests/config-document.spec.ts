@@ -205,20 +205,27 @@ test("leaves warehouse settings that are not an object as they are", () => {
 	expect(moved).toEqual(document);
 });
 
-test("leaves a document with no old git path as it is, and does not change the one it is given", () => {
+test("leaves a document with no old git path as it is", () => {
 	// Arrange
-	const old = { storage: { git_path: "/opt/git" } };
+	const document = { storage: { root_path: "/r" }, other: 1 };
 
 	// Act
-	const moved = moveRetiredKeys(old);
+	const moved = moveRetiredKeys(document);
 
 	// Assert
-	expect(moveRetiredKeys({ storage: { root_path: "/r" }, other: 1 })).toEqual({
-		storage: { root_path: "/r" },
-		other: 1,
-	});
-	expect(moved).not.toBe(old);
-	expect(old).toEqual({ storage: { git_path: "/opt/git" } });
+	expect(moved).toEqual({ storage: { root_path: "/r" }, other: 1 });
+});
+
+test("does not change the document it is given", () => {
+	// Arrange
+	const document = { storage: { git_path: "/opt/git" } };
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).not.toBe(document);
+	expect(document).toEqual({ storage: { git_path: "/opt/git" } });
 });
 
 test("reads a file with an old git path as the new shape", () => {

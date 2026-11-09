@@ -330,8 +330,11 @@ def test_a_git_path_is_refused_for_a_warehouse_without_git(
     tmp_path: Path, kind: WarehouseKind
 ) -> None:
     # Arrange
-    url = {"url": "postgresql+asyncpg://localhost/composer"}
-    settings = {**(url if kind is WarehouseKind.POSTGRESQL else {}), "git_path": "/opt/git"}
+    postgresql_settings = {"url": "postgresql+asyncpg://localhost/composer"}
+    settings = {
+        **(postgresql_settings if kind is WarehouseKind.POSTGRESQL else {}),
+        "git_path": "/opt/git",
+    }
 
     # Act
     with pytest.raises(ValidationError, match=r"warehouse_settings\.git_path"):

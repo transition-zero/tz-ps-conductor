@@ -391,7 +391,17 @@ def _open_warehouse(measurement: Measurement) -> Iterator[tuple[Warehouse, str |
 def _build_storage(stack: ExitStack, measurement: Measurement, root: Path) -> StorageConfig:
     if measurement.kind is not WarehouseKind.POSTGRESQL:
         return StorageConfig(warehouse_kind=measurement.kind, root_path=str(root))
-    url = stack.enter_context(_start_database())
+    settings = _build_postgresql_settings(measurement, stack.enter_context(_start_database()))
+    return StorageConfig.model_validate(
+        {
+            "warehouse_kind": measurement.kind,
+            "root_path": str(root),
+            "warehouse_settings": settings,
+        }
+    )
+
+
+def _build_postgresql_settings(measurement: Measurement, url: str) -> dict[str, object]:
     settings: dict[str, object] = {"url": url}
     if measurement.command_timeout_seconds is not None:
         settings["limits"] = PostgresqlLimits(
@@ -400,13 +410,7 @@ def _build_storage(stack: ExitStack, measurement: Measurement, root: Path) -> St
                 measurement.command_timeout_seconds, PostgresqlLimits().call_timeout_seconds
             ),
         )
-    return StorageConfig.model_validate(
-        {
-            "warehouse_kind": measurement.kind,
-            "root_path": str(root),
-            "warehouse_settings": settings,
-        }
-    )
+    return settings
 
 
 @contextmanager

@@ -155,6 +155,20 @@ def test_a_config_with_postgresql_settings_survives_a_pickle() -> None:
     assert unpickled == storage
 
 
+def test_a_config_with_postgresql_settings_survives_a_json_round_trip() -> None:
+    # Arrange
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_settings=PostgresqlSettings(url=URL)
+    )
+
+    # Act
+    restored = StorageConfig.model_validate_json(storage.model_dump_json())
+
+    # Assert
+    assert restored == storage
+    assert isinstance(restored.warehouse_settings, PostgresqlSettings)
+
+
 def test_a_database_url_that_carries_a_password_is_refused() -> None:
     # Act / Assert
     with pytest.raises(ValidationError, match="PGPASSWORD"):

@@ -70,7 +70,7 @@ def test_the_postgresql_image_needs_the_deployment_to_name_its_database() -> Non
     # Assert
     assert isinstance(storage, dict)
     assert storage["warehouse_kind"] == WarehouseKind.POSTGRESQL.value
-    with pytest.raises(ValidationError, match=r"warehouse_settings\.url"):
+    with pytest.raises(ValidationError, match=r"warehouse_settings\.url\s+Field required"):
         StorageConfig.model_validate(storage)
 
 

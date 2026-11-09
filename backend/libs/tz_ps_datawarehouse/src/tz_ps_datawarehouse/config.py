@@ -96,7 +96,11 @@ class StorageConfig(Config):
     def _validate_warehouse_settings(cls, raw: object, info: ValidationInfo) -> object:
         if "warehouse_kind" not in info.data:
             return WarehouseSettings()
-        settings_type = get_backend(info.data["warehouse_kind"]).settings_type
+        kind = info.data["warehouse_kind"]
+        backend = get_backend(kind)
+        if not hasattr(backend, "settings_type"):
+            raise ValueError(f"the {kind} warehouse backend declares no settings_type")
+        settings_type = backend.settings_type
         if isinstance(raw, settings_type):
             return raw
         return settings_type.model_validate(raw)
