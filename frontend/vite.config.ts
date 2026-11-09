@@ -61,7 +61,6 @@ const config = defineConfig(({ mode }) => ({
 			provider: "v8",
 			include: ["src/**"],
 			exclude: [
-				"src/sdk/generated/**",
 				"src/lib/expressions/generated/**",
 				"src/routeTree.gen.ts",
 				"src/test/**",

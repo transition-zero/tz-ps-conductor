@@ -1,5 +1,5 @@
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
 import { describe, expect, test } from "vitest";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import { component } from "#/test/fixtures";
 import type { Draft, DraftEntry, EntryKey, IncomingField } from "./draft";
 import {

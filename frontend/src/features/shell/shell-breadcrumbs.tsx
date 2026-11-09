@@ -5,14 +5,14 @@ import {
 	useMatchRoute,
 	useParams,
 } from "@tanstack/react-router";
-import type { ReactElement, ReactNode } from "react";
-import { typeMaps, typeNameOf } from "#/features/components/type-label";
-import { projectLabel } from "#/features/projects/reserved-project";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { ReactElement, ReactNode } from "react";
+import { typeMaps, typeNameOf } from "#/features/components/type-label";
+import { projectLabel } from "#/features/projects/reserved-project";
 import {
 	Breadcrumb,
 	BreadcrumbItem,

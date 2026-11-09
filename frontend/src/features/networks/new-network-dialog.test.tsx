@@ -1,17 +1,17 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
+import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworksMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworksMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import {
 	framework,
 	frameworkPage,

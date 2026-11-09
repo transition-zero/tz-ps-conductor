@@ -1,7 +1,8 @@
-.PHONY: install dev build preview lint lint-fix typecheck extract test test-watch routes check
+.PHONY: install dev build preview lint lint-fix typecheck extract test test-watch routes check e2e
 
 install:
 	pnpm install
+	rm -rf node_modules/.vite
 
 dev:
 	pnpm dev
@@ -39,3 +40,7 @@ routes:
 # `build` earns its place here: an import that resolves for tsc and vitest but not
 # for the bundler, a moved stylesheet say, fails nothing else.
 check: lint typecheck test build
+
+e2e: build
+	pnpm exec playwright install chromium
+	pnpm exec playwright test

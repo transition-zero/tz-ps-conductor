@@ -1,15 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { Capability } from "@tz-ps-composer/sdk/generated/model/capability";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import { getListNetworkVersionsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import type { ReactNode } from "react";
 import { HistoryNote } from "#/features/capabilities/history-note";
 import type { VersionRef } from "#/features/versions/version-body";
 import { VersionComponentsLink } from "#/features/versions/version-components";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
 import { VersionLink } from "#/features/versions/version-link";
-import type { Capability } from "#/sdk/generated/model/capability";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import type { Run } from "#/sdk/generated/model/run";
-import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Card, CardContent, CardHeader } from "#/ui/components/card";
 import {
 	formatNetworkAsRead,

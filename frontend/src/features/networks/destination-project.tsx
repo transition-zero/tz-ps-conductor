@@ -1,4 +1,10 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import {
+	getListProjectsQueryKey,
+	getListProjectsQueryOptions,
+	useCreateProject,
+} from "@tz-ps-composer/sdk/generated/projects/projects";
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { withFieldGroup } from "#/features/forms/app-form";
@@ -16,12 +22,6 @@ import {
 	FIRST_PROJECTS_PAGE,
 } from "#/features/projects/project-pages";
 import { isReservedProject } from "#/features/projects/reserved-project";
-import type { Project } from "#/sdk/generated/model/project";
-import {
-	getListProjectsQueryKey,
-	getListProjectsQueryOptions,
-	useCreateProject,
-} from "#/sdk/generated/projects/projects";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { ProjectField } from "./project-field";
 

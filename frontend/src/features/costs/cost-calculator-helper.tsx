@@ -1,10 +1,10 @@
 import { CalculatorIcon } from "@phosphor-icons/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { getGetNetworkSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import type {
 	FieldHelper,
 	FieldHelperPanelProps,
 } from "#/features/components/field-helper";
-import { getGetNetworkSuspenseQueryOptions } from "#/sdk/generated/networks/networks";
 import { CostCalculatorPanel } from "./cost-calculator-panel";
 
 const NONE: string[] = [];

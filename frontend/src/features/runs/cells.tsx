@@ -1,10 +1,10 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { cn } from "cn";
 import Papa from "papaparse";
 import { type ReactNode, useMemo, useState } from "react";
 import { DataGrid, type DataGridColumn } from "#/lib/data-grid";
 import { formatNumber } from "#/lib/format-number";
 import { guardFormula } from "#/lib/formula-guard";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import {
 	Select,
 	SelectContent,

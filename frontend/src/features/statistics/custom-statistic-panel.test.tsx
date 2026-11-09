@@ -1,20 +1,20 @@
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import type { ConstraintCheckProblem } from "#/sdk/generated/model/constraintCheckProblem";
-import type { DerivedValue } from "#/sdk/generated/model/derivedValue";
-import type { DerivedValueCells } from "#/sdk/generated/model/derivedValueCells";
-import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
-import type { DerivedValueResults } from "#/sdk/generated/model/derivedValueResults";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkDerivedValues } from "#/sdk/generated/model/networkDerivedValues";
+import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
+import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
+import type { DerivedValueCells } from "@tz-ps-composer/sdk/generated/model/derivedValueCells";
+import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
+import type { DerivedValueResults } from "@tz-ps-composer/sdk/generated/model/derivedValueResults";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/networkDerivedValues";
 import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
 	getListRunsMockHandler,
-} from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
 import { network, run, runPage, version } from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { problemResponse } from "#/test/problem";

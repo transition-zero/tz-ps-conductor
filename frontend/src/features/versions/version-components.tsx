@@ -1,13 +1,13 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import { heldTypes } from "#/features/components/type-label";
-import { solvedFrom } from "#/features/runs/solved";
-import type { Run } from "#/sdk/generated/model/run";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import {
 	getListFrameworkComponentTypesQueryOptions,
 	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "#/sdk/generated/registry/registry";
+} from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { ReactNode } from "react";
+import { heldTypes } from "#/features/components/type-label";
+import { solvedFrom } from "#/features/runs/solved";
 import {
 	type VersionRef,
 	versionBodyQueryOptions,

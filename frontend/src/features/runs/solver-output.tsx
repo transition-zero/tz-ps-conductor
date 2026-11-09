@@ -1,20 +1,20 @@
 import { ArrowDownIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { RunLogAttempt } from "@tz-ps-composer/sdk/generated/model/runLogAttempt";
+import type { RunLogLine } from "@tz-ps-composer/sdk/generated/model/runLogLine";
+import type { RunLogPage } from "@tz-ps-composer/sdk/generated/model/runLogPage";
+import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
+import {
+	getGetRunLogInfiniteQueryOptions,
+	getRunLog,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
 import { cn } from "cn";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
 import { saveFile } from "#/lib/save-file";
-import type { Run } from "#/sdk/generated/model/run";
-import type { RunLogAttempt } from "#/sdk/generated/model/runLogAttempt";
-import type { RunLogLine } from "#/sdk/generated/model/runLogLine";
-import type { RunLogPage } from "#/sdk/generated/model/runLogPage";
-import type { RunStatus } from "#/sdk/generated/model/runStatus";
-import {
-	getGetRunLogInfiniteQueryOptions,
-	getRunLog,
-} from "#/sdk/generated/runs/runs";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
 import { CopyButton } from "./copy-button";

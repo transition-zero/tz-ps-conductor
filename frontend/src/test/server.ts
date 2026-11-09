@@ -1,23 +1,21 @@
-import { http } from "msw";
-import { setupServer } from "msw/node";
 import {
 	getCapabilitiesMock,
 	getGetCapabilitiesMockHandler,
 	getGetVersionMockHandler,
-} from "#/sdk/generated/capabilities/capabilities.msw";
-import { getComponentsMock } from "#/sdk/generated/components/components.msw";
-import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraints";
-import type { NetworkDerivedValues } from "#/sdk/generated/model/networkDerivedValues";
+} from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getComponentsMock } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { NetworkConstraints } from "@tz-ps-composer/sdk/generated/model/networkConstraints";
+import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/networkDerivedValues";
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getCheckNetworkDerivedValuesMockHandler,
 	getNetworksMock,
 	getPreviewNetworkExpressionMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getListProjectsMockHandler,
 	getProjectsMock,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
@@ -26,12 +24,14 @@ import {
 	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworksMockHandler,
 	getRegistryMock,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
 	getListRunsMockHandler,
 	getRunsMock,
-} from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { http } from "msw";
+import { setupServer } from "msw/node";
 import {
 	capabilities,
 	componentTypeDescription,

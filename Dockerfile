@@ -12,6 +12,7 @@ ENV CI=true
 WORKDIR /src
 COPY Makefile ./
 COPY contracts contracts
+COPY frontend-sdk frontend-sdk
 COPY frontend frontend
 RUN make -C frontend install
 RUN make bundle

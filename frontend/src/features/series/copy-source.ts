@@ -1,6 +1,6 @@
+import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
 import { isSameTimestep } from "#/features/networks/timesteps";
 import { formatCount, plural } from "#/lib/format-number";
-import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
 import type { SeriesAddress } from "./series-read";
 
 // A copy is positional, so only the same timesteps in the same order will do.

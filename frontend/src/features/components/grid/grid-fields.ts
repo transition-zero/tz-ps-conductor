@@ -1,8 +1,8 @@
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
-import { ParameterGroup } from "#/sdk/generated/model/parameterGroup";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
+import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
 import type { ReferenceTarget } from "../reference-command";
 
 // attribute -> component name -> number of timesteps
