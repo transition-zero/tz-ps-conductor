@@ -75,8 +75,9 @@ In scope:
   (decision 4); a run records its project and its workflow name (decisions 9, 23 and 24);
 - the public graph types of `tz_ps_workflow`, and the reads `read_run_graph` and
   `bind_arguments` (decision 21);
-- a function in `tz_ps_workflow` that answers a status for each node and each pass of a run
-  (decision 10);
+- a function in `tz_ps_workflow` that answers a status for each node and each pass of a run,
+  and the methods `WorkflowRun.list_node_statuses` and `list_pass_statuses` that call it with
+  the graph that the run stored (decision 10);
 - a module in `tz_ps_http` that turns a workflow graph into its JSON form, in the read
   direction only (decisions 2, 3 and 6);
 - the HTTP reads of workflow runs: the runs of a project, one run, the paged list of its steps
@@ -971,7 +972,8 @@ and 3. Milestone 1 merges as it is. By @thomaschristopherking on 2026-11-04.
     the workflow name (decisions 9, 23 and 24);
   - the public module `tz_ps_workflow.graph`, with the graph types, `read_run_graph` and
     `bind_arguments` (decision 21);
-  - a function that answers a status for each node and each pass of a run (decision 10).
+  - a function that answers a status for each node and each pass of a run, and the methods
+    `WorkflowRun.list_node_statuses` and `list_pass_statuses` (decision 10).
 - `backend/libs/tz_ps_models`: `WorkflowRunRequest` gains the project and the workflow name.
 - `backend/libs/tz_ps_datawarehouse`: the columns `project` and `workflow_name`, in the next
   SQLite revision and the next PostgreSQL revision; `WorkflowRunStore` gains a paged list of
