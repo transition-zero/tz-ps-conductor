@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
+from tz_ps_testing.paths import REPOSITORY
 
-_REPOSITORY = Path(__file__).resolve().parents[2]
-_SCRIPT = _REPOSITORY / "scripts" / "docker-postgresql.sh"
+_SCRIPT = REPOSITORY / "scripts" / "docker-postgresql.sh"
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="docker-postgresql.sh is a bash script, run on Linux and macOS"
@@ -100,7 +100,7 @@ def test_start_keeps_the_database_folder_under_the_checkout_by_default(tmp_path:
 
     # Assert
     database = _find_call(run.calls, "run", "-d")
-    assert _read_option(database, "-v") == [f"{_REPOSITORY}/.context/postgres:/var/lib/postgresql"]
+    assert _read_option(database, "-v") == [f"{REPOSITORY}/.context/postgres:/var/lib/postgresql"]
 
 
 def test_start_reads_a_relative_database_folder_from_where_it_was_called(
@@ -134,7 +134,7 @@ def test_start_builds_the_postgresql_image_after_the_database_is_ready(tmp_path:
     assert commands.index("exec") < commands.index("build")
     build = _find_call(run.calls, "build")
     assert _read_option(build, "--build-arg") == ["DATABASE=postgresql"]
-    assert build[-1] == str(_REPOSITORY)
+    assert build[-1] == str(REPOSITORY)
 
 
 def test_start_serves_the_image_on_the_database_with_its_password(tmp_path: Path) -> None:
