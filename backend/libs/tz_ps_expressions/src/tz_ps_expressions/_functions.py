@@ -51,7 +51,7 @@ def _load_table() -> Mapping[str, Any]:
     return cast(Mapping[str, Any], json.loads(text))
 
 
-def resolve_alias(name: str) -> str:
+def normalise_function_name(name: str) -> str:
     """An alias is a function's old name, kept so that saved expressions still read."""
     return cast(str, _load_table()["aliases"].get(name, name))
 
