@@ -1,6 +1,5 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
-import { turnBetaModeOff, turnBetaModeOn } from "#/features/beta/beta-mode";
 import type { WorkflowRunGraph } from "#/sdk/generated/model/workflowRunGraph";
 import {
 	getGetWorkflowRunGraphMockHandler,
@@ -9,7 +8,6 @@ import {
 import { workflowRun, workflowRunGraph } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
-	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -80,58 +78,25 @@ function isInside(inner: Box, outer: Box): boolean {
 	);
 }
 
-test("the run page is not found, and reads no run, while beta mode is off", async () => {
+test("the run page shows the name of the run as its heading", async () => {
 	// Arrange
-	const asked: string[] = [];
-	server.use(
-		getGetWorkflowRunMockHandler(({ request }) => {
-			asked.push(request.url);
-			return workflowRun(ID);
-		}),
-	);
-
-	// Act
-	await renderWithRouter({ initialLocation: PAGE });
-
-	// Assert
-	expect(await screen.findByText("Page not found")).toBeInTheDocument();
-	expect(asked).toEqual([]);
-});
-
-test("while beta mode is off, the run page has the breadcrumbs of any page that is not found", async () => {
-	// Act
-	await renderWithRouter({ initialLocation: PAGE });
-
-	// Assert
-	await screen.findByText("Page not found");
-	expect(breadcrumbs()).toHaveTextContent(/^Projects$/);
-});
-
-test("the run page is not found once beta mode turns off", async () => {
-	// Arrange
-	turnBetaModeOn();
 	server.use(
 		getGetWorkflowRunMockHandler(
 			workflowRun("3f2a9c0d5e", { name: "raise-gas" }),
 		),
 	);
-	await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByRole("heading", { level: 1, name: "raise-gas" });
 
 	// Act
-	act(() => turnBetaModeOff());
+	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	expect(await screen.findByText("Page not found")).toBeInTheDocument();
 	expect(
-		screen.queryByRole("heading", { level: 1, name: "raise-gas" }),
-	).not.toBeInTheDocument();
-	expect(breadcrumbs()).toHaveTextContent(/^Projects$/);
+		await screen.findByRole("heading", { level: 1, name: "raise-gas" }),
+	).toBeInTheDocument();
 });
 
 test("the workflow of milestone 1 draws in order, with its loop as a group that holds solve and change", async () => {
 	// Arrange
-	turnBetaModeOn();
 	answerRun();
 
 	// Act
@@ -163,7 +128,6 @@ test("the workflow of milestone 1 draws in order, with its loop as a group that 
 
 test("a condition draws as a group that holds its two branches side by side, and an empty branch says so", async () => {
 	// Arrange
-	turnBetaModeOn();
 	const graph = workflowRunGraph(ID);
 	graph.workflow.steps = [
 		{
@@ -211,7 +175,6 @@ test("a condition draws as a group that holds its two branches side by side, and
 
 test("a step with no label shows its name", async () => {
 	// Arrange
-	turnBetaModeOn();
 	const graph = workflowRunGraph(ID);
 	graph.step_descriptions["workflow.save"] = {
 		version: 1,
@@ -232,7 +195,6 @@ test("a step with no label shows its name", async () => {
 
 test("the description of a step shows while the pointer is on its name", async () => {
 	// Arrange
-	turnBetaModeOn();
 	answerRun();
 	await openRunPage();
 	const name = within(node("Solve (solve)")).getByText("Solve");
@@ -251,7 +213,6 @@ test("the description of a step shows while the pointer is on its name", async (
 
 test("the node of a step has the step's description as its accessible description", async () => {
 	// Arrange
-	turnBetaModeOn();
 	answerRun();
 
 	// Act
@@ -265,7 +226,6 @@ test("the node of a step has the step's description as its accessible descriptio
 
 test("each argument of a step shows on its node, a reference as a modeller writes it", async () => {
 	// Arrange
-	turnBetaModeOn();
 	answerRun();
 
 	// Act
@@ -295,7 +255,6 @@ test("each argument of a step shows on its node, a reference as a modeller write
 
 test("a step that reads a node other than the one above it has an edge from that node", async () => {
 	// Arrange
-	turnBetaModeOn();
 	answerRun();
 
 	// Act
@@ -312,7 +271,6 @@ test("a step that reads a node other than the one above it has an edge from that
 
 test("a step in a branch that reads a node outside its condition has an edge from that node", async () => {
 	// Arrange
-	turnBetaModeOn();
 	const graph = workflowRunGraph(ID);
 	graph.workflow.steps = [
 		{ kind: "step", id: "load", step: "workflow.load" },
@@ -346,7 +304,6 @@ test("a step in a branch that reads a node outside its condition has an edge fro
 
 test("the variables of the run show above the graph, with the values it started with", async () => {
 	// Arrange
-	turnBetaModeOn();
 	answerRun();
 
 	// Act
@@ -367,7 +324,6 @@ test("the variables of the run show above the graph, with the values it started 
 
 test("a missing run shows that the workflow run is not found, naming it", async () => {
 	// Arrange
-	turnBetaModeOn();
 	server.use(
 		http.get("*/workflow-runs/:id", () =>
 			problemResponse(
@@ -392,7 +348,6 @@ test("a missing run shows that the workflow run is not found, naming it", async 
 
 test("the breadcrumbs lead to the project of the run, and name the run", async () => {
 	// Arrange
-	turnBetaModeOn();
 	answerRun();
 
 	// Act

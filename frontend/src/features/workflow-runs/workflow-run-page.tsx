@@ -1,8 +1,6 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { notFound } from "@tanstack/react-router";
-import { isBetaOn, useIsBetaOn } from "#/features/beta/beta-mode";
 import { projectLabel } from "#/features/projects/reserved-project";
-import { notFoundFrom, ShellNotFound } from "#/features/shell/shell-not-found";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
 import type { WorkflowRunGraphValues } from "#/sdk/generated/model/workflowRunGraphValues";
 import type { WorkflowValue } from "#/sdk/generated/model/workflowValue";
 import type { WorkflowVariable } from "#/sdk/generated/model/workflowVariable";
@@ -25,9 +23,6 @@ export async function loadWorkflowRunPage(
 	queryClient: QueryClient,
 	id: string,
 ): Promise<void> {
-	if (!isBetaOn("workflows")) {
-		throw notFound();
-	}
 	try {
 		await Promise.all([
 			queryClient.ensureQueryData(getGetWorkflowRunSuspenseQueryOptions(id)),
@@ -41,14 +36,6 @@ export async function loadWorkflowRunPage(
 }
 
 export function WorkflowRunPage({ id }: { id: string }) {
-	return useIsBetaOn("workflows") ? (
-		<WorkflowRunView id={id} />
-	) : (
-		<ShellNotFound />
-	);
-}
-
-function WorkflowRunView({ id }: { id: string }) {
 	const { data: run } = useSuspenseQuery(
 		getGetWorkflowRunSuspenseQueryOptions(id),
 	);

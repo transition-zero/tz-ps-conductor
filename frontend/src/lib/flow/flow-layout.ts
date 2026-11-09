@@ -11,6 +11,12 @@ export interface FlowLine {
 	value: string;
 }
 
+// Whether a box or a group shows each value in full, wrapped, or cut to one row.
+export interface FlowExpansion {
+	isExpanded: boolean;
+	onToggle: () => void;
+}
+
 export interface FlowBox {
 	kind: "box";
 	id: string;
@@ -21,6 +27,7 @@ export interface FlowBox {
 	description?: string;
 	aside?: string;
 	lines?: readonly FlowLine[];
+	expansion?: FlowExpansion;
 }
 
 export interface FlowNote {
@@ -38,6 +45,7 @@ export interface FlowGroup {
 	title: string;
 	aside?: string;
 	lines?: readonly FlowLine[];
+	expansion?: FlowExpansion;
 	columns: readonly (readonly FlowItem[])[];
 }
 
@@ -49,10 +57,13 @@ export interface FlowLink {
 	to: string;
 }
 
-export type FlowBoxNode = Node<Omit<FlowBox, "kind" | "id">, "box">;
+// How many characters of a value an expanded node draws on one row.
+type Wrap = { charsPerLine: number };
+
+export type FlowBoxNode = Node<Omit<FlowBox, "kind" | "id"> & Wrap, "box">;
 export type FlowNoteNode = Node<Omit<FlowNote, "kind" | "id">, "note">;
 export type FlowGroupNode = Node<
-	Omit<FlowGroup, "kind" | "id" | "columns">,
+	Omit<FlowGroup, "kind" | "id" | "columns"> & Wrap,
 	"frame"
 >;
 export type FlowNode = FlowBoxNode | FlowNoteNode | FlowGroupNode;
@@ -67,6 +78,10 @@ const BOX_WIDTH = 288;
 const HEADER_HEIGHT = 40;
 const LINE_HEIGHT = 20;
 const LINES_PADDING = 8;
+const LINES_INSET = 12;
+// At least the width of one character of the font of a value; a row holds whole `ch`, so a
+// wider guess wraps sooner but never overflows.
+const CHAR_WIDTH = 7.5;
 const NOTE_WIDTH = 144;
 const NOTE_HEIGHT = 32;
 const GROUP_PADDING = 16;
@@ -136,7 +151,8 @@ function placeColumn(
 function placeGroupColumns(group: FlowGroup, layout: FlowLayout) {
 	let x = GROUP_PADDING;
 	for (const column of group.columns) {
-		placeColumn(column, { x, y: headerHeight(group.lines) }, group.id, layout);
+		const y = headerHeight(group, measureGroup(group).width);
+		placeColumn(column, { x, y }, group.id, layout);
 		x += measureColumn(column).width + COLUMN_GAP;
 	}
 }
@@ -146,7 +162,7 @@ function measure(item: FlowItem): Size {
 		case "note":
 			return { width: NOTE_WIDTH, height: NOTE_HEIGHT };
 		case "box":
-			return { width: BOX_WIDTH, height: headerHeight(item.lines) };
+			return { width: BOX_WIDTH, height: headerHeight(item, BOX_WIDTH) };
 		case "group":
 			return measureGroup(item);
 	}
@@ -155,13 +171,14 @@ function measure(item: FlowItem): Size {
 function measureGroup(group: FlowGroup): Size {
 	const columns = group.columns.map(measureColumn);
 	const widths = columns.map((column) => column.width);
+	const width =
+		2 * GROUP_PADDING +
+		sum(widths) +
+		COLUMN_GAP * Math.max(0, columns.length - 1);
 	return {
-		width:
-			2 * GROUP_PADDING +
-			sum(widths) +
-			COLUMN_GAP * Math.max(0, columns.length - 1),
+		width,
 		height:
-			headerHeight(group.lines) +
+			headerHeight(group, width) +
 			Math.max(0, ...columns.map((column) => column.height)) +
 			GROUP_PADDING,
 	};
@@ -177,10 +194,33 @@ function measureColumn(items: readonly FlowItem[]): Size {
 	};
 }
 
-function headerHeight(lines: readonly FlowLine[] = []): number {
-	return lines.length === 0
-		? HEADER_HEIGHT
-		: HEADER_HEIGHT + lines.length * LINE_HEIGHT + LINES_PADDING;
+function headerHeight(item: FlowBox | FlowGroup, width: number): number {
+	return HEADER_HEIGHT + linesHeight(item, width);
+}
+
+function linesHeight(
+	{ lines = [], expansion }: FlowBox | FlowGroup,
+	width: number,
+): number {
+	if (lines.length === 0) {
+		return 0;
+	}
+	const perLine = charsPerLine(width);
+	const rows = expansion?.isExpanded
+		? sum(lines.map(({ value }) => 1 + countWrappedRows(value, perLine)))
+		: lines.length;
+	return rows * LINE_HEIGHT + LINES_PADDING;
+}
+
+function charsPerLine(width: number): number {
+	return Math.floor((width - 2 * LINES_INSET) / CHAR_WIDTH);
+}
+
+function countWrappedRows(text: string, perLine: number): number {
+	const paragraphs = text.split("\n");
+	return sum(
+		paragraphs.map((part) => Math.max(1, Math.ceil(part.length / perLine))),
+	);
 }
 
 function sum(values: readonly number[]): number {
@@ -194,6 +234,7 @@ function buildNode(
 	parentId: string | undefined,
 ): FlowNode {
 	const { kind, id, ...data } = item;
+	const wrap = { charsPerLine: charsPerLine(size.width) };
 	const common = {
 		id,
 		position,
@@ -208,7 +249,7 @@ function buildNode(
 			FlowGroup,
 			"kind" | "id"
 		>;
-		return { ...common, type: "frame", data: groupData };
+		return { ...common, type: "frame", data: { ...groupData, ...wrap } };
 	}
 	if (kind === "note") {
 		return { ...common, type: "note", data: data as FlowNoteNode["data"] };
@@ -217,7 +258,7 @@ function buildNode(
 	return {
 		...common,
 		type: "box",
-		data: data as FlowBoxNode["data"],
+		data: { ...(data as Omit<FlowBox, "kind" | "id">), ...wrap },
 		...(description !== undefined && {
 			// React Flow's own `aria-describedby` names its empty keyboard help, and a browser takes it over `aria-description`.
 			domAttributes: {

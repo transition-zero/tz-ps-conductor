@@ -247,7 +247,7 @@ them is a review finding. Paths are under `src/`.
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
 | A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; one series by its own labels, `fitSeries` | `features/series/fit` |
-| A read-only graph of boxes, notes and groups, each placed below the one before it, a group's columns side by side inside it, a link drawn beside the column | `FlowGraph`, `FlowItem`, `FlowLink` | `lib/flow/flow-graph`, `flow-layout` |
+| A read-only graph of boxes, notes and groups, each placed below the one before it, a group's columns side by side inside it, a link drawn beside the column; a box or group with lines expands to show each value in full | `FlowGraph`, `FlowItem`, `FlowLink` | `lib/flow/flow-graph`, `flow-layout` |
 | A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a `highlight` band over a range of steps, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
@@ -275,7 +275,6 @@ them is a review finding. Paths are under `src/`.
 | A pop-out tool beside a field's input | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
 | A `capital_cost` from an overnight cost | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper`, `BulkCostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |
 | A newer release, as a banner | `UpdateBanner`, `isInDesktopApp`, `DesktopBridge` | `features/updates/update-banner`, `desktop-bridge` |
-| The gate of a beta page, link or control, by its name in `BETA_FEATURES`: `isBetaOn` in a loader, `useIsBetaOn` in a component | `isBetaOn`, `useIsBetaOn`, `BETA_FEATURES` | `features/beta/beta-mode` |
 | A version's summary | `VersionSummary` | `features/versions/version-summary` |
 | A version's name and the only queries for its body | `VersionRef`, `versionBodyQueryOptions`, `versionBodySuspenseQueryOptions` | `features/versions/version-body` |
 | A link to a version's page | `VersionLink` | `features/versions/version-link` |
