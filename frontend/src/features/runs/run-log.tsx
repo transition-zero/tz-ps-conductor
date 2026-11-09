@@ -1,6 +1,6 @@
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import { cn } from "cn";
 import type { ReactNode } from "react";
-import type { Run } from "#/sdk/generated/model/run";
 import { PageSection } from "#/ui/components/page-header";
 import { StatusDot, type Tone } from "#/ui/components/status";
 import { CopyButton } from "./copy-button";

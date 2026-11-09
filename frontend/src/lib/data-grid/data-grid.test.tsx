@@ -453,6 +453,44 @@ test("a grid first shown empty reports its width once, when its rows arrive", as
 	expect(onMeasured).toHaveBeenCalledExactlyOnceWith(640);
 });
 
+test("a changed widthsReset restores a dragged column to its defined width", async () => {
+	// Arrange
+	const columns: DataGridColumn<Plant>[] = [
+		{ field: "name", headerName: "Name", width: 200 },
+		{ field: "technology", headerName: "Technology", width: 200 },
+	];
+	const grid = (reset: number) => (
+		<DataGrid
+			columns={columns}
+			rows={PLANTS}
+			rowId={plantId}
+			widthsReset={reset}
+		/>
+	);
+	const { rerender, container } = renderWithQuery(grid(0));
+	await screen.findByTestId(gridTestId.rowNode("p1"));
+	const header = screen.getByTestId(gridTestId.headerCell("name"));
+	const handle = container.querySelector(
+		'[col-id="name"] .ag-header-cell-resize',
+	);
+	await userEvent.pointer([
+		{
+			keys: "[MouseLeft>]",
+			target: handle as Element,
+			coords: { clientX: 200 },
+		},
+		{ coords: { clientX: 320 } },
+		{ keys: "[/MouseLeft]", coords: { clientX: 320 } },
+	]);
+	expect(header.style.width).toBe("320px");
+
+	// Act
+	rerender(grid(1));
+
+	// Assert
+	await waitFor(() => expect(header.style.width).toBe("200px"));
+});
+
 const edits: string[] = [];
 
 function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {

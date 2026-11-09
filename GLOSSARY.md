@@ -64,6 +64,25 @@ _Avoid_: Parameter, setting
 An attribute that only a solve writes, for example the power `p` of a generator.
 _Avoid_: Result field, variable
 
+**Statistic**:
+A number, or a number for each component or timestep, worked out from the results of a run. A statistic is a Measure that the framework declares, or a custom statistic that a person writes on the network, which the API calls a derived value.
+_Avoid_: Metric, KPI
+
+**Measure**:
+A built-in statistic of a framework, worked out when a solve ends and stored with its run, for example `optimal_capacity` or `supply`.
+_Avoid_: Built-in value
+
+**Shadow price**:
+The change in the objective for one more unit of a constraint's limit, as the solver reports it. A component keeps it in an output attribute named `mu_…`, and a custom constraint reports its own as its dual.
+_Avoid_: Marginal price
+
+**Attribute group**:
+The section a client lists an attribute under, one of a fixed list that every framework shares and that the API publishes in column order, for example `capacity` or `unit_commitment`. An attribute has no group until its framework assigns one.
+_Avoid_: Category, section
+
+**`paired_input`**:
+For an output attribute, the input attribute of the same component type that it sits after and shares a group with, for example `p_nom` for `p_nom_opt`.
+
 **Constant**:
 One number that an attribute holds for every snapshot.
 _Avoid_: Static value

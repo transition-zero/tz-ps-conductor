@@ -17,7 +17,6 @@ import pytest
 from dbos import DBOS
 from tz_ps_durable_runner import (
     DurableConfig,
-    DurableRuntime,
     start_durable_runtime,
     stop_durable_runtime,
     submit_measures_backfill,
@@ -31,6 +30,7 @@ _CHILD = Path(__file__).parent / "support" / "measures_child.py"
 # The doubles come from conftest as classes: a test module cannot import them by
 # name (see the conftest docstring), so their type is not nameable here.
 WorkFactory = Any
+RuntimeFactory = Any
 
 
 def _load_child() -> ModuleType:
@@ -78,17 +78,10 @@ class BlockingMeasures(RecordingMeasures):
 
 @pytest.fixture
 def start_backfill(
-    build_workflows_url: str, recording_work: WorkFactory
+    runtime_for: RuntimeFactory, recording_work: WorkFactory
 ) -> Iterator[Callable[[RecordingMeasures], None]]:
     def _start(measures: RecordingMeasures) -> None:
-        start_durable_runtime(
-            DurableRuntime(
-                system_database_url=build_workflows_url,
-                work=recording_work(),
-                config=DurableConfig(),
-                measures=measures,
-            )
-        )
+        start_durable_runtime(runtime_for(recording_work(), measures=measures))
 
     yield _start
     stop_durable_runtime()
@@ -150,7 +143,7 @@ def _kill_child_inside_the_second_run(state_dir: Path) -> None:
 
 @pytest.mark.slow
 def test_a_restart_resumes_the_backfill_without_repeating_a_finished_run(
-    tmp_path: Path, recording_work: WorkFactory
+    tmp_path: Path, runtime_for: RuntimeFactory, recording_work: WorkFactory
 ) -> None:
     # Arrange
     _kill_child_inside_the_second_run(tmp_path)
@@ -159,10 +152,10 @@ def test_a_restart_resumes_the_backfill_without_repeating_a_finished_run(
 
     # Act
     start_durable_runtime(
-        DurableRuntime(
-            system_database_url=child.build_workflows_url(tmp_path),
-            work=recording_work(),
-            config=DurableConfig(),
+        runtime_for(
+            recording_work(),
+            url=child.build_workflows_url(tmp_path),
+            config=DurableConfig(heartbeat_seconds=0.05, takeover_seconds=1.0),
             measures=measures,
         )
     )

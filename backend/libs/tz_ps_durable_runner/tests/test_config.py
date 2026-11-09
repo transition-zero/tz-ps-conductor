@@ -111,3 +111,14 @@ def test_a_kind_that_offers_no_workflows_database_keeps_the_workflows_in_sqlite(
 
     # Assert
     assert workflows_url.endswith("dbos.sqlite")
+
+
+def test_a_process_beats_every_10_seconds_and_is_taken_over_after_5_minutes() -> None:
+    config = DurableConfig()
+
+    assert (config.heartbeat_seconds, config.takeover_seconds) == (10.0, 300.0)
+
+
+def test_a_take_over_limit_no_longer_than_the_heartbeat_is_refused() -> None:
+    with pytest.raises(ValidationError, match="takeover_seconds must be longer"):
+        DurableConfig(heartbeat_seconds=10.0, takeover_seconds=10.0)

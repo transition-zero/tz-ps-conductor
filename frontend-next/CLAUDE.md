@@ -2,8 +2,8 @@
 
 The redesign of Composer's React SPA, built beside `frontend/` until it replaces it. It
 is for local development and CI only: the desktop app, the image, the wheel and the
-release workflows build from `frontend/`. No code is shared or mirrored between the two
-trees.
+release workflows build from `frontend/`. The two trees share only `frontend-sdk/`, the
+API SDK both depend on; its `CLAUDE.md` holds its rules.
 
 The root `CLAUDE.md` holds what spans the subprojects: pre-commit, secrets, specs,
 comments and docstrings. `.github/CLAUDE.md` holds the rules every workflow follows.
@@ -45,40 +45,54 @@ concrete demands it.
 
 - `make -C frontend-next install`, then `dev` (:5173), `lint`, `typecheck`, `test`,
   `build`, or `check` for all four and the build.
+- `make extract` updates the catalogues after a string changes; `lint` fails while they
+  are stale.
 - `vite dev` and `vite build` regenerate the route tree; `make routes` is for when
   neither has run.
 
 ## Layer rules
 
-    routes -> features -> { ui, sdk }
+    routes -> features -> { components -> ui, sdk }
 
-| Layer          | May import                                   |
-| -------------- | -------------------------------------------- |
-| `src/ui`       | only `src/ui`                                |
-| `src/sdk`      | only `src/sdk`                               |
-| `src/lib`      | `src/lib`, `src/ui`, `src/sdk`               |
-| `src/features` | `src/features`, `src/lib`, `src/ui`, `src/sdk` |
-| `src/routes`   | anything but `src/test`                      |
-| `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
-| `src/test`     | anything                                     |
+The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
 
-`biome.json` holds the `src/ui`, `src/sdk`, `src/lib` and `src/features` rows as one
-`noRestrictedImports` override each. Change a row there and in this table together.
+| Layer            | May import                                                                  |
+| ---------------- | --------------------------------------------------------------------------- |
+| `src/ui`         | `src/ui`, `src/hooks`, `src/lib/utils.ts`                                   |
+| `src/components` | `src/components`, `src/ui`, `src/hooks`, `src/lib/utils.ts`                 |
+| `src/hooks`      | `src/hooks`, `src/lib/utils.ts`                                             |
+| `src/lib`        | `src/lib`, `src/ui`, `src/components`, `src/hooks`, the SDK                 |
+| `src/features`   | `src/features`, `src/lib`, `src/ui`, `src/components`, `src/hooks`, the SDK |
+| `src/routes`     | anything but `src/test`                                                     |
+| `src/*.ts(x)`    | anything but `src/features` and `src/test`                                  |
+| `src/test`       | anything                                                                    |
 
+`src/lib/utils.ts` imports nothing from `src/`, since `src/ui` imports it. `biome.json`
+holds each restricted row, and `src/lib/utils.ts`, as one `noRestrictedImports` override;
+the `src/ui`, `src/components` and `src/hooks` ones ban `@tz-ps-composer/sdk`.
+Change a row there and in this table together.
+
+- **Biome bans no package that isn't installed here.** When a package is added that must
+  not be used somewhere, its ban comes with it.
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
-  it,** so each override repeats the global bans. A new global ban goes in all five.
-- **The overrides see only `@/` paths.** Cross a layer through `@/`; a relative import
-  that climbs into another layer is not caught.
+  it,** so a global ban goes in the top level and every override.
+- **Only tests import the SDK's `*.msw` and `*.faker` files.** The last overrides in
+  `biome.json` repeat the top-level list and each layer's list with that ban, for every
+  file but `*.test.ts(x)` and `src/test/**`. A new layer override, and a new global ban,
+  needs its twin there.
+- **The overrides see only `@/` paths, and the SDK's package name.** Cross a layer
+  through `@/`; a relative import that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
-  own layer's row: a `src/ui` test may not mock `src/sdk`.
-- `src/ui` and `src/sdk` import nothing outside themselves, nor outside `src/`. They are
-  packages in waiting; keep them extractable by `git mv`.
-- `src/ui` holds no data fetching and no domain types. A component that knows about a
-  `Network`, a `Run` or a `Component` belongs in `src/features`.
+  own layer's row: a `src/ui` test may not mock the SDK.
+- `src/ui` imports nothing outside `src/`. It is a package in waiting; keep it
+  extractable by `git mv` with `src/hooks`, `src/lib/utils.ts` and `src/styles.css`.
+- `src/ui`, `src/components` and `src/hooks` hold no data fetching and no domain types. A
+  component that knows about a `Network`, a `Run` or a `Component` belongs in
+  `src/features`.
 - A new directory under `src/` is not a layer until it has a row here and, if it is
   restricted, an override.
 - `src/test/setup.ts` keeps `server.listen({ onUnhandledFrame: "error" })`, and
-  `src/ui/styles.css` keeps `@import "shadcn/tailwind.css"`; generated components use its
+  `src/styles.css` keeps `@import "shadcn/tailwind.css"`; generated components use its
   utilities.
 
 ## Routes
@@ -92,11 +106,35 @@ concrete demands it.
 ## UI
 
 - Add components with `pnpm dlx shadcn@latest add <component>`; they land flat in
-  `src/ui/components/`. Flat directories, not atomic design.
-- **A piece used a second time moves to `src/ui`.**
+  `src/ui/`. The CLI writes `import { cn } from "cn"`; point it at `@/lib/utils`, which
+  knows the tokens. A component built from them goes flat in `src/components/`. Flat
+  directories, not atomic design.
+- **Outside `src/ui`, a class names a token from `src/styles.css`.** Biome's Tailwind
+  rules reject a raw colour or an arbitrary value there, with no
+  exemption list; a missing token is added to `styles.css`, not worked around.
+- **A piece used a second time moves to `src/components`.**
 - **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR to
   `main` with nothing else in it.** Another epic that needs it waits for that PR or
   merges it in, and never adds its own copy.
+
+## Text and formatting
+
+The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
+
+- **Every user-facing string goes through Lingui,** attributes included: `` t`Run solve` ``
+  from `useLingui()` in `@lingui/react/macro`. `<Trans>` only where the message holds
+  markup, and `plural` or `<Plural>` for a count, never a hand-rolled `s`.
+  `src/ui` and `src/components` call Lingui themselves rather than taking labels as props.
+- **The English text is the message's ID.** Write no keys. Editing the English makes a
+  new message and orphans its translations. Add `context` only where a translator needs
+  it, as "Run" the verb against the noun.
+- **Numbers and dates go through `i18n.number()` and `i18n.date()`** from `useLingui()`,
+  which use the active locale. Never pass a locale to `Intl` yourself, and keep no
+  month-name arrays.
+- **Logical CSS properties only:** `ms-`, `me-`, `ps-`, `pe-`, `start-`, `end-`, never
+  `ml-`, `mr-`, `pl-`, `pr-`, `left-`, `right-`.
+- **Text the backend writes, such as a problem's `detail`, is shown as received.** The
+  backend localises it; do not rewrite or translate it here.
 
 ## Conventions
 

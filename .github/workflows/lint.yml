@@ -1,9 +1,9 @@
 name: Lint
 
 # The root `make lint` covers the whole repo — repo-wide hooks, backend
-# ruff/mypy, and frontend, frontend-next and desktop biome — so this runs with no `paths:` filter. That is
-# also what lets it be a required status check: a path-filtered job would stay
-# pending forever on a PR that misses its filter.
+# ruff/mypy, and frontend-sdk, frontend, frontend-next and desktop biome — so this runs
+# with no `paths:` filter. That is also what lets it be a required status check: a
+# path-filtered job would stay pending forever on a PR that misses its filter.
 # The pull_request trigger carries no `branches:` filter, so a PR onto a feature
 # branch is tested too: work that lands through a stack would otherwise reach main
 # having never run this. `push` stays scoped to main, which is the only branch
@@ -56,8 +56,9 @@ jobs:
         working-directory: backend
         run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
 
-      # `make lint` runs Biome through the frontend's and the desktop's own targets,
-      # so the Node toolchain has to be here even though nothing else in this job is JS.
+      # `make lint` runs Biome through the SDK's, the frontend's and the desktop's own
+      # targets, so the Node toolchain has to be here even though nothing else in this job
+      # is JS.
       - name: Install pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
@@ -66,11 +67,16 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: |
+            frontend-sdk/pnpm-lock.yaml
             frontend/pnpm-lock.yaml
             desktop/pnpm-lock.yaml
+
+      - name: Install frontend-sdk dependencies
+        working-directory: frontend-sdk
+        run: pnpm install --frozen-lockfile
 
       - name: Install frontend dependencies
         working-directory: frontend

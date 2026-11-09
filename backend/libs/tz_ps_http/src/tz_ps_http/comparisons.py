@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from tz_ps_expressions import MEASURES, find_measure
 from tz_ps_models import Dimension, ProblemSeverity
+from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_http.schemas import (
     ComparedDerivedValue,
@@ -30,6 +31,7 @@ _DIFFERENT_TIME_AXES = ConstraintCheckProblem(
     severity=ProblemSeverity.WARNING,
     message="Not comparable: the runs are on different time axes.",
     position=None,
+    end=None,
 )
 
 
@@ -61,11 +63,13 @@ def build_run_comparison(query: MeasureQuery, readings: Sequence[RunReading]) ->
 
 
 def _find_shared_timesteps(readings: Sequence[RunReading]) -> list[str] | None:
-    axes = {tuple(reading.measures.timesteps) for reading in readings}
-    if len(axes) != 1:
+    if not readings:
         return None
-    (axis,) = axes
-    return list(axis)
+    first, *others = (reading.measures.timesteps for reading in readings)
+    for axis in others:
+        if len(axis) != len(first) or find_unmatched_timestep(axis, first) is not None:
+            return None
+    return list(first)
 
 
 def _build_compared_run(reading: RunReading) -> ComparedRun:

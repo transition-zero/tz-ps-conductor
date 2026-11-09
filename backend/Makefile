@@ -12,7 +12,7 @@ install:
 # and this target has to work on a setup that installed the backend alone. The root
 # `make lint` runs each through its subproject's own target.
 lint:
-	SKIP=frontend-biome,frontend-next-biome,desktop-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
+	SKIP=frontend-sdk-biome,frontend-biome,frontend-next-biome,desktop-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
 
 # Check the package-boundary contracts on their own (also run inside `make lint`
 # via the backend-import-linter pre-commit hook). Config: [tool.importlinter].

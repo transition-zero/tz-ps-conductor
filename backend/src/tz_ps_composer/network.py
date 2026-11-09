@@ -57,6 +57,7 @@ from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import (
     Refusal,
     build_written_value,
+    find_unmatched_timestep,
     is_indexed_series,
     is_series_value,
 )
@@ -1091,18 +1092,21 @@ class Network:
     def timesteps(self, timesteps: Sequence[object]) -> None:
         """Set the network's ordered timesteps.
 
-        Labels are canonicalised by type (datetime-like via ``isoformat``, others
-        via ``str``), source order is preserved, and they must be unique after
-        canonicalisation. This is the entry point for adding a time index to a
-        network built manually; the PyPSA importer sets them from the network's
-        snapshots.
+        Labels are canonicalised by ``normalise_timestep``, source order is preserved,
+        and they must be unique after canonicalisation. This is the entry point for
+        adding a time index to a network built manually; the PyPSA importer sets them
+        from the network's snapshots. Labels that name the timesteps already held, by
+        ``find_unmatched_timestep``, change nothing: the held labels stay as written.
 
         While the network holds an input series, any change raises
         TimestepsHaveSeriesError, a subset included: every series is aligned to the axis
         by position. An output series does not hold it, and a change drops the results.
         """
         normalised = normalise_timesteps(timesteps)
-        if normalised == self._model.timesteps:
+        held_timesteps = self._model.timesteps
+        if len(normalised) == len(held_timesteps) and (
+            find_unmatched_timestep(normalised, held_timesteps) is None
+        ):
             return
         if held := self._model.list_input_series():
             raise TimestepsHaveSeriesError(tuple(held))

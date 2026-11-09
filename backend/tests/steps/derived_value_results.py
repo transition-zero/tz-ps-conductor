@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -9,6 +10,7 @@ from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_comp
 from tests.steps.api_client import (
     URL_TOKENS,
     add_components,
+    build_client,
     create_network,
     create_project,
     get,
@@ -17,7 +19,8 @@ from tests.steps.api_client import (
     poll_until_terminal,
     post,
 )
-from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 
 def _find_derived_value(context: LifecycleContext, name: str) -> dict[str, Any]:
@@ -186,11 +189,16 @@ def _(lifecycle_context: LifecycleContext, name: str, first: float, second: floa
     assert row["total"] == pytest.approx(first + second), row
 
 
-@then(parsers.parse('derived value "{name}" has the problem "{message}"'))
-def _(lifecycle_context: LifecycleContext, name: str, message: str) -> None:
+@then(
+    parsers.parse('derived value "{name}" has the problem "{message}" from {position:d} to {end:d}')
+)
+def _(
+    lifecycle_context: LifecycleContext, name: str, message: str, position: int, end: int
+) -> None:
     held = _find_derived_value(lifecycle_context, name)
     assert held["value"] is None, held
-    assert held["problem"]["message"] == message, held
+    problem = held["problem"]
+    assert (problem["message"], problem["position"], problem["end"]) == (message, position, end)
 
 
 @then(parsers.parse('derived value "{name}" has a gap for "{component}"'))
@@ -273,7 +281,74 @@ def _(lifecycle_context: LifecycleContext, labels: str) -> None:
     assert _body(lifecycle_context)["timesteps"] == _parse_names(labels)
 
 
-@then(parsers.parse('the preview is refused at {position:d} with "{message}"'))
-def _(lifecycle_context: LifecycleContext, position: int, message: str) -> None:
+@then(parsers.parse('the preview is refused from {position:d} to {end:d} with "{message}"'))
+def _(lifecycle_context: LifecycleContext, position: int, end: int, message: str) -> None:
     problem = _body(lifecycle_context)["problem"]
-    assert (problem["position"], problem["message"]) == (position, message), problem
+    found = (problem["position"], problem["end"], problem["message"])
+    assert found == (position, end, message), problem
+
+
+@given(
+    parsers.parse(
+        "a running API against an empty versioned warehouse whose live evaluation takes at most "
+        "{values:d} values and {components:d} components"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+    values: int,
+    components: int,
+) -> None:
+    config = {
+        "storage": storage_by_backend["versioned"],
+        "http_server": {
+            "live_evaluation_max_values": values,
+            "live_evaluation_max_components": components,
+        },
+    }
+    monkeypatch.setenv(ENV_VAR, json.dumps(config))
+    clear_dependencies()
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
+def _draft(context: LifecycleContext, run_id: str, derived: str) -> None:
+    url = f"/api/runs/{run_id}/derived-values:calculate"
+    body = {"derived_values": json.loads(derived)}
+    context.response = post(_client(context), url, body)
+
+
+@when(parsers.re(r"the derived values (?P<derived>\[.*\]) are drafted against the run$"))
+def _(lifecycle_context: LifecycleContext, derived: str) -> None:
+    _draft(lifecycle_context, lifecycle_context.run_id, derived)
+
+
+@when(
+    parsers.re(r'the derived values (?P<derived>\[.*\]) are drafted against run "(?P<run>[^"]+)"$')
+)
+def _(lifecycle_context: LifecycleContext, derived: str, run: str) -> None:
+    _draft(lifecycle_context, run, derived)
+
+
+@then(
+    parsers.parse('derived value "{name}" is refused from {position:d} to {end:d} with "{message}"')
+)
+def _(
+    lifecycle_context: LifecycleContext, name: str, position: int, end: int, message: str
+) -> None:
+    held = _find_derived_value(lifecycle_context, name)
+    assert held["value"] is None, held
+    expected = {"severity": "error", "message": message, "position": position, "end": end}
+    assert held["problem"] == expected, held
+
+
+@then(parsers.parse('derived value "{name}" has a problem'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    held = _find_derived_value(lifecycle_context, name)
+    assert (held["value"] is None) and held["problem"] is not None, held
+
+
+@then(parsers.parse("the drafts are {liveness}"))
+def _(lifecycle_context: LifecycleContext, liveness: str) -> None:
+    assert _body(lifecycle_context)["is_live"] is (liveness == "live")

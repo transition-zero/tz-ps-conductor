@@ -128,8 +128,17 @@ Feature: Describing the installed frameworks over HTTP
     And field "v_nom" has curve null
     And field "v_nom" has references null
     And field "v_nom" has default rank null
+    And field "v_nom" has group null and paired input null
     And the type has no port families
     And the type is referenced by no field
+
+  Scenario: A field carries its attribute group, and an output the input it sits after
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Generator" at "generators" whose output "p_nom_opt" sits after its input "p_nom" in group "capacity"
+    When component type "generators" of framework "stub-fw" is read
+    Then the API answers 200
+    And field "p_nom" has group "capacity" and paired input null
+    And field "p_nom_opt" has group "capacity" and paired input "p_nom"
 
   Scenario Outline: A component type ranks the fields a grid shows by default
     Given a running API against an empty warehouse

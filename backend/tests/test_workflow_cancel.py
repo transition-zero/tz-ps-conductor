@@ -1,0 +1,98 @@
+"""A cancel during a solve: the solve runs to its end and keeps its result, and no later step
+runs (decision 5 of #966)."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Iterator
+
+import pytest
+import tz_ps_pypsa
+from tz_ps_datawarehouse import StorageConfig
+from tz_ps_models import NetworkRef, StepStatus, WorkflowRunStatus
+from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
+from tz_ps_runner import SolverRegistry
+from tz_ps_solver_pypsa import PyPSASolver
+from tz_ps_testing.workflow_runs import RUN_SECONDS, get_finished_run, list_step_keys_and_statuses
+from tz_ps_workflow import Output, Var, Workflow
+from tz_ps_workflow.steps import SolveResult, load, save, solve
+
+from tz_ps_composer import dependencies
+from tz_ps_composer.network import Network
+from tz_ps_composer.project import Project
+
+_HOURS = 24
+
+
+class _GatedSolver(PyPSASolver):
+    def __init__(self, solver_dependencies: SolverDependencies) -> None:
+        super().__init__(solver_dependencies)
+        self.started = threading.Event()
+        self.released = threading.Event()
+
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        self.started.set()
+        self.released.wait(timeout=RUN_SECONDS)
+        return super().solve(request)
+
+
+@pytest.fixture
+def gated_solver(monkeypatch: pytest.MonkeyPatch) -> Iterator[_GatedSolver]:
+    gates: list[_GatedSolver] = []
+
+    def build(storage: StorageConfig, object_store: ObjectStore) -> SolverRegistry:
+        solver_dependencies = dependencies.build_solver_dependencies(storage, object_store)
+        solvers = SolverRegistry(solver_dependencies)
+        gates.append(_GatedSolver(solver_dependencies))
+        solvers.add_solver(gates[-1])
+        return solvers
+
+    monkeypatch.setattr(dependencies, "build_solvers", build)
+    dependencies.get_runner()
+    yield gates[0]
+    gates[0].released.set()
+
+
+def _save_enough_supply() -> NetworkRef:
+    Project.create("Demo")
+    network = Network(name="enough-supply", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.project_name = "Demo"
+    network.timesteps = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS))
+    network.add_component("Bus", "bus")
+    network.add_component("Load", "demand", bus="bus", p_set=[60.0] * _HOURS)
+    network.add_component("Generator", "gas", bus="bus", p_nom=110.0, marginal_cost=50.0)
+    network.save(title="v1")
+    return NetworkRef(project="Demo", name="enough-supply")
+
+
+def test_a_cancel_during_a_solve_keeps_the_solve_s_result_and_runs_no_later_step(
+    gated_solver: _GatedSolver,
+) -> None:
+    # Arrange
+    base = _save_enough_supply()
+    workflow = (
+        Workflow("solve-and-save")
+        .add_variable("base", NetworkRef)
+        .add_step("load", load, Var("base"))
+        .add_step("solve", solve)
+        .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))
+    )
+    run = workflow.run(base=base)
+    assert gated_solver.started.wait(timeout=RUN_SECONDS)
+
+    # Act
+    run.cancel()
+    waiting = str(run.get_status())
+    gated_solver.released.set()
+    get_finished_run(run, seconds=4 * RUN_SECONDS)
+
+    # Assert
+    assert waiting == "running, cancel requested"
+    assert run.get_status().status is WorkflowRunStatus.CANCELLED
+    result = run.get_step_output("solve")
+    assert isinstance(result, SolveResult) and result.is_feasible
+    assert list_step_keys_and_statuses(run) == [
+        ("load", StepStatus.SUCCEEDED),
+        ("solve", StepStatus.SUCCEEDED),
+    ]
+    assert len(Project.get("Demo").list_versions("enough-supply")) == 1

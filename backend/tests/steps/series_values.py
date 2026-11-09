@@ -158,6 +158,14 @@ def series_then_the_network_holds(
     assert _network_of(series_values_context).find_component(kind.capitalize(), name) is not None
 
 
+@then(parsers.re(r"the series network keeps the timesteps (?P<labels>.+)$"))
+def series_then_the_timesteps_are_kept(
+    series_values_context: SeriesValuesContext, labels: str
+) -> None:
+    assert series_values_context.errors == [], series_values_context.errors
+    assert _network_of(series_values_context).timesteps == tuple(_quoted(labels))
+
+
 @then(
     parsers.re(
         r"the series network's (?P<kind>\w+) \"(?P<name>[^\"]+)\" "

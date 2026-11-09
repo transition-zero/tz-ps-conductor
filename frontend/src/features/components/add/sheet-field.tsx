@@ -1,5 +1,7 @@
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import {
 	type ClipboardEvent,
@@ -10,8 +12,6 @@ import {
 	useState,
 } from "react";
 import { FieldControl } from "#/features/forms/field-message";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import { Field, FieldGroup, FieldLabel } from "#/ui/components/field";
 import {

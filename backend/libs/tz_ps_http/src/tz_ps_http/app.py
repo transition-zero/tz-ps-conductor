@@ -336,9 +336,11 @@ def _build_constraint_error(
     problem: ConstraintProblem, listed: str = "constraints"
 ) -> LocatedError:
     location = _build_location(("body", listed, problem.index, "expression"))
-    if problem.position is None:
+    if problem.position is None or problem.end is None:
         return LocatedError(location=location, message=problem.message)
-    return PositionedError(location=location, message=problem.message, position=problem.position)
+    return PositionedError(
+        location=location, message=problem.message, position=problem.position, end=problem.end
+    )
 
 
 def _build_refused_solve_params_detail(exc: Exception) -> str:

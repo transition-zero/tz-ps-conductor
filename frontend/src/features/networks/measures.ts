@@ -1,6 +1,6 @@
+import type { FrameworkMeasures } from "@tz-ps-composer/sdk/generated/model/frameworkMeasures";
+import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
 import { calledFunctions } from "#/lib/expressions/calls";
-import type { FrameworkMeasures } from "#/sdk/generated/model/frameworkMeasures";
-import type { MeasureDescription } from "#/sdk/generated/model/measureDescription";
 
 export function measuresOf(
 	published: FrameworkMeasures | undefined,

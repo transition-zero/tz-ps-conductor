@@ -7,23 +7,30 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { ComparedDerivedValue } from "@tz-ps-composer/sdk/generated/model/comparedDerivedValue";
+import type { ComparedRun } from "@tz-ps-composer/sdk/generated/model/comparedRun";
+import type { DerivedValueCellRow } from "@tz-ps-composer/sdk/generated/model/derivedValueCellRow";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { RunComparison } from "@tz-ps-composer/sdk/generated/model/runComparison";
+import type { RunComparisonQuery } from "@tz-ps-composer/sdk/generated/model/runComparisonQuery";
+import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import {
+	compareRuns,
+	getCompareRunsMutationKey,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useMemo, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { runFacts } from "#/features/networks/latest-run";
 import { projectLabel } from "#/features/projects/reserved-project";
+import {
+	BY_COMPONENT,
+	groupKeys,
+	keyLabel,
+	TYPE,
+} from "#/features/statistics/built-in-statistics";
+import { RunResultsLink } from "#/features/versions/version-components";
 import type { DataGridColumn } from "#/lib/data-grid";
 import { shortId } from "#/lib/short-id";
-import type { ComparedDerivedValue } from "#/sdk/generated/model/comparedDerivedValue";
-import type { ComparedRun } from "#/sdk/generated/model/comparedRun";
-import type { DerivedValueCellRow } from "#/sdk/generated/model/derivedValueCellRow";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { RunComparison } from "#/sdk/generated/model/runComparison";
-import type { RunComparisonQuery } from "#/sdk/generated/model/runComparisonQuery";
-import { getGetFrameworkConstraintVocabularyQueryOptions } from "#/sdk/generated/registry/registry";
-import {
-	compareRuns,
-	getCompareRunsMutationKey,
-} from "#/sdk/generated/runs/runs";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { buttonVariants } from "#/ui/components/button";
 import {
@@ -57,7 +64,6 @@ import {
 	ValuesGrid,
 	valueColumn,
 } from "./cells";
-import { BY_COMPONENT, groupKeys, keyLabel, TYPE } from "./run-measures";
 import { RUN_POLL_MS } from "./run-status";
 import { StillComputing, Unavailable } from "./still-computing";
 
@@ -216,7 +222,7 @@ function Comparison({ runs }: { runs: string[] }) {
 						>
 							<MeasuresTable comparison={comparison.data} />
 						</PageSection>
-						<PageSection title="Derived values">
+						<PageSection title="Custom statistics">
 							<DerivedValues comparison={comparison.data} />
 						</PageSection>
 					</>
@@ -236,15 +242,13 @@ function runSubtitle({ run }: ComparedRun): string {
 
 function RunLink({ compared }: { compared: ComparedRun }) {
 	return (
-		<Link
-			to="/runs/$id"
-			params={{ id: compared.run.id }}
-			search={{ tab: "results" }}
+		<RunResultsLink
+			run={compared.run}
 			aria-label={`Open ${runLabel(compared)}`}
 			className="text-link"
 		>
 			<ArrowSquareOutIcon />
-		</Link>
+		</RunResultsLink>
 	);
 }
 
@@ -462,7 +466,7 @@ const NO_KEYS: string[] = [];
 function DerivedValues({ comparison }: { comparison: RunComparison }) {
 	const { runs, derived_values: values, timesteps } = comparison;
 	const columns = useMemo(
-		() => comparedColumns("Derived value", NO_KEYS, runs),
+		() => comparedColumns("Custom statistic", NO_KEYS, runs),
 		[runs],
 	);
 	const rows = useMemo(
@@ -489,7 +493,9 @@ function DerivedValues({ comparison }: { comparison: RunComparison }) {
 		[values, runs],
 	);
 	if (values.length === 0) {
-		return <p className="text-muted-foreground text-sm">No derived values.</p>;
+		return (
+			<p className="text-muted-foreground text-sm">No custom statistics.</p>
+		);
 	}
 	const problems = values.flatMap(({ name, results }) =>
 		results.flatMap((result, index) =>

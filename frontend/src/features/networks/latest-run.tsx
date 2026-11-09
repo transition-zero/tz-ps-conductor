@@ -1,6 +1,10 @@
 import { ArrowRightIcon } from "@phosphor-icons/react";
 import type { QueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { toast } from "sonner";
 import { runToastId } from "#/features/runs/cancel-run";
 import {
@@ -11,10 +15,8 @@ import {
 } from "#/features/runs/run-format";
 import { PreviewedRunPill } from "#/features/runs/run-log-preview";
 import { RUN_POLL_MS } from "#/features/runs/run-status";
+import { RunResultsLink } from "#/features/versions/version-components";
 import { formatDate } from "#/lib/format-date";
-import type { Run } from "#/sdk/generated/model/run";
-import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
-import { getListRunsQueryOptions } from "#/sdk/generated/runs/runs";
 import { StatusPill } from "#/ui/components/status";
 import { isNetworkQuery } from "./network-query";
 
@@ -64,12 +66,12 @@ export function RunStatusUnavailablePill() {
 }
 
 // A run still in flight has not landed, so nothing has changed since it. Otherwise a
-// draft is a change, and a finished run is another version's once the network has moved
-// on: it wrote its results onto a version, or was submitted for one, that is no longer
-// current.
+// draft is a change. A network holding the run's results has not changed, whatever
+// saved since (a derived-values save keeps them). Without them, a finished run is
+// another version's once the network has moved on.
 export function changedSinceRun(
 	run: Run | undefined,
-	versionId: string | null | undefined,
+	network: Pick<Network, "version_id" | "results_run_id">,
 	hasDraft: boolean,
 ): boolean {
 	if (run !== undefined && isInFlight(run)) {
@@ -78,24 +80,29 @@ export function changedSinceRun(
 	if (hasDraft) {
 		return true;
 	}
-	if (run === undefined) {
+	if (run === undefined || network.results_run_id === run.id) {
 		return false;
 	}
 	const ran = run.output_version_id ?? run.network?.version_id;
-	return ran != null && ran !== versionId;
+	return ran != null && ran !== network.version_id;
 }
 
 export function RunLink({ run }: { run: Run }) {
-	const results = run.status === "succeeded";
-	return (
-		<Link
-			to="/runs/$id"
-			params={{ id: run.id }}
-			search={{ tab: results ? "results" : "log" }}
-			className="inline-flex items-center gap-1 font-medium text-link"
-		>
-			{results ? "View results" : "View log"}
+	const label = run.status === "succeeded" ? "View results" : "View log";
+	const className = "inline-flex items-center gap-1 font-medium text-link";
+	const content = (
+		<>
+			{label}
 			<ArrowRightIcon aria-hidden className="size-3.5" />
+		</>
+	);
+	return run.status === "succeeded" ? (
+		<RunResultsLink run={run} className={className}>
+			{content}
+		</RunResultsLink>
+	) : (
+		<Link to="/runs/$id" params={{ id: run.id }} className={className}>
+			{content}
 		</Link>
 	);
 }

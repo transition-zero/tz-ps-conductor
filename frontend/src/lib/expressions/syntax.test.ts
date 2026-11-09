@@ -6,7 +6,7 @@ import { syntaxRefusal } from "./syntax";
 interface Case {
 	text: string;
 	valid?: boolean;
-	refusal?: { position: number; message: string };
+	refusal?: { position: number; end: number; message: string };
 }
 
 const SHARED: { constraints: Case[]; derived: Case[] } = JSON.parse(
@@ -17,7 +17,7 @@ const SHARED: { constraints: Case[]; derived: Case[] } = JSON.parse(
 );
 
 test.each(SHARED.constraints.map((one) => [one.text, one] as const))(
-	"the shared case %j gets its verdict, position and message",
+	"the shared case %j gets its verdict, range and message",
 	(_, one) => {
 		// Act
 		const refusal = syntaxRefusal(one.text);
@@ -28,7 +28,7 @@ test.each(SHARED.constraints.map((one) => [one.text, one] as const))(
 );
 
 test.each(SHARED.derived.map((one) => [one.text, one] as const))(
-	"the shared derived case %j gets its verdict, position and message",
+	"the shared derived case %j gets its verdict, range and message",
 	(_, one) => {
 		// Act
 		const refusal = syntaxRefusal(one.text, "derived");

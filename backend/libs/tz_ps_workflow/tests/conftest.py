@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import subprocess
 import sys
 import types
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tz_ps_composer.dependencies import clear_dependencies
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 _NOTEBOOK_CELL = """\
 from enum import Enum
@@ -134,3 +135,13 @@ def _release_the_ambient_dependencies() -> Iterator[None]:
     clear_dependencies()
     yield
     clear_dependencies()
+
+
+@pytest.fixture
+def quick_take_over(monkeypatch: pytest.MonkeyPatch) -> float:
+    """Sets a short beat and take-over limit, and answers the limit in seconds."""
+    takeover_seconds = 1.0
+    durable = {"heartbeat_seconds": 0.1, "takeover_seconds": takeover_seconds}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"durable": durable}))
+    clear_dependencies()
+    return takeover_seconds

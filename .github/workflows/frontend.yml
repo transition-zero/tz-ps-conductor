@@ -1,15 +1,17 @@
 name: Frontend
 
-# `contracts/**` is in the filter because the SDK is generated from it: a contract
-# change with no frontend change still has to prove the committed client still
-# matches. Biome, and with it the layer rules, is not here — lint.yml runs the root
-# `make lint`, which covers this side already.
+# `contracts/**` is in the filter because the expression parser is generated from
+# it, and `frontend-sdk/**` because the app compiles the SDK as its own source; the
+# SDK's drift check is in frontend-sdk.yml. Biome, and with it the layer rules, is
+# not here — lint.yml runs the root `make lint`, which covers this side already.
 on:
   push:
     branches: [main]
     paths:
       - "frontend/**"
       - "!frontend/**/*.md"
+      - "frontend-sdk/**"
+      - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend.yml"
   pull_request:
@@ -17,6 +19,8 @@ on:
     paths:
       - "frontend/**"
       - "!frontend/**/*.md"
+      - "frontend-sdk/**"
+      - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - ".github/workflows/frontend.yml"
 
@@ -60,32 +64,15 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # src/sdk/generated is committed, so this is what stops it drifting from the
-      # contract. It runs first: everything below compiles against its output.
-      - name: Regenerate the API client
-        run: make api
-
-      # git diff cannot see a file Orval has only just created, so a new contract
-      # path would otherwise slip through as an uncommitted, untracked client.
-      - name: Check the committed client matches the contract
-        run: |
-          git diff --exit-code -- src/sdk/generated
-          untracked=$(git ls-files --others --exclude-standard -- src/sdk/generated)
-          if [ -n "$untracked" ]; then
-            echo "Generated but not committed:" >&2
-            echo "$untracked" >&2
-            exit 1
-          fi
-
-      # The same check for the expression parser, which antlr-ng generates from
-      # contracts/grammar with no Java.
+      # The expression parser is committed, so this is what stops it drifting from
+      # contracts/grammar. antlr-ng generates it with no Java.
       - name: Regenerate the expression parser
         run: make grammar
 
@@ -111,6 +98,9 @@ jobs:
       # build is its own gate rather than something the tests imply.
       - name: Build
         run: make build
+
+      - name: Check the build holds no mocks
+        run: make mocks-check
 
       # The build regenerates the route tree, so a hand edit to it, or a new route
       # whose regenerated tree was not committed, shows up here as a diff.
@@ -142,7 +132,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 

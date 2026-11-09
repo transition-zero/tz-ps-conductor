@@ -3,22 +3,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
-from typing import Any
 
 import pytest
 from dbos import DBOS
-from tz_ps_durable_runner import DurableConfig, start_durable_runtime, stop_durable_runtime
-from tz_ps_durable_runner.runtime import (
-    IMPORT_QUEUE_NAME,
-    MEASURES_QUEUE_NAME,
-    QUEUE_NAME,
-    SCHEDULED_JOB_QUEUE_NAME,
-    DurableRuntime,
-    run_scheduled_job,
-)
-from tz_ps_ports import ScheduledJob, UnknownScheduledJobError
-
-WorkFactory = Any
+from tz_ps_durable_runner import start_durable_runtime, stop_durable_runtime
+from tz_ps_durable_runner.runtime import SCHEDULED_JOB_QUEUE_NAME, DurableRuntime, run_scheduled_job
+from tz_ps_ports import ScheduledJob, SolveSteps, UnknownScheduledJobError
 
 JOB = ScheduledJob("remove-deleted-networks", "0 */5 * * * *")
 
@@ -44,16 +34,10 @@ class CountedJobs:
 
 @pytest.fixture()
 def start_with_jobs(
-    build_workflows_url: str, recording_work: WorkFactory
+    runtime_for: Callable[..., DurableRuntime], recording_work: Callable[[], SolveSteps]
 ) -> Callable[[CountedJobs | None], None]:
     def start(jobs: CountedJobs | None) -> None:
-        runtime = DurableRuntime(
-            system_database_url=build_workflows_url,
-            work=recording_work(),
-            config=DurableConfig(),
-            scheduled_jobs=jobs,
-        )
-        start_durable_runtime(runtime)
+        start_durable_runtime(runtime_for(recording_work(), scheduled_jobs=jobs))
 
     return start
 
@@ -130,18 +114,15 @@ def test_the_scheduled_job_queue_runs_one_job_at_a_time_across_every_process(
 
 
 @pytest.mark.parametrize(
-    ("jobs", "listened"),
-    [
-        (None, [[QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME]]),
-        (CountedJobs(parts=1), []),
-    ],
-    ids=["without-jobs-leaves-their-queue", "with-jobs-listens-to-every-queue"],
+    ("jobs", "is_listened"),
+    [(None, False), (CountedJobs(parts=1), True)],
+    ids=["without-jobs-leaves-their-queue", "with-jobs-listens-to-their-queue"],
 )
 def test_only_a_runtime_with_scheduled_jobs_takes_runs_from_their_queue(
     start_with_jobs: Callable[[CountedJobs | None], None],
     monkeypatch: pytest.MonkeyPatch,
     jobs: CountedJobs | None,
-    listened: list[Sequence[str]],
+    is_listened: bool,
 ) -> None:
     # Arrange
     calls: list[Sequence[str]] = []
@@ -158,7 +139,8 @@ def test_only_a_runtime_with_scheduled_jobs_takes_runs_from_their_queue(
     stop_durable_runtime()
 
     # Assert
-    assert calls == listened
+    (queues,) = calls
+    assert (SCHEDULED_JOB_QUEUE_NAME in queues) is is_listened
 
 
 def test_a_runtime_without_scheduled_jobs_applies_no_schedule(

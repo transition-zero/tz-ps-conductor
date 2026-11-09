@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -252,6 +253,43 @@ def test_a_failed_queue_registration_leaves_nothing_launched(
     start_durable_runtime(runtime_for(recording_work()))
     try:
         assert find_solve_queue() is not None
+    finally:
+        stop_durable_runtime()
+
+
+def test_each_launch_has_an_executor_id_of_its_own(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Act
+    start_durable_runtime(runtime_for(recording_work()))
+    first = DBOS.executor_id
+    stop_durable_runtime()
+    start_durable_runtime(runtime_for(recording_work()))
+    second = DBOS.executor_id
+    stop_durable_runtime()
+
+    # Assert
+    assert len({first, second, "local"}) == 3
+
+
+def test_a_launched_runtime_beats_in_the_jobs_database(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    quick = DurableConfig(heartbeat_seconds=0.05, takeover_seconds=1.0)
+    runtime = runtime_for(recording_work(), config=quick)
+    start_durable_runtime(runtime)
+    try:
+        launched = time.time()
+
+        # Act
+        deadline = launched + _TIMEOUT_SECONDS
+        while runtime.heartbeats.list_live_executor_ids(since=launched + 0.2) == []:
+            assert time.time() < deadline, "no beat after the launch"
+            time.sleep(0.05)
+
+        # Assert
+        assert runtime.heartbeats.list_live_executor_ids(since=launched) == [DBOS.executor_id]
     finally:
         stop_durable_runtime()
 

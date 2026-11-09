@@ -141,7 +141,7 @@ Line references are on `main` (d9766c992).
 - **Timesteps are weighted 1 today.** The network sets snapshots and no weightings
   (`statics.py:36-39`). Sums use the `generators` weighting (`_custom_constraints.py:33`) and
   Calliope `timestep_weights` (`tz_ps_solver_calliope/_custom_constraints.py:31`). Until
-  #1025, `hours()` is the count of timesteps whatever their spacing.
+  #1025, `total_timestep_weight()` is the count of timesteps whatever their spacing.
 - **Calliope has no `statistics` and no price.** It has global expressions for costs
   (`cost_investment_annualised`, `cost_operation_variable` in `calliope.gen.json`), but no
   `marginal_price` output, and `shadow_prices` is not an accepted solve option
@@ -239,14 +239,19 @@ decision 24.
 
 ### 6. Run-level values — **Decided**
 
-- **Option A: `objective()` and `hours()`.** `objective()` is the total including PyPSA's
-  objective constant, in derived values only. `hours()` is the horizon in hours, in both modes.
+- **Option A: `objective()` and `total_timestep_weight()`.** `objective()` is the total including PyPSA's
+  objective constant, in derived values only. `total_timestep_weight()` is the sum of the timestep weightings, in both modes.
 - **Option B: none.**
 
-**Decided:** A, by @jdunkerley in chat (2026-10-27). `hours()` sums the snapshot weightings
+**Decided:** A, by @jdunkerley in chat (2026-10-27). `total_timestep_weight()` sums the snapshot weightings
 once they are stored (#1025); until then it is the count of timesteps. The solve stores the
 constant beside the objective, so `objective()` is the total however the run calls
 `optimize` (`_optimize_call.py:35`).
+
+(2026-11-08): `hours()` was renamed `total_timestep_weight()`. It sums the timestep
+weightings, which may be unit weights on daily steps, so "hours" was wrong, and so is the unit `h`: its unit is `unitless`. `hours()` stays as an
+alias of `total_timestep_weight()`, in `aliases` in `functions.json`, so saved expressions
+still check; completion offers only the new name.
 
 ### 7. Name shorthand — **Decided**
 

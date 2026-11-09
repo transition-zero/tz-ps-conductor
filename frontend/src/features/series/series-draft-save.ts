@@ -1,4 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
+import {
+	getGetNetworkSuspenseQueryOptions,
+	updateNetworkSeries,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetFrameworkComponentTypeSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import {
 	singular,
@@ -8,14 +16,6 @@ import {
 } from "#/features/components/type-label";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { plural } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { Network } from "#/sdk/generated/model/network";
-import type { SeriesPatch } from "#/sdk/generated/model/seriesPatch";
-import {
-	getGetNetworkSuspenseQueryOptions,
-	updateNetworkSeries,
-} from "#/sdk/generated/networks/networks";
-import { getGetFrameworkComponentTypeSuspenseQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	changedSeries,
 	editedSeries,

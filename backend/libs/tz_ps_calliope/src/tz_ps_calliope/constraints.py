@@ -247,12 +247,14 @@ def list_constraint_problems(
             parsed = parse_constraint(constraint.expression)
         except ConstraintSyntaxError as refusal:
             problems.append(
-                ConstraintProblem(index, constraint.name, refusal.message, refusal.position)
+                ConstraintProblem(
+                    index, constraint.name, refusal.message, refusal.position, refusal.end
+                )
             )
             continue
         problems += [
-            ConstraintProblem(index, constraint.name, message, position, severity)
-            for message, position, severity in list_form_problems(network, parsed)
+            ConstraintProblem(index, constraint.name, message, position, end, severity)
+            for message, position, end, severity in list_form_problems(network, parsed)
         ]
     return problems
 
@@ -270,7 +272,7 @@ def count_quantity_matches(
             continue
         if any(
             severity is ProblemSeverity.ERROR
-            for _, _, severity in list_form_problems(network, parsed)
+            for *_, severity in list_form_problems(network, parsed)
         ):
             continue
         lookup = ConstraintLookup(network)
@@ -289,7 +291,8 @@ def count_quantity_matches(
     return counts
 
 
-_Finding = tuple[str, int, ProblemSeverity]
+_Finding = tuple[str, int, int, ProblemSeverity]
+"""A message, the position and end it marks, and its severity."""
 
 
 def list_form_problems(network: NetworkModel, parsed: ParsedConstraint) -> list[_Finding]:
@@ -303,7 +306,7 @@ def list_form_problems(network: NetworkModel, parsed: ParsedConstraint) -> list[
     try:
         build_constraint_shape(parsed, lookup)
     except ConstraintCheckError as refusal:
-        return [(refusal.message, refusal.position, ProblemSeverity.ERROR)]
+        return [(refusal.message, refusal.position, refusal.end, ProblemSeverity.ERROR)]
     return [
         finding
         for found in references
@@ -316,17 +319,17 @@ def _list_name_errors(found: Quantity | Selection) -> list[_Finding]:
     if found.component_type not in HOLDER_TYPES:
         holders = _join([f"`{holder}`" for holder in HOLDER_TYPES], "or")
         message = f"Calliope has no quantity on `{found.component_type}`. Use {holders}."
-        return [(message, found.position, ProblemSeverity.ERROR)]
+        return [(message, found.position, found.component_type_end, ProblemSeverity.ERROR)]
     if not isinstance(found, Quantity):
         return []
-    if found.step is not None and found.step_position is not None:
+    if found.step_position is not None and found.step_end is not None:
         message = "A Calliope constraint can't follow a reference."
-        return [(message, found.step_position, ProblemSeverity.ERROR)]
+        return [(message, found.step_position, found.step_end, ProblemSeverity.ERROR)]
     definition = find_quantity_definition(found.attribute)
     if definition is None:
         offered = _join([f"`{name}`" for name in build_vocabulary()], "or")
         message = f"Calliope has no quantity `{found.attribute}`. Use {offered}."
-        return [(message, found.attribute_position, ProblemSeverity.ERROR)]
+        return [(message, found.attribute_position, found.attribute_end, ProblemSeverity.ERROR)]
     return [error for wanted in found.filters for error in _list_filter_errors(definition, wanted)]
 
 
@@ -335,10 +338,10 @@ def _list_filter_errors(definition: QuantityDefinition, wanted: Filter) -> list[
     if wanted.key not in keys or wanted.step is not None:
         taken = _join([f"`{key}`" for key in keys], "or")
         message = f"`{definition.name}` cannot be filtered by `{wanted.key}`. Use {taken}."
-        return [(message, wanted.position, ProblemSeverity.ERROR)]
+        return [(message, wanted.position, wanted.end, ProblemSeverity.ERROR)]
     if wanted.operator in _COMPARISONS:
         message = f"`{wanted.key}` is text, so it can't be compared with `{wanted.operator}`."
-        return [(message, wanted.position, ProblemSeverity.ERROR)]
+        return [(message, wanted.position, wanted.end, ProblemSeverity.ERROR)]
     return []
 
 
@@ -357,6 +360,7 @@ def _list_unmatched(lookup: ConstraintLookup, quantity: Quantity) -> list[_Findi
             (
                 f"`{definition.name}` covers no {singular} `{value}`.",
                 wanted.position,
+                wanted.end,
                 ProblemSeverity.WARNING,
             )
             for value in wanted.values
@@ -368,7 +372,7 @@ def _list_unmatched(lookup: ConstraintLookup, quantity: Quantity) -> list[_Findi
         message = f"The network holds nothing `{definition.name}` covers."
     else:
         message = f"`{definition.name}` covers nothing that matches all of these filters."
-    return [(message, quantity.position, ProblemSeverity.WARNING)]
+    return [(message, quantity.position, quantity.end, ProblemSeverity.WARNING)]
 
 
 def _iterate_placements(network: NetworkModel) -> Iterator[_Placement]:

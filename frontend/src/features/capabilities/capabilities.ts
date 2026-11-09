@@ -1,11 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { fetchFresh } from "#/lib/fetch-fresh";
 import {
 	getCapabilities,
 	getGetCapabilitiesQueryKey,
 	getGetCapabilitiesSuspenseQueryOptions,
-} from "#/sdk/generated/capabilities/capabilities";
-import type { Capabilities } from "#/sdk/generated/model/capabilities";
+} from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import type { Capabilities } from "@tz-ps-composer/sdk/generated/model/capabilities";
+import { fetchFresh } from "#/lib/fetch-fresh";
 
 export function capabilitiesQueryOptions() {
 	return getGetCapabilitiesSuspenseQueryOptions();

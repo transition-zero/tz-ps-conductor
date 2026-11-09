@@ -1,7 +1,7 @@
 import type { useRender } from "@base-ui/react/use-render";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
 import { type ComponentProps, useEffect, useState } from "react";
-import type { Run } from "#/sdk/generated/model/run";
-import type { RunStatus } from "#/sdk/generated/model/runStatus";
 import { StatusDot, StatusPill, type Tone } from "#/ui/components/status";
 import {
 	failureWords,
