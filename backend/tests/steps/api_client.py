@@ -111,7 +111,7 @@ def build_client(
     return stack.enter_context(TestClient(app, raise_server_exceptions=False))
 
 
-def use_storage(monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, str]) -> None:
+def use_storage(monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, object]) -> None:
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
     clear_dependencies()
 
@@ -121,7 +121,7 @@ def use_storage(monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, str]) -> 
 def build_client_on(
     stack: ExitStack,
     monkeypatch: pytest.MonkeyPatch,
-    storage: Mapping[str, str],
+    storage: Mapping[str, object],
     overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
 ) -> TestClient:
     use_storage(monkeypatch, storage)
@@ -129,7 +129,7 @@ def build_client_on(
 
 
 def build_config(
-    default_storage: Mapping[str, str], sections: Mapping[str, Mapping[str, object]]
+    default_storage: Mapping[str, object], sections: Mapping[str, Mapping[str, object]]
 ) -> dict[str, object]:
     """``sections`` over the run's default storage, so a test that writes its own config
     keeps the run's warehouse."""

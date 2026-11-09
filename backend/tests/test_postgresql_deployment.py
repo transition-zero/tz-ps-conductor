@@ -25,7 +25,7 @@ def test_a_postgresql_warehouse_writes_no_sqlite_file(
     storage = {
         "root_path": str(root),
         "warehouse_kind": "POSTGRESQL",
-        "warehouse_url": postgresql_url,
+        "warehouse_settings": {"url": postgresql_url},
     }
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
     clear_dependencies()
@@ -43,7 +43,7 @@ def postgresql_config(postgresql_url: str, tmp_path: Path, monkeypatch: pytest.M
     storage = {
         "root_path": str(tmp_path / "root"),
         "warehouse_kind": "POSTGRESQL",
-        "warehouse_url": postgresql_url,
+        "warehouse_settings": {"url": postgresql_url},
     }
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
     clear_dependencies()

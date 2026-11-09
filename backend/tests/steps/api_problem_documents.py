@@ -636,7 +636,7 @@ def _(problem_context: ProblemContext) -> None:
 def _(
     problem_context: ProblemContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
 ) -> None:
     storage = storage_by_backend[backend]
@@ -697,7 +697,7 @@ def _(problem_context: ProblemContext, case: str) -> None:
 def _(
     problem_context: ProblemContext,
     monkeypatch: pytest.MonkeyPatch,
-    versioned_storage: dict[str, str],
+    versioned_storage: dict[str, object],
     name: str,
     component_type: str,
 ) -> None:
@@ -986,7 +986,7 @@ def _(
     problem_context: ProblemContext,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    default_storage: dict[str, str],
+    default_storage: dict[str, object],
 ) -> None:
     log_file = tmp_path / "server.log"
     logging_section = {"file": {"path": str(log_file), "level": "DEBUG"}}

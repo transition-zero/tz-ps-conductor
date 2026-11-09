@@ -247,7 +247,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
   `get_warehouse()`, `get_import_store()`, `get_workflow_run_store()` and the runner's run
   store read their part of it. For a `POSTGRESQL` warehouse every part shares one engine, so
-  `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
+  `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
   lifespan take it; `seed` and a notebook do not.
@@ -516,7 +516,7 @@ The run and job contracts are the `RunStore` docstrings
   do.
 - **On a `POSTGRESQL` warehouse, DBOS keeps its checkpoints in the warehouse's database,**
   in its own `dbos` schema, so a deployment has one database and no `state` directory.
-  `build_workflows_url` answers `StorageConfig.warehouse_libpq_url`, the warehouse URL
+  `find_workflows_url` answers `PostgresqlSettings.libpq_url`, the warehouse URL
   without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
   that schema itself at launch, so the database role needs `CREATE` on the database.
 - **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**

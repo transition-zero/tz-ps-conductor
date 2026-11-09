@@ -74,7 +74,7 @@ def test_serve_installs_postgresql_alone_and_serves_the_named_database(tmp_path:
     assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
     assert run.config is not None
     assert run.config["storage"]["warehouse_kind"] == "POSTGRESQL"
-    assert run.config["storage"]["warehouse_url"] == _WAREHOUSE_URL
+    assert run.config["storage"]["warehouse_settings"] == {"url": _WAREHOUSE_URL}
 
 
 def test_serve_refuses_postgresql_with_no_database_to_serve(tmp_path: Path) -> None:
@@ -89,7 +89,12 @@ def test_serve_refuses_postgresql_with_no_database_to_serve(tmp_path: Path) -> N
 
 def test_serve_keeps_a_config_the_caller_set(tmp_path: Path) -> None:
     # Arrange
-    config = {"storage": {"warehouse_kind": "POSTGRESQL", "warehouse_url": _WAREHOUSE_URL}}
+    config = {
+        "storage": {
+            "warehouse_kind": "POSTGRESQL",
+            "warehouse_settings": {"url": _WAREHOUSE_URL},
+        }
+    }
 
     # Act
     run = _run_serve(

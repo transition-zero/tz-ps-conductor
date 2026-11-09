@@ -48,13 +48,13 @@ import numpy as np
 import pandas as pd
 import psycopg
 import pypsa
-from sqlalchemy.engine import make_url
 from tz_ps_datawarehouse import (
     PostgresqlLimits,
     StorageConfig,
     Warehouse,
     WarehouseKind,
     build_persistence,
+    find_workflows_url,
 )
 from tz_ps_models import NetworkModel, ProjectModel
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
@@ -385,32 +385,27 @@ def _open_warehouse(measurement: Measurement) -> Iterator[tuple[Warehouse, str |
         storage = _build_storage(stack, measurement, root)
         persistence = build_persistence(storage)
         stack.callback(persistence.stop)
-        yield persistence.warehouse, _build_libpq_url(storage)
+        yield persistence.warehouse, find_workflows_url(storage)
 
 
 def _build_storage(stack: ExitStack, measurement: Measurement, root: Path) -> StorageConfig:
     if measurement.kind is not WarehouseKind.POSTGRESQL:
         return StorageConfig(warehouse_kind=measurement.kind, root_path=str(root))
     url = stack.enter_context(_start_database())
-    storage = StorageConfig(warehouse_kind=measurement.kind, root_path=str(root), warehouse_url=url)
-    if measurement.command_timeout_seconds is None:
-        return storage
-    limits = PostgresqlLimits(
-        command_timeout_seconds=measurement.command_timeout_seconds,
-        call_timeout_seconds=max(
-            measurement.command_timeout_seconds, PostgresqlLimits().call_timeout_seconds
-        ),
-    )
-    return storage.model_copy(update={"postgresql_limits": limits})
-
-
-def _build_libpq_url(storage: StorageConfig) -> str | None:
-    if storage.warehouse_url is None:
-        return None
-    return (
-        make_url(storage.warehouse_url)
-        .set(drivername="postgresql")
-        .render_as_string(hide_password=False)
+    settings: dict[str, object] = {"url": url}
+    if measurement.command_timeout_seconds is not None:
+        settings["limits"] = PostgresqlLimits(
+            command_timeout_seconds=measurement.command_timeout_seconds,
+            call_timeout_seconds=max(
+                measurement.command_timeout_seconds, PostgresqlLimits().call_timeout_seconds
+            ),
+        )
+    return StorageConfig.model_validate(
+        {
+            "warehouse_kind": measurement.kind,
+            "root_path": str(root),
+            "warehouse_settings": settings,
+        }
     )
 
 

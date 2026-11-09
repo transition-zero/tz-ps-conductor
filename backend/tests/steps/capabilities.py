@@ -60,7 +60,7 @@ def _(
 ) -> None:
     storage = {
         "warehouse_kind": WarehouseKind.POSTGRESQL.value,
-        "warehouse_url": request.getfixturevalue("postgresql_url"),
+        "warehouse_settings": {"url": request.getfixturevalue("postgresql_url")},
     }
     _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, storage))
 
@@ -79,7 +79,7 @@ def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkRead
 def _(
     lifecycle_context: LifecycleContext,
     monkeypatch: pytest.MonkeyPatch,
-    storage_by_backend: dict[str, dict[str, str]],
+    storage_by_backend: dict[str, dict[str, object]],
     backend: str,
 ) -> None:
     client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
