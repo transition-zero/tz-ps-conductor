@@ -146,11 +146,12 @@ test("each node after another, and each link, is an edge", () => {
 	);
 });
 
-test("each node takes focus by keyboard, in the order of the graph", async () => {
+test("each node, and the control in it, takes focus by keyboard, in the order of the graph", async () => {
 	// Arrange
 	renderGraph();
 	const order = [
 		"Load (load)",
+		"Expand Load (load)",
 		"Loop until (raise-loop)",
 		"Loop input",
 		"Solve (solve)",
@@ -179,4 +180,82 @@ test("the graph takes the colour mode of the theme", () => {
 	expect(screen.getByRole("application", { name: "raise-gas" })).toHaveClass(
 		"dark",
 	);
+});
+
+const LONG_VALUE =
+	"ComponentId(component_type='Generator', name='gas', carrier='natural gas')";
+
+function renderCheck() {
+	const items: FlowItem[] = [
+		{
+			kind: "box",
+			id: "check",
+			label: "Check (check-gas)",
+			title: "Check",
+			lines: [{ name: "has_component", value: LONG_VALUE }],
+		},
+		{ kind: "box", id: "save", label: "Save (save)", title: "Save" },
+	];
+	return renderWithQuery(
+		<ThemeProvider>
+			<FlowGraph label="raise-gas" items={items} />
+		</ThemeProvider>,
+	);
+}
+
+function nodeHeight(name: string): string | undefined {
+	const node = screen.getByRole("group", { name });
+	return (node as HTMLElement).style.height;
+}
+
+test("expanding a box shows each value in full, wrapped, and makes the box taller", async () => {
+	// Arrange
+	renderCheck();
+	const check = screen.getByRole("group", { name: "Check (check-gas)" });
+	const cutHeight = nodeHeight("Check (check-gas)");
+
+	// Act
+	await userEvent.click(
+		within(check).getByRole("button", { name: "Expand Check (check-gas)" }),
+	);
+
+	// Assert
+	const value = within(check).getByText(LONG_VALUE);
+	expect(value).not.toHaveClass("truncate");
+	expect(value).toHaveClass("whitespace-pre-wrap", "break-all");
+	expect(value.style.width).toBe("35ch");
+	expect(nodeHeight("Check (check-gas)")).not.toBe(cutHeight);
+	expect(
+		within(check).getByRole("button", { name: "Collapse Check (check-gas)" }),
+	).toHaveAttribute("aria-expanded", "true");
+});
+
+test("collapsing an expanded box cuts each value to one row again", async () => {
+	// Arrange
+	renderCheck();
+	const check = screen.getByRole("group", { name: "Check (check-gas)" });
+	const cutHeight = nodeHeight("Check (check-gas)");
+	await userEvent.click(
+		within(check).getByRole("button", { name: "Expand Check (check-gas)" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(check).getByRole("button", { name: "Collapse Check (check-gas)" }),
+	);
+
+	// Assert
+	expect(within(check).getByText(LONG_VALUE)).toHaveClass("truncate");
+	expect(nodeHeight("Check (check-gas)")).toBe(cutHeight);
+});
+
+test("a box with no lines has nothing to expand", () => {
+	// Arrange
+	renderCheck();
+
+	// Act
+	const save = screen.getByRole("group", { name: "Save (save)" });
+
+	// Assert
+	expect(within(save).queryByRole("button")).not.toBeInTheDocument();
 });

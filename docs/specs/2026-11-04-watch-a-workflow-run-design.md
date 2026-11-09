@@ -960,6 +960,18 @@ Decisions 3, 4, 9, 23 and 24 change code that milestone 1 wrote. #958 to #960 ar
 **Decided:** three new sub-issues at the start of this epic, stacked on #967: sub-issues 1, 2
 and 3. Milestone 1 merges as it is. By @thomaschristopherking on 2026-11-04.
 
+### 28. How a modeller reads a value that a box cuts: **Decided**
+
+A box is 288 pixels wide, so it cuts a long value, such as the `has_component` of the
+check, `ComponentId(component_type='Generator', name='gas')`, to one row. The owner asked on
+2026-11-09 for boxes that expand.
+
+**Decided:** each box and group that has lines has a toggle in its header. An expanded node
+shows each name on a row of its own, and its value in full below it, wrapped at a whole
+number of characters. The layout counts the rows of each value from its length, so the
+graph moves the nodes below to make space, and measures nothing in the browser. A second
+press collapses the node. By @thomaschristopherking on 2026-11-09.
+
 ## Changes by package
 
 - `backend/libs/tz_ps_workflow`:
@@ -988,7 +1000,8 @@ and 3. Milestone 1 merges as it is. By @thomaschristopherking on 2026-11-04.
 - `frontend/package.json`: `@xyflow/react`, pinned exactly (decision 1).
 - `frontend/scripts/check-boundaries.ts`: `@xyflow/*` confined to `src/lib/flow`.
 - `frontend/src/lib/flow`: the one wrapper of React Flow: group and step nodes, edges, the
-  automatic place of each node, and the map from the tokens to React Flow's CSS variables.
+  automatic place of each node, the toggle that expands a node (decision 28), and the map
+  from the tokens to React Flow's CSS variables.
 - `frontend/src/features/workflow-runs`: the list of the runs of a project, the run page,
   the graph of a run, the code view, the status map and the strip of passes. The graph view
   takes the JSON form, and the statuses are a layer that can be absent (decision 22).

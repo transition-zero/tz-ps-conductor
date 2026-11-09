@@ -1,7 +1,8 @@
 import { type AriaLabelConfig, Controls, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { type CSSProperties, useMemo } from "react";
+import { type CSSProperties, useMemo, useState } from "react";
 import { useTheme } from "#/ui/components/theme-provider";
+import { toggleId, withExpansion } from "./flow-expansion";
 import { type FlowItem, type FlowLink, layoutFlow } from "./flow-layout";
 import { NODE_TYPES } from "./flow-nodes";
 
@@ -41,10 +42,15 @@ export function FlowGraph({
 	links?: readonly FlowLink[];
 }) {
 	const { resolvedTheme } = useTheme();
-	const { nodes, edges } = useMemo(
-		() => layoutFlow(items, links),
-		[items, links],
+	const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
+		() => new Set(),
 	);
+	const { nodes, edges } = useMemo(() => {
+		const onToggle = (id: string) =>
+			setExpandedIds((current) => toggleId(current, id));
+		const expanded = withExpansion(items, { ids: expandedIds, onToggle });
+		return layoutFlow(expanded, links);
+	}, [items, links, expandedIds]);
 	return (
 		<ReactFlow
 			aria-label={label}
