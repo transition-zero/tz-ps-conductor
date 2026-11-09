@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     )
     from tz_ps_ports import ObjectStore
     from tz_ps_runner import Runner, SolverRegistry
+    from tz_ps_testing.announced_entry_point import AnnouncedEntryPoint
 
 BuildDurableRunner = Callable[["SolverRegistry"], "Runner"]
 
@@ -76,6 +77,24 @@ def registry_without_discovery() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("tz_ps_models.framework._discover", None)
         yield
+
+
+@pytest.fixture()
+def announce(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
+    """Adds warehouse entry points beside the ones this install has, and rediscovers."""
+    # Imported inside the body: this module is a pytest11 plugin and loads for every suite.
+    from importlib.metadata import entry_points
+
+    from tz_ps_datawarehouse import WAREHOUSE_ENTRY_POINT_GROUP
+    from tz_ps_datawarehouse import backends as backends_module
+
+    def add(*announced: AnnouncedEntryPoint) -> None:
+        installed = list(entry_points(group=WAREHOUSE_ENTRY_POINT_GROUP))
+        monkeypatch.setattr(backends_module, "entry_points", lambda group: [*installed, *announced])
+        backends_module.discover_backends.cache_clear()
+
+    yield add
+    backends_module.discover_backends.cache_clear()
 
 
 @pytest.fixture

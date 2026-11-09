@@ -1,15 +1,13 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from importlib.metadata import entry_points
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
-    WAREHOUSE_ENTRY_POINT_GROUP,
     DuplicateWarehouseKindError,
     LogCap,
     Persistence,
@@ -29,6 +27,10 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.backend import PostgresqlB
 from tz_ps_datawarehouse.backends import get_backend, list_backends
 from tz_ps_models import ProjectModel
 from tz_ps_ports import ScheduledJob
+from tz_ps_testing.announced_entry_point import (
+    AnnouncedEntryPoint,
+    build_announced_entry_point,
+)
 
 ELSEWHERE = "ELSEWHERE"
 
@@ -66,36 +68,12 @@ class ElsewhereBackend(NonVersionedBackend):
         return replace(super().build_persistence(storage, log_cap), scheduled_jobs=jobs)
 
 
-@dataclass(frozen=True)
-class AnnouncedEntryPoint:
-    name: str
-    value: str
-    load: Callable[[], object]
-
-
-def _announce(name: str, backend: type[WarehouseBackend]) -> AnnouncedEntryPoint:
-    return AnnouncedEntryPoint(name=name, value=f"tests:{name}", load=lambda: backend)
-
-
 def _announce_a_broken_one(name: str) -> AnnouncedEntryPoint:
     return AnnouncedEntryPoint(name=name, value=f"tests:{name}", load=_refuse_to_load)
 
 
 def _refuse_to_load() -> object:
     raise ImportError("a driver this install lacks")
-
-
-@pytest.fixture()
-def announce(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
-    """Adds entry points beside the ones this package installs, and rediscovers."""
-
-    def add(*announced: AnnouncedEntryPoint) -> None:
-        installed = list(entry_points(group=WAREHOUSE_ENTRY_POINT_GROUP))
-        monkeypatch.setattr(backends_module, "entry_points", lambda group: [*installed, *announced])
-        backends_module.discover_backends.cache_clear()
-
-    yield add
-    backends_module.discover_backends.cache_clear()
 
 
 def test_each_kind_this_package_ships_is_found_under_the_kind_it_declares() -> None:
@@ -116,7 +94,7 @@ def test_a_kind_another_package_announces_is_chosen_by_the_config(
     announce: Callable[..., None], tmp_path: Path
 ) -> None:
     # Arrange
-    announce(_announce(ELSEWHERE, ElsewhereBackend))
+    announce(build_announced_entry_point(ELSEWHERE, ElsewhereBackend))
     storage = StorageConfig(warehouse_kind=ELSEWHERE, root_path=str(tmp_path))
 
     # Act
@@ -131,7 +109,7 @@ def test_the_scheduled_jobs_of_an_announced_kind_reach_its_persistence(
     announce: Callable[..., None], tmp_path: Path
 ) -> None:
     # Arrange
-    announce(_announce(ELSEWHERE, ElsewhereBackend))
+    announce(build_announced_entry_point(ELSEWHERE, ElsewhereBackend))
 
     # Act
     persistence = build_persistence(
@@ -152,7 +130,10 @@ def test_a_kind_two_packages_declare_is_refused_naming_both(
     announce: Callable[..., None],
 ) -> None:
     # Arrange
-    announce(_announce("FIRST", ElsewhereBackend), _announce("SECOND", ElsewhereBackend))
+    announce(
+        build_announced_entry_point("FIRST", ElsewhereBackend),
+        build_announced_entry_point("SECOND", ElsewhereBackend),
+    )
 
     # Act / Assert
     with pytest.raises(DuplicateWarehouseKindError, match="tests:FIRST, tests:SECOND"):
@@ -178,7 +159,7 @@ def test_an_announced_kind_reads_a_setting_of_its_own(
     announce: Callable[..., None], tmp_path: Path
 ) -> None:
     # Arrange
-    announce(_announce(ELSEWHERE, ElsewhereBackend))
+    announce(build_announced_entry_point(ELSEWHERE, ElsewhereBackend))
     storage = StorageConfig.model_validate(
         {
             "warehouse_kind": ELSEWHERE,
