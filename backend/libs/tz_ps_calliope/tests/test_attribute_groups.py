@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import logging
+
 import pytest
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.component_types import build_component_types
 from tz_ps_calliope.registry import load_registry
 from tz_ps_calliope.registry.attribute_groups import GROUP_BY_NAME, PAIRED_INPUTS
-from tz_ps_models import ComponentType, GroupOrderError, ParameterGroup
+from tz_ps_models import ComponentType, ParameterGroup
 
 
 def _tech() -> ComponentType:
@@ -16,17 +18,13 @@ def _names(component_type: ComponentType) -> list[str]:
     return [p.name for p in component_type.parameter_types]
 
 
-def test_every_attribute_of_every_type_has_a_group() -> None:
+def test_every_attribute_of_every_type_has_a_group(caplog: pytest.LogCaptureFixture) -> None:
     # Act
-    ungrouped = [
-        (component_type.name, p.name)
-        for component_type in CalliopeFramework().component_types
-        for p in component_type.parameter_types
-        if p.group is None
-    ]
+    with caplog.at_level(logging.WARNING, logger="tz_ps_calliope.component_types"):
+        build_component_types(load_registry())
 
     # Assert
-    assert ungrouped == []
+    assert [r.getMessage() for r in caplog.records if "no attribute group" in r.getMessage()] == []
 
 
 def test_attributes_come_in_group_order() -> None:
@@ -142,12 +140,21 @@ def test_unpaired_outputs_close_their_own_group_in_the_approved_order() -> None:
     ]
 
 
-def test_an_attribute_with_no_group_is_refused_with_a_typed_error(
-    monkeypatch: pytest.MonkeyPatch,
+def test_an_attribute_with_no_group_is_listed_under_operation_naming_the_entry_to_add(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Arrange
     monkeypatch.delitem(GROUP_BY_NAME, "flow_cap_max")
 
-    # Act / Assert
-    with pytest.raises(GroupOrderError, match="flow_cap_max: no attribute group"):
-        build_component_types(load_registry())
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_calliope.component_types"):
+        tech = next(t for t in build_component_types(load_registry()) if t.name == "Tech")
+
+    # Assert
+    groups = {p.name: p.group for p in tech.parameter_types}
+    assert groups["flow_cap_max"] is ParameterGroup.OPERATION
+    assert groups["flow_cap"] is ParameterGroup.OPERATION
+    assert (
+        "Tech.flow_cap: no attribute group, so it is listed under Operation; add 'flow_cap_max'"
+        in (caplog.text)
+    )
