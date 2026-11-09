@@ -3215,17 +3215,14 @@ paths:
           in: query
           required: false
           schema: {type: string, enum: [name, -last_updated_at], default: name}
-          description: >-
-            `name`, or `-last_updated_at` for the project with the latest
-            `last_updated_at` first, ties by name.
       responses:
         '200':
-          description: One page of projects, in the order `sort` names.
+          description: One page of projects, by name.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProjectPage'}
         '422':
-          description: A paging query outside its bounds, or a `sort` it does not name.
+          description: A paging query outside its bounds.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

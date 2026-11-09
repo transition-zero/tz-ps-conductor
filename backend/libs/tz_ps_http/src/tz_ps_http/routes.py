@@ -328,10 +328,7 @@ def create_project(
     response_model=schemas.ProjectPage,
     responses=schemas.build_problem_responses(422, 500, 503),
     tags=["projects"],
-    description=(
-        "List the projects, by name, or with sort=-last_updated_at the one whose last "
-        "change, its own or a network's, came last first."
-    ),
+    description="List the projects, by name.",
 )
 def list_projects(
     projects: ProjectsDep,
@@ -342,18 +339,18 @@ def list_projects(
     networks_by_project: defaultdict[str, list[NetworkRecord]] = defaultdict(list)
     for network in projects.list_network_records():
         networks_by_project[network.key.project].append(network)
-    resources = sorted(
+    by_name = sorted(
         (
             _build_project_resource(record, networks_by_project[record.project.name])
             for record in projects.list_project_records()
         ),
-        key=lambda resource: resource.name,
+        key=lambda project: project.name,
     )
     if sort is schemas.ProjectSort.LAST_UPDATED_FIRST:
-        resources.sort(key=lambda resource: resource.last_updated_at, reverse=True)
+        by_name.sort(key=lambda project: project.last_updated_at, reverse=True)
     return schemas.ProjectPage(
-        items=resources[offset : offset + limit],
-        total=len(resources),
+        items=by_name[offset : offset + limit],
+        total=len(by_name),
         limit=limit,
         offset=offset,
     )
