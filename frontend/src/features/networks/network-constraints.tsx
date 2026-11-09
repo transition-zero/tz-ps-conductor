@@ -9,6 +9,7 @@ import { useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
+import { ResultsOfRun } from "#/features/runs/results-of-run";
 import { ifMatch } from "#/features/series/series-write";
 import { ExpressionText } from "#/lib/expressions/expression-text";
 import { plural } from "#/lib/format-number";
@@ -94,6 +95,11 @@ export function NetworkConstraints({
 		>
 			{failure !== undefined && (
 				<p className="text-destructive text-sm">{failure}</p>
+			)}
+			{results !== undefined && network.results_run_id != null && (
+				<p className="text-muted-foreground text-sm">
+					<ResultsOfRun runId={network.results_run_id} />
+				</p>
 			)}
 			{constraints.length === 0 && globals.length === 0 ? (
 				<p className="text-muted-foreground text-sm">

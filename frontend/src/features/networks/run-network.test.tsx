@@ -942,18 +942,96 @@ test("a 404 that is not about the run shows the error, not that the run is missi
 
 const SOLVED = { ...IBERIA, version_id: "v-10", status: "succeeded" as const };
 
-test("a solved version with no changes cannot be run again", async () => {
+const SOLVED_RUN = {
+	...SUCCEEDED,
+	network: {
+		project: "Iberia 2035",
+		name: "iberia-base",
+		version_id: "v-8",
+	},
+};
+
+test("a solved version runs again with options that differ from its run's", async () => {
 	// Arrange
 	arrangeNetwork();
-	server.use(getGetNetworkMockHandler(SOLVED));
-	arrangeRuns([SUCCEEDED]);
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	arrangeRuns([SOLVED_RUN]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	expect(await pill()).toHaveTextContent(/^Succeeded/);
+	const dialog = await openRunDialog();
 
 	// Act
-	await renderWithRouter({ initialLocation: PAGE });
+	await choose(dialog, "Method", "ipm");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
 
 	// Assert
-	expect(await pill()).toHaveTextContent(/^Succeeded/);
-	expect(screen.getByRole("button", { name: "Run…" })).toBeDisabled();
+	await waitFor(() =>
+		expect(sentParams(bodies)).toEqual([{ solve_params: { method: "ipm" } }]),
+	);
+});
+
+test("a solved version run again with its run's options is refused, saying why beside Run", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	arrangeRuns([{ ...SOLVED_RUN, solve_params: { solver: "highs" } }]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Solver");
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run r-1 already solved this version with these options.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+	expect(bodies).toEqual([]);
+});
+
+test("a run of an earlier version with the same inputs counts as a run of this one", async () => {
+	// Arrange
+	const rerun = run("r-2", {
+		status: "succeeded",
+		network: {
+			project: "Iberia 2035",
+			name: "iberia-base",
+			version_id: "v-10",
+		},
+		output_version_id: "v-12",
+		solve_params: { method: "ipm" },
+	});
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({
+			...SOLVED,
+			version_id: "v-12",
+			results_run_id: "r-2",
+		}),
+	);
+	arrangeRuns([rerun, SOLVED_RUN]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await dialog.findByText(
+		"Run r-1 already solved this version with these options.",
+	);
+
+	// Act
+	await choose(dialog, "Method", "ipm");
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run r-2 already solved this version with these options.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
 });
 
 test("unsaved changes to a solved version say it changed since the run, and offer Save and run", async () => {
