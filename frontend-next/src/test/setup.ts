@@ -1,6 +1,14 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, beforeAll, vi } from "vitest";
+import { registerGridModules } from "@/components/data-grid";
+import { configureGridForTests } from "@/components/data-grid/testing";
+
+// AG Grid injects no theme CSS where `document.fonts` is missing, as in jsdom, taking
+// it for server rendering. It reads this when its module is first imported.
+vi.hoisted(() => {
+	Object.defineProperty(document, "fonts", { value: { forEach() {} } });
+});
 
 // shortcut: stands in for MSW's server until the SDK package brings MSW.
 const server = { listen: (_options: { onUnhandledFrame: "error" }) => {} };
@@ -30,6 +38,12 @@ Element.prototype.getAnimations ??= () => [];
 // jsdom defines scrollTo but only to report it is not implemented; the router
 // calls it on every navigation.
 window.scrollTo = () => {};
+
+configureGridForTests();
+
+beforeAll(async () => {
+	await registerGridModules();
+});
 
 afterEach(() => {
 	cleanup();

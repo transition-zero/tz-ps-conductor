@@ -1,29 +1,27 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { ColDef } from "ag-grid-community";
 import axe from "axe-core";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { renderWithQuery as render, screen, userEvent } from "@/test/render";
-import { DataTable } from "./data-table";
-
-// AG Grid injects no theme CSS where `document.fonts` is missing, as in jsdom,
-// taking it for server rendering. It reads this when its module is first imported.
-vi.hoisted(() => {
-	Object.defineProperty(document, "fonts", { value: { forEach() {} } });
-});
+import { DataGrid, type DataGridColumn, gridEdition } from ".";
+import { gridTestId } from "./testing";
 
 interface Plant {
+	id: string;
 	name: string;
+	technology: string;
 	capacity: number;
 }
 
 const PLANTS: Plant[] = [
-	{ name: "Alqueva", capacity: 520 },
-	{ name: "Cestas", capacity: 300 },
-	{ name: "Tarifa", capacity: 90 },
+	{ id: "p1", name: "Alqueva", technology: "hydro", capacity: 520 },
+	{ id: "p2", name: "Cestas", technology: "solar", capacity: 300 },
+	{ id: "p3", name: "Tarifa", technology: "wind", capacity: 90 },
 ];
 
-const COLUMNS: ColDef<Plant>[] = [
+const plantId = (plant: Plant) => plant.id;
+
+const COLUMNS: DataGridColumn<Plant>[] = [
 	{ field: "name", headerName: "Name" },
 	{ field: "capacity", headerName: "Capacity" },
 ];
@@ -34,13 +32,14 @@ afterEach(() => {
 
 test("shows each row's cells and hands a clicked row to the handler", async () => {
 	// Arrange
-	const onRowClick = vi.fn();
+	const onRowOpen = vi.fn();
 	render(
-		<DataTable
+		<DataGrid
 			aria-label="Plants"
+			rowId={plantId}
 			columns={COLUMNS}
 			rows={PLANTS}
-			onRowClick={onRowClick}
+			onRowOpen={onRowOpen}
 		/>,
 	);
 
@@ -51,7 +50,7 @@ test("shows each row's cells and hands a clicked row to the handler", async () =
 	expect(screen.getByText("Alqueva")).toBeInTheDocument();
 	expect(screen.getByText("90")).toBeInTheDocument();
 	expect(screen.getByText("Capacity")).toBeInTheDocument();
-	expect(onRowClick).toHaveBeenCalledExactlyOnceWith(PLANTS[1]);
+	expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[1]);
 });
 
 test.each([
@@ -71,17 +70,18 @@ test.each([
 	"a click on a $name in a cell does not click its row",
 	async ({ name, control }) => {
 		// Arrange
-		const onRowClick = vi.fn();
-		const withControl: ColDef<Plant>[] = [
+		const onRowOpen = vi.fn();
+		const withControl: DataGridColumn<Plant>[] = [
 			{ field: "name", headerName: "Name" },
 			{ headerName: "Control", cellRenderer: control },
 		];
 		render(
-			<DataTable
+			<DataGrid
 				aria-label="Plants"
+				rowId={plantId}
 				columns={withControl}
 				rows={PLANTS.slice(0, 1)}
-				onRowClick={onRowClick}
+				onRowOpen={onRowOpen}
 			/>,
 		);
 		await screen.findByText("Alqueva");
@@ -92,19 +92,20 @@ test.each([
 		);
 
 		// Assert
-		expect(onRowClick).not.toHaveBeenCalled();
+		expect(onRowOpen).not.toHaveBeenCalled();
 	},
 );
 
 test("Enter on a cell opens its row", async () => {
 	// Arrange
-	const onRowClick = vi.fn();
+	const onRowOpen = vi.fn();
 	render(
-		<DataTable
+		<DataGrid
 			aria-label="Plants"
+			rowId={plantId}
 			columns={COLUMNS}
 			rows={PLANTS}
-			onRowClick={onRowClick}
+			onRowOpen={onRowOpen}
 		/>,
 	);
 	const cell = (await screen.findByText("Tarifa")).closest(".ag-cell");
@@ -114,13 +115,13 @@ test("Enter on a cell opens its row", async () => {
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	expect(onRowClick).toHaveBeenCalledExactlyOnceWith(PLANTS[2]);
+	expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]);
 });
 
 test("Enter on a cell holding a link follows the link, not the row", async () => {
 	// Arrange
-	const onRowClick = vi.fn();
-	const linked: ColDef<Plant>[] = [
+	const onRowOpen = vi.fn();
+	const linked: DataGridColumn<Plant>[] = [
 		{
 			field: "name",
 			headerName: "Name",
@@ -130,11 +131,12 @@ test("Enter on a cell holding a link follows the link, not the row", async () =>
 		},
 	];
 	render(
-		<DataTable
+		<DataGrid
 			aria-label="Plants"
+			rowId={plantId}
 			columns={linked}
 			rows={PLANTS}
-			onRowClick={onRowClick}
+			onRowOpen={onRowOpen}
 		/>,
 	);
 	const cell = (await screen.findByRole("link", { name: "Cestas" })).closest(
@@ -147,12 +149,19 @@ test("Enter on a cell holding a link follows the link, not the row", async () =>
 
 	// Assert
 	expect(window.location.hash).toBe("#Cestas");
-	expect(onRowClick).not.toHaveBeenCalled();
+	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
 test("the grid is named by its label", async () => {
 	// Act
-	render(<DataTable aria-label="Plants" columns={COLUMNS} rows={PLANTS} />);
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+		/>,
+	);
 
 	// Assert
 	expect(
@@ -163,12 +172,24 @@ test("the grid is named by its label", async () => {
 test("a new label renames the grid", async () => {
 	// Arrange
 	const { rerender } = render(
-		<DataTable aria-label="Before" columns={COLUMNS} rows={PLANTS} />,
+		<DataGrid
+			aria-label="Before"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+		/>,
 	);
 	await screen.findByRole("grid", { name: "Before" });
 
 	// Act
-	rerender(<DataTable aria-label="After" columns={COLUMNS} rows={PLANTS} />);
+	rerender(
+		<DataGrid
+			aria-label="After"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+		/>,
+	);
 
 	// Assert
 	expect(screen.getByRole("grid", { name: "After" })).toBeInTheDocument();
@@ -176,8 +197,8 @@ test("a new label renames the grid", async () => {
 
 test("Enter on a cell holding a select moves focus into it", async () => {
 	// Arrange
-	const onRowClick = vi.fn();
-	const withSelect: ColDef<Plant>[] = [
+	const onRowOpen = vi.fn();
+	const withSelect: DataGridColumn<Plant>[] = [
 		{
 			headerName: "Pick",
 			cellRenderer: () => (
@@ -188,11 +209,12 @@ test("Enter on a cell holding a select moves focus into it", async () => {
 		},
 	];
 	render(
-		<DataTable
+		<DataGrid
 			aria-label="Plants"
+			rowId={plantId}
 			columns={withSelect}
 			rows={PLANTS.slice(0, 1)}
-			onRowClick={onRowClick}
+			onRowOpen={onRowOpen}
 		/>,
 	);
 	const select = await screen.findByRole("combobox", { name: "Pick" });
@@ -203,14 +225,15 @@ test("Enter on a cell holding a select moves focus into it", async () => {
 
 	// Assert
 	expect(select).toHaveFocus();
-	expect(onRowClick).not.toHaveBeenCalled();
+	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
 test("a sortable header announces its hint in Composer's words", async () => {
 	// Arrange
 	render(
-		<DataTable
+		<DataGrid
 			aria-label="Plants"
+			rowId={plantId}
 			columns={[{ field: "name", headerName: "Name", sortable: true }]}
 			rows={PLANTS}
 		/>,
@@ -226,7 +249,14 @@ test("a sortable header announces its hint in Composer's words", async () => {
 
 test("an empty table says so in Composer's words", async () => {
 	// Act
-	render(<DataTable aria-label="Plants" columns={COLUMNS} rows={[]} />);
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[]}
+		/>,
+	);
 
 	// Assert
 	expect(await screen.findByText("No rows to show")).toBeInTheDocument();
@@ -234,8 +264,8 @@ test("an empty table says so in Composer's words", async () => {
 
 test("a link in a cell is followed without also clicking its row", async () => {
 	// Arrange
-	const onRowClick = vi.fn();
-	const linked: ColDef<Plant>[] = [
+	const onRowOpen = vi.fn();
+	const linked: DataGridColumn<Plant>[] = [
 		{
 			field: "name",
 			headerName: "Name",
@@ -245,11 +275,12 @@ test("a link in a cell is followed without also clicking its row", async () => {
 		},
 	];
 	render(
-		<DataTable
+		<DataGrid
 			aria-label="Plants"
+			rowId={plantId}
 			columns={linked}
 			rows={PLANTS}
-			onRowClick={onRowClick}
+			onRowOpen={onRowOpen}
 		/>,
 	);
 
@@ -258,14 +289,14 @@ test("a link in a cell is followed without also clicking its row", async () => {
 
 	// Assert
 	expect(window.location.hash).toBe("#Tarifa");
-	expect(onRowClick).not.toHaveBeenCalled();
+	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
 test("under .dark the header and rows take the dark tokens", async () => {
 	// Arrange
 	const style = document.createElement("style");
 	style.textContent = readFileSync(
-		resolve(import.meta.dirname, "../styles.css"),
+		resolve(import.meta.dirname, "../../styles.css"),
 		"utf8",
 	);
 	document.head.append(style);
@@ -282,7 +313,14 @@ test("under .dark the header and rows take the dark tokens", async () => {
 	document.documentElement.classList.add("dark");
 
 	// Act
-	render(<DataTable aria-label="Plants" columns={COLUMNS} rows={PLANTS} />);
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+		/>,
+	);
 	await screen.findByText("Alqueva");
 
 	// Assert
@@ -302,7 +340,12 @@ test("under .dark the header and rows take the dark tokens", async () => {
 test("passes an axe check", async () => {
 	// Arrange
 	const { container } = render(
-		<DataTable aria-label="Plants" columns={COLUMNS} rows={PLANTS} />,
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+		/>,
 	);
 	await screen.findByText("Alqueva");
 
@@ -311,4 +354,89 @@ test("passes an axe check", async () => {
 
 	// Assert
 	expect(violations).toEqual([]);
+});
+
+test("a set filter and grouping map to the edition the grid has", async () => {
+	// Arrange
+	const community = gridEdition() === "community";
+	const technologyFilter = { source: "column-filter" } as const;
+	const columns: DataGridColumn<Plant>[] = [
+		{ field: "name", headerName: "Name" },
+		{
+			field: "technology",
+			headerName: "Technology",
+			filter: "set",
+			groupBy: true,
+		},
+	];
+
+	// Act
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={columns}
+			rows={PLANTS}
+		/>,
+	);
+	await userEvent.click(
+		await screen.findByTestId(gridTestId.headerFilterButton("technology")),
+	);
+
+	// Assert
+	expect(
+		screen.getByTestId(
+			community
+				? gridTestId.cell("p3", "technology")
+				: gridTestId.autoGroupCell("row-group-technology-wind"),
+		),
+	).toHaveTextContent("wind");
+	expect(
+		await screen.findByTestId(
+			community
+				? gridTestId.textFilterInstanceInput(technologyFilter)
+				: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
+		),
+	).toBeInTheDocument();
+});
+
+test("a numeric column with a class of its own stays right-aligned", async () => {
+	// Act
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					field: "capacity",
+					headerName: "Capacity",
+					numeric: true,
+					cellClass: "font-medium",
+				},
+			]}
+			rows={PLANTS}
+		/>,
+	);
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	).toHaveClass("ag-right-aligned-cell", "tabular-nums", "font-medium");
+});
+
+test("no rows shows the page's empty state in place of the grid", async () => {
+	// Act
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[]}
+			empty={<p>Nothing planted</p>}
+		/>,
+	);
+
+	// Assert
+	expect(await screen.findByText("Nothing planted")).toBeInTheDocument();
+	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
 });

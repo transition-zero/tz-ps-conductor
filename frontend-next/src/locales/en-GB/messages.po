@@ -23,11 +23,11 @@ msgstr "Dark"
 msgid "Light"
 msgstr "Light"
 
-#: src/ui/data-table.tsx
+#: src/components/data-grid/data-grid.tsx
 msgid "No rows to show"
 msgstr "No rows to show"
 
-#: src/ui/data-table.tsx
+#: src/components/data-grid/data-grid.tsx
 msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
 

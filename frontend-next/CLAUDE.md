@@ -117,6 +117,19 @@ Change a row there and in this table together.
   `main` with nothing else in it.** Another epic that needs it waits for that PR or
   merges it in, and never adds its own copy.
 
+## Grids
+
+Every table is `DataGrid<TRow>` from `src/components/data-grid/`, ported from
+`frontend/src/lib/data-grid/` and kept to its names, so the rest of that wrapper (cell
+ranges, clipboard, editors, export, selection) is ported into it as a page needs it. It
+is the one directory under `src/components`.
+
+- Columns take edition-neutral options (`DataGridColumn`). Never pass an enterprise
+  option through.
+- **AG Grid's modules are registered once, through `edition.ts`,** by `main.tsx` and
+  `src/test/setup.ts`; no grid takes a `modules` prop. `edition.ts` is the seam a
+  licensed build replaces. Add a module there when a wrapper option needs it.
+
 ## Text and formatting
 
 The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
