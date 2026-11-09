@@ -3,7 +3,6 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { isBetaOn, useIsBetaOn } from "#/features/beta/beta-mode";
 import { toastProblem } from "#/features/forms/problem";
 import { NetworksGrid } from "#/features/networks/networks-grid";
 import {
@@ -41,9 +40,7 @@ export async function loadProjectPage(
 	queryClient: QueryClient,
 	project: string,
 ): Promise<void> {
-	if (isBetaOn("workflows")) {
-		prefetchProjectWorkflowRuns(queryClient, project);
-	}
+	prefetchProjectWorkflowRuns(queryClient, project);
 	try {
 		const [, networks] = await Promise.all([
 			queryClient.ensureQueryData(getGetProjectSuspenseQueryOptions(project)),
@@ -69,7 +66,6 @@ export function ProjectPage({ project }: { project: string }) {
 	);
 	const updateProject = useUpdateProject();
 	const reserved = isReservedProject(project);
-	const isWorkflowsOn = useIsBetaOn("workflows");
 
 	const describe = async (description: string) => {
 		try {
@@ -115,7 +111,7 @@ export function ProjectPage({ project }: { project: string }) {
 				</PageHeaderActions>
 			</PageHeader>
 			<NetworksGrid project={project} networks={networks.items} />
-			{isWorkflowsOn && <ProjectWorkflowRuns key={project} project={project} />}
+			<ProjectWorkflowRuns key={project} project={project} />
 		</PageBody>
 	);
 }

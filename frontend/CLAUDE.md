@@ -274,7 +274,6 @@ them is a review finding. Paths are under `src/`.
 | A pop-out tool beside a field's input | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
 | A `capital_cost` from an overnight cost | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper`, `BulkCostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |
 | A newer release, as a banner | `UpdateBanner`, `isInDesktopApp`, `DesktopBridge` | `features/updates/update-banner`, `desktop-bridge` |
-| The gate of a beta page, link or control, by its name in `BETA_FEATURES`: `isBetaOn` in a loader, `useIsBetaOn` in a component | `isBetaOn`, `useIsBetaOn`, `BETA_FEATURES` | `features/beta/beta-mode` |
 | A version's summary | `VersionSummary` | `features/versions/version-summary` |
 | A version's name and the only queries for its body | `VersionRef`, `versionBodyQueryOptions`, `versionBodySuspenseQueryOptions` | `features/versions/version-body` |
 | A link to a version's page | `VersionLink` | `features/versions/version-link` |

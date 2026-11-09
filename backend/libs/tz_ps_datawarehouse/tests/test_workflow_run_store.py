@@ -513,3 +513,57 @@ def test_two_runs_created_at_one_time_take_one_order_on_every_page(
 
     # Assert
     assert [run.run_id for page in pages for run in page] == ["b", "a"]
+
+
+_LATEST_IN_DEMO = WorkflowRunFilter(project="Demo", is_latest_of_each_workflow=True)
+
+
+def _build_workflow_row(run_id: str, workflow_name: str | None, seconds: int) -> dict[str, Any]:
+    created_at = _STARTED + timedelta(seconds=seconds)
+    return {**_build_run_row(run_id, created_at), "workflow_name": workflow_name}
+
+
+def test_the_latest_run_of_each_workflow_is_listed_newest_first_and_no_run_of_no_workflow(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("raise-1", "raise-gas", 0))
+    write_workflow_run_row(_build_workflow_row("price-1", "price-check", 1))
+    write_workflow_run_row(_build_workflow_row("raise-2", "raise-gas", 2))
+    write_workflow_run_row(_build_workflow_row("unnamed", None, 3))
+
+    # Act
+    listed = store.list(_LATEST_IN_DEMO)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["raise-2", "price-1"]
+    assert store.read_count(_LATEST_IN_DEMO) == 2
+
+
+def test_one_workflow_name_in_two_projects_is_two_workflows(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("demo", "raise-gas", 0))
+    write_workflow_run_row({**_build_workflow_row("other", "raise-gas", 1), "project": "Other"})
+    write_workflow_run_row({**_build_workflow_row("none", "raise-gas", 2), "project": None})
+
+    # Act
+    listed = store.list(WorkflowRunFilter(is_latest_of_each_workflow=True))
+
+    # Assert
+    assert [run.run_id for run in listed] == ["none", "other", "demo"]
+
+
+def test_of_two_runs_of_a_workflow_created_at_one_time_the_one_listed_first_is_its_latest(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    for run_id in ("a", "b"):
+        write_workflow_run_row(_build_workflow_row(run_id, "raise-gas", 0))
+
+    # Act
+    listed = store.list(_LATEST_IN_DEMO)
+
+    # Assert
+    assert [run.run_id for run in listed] == [store.list(_DEMO)[0].run_id] == ["b"]
