@@ -8,6 +8,15 @@ import {
 } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
+import {
+	getGetNetworkQueryOptions,
+	useDeleteNetworkSeriesItem,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -16,6 +25,7 @@ import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { typeMaps } from "#/features/components/type-label";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
+import { track } from "#/features/product-tips/track";
 import { LineChart } from "#/lib/chart/line-chart";
 import {
 	type CellRange,
@@ -25,15 +35,6 @@ import {
 	type GridCell,
 } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
-import {
-	getGetNetworkQueryOptions,
-	useDeleteNetworkSeriesItem,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
 	AlertDialog,
@@ -93,6 +94,7 @@ import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";
 import { ifMatch, settle } from "./series-write";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
+import { outputTable, trackSeriesWritten } from "./track-series";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
 import { saveCsv } from "./wide-series-actions";
 
@@ -401,7 +403,12 @@ function SeriesBoard({
 				)}
 				<div className="ms-auto flex items-center gap-2">
 					{held !== undefined && !draftOnly && (
-						<DownloadMenu component={component} field={field} series={saved} />
+						<DownloadMenu
+							type={type}
+							component={component}
+							field={field}
+							series={saved}
+						/>
 					)}
 					<Button onClick={onClose}>Done</Button>
 				</div>
@@ -670,14 +677,31 @@ function SeriesEditor({
 }
 
 function DownloadMenu({
+	type,
 	component,
 	field,
 	series,
 }: {
+	type: string;
 	component: string;
 	field: FieldDescription;
 	series: NetworkSeriesItem | undefined;
 }) {
+	const downloadCsv = (held: NetworkSeriesItem) => {
+		saveCsv(
+			`${component}-${field.name}.csv`,
+			writeSeriesCsv(
+				seriesHeader(field.name, field.unit),
+				held.timesteps,
+				held.values,
+			),
+		);
+		if (field.is_output) {
+			track("results_downloaded", {
+				table: outputTable(type, field.name),
+			});
+		}
+	};
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -688,17 +712,7 @@ function DownloadMenu({
 			<DropdownMenuContent align="end">
 				<DropdownMenuItem
 					disabled={series === undefined}
-					onClick={() =>
-						series &&
-						saveCsv(
-							`${component}-${field.name}.csv`,
-							writeSeriesCsv(
-								seriesHeader(field.name, field.unit),
-								series.timesteps,
-								series.values,
-							),
-						)
-					}
+					onClick={() => series && downloadCsv(series)}
 				>
 					<DownloadSimpleIcon />
 					Download CSV
@@ -805,6 +819,7 @@ function RemoveSeries({
 			toast.error(problem?.detail ?? "Could not remove the series.");
 			return;
 		}
+		trackSeriesWritten("series_edited", [type]);
 		await settle(queryClient, { project, name: network });
 		setAsking(false);
 		toast.success(`Removed the ${attribute} series of ${component}.`);

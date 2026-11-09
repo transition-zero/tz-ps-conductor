@@ -1,6 +1,6 @@
-import type { ComponentBatch } from "#/sdk/generated/model/componentBatch";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentOperation } from "#/sdk/generated/model/componentOperation";
+import type { ComponentBatch } from "@tz-ps-composer/sdk/generated/model/componentBatch";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentOperation } from "@tz-ps-composer/sdk/generated/model/componentOperation";
 
 // `type` is the url token; `name` is the component's name in the saved version, or a
 // create's own name, whatever the draft renames it to.
@@ -56,8 +56,6 @@ export interface DraftRow {
 	status?: RowStatus;
 	changed: readonly string[];
 }
-
-export const componentBody = (row: DraftRow) => row.body;
 
 export function emptyDraft(baseVersion: string): Draft {
 	return { baseVersion, entries: [] };

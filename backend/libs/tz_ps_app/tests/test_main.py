@@ -20,6 +20,7 @@ from typing import Any, NamedTuple
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from tz_ps_app import __main__ as app_main
 from tz_ps_app.__main__ import (
     ROOT_IN_USE_EXIT_CODE,
     build_parser,
@@ -27,6 +28,7 @@ from tz_ps_app.__main__ import (
     configure_run,
     main,
 )
+from tz_ps_ports import MeasuresWritten
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_composer.dependencies import (
@@ -589,3 +591,35 @@ def test_a_root_another_process_holds_is_reported_as_a_startup_failed_event(
     failure = _read_startup_failed(second)
     assert failure["reason"] == "StorageRootInUseError"
     assert str(root.resolve()) in failure["detail"]
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_backfill_measures_reports_how_many_runs_gained_measures(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    written = [MeasuresWritten("run-1", ("supply",)), MeasuresWritten("run-2", ())]
+    monkeypatch.setattr(app_main, "run_measures_backfill", lambda: written)
+
+    # Act
+    main(["backfill-measures", "--root", str(tmp_path)])
+
+    # Assert
+    assert capsys.readouterr().out == "Added measures to 1 run(s)\n"
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_backfill_measures_names_each_run_that_failed_and_exits_1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    written = [MeasuresWritten("run-1", (), "OSError: disk full")]
+    monkeypatch.setattr(app_main, "run_measures_backfill", lambda: written)
+
+    # Act
+    with pytest.raises(SystemExit) as exit_info:
+        main(["backfill-measures", "--root", str(tmp_path)])
+
+    # Assert
+    assert exit_info.value.code == app_main.BACKFILL_FAILED_EXIT_CODE
+    assert "run-1 gained no measures: OSError: disk full" in capsys.readouterr().err

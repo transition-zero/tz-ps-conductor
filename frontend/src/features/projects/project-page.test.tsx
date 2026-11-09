@@ -1,20 +1,20 @@
-import { delay, http } from "msw";
-import { expect, test } from "vitest";
-import { gridEdition } from "#/lib/data-grid";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsQueryKey } from "#/sdk/generated/components/components";
-import { getGetNetworkQueryKey } from "#/sdk/generated/networks/networks";
+import { getListComponentsQueryKey } from "@tz-ps-composer/sdk/generated/components/components";
+import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { delay, http } from "msw";
+import { expect, test } from "vitest";
+import { gridEdition } from "#/lib/data-grid";
+import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	network,
 	networkPage,
@@ -33,6 +33,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 function projectWith(name: string, networks: ReturnType<typeof network>[]) {
 	const record = project(name, { description: "Hourly ES+PT" });
@@ -1097,4 +1098,46 @@ test("a project deleted with its networks leaves none of their component lists c
 			.map(({ queryKey }) => String(queryKey[0]))
 			.filter((key) => key.includes("/components")),
 	).toEqual([kept[0]]);
+});
+
+test("a rename sends project_renamed once, with no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const before = project("Iberia 2035");
+	const after = project("Iberia 2040");
+	server.use(
+		getListProjectsMockHandler(projectPage([project("_unassigned"), before])),
+		getGetProjectMockHandler(before),
+		getListNetworksMockHandler(networkPage([])),
+		getUpdateProjectMockHandler(after),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await rename("Iberia 2040");
+
+	// Assert
+	await screen.findByText("Renamed Iberia 2035 to Iberia 2040.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("project_renamed");
+});
+
+test("a delete sends project_deleted once, with no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	iberiaWithTwoNetworks();
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	const dialog = await openDeleteFromHeader();
+
+	// Act
+	await userEvent.type(
+		dialog.getByLabelText("Type Iberia 2035 to confirm"),
+		"Iberia 2035",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await screen.findByText("Deleted Iberia 2035.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("project_deleted");
 });

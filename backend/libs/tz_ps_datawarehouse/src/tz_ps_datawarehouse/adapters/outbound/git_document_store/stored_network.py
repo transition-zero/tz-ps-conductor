@@ -215,6 +215,7 @@ def build_record(
         timesteps=tuple(str(label) for label in document.get("timesteps") or ()),
         description=str(document.get("description") or ""),
         constraints=tuple(document.get("constraints") or ()),
+        derived_values=tuple(document.get("derived_values") or ()),
         component_counts=_count_components_by_type(document),
     )
 

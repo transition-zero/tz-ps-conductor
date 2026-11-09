@@ -46,7 +46,7 @@ from tz_ps_testing.solved_handover import write_solved_handover
 
 from tz_ps_composer.dependencies import build_object_store, get_warehouse
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.memory]
 
 SNAPSHOTS = 8_760
 """One year of hourly values, which is the size #208 §11 names."""

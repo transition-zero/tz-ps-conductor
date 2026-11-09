@@ -1,16 +1,16 @@
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import { generateTimesteps } from "#/features/networks/timesteps";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import { generateTimesteps } from "#/features/networks/timesteps";
 import {
 	component,
 	componentPage,
@@ -77,7 +77,10 @@ const SAVED: Record<string, ComponentBody[]> = {
 
 const HOURLY_YEAR = generateTimesteps({
 	start: "2030-01-01T00:00",
-	end: "2030-12-31T23:00",
+	connector: "for",
+	length: "1",
+	lengthUnit: "years",
+	until: "",
 	every: "1",
 	unit: "hours",
 });
@@ -351,7 +354,10 @@ test("an axis that steps every 3 hours notes that PyPSA counts each timestep as 
 	arrange({
 		timesteps: generateTimesteps({
 			start: "2030-01-01T00:00",
-			end: "2030-12-31T21:00",
+			connector: "for",
+			length: "1",
+			lengthUnit: "years",
+			until: "",
 			every: "3",
 			unit: "hours",
 		}),

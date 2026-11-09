@@ -195,9 +195,7 @@ class IncomingSeries:
     ) -> None:
         if not self.rows:
             return
-        driver = (await connection.get_raw_connection()).driver_connection
-        if driver is None or not driver.is_in_transaction():
-            raise RuntimeError("a COPY outside the save's transaction would commit on its own")
+        driver = await get_transaction_driver(connection)
         chunks = _iterate_copy_chunks(self.rows, network_id, version_number)
         await driver.copy_to_table(
             VALUE.name,
@@ -205,6 +203,15 @@ class IncomingSeries:
             columns=list(_COPIED_COLUMNS),
             format="binary",
         )
+
+
+async def get_transaction_driver(connection: AsyncConnection) -> Any:
+    """The asyncpg connection under ``connection``, for a ``COPY``. Raises RuntimeError when no
+    transaction is open, because a ``COPY`` outside the save's transaction commits on its own."""
+    driver = (await connection.get_raw_connection()).driver_connection
+    if driver is None or not driver.is_in_transaction():
+        raise RuntimeError("a COPY outside the save's transaction would commit on its own")
+    return driver
 
 
 async def _iterate_in_a_worker_thread(chunks: Iterator[bytes]) -> AsyncIterator[bytes]:

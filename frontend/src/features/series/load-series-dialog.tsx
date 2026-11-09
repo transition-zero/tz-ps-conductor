@@ -1,13 +1,13 @@
 import { useStore } from "@tanstack/react-form";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
 import { type RefObject, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl } from "#/features/forms/field-message";
 import { type ChartPoints, LineChart } from "#/lib/chart/line-chart";
 import { formatNumber, plural } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
 import { Button } from "#/ui/components/button";
 import {
 	DialogDescription,
@@ -42,6 +42,7 @@ import {
 import { FitSection } from "./fit-section";
 import type { SeriesAddress } from "./series-read";
 import { SaveProblems, SeriesWriteDialog, useSeriesSave } from "./series-save";
+import { trackSeriesWritten } from "./track-series";
 
 export const MAX_BYTES = 50_000_000;
 
@@ -233,6 +234,7 @@ function LoadSeries({
 				if (outcome === "unchanged") {
 					toast("Nothing changed.");
 				} else if (outcome === "saved") {
+					trackSeriesWritten("series_uploaded", [address.type]);
 					toast.success(`Loaded ${attribute} for ${component}.`);
 				}
 				if (outcome !== "refused") {
