@@ -621,7 +621,10 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   through the step's return type, so a tuple, an Enum member and a frozen model come back
   as they were. A `model` node is `{"class": "<module>.<qualname>", "fields": {...}}`. The
   read builds the member of the return type that has that class, with `model_construct`,
-  so no validator runs again; a `model` node with no `class` is malformed. Nothing is
+  so no validator runs again; a `model` node with no `class` is malformed. A class that is
+  not a member is imported by that name, so the read runs its module's top-level code, and
+  is built only when it is a subclass of a member. A class defined in a function, or one
+  that is not such a subclass, raises `UnreadableOutputError` at the read. Nothing is
   pickled. A step that kept no output, a RECOMPUTE step or one that failed, raises
   `StepOutputNotRecordedError`. A plain value holds only finite floats, so an infinity or a
   NaN in a RECORD step's output fails the step with `UnsupportedValueError`: JSON holds
