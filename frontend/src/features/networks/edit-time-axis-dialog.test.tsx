@@ -187,6 +187,23 @@ test("with no input series, Edit time axis opens on the current axis and replace
 	expect(await timeAxisOf().findByText("2030-01-02 23:00")).toBeInTheDocument();
 });
 
+test("an hourly axis opened with until shows its last timestep as the end", async () => {
+	// Arrange
+	serveAxis(DAY);
+	const dialog = await openEditor();
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByLabelText("A length or an end date"),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: "until" }));
+
+	// Assert
+	expect(within(dialog).getByLabelText("End date")).toHaveValue(
+		"2030-01-01T23:00",
+	);
+});
+
 test("Edit time axis states the current axis under its title", async () => {
 	// Arrange
 	serveAxis(

@@ -793,8 +793,8 @@ test.each<[string, Axis, string, string[]]>([
 		["2030-01-15 00:00", "2030-04-15 00:00"],
 	],
 	[
-		"an hourly step until a date runs to the last hour of that day",
-		{ start: "2030-01-01T21:00", until: "2030-01-01" },
+		"an hourly step until a time ends on the step at that time",
+		{ start: "2030-01-01T21:00", until: "2030-01-01T23:00" },
 		"3 steps · 2030-01-01 21:00 to 2030-01-01 23:00",
 		["2030-01-01 21:00", "2030-01-01 22:00", "2030-01-01 23:00"],
 	],
@@ -802,7 +802,7 @@ test.each<[string, Axis, string, string[]]>([
 		"a step of 10 minutes counts six an hour",
 		{
 			start: "2030-01-01T23:00",
-			until: "2030-01-01",
+			until: "2030-01-01T23:55",
 			every: "10",
 			unit: "minutes",
 		},
@@ -933,7 +933,7 @@ test("a month step until a date past the limit is marked on the end date", async
 test.each<[string, Axis, string, string]>([
 	[
 		"an end date before the start",
-		{ start: "2030-01-02T00:00", until: "2030-01-01" },
+		{ start: "2030-01-02T00:00", until: "2030-01-01T23:00" },
 		"End date",
 		"The end date is before the start.",
 	],
@@ -983,6 +983,37 @@ test.each<[string, Axis, string, string]>([
 	},
 	15_000,
 );
+
+test("the end date takes a time when the start does, and keeps its day across a step change", async () => {
+	// Arrange
+	const dialog = await openDialog();
+	await chooseAxis(dialog, "Define");
+	await pick(dialog, "A length or an end date", "until");
+	const end = () => within(dialog).getByLabelText("End date");
+
+	// Assert
+	expect(within(dialog).getByLabelText("Starts")).toHaveAttribute(
+		"type",
+		"datetime-local",
+	);
+	expect(end()).toHaveAttribute("type", "datetime-local");
+	expect((end() as HTMLInputElement).value).toMatch(/^\d{4}-12-31T23:00$/);
+
+	// Act
+	await pick(dialog, "Step", "Daily");
+
+	// Assert
+	expect(end()).toHaveAttribute("type", "date");
+	expect((end() as HTMLInputElement).value).toMatch(/^\d{4}-12-31$/);
+
+	// Act
+	await pick(dialog, "Step", "Custom");
+	await pick(dialog, "Every unit", "minutes");
+
+	// Assert
+	expect(end()).toHaveAttribute("type", "datetime-local");
+	expect((end() as HTMLInputElement).value).toMatch(/^\d{4}-12-31T23:59$/);
+}, 15_000);
 
 test("until shows an end date on the same row, and for brings back the unit chosen before", async () => {
 	// Arrange
@@ -1273,7 +1304,10 @@ test("None says there is no time axis yet, and sends none even after one was def
 	const sent = createScratch();
 	const dialog = await openDialog();
 	await typeName(dialog, "scratch");
-	await defineAxis(dialog, { start: "2030-01-02T00:00", until: "2030-01-01" });
+	await defineAxis(dialog, {
+		start: "2030-01-02T00:00",
+		until: "2030-01-01T23:00",
+	});
 
 	// Act
 	await chooseAxis(dialog, "None");

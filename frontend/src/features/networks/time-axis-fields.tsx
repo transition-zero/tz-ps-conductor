@@ -28,6 +28,7 @@ import {
 	defaultSpan,
 	everyProblem,
 	generateTimesteps,
+	isUnderADay,
 	type LengthUnit,
 	labelsProblem,
 	lengthProblem,
@@ -98,8 +99,6 @@ function labelsFileProblem(
 	}
 	return "problem" in labels ? labels.problem : labelsProblem(labels.labels);
 }
-
-const isUnderADay = (unit: Unit) => unit === "minutes" || unit === "hours";
 
 const CONNECTOR_ITEMS: { value: Connector; label: string }[] = [
 	{ value: "for", label: "for" },
@@ -239,10 +238,23 @@ export const TimeAxisFields = withFieldGroup({
 		const titleId = useId();
 		const inMode = (mode: AxisMode) => group.getFieldValue("mode") === mode;
 		const values = () => group.state.values;
-		const dropTimeOfDay = (next: Unit) => {
-			const start = values().start;
-			if (isUnderADay(values().unit) && !isUnderADay(next) && start !== "") {
+		// A date end covers its whole day, so it gains 23:59, not 00:00, to keep that day.
+		const fitTimesOfDay = (next: Unit) => {
+			const { start, until, unit } = values();
+			if (isUnderADay(unit) === isUnderADay(next)) {
+				return;
+			}
+			if (isUnderADay(next)) {
+				if (until !== "") {
+					group.setFieldValue("until", `${until}T23:59`);
+				}
+				return;
+			}
+			if (start !== "") {
 				group.setFieldValue("start", `${start.slice(0, 10)}T00:00`);
+			}
+			if (until !== "") {
+				group.setFieldValue("until", until.slice(0, 10));
 			}
 		};
 		const fitLengthUnit = (step: Unit) => {
@@ -445,21 +457,38 @@ export const TimeAxisFields = withFieldGroup({
 													}}
 												>
 													{(field) => (
-														<FieldControl
-															error={shownError(undefined, field.state.meta)}
+														<group.Subscribe
+															selector={(state) => state.values.unit}
 														>
-															<Input
-																aria-label="End date"
-																type="date"
-																className="w-40 bg-background"
-																value={field.state.value}
-																onBlur={field.handleBlur}
-																onChange={(event) => {
-																	onEdit();
-																	field.handleChange(event.target.value);
-																}}
-															/>
-														</FieldControl>
+															{(unit) => (
+																<FieldControl
+																	error={shownError(
+																		undefined,
+																		field.state.meta,
+																	)}
+																>
+																	<Input
+																		aria-label="End date"
+																		type={
+																			isUnderADay(unit)
+																				? "datetime-local"
+																				: "date"
+																		}
+																		className={
+																			isUnderADay(unit)
+																				? "w-46 bg-background"
+																				: "w-40 bg-background"
+																		}
+																		value={field.state.value}
+																		onBlur={field.handleBlur}
+																		onChange={(event) => {
+																			onEdit();
+																			field.handleChange(event.target.value);
+																		}}
+																	/>
+																</FieldControl>
+															)}
+														</group.Subscribe>
 													)}
 												</group.Field>
 											)
@@ -487,7 +516,7 @@ export const TimeAxisFields = withFieldGroup({
 												onChange={(choice) => {
 													onEdit();
 													if (choice !== "Custom") {
-														dropTimeOfDay(PRESETS[choice].unit);
+														fitTimesOfDay(PRESETS[choice].unit);
 														fitLengthUnit(PRESETS[choice].unit);
 														group.setFieldValue("unit", PRESETS[choice].unit);
 														group.setFieldValue("every", PRESETS[choice].every);
@@ -559,7 +588,7 @@ export const TimeAxisFields = withFieldGroup({
 																onChange={(next) => {
 																	onEdit();
 																	touch("every");
-																	dropTimeOfDay(next);
+																	fitTimesOfDay(next);
 																	if (
 																		next === "minutes" &&
 																		everyProblem(

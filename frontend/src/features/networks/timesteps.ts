@@ -245,7 +245,14 @@ export interface AxisStep {
 	unit: Unit;
 }
 
-/** `start` is `YYYY-MM-DDTHH:MM`, as a `datetime-local` input writes it; `until` a date. */
+export const isUnderADay = (unit: Unit) =>
+	unit === "minutes" || unit === "hours";
+
+/**
+ * `start` is `YYYY-MM-DDTHH:MM`, as a `datetime-local` input writes it. `until` is the
+ * same when the step is under a day, and its last step is at or before it; otherwise it
+ * is a date, and its last step is on or before that day.
+ */
 export interface AxisSpan extends AxisStep {
 	start: string;
 	connector: Connector;
@@ -282,23 +289,29 @@ export function untilProblem(span: AxisSpan): string | undefined {
 	if (span.connector !== "until") {
 		return undefined;
 	}
-	if (
-		!DATE.test(span.until) ||
-		parseLabel(`${span.until}T00:00`) === undefined
-	) {
+	const until = untilMoment(span);
+	if (until === undefined) {
 		return "Enter the end date.";
 	}
-	return startProblem(span) === undefined &&
-		span.until < span.start.slice(0, 10)
-		? "The end date is before the start."
-		: undefined;
+	const first = parseLabel(span.start);
+	const isBefore = isUnderADay(span.unit)
+		? first !== undefined && until < first
+		: startProblem(span) === undefined && span.until < span.start.slice(0, 10);
+	return isBefore ? "The end date is before the start." : undefined;
+}
+
+function untilMoment(span: AxisSpan): number | undefined {
+	if (isUnderADay(span.unit)) {
+		return parseLabel(span.until);
+	}
+	return DATE.test(span.until) ? parseLabel(`${span.until}T00:00`) : undefined;
 }
 
 // The first moment past the axis: a step before it is on the axis, one at it is not.
 function stopOf(span: AxisSpan, first: number): number {
 	return span.connector === "for"
 		? addLength(first, Number(span.length), span.lengthUnit)
-		: (parseLabel(`${span.until}T00:00`) ?? first) + DAY;
+		: (untilMoment(span) ?? first) + (isUnderADay(span.unit) ? 1 : DAY);
 }
 
 export interface AxisPlan {
@@ -436,7 +449,9 @@ export function spanOf(labels: readonly string[]): AxisSpan | undefined {
 	}
 	const last = found.at(labels.length - 1);
 	const next = found.at(labels.length);
-	const lastDay = label(last).slice(0, 10);
+	const until = isUnderADay(found.unit)
+		? label(last).replace(" ", "T")
+		: label(last).slice(0, 10);
 	const step = { every: found.every, unit: found.unit };
 	const start = label(found.first).replace(" ", "T");
 	for (const unit of lengthUnitsFor(found.unit).reverse()) {
@@ -451,21 +466,19 @@ export function spanOf(labels: readonly string[]): AxisSpan | undefined {
 				connector: "for",
 				length: String(length),
 				lengthUnit: unit,
-				until: lastDay,
+				until,
 			};
 		}
 	}
-	const stop = (parseLabel(`${lastDay}T00:00`) ?? last) + DAY;
-	return stop <= next
-		? {
-				...step,
-				start,
-				connector: "until",
-				length: "1",
-				lengthUnit: "years",
-				until: lastDay,
-			}
-		: undefined;
+	const byEnd: AxisSpan = {
+		...step,
+		start,
+		connector: "until",
+		length: "1",
+		lengthUnit: "years",
+		until,
+	};
+	return stopOf(byEnd, found.first) <= next ? byEnd : undefined;
 }
 
 export function labelsProblem(labels: readonly string[]): string | undefined {
@@ -481,7 +494,7 @@ export function defaultSpan(): AxisSpan {
 		connector: "for",
 		length: "1",
 		lengthUnit: "years",
-		until: `${year}-12-31`,
+		until: `${year}-12-31T23:00`,
 		every: "1",
 		unit: "hours",
 	};
