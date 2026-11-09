@@ -3229,6 +3229,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network cannot be read by this deployment's model. The problem
+            document names the record; the listing reports no projects until it is
+            repaired or removed.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:
@@ -3288,6 +3296,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network in the project cannot be read by this deployment's model.
+            The problem document names the record.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:
@@ -3334,6 +3349,14 @@ paths:
           description: >-
             Validation error (`validation-failed`): an empty body, or a new name that is
             `_unassigned`, blank, padded or not addressable.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network in the project cannot be read by this deployment's model.
+            The problem document names the record. The change was saved; only the
+            answer could not be built.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

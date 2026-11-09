@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -119,3 +120,13 @@ def _(lifecycle_context: LifecycleContext, count: str) -> None:
     body = _body(lifecycle_context)
     assert body["network_count"] == int(count), body
     assert body["last_updated_at"] == _network_updated_at(lifecycle_context, body["name"]), body
+
+
+@when(parsers.parse('the stored file of network "{network}" is unreadable'))
+def _(network: str) -> None:
+    (stored,) = [
+        path
+        for path in (Path.home() / "tz-ps-composer").rglob("*.json")
+        if network in path.read_text()
+    ]
+    stored.write_text('{"network": {}}')

@@ -326,7 +326,7 @@ def create_project(
     "/projects",
     operation_id="list_projects",
     response_model=schemas.ProjectPage,
-    responses=schemas.build_problem_responses(422, 503),
+    responses=schemas.build_problem_responses(422, 500, 503),
     tags=["projects"],
     description=(
         "List the projects, by name, or with sort=-last_updated_at the one whose last "
@@ -363,7 +363,7 @@ def list_projects(
     "/projects/{project}",
     operation_id="get_project",
     response_model=schemas.Project,
-    responses=schemas.build_problem_responses(404, 503),
+    responses=schemas.build_problem_responses(404, 500, 503),
     tags=["projects"],
 )
 def get_project(project: ProjectSegment, projects: ProjectsDep) -> schemas.Project:
@@ -376,7 +376,7 @@ def get_project(project: ProjectSegment, projects: ProjectsDep) -> schemas.Proje
     "/projects/{project}",
     operation_id="update_project",
     response_model=schemas.Project,
-    responses=schemas.build_problem_responses(404, 409, 422, 503),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
     tags=["projects"],
     description=(
         "Rename a project, change its description, or both in one write. A rename moves "
@@ -498,7 +498,10 @@ def list_all_networks(
     limit: PageLimit = 50,
     offset: PageOffset = 0,
 ) -> schemas.NetworkSummaryPage:
-    by_key = sorted(projects.list_network_records(), key=lambda record: record.key)
+    by_key = sorted(
+        projects.list_network_records(),
+        key=lambda record: (serialize_project_name(record.key.project), record.key.name),
+    )
     newest_first = sorted(by_key, key=lambda record: record.version.created_at, reverse=True)
     return schemas.NetworkSummaryPage(
         items=[_build_network_summary(record) for record in newest_first[offset : offset + limit]],

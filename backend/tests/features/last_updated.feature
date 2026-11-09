@@ -25,8 +25,8 @@ Feature: Listing networks and projects by when they were last updated
     Then the network listing reads "acme"/"baseline", "zeta"/"central"
     And listed network "acme"/"baseline" was updated when the run's output version was recorded
 
-  Scenario: The network listing pages, counts every network and leaves out the time axis
-    Given a running API against an empty warehouse
+  Scenario Outline: The network listing pages, counts every network and leaves out the time axis
+    Given a running API against an empty <backend> warehouse
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework with timesteps "t1, t2, t3"
     And the clock passes a whole second
@@ -37,8 +37,14 @@ Feature: Listing networks and projects by when they were last updated
     And the network listing reports 2 networks in total
     And every listed network counts 3 snapshots and holds no time axis
 
-  # The creation order also lists acme first by time, so the scenario holds on a warehouse
-  # that dates to the microsecond, where the pinned date changes nothing.
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  # The creation order is the reverse of the listing, so the scenario holds on a warehouse
+  # that dates to the microsecond, where the pinned date changes nothing. "Beta" sorts
+  # before "_unassigned", and the stored name of the Unassigned project, "", before both.
   Scenario: Two networks updated in the same second list by project, then name
     Given a running API against an empty versioned warehouse
     And git dates every commit to the same second
@@ -47,8 +53,11 @@ Feature: Listing networks and projects by when they were last updated
     And project "acme" is created
     And network "later" is created in "acme" on the "pypsa" framework
     And network "early" is created in "acme" on the "pypsa" framework
+    And network "loose" is created in "_unassigned" on the "pypsa" framework
+    And project "Beta" is created
+    And network "solo" is created in "Beta" on the "pypsa" framework
     And every network is listed
-    Then the network listing reads "acme"/"early", "acme"/"later", "zeta"/"central"
+    Then the network listing reads "Beta"/"solo", "_unassigned"/"loose", "acme"/"early", "acme"/"later", "zeta"/"central"
 
   Scenario: An older version reports when that version was recorded
     Given a running API against an empty versioned warehouse
@@ -84,10 +93,24 @@ Feature: Listing networks and projects by when they were last updated
     When the projects are listed
     Then the project listing reads "_unassigned", "acme", "quiet", "zeta"
 
-  Scenario: A fetched project counts its networks
-    Given a running API against an empty warehouse
+  Scenario Outline: A fetched project counts its networks
+    Given a running API against an empty <backend> warehouse
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
     And project "acme" is fetched
     Then the API answers 200
     And the project counts 1 network and was updated when its network was
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: An unreadable network fails the project listing and names the network
+    Given a running API against an empty unversioned warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the stored file of network "baseline" is unreadable
+    And the projects are listed
+    Then the API answers 500
+    And the problem is a "stored-network-unreadable"
