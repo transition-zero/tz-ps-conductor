@@ -48,11 +48,11 @@ export async function loadReadOnlyVersion(
 		),
 	]);
 	if (network.version_id === version) {
+		const segments = location.pathname.split("/");
+		// Drops `versions/$version` from /projects/$project/networks/$name/versions/$version/…
+		segments.splice(5, 2);
 		throw redirect({
-			href: location.href.replace(
-				`/versions/${encodeURIComponent(version)}`,
-				"",
-			),
+			href: `${segments.join("/")}${location.searchStr}${location.hash && `#${location.hash}`}`,
 			replace: true,
 		});
 	}

@@ -107,12 +107,12 @@ test("an earlier version's map shows the same tabs under the version", async () 
 test("the current version's id redirects to the same tab without the version", async () => {
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: `${NETWORK}/versions/v2/map`,
+		initialLocation: `${NETWORK}/versions/v2/map?x=1`,
 	});
 
 	// Assert
 	expect(await screen.findByRole("heading", { name: "Map" })).toBeVisible();
-	expect(router.state.location.pathname).toBe(`${NETWORK}/map`);
+	expect(router.state.location.href).toBe(`${NETWORK}/map?x=1`);
 	expect(tabs().getByRole("link", { name: "Overview" })).toHaveAttribute(
 		"href",
 		NETWORK,
@@ -175,3 +175,29 @@ test("/projects shows its placeholder inside the shell", async () => {
 	expect(screen.getByText("Coming soon")).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
+
+test.each([
+	["", "Overview"],
+	["/map", "Map"],
+	["/components", "Components"],
+	["/components/Bus", "Components"],
+	["/visualisation", "Visualisation"],
+	["/versions", "History"],
+	["/solve", "Solve"],
+	["/versions/v1", "Overview"],
+	["/versions/v1/map", "Map"],
+	["/versions/v1/components", "Components"],
+	["/versions/v1/components/Bus", "Components"],
+	["/versions/v1/visualisation", "Visualisation"],
+])(
+	"%s shows the %s placeholder under the network's tabs",
+	async (path, title) => {
+		// Act
+		await renderWithRouter({ initialLocation: `${NETWORK}${path}` });
+
+		// Assert
+		expect(await screen.findByRole("heading", { name: title })).toBeVisible();
+		expect(screen.getByText("Coming soon")).toBeVisible();
+		expect(tabs().getAllByRole("link")).toHaveLength(5);
+	},
+);

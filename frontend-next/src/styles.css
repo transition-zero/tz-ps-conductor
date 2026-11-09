@@ -194,7 +194,7 @@
 	}
 }
 
-/* Tab icons: each animated part plays once per hover of its link or button. */
+/* Each plays once per hover, and only while the icon is the link's or button's direct child. */
 .icon-needle,
 .icon-col-1,
 .icon-col-2,

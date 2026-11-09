@@ -2,9 +2,8 @@ import { createLucideIcon } from "lucide-react";
 
 export * from "lucide-react";
 
-// The animated parts carry `className`: lucide passes a node's attributes to React as
-// they are, so `class` would reach the DOM as an unknown prop. Their keyframes are in
-// src/styles.css, keyed on these names and the `lucide-custom-*` class of each icon.
+// Animated parts carry `className`, not `class`: lucide passes a node's attributes to
+// React as they are.
 
 export const CustomGauge = createLucideIcon("custom-gauge", [
 	["path", { d: "m12 14 4-4", className: "icon-needle", key: "needle" }],
