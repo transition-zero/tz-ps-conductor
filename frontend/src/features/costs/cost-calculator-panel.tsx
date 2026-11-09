@@ -1,6 +1,8 @@
 import { CalculatorIcon } from "@phosphor-icons/react";
+import { cn } from "cn";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { withoutGrouping } from "#/features/components/grid/values";
+import { FieldControl } from "#/features/forms/field-message";
 import { axisStep, stepWords } from "#/features/networks/timesteps";
 import { formatNumber } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
@@ -154,6 +156,8 @@ function NumberInput({
 	unit,
 	invalid,
 	label,
+	className,
+	"aria-describedby": describedBy,
 	onChange,
 }: {
 	id: string;
@@ -161,15 +165,19 @@ function NumberInput({
 	unit: string;
 	invalid: boolean;
 	label?: string;
+	className?: string;
+	"aria-invalid"?: boolean | "true" | "false";
+	"aria-describedby"?: string;
 	onChange: (value: string) => void;
 }) {
 	return (
-		<InputGroup className="h-7">
+		<InputGroup className={cn("h-7", className)}>
 			<InputGroupInput
 				id={id}
 				value={value}
 				inputMode="decimal"
 				aria-invalid={invalid}
+				aria-describedby={describedBy}
 				aria-label={label}
 				className="h-full text-end tabular-nums"
 				onChange={(event) => onChange(event.target.value)}
@@ -424,7 +432,13 @@ function Calculator({
 				</Row>
 			)}
 			<Row label="Discount rate" htmlFor={`${id}-rate`}>
-				<div className="flex min-w-0 flex-col gap-1">
+				<FieldControl
+					warning={
+						values.rate !== undefined && values.rate > 1
+							? `${formatNumber(values.rate)} is ${formatNumber(values.rate * 100)} %. For 5 %, enter 0.05.`
+							: undefined
+					}
+				>
 					<NumberInput
 						id={`${id}-rate`}
 						value={rate}
@@ -433,13 +447,7 @@ function Calculator({
 						invalid={invalid.rate}
 						onChange={setRate}
 					/>
-					{values.rate !== undefined && values.rate > 1 && (
-						<p className="text-warning text-xs">
-							{formatNumber(values.rate)} is {formatNumber(values.rate * 100)}{" "}
-							%. For 5 %, enter 0.05.
-						</p>
-					)}
-				</div>
+				</FieldControl>
 			</Row>
 			<Row label="Lifetime" htmlFor={`${id}-lifetime`}>
 				<NumberInput

@@ -430,7 +430,8 @@ export function pypsaSolveOptions(
 		items: [
 			solveOption("solver", "string", {
 				default: "highs",
-				description: "The solver that solves the model.",
+				description:
+					"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
 				allowed_values: solvers,
 			}),
 			solveOption("method", "string", {

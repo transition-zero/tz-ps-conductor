@@ -1340,7 +1340,9 @@ test("the run dialog shows each solve option's description, which it asks the se
 
 	// Assert
 	expect(
-		await dialog.findByText("The solver that solves the model."),
+		await dialog.findByText(
+			"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+		),
 	).toBeVisible();
 });
 

@@ -534,7 +534,9 @@ test("a discount rate above 1 warns that it is a percentage, and is still used",
 	await enterCost(panel, { rate: "5" });
 
 	// Assert
-	expect(panel.getByText("5 is 500 %. For 5 %, enter 0.05.")).toBeVisible();
+	expect(
+		panel.getByRole("textbox", { name: "Discount rate (per unit)" }),
+	).toHaveAccessibleDescription("5 is 500 %. For 5 %, enter 0.05.");
 	expect(panel.getByRole("button", { name: "Use" })).toBeEnabled();
 });
 
