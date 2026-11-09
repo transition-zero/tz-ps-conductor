@@ -197,6 +197,27 @@ test("a CSV of three new generators reviews as three new rows, and Apply adds th
 	).toBeInTheDocument();
 });
 
+test("the review shows the values each new or changed row will write", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	const dialog = await importFile(
+		textFile(
+			"mixed.csv",
+			"name,bus,p_nom,marginal_cost\nG1,ES1,10,2.5\nES1-ccgt,,3500,\n",
+		),
+	);
+
+	// Assert
+	const table = await review(dialog);
+	expect(resultOf(table, "G1")).toHaveTextContent("bus = ES1");
+	expect(resultOf(table, "G1")).toHaveTextContent("p_nom = 10");
+	expect(resultOf(table, "G1")).toHaveTextContent("marginal_cost = 2.5");
+	expect(resultOf(table, "ES1-ccgt")).toHaveTextContent("p_nom = 3,500");
+	expect(resultOf(table, "ES1-ccgt")).not.toHaveTextContent("bus");
+});
+
 test("a row naming a saved component patches only the file's non-empty columns", async () => {
 	// Arrange
 	arrange();
