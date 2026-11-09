@@ -24,12 +24,12 @@ msgid "Light"
 msgstr "Light"
 
 #: src/ui/data-table.tsx
-msgid "Loading…"
-msgstr "Loading…"
-
-#: src/ui/data-table.tsx
 msgid "No rows to show"
 msgstr "No rows to show"
+
+#: src/ui/data-table.tsx
+msgid "Press Enter to sort"
+msgstr "Press Enter to sort"
 
 #: src/components/theme-toggle.tsx
 msgid "System"

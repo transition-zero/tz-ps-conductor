@@ -160,6 +160,70 @@ test("the grid is named by its label", async () => {
 	).toBeInTheDocument();
 });
 
+test("a new label renames the grid", async () => {
+	// Arrange
+	const { rerender } = render(
+		<DataTable aria-label="Before" columns={COLUMNS} rows={PLANTS} />,
+	);
+	await screen.findByRole("grid", { name: "Before" });
+
+	// Act
+	rerender(<DataTable aria-label="After" columns={COLUMNS} rows={PLANTS} />);
+
+	// Assert
+	expect(screen.getByRole("grid", { name: "After" })).toBeInTheDocument();
+});
+
+test("Enter on a cell holding a select moves focus into it", async () => {
+	// Arrange
+	const onRowClick = vi.fn();
+	const withSelect: ColDef<Plant>[] = [
+		{
+			headerName: "Pick",
+			cellRenderer: () => (
+				<select aria-label="Pick">
+					<option>act</option>
+				</select>
+			),
+		},
+	];
+	render(
+		<DataTable
+			aria-label="Plants"
+			columns={withSelect}
+			rows={PLANTS.slice(0, 1)}
+			onRowClick={onRowClick}
+		/>,
+	);
+	const select = await screen.findByRole("combobox", { name: "Pick" });
+
+	// Act
+	(select.closest(".ag-cell") as HTMLElement).focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(select).toHaveFocus();
+	expect(onRowClick).not.toHaveBeenCalled();
+});
+
+test("a sortable header announces its hint in Composer's words", async () => {
+	// Arrange
+	render(
+		<DataTable
+			aria-label="Plants"
+			columns={[{ field: "name", headerName: "Name", sortable: true }]}
+			rows={PLANTS}
+		/>,
+	);
+	const header = await screen.findByRole("columnheader", { name: "Name" });
+
+	// Act
+	header.focus();
+
+	// Assert
+	expect(await screen.findByText(/Press Enter to sort/)).toBeInTheDocument();
+});
+
 test("an empty table says so in Composer's words", async () => {
 	// Act
 	render(<DataTable aria-label="Plants" columns={COLUMNS} rows={[]} />);

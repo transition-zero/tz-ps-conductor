@@ -11,6 +11,7 @@ import {
 	themeQuartz,
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
+import { useEffect, useRef } from "react";
 
 const MODULES = [
 	ClientSideRowModelModule,
@@ -57,10 +58,17 @@ function DataTable<Row>({
 	"aria-label": string;
 }) {
 	const { t } = useLingui();
+	const grid = useRef<AgGridReact<Row>>(null);
+
+	useEffect(() => {
+		grid.current?.api?.setGridAriaProperty("label", label);
+	}, [label]);
 
 	return (
 		<div data-slot="data-table">
 			<AgGridReact<Row>
+				ref={grid}
+				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				modules={MODULES}
 				theme={theme}
 				columnDefs={columns}
@@ -68,11 +76,8 @@ function DataTable<Row>({
 				domLayout="autoHeight"
 				localeText={{
 					noRowsToShow: t`No rows to show`,
-					loadingOoo: t`Loading…`,
+					ariaSortableColumn: t`Press Enter to sort`,
 				}}
-				// shortcut: the label is set once, when the grid is ready; a label that
-				// changes after mount needs an effect on the grid's api.
-				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				rowClass={onRowClick && "cursor-pointer"}
 				onRowClicked={
 					onRowClick &&
@@ -86,8 +91,8 @@ function DataTable<Row>({
 						}
 					})
 				}
-				// The keyboard's row click: Enter on a cell uses the cell's own control
-				// if it has one, as a click there would.
+				// The keyboard's row click: Enter on a cell follows its link or button,
+				// or moves focus into its other control, before it opens the row.
 				onCellKeyDown={({ data, event }: CellKeyDownEvent<Row>) => {
 					const target = event?.target;
 					if (
@@ -100,7 +105,11 @@ function DataTable<Row>({
 					}
 					const control = target.querySelector(OWN_CLICK);
 					if (control instanceof HTMLElement) {
-						control.click();
+						if (control.matches("a, button")) {
+							control.click();
+						} else {
+							control.focus();
+						}
 					} else if (data !== undefined) {
 						onRowClick?.(data);
 					}
