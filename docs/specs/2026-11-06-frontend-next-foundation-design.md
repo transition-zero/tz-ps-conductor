@@ -297,12 +297,14 @@ All sixteen were decided by the owner on 6 Nov 2026.
 
 ### 14. How does E2E start? — **Decided**
 
-- `playwright.config.ts` with a `webServer` that starts a fresh SQLite backend (from the
-  copied `e2e/support/server.ts`) and `vite preview`. The copied server spawns
-  `tz-ps-composer serve`, which serves the bundled `static` (`e2e/support/server.ts:80-88`),
-  so the config points the browser at `vite preview` and lets it proxy `/api`, rather than
-  at the backend's own origin.
-- One smoke spec: the index renders the server's capabilities, in light and in dark.
+- `playwright.config.ts` with a `webServer` that starts a fresh backend on a temporary
+  `GIT` warehouse (from the copied `e2e/support/server.ts`) and `vite preview`. The
+  copied server spawns `tz-ps-composer serve`, which serves the bundled `static`
+  (`e2e/support/server.ts:80-88`), so the config points the browser at `vite preview` and
+  lets it proxy `/api`, rather than at the backend's own origin.
+- One smoke spec: the index offers the other theme, in light and in dark. The
+  capabilities assertion waits for the SDK package; until then the `webServer`'s readiness
+  URL, `/api/capabilities` through the preview's proxy, is the only backend check.
 - No visual baselines yet. Each later epic's e2e rung adds its own at 1440×900.
 - `grid.ts` and `solar.ts` come over only when a spec needs them.
 
@@ -343,7 +345,7 @@ and the prototype's location.
 - `frontend-next/` (new): the generated app, stripped; `package.json`, lockfile,
   `tsconfig.json`, `vite.config.ts`, `biome.json`, `components.json`, `orval.config.ts`,
   `playwright.config.ts`, `Makefile`, `CLAUDE.md`; `src/routes` (`__root`, `_shell`,
-  index), `src/router.tsx`, `src/sdk`, `src/test`, `src/ui`; `scripts/biome-lint.test.ts`; `e2e/support/{server,seed}.ts` and one spec.
+  index), `src/router.tsx`, `src/sdk`, `src/test`, `src/ui`; `scripts/biome-lint.test.ts`; `e2e/support/{server,serve}.ts` and one spec.
 - Root `Makefile`: `install`, `dev`, `lint`, `test`, `check` cover both trees.
 - Root `CLAUDE.md`: one Layout line.
 - `.gitignore`: `!frontend-next/src/**/lib/` and `frontend-next`'s Playwright output.
@@ -360,7 +362,7 @@ and the prototype's location.
 | --- | --- |
 | `frontend-next.yml` `check` and `frontend-next-e2e.yml` green on `main` | the workflows' runs on `main` after rung 4 merges |
 | Root `make check` passes with both trees | `make check` locally and in each rung's PR |
-| `make install` then `make dev` serves :3000 and :5173; :5173 shows the capabilities and the toggle switches light and dark in Figtree | manual on a fresh clone; the smoke spec covers the capabilities in both themes |
+| `make install` then `make dev` serves :3000 and :5173; :5173 shows the capabilities and the toggle switches light and dark in Figtree | manual on a fresh clone; the smoke spec covers the toggle in both themes |
 | The index shows the server's capabilities | the index route's Vitest + MSW test |
 | `pnpm dlx shadcn add <primitive>` writes under `src/ui/components/` and passes Biome and `tsc` with no edits | manual in rung 3's PR, the result recorded in its description |
 | `make -C frontend-next lint` fails on a raw colour or arbitrary value outside `src/ui`, a layer break | `scripts/biome-lint.test.ts` |
