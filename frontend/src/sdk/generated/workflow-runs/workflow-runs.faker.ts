@@ -61,6 +61,7 @@ import {
   WorkflowRunStatus
 } from '../model';
 import type {
+  WorkflowPage,
   WorkflowRun,
   WorkflowRunPage,
   WorkflowRunStepPage
@@ -68,6 +69,8 @@ import type {
 
 
 export const getListWorkflowRunsResponseMock = (overrideResponse: Partial<Extract<WorkflowRunPage, object>> = {}): WorkflowRunPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({id: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), project: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement(Object.values(WorkflowRunStatus)), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), submitted_at: faker.date.past().toISOString().slice(0, 19) + 'Z', started_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), finished_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null])})), total: faker.number.int(), limit: faker.number.int(), offset: faker.number.int(), ...overrideResponse})
+
+export const getListWorkflowsResponseMock = (overrideResponse: Partial<Extract<WorkflowPage, object>> = {}): WorkflowPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), latest_run: {id: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), project: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement(Object.values(WorkflowRunStatus)), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), submitted_at: faker.date.past().toISOString().slice(0, 19) + 'Z', started_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), finished_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null])}})), ...overrideResponse})
 
 export const getGetWorkflowRunResponseMock = (overrideResponse: Partial<Extract<WorkflowRun, object>> = {}): WorkflowRun => ({id: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), project: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement(Object.values(WorkflowRunStatus)), note: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), submitted_at: faker.date.past().toISOString().slice(0, 19) + 'Z', started_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), finished_at: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
 

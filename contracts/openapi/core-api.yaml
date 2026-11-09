@@ -2281,6 +2281,26 @@ components:
         limit: {type: integer}
         offset: {type: integer}
 
+    Workflow:
+      type: object
+      description: >-
+        A workflow that a run of the project names. The server stores no workflow, so a
+        workflow is the name that its runs give it.
+      required: [name, latest_run]
+      properties:
+        name:
+          type: string
+          description: The name of the workflow, as the notebook gave it.
+        latest_run: {$ref: '#/components/schemas/WorkflowRun'}
+
+    WorkflowPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Workflow'}
+
     WorkflowRunStep:
       type: object
       description: >-
@@ -5511,6 +5531,25 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+    get:
+      tags: [workflow-runs]
+      operationId: list_workflows
+      summary: List the workflows of a project, each with its latest run.
+      description: |
+        Each workflow that a run of the project names, with its newest run, newest
+        first. A run that names no workflow is in no workflow. As for
+        list_workflow_runs, a name that the server holds no project for lists the
+        workflows of the runs that name it, and is not a 404.
+      responses:
+        '200':
+          description: The workflows of the project, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowPage'}
 
   /workflow-runs/{id}:
     parameters:

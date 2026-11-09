@@ -209,6 +209,8 @@ export * from './timestepsSummary.ts';
 export * from './updateNetworkSeriesParams.ts';
 export * from './valueType.ts';
 export * from './versionRestore.ts';
+export * from './workflow.ts';
+export * from './workflowPage.ts';
 export * from './workflowRun.ts';
 export * from './workflowRunPage.ts';
 export * from './workflowRunStatus.ts';

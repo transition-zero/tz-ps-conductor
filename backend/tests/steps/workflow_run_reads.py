@@ -176,6 +176,11 @@ def _(lifecycle_context: LifecycleContext, project: str, query: str) -> None:
     _send(lifecycle_context, f"/api/projects/{project}/workflow-runs?{query}")
 
 
+@when(parsers.parse('the workflows of project "{project}" are listed'))
+def _(lifecycle_context: LifecycleContext, project: str) -> None:
+    _send(lifecycle_context, f"/api/projects/{project}/workflows")
+
+
 @when(parsers.parse('workflow run "{label}" is read'))
 def _(
     lifecycle_context: LifecycleContext,
@@ -242,6 +247,29 @@ def _(
 
 
 @then("the workflow run listing holds no run")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["items"] == []
+
+
+@then("the workflow listing reads")
+def _(
+    lifecycle_context: LifecycleContext,
+    workflow_run_reads_context: WorkflowRunReadsContext,
+    datatable: list[list[str]],
+) -> None:
+    labels = {run_id: label for label, run_id in workflow_run_reads_context.run_ids.items()}
+    listed = [
+        {
+            "workflow": workflow["name"],
+            "latest run": labels[workflow["latest_run"]["id"]],
+            "status": workflow["latest_run"]["status"],
+        }
+        for workflow in _body(lifecycle_context)["items"]
+    ]
+    assert listed == _read_rows(datatable), listed
+
+
+@then("the workflow listing holds no workflow")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["items"] == []
 

@@ -752,6 +752,15 @@ class WorkflowRunPage(BaseModel):
     offset: int
 
 
+class Workflow(BaseModel):
+    name: str
+    latest_run: WorkflowRun
+
+
+class WorkflowPage(BaseModel):
+    items: list[Workflow]
+
+
 class WorkflowRunStep(BaseModel):
     step_key: str
     status: StepStatus
