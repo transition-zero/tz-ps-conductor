@@ -696,6 +696,8 @@ DSL (`dsl/run.py`):
 
 Driver interface (`RunDriver`): the same names. Both drivers solve with the real HiGHS solver, selected through the solve options, and poll the run to a terminal state.
 
+Reference values: each comes from a separate build of the template in PyPSA alone (`pypsa.Network.add` for each component, the weightings set on `n.snapshot_weightings`), solved once with `n.optimize(solver_name="highs")` and the scenario's solve options on PyPSA 1.4.0 and HiGHS 1.15.1. `model energy` is the committed file, read with `pypsa.Network(path)`. `unequal weightings` solves with `linearized_unit_commitment=True`, because PyPSA gives no prices for a mixed-integer solve; `gas` still starts twice. Each value is compared with a relative tolerance of 1e-6, because another HiGHS build or thread count can change the last digits. No script is committed: when a template changes, compute its values again this way.
+
 Contract checks: `POST …/runs` answers `422` `/problems/invalid-snapshot-weightings` for an objective weighting of 0, with one error for each snapshot, up to 20, located as `objective[1]` and naming the snapshot's label (decision 14), in `tests/contract/solve_preflight.py`.
 
 ### Sub-issue 6: per-snapshot result measures
@@ -721,7 +723,7 @@ Feature: Per-snapshot measures add up to their totals over weighted snapshots
 
 The `unequal weightings` network makes `gas` start twice, so its `opex` combines costs that use the `objective` weighting with start-up and shut-down costs that use 1.
 
-The reference per-snapshot values are PyPSA's, weighted per decision 6:
+The reference per-snapshot values are PyPSA's, from the `unequal weightings` network built and solved as for sub-issue 5, and weighted per decision 6. Each statistics call passes `round=0`, as Composer's calls do, so no value is rounded before it is weighted (PyPSA rounds to 5 places by default). The reference calls also pass `drop_zero=False`:
 
 - `supply` and `withdrawal`: `n.statistics.supply(groupby_time=False)` and `withdrawal(...)` times the generators weighting;
 - `revenue`: `n.statistics.revenue(groupby_time=False)` times the objective weighting;
