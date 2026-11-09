@@ -37,8 +37,38 @@ def validate_plain_value(value: object, place: str) -> None:
 
 def build_written_fields(model: BaseModel) -> dict[str, object]:
     """A field that holds its default is left out, as a person writes the call."""
-    written = model.model_dump(exclude_defaults=True)
-    return {name: getattr(model, name) for name in type(model).model_fields if name in written}
+    fields = _read_fields(model)
+    return {name: value for name, value in fields.items() if not _holds_default(model, name)}
+
+
+def _read_fields(model: BaseModel) -> dict[str, object]:
+    return {name: getattr(model, name) for name in type(model).model_fields}
+
+
+def _holds_default(model: BaseModel, name: str) -> bool:
+    field = type(model).model_fields[name]
+    if field.is_required():
+        return False
+    default = field.get_default(call_default_factory=True, validated_data=model.__dict__)
+    return _is_same_value(getattr(model, name), default)
+
+
+def _is_same_value(value: object, other: object) -> bool:
+    """``==`` alone takes ``0.0`` for a default of ``0``, and the written call would then pass
+    the default's type."""
+    if type(value) is not type(other) or value != other:
+        return False
+    if isinstance(value, BaseModel) and isinstance(other, BaseModel):
+        return _is_same_collection(_read_fields(value).values(), _read_fields(other).values())
+    if isinstance(value, dict) and isinstance(other, dict):
+        return _is_same_collection(value.values(), [other[key] for key in value])
+    if isinstance(value, list) and isinstance(other, list):
+        return _is_same_collection(value, other)
+    return True
+
+
+def _is_same_collection(values: Iterable[object], others: Iterable[object]) -> bool:
+    return all(map(_is_same_value, values, others))
 
 
 def validate_argument_value(value: object, place: str) -> None:
@@ -95,9 +125,7 @@ def _is_plain_value(value: object) -> bool:
 
 
 def _is_plain_model(model: BaseModel) -> bool:
-    model_class = type(model)
-    fields = {name: getattr(model, name) for name in model_class.model_fields}
-    if not (is_step_class(model_class) and _is_plain_collection(fields.values())):
+    if not (is_step_class(type(model)) and _is_plain_collection(_read_fields(model).values())):
         return False
     return _is_built_again(model)
 
@@ -131,7 +159,8 @@ def _is_plain_mapping(entries: dict[object, object]) -> bool:
 def _is_plain_key(key: object) -> bool:
     if isinstance(key, BaseModel):
         return False
-    is_reserved = type(key) is str and key.startswith(_RESERVED_KEY_PREFIX)
+    text = key.value if isinstance(key, Enum) else key
+    is_reserved = isinstance(text, str) and text.startswith(_RESERVED_KEY_PREFIX)
     return not is_reserved and _is_plain_value(key)
 
 
