@@ -39,8 +39,12 @@ export async function loadReadOnlyVersion(
 	}: { project: string; name: string; version: string },
 	location: ParsedLocation,
 ) {
+	// fetchQuery, not ensureQueryData: a landed run moves the current version, and a cached
+	// one would redirect away from the version asked for.
 	const [network] = await Promise.all([
-		loadNetwork(queryClient, project, name),
+		orNotFound(
+			queryClient.fetchQuery(getGetNetworkQueryOptions(project, name)),
+		),
 		orNotFound(
 			queryClient.ensureQueryData(
 				getGetNetworkVersionQueryOptions(project, name, version),
