@@ -337,3 +337,73 @@ test("a file with two header rows, region then technology, is matched by the two
 		},
 	});
 });
+
+test.each([
+	["an unnamed index", [",VIC,VIC", ",wind,solar", "snapshot,,"]],
+	["named column levels", ["bus,VIC,VIC", "tech,wind,solar", "snapshot,,"]],
+])(
+	"a pandas frame with two column levels and %s, whose index name is its own row, is read as two header rows",
+	async (_, header) => {
+		// Arrange
+		const { patches } = arrange(HOURS, ["VIC wind", "VIC solar"], {});
+		const dialog = await choose(
+			csv(
+				...header,
+				"2030-01-01 00:00,0.1,0.5",
+				"2030-01-01 01:00,0.2,0.6",
+				"2030-01-01 02:00,0.3,0.7",
+			),
+		);
+
+		// Act
+		expect(
+			await dialog.findByText("2 of 2 columns matched"),
+		).toBeInTheDocument();
+		await userEvent.click(
+			dialog.getByRole("button", { name: "Import 2 series" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(patches).toHaveLength(1));
+		expect(patches[0]?.body).toEqual({
+			generators: {
+				p_max_pu: {
+					"VIC wind": [0.1, 0.2, 0.3],
+					"VIC solar": [0.5, 0.6, 0.7],
+				},
+			},
+		});
+	},
+);
+
+test("a region merged over several columns in the first header row heads each of them", async () => {
+	// Arrange
+	const { patches } = arrange(HOURS, ["VIC wind", "VIC solar", "SA wind"], {});
+	const dialog = await choose(
+		csv(
+			",VIC,,SA",
+			",wind,solar,wind",
+			"2030-01-01T00:00,0.1,0.5,0.9",
+			"2030-01-01T01:00,0.2,0.6,0.8",
+			"2030-01-01T02:00,0.3,0.7,0.7",
+		),
+	);
+
+	// Act
+	expect(await dialog.findByText("3 of 3 columns matched")).toBeInTheDocument();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 series" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]?.body).toEqual({
+		generators: {
+			p_max_pu: {
+				"VIC wind": [0.1, 0.2, 0.3],
+				"VIC solar": [0.5, 0.6, 0.7],
+				"SA wind": [0.9, 0.8, 0.7],
+			},
+		},
+	});
+});

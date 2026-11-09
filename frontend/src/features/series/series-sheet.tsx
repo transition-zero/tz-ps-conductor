@@ -288,8 +288,8 @@ function SeriesBoard({
 	const cellCount = Object.keys(cells).length;
 	const begin = (action: Action) =>
 		cellCount > 0 ? setUnsaved({ action, step: "ask" }) : proceed(action);
+	const base = draft?.baseVersion ?? network.version_id;
 	const startFromStatic = () => {
-		const base = draft?.baseVersion ?? network.version_id;
 		if (base == null || column.fallback === undefined) {
 			return;
 		}
@@ -396,7 +396,7 @@ function SeriesBoard({
 						{held === undefined && column.fallback !== undefined && (
 							<Button
 								variant="outline"
-								disabled={!writable}
+								disabled={!writable || base == null}
 								onClick={startFromStatic}
 							>
 								<EqualsIcon data-icon="inline-start" />

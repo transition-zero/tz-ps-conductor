@@ -1763,6 +1763,78 @@ describe("separate values", () => {
 		]);
 	});
 
+	test.each([
+		[
+			"a value under no header",
+			"name\tp_nom\nG1\t100\t5\n",
+			"Column 3 has values but no header.",
+		],
+		[
+			"a row with values and no name",
+			"name\tp_nom\nG1\t100\n\t250\n",
+			"Row 3 has no name.",
+		],
+		[
+			"a column that matches no field",
+			"name\tp_nmo\nG1\t100\n",
+			"p_nmo matches no field.",
+		],
+	])(
+		"a table pasted with %s is refused and leaves the sheet as it was",
+		async (_, text, message) => {
+			// Arrange
+			arrange();
+			await renderComponentGrid();
+			const sheet = await openSheet();
+			await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+			// Act
+			await userEvent.paste(text);
+
+			// Assert
+			expect(sheet.getByText(message)).toBeVisible();
+			expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue("");
+			expect(
+				sheet.getByRole("button", { name: /^Show all/ }),
+			).toBeInTheDocument();
+		},
+	);
+
+	test("a table pasted into a name shows an otherwise hidden field it fills", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tmarginal_cost\nG1\t7\n");
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue(
+			"7",
+		);
+		expect(sheet.queryByRole("button", { name: /^Show all/ })).toBeNull();
+	});
+
+	test("a pasted column with no values leaves what was typed in its field", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+		await typeInto(sheet, "Marginal Cost", "55");
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tmarginal_cost\nG1\t\nG2\t\n");
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue(
+			"55",
+		);
+	});
+
 	test("separate bool and reference fields use their own controls, named for each name", async () => {
 		// Arrange
 		arrange();

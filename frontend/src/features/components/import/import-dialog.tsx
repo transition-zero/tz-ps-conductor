@@ -491,7 +491,7 @@ function notesOf({ state, name, fileName, values }: PlannedRow): string[] {
 			? Object.entries(values).map(([attribute, value]) =>
 					value === null
 						? `${attribute} cleared`
-						: `${attribute} = ${displayValue(value)}`,
+						: `${attribute} = ${typeof value === "number" ? String(value) : displayValue(value)}`,
 				)
 			: []),
 	];

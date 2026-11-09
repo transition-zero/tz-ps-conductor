@@ -502,11 +502,26 @@ test("Start from the static value fills every timestep of the draft with the com
 			},
 		}),
 	);
-	expect(
-		await screen.findByTestId(gridTestId.cell("1", "ES1-ccgt")),
-	).toHaveTextContent("300");
+	for (const timestep of ["0", "1", "2"]) {
+		expect(
+			await screen.findByTestId(gridTestId.cell(timestep, "ES1-ccgt")),
+		).toHaveTextContent("300");
+	}
 	expect(sheet.queryByText("No series held.")).toBeNull();
 	expect(writes).toEqual([]);
+});
+
+test("Start from the static value is disabled while the network has no saved version to base a draft on", async () => {
+	// Arrange
+	arrangeSeries({ version: null });
+
+	// Act
+	const sheet = await openSheet("Add series for p_set of ES1-ccgt");
+
+	// Assert
+	expect(
+		sheet.getByRole("button", { name: "Start from the static value" }),
+	).toBeDisabled();
 });
 
 test("a field with no static value or default offers no start from the static value", async () => {

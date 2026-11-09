@@ -214,7 +214,9 @@ export function tableHeaders(table: CsvTable): string[] | undefined {
 
 /**
  * Reads a CSV, with a second header row (region, then technology) joined into the first,
- * one name per column with a space between the parts.
+ * one name per column with a space between the parts. A first-row name over blank cells
+ * heads them too, as a merged cell is saved, and a pandas frame's third row, the index
+ * name alone, names the time column.
  */
 export function readSeriesTable(text: string): CsvRead {
 	const table = parseCsv(text);
@@ -231,15 +233,28 @@ export function readSeriesTable(text: string): CsvRead {
 	) {
 		return table;
 	}
-	const joined = Array.from({ length: table.columns }, (_, index) =>
-		[cell(first.cells, index), cell(second.cells, index)]
+	const indexName =
+		isHeader(third.cells, table.delimiter) &&
+		third.cells.filter((text) => text.trim() !== "").length === 1
+			? third
+			: undefined;
+	const body = table.rows.slice(indexName === undefined ? 2 : 3);
+	const time = timeColumnOf({ ...table, rows: body });
+	let region = "";
+	const joined = Array.from({ length: table.columns }, (_, index) => {
+		if (index === time) {
+			return indexName === undefined
+				? [cell(first.cells, index), cell(second.cells, index)]
+						.filter((part) => part !== "")
+						.join(" ")
+				: cell(indexName.cells, index);
+		}
+		region = cell(first.cells, index) || region;
+		return [region, cell(second.cells, index)]
 			.filter((part) => part !== "")
-			.join(" "),
-	);
-	return {
-		...table,
-		rows: [{ ...first, cells: joined }, ...table.rows.slice(2)],
-	};
+			.join(" ");
+	});
+	return { ...table, rows: [{ ...first, cells: joined }, ...body] };
 }
 
 // The first column whose first value row reads as a date and time, else the first.

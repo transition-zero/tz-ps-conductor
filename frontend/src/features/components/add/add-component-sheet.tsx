@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { parseCsv } from "#/features/series/csv";
 import { formatCount } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import {
@@ -312,6 +313,7 @@ function AddComponentForm({
 		),
 	);
 	const [attempted, setAttempted] = useState(false);
+	const [pasteProblem, setPasteProblem] = useState<string>();
 	const [warnings, setWarnings] = useState<Messages>({});
 	const [listedErrors, setListedErrors] = useState<Messages>({});
 
@@ -434,32 +436,60 @@ function AddComponentForm({
 		}
 		setFocusName(kept[Math.max(0, index - 1)]?.id);
 	};
-	// A header row naming `name` and one row per component fills the names and every
-	// field it heads; a column whose rows agree is shared, any other is separate.
 	const pasteTable = (text: string): boolean => {
 		const read = readComponents(text);
-		const nameHeader =
-			"problem" in read ? undefined : read.headers.find(isNameKey);
-		if ("problem" in read || nameHeader === undefined) {
+		if ("problem" in read) {
+			const table = parseCsv(text);
+			const headed =
+				"rows" in table &&
+				(table.rows[0]?.cells ?? []).some((cell) => isNameKey(cell.trim()));
+			if (headed) {
+				setPasteProblem(read.problem);
+			}
+			return headed;
+		}
+		const nameHeader = read.headers.find(isNameKey);
+		if (nameHeader === undefined) {
 			return false;
 		}
-		const rows = read.rows
-			.filter((row) => (row.cells.get(nameHeader) ?? "").trim() !== "")
-			.slice(0, MOST_NAMES);
-		const added = newNames(
-			rows.map((row) => (row.cells.get(nameHeader) ?? "").trim()),
-		);
-		const shared: Record<string, string> = {};
-		const split: Record<string, Record<number, string>> = {};
+		const matched = new Map<string, FieldDescription>();
 		for (const field of inputs) {
 			const header = read.headers.find(
 				(candidate) =>
 					candidate === field.name || candidate === field.display_name,
 			);
-			if (header === undefined) {
+			if (header !== undefined) {
+				matched.set(header, field);
+			}
+		}
+		const unnamed = read.rows.find(
+			(row) => (row.cells.get(nameHeader) ?? "").trim() === "",
+		);
+		const unmatched = read.headers.find(
+			(header) =>
+				header !== nameHeader &&
+				!matched.has(header) &&
+				read.rows.some((row) => (row.cells.get(header) ?? "").trim() !== ""),
+		);
+		if (unnamed !== undefined) {
+			setPasteProblem(`Row ${unnamed.label} has no name.`);
+			return true;
+		}
+		if (unmatched !== undefined) {
+			setPasteProblem(`${unmatched} matches no field.`);
+			return true;
+		}
+		const rows = read.rows.slice(0, MOST_NAMES);
+		const added = newNames(
+			rows.map((row) => (row.cells.get(nameHeader) ?? "").trim()),
+		);
+		const shared: Record<string, string> = {};
+		const split: Record<string, Record<number, string>> = {};
+		for (const [header, field] of matched) {
+			const values = rows.map((row) => (row.cells.get(header) ?? "").trim());
+			if (values.every((value) => value === "")) {
 				continue;
 			}
-			const values = rows.map((row) => (row.cells.get(header) ?? "").trim());
 			if (values.every((value) => value === values[0])) {
 				shared[field.name] = values[0] ?? "";
 			} else {
@@ -468,6 +498,10 @@ function AddComponentForm({
 				);
 			}
 		}
+		if (others.some((field) => field.name in { ...shared, ...split })) {
+			setShowAll(true);
+		}
+		setPasteProblem(undefined);
 		setNames(added);
 		setTexts((current) => ({ ...current, ...shared }));
 		setSeparate(split);
@@ -747,6 +781,11 @@ function AddComponentForm({
 						onRemove={removeName}
 						onPaste={pasteNames}
 					/>
+					{pasteProblem !== undefined && (
+						<p role="alert" className="text-destructive text-sm">
+							{pasteProblem}
+						</p>
+					)}
 					{required.map(renderField)}
 				</FieldGroup>
 				{usual.length > 0 && (

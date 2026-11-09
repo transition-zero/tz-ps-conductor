@@ -212,9 +212,9 @@ test("the review shows the values each new or changed row will write", async () 
 	// Assert
 	const table = await review(dialog);
 	expect(resultOf(table, "G1")).toHaveTextContent("bus = ES1");
-	expect(resultOf(table, "G1")).toHaveTextContent("p_nom = 10");
+	expect(resultOf(table, "G1")).toHaveTextContent(/p_nom = 10(?!\d)/);
 	expect(resultOf(table, "G1")).toHaveTextContent("marginal_cost = 2.5");
-	expect(resultOf(table, "ES1-ccgt")).toHaveTextContent("p_nom = 3,500");
+	expect(resultOf(table, "ES1-ccgt")).toHaveTextContent("p_nom = 3500");
 	expect(resultOf(table, "ES1-ccgt")).not.toHaveTextContent("bus");
 });
 
@@ -1083,4 +1083,18 @@ describe("a drop on the type page", () => {
 			await within(dialog).findByText("Drop one file at a time."),
 		).toBeInTheDocument();
 	});
+});
+
+test("the review shows a number as written, without rounding it", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	const dialog = await importFile(
+		textFile("small.csv", "name,bus,p_nom\nG1,ES1,0.0000012345\n"),
+	);
+
+	// Assert
+	const table = await review(dialog);
+	expect(resultOf(table, "G1")).toHaveTextContent("p_nom = 0.0000012345");
 });
