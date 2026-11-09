@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from enum import Enum
 from typing import Final, TypeAlias
 
-from tz_ps_models import NetworkRef
+from pydantic import BaseModel
 
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._graph import (
@@ -20,6 +20,7 @@ from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._modules import find_public_module
 from tz_ps_workflow._type_code import iterate_annotation_imports
 from tz_ps_workflow._validation import build_loop_types
+from tz_ps_workflow._values import build_written_fields
 
 _NaturalKey: TypeAlias = tuple[tuple[int, int], ...]
 
@@ -71,15 +72,20 @@ def _iterate_type_import(value_type: type) -> Iterator[tuple[str, str]]:
 
 
 def _iterate_value_imports(value: object) -> Iterator[tuple[str, str]]:
-    if isinstance(value, Enum | NetworkRef | AttributeChange):
+    if isinstance(value, Enum | BaseModel | AttributeChange):
         yield from _iterate_type_import(type(value))
-    elif isinstance(value, tuple | list):
-        for member in value:
-            yield from _iterate_value_imports(member)
-    elif isinstance(value, dict):
-        for key, entry in value.items():
-            yield from _iterate_value_imports(key)
-            yield from _iterate_value_imports(entry)
+    for held in _list_written_values(value):
+        yield from _iterate_value_imports(held)
+
+
+def _list_written_values(value: object) -> list[object]:
+    if isinstance(value, BaseModel):
+        return list(build_written_fields(value).values())
+    if isinstance(value, list):
+        return value
+    if isinstance(value, dict):
+        return [*value, *value.values()]
+    return []
 
 
 def _build_module_sort_key(module: str) -> tuple[_NaturalKey, str]:

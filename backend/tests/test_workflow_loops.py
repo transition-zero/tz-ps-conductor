@@ -26,6 +26,7 @@ from tz_ps_workflow import (
 )
 from tz_ps_workflow.steps import (
     Add,
+    ComponentId,
     OnInfeasible,
     SolveResult,
     check_predicate,
@@ -67,7 +68,11 @@ def _build_raise_gas() -> Workflow:
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
-        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
+        .add_step(
+            "check-gas",
+            check_predicate,
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
         .add_loop_until(
             "raise-loop",
             max_passes=Var("max_passes"),

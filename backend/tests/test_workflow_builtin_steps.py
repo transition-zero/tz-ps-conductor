@@ -9,7 +9,16 @@ from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_sta
 from tz_ps_testing.workflow_steps import save_another_version
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.errors import InvalidOperandError
-from tz_ps_workflow.steps import Add, Scale, Set, check_predicate, load, save, update_component
+from tz_ps_workflow.steps import (
+    Add,
+    ComponentId,
+    Scale,
+    Set,
+    check_predicate,
+    load,
+    save,
+    update_component,
+)
 
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -38,7 +47,11 @@ def _build_raise_gas(*changes: tuple[str, object]) -> Workflow:
         .add_variable("base", NetworkRef)
         .add_variable("step_mw", float, default=20.0)
         .add_step("load", load, Var("base"))
-        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
+        .add_step(
+            "check-gas",
+            check_predicate,
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
         .add_step(
             "raise", update_component, Output("check-gas"), "Generator", "gas", **dict(changes)
         )
