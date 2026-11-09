@@ -3,7 +3,6 @@ import { Explorer } from "#/features/explorer/explorer";
 import { FeedbackButton } from "#/features/feedback/feedback-button";
 import { ImportNetworksHost } from "#/features/networks/import-networks-dialog";
 import { NetworkDrop } from "#/features/networks/network-drop";
-import { SettingsItem } from "#/features/settings/settings-dialog";
 import { UpdateBanner } from "#/features/updates/update-banner";
 import { AppMark } from "#/ui/components/app-mark";
 import { AppShell } from "#/ui/components/app-shell";
@@ -21,12 +20,7 @@ export function ShellLayout() {
 						<span className="group-data-collapsed/rail:sr-only">Composer</span>
 					</Link>
 				}
-				rail={
-					<>
-						<Explorer />
-						<SettingsItem />
-					</>
-				}
+				rail={<Explorer />}
 				breadcrumbs={<ShellBreadcrumbs />}
 				actions={
 					<div className="flex items-center gap-1">

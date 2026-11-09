@@ -1,5 +1,10 @@
 import { expect, test } from "vitest";
-import { type FlowItem, layoutFlow } from "./flow-layout";
+import {
+	type FlowBox,
+	type FlowGroup,
+	type FlowItem,
+	layoutFlow,
+} from "./flow-layout";
 
 function box(id: string, lines = 0): FlowItem {
 	return {
@@ -149,4 +154,74 @@ test("a link is an edge beside the column, and a link to a node not drawn is non
 				ariaLabel,
 			]),
 	).toEqual([["start", "raise", "link-in", "start to raise"]]);
+});
+
+// A box holds 35 characters on a row: (288 - 2 * 12) / 7.5, rounded down.
+const SEVENTY_CHARACTERS = "x".repeat(70);
+
+function expandable(item: FlowBox | FlowGroup, isExpanded: boolean): FlowItem {
+	return { ...item, expansion: { isExpanded, onToggle: () => {} } };
+}
+
+function lineBox(id: string, value: string): FlowBox {
+	return {
+		kind: "box",
+		id,
+		label: id,
+		title: id,
+		lines: [{ name: "has_component", value }],
+	};
+}
+
+test("an expanded box gives each value a row for its name and a row for each 35 characters", () => {
+	// Arrange
+	const items = [
+		expandable(lineBox("cut", SEVENTY_CHARACTERS), false),
+		expandable(lineBox("whole", SEVENTY_CHARACTERS), true),
+		expandable(lineBox("one-more", `${SEVENTY_CHARACTERS}x`), true),
+		expandable(lineBox("two-paragraphs", "a\nb"), true),
+	];
+
+	// Act
+	const heights = placed(items).map(({ id, height }) => [id, height]);
+
+	// Assert
+	expect(heights).toEqual([
+		["cut", 40 + 20 + 8],
+		["whole", 40 + 3 * 20 + 8],
+		["one-more", 40 + 4 * 20 + 8],
+		["two-paragraphs", 40 + 3 * 20 + 8],
+	]);
+});
+
+test("an expanded group moves its body down by the rows its values take", () => {
+	// Arrange
+	const group: FlowGroup = {
+		kind: "group",
+		id: "loop",
+		label: "loop",
+		title: "Loop until",
+		lines: [{ name: "max_passes", value: SEVENTY_CHARACTERS }],
+		columns: [[box("solve")]],
+	};
+
+	// Act
+	const [cut, whole] = [false, true].map((isExpanded) =>
+		placed([expandable(group, isExpanded)]).find(({ id }) => id === "solve"),
+	);
+
+	// Assert
+	expect(cut?.y).toBe(40 + 20 + 8);
+	expect(whole?.y).toBe(40 + 3 * 20 + 8);
+});
+
+test("each node tells how many characters of a value an expanded row holds", () => {
+	// Arrange
+	const items = [lineBox("check", "1")];
+
+	// Act
+	const [node] = layoutFlow(items).nodes;
+
+	// Assert
+	expect(node?.data).toHaveProperty("charsPerLine", 35);
 });

@@ -20,6 +20,8 @@ import type { Run } from "#/sdk/generated/model/run";
 import type { RunPage } from "#/sdk/generated/model/runPage";
 import type { SolveOption } from "#/sdk/generated/model/solveOption";
 import type { SolveOptionPage } from "#/sdk/generated/model/solveOptionPage";
+import type { Workflow } from "#/sdk/generated/model/workflow";
+import type { WorkflowPage } from "#/sdk/generated/model/workflowPage";
 import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
 import type { WorkflowRunGraph } from "#/sdk/generated/model/workflowRunGraph";
 import type { WorkflowRunPage } from "#/sdk/generated/model/workflowRunPage";
@@ -394,6 +396,14 @@ export function workflowRunStepPage(
 	{ total = items.length }: { total?: number } = {},
 ): WorkflowRunStepPage {
 	return { items, total, limit: 200, offset: 0 };
+}
+
+export function workflow(name: string, latestRunId: string): Workflow {
+	return { name, latest_run: workflowRun(latestRunId, { name }) };
+}
+
+export function workflowPage(items: Workflow[]): WorkflowPage {
+	return { items };
 }
 
 export function networkImport(
