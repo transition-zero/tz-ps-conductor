@@ -4,24 +4,22 @@ import type { SolveOption } from "#/sdk/generated/model/solveOption";
 import { getListRunsQueryKey, listRuns } from "#/sdk/generated/runs/runs";
 
 const RUNS_PER_PAGE = 200;
-const MAX_RUN_PAGES = 10;
 
 export function networkRunsQueryOptions(project: string, network: string) {
 	return {
 		queryKey: [...getListRunsQueryKey({ project, network }), "all"],
 		queryFn: async () => {
 			const runs: Run[] = [];
-			for (let page = 0; page < MAX_RUN_PAGES; page++) {
-				const { items, total } = await listRuns({
+			let total = Number.POSITIVE_INFINITY;
+			while (runs.length < total) {
+				const page = await listRuns({
 					project,
 					network,
 					limit: RUNS_PER_PAGE,
-					offset: page * RUNS_PER_PAGE,
+					offset: runs.length,
 				});
-				runs.push(...items);
-				if ((page + 1) * RUNS_PER_PAGE >= total) {
-					break;
-				}
+				runs.push(...page.items);
+				total = page.items.length === 0 ? 0 : page.total;
 			}
 			return runs;
 		},
@@ -85,7 +83,6 @@ function effectiveParams(
 	return canonical(effective);
 }
 
-/** The earlier succeeded run of this version's inputs with the same options, if any. */
 export function repeatedRun(
 	options: readonly SolveOption[],
 	runs: readonly Run[],

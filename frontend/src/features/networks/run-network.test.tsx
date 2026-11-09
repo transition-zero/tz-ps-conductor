@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { writeDraft } from "#/features/components/draft/store";
 import { writeSeriesDraft } from "#/features/series/series-draft-store";
@@ -984,6 +984,7 @@ test("a solved version run again with its run's options is refused, saying why b
 	// Act
 	const dialog = await openRunDialog();
 	await dialog.findByLabelText("Solver");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
 
 	// Assert
 	expect(
@@ -1032,6 +1033,168 @@ test("a run of an earlier version with the same inputs counts as a run of this o
 		),
 	).toBeVisible();
 	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+});
+
+const REPEATED = "Run r-1 already solved this version with these options.";
+
+// Answers the full listing of runs with `early` until `isLate` says so, then `late`;
+// the latest-run reads (limit 1) get no runs.
+function arrangeRunsAfter(isLate: () => boolean, early: Run[], late: Run[]) {
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "1") {
+				return HttpResponse.json(runPage([]));
+			}
+			return HttpResponse.json(runPage(isLate() ? late : early));
+		}),
+	);
+}
+
+test("Run is not enabled while the runs are still loading", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }),
+		http.get("*/runs", async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "1") {
+				return HttpResponse.json(runPage([]));
+			}
+			await delay("infinite");
+			return HttpResponse.json(runPage([]));
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Solver");
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+});
+
+test("a submit reads the runs again and is refused when a run the list lacked already solved these options", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	let late = false;
+	arrangeRunsAfter(() => late, [], [SOLVED_RUN]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Solver");
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled(),
+	);
+
+	late = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await dialog.findByText(REPEATED)).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+	expect(bodies).toEqual([]);
+});
+
+test("Run the current version is refused when the current version already has a run with these options", async () => {
+	// Arrange
+	const tags = arrangeStaleThenQueued();
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler(() =>
+			tags.length > 0
+				? { ...SOLVED, results_run_id: "r-1" }
+				: { ...IBERIA, results_run_id: null },
+		),
+	);
+	arrangeRunsAfter(() => tags.length > 0, [], [SOLVED_RUN]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const confirm = await openRunDialog();
+	await confirm.findByLabelText("Solver");
+	await waitFor(() =>
+		expect(confirm.getByRole("button", { name: "Run" })).toBeEnabled(),
+	);
+	await userEvent.click(confirm.getByRole("button", { name: "Run" }));
+	await userEvent.click(
+		await confirm.findByRole("button", { name: "Run the current version" }),
+	);
+
+	// Assert
+	expect(await confirm.findByText(REPEATED)).toBeVisible();
+	expect(tags).toHaveLength(1);
+});
+
+test("the refusal is the description of the disabled Run button", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	arrangeRuns([{ ...SOLVED_RUN, solve_params: { solver: "highs" } }]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+
+	// Assert
+	await dialog.findByText(REPEATED);
+	expect(
+		dialog.getByRole("button", { name: "Run" }),
+	).toHaveAccessibleDescription(REPEATED);
+});
+
+test.each(["failed", "cancelled"] as const)(
+	"a %s run with the same options does not block another",
+	async (status) => {
+		// Arrange
+		arrangeNetwork();
+		server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+		arrangeRuns([{ ...SOLVED_RUN, status }]);
+		const bodies: string[] = [];
+		arrangeCreate([], bodies);
+		await renderWithRouter({ initialLocation: PAGE });
+		const dialog = await openRunDialog();
+		await dialog.findByLabelText("Solver");
+		await waitFor(() =>
+			expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled(),
+		);
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+		// Assert
+		await waitFor(() => expect(bodies).toHaveLength(1));
+	},
+);
+
+test("a repeat on a later page of the runs is found", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	const earlier = Array.from({ length: 200 }, (_, index) =>
+		run(`r-${index + 100}`, { status: "failed" }),
+	);
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			const url = new URL(request.url);
+			if (url.searchParams.get("limit") === "1") {
+				return HttpResponse.json(runPage([]));
+			}
+			return HttpResponse.json(
+				url.searchParams.get("offset") === "0"
+					? runPage(earlier, { total: 201 })
+					: runPage([SOLVED_RUN], { total: 201 }),
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+
+	// Assert
+	expect(await dialog.findByText(REPEATED)).toBeVisible();
 });
 
 test("unsaved changes to a solved version say it changed since the run, and offer Save and run", async () => {
