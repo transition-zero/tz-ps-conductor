@@ -52,35 +52,42 @@ concrete demands it.
 
 ## Layer rules
 
-    routes -> features -> { ui, sdk }
+    routes -> features -> { components -> ui, sdk }
 
-| Layer          | May import                                   |
-| -------------- | -------------------------------------------- |
-| `src/ui`       | only `src/ui`                                |
-| `src/sdk`      | only `src/sdk`                               |
-| `src/lib`      | `src/lib`, `src/ui`, `src/sdk`               |
-| `src/features` | `src/features`, `src/lib`, `src/ui`, `src/sdk` |
-| `src/routes`   | anything but `src/test`                      |
-| `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
-| `src/test`     | anything                                     |
+| Layer            | May import                                                             |
+| ---------------- | ---------------------------------------------------------------------- |
+| `src/ui`         | `src/ui`, `src/hooks`, `src/lib/utils.ts`                              |
+| `src/components` | `src/components`, `src/ui`, `src/hooks`, `src/lib/utils.ts`            |
+| `src/hooks`      | `src/hooks`, `src/lib/utils.ts`                                        |
+| `src/sdk`        | only `src/sdk`                                                         |
+| `src/lib`        | `src/lib`, `src/ui`, `src/components`, `src/hooks`, `src/sdk`          |
+| `src/features`   | `src/features`, `src/lib`, `src/ui`, `src/components`, `src/hooks`, `src/sdk` |
+| `src/routes`     | anything but `src/test`                                                |
+| `src/*.ts(x)`    | anything but `src/features` and `src/test`                             |
+| `src/test`       | anything                                                               |
 
-`biome.json` holds the `src/ui`, `src/sdk`, `src/lib` and `src/features` rows as one
-`noRestrictedImports` override each. Change a row there and in this table together.
+`src/lib/utils.ts` imports nothing from `src/`, since `src/ui` imports it. `biome.json`
+holds each restricted row, and `src/lib/utils.ts`, as one `noRestrictedImports` override.
+Change a row there and in this table together.
 
+- **Biome bans no package that isn't installed here.** When a package is added that must
+  not be used somewhere, its ban comes with it.
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
-  it,** so each override repeats the global bans. A new global ban goes in all five.
+  it,** so a global ban goes in the top level and every override.
 - **The overrides see only `@/` paths.** Cross a layer through `@/`; a relative import
   that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
   own layer's row: a `src/ui` test may not mock `src/sdk`.
-- `src/ui` and `src/sdk` import nothing outside themselves, nor outside `src/`. They are
-  packages in waiting; keep them extractable by `git mv`.
-- `src/ui` holds no data fetching and no domain types. A component that knows about a
-  `Network`, a `Run` or a `Component` belongs in `src/features`.
+- `src/ui` and `src/sdk` import nothing outside `src/`. They are packages in waiting; keep
+  them extractable by `git mv`, `src/ui` with `src/hooks`, `src/lib/utils.ts` and
+  `src/styles.css`.
+- `src/ui`, `src/components` and `src/hooks` hold no data fetching and no domain types. A
+  component that knows about a `Network`, a `Run` or a `Component` belongs in
+  `src/features`.
 - A new directory under `src/` is not a layer until it has a row here and, if it is
   restricted, an override.
 - `src/test/setup.ts` keeps `server.listen({ onUnhandledFrame: "error" })`, and
-  `src/ui/styles.css` keeps `@import "shadcn/tailwind.css"`; generated components use its
+  `src/styles.css` keeps `@import "shadcn/tailwind.css"`; generated components use its
   utilities.
 
 ## Routes
@@ -94,8 +101,13 @@ concrete demands it.
 ## UI
 
 - Add components with `pnpm dlx shadcn@latest add <component>`; they land flat in
-  `src/ui/components/`. Flat directories, not atomic design.
-- **A piece used a second time moves to `src/ui`.**
+  `src/ui/`. The CLI writes `import { cn } from "cn"`; point it at `@/lib/utils`, which
+  knows the tokens. A component built from them goes flat in `src/components/`. Flat
+  directories, not atomic design.
+- **Outside `src/ui`, a class names a token from `src/styles.css`.** Biome's Tailwind
+  rules reject a raw colour or an arbitrary value there, with no
+  exemption list; a missing token is added to `styles.css`, not worked around.
+- **A piece used a second time moves to `src/components`.**
 - **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR to
   `main` with nothing else in it.** Another epic that needs it waits for that PR or
   merges it in, and never adds its own copy.
@@ -107,6 +119,7 @@ The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 - **Every user-facing string goes through Lingui,** attributes included: `` t`Run solve` ``
   from `useLingui()` in `@lingui/react/macro`. `<Trans>` only where the message holds
   markup, and `plural` or `<Plural>` for a count, never a hand-rolled `s`.
+  `src/ui` and `src/components` call Lingui themselves rather than taking labels as props.
 - **The English text is the message's ID.** Write no keys. Editing the English makes a
   new message and orphans its translations. Add `context` only where a translator needs
   it, as "Run" the verb against the noun.

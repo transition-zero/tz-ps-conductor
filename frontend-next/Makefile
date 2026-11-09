@@ -14,13 +14,13 @@ preview:
 
 lint:
 	pnpm exec biome check
-	pnpm exec lingui check sync
+	pnpm exec lingui check sync --clean
 
 lint-fix:
 	pnpm exec biome check --write
 
 extract:
-	pnpm exec lingui extract
+	pnpm exec lingui extract --clean
 
 typecheck:
 	pnpm exec tsc --noEmit
