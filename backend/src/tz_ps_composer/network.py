@@ -27,6 +27,7 @@ from tz_ps_models import (
     ComponentModelType,
     ComponentType,
     CustomConstraint,
+    DerivedValue,
     Framework,
     HandoverInput,
     HandoverKeys,
@@ -51,10 +52,12 @@ from tz_ps_models import (
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.constraints import normalise_constraints
+from tz_ps_models.derived_values import normalise_derived_values
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import (
     Refusal,
     build_written_value,
+    find_unmatched_timestep,
     is_indexed_series,
     is_series_value,
 )
@@ -282,10 +285,12 @@ class Network:
         start above 0.
 
         Then the custom constraints, raising InvalidConstraintsError, or
-        ConstraintsNotSupportedError for a framework that takes none.
+        ConstraintsNotSupportedError for a framework that takes none, and then the derived
+        values, raising InvalidDerivedValuesError.
         """
         self._model.validate_values()
         self._model.validate_constraints()
+        self._model.validate_derived_values()
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
@@ -496,6 +501,16 @@ class Network:
         self._model.constraints = normalise_constraints(constraints)
         if self._model.constraints != previous:
             self._model.clear_results()
+
+    @property
+    def derived_values(self) -> tuple[DerivedValue, ...]:
+        return self._model.derived_values
+
+    @derived_values.setter
+    def derived_values(self, derived_values: Sequence[DerivedValue | Mapping[str, Any]]) -> None:
+        """Not an edit of the inputs, so the results stay. A name held twice raises
+        ValueError; the expressions are checked by ``validate``."""
+        self._model.derived_values = normalise_derived_values(derived_values)
 
     @property
     def framework_name(self) -> str:
@@ -1077,18 +1092,21 @@ class Network:
     def timesteps(self, timesteps: Sequence[object]) -> None:
         """Set the network's ordered timesteps.
 
-        Labels are canonicalised by type (datetime-like via ``isoformat``, others
-        via ``str``), source order is preserved, and they must be unique after
-        canonicalisation. This is the entry point for adding a time index to a
-        network built manually; the PyPSA importer sets them from the network's
-        snapshots.
+        Labels are canonicalised by ``normalise_timestep``, source order is preserved,
+        and they must be unique after canonicalisation. This is the entry point for
+        adding a time index to a network built manually; the PyPSA importer sets them
+        from the network's snapshots. Labels that name the timesteps already held, by
+        ``find_unmatched_timestep``, change nothing: the held labels stay as written.
 
         While the network holds an input series, any change raises
         TimestepsHaveSeriesError, a subset included: every series is aligned to the axis
         by position. An output series does not hold it, and a change drops the results.
         """
         normalised = normalise_timesteps(timesteps)
-        if normalised == self._model.timesteps:
+        held_timesteps = self._model.timesteps
+        if len(normalised) == len(held_timesteps) and (
+            find_unmatched_timestep(normalised, held_timesteps) is None
+        ):
             return
         if held := self._model.list_input_series():
             raise TimestepsHaveSeriesError(tuple(held))

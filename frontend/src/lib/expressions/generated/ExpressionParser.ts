@@ -12,62 +12,71 @@ export class ExpressionParser extends antlr.Parser {
     public static readonly IN = 1;
     public static readonly NOT = 2;
     public static readonly LIKE = 3;
-    public static readonly OVER = 4;
-    public static readonly EQ = 5;
-    public static readonly NE = 6;
-    public static readonly LE = 7;
-    public static readonly GE = 8;
-    public static readonly GT = 9;
-    public static readonly LT = 10;
-    public static readonly ASSIGN = 11;
-    public static readonly PLUS = 12;
-    public static readonly MINUS = 13;
-    public static readonly STAR = 14;
-    public static readonly SLASH = 15;
-    public static readonly LPAR = 16;
-    public static readonly RPAR = 17;
-    public static readonly LSQB = 18;
-    public static readonly RSQB = 19;
-    public static readonly COMMA = 20;
-    public static readonly DOT = 21;
-    public static readonly NUMBER = 22;
-    public static readonly WORD = 23;
-    public static readonly STRING = 24;
-    public static readonly OPEN_STRING = 25;
-    public static readonly WS = 26;
-    public static readonly UNREADABLE = 27;
+    public static readonly AND = 4;
+    public static readonly OR = 5;
+    public static readonly OVER = 6;
+    public static readonly EQ = 7;
+    public static readonly NE = 8;
+    public static readonly LE = 9;
+    public static readonly GE = 10;
+    public static readonly GT = 11;
+    public static readonly LT = 12;
+    public static readonly ASSIGN = 13;
+    public static readonly PLUS = 14;
+    public static readonly MINUS = 15;
+    public static readonly STAR = 16;
+    public static readonly SLASH = 17;
+    public static readonly LPAR = 18;
+    public static readonly RPAR = 19;
+    public static readonly LSQB = 20;
+    public static readonly RSQB = 21;
+    public static readonly COMMA = 22;
+    public static readonly DOT = 23;
+    public static readonly NUMBER = 24;
+    public static readonly WORD = 25;
+    public static readonly STRING = 26;
+    public static readonly OPEN_STRING = 27;
+    public static readonly WS = 28;
+    public static readonly UNREADABLE = 29;
     public static readonly RULE_constraint = 0;
     public static readonly RULE_expression = 1;
     public static readonly RULE_term = 2;
     public static readonly RULE_factor = 3;
     public static readonly RULE_arguments = 4;
     public static readonly RULE_argument = 5;
-    public static readonly RULE_reference = 6;
-    public static readonly RULE_selection = 7;
-    public static readonly RULE_names = 8;
-    public static readonly RULE_filter = 9;
-    public static readonly RULE_values = 10;
-    public static readonly RULE_number = 11;
-    public static readonly RULE_name = 12;
-    public static readonly RULE_value = 13;
-    public static readonly RULE_sense = 14;
+    public static readonly RULE_condition = 6;
+    public static readonly RULE_conjunction = 7;
+    public static readonly RULE_inversion = 8;
+    public static readonly RULE_comparison = 9;
+    public static readonly RULE_comparator = 10;
+    public static readonly RULE_reference = 11;
+    public static readonly RULE_selection = 12;
+    public static readonly RULE_names = 13;
+    public static readonly RULE_filter = 14;
+    public static readonly RULE_values = 15;
+    public static readonly RULE_number = 16;
+    public static readonly RULE_head = 17;
+    public static readonly RULE_name = 18;
+    public static readonly RULE_value = 19;
+    public static readonly RULE_sense = 20;
 
     public static readonly literalNames = [
-        null, "'in'", "'not'", "'like'", "'over'", "'=='", "'!='", "'<='", 
-        "'>='", "'>'", "'<'", "'='", "'+'", "'-'", "'*'", "'/'", "'('", 
-        "')'", "'['", "']'", "','", "'.'"
+        null, "'in'", "'not'", "'like'", "'and'", "'or'", "'over'", "'=='", 
+        "'!='", "'<='", "'>='", "'>'", "'<'", "'='", "'+'", "'-'", "'*'", 
+        "'/'", "'('", "')'", "'['", "']'", "','", "'.'"
     ];
 
     public static readonly symbolicNames = [
-        null, "IN", "NOT", "LIKE", "OVER", "EQ", "NE", "LE", "GE", "GT", 
-        "LT", "ASSIGN", "PLUS", "MINUS", "STAR", "SLASH", "LPAR", "RPAR", 
-        "LSQB", "RSQB", "COMMA", "DOT", "NUMBER", "WORD", "STRING", "OPEN_STRING", 
-        "WS", "UNREADABLE"
+        null, "IN", "NOT", "LIKE", "AND", "OR", "OVER", "EQ", "NE", "LE", 
+        "GE", "GT", "LT", "ASSIGN", "PLUS", "MINUS", "STAR", "SLASH", "LPAR", 
+        "RPAR", "LSQB", "RSQB", "COMMA", "DOT", "NUMBER", "WORD", "STRING", 
+        "OPEN_STRING", "WS", "UNREADABLE"
     ];
     public static readonly ruleNames = [
         "constraint", "expression", "term", "factor", "arguments", "argument", 
+        "condition", "conjunction", "inversion", "comparison", "comparator", 
         "reference", "selection", "names", "filter", "values", "number", 
-        "name", "value", "sense",
+        "head", "name", "value", "sense",
     ];
 
     public get grammarFileName(): string { return "Expression.g4"; }
@@ -90,13 +99,13 @@ export class ExpressionParser extends antlr.Parser {
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 30;
+            this.state = 42;
             this.expression();
-            this.state = 31;
+            this.state = 43;
             this.sense();
-            this.state = 32;
+            this.state = 44;
             this.expression();
-            this.state = 33;
+            this.state = 45;
             this.match(ExpressionParser.EOF);
             }
         }
@@ -120,28 +129,28 @@ export class ExpressionParser extends antlr.Parser {
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 35;
+            this.state = 47;
             this.term();
-            this.state = 40;
+            this.state = 52;
             this.errorHandler.sync(this);
             _la = this.tokenStream.LA(1);
-            while (_la === 12 || _la === 13) {
+            while (_la === 14 || _la === 15) {
                 {
                 {
-                this.state = 36;
+                this.state = 48;
                 _la = this.tokenStream.LA(1);
-                if(!(_la === 12 || _la === 13)) {
+                if(!(_la === 14 || _la === 15)) {
                 this.errorHandler.recoverInline(this);
                 }
                 else {
                     this.errorHandler.reportMatch(this);
                     this.consume();
                 }
-                this.state = 37;
+                this.state = 49;
                 this.term();
                 }
                 }
-                this.state = 42;
+                this.state = 54;
                 this.errorHandler.sync(this);
                 _la = this.tokenStream.LA(1);
             }
@@ -167,28 +176,28 @@ export class ExpressionParser extends antlr.Parser {
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 43;
+            this.state = 55;
             this.factor();
-            this.state = 48;
+            this.state = 60;
             this.errorHandler.sync(this);
             _la = this.tokenStream.LA(1);
-            while (_la === 14 || _la === 15) {
+            while (_la === 16 || _la === 17) {
                 {
                 {
-                this.state = 44;
+                this.state = 56;
                 _la = this.tokenStream.LA(1);
-                if(!(_la === 14 || _la === 15)) {
+                if(!(_la === 16 || _la === 17)) {
                 this.errorHandler.recoverInline(this);
                 }
                 else {
                     this.errorHandler.reportMatch(this);
                     this.consume();
                 }
-                this.state = 45;
+                this.state = 57;
                 this.factor();
                 }
                 }
-                this.state = 50;
+                this.state = 62;
                 this.errorHandler.sync(this);
                 _la = this.tokenStream.LA(1);
             }
@@ -211,55 +220,59 @@ export class ExpressionParser extends antlr.Parser {
         let localContext = new FactorContext(this.context, this.state);
         this.enterRule(localContext, 6, ExpressionParser.RULE_factor);
         try {
-            this.state = 63;
+            this.state = 75;
             this.errorHandler.sync(this);
             switch (this.tokenStream.LA(1)) {
             case ExpressionParser.MINUS:
                 this.enterOuterAlt(localContext, 1);
                 {
-                this.state = 51;
+                this.state = 63;
                 this.match(ExpressionParser.MINUS);
-                this.state = 52;
+                this.state = 64;
                 this.factor();
                 }
                 break;
             case ExpressionParser.NUMBER:
                 this.enterOuterAlt(localContext, 2);
                 {
-                this.state = 53;
+                this.state = 65;
                 this.match(ExpressionParser.NUMBER);
                 }
                 break;
             case ExpressionParser.LPAR:
                 this.enterOuterAlt(localContext, 3);
                 {
-                this.state = 54;
+                this.state = 66;
                 this.match(ExpressionParser.LPAR);
-                this.state = 55;
-                this.expression();
-                this.state = 56;
+                this.state = 67;
+                this.condition();
+                this.state = 68;
                 this.match(ExpressionParser.RPAR);
                 }
                 break;
             case ExpressionParser.IN:
-            case ExpressionParser.NOT:
             case ExpressionParser.LIKE:
+            case ExpressionParser.AND:
+            case ExpressionParser.OR:
             case ExpressionParser.WORD:
                 this.enterOuterAlt(localContext, 4);
                 {
-                this.state = 58;
-                this.name();
-                this.state = 61;
+                this.state = 70;
+                this.head();
+                this.state = 73;
                 this.errorHandler.sync(this);
                 switch (this.tokenStream.LA(1)) {
                 case ExpressionParser.LPAR:
                     {
-                    this.state = 59;
+                    this.state = 71;
                     this.arguments();
                     }
                     break;
                 case ExpressionParser.EOF:
+                case ExpressionParser.AND:
+                case ExpressionParser.OR:
                 case ExpressionParser.EQ:
+                case ExpressionParser.NE:
                 case ExpressionParser.LE:
                 case ExpressionParser.GE:
                 case ExpressionParser.GT:
@@ -274,7 +287,7 @@ export class ExpressionParser extends antlr.Parser {
                 case ExpressionParser.COMMA:
                 case ExpressionParser.DOT:
                     {
-                    this.state = 60;
+                    this.state = 72;
                     this.reference();
                     }
                     break;
@@ -307,35 +320,35 @@ export class ExpressionParser extends antlr.Parser {
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 65;
+            this.state = 77;
             this.match(ExpressionParser.LPAR);
-            this.state = 74;
+            this.state = 86;
             this.errorHandler.sync(this);
             _la = this.tokenStream.LA(1);
-            if ((((_la) & ~0x1F) === 0 && ((1 << _la) & 12656670) !== 0)) {
+            if ((((_la) & ~0x1F) === 0 && ((1 << _la) & 50626686) !== 0)) {
                 {
-                this.state = 66;
+                this.state = 78;
                 this.argument();
-                this.state = 71;
+                this.state = 83;
                 this.errorHandler.sync(this);
                 _la = this.tokenStream.LA(1);
-                while (_la === 20) {
+                while (_la === 22) {
                     {
                     {
-                    this.state = 67;
+                    this.state = 79;
                     this.match(ExpressionParser.COMMA);
-                    this.state = 68;
+                    this.state = 80;
                     this.argument();
                     }
                     }
-                    this.state = 73;
+                    this.state = 85;
                     this.errorHandler.sync(this);
                     _la = this.tokenStream.LA(1);
                 }
                 }
             }
 
-            this.state = 76;
+            this.state = 88;
             this.match(ExpressionParser.RPAR);
             }
         }
@@ -356,31 +369,33 @@ export class ExpressionParser extends antlr.Parser {
         let localContext = new ArgumentContext(this.context, this.state);
         this.enterRule(localContext, 10, ExpressionParser.RULE_argument);
         try {
-            this.state = 82;
+            this.state = 94;
             this.errorHandler.sync(this);
             switch (this.tokenStream.LA(1)) {
             case ExpressionParser.OVER:
                 this.enterOuterAlt(localContext, 1);
                 {
-                this.state = 78;
+                this.state = 90;
                 this.match(ExpressionParser.OVER);
-                this.state = 79;
+                this.state = 91;
                 this.match(ExpressionParser.ASSIGN);
-                this.state = 80;
+                this.state = 92;
                 this.name();
                 }
                 break;
             case ExpressionParser.IN:
             case ExpressionParser.NOT:
             case ExpressionParser.LIKE:
+            case ExpressionParser.AND:
+            case ExpressionParser.OR:
             case ExpressionParser.MINUS:
             case ExpressionParser.LPAR:
             case ExpressionParser.NUMBER:
             case ExpressionParser.WORD:
                 this.enterOuterAlt(localContext, 2);
                 {
-                this.state = 81;
-                this.expression();
+                this.state = 93;
+                this.condition();
                 }
                 break;
             default:
@@ -400,40 +415,234 @@ export class ExpressionParser extends antlr.Parser {
         }
         return localContext;
     }
-    public reference(): ReferenceContext {
-        let localContext = new ReferenceContext(this.context, this.state);
-        this.enterRule(localContext, 12, ExpressionParser.RULE_reference);
+    public condition(): ConditionContext {
+        let localContext = new ConditionContext(this.context, this.state);
+        this.enterRule(localContext, 12, ExpressionParser.RULE_condition);
         let _la: number;
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 85;
+            this.state = 96;
+            this.conjunction();
+            this.state = 101;
             this.errorHandler.sync(this);
             _la = this.tokenStream.LA(1);
-            if (_la === 18) {
+            while (_la === 5) {
                 {
-                this.state = 84;
+                {
+                this.state = 97;
+                this.match(ExpressionParser.OR);
+                this.state = 98;
+                this.conjunction();
+                }
+                }
+                this.state = 103;
+                this.errorHandler.sync(this);
+                _la = this.tokenStream.LA(1);
+            }
+            }
+        }
+        catch (re) {
+            if (re instanceof antlr.RecognitionException) {
+                this.errorHandler.reportError(this, re);
+                this.errorHandler.recover(this, re);
+            } else {
+                throw re;
+            }
+        }
+        finally {
+            this.exitRule();
+        }
+        return localContext;
+    }
+    public conjunction(): ConjunctionContext {
+        let localContext = new ConjunctionContext(this.context, this.state);
+        this.enterRule(localContext, 14, ExpressionParser.RULE_conjunction);
+        let _la: number;
+        try {
+            this.enterOuterAlt(localContext, 1);
+            {
+            this.state = 104;
+            this.inversion();
+            this.state = 109;
+            this.errorHandler.sync(this);
+            _la = this.tokenStream.LA(1);
+            while (_la === 4) {
+                {
+                {
+                this.state = 105;
+                this.match(ExpressionParser.AND);
+                this.state = 106;
+                this.inversion();
+                }
+                }
+                this.state = 111;
+                this.errorHandler.sync(this);
+                _la = this.tokenStream.LA(1);
+            }
+            }
+        }
+        catch (re) {
+            if (re instanceof antlr.RecognitionException) {
+                this.errorHandler.reportError(this, re);
+                this.errorHandler.recover(this, re);
+            } else {
+                throw re;
+            }
+        }
+        finally {
+            this.exitRule();
+        }
+        return localContext;
+    }
+    public inversion(): InversionContext {
+        let localContext = new InversionContext(this.context, this.state);
+        this.enterRule(localContext, 16, ExpressionParser.RULE_inversion);
+        try {
+            this.state = 115;
+            this.errorHandler.sync(this);
+            switch (this.tokenStream.LA(1)) {
+            case ExpressionParser.NOT:
+                this.enterOuterAlt(localContext, 1);
+                {
+                this.state = 112;
+                this.match(ExpressionParser.NOT);
+                this.state = 113;
+                this.inversion();
+                }
+                break;
+            case ExpressionParser.IN:
+            case ExpressionParser.LIKE:
+            case ExpressionParser.AND:
+            case ExpressionParser.OR:
+            case ExpressionParser.MINUS:
+            case ExpressionParser.LPAR:
+            case ExpressionParser.NUMBER:
+            case ExpressionParser.WORD:
+                this.enterOuterAlt(localContext, 2);
+                {
+                this.state = 114;
+                this.comparison();
+                }
+                break;
+            default:
+                throw new antlr.NoViableAltException(this);
+            }
+        }
+        catch (re) {
+            if (re instanceof antlr.RecognitionException) {
+                this.errorHandler.reportError(this, re);
+                this.errorHandler.recover(this, re);
+            } else {
+                throw re;
+            }
+        }
+        finally {
+            this.exitRule();
+        }
+        return localContext;
+    }
+    public comparison(): ComparisonContext {
+        let localContext = new ComparisonContext(this.context, this.state);
+        this.enterRule(localContext, 18, ExpressionParser.RULE_comparison);
+        let _la: number;
+        try {
+            this.enterOuterAlt(localContext, 1);
+            {
+            this.state = 117;
+            this.expression();
+            this.state = 121;
+            this.errorHandler.sync(this);
+            _la = this.tokenStream.LA(1);
+            if ((((_la) & ~0x1F) === 0 && ((1 << _la) & 16256) !== 0)) {
+                {
+                this.state = 118;
+                this.comparator();
+                this.state = 119;
+                this.expression();
+                }
+            }
+
+            }
+        }
+        catch (re) {
+            if (re instanceof antlr.RecognitionException) {
+                this.errorHandler.reportError(this, re);
+                this.errorHandler.recover(this, re);
+            } else {
+                throw re;
+            }
+        }
+        finally {
+            this.exitRule();
+        }
+        return localContext;
+    }
+    public comparator(): ComparatorContext {
+        let localContext = new ComparatorContext(this.context, this.state);
+        this.enterRule(localContext, 20, ExpressionParser.RULE_comparator);
+        let _la: number;
+        try {
+            this.enterOuterAlt(localContext, 1);
+            {
+            this.state = 123;
+            _la = this.tokenStream.LA(1);
+            if(!((((_la) & ~0x1F) === 0 && ((1 << _la) & 16256) !== 0))) {
+            this.errorHandler.recoverInline(this);
+            }
+            else {
+                this.errorHandler.reportMatch(this);
+                this.consume();
+            }
+            }
+        }
+        catch (re) {
+            if (re instanceof antlr.RecognitionException) {
+                this.errorHandler.reportError(this, re);
+                this.errorHandler.recover(this, re);
+            } else {
+                throw re;
+            }
+        }
+        finally {
+            this.exitRule();
+        }
+        return localContext;
+    }
+    public reference(): ReferenceContext {
+        let localContext = new ReferenceContext(this.context, this.state);
+        this.enterRule(localContext, 22, ExpressionParser.RULE_reference);
+        let _la: number;
+        try {
+            this.enterOuterAlt(localContext, 1);
+            {
+            this.state = 126;
+            this.errorHandler.sync(this);
+            _la = this.tokenStream.LA(1);
+            if (_la === 20) {
+                {
+                this.state = 125;
                 this.selection();
                 }
             }
 
-            this.state = 93;
+            this.state = 134;
             this.errorHandler.sync(this);
             _la = this.tokenStream.LA(1);
-            if (_la === 21) {
+            if (_la === 23) {
                 {
-                this.state = 87;
+                this.state = 128;
                 this.match(ExpressionParser.DOT);
-                this.state = 88;
+                this.state = 129;
                 this.name();
-                this.state = 91;
+                this.state = 132;
                 this.errorHandler.sync(this);
                 _la = this.tokenStream.LA(1);
-                if (_la === 21) {
+                if (_la === 23) {
                     {
-                    this.state = 89;
+                    this.state = 130;
                     this.match(ExpressionParser.DOT);
-                    this.state = 90;
+                    this.state = 131;
                     this.name();
                     }
                 }
@@ -458,42 +667,44 @@ export class ExpressionParser extends antlr.Parser {
     }
     public selection(): SelectionContext {
         let localContext = new SelectionContext(this.context, this.state);
-        this.enterRule(localContext, 14, ExpressionParser.RULE_selection);
+        this.enterRule(localContext, 24, ExpressionParser.RULE_selection);
         let _la: number;
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 95;
+            this.state = 136;
             this.match(ExpressionParser.LSQB);
-            this.state = 105;
+            this.state = 146;
             this.errorHandler.sync(this);
             switch (this.tokenStream.LA(1)) {
             case ExpressionParser.STRING:
                 {
-                this.state = 96;
+                this.state = 137;
                 this.names();
                 }
                 break;
             case ExpressionParser.IN:
             case ExpressionParser.NOT:
             case ExpressionParser.LIKE:
+            case ExpressionParser.AND:
+            case ExpressionParser.OR:
             case ExpressionParser.WORD:
                 {
-                this.state = 97;
+                this.state = 138;
                 this.filter();
-                this.state = 102;
+                this.state = 143;
                 this.errorHandler.sync(this);
                 _la = this.tokenStream.LA(1);
-                while (_la === 20) {
+                while (_la === 22) {
                     {
                     {
-                    this.state = 98;
+                    this.state = 139;
                     this.match(ExpressionParser.COMMA);
-                    this.state = 99;
+                    this.state = 140;
                     this.filter();
                     }
                     }
-                    this.state = 104;
+                    this.state = 145;
                     this.errorHandler.sync(this);
                     _la = this.tokenStream.LA(1);
                 }
@@ -502,7 +713,7 @@ export class ExpressionParser extends antlr.Parser {
             default:
                 throw new antlr.NoViableAltException(this);
             }
-            this.state = 107;
+            this.state = 148;
             this.match(ExpressionParser.RSQB);
             }
         }
@@ -521,26 +732,26 @@ export class ExpressionParser extends antlr.Parser {
     }
     public names(): NamesContext {
         let localContext = new NamesContext(this.context, this.state);
-        this.enterRule(localContext, 16, ExpressionParser.RULE_names);
+        this.enterRule(localContext, 26, ExpressionParser.RULE_names);
         let _la: number;
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 109;
+            this.state = 150;
             this.match(ExpressionParser.STRING);
-            this.state = 114;
+            this.state = 155;
             this.errorHandler.sync(this);
             _la = this.tokenStream.LA(1);
-            while (_la === 20) {
+            while (_la === 22) {
                 {
                 {
-                this.state = 110;
+                this.state = 151;
                 this.match(ExpressionParser.COMMA);
-                this.state = 111;
+                this.state = 152;
                 this.match(ExpressionParser.STRING);
                 }
                 }
-                this.state = 116;
+                this.state = 157;
                 this.errorHandler.sync(this);
                 _la = this.tokenStream.LA(1);
             }
@@ -561,41 +772,41 @@ export class ExpressionParser extends antlr.Parser {
     }
     public filter(): FilterContext {
         let localContext = new FilterContext(this.context, this.state);
-        this.enterRule(localContext, 18, ExpressionParser.RULE_filter);
+        this.enterRule(localContext, 28, ExpressionParser.RULE_filter);
         let _la: number;
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 117;
+            this.state = 158;
             this.name();
-            this.state = 120;
+            this.state = 161;
             this.errorHandler.sync(this);
             _la = this.tokenStream.LA(1);
-            if (_la === 21) {
+            if (_la === 23) {
                 {
-                this.state = 118;
+                this.state = 159;
                 this.match(ExpressionParser.DOT);
-                this.state = 119;
+                this.state = 160;
                 this.name();
                 }
             }
 
-            this.state = 135;
+            this.state = 176;
             this.errorHandler.sync(this);
             switch (this.tokenStream.LA(1)) {
             case ExpressionParser.ASSIGN:
                 {
-                this.state = 122;
+                this.state = 163;
                 this.match(ExpressionParser.ASSIGN);
-                this.state = 123;
+                this.state = 164;
                 this.value();
                 }
                 break;
             case ExpressionParser.NE:
                 {
-                this.state = 124;
+                this.state = 165;
                 this.match(ExpressionParser.NE);
-                this.state = 125;
+                this.state = 166;
                 this.value();
                 }
                 break;
@@ -604,42 +815,42 @@ export class ExpressionParser extends antlr.Parser {
             case ExpressionParser.GT:
             case ExpressionParser.LT:
                 {
-                this.state = 126;
+                this.state = 167;
                 _la = this.tokenStream.LA(1);
-                if(!((((_la) & ~0x1F) === 0 && ((1 << _la) & 1920) !== 0))) {
+                if(!((((_la) & ~0x1F) === 0 && ((1 << _la) & 7680) !== 0))) {
                 this.errorHandler.recoverInline(this);
                 }
                 else {
                     this.errorHandler.reportMatch(this);
                     this.consume();
                 }
-                this.state = 127;
+                this.state = 168;
                 this.number_();
                 }
                 break;
             case ExpressionParser.IN:
                 {
-                this.state = 128;
+                this.state = 169;
                 this.match(ExpressionParser.IN);
-                this.state = 129;
+                this.state = 170;
                 this.values();
                 }
                 break;
             case ExpressionParser.NOT:
                 {
-                this.state = 130;
+                this.state = 171;
                 this.match(ExpressionParser.NOT);
-                this.state = 131;
+                this.state = 172;
                 this.match(ExpressionParser.IN);
-                this.state = 132;
+                this.state = 173;
                 this.values();
                 }
                 break;
             case ExpressionParser.LIKE:
                 {
-                this.state = 133;
+                this.state = 174;
                 this.match(ExpressionParser.LIKE);
-                this.state = 134;
+                this.state = 175;
                 this.value();
                 }
                 break;
@@ -663,32 +874,32 @@ export class ExpressionParser extends antlr.Parser {
     }
     public values(): ValuesContext {
         let localContext = new ValuesContext(this.context, this.state);
-        this.enterRule(localContext, 20, ExpressionParser.RULE_values);
+        this.enterRule(localContext, 30, ExpressionParser.RULE_values);
         let _la: number;
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 137;
+            this.state = 178;
             this.match(ExpressionParser.LPAR);
-            this.state = 138;
+            this.state = 179;
             this.value();
-            this.state = 143;
+            this.state = 184;
             this.errorHandler.sync(this);
             _la = this.tokenStream.LA(1);
-            while (_la === 20) {
+            while (_la === 22) {
                 {
                 {
-                this.state = 139;
+                this.state = 180;
                 this.match(ExpressionParser.COMMA);
-                this.state = 140;
+                this.state = 181;
                 this.value();
                 }
                 }
-                this.state = 145;
+                this.state = 186;
                 this.errorHandler.sync(this);
                 _la = this.tokenStream.LA(1);
             }
-            this.state = 146;
+            this.state = 187;
             this.match(ExpressionParser.RPAR);
             }
         }
@@ -707,23 +918,54 @@ export class ExpressionParser extends antlr.Parser {
     }
     public number_(): NumberContext {
         let localContext = new NumberContext(this.context, this.state);
-        this.enterRule(localContext, 22, ExpressionParser.RULE_number);
+        this.enterRule(localContext, 32, ExpressionParser.RULE_number);
         let _la: number;
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 149;
+            this.state = 190;
             this.errorHandler.sync(this);
             _la = this.tokenStream.LA(1);
-            if (_la === 13) {
+            if (_la === 15) {
                 {
-                this.state = 148;
+                this.state = 189;
                 this.match(ExpressionParser.MINUS);
                 }
             }
 
-            this.state = 151;
+            this.state = 192;
             this.match(ExpressionParser.NUMBER);
+            }
+        }
+        catch (re) {
+            if (re instanceof antlr.RecognitionException) {
+                this.errorHandler.reportError(this, re);
+                this.errorHandler.recover(this, re);
+            } else {
+                throw re;
+            }
+        }
+        finally {
+            this.exitRule();
+        }
+        return localContext;
+    }
+    public head(): HeadContext {
+        let localContext = new HeadContext(this.context, this.state);
+        this.enterRule(localContext, 34, ExpressionParser.RULE_head);
+        let _la: number;
+        try {
+            this.enterOuterAlt(localContext, 1);
+            {
+            this.state = 194;
+            _la = this.tokenStream.LA(1);
+            if(!((((_la) & ~0x1F) === 0 && ((1 << _la) & 33554490) !== 0))) {
+            this.errorHandler.recoverInline(this);
+            }
+            else {
+                this.errorHandler.reportMatch(this);
+                this.consume();
+            }
             }
         }
         catch (re) {
@@ -741,14 +983,14 @@ export class ExpressionParser extends antlr.Parser {
     }
     public name(): NameContext {
         let localContext = new NameContext(this.context, this.state);
-        this.enterRule(localContext, 24, ExpressionParser.RULE_name);
+        this.enterRule(localContext, 36, ExpressionParser.RULE_name);
         let _la: number;
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 153;
+            this.state = 196;
             _la = this.tokenStream.LA(1);
-            if(!((((_la) & ~0x1F) === 0 && ((1 << _la) & 8388622) !== 0))) {
+            if(!((((_la) & ~0x1F) === 0 && ((1 << _la) & 33554494) !== 0))) {
             this.errorHandler.recoverInline(this);
             }
             else {
@@ -772,14 +1014,14 @@ export class ExpressionParser extends antlr.Parser {
     }
     public value(): ValueContext {
         let localContext = new ValueContext(this.context, this.state);
-        this.enterRule(localContext, 26, ExpressionParser.RULE_value);
+        this.enterRule(localContext, 38, ExpressionParser.RULE_value);
         let _la: number;
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 155;
+            this.state = 198;
             _la = this.tokenStream.LA(1);
-            if(!((((_la) & ~0x1F) === 0 && ((1 << _la) & 29360142) !== 0))) {
+            if(!((((_la) & ~0x1F) === 0 && ((1 << _la) & 117440574) !== 0))) {
             this.errorHandler.recoverInline(this);
             }
             else {
@@ -803,14 +1045,14 @@ export class ExpressionParser extends antlr.Parser {
     }
     public sense(): SenseContext {
         let localContext = new SenseContext(this.context, this.state);
-        this.enterRule(localContext, 28, ExpressionParser.RULE_sense);
+        this.enterRule(localContext, 40, ExpressionParser.RULE_sense);
         let _la: number;
         try {
             this.enterOuterAlt(localContext, 1);
             {
-            this.state = 157;
+            this.state = 200;
             _la = this.tokenStream.LA(1);
-            if(!((((_la) & ~0x1F) === 0 && ((1 << _la) & 4000) !== 0))) {
+            if(!((((_la) & ~0x1F) === 0 && ((1 << _la) & 16000) !== 0))) {
             this.errorHandler.recoverInline(this);
             }
             else {
@@ -834,60 +1076,76 @@ export class ExpressionParser extends antlr.Parser {
     }
 
     public static readonly _serializedATN: number[] = [
-        4,1,27,160,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,
+        4,1,29,203,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,
         6,2,7,7,7,2,8,7,8,2,9,7,9,2,10,7,10,2,11,7,11,2,12,7,12,2,13,7,13,
-        2,14,7,14,1,0,1,0,1,0,1,0,1,0,1,1,1,1,1,1,5,1,39,8,1,10,1,12,1,42,
-        9,1,1,2,1,2,1,2,5,2,47,8,2,10,2,12,2,50,9,2,1,3,1,3,1,3,1,3,1,3,
-        1,3,1,3,1,3,1,3,1,3,3,3,62,8,3,3,3,64,8,3,1,4,1,4,1,4,1,4,5,4,70,
-        8,4,10,4,12,4,73,9,4,3,4,75,8,4,1,4,1,4,1,5,1,5,1,5,1,5,3,5,83,8,
-        5,1,6,3,6,86,8,6,1,6,1,6,1,6,1,6,3,6,92,8,6,3,6,94,8,6,1,7,1,7,1,
-        7,1,7,1,7,5,7,101,8,7,10,7,12,7,104,9,7,3,7,106,8,7,1,7,1,7,1,8,
-        1,8,1,8,5,8,113,8,8,10,8,12,8,116,9,8,1,9,1,9,1,9,3,9,121,8,9,1,
-        9,1,9,1,9,1,9,1,9,1,9,1,9,1,9,1,9,1,9,1,9,1,9,1,9,3,9,136,8,9,1,
-        10,1,10,1,10,1,10,5,10,142,8,10,10,10,12,10,145,9,10,1,10,1,10,1,
-        11,3,11,150,8,11,1,11,1,11,1,12,1,12,1,13,1,13,1,14,1,14,1,14,0,
-        0,15,0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,0,6,1,0,12,13,1,0,14,
-        15,1,0,7,10,2,0,1,3,23,23,2,0,1,3,22,24,2,0,5,5,7,11,167,0,30,1,
-        0,0,0,2,35,1,0,0,0,4,43,1,0,0,0,6,63,1,0,0,0,8,65,1,0,0,0,10,82,
-        1,0,0,0,12,85,1,0,0,0,14,95,1,0,0,0,16,109,1,0,0,0,18,117,1,0,0,
-        0,20,137,1,0,0,0,22,149,1,0,0,0,24,153,1,0,0,0,26,155,1,0,0,0,28,
-        157,1,0,0,0,30,31,3,2,1,0,31,32,3,28,14,0,32,33,3,2,1,0,33,34,5,
-        0,0,1,34,1,1,0,0,0,35,40,3,4,2,0,36,37,7,0,0,0,37,39,3,4,2,0,38,
-        36,1,0,0,0,39,42,1,0,0,0,40,38,1,0,0,0,40,41,1,0,0,0,41,3,1,0,0,
-        0,42,40,1,0,0,0,43,48,3,6,3,0,44,45,7,1,0,0,45,47,3,6,3,0,46,44,
-        1,0,0,0,47,50,1,0,0,0,48,46,1,0,0,0,48,49,1,0,0,0,49,5,1,0,0,0,50,
-        48,1,0,0,0,51,52,5,13,0,0,52,64,3,6,3,0,53,64,5,22,0,0,54,55,5,16,
-        0,0,55,56,3,2,1,0,56,57,5,17,0,0,57,64,1,0,0,0,58,61,3,24,12,0,59,
-        62,3,8,4,0,60,62,3,12,6,0,61,59,1,0,0,0,61,60,1,0,0,0,62,64,1,0,
-        0,0,63,51,1,0,0,0,63,53,1,0,0,0,63,54,1,0,0,0,63,58,1,0,0,0,64,7,
-        1,0,0,0,65,74,5,16,0,0,66,71,3,10,5,0,67,68,5,20,0,0,68,70,3,10,
-        5,0,69,67,1,0,0,0,70,73,1,0,0,0,71,69,1,0,0,0,71,72,1,0,0,0,72,75,
-        1,0,0,0,73,71,1,0,0,0,74,66,1,0,0,0,74,75,1,0,0,0,75,76,1,0,0,0,
-        76,77,5,17,0,0,77,9,1,0,0,0,78,79,5,4,0,0,79,80,5,11,0,0,80,83,3,
-        24,12,0,81,83,3,2,1,0,82,78,1,0,0,0,82,81,1,0,0,0,83,11,1,0,0,0,
-        84,86,3,14,7,0,85,84,1,0,0,0,85,86,1,0,0,0,86,93,1,0,0,0,87,88,5,
-        21,0,0,88,91,3,24,12,0,89,90,5,21,0,0,90,92,3,24,12,0,91,89,1,0,
-        0,0,91,92,1,0,0,0,92,94,1,0,0,0,93,87,1,0,0,0,93,94,1,0,0,0,94,13,
-        1,0,0,0,95,105,5,18,0,0,96,106,3,16,8,0,97,102,3,18,9,0,98,99,5,
-        20,0,0,99,101,3,18,9,0,100,98,1,0,0,0,101,104,1,0,0,0,102,100,1,
-        0,0,0,102,103,1,0,0,0,103,106,1,0,0,0,104,102,1,0,0,0,105,96,1,0,
-        0,0,105,97,1,0,0,0,106,107,1,0,0,0,107,108,5,19,0,0,108,15,1,0,0,
-        0,109,114,5,24,0,0,110,111,5,20,0,0,111,113,5,24,0,0,112,110,1,0,
-        0,0,113,116,1,0,0,0,114,112,1,0,0,0,114,115,1,0,0,0,115,17,1,0,0,
-        0,116,114,1,0,0,0,117,120,3,24,12,0,118,119,5,21,0,0,119,121,3,24,
-        12,0,120,118,1,0,0,0,120,121,1,0,0,0,121,135,1,0,0,0,122,123,5,11,
-        0,0,123,136,3,26,13,0,124,125,5,6,0,0,125,136,3,26,13,0,126,127,
-        7,2,0,0,127,136,3,22,11,0,128,129,5,1,0,0,129,136,3,20,10,0,130,
-        131,5,2,0,0,131,132,5,1,0,0,132,136,3,20,10,0,133,134,5,3,0,0,134,
-        136,3,26,13,0,135,122,1,0,0,0,135,124,1,0,0,0,135,126,1,0,0,0,135,
-        128,1,0,0,0,135,130,1,0,0,0,135,133,1,0,0,0,136,19,1,0,0,0,137,138,
-        5,16,0,0,138,143,3,26,13,0,139,140,5,20,0,0,140,142,3,26,13,0,141,
-        139,1,0,0,0,142,145,1,0,0,0,143,141,1,0,0,0,143,144,1,0,0,0,144,
-        146,1,0,0,0,145,143,1,0,0,0,146,147,5,17,0,0,147,21,1,0,0,0,148,
-        150,5,13,0,0,149,148,1,0,0,0,149,150,1,0,0,0,150,151,1,0,0,0,151,
-        152,5,22,0,0,152,23,1,0,0,0,153,154,7,3,0,0,154,25,1,0,0,0,155,156,
-        7,4,0,0,156,27,1,0,0,0,157,158,7,5,0,0,158,29,1,0,0,0,17,40,48,61,
-        63,71,74,82,85,91,93,102,105,114,120,135,143,149
+        2,14,7,14,2,15,7,15,2,16,7,16,2,17,7,17,2,18,7,18,2,19,7,19,2,20,
+        7,20,1,0,1,0,1,0,1,0,1,0,1,1,1,1,1,1,5,1,51,8,1,10,1,12,1,54,9,1,
+        1,2,1,2,1,2,5,2,59,8,2,10,2,12,2,62,9,2,1,3,1,3,1,3,1,3,1,3,1,3,
+        1,3,1,3,1,3,1,3,3,3,74,8,3,3,3,76,8,3,1,4,1,4,1,4,1,4,5,4,82,8,4,
+        10,4,12,4,85,9,4,3,4,87,8,4,1,4,1,4,1,5,1,5,1,5,1,5,3,5,95,8,5,1,
+        6,1,6,1,6,5,6,100,8,6,10,6,12,6,103,9,6,1,7,1,7,1,7,5,7,108,8,7,
+        10,7,12,7,111,9,7,1,8,1,8,1,8,3,8,116,8,8,1,9,1,9,1,9,1,9,3,9,122,
+        8,9,1,10,1,10,1,11,3,11,127,8,11,1,11,1,11,1,11,1,11,3,11,133,8,
+        11,3,11,135,8,11,1,12,1,12,1,12,1,12,1,12,5,12,142,8,12,10,12,12,
+        12,145,9,12,3,12,147,8,12,1,12,1,12,1,13,1,13,1,13,5,13,154,8,13,
+        10,13,12,13,157,9,13,1,14,1,14,1,14,3,14,162,8,14,1,14,1,14,1,14,
+        1,14,1,14,1,14,1,14,1,14,1,14,1,14,1,14,1,14,1,14,3,14,177,8,14,
+        1,15,1,15,1,15,1,15,5,15,183,8,15,10,15,12,15,186,9,15,1,15,1,15,
+        1,16,3,16,191,8,16,1,16,1,16,1,17,1,17,1,18,1,18,1,19,1,19,1,20,
+        1,20,1,20,0,0,21,0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,
+        36,38,40,0,8,1,0,14,15,1,0,16,17,1,0,7,13,1,0,9,12,3,0,1,1,3,5,25,
+        25,2,0,1,5,25,25,2,0,1,5,24,26,2,0,7,7,9,13,208,0,42,1,0,0,0,2,47,
+        1,0,0,0,4,55,1,0,0,0,6,75,1,0,0,0,8,77,1,0,0,0,10,94,1,0,0,0,12,
+        96,1,0,0,0,14,104,1,0,0,0,16,115,1,0,0,0,18,117,1,0,0,0,20,123,1,
+        0,0,0,22,126,1,0,0,0,24,136,1,0,0,0,26,150,1,0,0,0,28,158,1,0,0,
+        0,30,178,1,0,0,0,32,190,1,0,0,0,34,194,1,0,0,0,36,196,1,0,0,0,38,
+        198,1,0,0,0,40,200,1,0,0,0,42,43,3,2,1,0,43,44,3,40,20,0,44,45,3,
+        2,1,0,45,46,5,0,0,1,46,1,1,0,0,0,47,52,3,4,2,0,48,49,7,0,0,0,49,
+        51,3,4,2,0,50,48,1,0,0,0,51,54,1,0,0,0,52,50,1,0,0,0,52,53,1,0,0,
+        0,53,3,1,0,0,0,54,52,1,0,0,0,55,60,3,6,3,0,56,57,7,1,0,0,57,59,3,
+        6,3,0,58,56,1,0,0,0,59,62,1,0,0,0,60,58,1,0,0,0,60,61,1,0,0,0,61,
+        5,1,0,0,0,62,60,1,0,0,0,63,64,5,15,0,0,64,76,3,6,3,0,65,76,5,24,
+        0,0,66,67,5,18,0,0,67,68,3,12,6,0,68,69,5,19,0,0,69,76,1,0,0,0,70,
+        73,3,34,17,0,71,74,3,8,4,0,72,74,3,22,11,0,73,71,1,0,0,0,73,72,1,
+        0,0,0,74,76,1,0,0,0,75,63,1,0,0,0,75,65,1,0,0,0,75,66,1,0,0,0,75,
+        70,1,0,0,0,76,7,1,0,0,0,77,86,5,18,0,0,78,83,3,10,5,0,79,80,5,22,
+        0,0,80,82,3,10,5,0,81,79,1,0,0,0,82,85,1,0,0,0,83,81,1,0,0,0,83,
+        84,1,0,0,0,84,87,1,0,0,0,85,83,1,0,0,0,86,78,1,0,0,0,86,87,1,0,0,
+        0,87,88,1,0,0,0,88,89,5,19,0,0,89,9,1,0,0,0,90,91,5,6,0,0,91,92,
+        5,13,0,0,92,95,3,36,18,0,93,95,3,12,6,0,94,90,1,0,0,0,94,93,1,0,
+        0,0,95,11,1,0,0,0,96,101,3,14,7,0,97,98,5,5,0,0,98,100,3,14,7,0,
+        99,97,1,0,0,0,100,103,1,0,0,0,101,99,1,0,0,0,101,102,1,0,0,0,102,
+        13,1,0,0,0,103,101,1,0,0,0,104,109,3,16,8,0,105,106,5,4,0,0,106,
+        108,3,16,8,0,107,105,1,0,0,0,108,111,1,0,0,0,109,107,1,0,0,0,109,
+        110,1,0,0,0,110,15,1,0,0,0,111,109,1,0,0,0,112,113,5,2,0,0,113,116,
+        3,16,8,0,114,116,3,18,9,0,115,112,1,0,0,0,115,114,1,0,0,0,116,17,
+        1,0,0,0,117,121,3,2,1,0,118,119,3,20,10,0,119,120,3,2,1,0,120,122,
+        1,0,0,0,121,118,1,0,0,0,121,122,1,0,0,0,122,19,1,0,0,0,123,124,7,
+        2,0,0,124,21,1,0,0,0,125,127,3,24,12,0,126,125,1,0,0,0,126,127,1,
+        0,0,0,127,134,1,0,0,0,128,129,5,23,0,0,129,132,3,36,18,0,130,131,
+        5,23,0,0,131,133,3,36,18,0,132,130,1,0,0,0,132,133,1,0,0,0,133,135,
+        1,0,0,0,134,128,1,0,0,0,134,135,1,0,0,0,135,23,1,0,0,0,136,146,5,
+        20,0,0,137,147,3,26,13,0,138,143,3,28,14,0,139,140,5,22,0,0,140,
+        142,3,28,14,0,141,139,1,0,0,0,142,145,1,0,0,0,143,141,1,0,0,0,143,
+        144,1,0,0,0,144,147,1,0,0,0,145,143,1,0,0,0,146,137,1,0,0,0,146,
+        138,1,0,0,0,147,148,1,0,0,0,148,149,5,21,0,0,149,25,1,0,0,0,150,
+        155,5,26,0,0,151,152,5,22,0,0,152,154,5,26,0,0,153,151,1,0,0,0,154,
+        157,1,0,0,0,155,153,1,0,0,0,155,156,1,0,0,0,156,27,1,0,0,0,157,155,
+        1,0,0,0,158,161,3,36,18,0,159,160,5,23,0,0,160,162,3,36,18,0,161,
+        159,1,0,0,0,161,162,1,0,0,0,162,176,1,0,0,0,163,164,5,13,0,0,164,
+        177,3,38,19,0,165,166,5,8,0,0,166,177,3,38,19,0,167,168,7,3,0,0,
+        168,177,3,32,16,0,169,170,5,1,0,0,170,177,3,30,15,0,171,172,5,2,
+        0,0,172,173,5,1,0,0,173,177,3,30,15,0,174,175,5,3,0,0,175,177,3,
+        38,19,0,176,163,1,0,0,0,176,165,1,0,0,0,176,167,1,0,0,0,176,169,
+        1,0,0,0,176,171,1,0,0,0,176,174,1,0,0,0,177,29,1,0,0,0,178,179,5,
+        18,0,0,179,184,3,38,19,0,180,181,5,22,0,0,181,183,3,38,19,0,182,
+        180,1,0,0,0,183,186,1,0,0,0,184,182,1,0,0,0,184,185,1,0,0,0,185,
+        187,1,0,0,0,186,184,1,0,0,0,187,188,5,19,0,0,188,31,1,0,0,0,189,
+        191,5,15,0,0,190,189,1,0,0,0,190,191,1,0,0,0,191,192,1,0,0,0,192,
+        193,5,24,0,0,193,33,1,0,0,0,194,195,7,4,0,0,195,35,1,0,0,0,196,197,
+        7,5,0,0,197,37,1,0,0,0,198,199,7,6,0,0,199,39,1,0,0,0,200,201,7,
+        7,0,0,201,41,1,0,0,0,21,52,60,73,75,83,86,94,101,109,115,121,126,
+        132,134,143,146,155,161,176,184,190
     ];
 
     private static __ATN: antlr.ATN;
@@ -1024,14 +1282,14 @@ export class FactorContext extends antlr.ParserRuleContext {
     public LPAR(): antlr.TerminalNode | null {
         return this.getToken(ExpressionParser.LPAR, 0);
     }
-    public expression(): ExpressionContext | null {
-        return this.getRuleContext(0, ExpressionContext);
+    public condition(): ConditionContext | null {
+        return this.getRuleContext(0, ConditionContext);
     }
     public RPAR(): antlr.TerminalNode | null {
         return this.getToken(ExpressionParser.RPAR, 0);
     }
-    public name(): NameContext | null {
-        return this.getRuleContext(0, NameContext);
+    public head(): HeadContext | null {
+        return this.getRuleContext(0, HeadContext);
     }
     public arguments(): ArgumentsContext | null {
         return this.getRuleContext(0, ArgumentsContext);
@@ -1092,11 +1350,139 @@ export class ArgumentContext extends antlr.ParserRuleContext {
     public name(): NameContext | null {
         return this.getRuleContext(0, NameContext);
     }
-    public expression(): ExpressionContext | null {
-        return this.getRuleContext(0, ExpressionContext);
+    public condition(): ConditionContext | null {
+        return this.getRuleContext(0, ConditionContext);
     }
     public override get ruleIndex(): number {
         return ExpressionParser.RULE_argument;
+    }
+}
+
+
+export class ConditionContext extends antlr.ParserRuleContext {
+    public constructor(parent: antlr.ParserRuleContext | null, invokingState: number) {
+        super(parent, invokingState);
+    }
+    public conjunction(): ConjunctionContext[];
+    public conjunction(i: number): ConjunctionContext | null;
+    public conjunction(i?: number): ConjunctionContext[] | ConjunctionContext | null {
+        if (i === undefined) {
+            return this.getRuleContexts(ConjunctionContext);
+        }
+
+        return this.getRuleContext(i, ConjunctionContext);
+    }
+    public OR(): antlr.TerminalNode[];
+    public OR(i: number): antlr.TerminalNode | null;
+    public OR(i?: number): antlr.TerminalNode | null | antlr.TerminalNode[] {
+    	if (i === undefined) {
+    		return this.getTokens(ExpressionParser.OR);
+    	} else {
+    		return this.getToken(ExpressionParser.OR, i);
+    	}
+    }
+    public override get ruleIndex(): number {
+        return ExpressionParser.RULE_condition;
+    }
+}
+
+
+export class ConjunctionContext extends antlr.ParserRuleContext {
+    public constructor(parent: antlr.ParserRuleContext | null, invokingState: number) {
+        super(parent, invokingState);
+    }
+    public inversion(): InversionContext[];
+    public inversion(i: number): InversionContext | null;
+    public inversion(i?: number): InversionContext[] | InversionContext | null {
+        if (i === undefined) {
+            return this.getRuleContexts(InversionContext);
+        }
+
+        return this.getRuleContext(i, InversionContext);
+    }
+    public AND(): antlr.TerminalNode[];
+    public AND(i: number): antlr.TerminalNode | null;
+    public AND(i?: number): antlr.TerminalNode | null | antlr.TerminalNode[] {
+    	if (i === undefined) {
+    		return this.getTokens(ExpressionParser.AND);
+    	} else {
+    		return this.getToken(ExpressionParser.AND, i);
+    	}
+    }
+    public override get ruleIndex(): number {
+        return ExpressionParser.RULE_conjunction;
+    }
+}
+
+
+export class InversionContext extends antlr.ParserRuleContext {
+    public constructor(parent: antlr.ParserRuleContext | null, invokingState: number) {
+        super(parent, invokingState);
+    }
+    public NOT(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.NOT, 0);
+    }
+    public inversion(): InversionContext | null {
+        return this.getRuleContext(0, InversionContext);
+    }
+    public comparison(): ComparisonContext | null {
+        return this.getRuleContext(0, ComparisonContext);
+    }
+    public override get ruleIndex(): number {
+        return ExpressionParser.RULE_inversion;
+    }
+}
+
+
+export class ComparisonContext extends antlr.ParserRuleContext {
+    public constructor(parent: antlr.ParserRuleContext | null, invokingState: number) {
+        super(parent, invokingState);
+    }
+    public expression(): ExpressionContext[];
+    public expression(i: number): ExpressionContext | null;
+    public expression(i?: number): ExpressionContext[] | ExpressionContext | null {
+        if (i === undefined) {
+            return this.getRuleContexts(ExpressionContext);
+        }
+
+        return this.getRuleContext(i, ExpressionContext);
+    }
+    public comparator(): ComparatorContext | null {
+        return this.getRuleContext(0, ComparatorContext);
+    }
+    public override get ruleIndex(): number {
+        return ExpressionParser.RULE_comparison;
+    }
+}
+
+
+export class ComparatorContext extends antlr.ParserRuleContext {
+    public constructor(parent: antlr.ParserRuleContext | null, invokingState: number) {
+        super(parent, invokingState);
+    }
+    public EQ(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.EQ, 0);
+    }
+    public NE(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.NE, 0);
+    }
+    public LT(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.LT, 0);
+    }
+    public LE(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.LE, 0);
+    }
+    public GT(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.GT, 0);
+    }
+    public GE(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.GE, 0);
+    }
+    public ASSIGN(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.ASSIGN, 0);
+    }
+    public override get ruleIndex(): number {
+        return ExpressionParser.RULE_comparator;
     }
 }
 
@@ -1305,6 +1691,31 @@ export class NumberContext extends antlr.ParserRuleContext {
 }
 
 
+export class HeadContext extends antlr.ParserRuleContext {
+    public constructor(parent: antlr.ParserRuleContext | null, invokingState: number) {
+        super(parent, invokingState);
+    }
+    public WORD(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.WORD, 0);
+    }
+    public IN(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.IN, 0);
+    }
+    public LIKE(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.LIKE, 0);
+    }
+    public AND(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.AND, 0);
+    }
+    public OR(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.OR, 0);
+    }
+    public override get ruleIndex(): number {
+        return ExpressionParser.RULE_head;
+    }
+}
+
+
 export class NameContext extends antlr.ParserRuleContext {
     public constructor(parent: antlr.ParserRuleContext | null, invokingState: number) {
         super(parent, invokingState);
@@ -1320,6 +1731,12 @@ export class NameContext extends antlr.ParserRuleContext {
     }
     public LIKE(): antlr.TerminalNode | null {
         return this.getToken(ExpressionParser.LIKE, 0);
+    }
+    public AND(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.AND, 0);
+    }
+    public OR(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.OR, 0);
     }
     public override get ruleIndex(): number {
         return ExpressionParser.RULE_name;
@@ -1348,6 +1765,12 @@ export class ValueContext extends antlr.ParserRuleContext {
     }
     public LIKE(): antlr.TerminalNode | null {
         return this.getToken(ExpressionParser.LIKE, 0);
+    }
+    public AND(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.AND, 0);
+    }
+    public OR(): antlr.TerminalNode | null {
+        return this.getToken(ExpressionParser.OR, 0);
     }
     public override get ruleIndex(): number {
         return ExpressionParser.RULE_value;

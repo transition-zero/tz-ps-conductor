@@ -16,6 +16,8 @@ from tz_ps_durable_runner.executor import (
     DbosExecutor,
     DbosImportExecutor,
     DbosWorkflowRunExecutor,
+    get_measures_backfill_result,
+    submit_measures_backfill,
 )
 from tz_ps_durable_runner.runtime import (
     APP_NAME,
@@ -45,8 +47,10 @@ __all__ = [
     "RetryPolicy",
     "SystemDatabaseMismatchError",
     "build_workflows_url",
+    "get_measures_backfill_result",
     "mark_stranded_jobs_failed",
     "start_durable_runtime",
     "stop_durable_runtime",
+    "submit_measures_backfill",
     "submit_stranded_imports",
 ]

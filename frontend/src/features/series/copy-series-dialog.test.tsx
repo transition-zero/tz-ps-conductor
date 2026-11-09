@@ -17,6 +17,7 @@ import {
 	stat,
 } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const PROJECT = "Iberia 2035";
 const BASE = network(PROJECT, "iberia-base", {
@@ -38,6 +39,9 @@ const HALF_HOURLY_2040 = [
 const LATER = network(PROJECT, "iberia-2040", {
 	timesteps: HALF_HOURLY_2040,
 });
+const OTHER_FORM = network(PROJECT, "iberia-other-form", {
+	timesteps: LABELS.map((label) => `${label.replace("T", " ")}:00`),
+});
 const REORDERED = network(PROJECT, "iberia-reordered", {
 	timesteps: ["2030-01-01T00:00", "2030-01-01T02:00", "2030-01-01T01:00"],
 });
@@ -50,7 +54,7 @@ function arrange(
 	serveSeries([0.5, 0.6, 0.7], timesteps);
 	server.use(
 		getListNetworksMockHandler(
-			networkPage([HIGH_RE, LATER, BASE, ONE_STEP, REORDERED]),
+			networkPage([HIGH_RE, LATER, BASE, ONE_STEP, OTHER_FORM, REORDERED]),
 		),
 		getGetNetworkSeriesIndexMockHandler(({ params }) => ({
 			version_id: `${String(params.name)}-v1`,
@@ -144,7 +148,7 @@ async function choose(
 const save = (dialog: ReturnType<typeof within>) =>
 	dialog.getByRole("button", { name: "Save as a new version" });
 
-test("every network can be picked, and one on another axis says how it differs", async () => {
+test("every network can be picked, and one on another axis says how it differs, but not one whose labels name the same times", async () => {
 	// Arrange
 	arrange({ "iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } } });
 	const dialog = await openCopy();
@@ -159,11 +163,12 @@ test("every network can be picked, and one on another axis says how it differs",
 		"iberia-high-re",
 		"iberia-20406 timesteps, not 3",
 		"iberia-one-step1 timestep, not 3",
+		"iberia-other-form",
 		"iberia-reorderedSame length, label 2 is 2030-01-01T02:00",
 	]);
 	expect(
 		options.map((option) => option.getAttribute("aria-disabled") === "true"),
-	).toEqual([false, false, false, false, false]);
+	).toEqual([false, false, false, false, false, false]);
 });
 
 test("a series from another network is previewed and saved as one version with If-Match, a title and the source named", async () => {
@@ -541,4 +546,34 @@ test("a copy the server reports as not created says Nothing changed", async () =
 	// Assert
 	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
 	expect(writes).toHaveLength(1);
+});
+
+test("a copied series sends series_edited once, with the component type and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrange({
+		"iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } },
+		"iberia-high-re": { generators: { p_max_pu: { "ES1-wind": 3 } } },
+	});
+	serveSource(
+		"iberia-high-re",
+		"p_max_pu",
+		"ES1-wind",
+		[0.1, 0.2, 0.3],
+		"a1b2c3d4e5f6",
+	);
+	const writes = captureWrites();
+	const dialog = await openCopy();
+	await choose(dialog, "Network", "iberia-high-re");
+	await waitFor(() => expect(stat(dialog, "Mean")).toHaveTextContent("0.2"));
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("series_edited", {
+		component_type: "generators",
+	});
 });

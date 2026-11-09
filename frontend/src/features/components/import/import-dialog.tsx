@@ -5,14 +5,7 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
-import {
-	type LoadedDraft,
-	readSeriesDraft,
-	seriesDraftRevision,
-	useSeriesDraft,
-	writeSeriesDraft,
-} from "#/features/series/series-draft-store";
-import { formatCount, plural } from "#/lib/format-number";
+import { formatCount } from "#/lib/format-number";
 import { saveFile } from "#/lib/save-file";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
@@ -42,7 +35,7 @@ import type { TypeSeries } from "../grid/grid-fields";
 import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular, typeLabel } from "../type-label";
 import { useDraft } from "../use-draft";
-import { applyImport, applySeries, writesSeries } from "./apply-import";
+import { applyImport } from "./apply-import";
 import {
 	type ExistingChoice,
 	type ImportPlan,
@@ -59,10 +52,7 @@ const MAX_ROWS = 5000;
 
 const MAX_BYTES = 5_000_000;
 
-const ACCEPT = [".csv", ".json"];
-
-const COLUMNAR_EXAMPLE =
-	'{"name": ["G1", "G2"], "carrier": "gas", "p_nom": [100, 250]}';
+const ACCEPT = [".csv"];
 
 export interface ImportScope {
 	project: string;
@@ -74,7 +64,6 @@ export interface ImportScope {
 	tokens: ReadonlyMap<string, string>;
 	rows: readonly DraftRow[];
 	series: TypeSeries;
-	timesteps: number;
 }
 
 interface ImportValues {
@@ -107,7 +96,7 @@ const isChoice = (value: unknown): value is ExistingChoice =>
 function fileProblem(file: File): string | undefined {
 	const lower = file.name.toLowerCase();
 	if (!ACCEPT.some((extension) => lower.endsWith(extension))) {
-		return "Choose a .csv or .json file.";
+		return "Choose a .csv file.";
 	}
 	return file.size > MAX_BYTES
 		? "The file is over 5 MB, the most an import takes."
@@ -121,10 +110,7 @@ async function readFile(file: File): Promise<ComponentFileRead> {
 	} catch {
 		return { problem: "Could not read the file. Choose it again." };
 	}
-	const read = readComponents(
-		text,
-		file.name.toLowerCase().endsWith(".json") ? "json" : "csv",
-	);
+	const read = readComponents(text);
 	return "problem" in read || read.rows.length <= MAX_ROWS
 		? read
 		: {
@@ -152,19 +138,6 @@ function counted(plan: ImportPlan): Record<RowState, number> {
 		counts[state] += 1;
 	}
 	return counts;
-}
-
-// Against the network's version, not the component draft's base: a component save
-// starts only from that version (a stale draft is re-applied first), and the series
-// draft follows it only from the same one.
-function seriesRefusalOf(
-	loaded: LoadedDraft | undefined,
-	base: string,
-): string | undefined {
-	const held = loaded?.draft?.baseVersion;
-	return held === undefined || held === base
-		? undefined
-		: "not imported, as your series draft is on an older version. Keep or discard its changes on its bar, then import again.";
 }
 
 const capitalised = (text: string) =>
@@ -229,7 +202,6 @@ function ImportForm({
 	tokens,
 	rows,
 	series,
-	timesteps,
 	over,
 	receive,
 	dropped,
@@ -242,7 +214,6 @@ function ImportForm({
 }) {
 	const componentType = description.component_type;
 	const draft = useDraft(project, network);
-	const seriesDraft = useSeriesDraft(project, network);
 	const types = useMemo(
 		() => referencedTypes(description, tokens),
 		[description, tokens],
@@ -271,7 +242,6 @@ function ImportForm({
 			read: ComponentFileRead | undefined,
 			choice: ExistingChoice,
 			known: ReferenceNames | typeof NOT_READ | undefined,
-			seriesRefusal: string | undefined,
 		) =>
 			read === undefined || "problem" in read
 				? read
@@ -279,17 +249,10 @@ function ImportForm({
 					? known
 					: planImport(
 							read,
-							{
-								description,
-								rows,
-								series,
-								timesteps,
-								references: known,
-								seriesRefusal,
-							},
+							{ description, rows, series, references: known },
 							choice,
 						),
-		[description, rows, series, timesteps],
+		[description, rows, series],
 	);
 	const defaultValues: ImportValues = {
 		file: undefined,
@@ -299,22 +262,12 @@ function ImportForm({
 	const form = useAppForm({
 		defaultValues,
 		onSubmit: ({ value }) => {
-			const seriesBefore = readSeriesDraft(project, network);
-			const planned = planOf(
-				value.read,
-				value.choice,
-				references,
-				seriesRefusalOf(seriesBefore, base),
-			);
+			const planned = planOf(value.read, value.choice, references);
 			if (planned === undefined || "problem" in planned) {
 				return;
 			}
 			const counts = counted(planned);
-			const withSeries = writesSeries(planned.rows);
-			if (
-				counts.new + counts.changed === 0 ||
-				(withSeries && seriesBefore === undefined)
-			) {
+			if (counts.new + counts.changed === 0) {
 				return;
 			}
 			const before = readDraft(project, network);
@@ -322,47 +275,22 @@ function ImportForm({
 				applyImport(current, type, planned.rows),
 			);
 			const after = draftRevision(project, network);
-			if (withSeries) {
-				writeSeriesDraft(
-					project,
-					network,
-					applySeries(seriesBefore?.draft, base, type, planned.rows),
-				);
-			}
-			const seriesAfter = seriesDraftRevision(project, network);
-			const seriesCount = planned.rows.reduce(
-				(count, row) =>
-					row.state === "new" || row.state === "changed"
-						? count + Object.keys(row.series).length
-						: count,
-				0,
-			);
 			const total = counts.new + counts.changed;
 			toast.success(
 				`${capitalised(verbs(counts.new, counts.changed, "added", "updated"))} ${
 					total === 1 ? singular(componentType) : typeLabel(type)
 				} in your draft.`,
 				{
-					...(withSeries && {
-						description: `${plural(seriesCount, "series", "series")} went into your series draft. Save writes ${seriesCount === 1 ? "it" : "them"} straight after the ${typeLabel(type)}.`,
-					}),
 					action: {
 						label: "Undo import",
 						onClick: () => {
-							if (
-								draftRevision(project, network) !== after ||
-								(withSeries &&
-									seriesDraftRevision(project, network) !== seriesAfter)
-							) {
+							if (draftRevision(project, network) !== after) {
 								toast.error(
 									"Your draft changed after the import, so it was not undone.",
 								);
 								return;
 							}
 							writeDraft(project, network, before);
-							if (withSeries) {
-								writeSeriesDraft(project, network, seriesBefore?.draft);
-							}
 						},
 					},
 				},
@@ -402,19 +330,14 @@ function ImportForm({
 	}, [receive, dropped]);
 
 	const { file, read, choice } = useStore(form.store, (state) => state.values);
-	const seriesRefusal = seriesRefusalOf(seriesDraft, base);
 	const plan = useMemo(
-		() => planOf(read, choice, references, seriesRefusal),
-		[planOf, read, choice, references, seriesRefusal],
+		() => planOf(read, choice, references),
+		[planOf, read, choice, references],
 	);
 	const problem =
 		plan !== undefined && "problem" in plan ? plan.problem : undefined;
 	const planned = plan !== undefined && "rows" in plan ? plan : undefined;
 	const counts = planned && counted(planned);
-	const waiting =
-		planned !== undefined &&
-		writesSeries(planned.rows) &&
-		seriesDraft === undefined;
 
 	return (
 		<form
@@ -428,9 +351,8 @@ function ImportForm({
 			<DialogHeader>
 				<DialogTitle>Import {typeLabel(type)}</DialogTitle>
 				<DialogDescription>
-					Rows from a CSV or JSON file go into your draft, one{" "}
-					{singular(componentType)} a row, matched by name. Nothing is saved
-					until you save the draft.
+					Rows from a CSV file go into your draft, one {singular(componentType)}{" "}
+					a row, matched by name. Nothing is saved until you save the draft.
 				</DialogDescription>
 			</DialogHeader>
 			<div
@@ -455,7 +377,7 @@ function ImportForm({
 							/>
 						</FieldControl>
 						<FieldMessage
-							description={`A name column, then a column per field, headed by its attribute name as an export writes it. A JSON object may list several names, each value then shared or listed for each name: ${COLUMNAR_EXAMPLE}. At most ${formatCount(MAX_ROWS)} components and 5 MB.`}
+							description={`A name column, then a column per field, headed by its attribute name as an export writes it. At most ${formatCount(MAX_ROWS)} components and 5 MB.`}
 						/>
 					</Field>
 					{planned !== undefined && counts !== undefined && (
@@ -506,9 +428,7 @@ function ImportForm({
 				</Button>
 				<Button
 					type="submit"
-					disabled={
-						counts === undefined || counts.new + counts.changed === 0 || waiting
-					}
+					disabled={counts === undefined || counts.new + counts.changed === 0}
 				>
 					{counts === undefined ? "Import" : applyLabel(counts)}
 				</Button>
@@ -560,24 +480,14 @@ const STATE_CLASSES: Record<RowState, string> = {
 	refused: "text-destructive",
 };
 
-function notesOf({
-	state,
-	name,
-	fileName,
-	values,
-	series,
-}: PlannedRow): string[] {
+function notesOf({ state, name, fileName, values }: PlannedRow): string[] {
 	if (state === "refused") {
 		return [];
 	}
 	const changed = Object.keys(values);
-	const seriesNames = Object.keys(series);
 	return [
 		...(name === fileName ? [] : [`Imported as ${name}.`]),
 		...(state === "changed" && changed.length > 0 ? [changed.join(", ")] : []),
-		...(seriesNames.length > 0
-			? [`Series for ${seriesNames.join(", ")}, into your series draft.`]
-			: []),
 	];
 }
 

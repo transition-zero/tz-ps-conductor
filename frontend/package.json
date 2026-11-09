@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.18 <23 || >=23.6"
+    "node": ">=24"
   },
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": ">=22.18 <23 || >=23.6",
+      "version": ">=24",
       "onFail": "error"
     }
   },
@@ -27,7 +27,6 @@
     "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
     "typecheck": "tsc --noEmit",
-    "check:boundaries": "node scripts/check-boundaries.ts",
     "a11y-audit": "node scripts/a11y-audit.ts",
     "format": "biome format",
     "lint": "biome lint",
@@ -72,7 +71,7 @@
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.8",
-    "@types/node": "^22.20.5",
+    "@types/node": "^24.19.2",
     "@types/papaparse": "5.5.2",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
@@ -83,7 +82,6 @@
     "lighthouse": "13.6.0",
     "msw": "^3.0.3",
     "orval": "^8.46.0",
-    "oxc-parser": "0.156.0",
     "puppeteer-core": "25.16.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",

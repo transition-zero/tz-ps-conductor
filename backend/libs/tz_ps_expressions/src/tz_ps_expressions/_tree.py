@@ -1,7 +1,11 @@
+"""Each node's ``end`` is the code point just past its text, so ``text[start:end]`` is
+the node, where ``find_start`` gives ``start``. A name, an operator and a sense are each
+one ASCII token, so each ``*_end`` is its start plus its length."""
+
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 
@@ -30,6 +34,20 @@ class Operator(StrEnum):
     DIVIDE = "/"
 
 
+class Comparator(StrEnum):
+    EQUAL = "=="
+    NOT_EQUAL = "!="
+    LESS = "<"
+    LESS_EQUAL = "<="
+    GREATER = ">"
+    GREATER_EQUAL = ">="
+
+
+class LogicalOperator(StrEnum):
+    AND = "and"
+    OR = "or"
+
+
 @dataclass(frozen=True)
 class Filter:
     """``key = value`` and the other single-value operators hold one value; ``key in (…)``
@@ -43,15 +61,15 @@ class Filter:
     position: int
     operator: FilterOperator = FilterOperator.EQUAL
     step: str | None = None
+    end: int = field(kw_only=True)
 
 
 @dataclass(frozen=True)
 class Quantity:
     """``component_type[filters].attribute``, or ``component_type[filters].step.attribute``
     one step through a reference. The names are opaque here: the framework decides what
-    each, and each filter key, means. ``position`` is where the reference starts, or where
-    its ``sum`` starts in a linear constraint's term; each other position is where its
-    name starts."""
+    each, and each filter key, means. ``position`` is where the reference starts and
+    ``end`` is where that ends; each other position is where its name starts."""
 
     component_type: str
     filters: tuple[Filter, ...]
@@ -61,11 +79,26 @@ class Quantity:
     attribute_position: int
     step: str | None = None
     step_position: int | None = None
+    end: int = field(kw_only=True)
 
     @property
     def name(self) -> str:
         steps = (self.component_type, self.step, self.attribute)
         return ".".join(step for step in steps if step is not None)
+
+    @property
+    def component_type_end(self) -> int:
+        return self.component_type_position + len(self.component_type)
+
+    @property
+    def attribute_end(self) -> int:
+        return self.attribute_position + len(self.attribute)
+
+    @property
+    def step_end(self) -> int | None:
+        if self.step is None or self.step_position is None:
+            return None
+        return self.step_position + len(self.step)
 
 
 @dataclass(frozen=True)
@@ -75,18 +108,25 @@ class Selection:
     component_type: str
     filters: tuple[Filter, ...]
     position: int
+    end: int = field(kw_only=True)
+
+    @property
+    def component_type_end(self) -> int:
+        return self.position + len(self.component_type)
 
 
 @dataclass(frozen=True)
 class Number:
     value: float
     position: int
+    end: int = field(kw_only=True)
 
 
 @dataclass(frozen=True)
 class Negation:
     operand: Expression
     position: int
+    end: int = field(kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -97,6 +137,11 @@ class Operation:
     left: Expression
     right: Expression
     position: int
+    end: int = field(kw_only=True)
+
+    @property
+    def operator_end(self) -> int:
+        return self.position + len(self.operator)
 
 
 @dataclass(frozen=True)
@@ -109,20 +154,55 @@ class Call:
     position: int
     over: str | None = None
     over_position: int | None = None
+    end: int = field(kw_only=True)
 
-
-Expression = Number | Negation | Operation | Call | Quantity | Selection
+    @property
+    def over_end(self) -> int | None:
+        if self.over is None or self.over_position is None:
+            return None
+        return self.over_position + len(self.over)
 
 
 @dataclass(frozen=True)
-class Term:
-    coefficient: float
-    quantity: Quantity
+class Comparison:
+    """``position`` is where the comparator stands."""
+
+    comparator: Comparator
+    left: Expression
+    right: Expression
+    position: int
+    end: int = field(kw_only=True)
+
+    @property
+    def operator_end(self) -> int:
+        return self.position + len(self.comparator)
 
 
 @dataclass(frozen=True)
-class Constant:
-    value: float
+class LogicalOperation:
+    """``position`` is where the operator stands."""
+
+    operator: LogicalOperator
+    left: Expression
+    right: Expression
+    position: int
+    end: int = field(kw_only=True)
+
+    @property
+    def operator_end(self) -> int:
+        return self.position + len(self.operator)
+
+
+@dataclass(frozen=True)
+class LogicalNot:
+    operand: Expression
+    position: int
+    end: int = field(kw_only=True)
+
+
+Condition = Comparison | LogicalOperation | LogicalNot
+
+Expression = Number | Negation | Operation | Call | Quantity | Selection | Condition
 
 
 @dataclass(frozen=True)
@@ -132,18 +212,16 @@ class ParsedConstraint:
     right: Expression
     sense_position: int
 
-
-@dataclass(frozen=True)
-class LinearConstraint:
-    """``sum(terms) <sense> constant``. A quantity written twice stays two terms."""
-
-    terms: tuple[Term, ...]
-    sense: Sense
-    constant: float
+    @property
+    def sense_end(self) -> int:
+        return self.sense_position + len(self.sense)
 
 
-def iterate_references(parsed: ParsedConstraint) -> Iterator[Quantity | Selection]:
+def iterate_references(parsed: ParsedConstraint | Expression) -> Iterator[Quantity | Selection]:
     """Every quantity and selection, in the order written."""
+    if not isinstance(parsed, ParsedConstraint):
+        yield from _iterate_references(parsed)
+        return
     for side in (parsed.left, parsed.right):
         yield from _iterate_references(side)
 
@@ -152,9 +230,13 @@ def _iterate_references(node: Expression) -> Iterator[Quantity | Selection]:
     match node:
         case Quantity() | Selection():
             yield node
-        case Negation(operand=operand):
+        case Negation(operand=operand) | LogicalNot(operand=operand):
             yield from _iterate_references(operand)
-        case Operation(left=left, right=right):
+        case (
+            Operation(left=left, right=right)
+            | Comparison(left=left, right=right)
+            | LogicalOperation(left=left, right=right)
+        ):
             yield from _iterate_references(left)
             yield from _iterate_references(right)
         case Call(arguments=arguments):
@@ -162,86 +244,8 @@ def _iterate_references(node: Expression) -> Iterator[Quantity | Selection]:
                 yield from _iterate_references(argument)
 
 
-_LINEAR_OPERATORS = frozenset({FilterOperator.EQUAL, FilterOperator.IN})
-
-
-def find_new_form_position(parsed: ParsedConstraint) -> int | None:
-    """Where the constraint first leaves the linear form ``as_linear_constraint`` reads: a
-    sum of numbers and of ``sum(Type[filters].attribute)``, each times a number, with
-    ``=`` and ``in`` filters only. None when it never does."""
-    for side in (parsed.left, parsed.right):
-        position = _find_new_form_position(side)
-        if position is not None:
-            return position
-    return None
-
-
-def _find_new_form_position(node: Expression) -> int | None:
-    match node:
-        case Number():
-            return None
-        case Negation(operand=operand):
-            return _find_new_form_position(operand)
-        case Operation(operator=Operator.ADD | Operator.SUBTRACT, left=left, right=right):
-            position = _find_new_form_position(left)
-            return position if position is not None else _find_new_form_position(right)
-        case Operation(operator=Operator.MULTIPLY, left=left, right=Call() as right) if _is_number(
-            left
-        ):
-            return _find_new_form_position(right)
-        case Call(function="sum", arguments=(Quantity() as quantity,), over=None) if (
-            quantity.step is None
-            and all(
-                found.operator in _LINEAR_OPERATORS and found.step is None
-                for found in quantity.filters
-            )
-        ):
-            return None
-    return _find_start(node)
-
-
-def _is_number(node: Expression) -> bool:
-    return isinstance(node, Number) or (isinstance(node, Negation) and _is_number(node.operand))
-
-
-def _find_start(node: Expression) -> int:
-    if isinstance(node, Operation):
-        return _find_start(node.left)
+def find_start(node: Expression) -> int:
+    """Where the text of ``node`` starts."""
+    if isinstance(node, Operation | Comparison | LogicalOperation):
+        return find_start(node.left)
     return node.position
-
-
-def as_linear_constraint(parsed: ParsedConstraint) -> LinearConstraint | None:
-    """None when ``find_new_form_position`` finds a construct the linear form lacks."""
-    if find_new_form_position(parsed) is not None:
-        return None
-    terms = [*_iterate_terms(parsed.left, 1.0)]
-    terms += [*_iterate_terms(parsed.right, -1.0)]
-    variables = tuple(term for term in terms if isinstance(term, Term))
-    constant = -sum((term.value for term in terms if isinstance(term, Constant)), 0.0)
-    return LinearConstraint(terms=variables, sense=parsed.sense, constant=constant)
-
-
-def _iterate_terms(node: Expression, sign: float) -> Iterator[Term | Constant]:
-    """Each term on the left of ``<sense> 0``, signed by the side it stands on."""
-    match node:
-        case Number(value=value):
-            yield Constant(sign * value)
-        case Negation(operand=operand):
-            yield from _iterate_terms(operand, -sign)
-        case Operation(operator=Operator.ADD, left=left, right=right):
-            yield from _iterate_terms(left, sign)
-            yield from _iterate_terms(right, sign)
-        case Operation(operator=Operator.SUBTRACT, left=left, right=right):
-            yield from _iterate_terms(left, sign)
-            yield from _iterate_terms(right, -sign)
-        case Operation(operator=Operator.MULTIPLY, left=left, right=right):
-            yield from _iterate_terms(right, sign * _calculate_number(left))
-        case Call(arguments=(Quantity() as quantity,), position=position):
-            yield Term(sign, replace(quantity, position=position))
-
-
-def _calculate_number(node: Expression) -> float:
-    if isinstance(node, Negation):
-        return -_calculate_number(node.operand)
-    assert isinstance(node, Number)
-    return node.value

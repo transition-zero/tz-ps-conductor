@@ -52,17 +52,19 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { CellValues } from './cellValues.ts';
 
 /**
- * What a solve made of one custom constraint.
+ * What a solve made of one constraint.
  */
 export interface ConstraintResult {
   name: string;
-  /**
-     * The constraint's shadow price: how much the objective would change if its right-hand side rose by one. Null for a mixed-integer solve, which has no duals.
-     * @nullable
-     */
-  dual: number | null;
-  /** Whether the solve holds the constraint at its bound, within the solver's tolerance. An equality always binds. */
-  binding: boolean;
+  /** The constraint's left-hand side at the solution, as written, constants and all. A number for a constraint with one row, and a value per cell for one with a row per component or timestep. Null for a result solved before values were kept. */
+  value: number | CellValues | null;
+  /** How far `value` is from the right-hand side: the bound less the value for `<=`, the value less the bound for `>=`, and 0 for an equality. Positive while the constraint holds, up to the solver's tolerance. Shaped as `value` is, and null where it is. */
+  slack: number | CellValues | null;
+  /** The constraint's shadow price: how much the objective would change if its right-hand side rose by one. A number for a constraint with one row, and a value per cell for one with a row per component or timestep. Null for a mixed-integer solve, which has no duals. */
+  dual: number | CellValues | null;
+  /** Whether the solve holds the constraint at its bound, within the solver's tolerance. An equality always binds. For a constraint with a row per cell, each cell holds 1 where it binds and 0 where it does not, so a row's `total` counts the timesteps that bind. */
+  binding: boolean | CellValues;
 }

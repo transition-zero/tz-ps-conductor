@@ -15,12 +15,12 @@ PASS_NAMES_TO_SOLVER = "pass_names_to_solver"
 LIMITS_AS_BOUNDS = "limits_as_bounds"
 SPARSE_KIRCHHOFF = "sparse_kirchhoff"
 INCLUDE_OBJECTIVE_CONSTANT = "include_objective_constant"
+ASSIGN_ALL_DUALS = "assign_all_duals"
 
 PYPSA_KEYWORD_OPTIONS = (
     INCLUDE_OBJECTIVE_CONSTANT,
     "linearized_unit_commitment",
     "transmission_losses",
-    "assign_all_duals",
     "compute_infeasibilities",
 )
 """Passed to ``Network.optimize`` under their own names."""
@@ -72,9 +72,9 @@ def _build_highs_option(
     )
 
 
-def _build_flag(name: str, description: str) -> SolveOption:
+def _build_flag(name: str, description: str, *, default: bool = False) -> SolveOption:
     return SolveOption(
-        name=name, value_type=SolveOptionType.BOOLEAN, default=False, description=description
+        name=name, value_type=SolveOptionType.BOOLEAN, default=default, description=description
     )
 
 
@@ -171,7 +171,13 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
                 "models no losses."
             ),
         ),
-        _build_flag("assign_all_duals", "Whether every constraint's dual is kept."),
+        _build_flag(
+            ASSIGN_ALL_DUALS,
+            "Whether every constraint's dual is kept. A linear model fills the mu_lower and "
+            "mu_upper of its components; limits_as_bounds and a model with integer "
+            "variables leave them empty.",
+            default=True,
+        ),
         _build_flag(
             "compute_infeasibilities",
             "Whether an infeasible model's irreducible infeasible set is computed, for a "

@@ -57,8 +57,13 @@ export type ErrorErrorsItem = {
   location: string;
   message: string;
   /**
-     * On `/problems/invalid-constraints`, the 0-based offset of the character at fault in the expression the location names, counted in Unicode code points.
+     * On `/problems/invalid-constraints` and `/problems/invalid-derived-values`, the 0-based offset of the character at fault in the expression the location names, counted in Unicode code points.
      * @minimum 0
      */
   position?: number;
+  /**
+     * Present exactly when `position` is: the offset, in code points, just past the end of what starts at `position`. An operator is marked alone.
+     * @minimum 0
+     */
+  end?: number;
 };

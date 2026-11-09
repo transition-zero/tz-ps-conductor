@@ -323,6 +323,7 @@ def _(lifecycle_context: LifecycleContext, objective: float) -> None:
         "snapshots": [],
         "outputs": {},
         "constraints": [],
+        "global_constraints": [],
     }, _body(lifecycle_context)
 
 

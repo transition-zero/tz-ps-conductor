@@ -37,6 +37,7 @@ from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.steps import OnInfeasible, load, solve
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import dependencies, get_object_store, get_runner
 from tz_ps_composer.dependencies import get_workflow_run_executor, get_workflow_run_store
 from tz_ps_composer.network import Network
@@ -73,7 +74,8 @@ def _run(workflow: Workflow, kept: Path, **run_arguments: Any) -> WorkflowRun:
     return get_finished_run(
         workflow.run(
             base=NetworkRef(project="Demo", name="one-bus"), kept=str(kept), **run_arguments
-        )
+        ),
+        seconds=TIMEOUT_SECONDS,
     )
 
 

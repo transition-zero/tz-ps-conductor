@@ -4,7 +4,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
 import { toast } from "sonner";
 import { DraftBar } from "#/features/components/draft-bar";
@@ -39,6 +39,7 @@ import {
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
+	PageSection,
 } from "#/ui/components/page-header";
 import { ImportedSummary } from "./imported-summary";
 import { changedSinceRun, latestRunQueryOptions } from "./latest-run";
@@ -188,16 +189,21 @@ export function NetworkPage({
 								latest={latest}
 								isPending={latestRuns.isPending}
 								isError={latestRuns.isError}
-								changed={changedSinceRun(
-									latest,
-									network.version_id,
-									draft !== undefined,
-								)}
+								changed={changedSinceRun(latest, network, draft !== undefined)}
 							/>
 							<NetworkTimeAxis network={network} />
 						</div>
 						<NetworkComponents network={network} />
 						<NetworkConstraints network={network} />
+						<PageSection title="Statistics">
+							<Link
+								to="/projects/$project/networks/$name/statistics"
+								params={{ project, name }}
+								className="text-link"
+							>
+								Open statistics
+							</Link>
+						</PageSection>
 					</div>
 					<NetworkHistory
 						network={network}

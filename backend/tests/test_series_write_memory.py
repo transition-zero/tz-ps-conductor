@@ -17,7 +17,7 @@ from tz_ps_models import ComponentKey, ComponentModel, NetworkModel, Parameter, 
 
 from tz_ps_composer.dependencies import get_warehouse
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.memory]
 
 TIMESTEP_COUNT = 8_760
 """One year of hourly values."""

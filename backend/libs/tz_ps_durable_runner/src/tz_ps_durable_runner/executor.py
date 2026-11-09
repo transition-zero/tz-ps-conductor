@@ -4,14 +4,16 @@ import concurrent.futures
 import contextvars
 from collections.abc import Callable, Mapping
 
-from dbos import DBOS, SetWorkflowID
+from dbos import DBOS, SetWorkflowID, WorkflowStatusString
 from tz_ps_datawarehouse import DurableRunStore, ImportStore
 from tz_ps_models import RecordResult, RunInput, RunTarget
-from tz_ps_ports import Executor, ImportExecutor, WorkflowRunExecutor
+from tz_ps_ports import Executor, ImportExecutor, MeasuresWritten, WorkflowRunExecutor
 
 from tz_ps_durable_runner.config import RetryPolicy
 from tz_ps_durable_runner.runtime import (
+    APPLICATION_VERSION,
     IMPORT_QUEUE_NAME,
+    MEASURES_QUEUE_NAME,
     QUEUE_NAME,
     RUN_QUEUE_NAME,
     build_run_workflow_id,
@@ -19,7 +21,10 @@ from tz_ps_durable_runner.runtime import (
     import_durably,
     run_workflow_durably,
     solve_durably,
+    write_missing_measures_durably,
 )
+
+_MEASURES_JOB = "measures"
 
 
 class DbosExecutor(Executor):
@@ -104,3 +109,28 @@ def _submit_to_queue(
 ) -> None:
     with SetWorkflowID(workflow_id):
         DBOS.enqueue_workflow(queue_name, workflow, *args)
+
+
+def submit_measures_backfill() -> str:
+    """The id of the backfill that will next list the runs missing a measure: one still
+    waiting in the queue when there is one, since it has not listed them yet, and a new
+    one otherwise. One that already runs listed its runs before this call."""
+    waiting = DBOS.list_workflows(
+        name=write_missing_measures_durably.__qualname__,
+        status=WorkflowStatusString.ENQUEUED.value,
+        app_version=APPLICATION_VERSION,
+        load_input=False,
+        load_output=False,
+    )
+    if waiting:
+        return waiting[0].workflow_id
+    workflow_id = build_workflow_id(_MEASURES_JOB)
+    with SetWorkflowID(workflow_id):
+        DBOS.enqueue_workflow(MEASURES_QUEUE_NAME, write_missing_measures_durably)
+    return workflow_id
+
+
+def get_measures_backfill_result(workflow_id: str) -> list[MeasuresWritten]:
+    """Waits for the backfill to end, and answers what each run it listed gained."""
+    result: list[MeasuresWritten] = DBOS.retrieve_workflow(workflow_id).get_result()
+    return result

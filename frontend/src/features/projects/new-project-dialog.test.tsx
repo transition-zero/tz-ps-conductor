@@ -14,6 +14,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 // The name field opens holding a suggested name; a test types over it.
 async function typeName(dialog: HTMLElement, text: string) {
@@ -500,4 +501,43 @@ test("a name already in use in any case is refused before it is sent", async () 
 		await within(dialog).findByText("A project named Sandbox already exists."),
 	).toBeInTheDocument();
 	expect(posted).toBe(false);
+});
+
+test("a created project sends project_created once, with no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCreateProjectMockHandler(project("Iberia 2035")),
+		getListProjectsMockHandler(projectPage([project("_unassigned")])),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "Iberia 2035");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create project" }),
+	);
+
+	// Assert
+	await screen.findByText("Created Iberia 2035.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("project_created");
+});
+
+test("a refused create sends nothing", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects", () =>
+			problemResponse(409, "project-exists", "A project named Sandbox exists."),
+		),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "Sandbox{Enter}");
+
+	// Assert
+	await within(dialog).findByText("A project named Sandbox exists.");
+	expect(track).not.toHaveBeenCalled();
 });

@@ -79,7 +79,10 @@ const SAVED: Record<string, ComponentBody[]> = {
 
 const HOURLY_YEAR = generateTimesteps({
 	start: "2030-01-01T00:00",
-	end: "2030-12-31T23:00",
+	connector: "for",
+	length: "1",
+	lengthUnit: "years",
+	until: "",
 	every: "1",
 	unit: "hours",
 });
