@@ -1,7 +1,7 @@
+import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { WorkflowRunGraphStepDescriptions } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphStepDescriptions";
 import { useMemo } from "react";
 import { FlowGraph } from "#/lib/flow/flow-graph";
-import type { WorkflowForm } from "#/sdk/generated/model/workflowForm";
-import type { WorkflowRunGraphStepDescriptions } from "#/sdk/generated/model/workflowRunGraphStepDescriptions";
 import { buildWorkflowFlow } from "./workflow-flow";
 
 export function WorkflowGraph({

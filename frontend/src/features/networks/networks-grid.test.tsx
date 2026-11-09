@@ -1,7 +1,7 @@
+import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
 import { tree } from "#/test/explorer";
 import { network, networkPage } from "#/test/fixtures";
 import { serveIberiaWithBase } from "#/test/networks";

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any, NamedTuple, TypeAlias, TypeGuard
 
 import numpy as np
@@ -169,9 +170,11 @@ def normalise_timestep(item: Any) -> str:
 
     A ``None`` timestep is rejected (never coerced to ``"None"``); a tuple is
     a MultiIndex timestep and is rejected; a string is kept verbatim; a
-    datetime-like value (duck-typed on ``isoformat``) becomes its
-    ``isoformat()``; an integer-valued number is normalised to its integer
-    form (so ``1`` and ``1.0`` agree); any other scalar becomes ``str(item)``.
+    ``datetime`` (a pandas ``Timestamp`` is one) is written as pandas writes it to
+    a CSV, ``2013-01-01 00:00:00``, keeping any fraction and zone that form shows;
+    another value with an ``isoformat`` (a ``date``) becomes its ``isoformat()``;
+    an integer-valued number is normalised to its integer form (so ``1`` and
+    ``1.0`` agree); any other scalar becomes ``str(item)``.
 
     Canonicalisation is by representation: framework-neutral (no pandas
     import), so two representations of the *same* datetime that differ in what
@@ -188,6 +191,8 @@ def normalise_timestep(item: Any) -> str:
         )
     if isinstance(item, str):
         return item
+    if isinstance(item, datetime):
+        return item.isoformat(sep=" ")
     isoformat = getattr(item, "isoformat", None)
     if callable(isoformat):
         try:
@@ -243,7 +248,7 @@ def build_written_value(
     """A value ready to assign, or the refusal that explains why it cannot be.
 
     A list or tuple is read by position and its count is checked once the timesteps
-    are known. A Series is read by its index, which must equal the timesteps.
+    are known. A Series is read by its index, which must name the timesteps in order.
     """
     if is_curve_value(value):
         return Refusal(build_mapping_failure(attribute))
@@ -283,13 +288,43 @@ def _build_indexed_series_value(
         labels = tuple(normalise_timestep(label) for label in series.index)
     except ValueError as error:
         return Refusal(AttributeFailure(attribute, f"has an index that is not a timestep: {error}"))
-    for position, (label, timestep) in enumerate(zip(labels, timesteps, strict=True)):
-        if label != timestep:
-            return Refusal(
-                AttributeFailure(
-                    attribute,
-                    f"has an index label {label!r} at position {position}, "
-                    f"where the network's timestep is {timestep!r}",
-                )
+    position = find_unmatched_timestep(labels, timesteps)
+    if position is not None:
+        return Refusal(
+            AttributeFailure(
+                attribute,
+                f"has an index label {labels[position]!r} at position {position}, "
+                f"where the network's timestep is {timesteps[position]!r}",
             )
+        )
     return Accepted(np.asarray(series))
+
+
+_DATE_TIME = re.compile(
+    r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?"
+)
+
+
+def _build_timestep_key(label: str) -> tuple[str, ...]:
+    match = _DATE_TIME.fullmatch(label)
+    if match is None:
+        return (label,)
+    date, minute, second, fraction, zone = match.groups()
+    if zone == "Z":
+        zone = "+00:00"
+    elif zone is not None and ":" not in zone:
+        zone = f"{zone[:3]}:{zone[3:]}"
+    return (date, minute, second or "00", (fraction or "").rstrip("0"), zone or "")
+
+
+def find_unmatched_timestep(labels: Sequence[str], timesteps: Sequence[str]) -> int | None:
+    """The first position at which two equally long axes name different timesteps.
+
+    Two labels name the same timestep when their text is equal, or when both read as
+    the same date and time: ``T`` or a space, with or without zero seconds or fraction.
+    A label that is not a date and time matches only its own text.
+    """
+    for position, (label, timestep) in enumerate(zip(labels, timesteps, strict=True)):
+        if label != timestep and _build_timestep_key(label) != _build_timestep_key(timestep):
+            return position
+    return None

@@ -20,8 +20,8 @@ server functions, `db`, auth) do not apply, and adopting Start is a deliberate c
 
 Configure every tool as close to its official quick start as possible: no custom
 wrappers, tuned defaults, global error handlers or clever abstractions unless something
-concrete demands it. Three things did, and are not up for casual removal:
-`src/sdk/client.ts`, `src/test/render.tsx` and `src/lib/data-grid`.
+concrete demands it. Three things did, and are not up for casual removal: the SDK's
+`client.ts`, `src/test/render.tsx` and `src/lib/data-grid`.
 
 ## Dependencies
 
@@ -38,33 +38,43 @@ at their locked versions during the add, so the lockfile changes only by it.
   enforces only the second. The range is where Node strips types by default, which
   `scripts/` needs. There is no `packageManager` pin: pnpm 12 answers one by rewriting
   the lockfile on every run.
-- `vite dev` and `vite build` regenerate the route tree; `pnpm generate-api` has no such
-  hook, so run it after a contract change.
+- `vite dev` and `vite build` regenerate the route tree. The SDK is regenerated in
+  `frontend-sdk/`, with `make -C frontend-sdk api`, after a contract change.
 
 ## Layer rules
 
     routes -> features -> { ui, sdk }
 
+The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
+
 | Layer          | May import                                   |
 | -------------- | -------------------------------------------- |
 | `src/ui`       | only `src/ui`                                |
-| `src/sdk`      | only `src/sdk`                               |
-| `src/lib`      | `src/lib`, `src/ui`, `src/sdk`               |
-| `src/features` | `src/features`, `src/lib`, `src/ui`, `src/sdk` |
+| `src/lib`      | `src/lib`, `src/ui`, the SDK                 |
+| `src/features` | `src/features`, `src/lib`, `src/ui`, the SDK |
 | `src/routes`   | anything but `src/test`                      |
 | `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
 | `src/test`     | anything                                     |
 
-`pnpm check:boundaries` enforces these, in `make lint`; each violation names its rule.
+`biome.json` holds the `src/ui`, `src/lib` and `src/features` rows as one
+`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-composer/sdk`.
+Change a row there and in this table together.
 
+- **An override replaces the top-level `noRestrictedImports` list rather than adding to
+  it,** so each override repeats the global bans. A new global ban goes in every one.
+- **Only tests import the SDK's `*.msw` and `*.faker` files.** The last overrides in
+  `biome.json` repeat the top-level list and each layer's list with that ban, for every
+  file but `*.test.ts(x)` and `src/test/**`. A new layer override, and a new global ban, needs its twin there.
+- **The overrides catch only `#/` and `@/` paths, and the SDK's package name.** Cross a
+  layer through an alias; a relative import that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
-  own layer's row: a `src/ui` test may not mock `src/sdk`.
-- `src/ui` and `src/sdk` import nothing outside themselves, nor outside `src/`. They are
-  packages in waiting; keep them extractable by `git mv`.
+  own layer's row: a `src/ui` test may not mock the SDK.
+- `src/ui` imports nothing outside itself, nor outside `src/`. It is a package in
+  waiting; keep it extractable by `git mv`.
 - `src/ui` holds no data fetching and no domain types. A component that knows about a
   `Network`, a `Run` or a `Component` belongs in `src/features`.
-- A new directory under `src/` is not a layer until `scripts/check-boundaries.ts` lists
-  it. Change a rule there and in this table together.
+- A new directory under `src/` is not a layer until it has a row here and, if it is
+  restricted, an override.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`; tests
   import `gridTestId` from `#/lib/data-grid/testing`.
 - `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.
@@ -73,14 +83,16 @@ at their locked versions during the add, so the lockfile changes only by it.
 
 ## The SDK
 
-Orval generates `src/sdk/generated` from `../contracts/openapi/core-api.yaml`.
+The SDK is `@tz-ps-composer/sdk`, in `frontend-sdk/`, whose `CLAUDE.md` holds how it is
+generated and refreshed. Import it by the path under its `src/`, without the extension:
+`@tz-ps-composer/sdk/generated/networks/networks`.
 
-- **Never hand-edit `src/sdk/generated/**` or `routeTree.gen.ts`.** To change the
-  client, change the contract and run `pnpm generate-api`.
+- **Never hand-edit `routeTree.gen.ts`.**
 - **Never hand-write a request, or restate a type the contract describes.** Add the
   endpoint to the contract and use the generated hook.
-- **`client.ts` is the one hand-written file in `src/sdk`.** Adding another is a
-  decision, not a fix.
+- **`e2e/` and `scripts/` import the SDK with `import type` only.** Node and Playwright
+  load them without Vite, and neither strips types from a `.ts` file under
+  `node_modules`, so a value import fails at run time.
 - **Calls are same-origin, under `/api`,** and no page lives under `/api`.
   `VITE_BASE_PATH` is Vite's `base`, which the router reads back as
   `import.meta.env.BASE_URL`; a build for a project site sets it to `/tz-ps-composer/`,
@@ -149,7 +161,7 @@ Route loaders prefetch; components read from the cache.
   through `useFileDrop` on its `DialogContent`, ignoring a drop while the form submits.
   A drop goes through the same field and validator as the picker.
 - **`NetworkDrop` takes a `.nc` dropped on the window, and its header comment says
-  where.** The component type page takes window drops of its own, `.csv` and `.json`
+  where.** The component type page takes window drops of its own, `.csv`
   only, so a `.nc` dropped there is refused.
 - **A dialog opened from more than one place has one host in `ShellLayout`,** opened
   through a module store read with `useSyncExternalStore`, as `ImportNetworksHost` is.
@@ -221,10 +233,17 @@ them is a review finding. Paths are under `src/`.
 | Saving a `Blob` as a file | `saveFile` | `lib/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
+| A read-only grid of values, as tall as its rows up to ten, then scrolling; a column of values scaled by a divisor or formatted its own way, sorted by number, or of a key with a gap as "—"; a grid of values by shape, by component or by timestep, whose value over both shows a chosen component's timesteps | `ValuesGrid`, `valueColumn`, `keyColumn`, `ShapedGrid` | `features/runs/cells` |
+| A value or gap as text, a column's unit scaled with k, M, G or T (only `W`, `Wh` and `currency`), and a CSV of text and values in base units | `formatCell`, `scaleFor`, `writeCsv` | `features/runs/cells` |
+| A small inline table of values, for a preview beside an editor | `CellsTable` | `features/runs/cells` |
+| A grid's cells as text, in the order it shows them, once it has rendered (tests) | `findGrid`, `headersOf`, `rowsOf` | `test/grid-text` |
+| The measures a run's results still wait on, and those they cannot have, with why | `StillComputing`, `Unavailable` | `features/runs/still-computing` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |
 | A workflow run's status as a pill; its name, or "Unnamed run" | `WorkflowRunPill`, `workflowRunName` | `features/workflow-runs/workflow-run-status` |
 | A workflow's JSON form as a graph; a value of the form as a modeller writes it | `WorkflowGraph`, `formatWorkflowValue` | `features/workflow-runs/workflow-graph`, `workflow-values` |
+| Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
+| A network's runs, every page; the earlier succeeded run of a version's inputs with the same solve options | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
 | A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
@@ -236,17 +255,15 @@ them is a review finding. Paths are under `src/`.
 | A column of values from a CSV | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
 | A CSV text cell guarded against formulas; every CSV writer and reader uses it | `guardFormula`, `unguardFormula` | `lib/formula-guard` |
 | A component file read into rows | `readComponents` | `features/components/import/read-components` |
-| Many names from one value or one per name each, as the import and the Add sheet both mean it | `expandColumnar` | `features/components/import/read-components` |
-| A type's components as columnar JSON, which reads back as all unchanged | `columnarBodies` | `features/components/grid/columnar-export` |
 | A component file's headers matched to a type's fields | `mapColumns` | `features/components/import/map-columns` |
 | A component file planned row by row | `planImport` | `features/components/import/plan-import` |
 | The names a type's references may take | `referencedTypes`, `referenceNames` | `features/components/import/reference-names` |
 | The port-family member a key names | `familyMember` | `features/components/grid/grid-fields` |
-| A component file's plan written into the drafts | `applyImport`, `applySeries` | `features/components/import/apply-import` |
+| A component file's plan written into the drafts | `applyImport` | `features/components/import/apply-import` |
 | Importing a type's components from a file | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
-| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; one series by its own labels, `fitSeries` | `features/series/fit` |
+| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; the series CSV reader both dialogs use, `readSeriesTable`; one series by its own labels, `fitSeries` | `features/series/fit` |
 | A read-only graph of boxes, notes and groups, each placed below the one before it, a group's columns side by side inside it, a link drawn beside the column; a box or group with lines expands to show each value in full | `FlowGraph`, `FlowItem`, `FlowLink` | `lib/flow/flow-graph`, `flow-layout` |
 | A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a `highlight` band over a range of steps, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
@@ -295,7 +312,7 @@ Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrappe
   never holds a copy of it: an editor gets it as `DataGridEditorProps.range`, and a menu
   item is built from it by `menuItems`. Never ag-grid's `cellSelection` or clipboard
   options, so a licensed fork may map the same props onto them.
-- **The wrapper imports nothing from `src/sdk`,** so a licensed fork that replaces
+- **The wrapper imports nothing from the SDK,** so a licensed fork that replaces
   `edition.ts` alone takes its key from a build-time `import.meta.env` value; a key the
   API serves also changes `register.ts` or `main.tsx`.
 - **A component grid's CSV reads back through the import as all unchanged.** Its headers
@@ -313,6 +330,8 @@ Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrappe
   "Go to Projects" (Projects is the page's name).
 - British spelling.
 - Dates as `d MMM yyyy` ("26 Sep 2026"), through `formatDate` in `src/lib/format-date.ts`.
+- Timestep labels, and the time axis summary that shows them, are simplified ISO: `YYYY-MM-DD HH:MM`,
+  with `:SS` only when the seconds are not zero.
 - Toasts are one short sentence with a full stop: "Created Iberia 2035.".
 - The reserved project is `_unassigned` on the wire and `<No Project>` on screen. Never
   show the token. `projectLabel` and `isReservedProject` in
@@ -328,8 +347,8 @@ inside the route tree they throw on unmount under jsdom, which fails every
 
 ## Testing
 
-- Vitest, Testing Library, and the generated MSW handlers and faker factories. The UI is
-  built and tested with no backend running.
+- Vitest, Testing Library, and the SDK's generated MSW handlers and faker factories.
+  The UI is built and tested with no backend running.
 - Tests sit next to the code as `*.test.ts(x)`. **Test through what the user sees**: a
   screen through `renderWithRouter`, not its internal functions. A test of one function
   is for logic that warrants pinning on its own, like `formatDate`. Use bare

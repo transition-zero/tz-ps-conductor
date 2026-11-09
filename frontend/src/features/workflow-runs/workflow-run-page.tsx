@@ -1,13 +1,13 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { projectLabel } from "#/features/projects/reserved-project";
-import { notFoundFrom } from "#/features/shell/shell-not-found";
-import type { WorkflowRunGraphValues } from "#/sdk/generated/model/workflowRunGraphValues";
-import type { WorkflowValue } from "#/sdk/generated/model/workflowValue";
-import type { WorkflowVariable } from "#/sdk/generated/model/workflowVariable";
+import type { WorkflowRunGraphValues } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphValues";
+import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
+import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
 import {
 	getGetWorkflowRunGraphSuspenseQueryOptions,
 	getGetWorkflowRunSuspenseQueryOptions,
-} from "#/sdk/generated/workflow-runs/workflow-runs";
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import { projectLabel } from "#/features/projects/reserved-project";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
 	PageBody,
 	PageHeader,

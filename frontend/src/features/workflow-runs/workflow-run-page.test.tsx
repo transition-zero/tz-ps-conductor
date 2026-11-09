@@ -1,10 +1,10 @@
-import { http } from "msw";
-import { expect, test } from "vitest";
-import type { WorkflowRunGraph } from "#/sdk/generated/model/workflowRunGraph";
+import type { WorkflowRunGraph } from "@tz-ps-composer/sdk/generated/model/workflowRunGraph";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
-} from "#/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { http } from "msw";
+import { expect, test } from "vitest";
 import { workflowRun, workflowRunGraph } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {

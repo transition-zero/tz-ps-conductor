@@ -1,8 +1,8 @@
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { component, componentPage, network } from "#/test/fixtures";
 import {
 	abortIndexedDbCommits,
@@ -26,6 +26,7 @@ import {
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 import {
 	forgetLoadedSeriesDrafts,
 	writeSeriesDraft,
@@ -1186,4 +1187,31 @@ test("Go to clears the timestep filter when it hides the cell", async () => {
 	// Assert
 	expect(filter).toHaveValue("");
 	await waitFor(async () => expect(await cell(2, "ES1-ccgt")).toHaveFocus());
+});
+
+test("saving the series draft sends series_edited once, with the component type and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	capturePatches();
+	await renderPage();
+	await editCell(1, "ES1-solar", "0.5");
+	await editCell(2, "ES1-ccgt", "0.7");
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Series draft" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(
+		track.mock.calls.filter(([event]) => event === "series_edited"),
+	).toEqual([["series_edited", { component_type: "generators" }]]);
 });

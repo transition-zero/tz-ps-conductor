@@ -1,4 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
+import type { NetworkSeriesWrite } from "@tz-ps-composer/sdk/generated/model/networkSeriesWrite";
+import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
+import {
+	useUpdateNetworkSeries,
+	useWriteNetworkSeriesItem,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	type ComponentProps,
 	type ReactNode,
@@ -11,15 +20,6 @@ import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import type { ProblemMapping } from "#/features/forms/problem";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { useRefusal } from "#/features/forms/refusal";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
-import type { NetworkSeriesWrite } from "#/sdk/generated/model/networkSeriesWrite";
-import type { SeriesPatch } from "#/sdk/generated/model/seriesPatch";
-import {
-	useUpdateNetworkSeries,
-	useWriteNetworkSeriesItem,
-} from "#/sdk/generated/networks/networks";
 import {
 	Alert,
 	AlertAction,

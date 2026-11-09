@@ -75,22 +75,22 @@ test("the columns chosen persist across a reload, and Default columns restores t
 	});
 	await page.goto(componentsUrl(project, network, "generators"));
 	const main = page.getByRole("main");
-	await main.getByRole("button", { name: "Columns 11 / 46" }).click();
+	await main.getByRole("button", { name: "Columns 13 / 68" }).click();
 
 	// Act
-	await page.getByRole("menuitemcheckbox", { name: "Efficiency" }).click();
+	await page.getByRole("checkbox", { name: "Show Efficiency" }).click();
 	await page.keyboard.press("Escape");
 
 	// Assert
 	await expect(
-		main.getByRole("button", { name: "Columns 10 / 46" }),
+		main.getByRole("button", { name: "Columns 12 / 68" }),
 	).toBeVisible();
 	await expect(
 		main.getByRole("columnheader", { name: "Efficiency per unit" }),
 	).toHaveCount(0);
 	await page.reload();
 	await expect(
-		main.getByRole("button", { name: "Columns 10 / 46" }),
+		main.getByRole("button", { name: "Columns 12 / 68" }),
 	).toBeVisible();
 	await expect(cell(page, "es-gas", "p_nom")).toHaveText("26,000");
 	await expect(
@@ -98,12 +98,12 @@ test("the columns chosen persist across a reload, and Default columns restores t
 	).toHaveCount(0);
 
 	// Act
-	await main.getByRole("button", { name: "Columns 10 / 46" }).click();
-	await page.getByRole("menuitem", { name: "Default columns" }).click();
+	await main.getByRole("button", { name: "Columns 12 / 68" }).click();
+	await page.getByRole("button", { name: "Default columns" }).click();
 
 	// Assert
 	await expect(
-		main.getByRole("button", { name: "Columns 11 / 46" }),
+		main.getByRole("button", { name: "Columns 13 / 68" }),
 	).toBeVisible();
 });
 

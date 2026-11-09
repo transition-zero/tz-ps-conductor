@@ -1,17 +1,17 @@
-import { delay, HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	component,
 	componentPage,
@@ -34,6 +34,7 @@ import {
 } from "#/test/render";
 import { LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const PAGE =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators/series";
@@ -200,6 +201,18 @@ test("the first page shows eight generators and reads only the series of those t
 		pager().getByText("Generators 1 to 8 of 10 · 7 hold a series"),
 	).toBeInTheDocument();
 	expect(pager().getByText("Page 1 of 2")).toBeInTheDocument();
+});
+
+test("a value shows rounded as the grid rounds it", async () => {
+	// Arrange
+	arrangeSet();
+	serveTypeSeries({ ...HELD, "ES1-solar": [25.483073507895668, 1, 2] });
+
+	// Act
+	await renderSet();
+
+	// Assert
+	expect(await cell(0, "ES1-solar")).toHaveTextContent(/^25\.483074$/);
 });
 
 test("Next shows the next eight, reading only theirs, and the page is in the URL and survives a reload", async () => {
@@ -467,6 +480,39 @@ test("the attribute picker counts each attribute's series, and choosing one keep
 	});
 });
 
+test("with no attribute chosen and no series held, the page opens on the attribute the grid ranks first, not the first declared", async () => {
+	// Arrange
+	arrangeSet();
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators", {
+				fields: [
+					field("q_set", {
+						display_name: "Q Set",
+						unit: "MVAr",
+						series_support: "optional",
+					}),
+					field("p_set", {
+						display_name: "P Set",
+						unit: "MW",
+						series_support: "optional",
+						default_rank: 1,
+					}),
+				],
+			}),
+		),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-7", series: {} }),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: /p_set/ }),
+	).toBeInTheDocument();
+});
+
 test("the page's chart draws a line for each generator on it that holds a series", async () => {
 	// Arrange
 	arrangeSet();
@@ -703,4 +749,18 @@ test("an unknown type whose own reads fail before the type list arrives still re
 
 	// Assert
 	expect(await screen.findByText("Page not found")).toBeInTheDocument();
+});
+
+test("opening the series view sends series_view_opened once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSet();
+
+	// Act
+	await renderSet();
+	await cell(1, "ES1-solar");
+
+	// Assert
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("series_view_opened");
 });

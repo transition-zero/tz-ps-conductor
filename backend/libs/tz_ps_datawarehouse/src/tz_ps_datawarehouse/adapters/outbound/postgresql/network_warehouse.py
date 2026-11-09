@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -20,6 +20,7 @@ from tz_ps_models import (
     ComponentSelection,
     CopiedFrom,
     HeldSeries,
+    MeasureFailure,
     NetworkAlias,
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -31,6 +32,8 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -63,6 +66,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
     build_change_without_outputs,
     build_components_change,
     build_constraints_change,
+    build_derived_values_change,
     build_fields,
     build_model_change,
     build_series_change,
@@ -148,6 +152,7 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     ComponentsChange,
     ConstraintsChange,
+    DerivedValuesChange,
     SeriesChange,
     SeriesWriteResult,
     SolveResult,
@@ -515,9 +520,12 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         are_outputs: bool,
     ) -> NetworkRecord:
         rows = await self._read_version_without_series(key, version_id)
+        held = rows.list_series(are_outputs=are_outputs)
+        if not are_outputs and selection is not None and selection.includes_results:
+            held = [*held, *rows.list_series(are_outputs=True)]
         selected = [
             row.row_id
-            for row in rows.list_series(are_outputs=are_outputs)
+            for row in held
             if selection is None or selection.is_selected(_build_series_identity(row))
         ]
         try:
@@ -669,6 +677,26 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
         raise_logged(logger, RunValuesNotKeptError(key))
 
     async def list_versions(
@@ -850,6 +878,8 @@ async def _build_person_change(
         return await build_sliced_change(connection, parent, request, content)
     if isinstance(content, ConstraintsChange):
         return await build_constraints_change(connection, parent, request, content)
+    if isinstance(content, DerivedValuesChange):
+        return build_derived_values_change(parent, request, content)
     if isinstance(content, ComponentsChange):
         return await build_components_change(connection, parent, request, content)
     return await build_change_without_outputs(connection, parent, request)
