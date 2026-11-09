@@ -93,7 +93,6 @@ import type {
   GetNetworkSeriesIndexParams,
   GetNetworkSeriesItemParams,
   GetNetworkSeriesParams,
-  ListAllNetworksParams,
   ListNetworkVersionsParams,
   Network,
   NetworkConstraints,
@@ -106,7 +105,6 @@ import type {
   NetworkSeriesIndex,
   NetworkSeriesItem,
   NetworkSeriesWrite,
-  NetworkSummaryPage,
   NetworkTimesteps,
   NetworkUpdate,
   NetworkVersion,
@@ -143,168 +141,6 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
-
-export const getListAllNetworksUrl = (params?: ListAllNetworksParams,) => {
-  const normalizedParams = new URLSearchParams();
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
-
-  const stringifiedParams = normalizedParams.toString();
-
-  return stringifiedParams.length > 0 ? `/networks?${stringifiedParams}` : `/networks`
-}
-
-/**
- * @summary List every project's networks.
- */
-export const listAllNetworks = async (params?: ListAllNetworksParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSummaryPage> => {
-
-  return customFetch<NetworkSummaryPage>(getListAllNetworksUrl(params),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getListAllNetworksQueryKey = (params?: ListAllNetworksParams,) => {
-    return [
-    `/networks`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getListAllNetworksQueryOptions = <TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(params?: ListAllNetworksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListAllNetworksQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAllNetworks>>> = ({ signal }) => listAllNetworks(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ListAllNetworksQueryResult = NonNullable<Awaited<ReturnType<typeof listAllNetworks>>>
-export type ListAllNetworksQueryError = ErrorType<Error>
-
-
-export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
- params: undefined |  ListAllNetworksParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listAllNetworks>>,
-          TError,
-          Awaited<ReturnType<typeof listAllNetworks>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
- params?: ListAllNetworksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listAllNetworks>>,
-          TError,
-          Awaited<ReturnType<typeof listAllNetworks>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
- params?: ListAllNetworksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary List every project's networks.
- */
-
-export function useListAllNetworks<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
- params?: ListAllNetworksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListAllNetworksQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-export const getListAllNetworksSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(params?: ListAllNetworksParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getListAllNetworksQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAllNetworks>>> = ({ signal }) => listAllNetworks(params, { signal, ...requestOptions });
-
-
-
-
-
-   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
-}
-
-export type ListAllNetworksSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listAllNetworks>>>
-export type ListAllNetworksSuspenseQueryError = ErrorType<Error>
-
-
-export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
- params: undefined |  ListAllNetworksParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
- params?: ListAllNetworksParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
- params?: ListAllNetworksParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary List every project's networks.
- */
-
-export function useListAllNetworksSuspense<TData = Awaited<ReturnType<typeof listAllNetworks>>, TError = ErrorType<Error>>(
- params?: ListAllNetworksParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listAllNetworks>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
- ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getListAllNetworksSuspenseQueryOptions(params,options)
-
-  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
 
 export const getListNetworksUrl = (project: string,) => {
 
