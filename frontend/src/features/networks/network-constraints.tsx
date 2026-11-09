@@ -96,11 +96,13 @@ export function NetworkConstraints({
 			{failure !== undefined && (
 				<p className="text-destructive text-sm">{failure}</p>
 			)}
-			{results !== undefined && network.results_run_id != null && (
-				<p className="text-muted-foreground text-sm">
-					<ResultsOfRun runId={network.results_run_id} />
-				</p>
-			)}
+			{results !== undefined &&
+				network.results_run_id != null &&
+				constraints.length + globals.length > 0 && (
+					<p className="text-muted-foreground text-sm">
+						<ResultsOfRun runId={network.results_run_id} />
+					</p>
+				)}
 			{constraints.length === 0 && globals.length === 0 ? (
 				<p className="text-muted-foreground text-sm">
 					No constraints. A constraint is a linear expression a solve holds,
