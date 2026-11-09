@@ -84,7 +84,7 @@ export function scenes(
 	];
 	let at = TITLE_SECONDS;
 	const caption = (n: number, text: string) =>
-		`<div class="caption"><span class="n">${n}</span>${captionHtml(text)}</div>`;
+		`<div class="caption"><span class="n">${n}</span><span class="text">${captionHtml(text)}</span></div>`;
 
 	record.steps.forEach((step, index) => {
 		const reading = readingSeconds(step.caption);
@@ -154,6 +154,7 @@ video { z-index: 0; }
 .clip { z-index: 1; }
 .hl { position: absolute; border: 5px solid #f59e0b; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.25); }
 .caption { position: absolute; left: 0; right: 0; bottom: 0; height: ${CAPTION}px; box-sizing: border-box; padding: 20px 80px; font-size: 34px; line-height: 1.3; background: #0f172a; display: flex; align-items: center; gap: 24px; }
+.caption .text { flex: 1; min-width: 0; }
 .caption .n { flex: none; width: 56px; height: 56px; border-radius: 28px; background: #f59e0b; color: #0f172a; font-weight: 700; display: grid; place-items: center; }
 .card { position: absolute; inset: 0 0 0 0; display: grid; place-content: center; text-align: center; }
 .card h1 { font-size: 80px; margin: 0 0 24px; }

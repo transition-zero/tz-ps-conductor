@@ -87,6 +87,32 @@ test("scenes: a title card, each shot with its caption and highlight, then the r
 	assert.match(all[3].html, /Objective.*39,450.*Yes/s);
 });
 
+test("a caption's text is one block beside its number, however much of it is bold", () => {
+	// Arrange
+	const walk = record({
+		steps: [
+			{
+				title: "Add the generators",
+				caption: "**Add component → Generator**: gen_1, and under **Show all fields**, 0.005.",
+				clip: false,
+				start: 0,
+				end: 3,
+				shots: [{ file: "05.png", at: 1, box: null }],
+			},
+		],
+		results: [],
+	});
+
+	// Act
+	const [, step] = scenes(walk, "Quickstart 1", "Built with abc1234");
+
+	// Assert
+	assert.match(
+		step.html,
+		/<div class="caption"><span class="n">1<\/span><span class="text"><b>Add component → Generator<\/b>: gen_1, and under <b>Show all fields<\/b>, 0\.005\.<\/span><\/div>/,
+	);
+});
+
 test("a highlight sits over its control once the screenshot is scaled into the frame", () => {
 	// Arrange
 	const box = { x: 720, y: 430, width: 0, height: 0 };
