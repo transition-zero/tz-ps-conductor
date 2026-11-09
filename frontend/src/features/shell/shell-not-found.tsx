@@ -101,7 +101,7 @@ const TITLES = {
 	version: "Version not found",
 } as const;
 
-export function ShellNotFound({ data }: Pick<NotFoundRouteProps, "data">) {
+export function ShellNotFound({ data }: NotFoundRouteProps) {
 	const missing = isMissingRecord(data) ? data : undefined;
 
 	return (

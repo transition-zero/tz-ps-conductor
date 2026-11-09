@@ -62,6 +62,7 @@ import type {
 } from 'msw';
 
 import type {
+  WorkflowPage,
   WorkflowRun,
   WorkflowRunGraph,
   WorkflowRunNodes,
@@ -74,10 +75,11 @@ import {
   getGetWorkflowRunResponseMock,
   getListWorkflowRunNodesResponseMock,
   getListWorkflowRunStepsResponseMock,
-  getListWorkflowRunsResponseMock
+  getListWorkflowRunsResponseMock,
+  getListWorkflowsResponseMock
 } from './workflow-runs.faker.ts';
 
-export { getListWorkflowRunsResponseMock, getGetWorkflowRunResponseMock, getListWorkflowRunStepsResponseMock, getGetWorkflowRunGraphResponseMock, getListWorkflowRunNodesResponseMock } from './workflow-runs.faker.ts';
+export { getListWorkflowRunsResponseMock, getListWorkflowsResponseMock, getGetWorkflowRunResponseMock, getListWorkflowRunStepsResponseMock, getGetWorkflowRunGraphResponseMock, getListWorkflowRunNodesResponseMock } from './workflow-runs.faker.ts';
 
 
 export const getListWorkflowRunsMockHandler = (overrideResponse?: WorkflowRunPage | ((info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => Promise<WorkflowRunPage> | WorkflowRunPage), options?: RequestHandlerOptions) => {
@@ -87,6 +89,18 @@ export const getListWorkflowRunsMockHandler = (overrideResponse?: WorkflowRunPag
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getListWorkflowRunsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getListWorkflowsMockHandler = (overrideResponse?: WorkflowPage | ((info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => Promise<WorkflowPage> | WorkflowPage), options?: RequestHandlerOptions) => {
+  return http.get<{ project: string }>('*/projects/:project/workflows', async (info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListWorkflowsResponseMock(),
       { status: 200
       })
   }, options)
@@ -141,6 +155,7 @@ export const getListWorkflowRunNodesMockHandler = (overrideResponse?: WorkflowRu
 }
 export const getWorkflowRunsMock = () => [
   getListWorkflowRunsMockHandler(),
+  getListWorkflowsMockHandler(),
   getGetWorkflowRunMockHandler(),
   getListWorkflowRunStepsMockHandler(),
   getGetWorkflowRunGraphMockHandler(),
