@@ -47,7 +47,7 @@ E0 **ports no code** from `frontend/`.
   must leave every shipping path alone.
 - **The root `.gitignore` swallows `lib/`.** The Python block's `lib/` (`.gitignore:19`)
   matches frontend source directories; `frontend/` survives only through
-  `!frontend/src/**/lib/` (`:319-321`). Without a matching line, `frontend-next/src/ui/lib/utils.ts`
+  `!frontend/src/**/lib/` (`:319-321`). Without a matching line, `frontend-next/src/lib/utils.ts`
   is silently not committed. The Playwright output lines (`:313-315`) need the same.
 - **`backend/Makefile:15` skips the Node hooks.** `make -C backend lint` runs
   `SKIP=frontend-biome,desktop-biome … pre-commit run --all-files`, because those hooks
@@ -144,7 +144,7 @@ All sixteen were decided by the owner on 6 Nov 2026.
 - `@/` only: tsconfig `"paths": { "@/*": ["./src/*"] }`, read by Vite
   (`resolve.tsconfigPaths`), Vitest and Playwright.
 - No `package.json` `"imports"` field and no `#/` alias; the generator's are removed.
-- `components.json` aliases: `@/ui/components`, `@/ui/lib/utils`, `@/ui/lib`, `@/ui/hooks`.
+- `components.json` aliases: `@/components`, `@/ui`, `@/lib/utils`, `@/lib`, `@/hooks`.
 - Copied files have `#/` rewritten to `@/`: the `src/test` files.
 - The layer overrides match `@/` paths as written. Consequence: an import through any
   other alias escapes the layer rules, so none may remain.
@@ -168,9 +168,9 @@ All sixteen were decided by the owner on 6 Nov 2026.
   - `biome.json` (see decision 11).
   - The `Makefile` targets.
 - **Not copied: `scripts/check-boundaries.ts`.** `biome.json` holds the layer rules
-  instead: one `noRestrictedImports` override each for `src/ui`, `src/sdk`, `src/lib` and
+  instead: one `noRestrictedImports` override each for `src/ui`, `src/components`, `src/hooks`, `src/sdk`, `src/lib` and
   `src/features`, banning the `@/` paths of the layers they may not import, plus
-  `@tanstack/react-query` and the `fetch` global in `src/ui`. An override replaces the
+  `@tanstack/react-query` and the `fetch` global in `src/ui`, `src/components` and `src/hooks`. An override replaces the
   top-level list, so a global ban would be repeated in each. Dropped with the script: relative
   imports across layers, the `src/test` rule, the `src/` layout, the `ag-grid`/`uplot`
   confinement, and the `react-is`, `styles.css` and MSW `setup.ts` checks.
@@ -218,11 +218,13 @@ All sixteen were decided by the owner on 6 Nov 2026.
 ### 10. How is shadcn set up? — **Decided**
 
 - `components.json` with style `base-nova`, `iconLibrary: "lucide"`,
-  `tailwind.css: "src/ui/styles.css"`, and the `@/ui/...` aliases.
+  `tailwind.css: "src/styles.css"`, and shadcn's default aliases, except `ui`, which is `@/ui`.
 - E0 adds only `button`, `tooltip` and `toast`: `button` proves that the CLI, the
   aliases and Biome agree, and the other two hold the root route's providers
-  (decision 9). The aliases write `src/ui` as `styles.css` and flat `components/`,
-  `hooks/` and `lib/`.
+  (decision 9). The aliases put primitives flat in `src/ui/` and the components built from them flat in
+  `src/components/`. `src/ui` may import `src/hooks` and `src/lib/utils.ts`, where the CLI's
+  imports point, and nothing else of `src/lib`. `src/lib/utils.ts` exports a `cn` built with
+  `createCn` from the tokens, and Biome bans importing the `cn` package elsewhere.
 - The new `src/ui` is built from the CLI; nothing is copied from `frontend/src/ui`.
 
 **Decision:** as above.
@@ -231,12 +233,13 @@ All sixteen were decided by the owner on 6 Nov 2026.
 
 - **From PR #1472, by copy, in E0's last-but-one rung.** From branch
   `issue-1463-ui-toolkit-scaffold`, re-pathed from `frontend/src/ui-toolkit/` to
-  `frontend-next/src/ui/`:
+  `frontend-next/src/`:
   - `styles.css` (Figtree; light and `.dark` sets mapped to shadcn names; it already
     imports `shadcn/tailwind.css`, which generated components need);
-  - `components/theme-provider.tsx`, `theme-toggle.tsx` and `theme.test.tsx`;
-  - Biome's nursery rules `noTailwindRawColors`, `noTailwindArbitraryValue` and
-    `noTailwindRestyledComponents`, with the `"tailwind": { "stylesheet": "./src/ui/styles.css" }`
+  - `components/theme-toggle.tsx` and `components/theme.test.tsx`; the provider is
+    shadcn's Vite one, with a listener for the OS theme;
+  - Biome's nursery rules `noTailwindRawColors` and `noTailwindArbitraryValue` (not
+    #1472's `noTailwindRestyledComponents`: a component's classes are ours to set), with the `"tailwind": { "stylesheet": "./src/styles.css" }`
     key, and `scripts/biome-lint.test.ts`.
 - The rules apply with **no exemption list**, since the tree starts clean.
 - Biome bans no package that isn't installed in `frontend-next`, so the Radix, Phosphor,
@@ -316,7 +319,7 @@ All sixteen were decided by the owner on 6 Nov 2026.
 - The first epic to need a primitive adds it, restyled to the tokens, as a **standalone PR
   to `main`** with nothing else in it. Others wait for it or merge it in, and never add
   their own copy.
-- This sits beside the existing "second use moves to `src/ui`" rule, in
+- This sits beside the existing "second use moves to `src/components`" rule, in
   `frontend-next/CLAUDE.md`.
 
 **Decision:** as above.
@@ -346,7 +349,7 @@ and the prototype's location.
 - `frontend-next/` (new): the generated app, stripped; `package.json`, lockfile,
   `tsconfig.json`, `vite.config.ts`, `biome.json`, `components.json`, `orval.config.ts`,
   `playwright.config.ts`, `Makefile`, `CLAUDE.md`; `src/routes` (`__root`, `_shell`,
-  index), `src/router.tsx`, `src/sdk`, `src/test`, `src/ui`; `scripts/biome-lint.test.ts`; one e2e spec.
+  index), `src/router.tsx`, `src/sdk`, `src/test`, `src/ui`, `src/components`; `scripts/biome-lint.test.ts`; one e2e spec.
 - Root `Makefile`: `install`, `dev`, `lint`, `test`, `check` cover both trees.
 - Root `CLAUDE.md`: one Layout line.
 - `.gitignore`: `!frontend-next/src/**/lib/` and `frontend-next`'s Playwright output.
@@ -365,9 +368,9 @@ and the prototype's location.
 | Root `make check` passes with both trees | `make check` locally and in each rung's PR |
 | `make install` then `make dev` serves :3000 and :5173; :5173 shows the capabilities and the toggle switches light and dark in Figtree | manual on a fresh clone; the smoke spec covers the toggle in both themes |
 | The index shows the server's capabilities | the index route's Vitest + MSW test |
-| `pnpm dlx shadcn add <primitive>` writes under `src/ui/components/` and passes Biome's lint rules and `tsc` with no edits; the pre-commit hook applies the tree's formatting | manual in rung 3's PR, the result recorded in its description |
+| `pnpm dlx shadcn add <primitive>` writes under `src/ui/` and, once its `cn` import points at `@/lib/utils`, passes Biome's lint rules and `tsc`; the pre-commit hook applies the tree's formatting | manual in rung 3's PR, the result recorded in its description |
 | `make -C frontend-next lint` fails on a raw colour or arbitrary value outside `src/ui`, a layer break | `scripts/biome-lint.test.ts` |
-| Theme behaviour | `src/ui/components/theme.test.tsx` |
+| Theme behaviour | `src/components/theme.test.tsx` |
 | A contract edit commits a regenerated `frontend-next/src/sdk/generated/` | manual in rung 2's PR: touch `core-api.yaml`, commit, show the SDK in the same commit |
 | Nothing changes under the untouched paths | `git diff --stat main...` over E0's final rung, in its PR description |
 | #1472 closed | the issue state |

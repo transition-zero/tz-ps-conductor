@@ -1,6 +1,5 @@
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import { useLingui } from "@lingui/react/macro";
-import { cn } from "cn";
 import {
 	CircleCheckIcon,
 	InfoIcon,
@@ -10,7 +9,8 @@ import {
 	XIcon,
 } from "lucide-react";
 import type * as React from "react";
-import { Button } from "@/ui/components/button";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
 
 const toast = ToastPrimitive.createToastManager();
 

@@ -7,7 +7,7 @@ import { afterEach, expect, test } from "vitest";
 const frontend = join(import.meta.dirname, "..");
 const biome = join(frontend, "node_modules/.bin/biome");
 
-const RESTYLED = [
+const RAW = [
 	`import { Button } from "@base-ui/react/button";`,
 	`export const Fixture = () => (`,
 	`\t<Button className="rounded-[3px] bg-stone-100 px-9">Save</Button>`,
@@ -26,7 +26,7 @@ const roots: string[] = [];
 function lint(file: string, content: string): string[] {
 	const root = mkdtempSync(join(tmpdir(), "biome-"));
 	roots.push(root);
-	for (const path of ["biome.json", "src/ui/styles.css"]) {
+	for (const path of ["biome.json", "src/styles.css"]) {
 		mkdirSync(dirname(join(root, path)), { recursive: true });
 		cpSync(join(frontend, path), join(root, path));
 	}
@@ -59,22 +59,21 @@ test("a feature with a raw colour and an arbitrary value fails", () => {
 	const file = "src/features/projects/fixture.tsx";
 
 	// Act
-	const categories = lint(file, RESTYLED);
+	const categories = lint(file, RAW);
 
 	// Assert
 	expect(categories).toEqual([
 		"lint/nursery/noTailwindArbitraryValue",
 		"lint/nursery/noTailwindRawColors",
-		"lint/nursery/noTailwindRestyledComponents",
 	]);
 });
 
 test("the same file in src/ui passes", () => {
 	// Arrange
-	const file = "src/ui/components/fixture.tsx";
+	const file = "src/ui/fixture.tsx";
 
 	// Act
-	const categories = lint(file, RESTYLED);
+	const categories = lint(file, RAW);
 
 	// Assert
 	expect(categories).toEqual([]);
@@ -93,12 +92,68 @@ test("a Lucide icon in a feature passes", () => {
 
 test("src/ui importing a route fails", () => {
 	// Arrange
-	const file = "src/ui/components/fixture.tsx";
+	const file = "src/ui/fixture.tsx";
 
 	// Act
 	const categories = lint(
 		file,
 		`import { Route } from "@/routes/__root";\nexport const Fixture = Route;`,
+	);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+});
+
+test("the same file in src/components fails", () => {
+	// Arrange
+	const file = "src/components/fixture.tsx";
+
+	// Act
+	const categories = lint(file, RAW);
+
+	// Assert
+	expect(categories).toEqual([
+		"lint/nursery/noTailwindArbitraryValue",
+		"lint/nursery/noTailwindRawColors",
+	]);
+});
+
+test("src/ui importing @/lib/utils passes", () => {
+	// Arrange
+	const file = "src/ui/fixture.tsx";
+
+	// Act
+	const categories = lint(
+		file,
+		`import { cn } from "@/lib/utils";\nexport const Fixture = cn;`,
+	);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
+test("src/ui importing the rest of src/lib fails", () => {
+	// Arrange
+	const file = "src/ui/fixture.tsx";
+
+	// Act
+	const categories = lint(
+		file,
+		`import { format } from "@/lib/format";\nexport const Fixture = format;`,
+	);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+});
+
+test("importing cn from the package fails", () => {
+	// Arrange
+	const file = "src/features/projects/fixture.tsx";
+
+	// Act
+	const categories = lint(
+		file,
+		`import { cn } from "cn";\nexport const Fixture = cn;`,
 	);
 
 	// Assert

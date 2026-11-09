@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
-import { ThemeToggle } from "@/ui/components/theme-toggle";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export const Route = createFileRoute("/_shell/")({ component: Home });
 

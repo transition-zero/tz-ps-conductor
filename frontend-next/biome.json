@@ -19,7 +19,7 @@
 			"**/playwright.config.ts",
 			"!**/src/routeTree.gen.ts",
 			"!**/src/sdk/generated",
-			"!**/src/ui/styles.css",
+			"!**/src/styles.css",
 			"!**/playwright-report",
 			"!**/test-results"
 		]
@@ -41,13 +41,22 @@
 			"preset": "recommended",
 			"nursery": {
 				"noTailwindArbitraryValue": "error",
-				"noTailwindRawColors": "error",
-				"noTailwindRestyledComponents": "error"
+				"noTailwindRawColors": "error"
+			},
+			"style": {
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"paths": {
+							"cn": "Import cn from @/lib/utils, which knows the tokens."
+						}
+					}
+				}
 			}
 		}
 	},
 	"tailwind": {
-		"stylesheet": "./src/ui/styles.css"
+		"stylesheet": "./src/styles.css"
 	},
 	"javascript": {
 		"formatter": {
@@ -61,13 +70,15 @@
 				"rules": {
 					"nursery": {
 						"noTailwindArbitraryValue": "off",
-						"noTailwindRawColors": "off",
-						"noTailwindRestyledComponents": "off"
+						"noTailwindRawColors": "off"
 					},
 					"style": {
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
 								"patterns": [
 									{
 										"group": [
@@ -81,8 +92,12 @@
 										"message": "src/ui may not import src/sdk."
 									},
 									{
-										"group": ["@/lib", "@/lib/**"],
-										"message": "src/ui may not import src/lib."
+										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
+										"message": "src/ui may import only @/lib/utils from src/lib."
+									},
+									{
+										"group": ["@/components", "@/components/**"],
+										"message": "src/ui may not import src/components."
 									},
 									{
 										"group": ["@/features", "@/features/**"],
@@ -109,6 +124,116 @@
 			}
 		},
 		{
+			"includes": ["**/src/components/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
+								"patterns": [
+									{
+										"group": [
+											"@tanstack/react-query",
+											"@tanstack/react-query/**"
+										],
+										"message": "src/components fetches no data."
+									},
+									{
+										"group": ["@/sdk", "@/sdk/**"],
+										"message": "src/components may not import src/sdk."
+									},
+									{
+										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
+										"message": "src/components may import only @/lib/utils from src/lib."
+									},
+									{
+										"group": ["@/features", "@/features/**"],
+										"message": "src/components may not import src/features."
+									},
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/components may not import src/routes."
+									}
+								]
+							}
+						},
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "src/components fetches no data.",
+									"XMLHttpRequest": "src/components fetches no data."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/hooks/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
+								"patterns": [
+									{
+										"group": [
+											"@tanstack/react-query",
+											"@tanstack/react-query/**"
+										],
+										"message": "src/hooks fetches no data."
+									},
+									{
+										"group": ["@/sdk", "@/sdk/**"],
+										"message": "src/hooks may not import src/sdk."
+									},
+									{
+										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
+										"message": "src/hooks may import only @/lib/utils from src/lib."
+									},
+									{
+										"group": ["@/ui", "@/ui/**"],
+										"message": "src/hooks may not import src/ui."
+									},
+									{
+										"group": ["@/components", "@/components/**"],
+										"message": "src/hooks may not import src/components."
+									},
+									{
+										"group": ["@/features", "@/features/**"],
+										"message": "src/hooks may not import src/features."
+									},
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/hooks may not import src/routes."
+									}
+								]
+							}
+						},
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "src/hooks fetches no data.",
+									"XMLHttpRequest": "src/hooks fetches no data."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": ["**/src/sdk/**"],
 			"linter": {
 				"rules": {
@@ -116,10 +241,21 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
 								"patterns": [
 									{
 										"group": ["@/ui", "@/ui/**"],
 										"message": "src/sdk may not import src/ui."
+									},
+									{
+										"group": ["@/components", "@/components/**"],
+										"message": "src/sdk may not import src/components."
+									},
+									{
+										"group": ["@/hooks", "@/hooks/**"],
+										"message": "src/sdk may not import src/hooks."
 									},
 									{
 										"group": ["@/lib", "@/lib/**"],
@@ -148,6 +284,9 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
 								"patterns": [
 									{
 										"group": ["@/features", "@/features/**"],
@@ -165,6 +304,29 @@
 			}
 		},
 		{
+			"includes": ["**/src/lib/utils.ts"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
+								"patterns": [
+									{
+										"group": ["@/**"],
+										"message": "src/lib/utils.ts imports nothing from src/: src/ui imports it."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": ["**/src/features/**"],
 			"linter": {
 				"rules": {
@@ -172,6 +334,9 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
+								"paths": {
+									"cn": "Import cn from @/lib/utils, which knows the tokens."
+								},
 								"patterns": [
 									{
 										"group": ["@/routes", "@/routes/**"],
