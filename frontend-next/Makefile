@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck test test-watch routes check
+.PHONY: install dev build preview lint lint-fix typecheck extract test test-watch routes check
 
 install:
 	pnpm install
@@ -14,9 +14,13 @@ preview:
 
 lint:
 	pnpm exec biome check
+	pnpm exec lingui check sync
 
 lint-fix:
 	pnpm exec biome check --write
+
+extract:
+	pnpm exec lingui extract
 
 typecheck:
 	pnpm exec tsc --noEmit

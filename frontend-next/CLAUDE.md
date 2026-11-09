@@ -45,6 +45,8 @@ concrete demands it.
 
 - `make -C frontend-next install`, then `dev` (:5173), `lint`, `typecheck`, `test`,
   `build`, or `check` for all four and the build.
+- `make extract` updates the catalogues after a string changes; `lint` fails while they
+  are stale.
 - `vite dev` and `vite build` regenerate the route tree; `make routes` is for when
   neither has run.
 
@@ -97,6 +99,24 @@ concrete demands it.
 - **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR to
   `main` with nothing else in it.** Another epic that needs it waits for that PR or
   merges it in, and never adds its own copy.
+
+## Text and formatting
+
+The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
+
+- **Every user-facing string goes through Lingui,** attributes included: `` t`Run solve` ``
+  from `useLingui()` in `@lingui/react/macro`. `<Trans>` only where the message holds
+  markup, and `plural` or `<Plural>` for a count, never a hand-rolled `s`.
+- **The English text is the message's ID.** Write no keys. Editing the English makes a
+  new message and orphans its translations. Add `context` only where a translator needs
+  it, as "Run" the verb against the noun.
+- **Numbers and dates go through `i18n.number()` and `i18n.date()`** from `useLingui()`,
+  which use the active locale. Never pass a locale to `Intl` yourself, and keep no
+  month-name arrays.
+- **Logical CSS properties only:** `ms-`, `me-`, `ps-`, `pe-`, `start-`, `end-`, never
+  `ml-`, `mr-`, `pl-`, `pr-`, `left-`, `right-`.
+- **Text the backend writes, such as a problem's `detail`, is shown as received.** The
+  backend localises it; do not rewrite or translate it here.
 
 ## Conventions
 
