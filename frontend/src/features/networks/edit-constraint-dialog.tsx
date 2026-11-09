@@ -39,11 +39,10 @@ import {
 	constraintCheckQueryOptions,
 	describeMatches,
 	draftList,
-	errorsOf,
 	useDebounced,
-	warningsOf,
 } from "./constraint-check";
 import { ConstraintEditor } from "./constraint-editor";
+import { type Refused, useExpressionProblems } from "./expression-problems";
 import { ExpressionReference } from "./expression-reference";
 
 type ConstraintField = "name" | "description" | "expression";
@@ -51,11 +50,6 @@ type ConstraintField = "name" | "description" | "expression";
 interface Base {
 	version: Network["version_id"];
 	constraints: Constraint[];
-}
-
-interface Refused {
-	expression: string;
-	position: number;
 }
 
 export function ConstraintDialog({
@@ -193,12 +187,16 @@ function ConstraintForm({
 					) {
 						setStale(true);
 					} else {
-						const position = problem?.errors?.find(
+						const failing = problem?.errors?.find(
 							({ location }) =>
 								location === `body.constraints.${at}.expression`,
-						)?.position;
-						if (position !== undefined) {
-							setRefused({ expression: value.expression, position });
+						);
+						if (failing?.position !== undefined) {
+							setRefused({
+								expression: value.expression,
+								position: failing.position,
+								end: failing.end ?? null,
+							});
 						}
 						const located = mapProblem(error, [
 							`constraints.${at}.name`,
@@ -250,8 +248,6 @@ function ConstraintForm({
 				: syntaxRefusal(checking.expression),
 		[checking.expression],
 	);
-	const syntax =
-		checking.expression === expression ? settledRefusal : undefined;
 	const check = useQuery({
 		...constraintCheckQueryOptions(network, sent),
 		enabled:
@@ -265,14 +261,16 @@ function ConstraintForm({
 		check.isSuccess
 			? check.data.constraints[at]
 			: undefined;
-	const checkError =
-		syntax ??
-		(checked === undefined ? undefined : errorsOf(checked.problems)[0]);
-	const warnings = checked === undefined ? [] : warningsOf(checked.problems);
-	const underlineAt =
-		refused !== undefined && refused.expression === expression
-			? refused.position
-			: (checkError?.position ?? undefined);
+	const problems = useExpressionProblems({
+		network,
+		mode: "constraint",
+		vocabulary: quantities,
+		expression,
+		cursor,
+		refused,
+		problems: checked?.problems,
+		evaluation: undefined,
+	});
 
 	return (
 		<form
@@ -366,10 +364,7 @@ function ConstraintForm({
 							<FieldLabel htmlFor="constraint-expression">
 								Expression
 							</FieldLabel>
-							<FieldControl
-								error={message ?? checkError?.message}
-								place="top-end"
-							>
+							<FieldControl error={message ?? problems.error} place="top-end">
 								<ConstraintEditor
 									id="constraint-expression"
 									network={network}
@@ -382,10 +377,11 @@ function ConstraintForm({
 									}}
 									onCursorChange={setCursor}
 									aria-describedby={readingId}
-									problemAt={underlineAt}
+									underlines={problems.located}
+									unknown={problems.unknown}
 								/>
 							</FieldControl>
-							<CheckWarnings warnings={warnings} />
+							<CheckWarnings warnings={problems.warnings} />
 							{checked !== undefined && checked.quantities.length > 0 && (
 								<ul
 									aria-label="Matches"
@@ -404,6 +400,7 @@ function ConstraintForm({
 								text={field.state.value}
 								cursor={cursor}
 								id={readingId}
+								problem={problems.atCursor}
 							/>
 						</Field>
 					);

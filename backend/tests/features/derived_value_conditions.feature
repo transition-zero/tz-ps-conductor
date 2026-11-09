@@ -32,7 +32,7 @@ Feature: Conditions and run-level functions in derived values
   Scenario: objective() is the whole objective, the fixed cost included
     Given a running API against an empty warehouse
     And a succeeded run of the three-node network in "acme"/"baseline" with 10 MW of gas at VIC already built, holding its fixed cost apart from the objective
-    When the derived values of the network are replaced with [{"name": "total", "expression": "objective()"}, {"name": "per_hour", "expression": "objective() / hours()"}]
+    When the derived values of the network are replaced with [{"name": "total", "expression": "objective()"}, {"name": "per_hour", "expression": "objective() / total_timestep_weight()"}]
     And the derived values of the run are calculated
     Then the API answers 200
     And the run reports an objective of 6943.51

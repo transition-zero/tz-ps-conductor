@@ -16,6 +16,7 @@ import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
 import { ifMatch } from "#/features/series/series-write";
+import { ExpressionText } from "#/lib/expressions/expression-text";
 import { plural } from "#/lib/format-number";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
@@ -121,7 +122,7 @@ export function NetworkConstraints({
 									/>
 								</span>
 								<code className="whitespace-pre-wrap break-words font-mono text-xs">
-									{constraint.expression}
+									<ExpressionText text={constraint.expression} />
 								</code>
 								{constraint.description !== undefined &&
 									constraint.description !== "" && (

@@ -13,6 +13,7 @@ import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-composer/sdk/gen
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { captureDownloads } from "#/test/download";
+import { colouredText, expressionOf } from "#/test/expression";
 import {
 	capabilities,
 	componentTypeDescription,
@@ -154,7 +155,9 @@ describe("the network page's Constraints list", () => {
 				Binding: "No",
 			}),
 		);
-		expect(within(wind).getByText(WIND_SHARE.expression)).toBeVisible();
+		expect(
+			within(wind).getByText(expressionOf(WIND_SHARE.expression)),
+		).toBeVisible();
 		expect(resultsOf(itemOf(list, "solar_cap"))).toEqual({
 			Value: "5,500",
 			Slack: "0",
@@ -275,7 +278,9 @@ describe("the network page's Constraints list", () => {
 
 		// Assert
 		const wind = itemOf(list, "wind_share");
-		expect(within(wind).getByText(WIND_SHARE.expression)).toBeVisible();
+		expect(
+			within(wind).getByText(expressionOf(WIND_SHARE.expression)),
+		).toBeVisible();
 		expect(resultsOf(wind)).toEqual({
 			Value: "",
 			Slack: "",
@@ -333,7 +338,7 @@ describe("the network page's Constraints list", () => {
 		await waitFor(() =>
 			expect(
 				within(itemOf(list, "wind_share")).getByText(
-					'sum(Generator[carrier="onwind"].p) >= 1',
+					expressionOf('sum(Generator[carrier="onwind"].p) >= 1'),
 				),
 			).toBeVisible(),
 		);
@@ -616,11 +621,32 @@ describe("the version page's Constraints list", () => {
 				Binding: "Yes",
 			}),
 		);
-		expect(within(solar).getByText(SOLAR_CAP.expression)).toBeVisible();
+		expect(
+			within(solar).getByText(expressionOf(SOLAR_CAP.expression)),
+		).toBeVisible();
 		expect(reads.at(-1)?.searchParams.get("version")).toBe("v-3");
 		expect(list.queryByRole("button", { name: "Add constraint" })).toBeNull();
 		expect(list.queryByRole("button", { name: "Edit solar_cap" })).toBeNull();
 		expect(list.queryByRole("button", { name: "Delete solar_cap" })).toBeNull();
+	});
+
+	test("colours each constraint's expression by class", async () => {
+		// Arrange
+		serveVersion(true);
+
+		// Act
+		const list = await openVersion();
+
+		// Assert
+		const expression = await within(itemOf(list, "solar_cap")).findByText(
+			expressionOf(SOLAR_CAP.expression),
+		);
+		expect(colouredText(expression)).toEqual([
+			["type", "Generator"],
+			["value", '"PT-solar"'],
+			["attribute", "p_nom"],
+			["value", "5500"],
+		]);
 	});
 
 	test("shows the numbers empty where the version holds no solve", async () => {

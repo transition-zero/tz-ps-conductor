@@ -54,7 +54,10 @@ def build_expression_preview(preview: ReferencePreview) -> ExpressionPreview:
 
 def _build_problem(problem: ConstraintProblem) -> ConstraintCheckProblem:
     return ConstraintCheckProblem(
-        severity=ProblemSeverity.ERROR, message=problem.message, position=problem.position
+        severity=ProblemSeverity.ERROR,
+        message=problem.message,
+        position=problem.position,
+        end=problem.end,
     )
 
 

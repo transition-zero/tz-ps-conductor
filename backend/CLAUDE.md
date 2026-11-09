@@ -574,6 +574,26 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   when the last batch cannot be written, and `await run` then raises the store's error. The
   code hash is the SHA-256 of the generated text, in hex, with no `sha256:` prefix, so it
   can name an object.
+- **The engine keeps the output of each RECORD step that answers, and nothing of a
+  RECOMPUTE step** (`StepOutputs`). It writes one JSON object at
+  `workflow-run/<run_id>/<step key>/recorded/output.json` in the object store, before the
+  step's end goes to the store. Each `Network` in the output becomes a handover under
+  `.../recorded/value/`, with one more part for each model field around it, as
+  `.../recorded/value/network/`. Every other value is JSON. Each node of the object is
+  tagged `network`, `model` or `plain`, and `run.get_step_output(step_key)` reads it back
+  through the step's return type, so a tuple, an Enum member and a frozen model come back
+  as they were. A `model` node is `{"class": "<module>.<qualname>", "fields": {...}}`. The
+  read builds the member of the return type that has that class, with `model_construct`,
+  so no validator runs again; a `model` node with no `class` is malformed. A class that is
+  not a member is imported by that name, so the read runs its module's top-level code, and
+  is built only when it is a subclass of a member. A class defined in a function, or one
+  that is not such a subclass, raises `UnreadableOutputError` at the read. A parametrised
+  generic model such as `Gen[int]` fails the step with `UnsupportedValueError` unless it is
+  a member, as no import resolves the `[int]` in its name. Nothing is pickled. A step that kept no output, a RECOMPUTE step or one that failed, raises
+  `StepOutputNotRecordedError`. A plain value holds only finite floats, so an infinity or a
+  NaN in a RECORD step's output fails the step with `UnsupportedValueError`: JSON holds
+  neither, and pydantic would write each as `null`. A dict with a tuple key fails the step
+  the same way, as JSON writes the key `(1, 2)` as the string `"1,2"`.
 - **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
   warehouse's database (PostgreSQL revision 0004), and in `jobs.sqlite` for every other kind
   (SQLite revisions 0012 to 0015). The `workflow_runs`, `workflow_steps` and

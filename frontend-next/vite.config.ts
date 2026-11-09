@@ -26,6 +26,8 @@ const config = defineConfig(({ mode }) => ({
 		lingui({ macroTransform: true }),
 	],
 	test: {
+		environment: "jsdom",
+		setupFiles: ["./src/test/setup.ts"],
 		exclude: ["node_modules/**", "dist/**", "e2e/**"],
 	},
 }));

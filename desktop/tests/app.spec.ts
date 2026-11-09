@@ -1369,8 +1369,9 @@ function openedPaths(app: ElectronApplication) {
 	return app.evaluate(() => (globalThis as { opened?: string[] }).opened);
 }
 
-// Locks, and SQLite's -wal and -shm files, come and go with the backend that holds them.
-const TRANSIENT_FILE = /(?:\.lock|-wal|-shm)$/;
+// Locks, and SQLite's -journal, -wal and -shm files, come and go with the backend that
+// holds them.
+const TRANSIENT_FILE = /(?:\.lock|-journal|-wal|-shm)$/;
 
 function listFiles(folder: string): string[] {
 	return readdirSync(folder, { recursive: true, encoding: "utf8" })

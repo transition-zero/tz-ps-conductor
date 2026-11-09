@@ -7,6 +7,26 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
+#: src/ui/toast.tsx
+msgid "Close toast"
+msgstr "Close toast"
+
 #: src/routes/_shell/index.tsx
 msgid "Composer"
 msgstr "Composer"
+
+#: src/components/theme-toggle.tsx
+msgid "Dark"
+msgstr "Dark"
+
+#: src/components/theme-toggle.tsx
+msgid "Light"
+msgstr "Light"
+
+#: src/components/theme-toggle.tsx
+msgid "System"
+msgstr "System"
+
+#: src/components/theme-toggle.tsx
+msgid "Theme"
+msgstr "Theme"

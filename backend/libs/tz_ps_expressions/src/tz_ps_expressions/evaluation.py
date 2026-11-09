@@ -14,7 +14,7 @@ import numpy.typing as npt
 
 from tz_ps_expressions._checks import ConstraintLookup, build_derived_shape, is_one_name
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
-from tz_ps_expressions._messages import list_functions
+from tz_ps_expressions._functions import list_functions
 from tz_ps_expressions._tree import (
     Call,
     Comparator,
@@ -96,7 +96,7 @@ class ValueSource(ConstraintLookup, Protocol):
 
     @property
     def timestep_weights(self) -> FloatGrid:
-        """The hours each timestep stands for, which a sum over time multiplies by."""
+        """The weighting of each timestep, which a sum over time multiplies by."""
         ...
 
     @property
@@ -197,7 +197,7 @@ class _Calculation:
             case Operator.DIVIDE:
                 is_zero = right.values == 0
                 if self._is_any_taken(is_zero & is_held, left, right):
-                    raise DivisionByZeroError(node.position)
+                    raise DivisionByZeroError(node.position, node.operator_end)
                 values = np.divide(
                     left.values,
                     right.values,
@@ -216,7 +216,7 @@ class _Calculation:
 
     def _build_call(self, node: Call) -> Cells:
         match node.function:
-            case "hours":
+            case "total_timestep_weight":
                 return _build_scalar(float(self._source.timestep_weights.sum()), is_held=True)
             case "objective":
                 objective = self._source.objective
@@ -329,17 +329,17 @@ class _Calculation:
         if measure is not None:
             cells = self._source.read_measure(measure, selection)
         else:
-            cells = self._build_built_in(node.function, selection, node.position)
+            cells = self._build_built_in(node.function, selection, node)
         if selection is not None and is_one_name(selection.filters):
             return _build_one_name(cells)
         return cells
 
-    def _build_built_in(self, function: str, selection: Selection | None, position: int) -> Cells:
+    def _build_built_in(self, function: str, selection: Selection | None, call: Call) -> Cells:
         match function:
             case "capacity_factor":
-                hours = float(self._source.timestep_weights.sum())
+                weight = float(self._source.timestep_weights.sum())
                 capacity = self._read_measure(_OPTIMAL_CAPACITY, selection)
-                return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, hours)
+                return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, weight)
             case "market_value":
                 revenue = self._read_energy(_REVENUE, selection)
                 return _build_ratio(revenue, self._read_energy(_SUPPLY, selection), 1.0)
@@ -350,7 +350,10 @@ class _Calculation:
             for component_type in _CURTAILED_TYPES
             if self._holds_curtailment_attributes(component_type)
         ] or [_GENERATOR]
-        parts = [self._build_curtailment(Selection(kind, (), position)) for kind in types]
+        parts = [
+            self._build_curtailment(Selection(kind, (), call.position, end=call.end))
+            for kind in types
+        ]
         return Cells(
             np.vstack([part.values for part in parts]),
             np.vstack([part.is_held for part in parts]),
@@ -387,6 +390,7 @@ class _Calculation:
                     selection.position,
                     selection.position,
                     selection.position,
+                    end=selection.end,
                 )
             )
 

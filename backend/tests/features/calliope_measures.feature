@@ -11,7 +11,7 @@ Feature: Calliope's measures and the built-ins it provides
 
   Scenario: A Calliope run's measures and capacity factor come from its own solve
     Given the notebook network with its demand as a series, as the two-region notebook builds it
-    When the derived values of the network are replaced with [{"name": "cf", "expression": "capacity_factor(TechNode[techs=\"ccgt\"])"}, {"name": "hours", "expression": "hours()"}, {"name": "objective", "expression": "objective()"}]
+    When the derived values of the network are replaced with [{"name": "cf", "expression": "capacity_factor(TechNode[techs=\"ccgt\"])"}, {"name": "total_timestep_weight", "expression": "total_timestep_weight()"}, {"name": "hours", "expression": "hours()"}, {"name": "objective", "expression": "objective()"}]
     Then the API answers 200
     When a client submits a run for the Calliope network and polls it to completion
     Then the Calliope run succeeds
@@ -22,6 +22,7 @@ Feature: Calliope's measures and the built-ins it provides
     When the derived values of the run are calculated
     Then the API answers 200
     And derived value "cf" of "ccgt@region1" is Calliope's own systemwide capacity factor of "ccgt"
+    And derived value "total_timestep_weight" is the number 48
     And derived value "hours" is the number 48
     And derived value "objective" is the Calliope run's objective
 
@@ -32,9 +33,9 @@ Feature: Calliope's measures and the built-ins it provides
     When a client submits a run for the Calliope network and polls it to completion
     Then the Calliope run succeeds
     When the Calliope run is the run read
-    And the derived values [{"name": "draft_hours", "expression": "hours()"}, {"name": "broken", "expression": "hours("}] are drafted against the run
+    And the derived values [{"name": "draft_weight", "expression": "total_timestep_weight()"}, {"name": "broken", "expression": "total_timestep_weight("}] are drafted against the run
     Then the API answers 200
-    And derived value "draft_hours" is the number 48
+    And derived value "draft_weight" is the number 48
     And derived value "broken" has a problem
     And the drafts are live
     When the derived values of the run are calculated

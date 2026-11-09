@@ -6,6 +6,7 @@ import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { expressionOf } from "#/test/expression";
 import { capabilities, network, run, runPage } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, within } from "#/test/render";
@@ -181,7 +182,7 @@ test("a network that holds no results says it is not solved, reads no run, and s
 		screen.getByRole("region", { name: "Custom statistics" }),
 	);
 	expect(custom.getByText("Wind share")).toBeVisible();
-	expect(custom.getByText(WIND.expression)).toBeVisible();
+	expect(custom.getByText(expressionOf(WIND.expression))).toBeVisible();
 	expect(screen.queryByRole("grid")).toBeNull();
 	expect(reads).toEqual({ measures: [], derived: [] });
 });
@@ -205,6 +206,7 @@ test("a custom statistic that works says so, and one that cannot be worked out s
 							severity: "error",
 							message: "Cannot subtract MWh from MW.",
 							position: 10,
+							end: 24,
 						},
 					}),
 				],

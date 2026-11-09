@@ -868,11 +868,11 @@ def test_a_mean_over_time_is_the_weighted_sum_over_the_count(
 
 
 @requires_pypsa
-def test_hours_is_the_horizon_s_hours(
+def test_total_timestep_weight_is_the_sum_of_the_snapshot_weightings(
     build_three_node_network: Callable[..., NetworkModel],
 ) -> None:
     # Arrange
-    floor = ("floor", 'sum(Generator["vic_wind"].p) >= 10 * hours()')
+    floor = ("floor", 'sum(Generator["vic_wind"].p) >= 10 * total_timestep_weight()')
 
     # Act
     written = _solve(build_three_node_network(floor))
