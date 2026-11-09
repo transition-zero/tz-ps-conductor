@@ -303,8 +303,8 @@ class TestReadingAnOutputHeldInAComponentBody:
 @pytest.mark.parametrize(
     ("type_name", "attribute", "unit"),
     [
-        ("Generator", "marginal_cost_quadratic", "currency/MWh²"),
-        ("StorageUnit", "marginal_cost_quadratic", "currency/MWh²"),
+        ("Generator", "marginal_cost_quadratic", "currency/MW²h"),
+        ("StorageUnit", "marginal_cost_quadratic", "currency/MW²h"),
         ("Generator", "min_up_time", "timesteps"),
         ("Generator", "min_down_time", "timesteps"),
         ("Generator", "up_time_before", "timesteps"),

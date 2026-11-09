@@ -175,8 +175,9 @@ def read_csv_rows(text: str) -> list[dict[str, str]]:
 
 UNIT_SPELLINGS = {"Degrees": "degrees", "snapshots": "timesteps"}
 
-ATTRIBUTE_UNITS = {"marginal_cost_quadratic": "currency/MWh²"}
-"""Upstream gives a quadratic coefficient the unit of the linear one."""
+ATTRIBUTE_UNITS = {"marginal_cost_quadratic": "currency/MW²h"}
+"""Upstream gives a quadratic coefficient the unit of the linear one. The cost is c·p² over
+each hour, so c is per MW² per hour, not per (MWh)²."""
 
 
 TIMESTEP_COUNTS = {"min_up_time", "min_down_time", "up_time_before", "down_time_before"}

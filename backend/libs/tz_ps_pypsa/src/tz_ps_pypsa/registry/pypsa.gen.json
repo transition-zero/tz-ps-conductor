@@ -388,7 +388,7 @@
         {
           "attribute": "marginal_cost_quadratic",
           "type": "static or series",
-          "unit": "currency/MWh\u00b2",
+          "unit": "currency/MW\u00b2h",
           "default": "0.",
           "description": "Quadratic marginal cost of production of 1 MWh.",
           "status": "Input (optional)"
@@ -1449,7 +1449,7 @@
         {
           "attribute": "marginal_cost_quadratic",
           "type": "static or series",
-          "unit": "currency/MWh\u00b2",
+          "unit": "currency/MW\u00b2h",
           "default": "0.",
           "description": "Quadratic marginal cost for 1 MWh of consumption from `bus0`.",
           "status": "Input (optional)"
@@ -2092,7 +2092,7 @@
         {
           "attribute": "marginal_cost_quadratic",
           "type": "static or series",
-          "unit": "currency/MWh\u00b2",
+          "unit": "currency/MW\u00b2h",
           "default": "0.",
           "description": "Quadratic marginal cost for 1 MWh of internal power `p`.",
           "status": "Input (optional)"
@@ -2757,7 +2757,7 @@
         {
           "attribute": "marginal_cost_quadratic",
           "type": "static or series",
-          "unit": "currency/MWh\u00b2",
+          "unit": "currency/MW\u00b2h",
           "default": "0",
           "description": "Quadratic marginal cost of production (discharge) of 1 MWh.",
           "status": "Input (optional)"
@@ -3205,7 +3205,7 @@
         {
           "attribute": "marginal_cost_quadratic",
           "type": "static or series",
-          "unit": "currency/MWh\u00b2",
+          "unit": "currency/MW\u00b2h",
           "default": "0",
           "description": "Quadratic marginal cost of net dispatch of 1 MWh.",
           "status": "Input (optional)"
@@ -4841,5 +4841,5 @@
       }
     ]
   },
-  "content_hash": "sha256:2a11d2c3e51cf133fe97edc4911ee16524352ade514fc0dcf04575d87d018675"
+  "content_hash": "sha256:054b59f59783901f2caf11281c4136effb4044b842b96d144dcff15fa49309af"
 }
