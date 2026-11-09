@@ -111,24 +111,25 @@ function label(at: number): string {
 }
 
 /** Whether two axes name the same timesteps: by text, or as the same date and time in any form. */
+export function isSameTimestep(first: string, second: string): boolean {
+	if (first === second) {
+		return true;
+	}
+	const at = parseLabel(first);
+	return (
+		at !== undefined &&
+		at === parseLabel(second) &&
+		fractionOf(first) === fractionOf(second)
+	);
+}
+
 export function isSameAxis(
 	first: readonly string[],
 	second: readonly string[],
 ): boolean {
 	return (
 		first.length === second.length &&
-		first.every((value, index) => {
-			const other = second[index] ?? "";
-			if (value === other) {
-				return true;
-			}
-			const at = parseLabel(value);
-			return (
-				at !== undefined &&
-				at === parseLabel(other) &&
-				fractionOf(value) === fractionOf(other)
-			);
-		})
+		first.every((value, index) => isSameTimestep(value, second[index] ?? ""))
 	);
 }
 
