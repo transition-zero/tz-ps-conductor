@@ -1,8 +1,16 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useEffect, useRef, useState } from "react";
-import { typeCounts } from "#/features/components/draft/draft";
+import { countsWithDraft, typeCounts } from "#/features/components/draft/draft";
+import { DraftDot } from "#/features/components/draft-dot";
+import {
+	useShownOlderVersion,
+	versionSearch,
+} from "#/features/components/older-version";
 import { useDraft } from "#/features/components/use-draft";
 import {
 	TreeCount,
@@ -20,9 +28,6 @@ import { NetworkStatusDot } from "#/features/networks/network-status";
 import { RunNetworkButton } from "#/features/networks/run-network";
 import { isInFlight } from "#/features/runs/run-format";
 import { plural } from "#/lib/format-number";
-import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -52,10 +57,9 @@ export function NetworkNode({
 }: NetworkNodeProps) {
 	const { name } = network;
 	const draft = useDraft(project, name);
-	const total = Object.values(network.component_counts ?? {}).reduce(
-		(sum, count) => sum + count,
-		0,
-	);
+	const total = Object.values(
+		countsWithDraft(network.component_counts ?? {}, draft, network.version_id),
+	).reduce((sum, count) => sum + count, 0);
 	const [open, setOpen] = useOpenWhen(current ? currentType : undefined);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
@@ -68,7 +72,7 @@ export function NetworkNode({
 				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuSubButton
 					isActive={current && currentType === undefined}
-					className="min-w-0 flex-1"
+					className="h-auto min-h-7 min-w-0 flex-1 py-1 [&>span:last-child]:whitespace-normal!"
 					render={
 						<Link
 							to="/projects/$project/networks/$name"
@@ -77,7 +81,7 @@ export function NetworkNode({
 						/>
 					}
 				>
-					<span className="truncate">{name}</span>
+					<span className="min-w-0 break-words">{name}</span>
 					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
 				<TreeCount count={total} one="component" className="shrink-0 ps-1" />
@@ -111,6 +115,11 @@ export function NetworkNode({
 							network={network}
 							types={types.data.items}
 							currentType={current ? currentType : undefined}
+							counts={countsWithDraft(
+								network.component_counts ?? {},
+								draft,
+								network.version_id,
+							)}
 							changed={draft === undefined ? NO_CHANGES : typeCounts(draft)}
 						/>
 					)}
@@ -168,15 +177,6 @@ function NetworkRunState({
 	);
 }
 
-function DraftDot() {
-	return (
-		<>
-			<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
-			<span className="sr-only">, unsaved changes</span>
-		</>
-	);
-}
-
 function AddComponentItem({
 	project,
 	network,
@@ -227,16 +227,18 @@ function TypeItems({
 	network,
 	types,
 	currentType,
+	counts,
 	changed,
 }: {
 	project: string;
 	network: Network;
 	types: ComponentTypeSummary[];
 	currentType: string | undefined;
+	counts: Readonly<Record<string, number>>;
 	changed: ReadonlyMap<string, number>;
 }) {
 	const [unfolded, setUnfolded] = useState(false);
-	const counts = network.component_counts ?? {};
+	const older = useShownOlderVersion(project, network.name, network.version_id);
 	const countOf = (type: ComponentTypeSummary) => counts[type.url_token] ?? 0;
 	const unused = types.filter(
 		(type) =>
@@ -265,6 +267,7 @@ function TypeItems({
 									name: network.name,
 									type: type.url_token,
 								}}
+								search={versionSearch(older)}
 							/>
 						}
 					>

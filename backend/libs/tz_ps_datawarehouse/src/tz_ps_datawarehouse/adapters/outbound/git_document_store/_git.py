@@ -30,7 +30,7 @@ import subprocess
 import tempfile
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -85,6 +85,9 @@ logger = logging.getLogger(__name__)
 
 REF_ROOT = "refs/tz-ps-warehouse"
 ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
+RUN_VALUES_REFS_PREFIX = f"{REF_ROOT}/run-values/"
+"""Where a version's run values live once added after its commit, keyed by the commit, so
+the version keeps its id. A ref there wins over the commit's own run values file."""
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -535,16 +538,26 @@ def write_network_tree(
 
 
 def write_network_tree_over_partitions(
-    root: Path, name_segment: str, document: dict[str, Any], partitions_from: str
+    root: Path,
+    name_segment: str,
+    document: dict[str, Any],
+    partitions_from: str,
+    *,
+    keeps_run_values: bool = False,
 ) -> str:
     """A version's document and the partitions of commit ``partitions_from`` it still
     names, each carried by its blob sha, so no partition is read or written. ``document``
-    must name no partition that commit does not hold."""
+    must name no partition that commit does not hold. ``keeps_run_values`` carries that
+    commit's run values file the same way."""
     wanted = parse_partition_pairs(document)
     entries = {f"{name_segment}.json": write_object(root, _serialize_document(document))}
     for path, blob_sha in list_blobs_under(root, partitions_from, SERIES_DIRECTORY):
         if parse_partition_pair(path[len(SERIES_DIRECTORY) + 1 :]) in wanted:
             entries[path] = blob_sha
+    if keeps_run_values:
+        held = find_run_values_sha(root, partitions_from)
+        if held is not None:
+            entries[RUN_VALUES_FILE] = held
     return write_tree(root, entries)
 
 
@@ -936,17 +949,77 @@ def extract_series(
 
 
 def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
-    """The commit's run values file, extracted into ``scratch``, or None when the version
+    """The version's run values file, extracted into ``scratch``, or None when the version
     holds none."""
-    held = any(
-        entry.kind == "blob" and entry.name == RUN_VALUES_FILE
-        for entry in list_tree_entries(root, commit_sha)
-    )
-    if not held:
+    blob_sha = find_run_values_sha(root, commit_sha)
+    if blob_sha is None:
         return None
     destination = scratch / RUN_VALUES_FILE
-    extract_blob(root, commit_sha, RUN_VALUES_FILE, destination)
+    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
     return destination
+
+
+def build_run_values_ref(commit_sha: str) -> str:
+    return f"{RUN_VALUES_REFS_PREFIX}{commit_sha}"
+
+
+def list_run_values_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """The (ref, blob sha) pairs of ``refs`` holding run values added to one of
+    ``commit_shas``. A delete of those versions takes them, since no read reaches them
+    after it."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(RUN_VALUES_REFS_PREFIX)
+        and ref.removeprefix(RUN_VALUES_REFS_PREFIX) in commit_shas
+    ]
+
+
+def find_run_values_sha(root: Path, commit_sha: str) -> str | None:
+    """The blob of the version's run values: the ref's when any were added after its
+    commit, otherwise the commit's own file, or None when it holds neither."""
+    added = find_ref_sha(root, build_run_values_ref(commit_sha))
+    if added is not None:
+        return added
+    return next(
+        (
+            entry.sha
+            for entry in list_tree_entries(root, commit_sha)
+            if entry.kind == "blob" and entry.name == RUN_VALUES_FILE
+        ),
+        None,
+    )
+
+
+def list_tree_entries_with_run_values(root: Path, commit_sha: str) -> list[TreeEntry]:
+    """``list_tree_entries``, with the run values file the version holds now, so a commit
+    carrying the tree forward also carries the run values added after it."""
+    entries = [
+        entry
+        for entry in list_tree_entries(root, commit_sha)
+        if not (entry.kind == "blob" and entry.name == RUN_VALUES_FILE)
+    ]
+    blob_sha = find_run_values_sha(root, commit_sha)
+    if blob_sha is not None:
+        entries.append(TreeEntry("100644", "blob", blob_sha, RUN_VALUES_FILE))
+    return entries
+
+
+def find_run_values_ref_sha(root: Path, commit_sha: str) -> str:
+    """The version's run values ref's sha, or UNBORN when none were added after its
+    commit."""
+    return find_ref_sha(root, build_run_values_ref(commit_sha)) or UNBORN
+
+
+def write_run_values_ref(root: Path, commit_sha: str, run_values: Path, *, expected: str) -> None:
+    """Points the version's run values ref at ``run_values``' bytes. Raises GitCommandError
+    when the ref no longer holds ``expected``, which the caller reads before it reads the
+    run values ``run_values`` was built from."""
+    ref = build_run_values_ref(commit_sha)
+    (blob_sha,) = write_objects_from_files(root, [run_values])
+    update_refs(root, [RefUpdate(ref, blob_sha, expected)])
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
@@ -1500,7 +1573,8 @@ def _list_refs_a_recreated_network_replaces(
     versions = list_refs(root, f"{REF_ROOT}/networks/{project_segment}/{name_segment}/versions/")
     shas = {sha for _, sha in versions}
     attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
-    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts]]
+    added = list_run_values_refs_naming(list_refs(root, RUN_VALUES_REFS_PREFIX), shas)
+    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added]]
 
 
 def _is_network_at_git_tip(

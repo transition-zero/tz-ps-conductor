@@ -1,6 +1,6 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { getGetWorkflowRunSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
-import { getGetWorkflowRunSuspenseQueryOptions } from "#/sdk/generated/workflow-runs/workflow-runs";
 import {
 	PageBody,
 	PageHeader,

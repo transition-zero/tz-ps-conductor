@@ -5,8 +5,8 @@ from __future__ import annotations
 import logging
 import tempfile
 import time
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,22 +16,33 @@ import yaml
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, list_network_problems
 from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, NetworkModel
-from tz_ps_ports import NetworkHandover, SolveError, SolveLimits, SolveRequest
+from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
     SolvedNetwork,
+    SolvedParameter,
     build_output_document,
     open_connection,
     read_input_document,
     read_wide_frames,
     write_output_handover,
+    write_run_values,
 )
 
+from tz_ps_solver_calliope._constraint_values import build_constraint_values
 from tz_ps_solver_calliope._custom_constraints import (
     CompiledConstraint,
+    SolvedConstraint,
     build_constraint_data,
     build_constraint_math,
     build_constraint_metadata,
     compile_constraints,
+    read_solved_constraints,
+)
+from tz_ps_solver_calliope._measures import (
+    SolvedOutputs,
+    build_measure_values,
+    list_measure_names,
+    read_constants,
 )
 from tz_ps_solver_calliope.parameters import RunParameters, validate_run_parameters
 from tz_ps_solver_calliope.placement import place_outputs
@@ -48,7 +59,8 @@ class _Solved:
     results: xr.Dataset
     objective: float
     seconds: float
-    constraint_metadata: dict[str, float | bool]
+    constraints: tuple[SolvedConstraint, ...]
+    timesteps: pd.Index
 
 
 def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
@@ -77,14 +89,63 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
             OBJECTIVE: solved.objective,
             SOLVE_TIME: solved.seconds,
             **placed.metadata,
-            **solved.constraint_metadata,
+            **build_constraint_metadata(solved.constraints),
         },
         timesteps=document.timesteps,
         parameters=placed.parameters,
     )
-    write_output_handover(
-        request.output_handover, SolvedNetwork(output, tuple(placed.frames)), limits
+    solved_network = SolvedNetwork(output, tuple(placed.frames))
+    if request.output_handover.run_values is not None:
+        outputs = SolvedOutputs(
+            document.model,
+            _build_constants(placed.parameters),
+            {
+                **series,
+                **{(frame.component_type, frame.attribute): frame.frame for frame in placed.frames},
+            },
+            len(document.timesteps),
+        )
+        measure_values = build_measure_values(outputs)
+        constraint_values = build_constraint_values(
+            document.model, solved.constraints, solved.timesteps
+        )
+        run_values = (
+            measure_values
+            if constraint_values.empty
+            else pd.concat([measure_values, constraint_values], ignore_index=True)
+        )
+        solved_network = replace(
+            solved_network, run_values=run_values, measures=list_measure_names()
+        )
+    write_output_handover(request.output_handover, solved_network, limits)
+
+
+def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:
+    document = read_input_document(request.handover)
+    outputs = SolvedOutputs(
+        document.model,
+        read_constants(document.model),
+        _read_series(request.handover, document.timesteps, limits),
+        len(document.timesteps),
     )
+    write_run_values(
+        request.handover,
+        build_measure_values(outputs, request.measures),
+        list_measure_names(request.measures),
+        limits,
+    )
+
+
+def _build_constants(
+    parameters: Sequence[SolvedParameter],
+) -> dict[tuple[str, str], dict[str, float]]:
+    constants: dict[tuple[str, str], dict[str, float]] = {}
+    for placed in parameters:
+        holder = (placed.component_type, placed.component_name)
+        constants.setdefault(holder, {})[placed.parameter.attribute] = float(
+            placed.parameter.values[0]
+        )
+    return constants
 
 
 def _validate_rules(model: NetworkModel) -> None:
@@ -118,7 +179,13 @@ def _run_calliope(
     if reason is not None:
         raise SolveError(reason, detail=f"calliope solve ended {condition!r}")
     objective = float(model.results[model.config.build.objective])
-    return _Solved(model.results, objective, seconds, build_constraint_metadata(model, compiled))
+    return _Solved(
+        model.results,
+        objective,
+        seconds,
+        read_solved_constraints(model, compiled),
+        model.inputs.timesteps.to_index(),
+    )
 
 
 def _read_model(exported: CalliopeModelDefinition) -> calliope.model.Model:

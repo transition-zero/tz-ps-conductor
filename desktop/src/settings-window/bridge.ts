@@ -71,7 +71,10 @@ export type PendingListener = (
 /** `window.settings` on the settings page. A change set holds only the keys the user
  * changed; a key present as `undefined` removes it from the document. */
 export interface SettingsBridge {
-	view(): Promise<SettingsView>;
+	/** `productTips` is a desktop preference, outside the config document. */
+	view(): Promise<SettingsView & { readonly productTips: boolean }>;
+	/** Takes effect at once, with no restart. */
+	setProductTips(on: boolean): Promise<void>;
 	check(changes: Partial<OwnedSettings>): Promise<SettingsCheck>;
 	/** Asks first while solves are queued or running. */
 	save(changes: Partial<OwnedSettings>): Promise<SaveResult>;

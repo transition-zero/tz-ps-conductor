@@ -6,6 +6,8 @@ import importlib.util
 
 from tz_ps_models import SolveOptions
 from tz_ps_ports import (
+    MeasuresRequest,
+    MeasuresWriter,
     NetworkHandover,
     SolveOptionsBuilder,
     Solver,
@@ -51,7 +53,7 @@ def _read_accepted_highs_methods() -> tuple[str, ...]:
     )
 
 
-class PyPSASolver(Solver, SolveOptionsBuilder):
+class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
     framework = FRAMEWORK_NAME
 
     def __init__(self, dependencies: SolverDependencies) -> None:
@@ -82,3 +84,8 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
 
         solve_handover(request, self._limits, self._log_poll_seconds)
         return request.output_handover
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        from tz_ps_solver_pypsa.solve import write_measures_of_solved
+
+        write_measures_of_solved(request, self._limits)

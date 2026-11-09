@@ -1,13 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { http } from "msw";
-import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetComponentReferrersQueryKey,
 	getListComponentsQueryKey,
-} from "#/sdk/generated/components/components";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
+} from "@tz-ps-composer/sdk/generated/components/components";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkResultsQueryKey,
@@ -15,22 +12,25 @@ import {
 	getGetNetworkSeriesItemQueryKey,
 	getGetNetworkSeriesQueryKey,
 	getGetNetworkVersionQueryKey,
-} from "#/sdk/generated/networks/networks";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 	getUpdateNetworkMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { http } from "msw";
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	capabilities,
@@ -56,6 +56,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 test("the network page shows its name and version", async () => {
 	// Arrange
@@ -1032,4 +1033,21 @@ test("deleting a network drops every cached read under it, and only its own", as
 		"/projects/Iberia 2035/networks/iberia-base-2050/components:referrers",
 		"/projects/Iberia 2035/networks/iberia-base-2050/versions/v1",
 	]);
+});
+
+test("deleting a network sends network_deleted once, with no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveIberiaWithBase();
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await deleteFromHeader();
+
+	// Assert
+	await screen.findByText("Deleted iberia-base.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_deleted");
 });

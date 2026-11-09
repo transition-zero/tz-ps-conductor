@@ -6,6 +6,8 @@ import importlib.util
 
 from tz_ps_calliope import FRAMEWORK_NAME
 from tz_ps_ports import (
+    MeasuresRequest,
+    MeasuresWriter,
     NetworkHandover,
     Solver,
     SolverDependencies,
@@ -17,7 +19,7 @@ def _is_calliope_importable() -> bool:
     return importlib.util.find_spec("calliope") is not None
 
 
-class CalliopeSolver(Solver):
+class CalliopeSolver(Solver, MeasuresWriter):
     framework = FRAMEWORK_NAME
 
     def __init__(self, dependencies: SolverDependencies) -> None:
@@ -33,3 +35,8 @@ class CalliopeSolver(Solver):
 
         solve_handover(request, self._limits)
         return request.output_handover
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        from tz_ps_solver_calliope.solve import write_measures_of_solved
+
+        write_measures_of_solved(request, self._limits)

@@ -1,4 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import { getListNetworkVersionsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -9,8 +11,6 @@ import {
 import { readProblem } from "#/features/forms/problem";
 import { findVersion } from "#/features/versions/version-label";
 import { plural } from "#/lib/format-number";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Alert } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {

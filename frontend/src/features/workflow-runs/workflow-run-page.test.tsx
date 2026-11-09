@@ -1,6 +1,6 @@
+import { getGetWorkflowRunMockHandler } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
 import { http } from "msw";
 import { expect, test } from "vitest";
-import { getGetWorkflowRunMockHandler } from "#/sdk/generated/workflow-runs/workflow-runs.msw";
 import { workflowRun } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen } from "#/test/render";
