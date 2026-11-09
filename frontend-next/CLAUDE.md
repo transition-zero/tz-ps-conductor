@@ -119,16 +119,15 @@ Change a row there and in this table together.
 
 ## Grids
 
-Every table is `DataGrid<TRow>` from `src/components/data-grid/`, ported from
+`DataGrid<TRow>` in `src/components/data-grid/` is the AG Grid wrapper, ported from
 `frontend/src/lib/data-grid/` and kept to its names, so the rest of that wrapper (cell
 ranges, clipboard, editors, export, selection) is ported into it as a page needs it. It
-is the one directory under `src/components`.
+is the exception to flat directories under `src/components`.
 
-- Columns take edition-neutral options (`DataGridColumn`). Never pass an enterprise
-  option through.
-- **AG Grid's modules are registered once, through `edition.ts`,** by `main.tsx` and
-  `src/test/setup.ts`; no grid takes a `modules` prop. `edition.ts` is the seam a
-  licensed build replaces. Add a module there when a wrapper option needs it.
+- **AG Grid's modules are registered once,** by `registerGridModules()` from `main.tsx`
+  and `src/test/setup.ts`; no grid takes a `modules` prop. `edition.ts` lists them and is
+  the seam a licensed build replaces. Add a module there when a wrapper option needs it,
+  and its text to `locale-text.ts`.
 
 ## Text and formatting
 

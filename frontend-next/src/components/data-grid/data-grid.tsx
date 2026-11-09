@@ -1,4 +1,3 @@
-import { useLingui } from "@lingui/react/macro";
 import type {
 	CellKeyDownEvent,
 	GetRowIdParams,
@@ -8,6 +7,7 @@ import type {
 import { AgGridReact } from "ag-grid-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import { type DataGridColumn, toColDef } from "./columns";
+import { useGridLocaleText } from "./locale-text";
 import { gridEdition } from "./register";
 import { gridTheme } from "./theme";
 
@@ -44,7 +44,7 @@ export function DataGrid<TRow>({
 	rowClasses,
 	onRowOpen,
 }: DataGridProps<TRow>) {
-	const { t } = useLingui();
+	const localeText = useGridLocaleText();
 	const grid = useRef<AgGridReact<TRow>>(null);
 
 	// The grid's api does not exist yet at the first effect, so onGridReady names it
@@ -99,10 +99,7 @@ export function DataGrid<TRow>({
 				getRowId={getRowId}
 				rowClassRules={rowClassRules}
 				domLayout={fitRows ? "autoHeight" : "normal"}
-				localeText={{
-					noRowsToShow: t`No rows to show`,
-					ariaSortableColumn: t`Press Enter to sort`,
-				}}
+				localeText={localeText}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				rowClass={onRowOpen && "cursor-pointer"}
 				onRowClicked={

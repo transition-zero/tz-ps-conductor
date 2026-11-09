@@ -26,6 +26,7 @@ export const gridTheme = themeQuartz.withPart(rightAlignedHeaders).withParams({
 	oddRowBackgroundColor: "transparent",
 	menuBackgroundColor: "var(--popover)",
 	menuTextColor: "var(--popover-foreground)",
+	borderRadius: "calc(var(--radius) * 0.6)",
 	wrapperBorder: false,
 	rowHeight: 48,
 	headerHeight: 40,

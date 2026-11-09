@@ -1,10 +1,19 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { setupI18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { renderWithQuery as render, screen, userEvent } from "@/test/render";
+import {
+	renderWithQuery as render,
+	render as renderBare,
+	screen,
+	userEvent,
+	waitFor,
+} from "@/test/render";
 import { DataGrid, type DataGridColumn, gridEdition } from ".";
 import { gridTestId } from "./testing";
+import { gridTheme } from "./theme";
 
 interface Plant {
 	id: string;
@@ -439,4 +448,125 @@ test("no rows shows the page's empty state in place of the grid", async () => {
 	// Assert
 	expect(await screen.findByText("Nothing planted")).toBeInTheDocument();
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+});
+
+test("a column refuses ag-grid's enterprise-only options at compile time", () => {
+	// Act
+	const columns: DataGridColumn<Plant>[] = [
+		// @ts-expect-error
+		{ field: "capacity", initialAggFunc: "sum" },
+		// @ts-expect-error
+		{ field: "capacity", defaultAggFunc: "sum" },
+		// @ts-expect-error
+		{ field: "technology", initialRowGroupIndex: 0 },
+		// @ts-expect-error
+		{ field: "technology", initialPivotIndex: 0 },
+		// @ts-expect-error
+		{ field: "technology", showRowGroup: true },
+		// @ts-expect-error
+		{ field: "technology", pivotSort: "asc" },
+		// @ts-expect-error
+		{ field: "name", mainMenuItems: [] },
+		// @ts-expect-error
+		{ field: "name", contextMenuItems: [] },
+		// @ts-expect-error
+		{ field: "name", chartDataType: "category" },
+	];
+
+	// Assert
+	expect(columns).toHaveLength(9);
+});
+
+test("a grid sized to its rows grows with them instead of scrolling", async () => {
+	// Act
+	const { container } = render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			fitRows
+		/>,
+	);
+
+	// Assert
+	await screen.findByTestId(gridTestId.cell("p1", "name"));
+	expect(container.querySelector(".ag-layout-auto-height")).not.toBeNull();
+});
+
+test("a grid sized to its rows has no minimum body height", () => {
+	// Act
+	const css = (
+		gridTheme as unknown as { _getParamsCss(): string }
+	)._getParamsCss();
+
+	// Assert
+	expect(css).toMatch(
+		/--ag-auto-height-min-body-height: var\(--ag-inherited-auto-height-min-body-height, 0(px)?\);/,
+	);
+});
+
+test("a row's class follows its row", async () => {
+	// Arrange
+	const big = { big: (plant: Plant) => plant.capacity > 500 };
+	const { rerender } = render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			rowClasses={big}
+		/>,
+	);
+	expect(await screen.findByTestId(gridTestId.rowNode("p1"))).toHaveClass(
+		"big",
+	);
+	expect(screen.getByTestId(gridTestId.rowNode("p2"))).not.toHaveClass("big");
+
+	// Act
+	rerender(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS.map((plant) => ({ ...plant, capacity: 100 }))}
+			rowClasses={big}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.rowNode("p1"))).not.toHaveClass("big"),
+	);
+});
+
+test("a column filter speaks the active locale, not AG Grid's English", async () => {
+	// Arrange
+	const translated = setupI18n({
+		locale: "xx",
+		messages: { xx: {} },
+		missing: "Traduit",
+	});
+	renderBare(
+		<I18nProvider i18n={translated}>
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={[{ field: "name", headerName: "Name", filter: "text" }]}
+				rows={PLANTS}
+			/>
+		</I18nProvider>,
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByTestId(gridTestId.headerFilterButton("name")),
+	);
+
+	// Assert
+	const popup = await screen.findByTestId(
+		gridTestId.textFilterInstanceInput({ source: "column-filter" }),
+	);
+	expect(popup).toHaveAttribute("placeholder", "Traduit");
+	expect(document.body).not.toHaveTextContent("Contains");
 });
