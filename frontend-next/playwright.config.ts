@@ -1,11 +1,16 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const ci = Boolean(process.env.CI);
+const api = "http://127.0.0.1:8765";
 const url = "http://127.0.0.1:4173";
+// shortcut: the warehouse outlives the run and is wiped by the next one; clean it up
+// after the run if a leftover folder ever matters.
+const warehouse = join(tmpdir(), "tz-ps-composer-next-e2e");
 
 export default defineConfig({
 	testDir: "./e2e",
-	outputDir: "./test-results",
 	forbidOnly: ci,
 	retries: ci ? 1 : 0,
 	reporter: [["list"], ["html", { open: "never" }]],
@@ -14,13 +19,29 @@ export default defineConfig({
 		baseURL: url,
 		trace: "retain-on-failure",
 	},
-	// `vite preview` serves the build, so `make e2e` builds first.
-	webServer: {
-		command:
-			"node e2e/support/serve.ts --host 127.0.0.1 --port 4173 --strictPort",
-		url: `${url}/api/capabilities`,
-		// Above server.ts's 60 s, so its error, with the backend's log, is the one shown.
-		timeout: 120_000,
-		gracefulShutdown: { signal: "SIGTERM", timeout: 15_000 },
-	},
+	// Playwright refuses a port that already answers before it runs a command, so a
+	// second run fails there rather than wiping the first run's warehouse.
+	webServer: [
+		{
+			// --no-sync: a syncing `uv run` strips the dev group, and pre-commit with it,
+			// from the main checkout's venv.
+			command: `rm -rf '${warehouse}' && uv run --no-sync tz-ps-composer serve --no-open`,
+			cwd: "../backend",
+			env: {
+				TZ_PS_COMPOSER_CONFIG: JSON.stringify({
+					storage: { root_path: warehouse, warehouse_kind: "GIT" },
+					http_server: { host: "127.0.0.1", port: 8765 },
+					logging: { file: null },
+				}),
+			},
+			url: `${api}/api/capabilities`,
+			timeout: 120_000,
+		},
+		// `vite preview` serves the build, so `make e2e` builds first.
+		{
+			command: "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+			env: { VITE_API_PROXY_TARGET: api },
+			url: `${url}/api/capabilities`,
+		},
+	],
 });
