@@ -142,7 +142,7 @@ repos:
         name: frontend-sdk biome (lint + format)
         entry: bash -c 'cd frontend-sdk && exec pnpm exec biome check --write'
         language: system
-        files: ^frontend-sdk/(.*\.(ts|tsx|js|jsx|json|css|html)|biome\.json)$
+        files: ^frontend-sdk/(.*\.(ts|tsx|js|jsx|mjs|json|css|html)|biome\.json)$
         pass_filenames: false
 
   # --- Frontend-next (TS/React) -------------------------------------------

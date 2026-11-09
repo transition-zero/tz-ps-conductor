@@ -12,16 +12,12 @@ on:
     paths:
       - "desktop/**"
       - "!desktop/**/*.md"
-      - "frontend-sdk/**"
-      - "!frontend-sdk/**/*.md"
       - ".github/workflows/desktop.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "desktop/**"
       - "!desktop/**/*.md"
-      - "frontend-sdk/**"
-      - "!frontend-sdk/**/*.md"
       - ".github/workflows/desktop.yml"
   workflow_call:
     inputs:

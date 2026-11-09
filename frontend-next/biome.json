@@ -238,6 +238,258 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": [
+				"**/src/**/*",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/ui/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"@tanstack/react-query",
+											"@tanstack/react-query/**"
+										],
+										"message": "src/ui fetches no data."
+									},
+									{
+										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
+										"message": "src/ui may not import @tz-ps-composer/sdk."
+									},
+									{
+										"group": ["@/lib", "@/lib/**"],
+										"message": "src/ui may not import src/lib."
+									},
+									{
+										"group": ["@/features", "@/features/**"],
+										"message": "src/ui may not import src/features."
+									},
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/ui may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						},
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"fetch": "src/ui fetches no data.",
+									"XMLHttpRequest": "src/ui fetches no data."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/lib/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": ["@/features", "@/features/**"],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/lib may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/features/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/features may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
 		}
 	]
 }

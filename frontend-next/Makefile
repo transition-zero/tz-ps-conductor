@@ -2,6 +2,7 @@
 
 install:
 	pnpm install
+	rm -rf node_modules/.vite
 
 dev:
 	pnpm dev

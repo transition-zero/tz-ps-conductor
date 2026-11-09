@@ -7,7 +7,12 @@
 	},
 	"files": {
 		"ignoreUnknown": false,
-		"includes": ["**/src/**/*", "**/orval.config.ts", "!**/src/generated"]
+		"includes": [
+			"**/src/**/*",
+			"**/scripts/**/*",
+			"**/orval.config.ts",
+			"!**/src/generated"
+		]
 	},
 	"formatter": {
 		"enabled": true,

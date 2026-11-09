@@ -71,6 +71,9 @@ Change a row there and in this table together.
 
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
   it,** so each override repeats the global bans. A new global ban goes in all four.
+- **Only tests import the SDK's `*.msw` and `*.faker` files.** The last overrides in
+  `biome.json` repeat the top-level list and each layer's list with that ban, for every
+  file but `*.test.ts(x)` and `src/test/**`. A new layer override, and a new global ban, needs its twin there.
 - **The overrides catch only `@/` paths, and the SDK's package name.** Cross a layer
   through `@/`; a relative import that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its

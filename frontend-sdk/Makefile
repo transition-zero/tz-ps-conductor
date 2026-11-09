@@ -16,17 +16,14 @@ refresh:
 	cd ../frontend && pnpm install && rm -rf node_modules/.vite
 	cd ../frontend-next && pnpm install && rm -rf node_modules/.vite
 
-# git diff cannot see a file Orval has only just created, so the untracked scan
-# catches a new contract path that was generated but never committed.
+# Regenerates over the committed tree and compares the two, so a new, changed or removed
+# file fails whether or not it is staged. The committed tree is put back afterwards.
 drift:
-	pnpm generate-api
-	git diff --exit-code -- src/generated
-	@untracked=$$(git ls-files --others --exclude-standard -- src/generated); \
-	if [ -n "$$untracked" ]; then \
-		echo "Generated but not committed:" >&2; \
-		echo "$$untracked" >&2; \
-		exit 1; \
-	fi
+	@set -e; tmp=$$(mktemp -d); \
+	trap 'rm -rf src/generated; cp -R "$$tmp/committed" src/generated; rm -rf "$$tmp"' EXIT; \
+	cp -R src/generated "$$tmp/committed"; \
+	pnpm generate-api; \
+	diff -r "$$tmp/committed" src/generated
 
 # pnpm leaves the peer ranges it recorded for this `file:` package alone when
 # package.json changes, and a frozen install does not notice.

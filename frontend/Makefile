@@ -3,6 +3,7 @@
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
 install:
 	pnpm install
+	rm -rf node_modules/.vite
 
 dev:
 	pnpm dev

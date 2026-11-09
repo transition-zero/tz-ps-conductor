@@ -159,9 +159,10 @@ which is erased, so the move is safe. A value import from the package in `fronte
   frontend's `generate-api` script are removed; the frontend's `make install` no longer
   generates.
 - A new workflow, `.github/workflows/frontend-sdk.yml`, runs on `frontend-sdk/**`,
-  `contracts/**` and its own file. It installs, generates, runs the drift check that
-  `frontend.yml` runs today (`git diff --exit-code` on `src/generated` plus the
-  untracked-file scan), and type-checks, lints and tests the package. Pin each action by SHA,
+  `contracts/**`, both apps' lockfiles and its own file. It installs, generates, runs a
+  drift check (a `diff -r` of the committed `src/generated` against a regeneration, so a
+  new, changed or removed file fails whether or not it is staged), checks that both
+  lockfiles record the package's peers, and type-checks, lints and tests the package. Pin each action by SHA,
   as `.github/CLAUDE.md` requires of every workflow.
 - The drift check leaves `frontend.yml`.
 
@@ -172,8 +173,9 @@ which is erased, so the move is safe. A value import from the package in `fronte
 - `frontend.yml` and `frontend-next.yml` add `frontend-sdk/**` to their path filters, so a
   package change type-checks, builds and tests both apps.
 - Every other workflow that installs `frontend/` and has a path filter adds
-  `frontend-sdk/**`: `e2e.yml`, `a11y-audit.yml`, and any of `desktop.yml`,
-  `build-wheel.yml` and `deploy-pages.yml` that filter on paths. Each workflow that installs
+  `frontend-sdk/**`: `e2e.yml`, `a11y-audit.yml`, and any of `build-wheel.yml` and
+  `deploy-pages.yml` that filter on paths. `desktop.yml` does not: it does not filter on
+  `frontend/**` either (the owner's call). Each workflow that installs
   `frontend/` needs the `frontend-sdk/` directory checked out, which a full checkout already
   gives.
 - `lint.yml` runs the package's Biome as well as the two apps'.
@@ -191,7 +193,8 @@ the package's own `node_modules`, because the generated code is committed.
 
 ### pre-commit
 
-- A `frontend-sdk-biome` hook in the shape of the two app hooks.
+- A `frontend-sdk-biome` hook in the shape of the two app hooks, covering `.mjs` so the
+  package's `scripts/` is linted.
 - The trailing-whitespace and end-of-file exclusions name `frontend-sdk/src/generated/`
   in place of `frontend/src/sdk/generated/`.
 
@@ -229,7 +232,9 @@ An npm entry for `/frontend-sdk`. frontend-next stays unwatched, as it is today.
 - frontend-next type-checks, tests and builds with the dependency in place.
 - In each app, a check that only one `@tanstack/react-query` resolves (for example, `pnpm why
   @tanstack/react-query` names one version and one path).
-- A production build of `frontend/` contains no `msw` or `@faker-js/faker` code.
+- A production build of `frontend/` contains no `msw` or `@faker-js/faker` code, and a
+  Biome `noRestrictedImports` ban in both apps stops a non-test file importing the SDK's
+  `*.msw` or `*.faker` files.
 - The Docker image builds, and `make release-smoke` serves the frontend.
 - A Pages build with `VITE_API_BASE_URL` set calls that base URL.
 
