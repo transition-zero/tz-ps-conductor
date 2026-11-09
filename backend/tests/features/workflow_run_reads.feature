@@ -58,6 +58,25 @@ Feature: Reading the workflow runs of a project, and one run with its steps
       | run            | name      | project | status    | note |
       | second process | load-base | Demo    | succeeded |      |
 
+  Scenario: The workflows of a project are listed newest first, each with its latest run
+    Given workflow run "first" of "raise-gas" in project "Demo" is queued
+    And workflow run "price" of "price-check" in project "Demo" is queued
+    And workflow run "elsewhere" of "raise-gas" in project "Other" is queued
+    And workflow run "second" of "raise-gas" in project "Demo" is queued
+    And workflow run "second" starts
+    When the workflows of project "Demo" are listed
+    Then the API answers 200
+    And the workflow listing reads
+      | workflow    | latest run | status  |
+      | raise-gas   | second     | running |
+      | price-check | price      | queued  |
+
+  Scenario: A project that no workflow run names lists no workflow
+    Given workflow run "elsewhere" of "raise-gas" in project "Other" is queued
+    When the workflows of project "Demo" are listed
+    Then the API answers 200
+    And the workflow listing holds no workflow
+
   Scenario: One run reads its name, its project, its status and its times
     Given workflow run "watched" of "raise-gas" in project "Demo" is queued
     And workflow run "watched" starts

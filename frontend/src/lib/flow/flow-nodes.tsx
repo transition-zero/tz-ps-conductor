@@ -1,3 +1,4 @@
+import { ArrowsInSimpleIcon, ArrowsOutSimpleIcon } from "@phosphor-icons/react";
 import { Handle, type NodeProps, Position } from "@xyflow/react";
 import { cn } from "cn";
 import { type ReactNode, useId } from "react";
@@ -10,6 +11,7 @@ import {
 import {
 	type FlowBoxNode,
 	type FlowDot,
+	type FlowExpansion,
 	type FlowGroupNode,
 	type FlowLine,
 	type FlowNoteNode,
@@ -19,7 +21,7 @@ import {
 } from "./flow-layout";
 
 // Each class here draws at the sizes `flow-layout.ts` places by: h-10 is HEADER_HEIGHT,
-// leading-5 is LINE_HEIGHT, pb-2 is LINES_PADDING and h-8 is STRIP_HEIGHT.
+// leading-5 is LINE_HEIGHT, pb-2 is LINES_PADDING, px-3 is LINES_INSET and h-8 is STRIP_HEIGHT.
 export const NODE_TYPES = { box: BoxNode, note: NoteNode, frame: FrameNode };
 
 // React Flow turns pointer events off on a node that cannot be selected or moved.
@@ -32,8 +34,15 @@ function BoxNode({ data }: NodeProps<FlowBoxNode>) {
 				title={<Title title={data.title} description={data.description} />}
 				aside={data.aside}
 				status={data.status}
+				toggle={<ExpandToggle label={data.label} expansion={data.expansion} />}
 			/>
-			<Lines lines={data.lines} reason={data.reason} />
+			<Lines
+				lines={data.lines}
+				reason={data.reason}
+				charsPerLine={
+					data.expansion?.isExpanded ? data.charsPerLine : undefined
+				}
+			/>
 			<Handles />
 		</div>
 	);
@@ -55,8 +64,15 @@ function FrameNode({ data }: NodeProps<FlowGroupNode>) {
 				title={<CutText text={data.title} />}
 				aside={data.aside}
 				status={data.status}
+				toggle={<ExpandToggle label={data.label} expansion={data.expansion} />}
 			/>
-			<Lines lines={data.lines} reason={data.reason} />
+			<Lines
+				lines={data.lines}
+				reason={data.reason}
+				charsPerLine={
+					data.expansion?.isExpanded ? data.charsPerLine : undefined
+				}
+			/>
 			<Strip strip={data.strip} />
 			<Handles />
 		</div>
@@ -67,10 +83,12 @@ function Header({
 	title,
 	aside,
 	status,
+	toggle,
 }: {
 	title: ReactNode;
 	aside: string | undefined;
 	status: FlowStatus | undefined;
+	toggle: ReactNode;
 }) {
 	return (
 		<div className="flex h-10 shrink-0 items-center justify-between gap-3 px-3 font-medium text-sm">
@@ -91,8 +109,36 @@ function Header({
 						{status.text}
 					</StatusPill>
 				)}
+				{toggle}
 			</div>
 		</div>
+	);
+}
+
+// `nopan` keeps a press on the button from starting a pan of the graph.
+function ExpandToggle({
+	label,
+	expansion,
+}: {
+	label: string;
+	expansion: FlowExpansion | undefined;
+}) {
+	if (expansion === undefined) {
+		return null;
+	}
+	const { isExpanded, onToggle } = expansion;
+	const Icon = isExpanded ? ArrowsInSimpleIcon : ArrowsOutSimpleIcon;
+	return (
+		<button
+			type="button"
+			aria-expanded={isExpanded}
+			aria-label={`${isExpanded ? "Collapse" : "Expand"} ${label}`}
+			onClick={onToggle}
+			className="nopan grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+			style={HOVERABLE}
+		>
+			<Icon className="size-3.5" />
+		</button>
 	);
 }
 
@@ -130,12 +176,19 @@ function CutText({ text, className }: { text: string; className?: string }) {
 function Lines({
 	lines = [],
 	reason,
+	charsPerLine,
 }: {
 	lines: readonly FlowLine[] | undefined;
 	reason: string | undefined;
+	charsPerLine: number | undefined;
 }) {
 	if (lines.length === 0 && reason === undefined) {
 		return null;
+	}
+	if (charsPerLine !== undefined) {
+		return (
+			<WrappedLines lines={lines} reason={reason} charsPerLine={charsPerLine} />
+		);
 	}
 	return (
 		<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-3 pb-2 text-xs leading-5">
@@ -214,6 +267,57 @@ function DotButton({
 			</TooltipTrigger>
 			<TooltipContent>{dot.label}</TooltipContent>
 		</Tooltip>
+	);
+}
+
+function WrappedLines({
+	lines,
+	reason,
+	charsPerLine,
+}: {
+	lines: readonly FlowLine[];
+	reason: string | undefined;
+	charsPerLine: number;
+}) {
+	return (
+		<dl className="px-3 pb-2 text-xs leading-5">
+			{lines.map((line) => (
+				<WrappedLine key={line.name} line={line} charsPerLine={charsPerLine} />
+			))}
+			{reason !== undefined && (
+				<WrappedLine
+					line={{ name: "reason", value: reason }}
+					charsPerLine={charsPerLine}
+				/>
+			)}
+		</dl>
+	);
+}
+
+// Each value takes rows of exactly `charsPerLine` characters, as `flow-layout.ts` counts them.
+function WrappedLine({
+	line,
+	charsPerLine,
+}: {
+	line: FlowLine;
+	charsPerLine: number;
+}) {
+	return (
+		<div>
+			<dt
+				className="truncate text-muted-foreground"
+				title={line.name}
+				style={HOVERABLE}
+			>
+				{line.name}
+			</dt>
+			<dd
+				className="select-text whitespace-pre-wrap break-all font-mono"
+				style={{ ...HOVERABLE, width: `${charsPerLine}ch` }}
+			>
+				{line.value}
+			</dd>
+		</div>
 	);
 }
 

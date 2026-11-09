@@ -1,13 +1,11 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { notFound } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { isBetaOn, useIsBetaOn } from "#/features/beta/beta-mode";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { formatElapsed } from "#/features/runs/run-format";
 import { Elapsed, RUN_POLL_MS } from "#/features/runs/run-status";
-import { notFoundFrom, ShellNotFound } from "#/features/shell/shell-not-found";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { fetchFresh } from "#/lib/fetch-fresh";
 import { formatCount, plural } from "#/lib/format-number";
 import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
@@ -84,9 +82,6 @@ export async function loadWorkflowRunPage(
 	queryClient: QueryClient,
 	id: string,
 ): Promise<WorkflowRunLoad> {
-	if (!isBetaOn("workflows")) {
-		throw notFound();
-	}
 	try {
 		await queryClient.ensureQueryData(workflowRunQueryOptions(id));
 		await fetchFresh(queryClient, getGetWorkflowRunGraphQueryKey(id), () =>
@@ -119,14 +114,6 @@ export function WorkflowRunPage({
 	id: string;
 	load: WorkflowRunLoad;
 }) {
-	return useIsBetaOn("workflows") ? (
-		<WorkflowRunView id={id} load={load} />
-	) : (
-		<ShellNotFound />
-	);
-}
-
-function WorkflowRunView({ id, load }: { id: string; load: WorkflowRunLoad }) {
 	const { data: run } = useSuspenseQuery(workflowRunQueryOptions(id));
 	return (
 		<PageBody>

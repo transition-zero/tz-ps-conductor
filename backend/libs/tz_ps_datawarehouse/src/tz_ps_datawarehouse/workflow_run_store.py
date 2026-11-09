@@ -15,11 +15,14 @@ from tz_ps_models import (
 
 class WorkflowRunFilter(BaseModel):
     """Each field given narrows the runs to those that match it; a field left None narrows
-    nothing, so a filter with no project keeps a run that names no project too."""
+    nothing, so a filter with no project keeps a run that names no project too.
+    ``is_latest_of_each_workflow`` keeps only the newest run of each workflow name in each
+    project, and no run that names no workflow."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: str | None = None
+    is_latest_of_each_workflow: bool = False
 
 
 class WorkflowRunStore(Protocol):
