@@ -104,6 +104,26 @@ function fractionOf(value: string): string {
 	return LABEL.exec(value)?.[7]?.replace(/0+$/, "") ?? "";
 }
 
+const DATED =
+	/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?))?(Z|[+-]\d{2}:\d{2})?$/;
+
+/** Reads `2030-01-01`, `2030-01-01T00:00` or `2030-01-01 00:00:00+01:00`; any other
+ * label is undefined. */
+export function labelTime(value: string): number | undefined {
+	const match = DATED.exec(value);
+	if (match === null) {
+		return undefined;
+	}
+	const at = parseLabel(`${match[1]}T${match[2] ?? "00:00"}`);
+	const offset = match[3];
+	if (at === undefined || offset === undefined || offset === "Z") {
+		return at;
+	}
+	const [hours = 0, minutes = 0] = offset.slice(1).split(":").map(Number);
+	const sign = offset.startsWith("-") ? -1 : 1;
+	return at - sign * (hours * HOUR + minutes * MINUTE);
+}
+
 function label(at: number): string {
 	const iso = new Date(at).toISOString();
 	const seconds = iso.slice(17, 19);

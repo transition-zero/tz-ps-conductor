@@ -1,0 +1,255 @@
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
+	getWriteNetworkSnapshotWeightingsMockHandler,
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getGetFrameworkMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { expect, test } from "vitest";
+import { framework, network, version } from "#/test/fixtures";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+
+// The specification is time_axis_weightings.feature; each test is one of its scenarios.
+
+const PYPSA_WEIGHTINGS = ["objective", "generators", "stores"] as const;
+
+interface Written {
+	ifMatch: string | null;
+	weightings: Record<string, unknown[]>;
+}
+
+function givenNetwork(
+	timesteps: string[],
+	{
+		framework: frameworkName = "PyPSA",
+		weighting = 1,
+	}: { framework?: string; weighting?: number } = {},
+) {
+	const names = frameworkName === "PyPSA" ? PYPSA_WEIGHTINGS : [];
+	const state = {
+		network: network("Iberia 2035", "iberia-base", {
+			framework: frameworkName,
+			version_id: "v-7",
+			timesteps,
+		}) as Network,
+		weightings: Object.fromEntries(
+			names.map((name) => [name, timesteps.map(() => weighting)]),
+		) as Record<string, number[]>,
+		written: [] as Written[],
+		weightingReads: 0,
+	};
+	server.use(
+		getGetFrameworkMockHandler(framework(frameworkName)),
+		getGetNetworkMockHandler(() => state.network),
+		getGetNetworkSeriesIndexMockHandler(() => ({
+			version_id: state.network.version_id ?? "",
+			series: {},
+		})),
+		getGetNetworkSnapshotWeightingsMockHandler(() => {
+			state.weightingReads += 1;
+			return {
+				version_id: state.network.version_id ?? "",
+				weightings: state.weightings,
+			};
+		}),
+		getWriteNetworkSnapshotWeightingsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as Written;
+			state.written.push({
+				ifMatch: request.headers.get("If-Match"),
+				weightings: body.weightings,
+			});
+			state.weightings = Object.fromEntries(
+				names.map((name) => [
+					name,
+					(body.weightings[name] as number[] | undefined) ??
+						timesteps.map(() => 1),
+				]),
+			);
+			state.network = { ...state.network, version_id: "v-8" };
+			return version(8, "Set the snapshot weightings");
+		}),
+	);
+	return state;
+}
+
+function hoursFrom(start: string, count: number, every = 1): string[] {
+	const at = Date.parse(`${start}Z`);
+	return Array.from({ length: count }, (_, index) =>
+		new Date(at + index * every * 3_600_000)
+			.toISOString()
+			.slice(0, 19)
+			.replace("T", " "),
+	);
+}
+
+function timeAxis() {
+	return within(screen.getByRole("region", { name: "Time axis" }));
+}
+
+async function openTimeAxis() {
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await screen.findByRole("heading", { name: "Time axis" });
+}
+
+async function shownWeighting(name: string): Promise<string[]> {
+	const list = await timeAxis().findByRole("list", {
+		name: `${name} weighting`,
+	});
+	return within(list)
+		.getAllByRole("listitem")
+		.map((item) => item.textContent ?? "");
+}
+
+async function setWeightingForEverySnapshot(name: string, value: string) {
+	await userEvent.click(
+		await timeAxis().findByRole("button", { name: "Set weightings" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set snapshot weightings",
+	});
+	const field = within(dialog).getByLabelText(name);
+	await userEvent.clear(field);
+	await userEvent.type(field, value);
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Set weightings" }),
+	);
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
+async function setWeightingsFromSpacing() {
+	await userEvent.click(
+		await timeAxis().findByRole("button", { name: "Set from spacing" }),
+	);
+}
+
+test("The time axis shows each snapshot weighting", async () => {
+	// Arrange
+	givenNetwork(hoursFrom("2013-01-01T00:00:00", 2920, 3), { weighting: 3 });
+
+	// Act
+	await openTimeAxis();
+
+	// Assert
+	for (const name of ["Objective", "Generators", "Stores"]) {
+		expect(await shownWeighting(name)).toEqual(["3 on 2,920 snapshots"]);
+	}
+});
+
+test("The modeller sets one weighting for every snapshot", async () => {
+	// Arrange
+	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4, 3));
+	await openTimeAxis();
+	expect(await shownWeighting("Objective")).toEqual(["1 on 4 snapshots"]);
+
+	// Act
+	await setWeightingForEverySnapshot("Objective", "3");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await shownWeighting("Objective")).toEqual(["3 on 4 snapshots"]),
+	);
+	expect(state.written).toEqual([
+		{
+			ifMatch: '"v-7"',
+			weightings: {
+				objective: [3, 3, 3, 3],
+				generators: [1, 1, 1, 1],
+				stores: [1, 1, 1, 1],
+			},
+		},
+	]);
+});
+
+test("The modeller sets every weighting from the snapshot spacing", async () => {
+	// Arrange
+	const state = givenNetwork([
+		"2030-01-01 00:00:00",
+		"2030-01-01 01:00:00",
+		"2030-01-01 03:00:00",
+		"2030-01-01 06:00:00",
+	]);
+	await openTimeAxis();
+
+	// Act
+	await setWeightingsFromSpacing();
+
+	// Assert
+	for (const name of ["Objective", "Generators", "Stores"]) {
+		await waitFor(async () =>
+			expect(await shownWeighting(name)).toEqual([
+				"1 on 1 snapshot",
+				"2 on 1 snapshot",
+				"3 on 2 snapshots",
+			]),
+		);
+	}
+	expect(state.written).toEqual([
+		{
+			ifMatch: '"v-7"',
+			weightings: {
+				objective: [1, 2, 3, 3],
+				generators: [1, 2, 3, 3],
+				stores: [1, 2, 3, 3],
+			},
+		},
+	]);
+});
+
+test.each([
+	[
+		"Setting the weightings from the spacing needs dated snapshots",
+		["a", "b", "c"],
+		"The snapshots must be dates and times to set weightings from their spacing.",
+	],
+	[
+		"Setting the weightings from the spacing needs snapshots in time order",
+		["2030-01-01 03:00:00", "2030-01-01 01:00:00", "2030-01-01 06:00:00"],
+		"The snapshots must be in increasing time order to set weightings from their spacing.",
+	],
+	[
+		"Setting the weightings from the spacing needs 2 snapshots",
+		["2030-01-01 00:00:00"],
+		"The axis needs at least 2 snapshots to set weightings from their spacing.",
+	],
+])("%s", async (_, timesteps, message) => {
+	// Arrange
+	const state = givenNetwork(timesteps);
+	await openTimeAxis();
+
+	// Act
+	await setWeightingsFromSpacing();
+
+	// Assert
+	expect(await timeAxis().findByText(message)).toBeInTheDocument();
+	expect(state.written).toEqual([]);
+});
+
+test("A network whose framework declares no weightings shows none and offers no action", async () => {
+	// Arrange
+	const state = givenNetwork(hoursFrom("2030-01-01T00:00:00", 4), {
+		framework: "Calliope",
+	});
+
+	// Act
+	await openTimeAxis();
+
+	// Assert
+	await waitFor(() => expect(state.weightingReads).toBeGreaterThan(0));
+	expect(timeAxis().queryByText("Snapshot weightings")).toBeNull();
+	expect(
+		timeAxis().queryByRole("button", { name: "Set weightings" }),
+	).toBeNull();
+	expect(
+		timeAxis().queryByRole("button", { name: "Set from spacing" }),
+	).toBeNull();
+});

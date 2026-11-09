@@ -7,6 +7,7 @@ import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { EditTimeAxisButton } from "./edit-time-axis-dialog";
 import { seriesCount } from "./network-components";
+import { TimeAxisWeightings } from "./time-axis-weightings";
 import { axisStep, stepWords } from "./timesteps";
 
 function stepOf(timesteps: readonly string[]): string {
@@ -68,6 +69,7 @@ export function NetworkTimeAxis({ network }: { network: Network }) {
 					)}
 				</dd>
 			</dl>
+			{timesteps.length > 0 && <TimeAxisWeightings network={network} />}
 		</PageSection>
 	);
 }
