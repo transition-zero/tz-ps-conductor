@@ -276,7 +276,8 @@ All sixteen were decided by the owner on 6 Nov 2026.
   forever. The required `lint.yml` still gates `frontend-next`'s Biome, and with it
   the layer rules.
 - **New `.github/workflows/frontend-next-e2e.yml`**, paths `frontend-next/**`,
-  `backend/**`, `contracts/**` and itself (the idea of `e2e.yml`'s filter). It runs
+  `backend/**` and itself, with their Markdown negated (the idea of `e2e.yml`'s filter).
+  No `contracts/**`: nothing in `frontend-next` reads it until the SDK package lands. It runs
   Playwright against `vite preview` plus a real backend, and never writes
   `backend/libs/tz_ps_app/src/tz_ps_app/static`. Not required.
 - **`lint.yml`** (required; runs the root `make lint`) adds a second `setup-node` with
