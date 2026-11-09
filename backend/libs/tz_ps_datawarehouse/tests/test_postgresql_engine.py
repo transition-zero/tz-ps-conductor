@@ -82,7 +82,7 @@ def test_a_call_after_the_server_restarts_succeeds(
 
 
 @contextmanager
-def _hold_a_lock_on(url: str, table: str) -> Iterator[None]:
+def _hold_a_lock_on(url: str, table: str) -> Iterator[threading.Event]:
     is_held, release = threading.Event(), threading.Event()
     holder = threading.Thread(
         target=lambda: asyncio.run(_lock_the_table(url, table, is_held, release)), daemon=True
@@ -90,7 +90,7 @@ def _hold_a_lock_on(url: str, table: str) -> Iterator[None]:
     holder.start()
     assert is_held.wait(timeout=10)
     try:
-        yield
+        yield release
     finally:
         release.set()
         holder.join(timeout=10)
@@ -146,8 +146,8 @@ def test_a_call_longer_than_the_configured_call_timeout_fails(postgresql_url: st
     assert waited < _LOCK_HELD_SECONDS
 
 
-_CALL_SECONDS = 3.0
-"""How long the call holding the only connection waits before it is cancelled."""
+_WAIT_SECONDS = 1.0
+"""How long the lock is held after a store starts its read."""
 
 
 @pytest.mark.parametrize(
@@ -159,12 +159,16 @@ def test_a_call_waits_for_a_pooled_connection_only_once_the_configured_pool_is_f
     # Arrange
     limits = {"pool_size": pool_size, "max_overflow": max_overflow}
     with (
-        _start_warehouse(postgresql_url, **limits, call_timeout_seconds=_CALL_SECONDS) as warehouse,
-        _hold_a_lock_on(postgresql_url, "network"),
+        _start_warehouse(
+            postgresql_url, **limits, call_timeout_seconds=_LOCK_HELD_SECONDS
+        ) as warehouse,
+        _hold_a_lock_on(postgresql_url, "network") as release_the_lock,
     ):
         holder = threading.Thread(target=_list_networks_until_cancelled, args=(warehouse,))
         holder.start()
-        time.sleep(_SHORT_SECONDS)
+        _wait_until_a_statement_waits_on_a_lock(postgresql_url)
+        releaser = threading.Timer(_WAIT_SECONDS, release_the_lock.set)
+        releaser.start()
         started = time.monotonic()
 
         # Act
@@ -172,9 +176,33 @@ def test_a_call_waits_for_a_pooled_connection_only_once_the_configured_pool_is_f
         waited = time.monotonic() - started
 
         holder.join(timeout=10)
+        releaser.join()
 
     # Assert
-    assert (waited > _CALL_SECONDS / 2) is is_full
+    assert (waited > _WAIT_SECONDS / 2) is is_full
+
+
+def _wait_until_a_statement_waits_on_a_lock(url: str) -> None:
+    """The waiting statement holds a pooled connection."""
+    asyncio.run(_poll_for_a_lock_wait(url))
+
+
+async def _poll_for_a_lock_wait(url: str) -> None:
+    # Autocommit: pg_stat_activity is read once per transaction.
+    engine = create_async_engine(url, poolclass=NullPool, isolation_level="AUTOCOMMIT")
+    try:
+        async with engine.connect() as connection:
+            async with asyncio.timeout(10):
+                while not (await connection.execute(text(_LOCK_WAITERS))).scalar_one():
+                    await asyncio.sleep(0.02)
+    finally:
+        await engine.dispose()
+
+
+_LOCK_WAITERS = (
+    "SELECT count(*) > 0 FROM pg_stat_activity "
+    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+)
 
 
 def _list_networks_until_cancelled(warehouse: Warehouse) -> None:
@@ -210,16 +238,18 @@ def test_each_store_waits_for_the_one_connection_the_warehouse_holds(
     postgresql_url: str, read: Callable[[Persistence], object]
 ) -> None:
     # Arrange
-    limits = {"pool_size": 1, "max_overflow": 0, "call_timeout_seconds": _CALL_SECONDS}
+    limits = {"pool_size": 1, "max_overflow": 0, "call_timeout_seconds": _LOCK_HELD_SECONDS}
     with (
         _start_persistence(postgresql_url, **limits) as persistence,
-        _hold_a_lock_on(postgresql_url, "network"),
+        _hold_a_lock_on(postgresql_url, "network") as release_the_lock,
     ):
         holder = threading.Thread(
             target=_list_networks_until_cancelled, args=(persistence.warehouse,)
         )
         holder.start()
-        time.sleep(_SHORT_SECONDS)
+        _wait_until_a_statement_waits_on_a_lock(postgresql_url)
+        releaser = threading.Timer(_WAIT_SECONDS, release_the_lock.set)
+        releaser.start()
         started = time.monotonic()
 
         # Act
@@ -227,9 +257,10 @@ def test_each_store_waits_for_the_one_connection_the_warehouse_holds(
         waited = time.monotonic() - started
 
         holder.join(timeout=10)
+        releaser.join()
 
     # Assert
-    assert waited > _CALL_SECONDS / 2
+    assert waited > _WAIT_SECONDS / 2
 
 
 @pytest.mark.parametrize("read", _STORE_READS.values(), ids=_STORE_READS.keys())

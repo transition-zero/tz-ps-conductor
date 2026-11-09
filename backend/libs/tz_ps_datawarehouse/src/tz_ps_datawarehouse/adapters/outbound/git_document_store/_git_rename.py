@@ -203,7 +203,7 @@ def _commit_the_network(
         root,
         [
             each._replace(sha=blob_sha) if each.name == document_name else each
-            for each in _git.list_tree_entries(root, tip)
+            for each in _git.list_tree_entries_with_run_values(root, tip)
         ],
     )
     parent = reads.read_commit_metadata(tip)

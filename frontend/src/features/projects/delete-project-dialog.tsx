@@ -1,5 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
+import type { DeleteProjectParams } from "@tz-ps-composer/sdk/generated/model/deleteProjectParams";
+import {
+	getDeleteProjectMutationKey,
+	getGetProjectQueryKey,
+	getListProjectsQueryKey,
+	useDeleteProject,
+} from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -7,14 +14,8 @@ import {
 	readProblem,
 	toastProblem,
 } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import { plural } from "#/lib/format-number";
-import type { DeleteProjectParams } from "#/sdk/generated/model/deleteProjectParams";
-import {
-	getDeleteProjectMutationKey,
-	getGetProjectQueryKey,
-	getListProjectsQueryKey,
-	useDeleteProject,
-} from "#/sdk/generated/projects/projects";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -86,6 +87,7 @@ export function DeleteProjectDialog({
 		let done = `Deleted ${project}.`;
 		try {
 			await deleteProject.mutateAsync({ project, params });
+			track("project_deleted");
 		} catch (error) {
 			const problem = readProblem(error);
 			if (

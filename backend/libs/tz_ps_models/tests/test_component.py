@@ -21,6 +21,7 @@ from tz_ps_models.network import NetworkModel
 from tz_ps_models.parameter import (
     FieldReference,
     Parameter,
+    ParameterGroup,
     ParameterType,
     ReferenceKind,
     ReferenceStrength,
@@ -35,6 +36,8 @@ def _build_parameter_type(
     *,
     series_support: SeriesSupport = SeriesSupport.NONE,
     output_field: bool = False,
+    group: ParameterGroup | None = None,
+    paired_input: str | None = None,
 ) -> ParameterType:
     return ParameterType(
         name=name,
@@ -44,6 +47,8 @@ def _build_parameter_type(
         series_support=series_support,
         is_output_field=output_field,
         kind=AttributeKind.RESULT if output_field else AttributeKind.INPUT,
+        group=group,
+        paired_input=paired_input,
     )
 
 
@@ -622,3 +627,100 @@ def test_two_equal_types_stay_equal_after_one_is_looked_up() -> None:
 
     assert looked_up == untouched
     assert untouched == looked_up
+
+
+def _build_pairing(
+    *, input_group: ParameterGroup, output_group: ParameterGroup, paired_input: str
+) -> ComponentType:
+    return ComponentType(
+        name="Generator",
+        framework_name="pypsa",
+        url_token="generators",
+        parameter_types=(
+            _build_parameter_type("p_nom", group=input_group),
+            _build_parameter_type(
+                "p_nom_opt", output_field=True, group=output_group, paired_input=paired_input
+            ),
+        ),
+    )
+
+
+class TestPairedInput:
+    def test_an_output_pairs_with_a_declared_input_in_its_group(self) -> None:
+        # Act
+        component_type = _build_pairing(
+            input_group=ParameterGroup.CAPACITY,
+            output_group=ParameterGroup.CAPACITY,
+            paired_input="p_nom",
+        )
+
+        # Assert
+        assert component_type.parameter_types[1].paired_input == "p_nom"
+
+    def test_a_pairing_naming_an_undeclared_input_is_refused(self) -> None:
+        # Act / Assert
+        with pytest.raises(ValidationError, match="p_nom_max"):
+            _build_pairing(
+                input_group=ParameterGroup.CAPACITY,
+                output_group=ParameterGroup.CAPACITY,
+                paired_input="p_nom_max",
+            )
+
+    def test_a_pairing_with_an_input_in_another_group_is_refused(self) -> None:
+        # Act / Assert
+        with pytest.raises(ValidationError, match="group"):
+            _build_pairing(
+                input_group=ParameterGroup.CAPACITY,
+                output_group=ParameterGroup.RESULTS,
+                paired_input="p_nom",
+            )
+
+    def test_a_pairing_naming_an_output_is_refused(self) -> None:
+        # Arrange
+        paired = _build_parameter_type(
+            "p_nom_opt", output_field=True, group=ParameterGroup.CAPACITY, paired_input="p_nom_opt"
+        )
+
+        # Act / Assert
+        with pytest.raises(ValidationError, match="p_nom_opt"):
+            ComponentType(
+                name="Generator",
+                framework_name="pypsa",
+                url_token="generators",
+                parameter_types=(paired,),
+            )
+
+    def test_an_input_naming_a_paired_input_is_refused(self) -> None:
+        # Arrange
+        parameter_types = (
+            _build_parameter_type("p_nom", group=ParameterGroup.CAPACITY),
+            _build_parameter_type("p_nom_max", group=ParameterGroup.CAPACITY, paired_input="p_nom"),
+        )
+
+        # Act / Assert
+        with pytest.raises(ValidationError, match="is an input"):
+            ComponentType(
+                name="Generator",
+                framework_name="pypsa",
+                url_token="generators",
+                parameter_types=parameter_types,
+            )
+
+    def test_the_groups_are_in_column_order(self) -> None:
+        # Assert
+        assert [group.value for group in ParameterGroup] == [
+            "basics",
+            "electrical",
+            "capacity",
+            "costs",
+            "operation",
+            "storage",
+            "unit_commitment",
+            "maintenance",
+            "emissions",
+            "constraint",
+            "model_settings",
+            "time",
+            "spores",
+            "results",
+        ]

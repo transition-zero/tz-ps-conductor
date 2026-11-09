@@ -143,3 +143,9 @@ class StorageRootInUseError(ComposerError):
             "process, or use another root"
         )
         self.root = root
+
+
+class MeasuresNotWorkedOutError(ComposerError):
+    def __init__(self, framework: str) -> None:
+        super().__init__(f"the {framework} solver cannot work out the measures of a run")
+        self.framework = framework

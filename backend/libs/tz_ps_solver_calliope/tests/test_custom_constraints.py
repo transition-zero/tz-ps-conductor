@@ -14,6 +14,8 @@ from tz_ps_models import (
     NetworkModel,
     build_constraint_binding_key,
     build_constraint_dual_key,
+    build_constraint_slack_key,
+    build_constraint_value_key,
 )
 from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies
 from tz_ps_solver_calliope import CalliopeSolver
@@ -187,6 +189,34 @@ def test_a_slack_constraint_is_not_binding_and_has_a_dual_of_zero(
     assert metadata[build_constraint_binding_key("tight")] is True
 
 
+def test_a_single_row_constraint_reports_its_value_and_its_slack_below_a_cap(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(("loose", 'sum(TechNode[techs="ccgt"].flow_cap) <= 500'))
+
+    # Act
+    metadata = _metadata(_solve(model, build_solve_request))
+
+    # Assert
+    assert metadata[build_constraint_value_key("loose")] == pytest.approx(100.0, abs=1e-6)
+    assert metadata[build_constraint_slack_key("loose")] == pytest.approx(400.0, abs=1e-6)
+
+
+def test_a_single_row_constraint_reports_its_slack_above_a_floor(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(("floor", 'sum(TechNode[techs="ccgt"].flow_cap) >= 10'))
+
+    # Act
+    metadata = _metadata(_solve(model, build_solve_request))
+
+    # Assert
+    assert metadata[build_constraint_value_key("floor")] == pytest.approx(100.0, abs=1e-6)
+    assert metadata[build_constraint_slack_key("floor")] == pytest.approx(90.0, abs=1e-6)
+
+
 def test_a_flow_sum_adds_every_timestep(build_solve_request: Any) -> None:
     # Arrange
     model = _build_network(("peaker_energy", 'sum(TechNode[techs="peaker"].flow_out) >= 120'))
@@ -283,3 +313,254 @@ def test_a_filter_holds_labels_calliope_could_not_parse_in_its_maths(
     assert metadata[build_constraint_binding_key("storage_cap")] is True
     assert metadata[build_constraint_dual_key("storage_cap")] < 0.0
     assert metadata[build_constraint_binding_key("storage_energy")] is False
+
+
+def _energy_of(written: NetworkHandover, component: str, carrier: str) -> list[float]:
+    with open_connection(written, None) as connection:
+        rows = connection.execute(
+            "SELECT value FROM read_parquet('handover://series') "
+            "WHERE component_name = ? AND attribute = ? ORDER BY timestep_index",
+            [component, f"flow_out[carriers={carrier}]"],
+        ).fetchall()
+    return [float(value) for (value,) in rows]
+
+
+def _run_values(written: NetworkHandover, kind: str, name: str) -> list[tuple[Any, ...]]:
+    with open_connection(written, None) as connection:
+        return connection.execute(
+            "SELECT component_type, component_name, timestep_index, value "
+            "FROM read_parquet('handover://run_values') WHERE kind = ? AND name = ? "
+            "ORDER BY component_name NULLS FIRST, timestep_index NULLS FIRST",
+            [kind, name],
+        ).fetchall()
+
+
+def test_a_per_timestep_constraint_holds_at_every_timestep(build_solve_request: Any) -> None:
+    # Arrange
+    model = _build_network(
+        ("ccgt_hourly", 'sum(TechNode[techs="ccgt"].flow_out, over=components) <= 70')
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _energy(written, "ccgt") == pytest.approx([70.0, 70.0, 60.0, 70.0], abs=1e-6)
+    assert _energy(written, "peaker") == pytest.approx([30.0, 10.0, 0.0, 30.0], abs=1e-6)
+
+
+def test_a_per_timestep_constraint_reports_where_each_timestep_binds_with_its_dual(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(
+        ("ccgt_hourly", 'sum(TechNode[techs="ccgt"].flow_out, over=components) <= 70')
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    binding = _run_values(written, "binding", "ccgt_hourly")
+    assert binding == [
+        (None, None, None, 3.0),
+        (None, None, 0, 1.0),
+        (None, None, 1, 1.0),
+        (None, None, 2, 0.0),
+        (None, None, 3, 1.0),
+    ]
+    duals = {index: value for _, _, index, value in _run_values(written, "dual", "ccgt_hourly")}
+    assert set(duals) == {None, 0, 1, 2, 3}
+    assert duals[2] == pytest.approx(0.0, abs=1e-9)
+    assert duals[None] == pytest.approx(sum(duals[index] for index in range(4)))
+    assert duals[None] < 0.0
+    assert build_constraint_binding_key("ccgt_hourly") not in _metadata(written)
+
+
+def test_a_per_timestep_constraint_reports_each_timestep_s_value_and_slack(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(
+        ("ccgt_hourly", 'sum(TechNode[techs="ccgt"].flow_out, over=components) <= 70')
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    values = [held[3] for held in _run_values(written, "value", "ccgt_hourly")]
+    slacks = [held[3] for held in _run_values(written, "slack", "ccgt_hourly")]
+    assert values == pytest.approx([270.0, 70.0, 70.0, 60.0, 70.0], abs=1e-6)
+    assert slacks == pytest.approx([10.0, 0.0, 0.0, 10.0, 0.0], abs=1e-6)
+    assert build_constraint_value_key("ccgt_hourly") not in _metadata(written)
+
+
+def test_a_per_cell_constraint_over_carriers_holds_and_writes_no_run_values(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(("caps", 'TechNode[techs in ("ccgt", "peaker")].flow_cap <= 60'))
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _flow_cap(written, "ccgt") == pytest.approx(60.0, abs=1e-6)
+    assert _flow_cap(written, "peaker") == pytest.approx(40.0, abs=1e-6)
+    assert _run_values(written, "binding", "caps") == []
+    assert build_constraint_binding_key("caps") not in _metadata(written)
+
+
+def test_total_timestep_weight_and_a_mean_over_time_compile(build_solve_request: Any) -> None:
+    # Arrange
+    model = _build_network(
+        (
+            "peaker_mean",
+            'mean(TechNode["peaker@region1"].flow_out, over=time) >= 40 / total_timestep_weight()',
+        )
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert sum(_energy(written, "peaker")) == pytest.approx(40.0, abs=1e-6)
+    assert _metadata(written)[build_constraint_binding_key("peaker_mean")] is True
+
+
+@pytest.mark.parametrize("function", ["sum", "mean"])
+def test_a_collapse_over_sides_holding_different_cells_adds_only_the_shared_cells(
+    build_solve_request: Any, function: str
+) -> None:
+    # Arrange
+    model = _build_network(
+        (
+            "shared",
+            f'{function}(TechNode[techs in ("ccgt", "peaker")].flow_cap'
+            ' + TechNode[techs="peaker"].flow_cap) >= 80',
+        )
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _flow_cap(written, "peaker") == pytest.approx(40.0, abs=1e-6)
+    assert _flow_cap(written, "ccgt") == pytest.approx(60.0, abs=1e-6)
+
+
+def test_a_sum_of_total_timestep_weight_alone_fails_the_run_as_invalid(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(("weight_only", "sum(total_timestep_weight()) <= 1"))
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve(model, build_solve_request)
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert "`weight_only`" in str(raised.value)
+
+
+def _build_heat_and_power_network(*constraints: tuple[str, str]) -> NetworkModel:
+    """A CHP turns gas into electricity and heat; a grid and a boiler back each up at a
+    higher cost. Each demand is 25 in every timestep."""
+    network = Network("chp", "calliope")
+    network.set_timesteps(_TIMESTEPS)
+    network.add_component("Global", "global", objective="min_cost_optimisation")
+    network.add_component("Node", "town")
+    costs = {"cost_interest_rate[costs=monetary]": 0.1}
+    techs: list[tuple[str, dict[str, Any]]] = [
+        (
+            "gas_supply",
+            {
+                "base_tech": "supply",
+                "carrier_out[carriers=gas]": True,
+                "cost_flow_out[costs=monetary]": 0.01,
+            },
+        ),
+        (
+            "chp",
+            {
+                "base_tech": "conversion",
+                "carrier_in[carriers=gas]": True,
+                "carrier_out[carriers=electricity]": True,
+                "carrier_out[carriers=heat]": True,
+                "cost_flow_cap[costs=monetary]": 1.0,
+            },
+        ),
+        (
+            "grid",
+            {
+                "base_tech": "supply",
+                "carrier_out[carriers=electricity]": True,
+                "cost_flow_out[costs=monetary]": 1.0,
+            },
+        ),
+        (
+            "boiler",
+            {
+                "base_tech": "supply",
+                "carrier_out[carriers=heat]": True,
+                "cost_flow_out[costs=monetary]": 1.0,
+            },
+        ),
+    ]
+    for name, values in techs:
+        network.add_component("Tech", name, lifetime=25.0, flow_cap_max=1000.0, **values, **costs)
+        network.add_component("TechNode", f"{name}@town", tech=name, node="town")
+    for carrier in ("electricity", "heat"):
+        network.add_component(
+            "Tech",
+            f"demand_{carrier}",
+            base_tech="demand",
+            **{f"carrier_in[carriers={carrier}]": True},
+        )
+        network.add_component(
+            "TechNode",
+            f"demand_{carrier}@town",
+            tech=f"demand_{carrier}",
+            node="town",
+            sink_use_equals=[25.0] * len(_TIMESTEPS),
+        )
+    network.constraints = [
+        CustomConstraint(name=name, expression=expression) for name, expression in constraints
+    ]
+    network.validate()
+    return network.model
+
+
+def test_a_bare_flow_with_two_carriers_keeps_a_carrier_per_cell(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_heat_and_power_network(("chp_each", 'TechNode[techs="chp"].flow_out <= 30'))
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _energy_of(written, "chp@town", "electricity") == pytest.approx([25.0] * 4, abs=1e-6)
+    assert _energy_of(written, "chp@town", "heat") == pytest.approx([25.0] * 4, abs=1e-6)
+    assert sum(_energy_of(written, "grid@town", "electricity")) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_sum_over_components_adds_the_carriers_of_each_timestep(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_heat_and_power_network(
+        ("chp_total", 'sum(TechNode[techs="chp"].flow_out, over=components) <= 30')
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    electricity = _energy_of(written, "chp@town", "electricity")
+    heat = _energy_of(written, "chp@town", "heat")
+    totals = [first + second for first, second in zip(electricity, heat, strict=True)]
+    assert totals == pytest.approx([30.0] * 4, abs=1e-6)

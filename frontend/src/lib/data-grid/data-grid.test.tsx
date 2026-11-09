@@ -10,6 +10,7 @@ import {
 	gridEdition,
 } from ".";
 import { gridTestId, stubGridWidth } from "./testing";
+import { gridTheme } from "./theme";
 
 interface Plant {
 	id: string;
@@ -193,6 +194,18 @@ test("a grid sized to its rows grows with them instead of scrolling", async () =
 	expect(container.querySelector(".ag-layout-auto-height")).not.toBeNull();
 });
 
+test("a grid sized to its rows has no minimum body height", () => {
+	// Act
+	const css = (
+		gridTheme as unknown as { _getParamsCss(): string }
+	)._getParamsCss();
+
+	// Assert
+	expect(css).toMatch(
+		/--ag-auto-height-min-body-height: var\(--ag-inherited-auto-height-min-body-height, 0(px)?\);/,
+	);
+});
+
 async function exportAs(item: string) {
 	await userEvent.click(screen.getByRole("button", { name: "Export" }));
 	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
@@ -286,18 +299,13 @@ describe("export", () => {
 
 		// Act
 		await exportAs("CSV (selected columns)");
-		await exportAs("JSON");
 
 		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(2));
+		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
 			'"name","Technology","Capacity"',
 			`"Alqueva","'=hydro","520"`,
 			'"Tarifa","","90"',
-		]);
-		expect(JSON.parse((await downloads[1]?.text) ?? "")).toEqual([
-			PLANTS[0],
-			PLANTS[2],
 		]);
 	});
 
@@ -334,56 +342,25 @@ describe("export", () => {
 		]);
 	});
 
-	test("JSON holds the rows the grid shows, in its order", async () => {
+	test("the Export menu offers CSV and no JSON", async () => {
 		// Arrange
 		renderWithQuery(
 			<DataGrid
 				columns={COLUMNS}
 				rows={PLANTS}
 				rowId={plantId}
-				filterPlaceholder="Filter…"
 				exportName="plants"
-			/>,
-		);
-		await screen.findByTestId(gridTestId.cell("p1", "name"));
-		await userEvent.type(screen.getByRole("textbox", { name: "Filter…" }), "d");
-		await waitFor(() =>
-			expect(
-				screen.queryByTestId(gridTestId.cell("p2", "name")),
-			).not.toBeInTheDocument(),
-		);
-
-		// Act
-		await exportAs("JSON");
-
-		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(downloads[0]?.fileName).toBe("plants.json");
-		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual([
-			PLANTS[0],
-			PLANTS[2],
-		]);
-	});
-
-	test("JSON holds what exportJson makes of each row", async () => {
-		// Arrange
-		renderWithQuery(
-			<DataGrid
-				columns={COLUMNS}
-				rows={PLANTS.slice(0, 1)}
-				rowId={plantId}
-				exportName="plants"
-				exportJson={(plant) => plant.name}
 			/>,
 		);
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 
 		// Act
-		await exportAs("JSON");
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
 
 		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual(["Alqueva"]);
+		expect(
+			(await screen.findAllByRole("menuitem")).map((item) => item.textContent),
+		).toEqual(["CSV (selected columns)", "CSV (all columns)"]);
 	});
 
 	test("a grid with no export name offers no export", async () => {
@@ -474,6 +451,44 @@ test("a grid first shown empty reports its width once, when its rows arrive", as
 
 	// Assert
 	expect(onMeasured).toHaveBeenCalledExactlyOnceWith(640);
+});
+
+test("a changed widthsReset restores a dragged column to its defined width", async () => {
+	// Arrange
+	const columns: DataGridColumn<Plant>[] = [
+		{ field: "name", headerName: "Name", width: 200 },
+		{ field: "technology", headerName: "Technology", width: 200 },
+	];
+	const grid = (reset: number) => (
+		<DataGrid
+			columns={columns}
+			rows={PLANTS}
+			rowId={plantId}
+			widthsReset={reset}
+		/>
+	);
+	const { rerender, container } = renderWithQuery(grid(0));
+	await screen.findByTestId(gridTestId.rowNode("p1"));
+	const header = screen.getByTestId(gridTestId.headerCell("name"));
+	const handle = container.querySelector(
+		'[col-id="name"] .ag-header-cell-resize',
+	);
+	await userEvent.pointer([
+		{
+			keys: "[MouseLeft>]",
+			target: handle as Element,
+			coords: { clientX: 200 },
+		},
+		{ coords: { clientX: 320 } },
+		{ keys: "[/MouseLeft]", coords: { clientX: 320 } },
+	]);
+	expect(header.style.width).toBe("320px");
+
+	// Act
+	rerender(grid(1));
+
+	// Assert
+	await waitFor(() => expect(header.style.width).toBe("200px"));
 });
 
 const edits: string[] = [];

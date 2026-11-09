@@ -1,0 +1,140 @@
+"""A run solved before a measure existed gains it from its stored version, with no solve."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import logging
+from collections.abc import Callable
+from typing import Any
+
+import pypsa
+import pytest
+from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel, ObjectKey, SeriesIdentity
+from tz_ps_ports import MeasuresRequest, NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_solver_pypsa.solver import PyPSASolver
+from tz_ps_solver_pypsa.statics import build_pypsa_network
+from tz_ps_solver_support import open_connection
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.input_handover import write_input_handover
+from tz_ps_testing.series_parquet import write_series_parquet
+
+requires_pypsa = pytest.mark.skipif(
+    importlib.util.find_spec("pypsa") is None, reason="pypsa runtime required"
+)
+
+ASKED = frozenset({"supply", "revenue", "opex"})
+
+
+def _read(handover: NetworkHandover, query: str) -> list[tuple[Any, ...]]:
+    with open_connection(handover, None) as connection:
+        return connection.execute(query).fetchall()
+
+
+def _write_solved_version(
+    store: InMemoryObjectStore, model: NetworkModel, output: NetworkHandover
+) -> NetworkHandover:
+    """The stored version of a run, as the warehouse's handover writes it: the inputs, and
+    the outputs the solve handed over."""
+    inputs = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    with inputs.open_topology_for_read() as stream:
+        document = json.loads(stream.read())
+    with output.open_topology_for_read() as stream:
+        solved = json.loads(stream.read())
+    document["parameters"] += solved["parameters"]
+    document["status"] = solved["status"]
+    document["metadata"] = solved["metadata"]
+    series: dict[SeriesIdentity, list[float | None]] = {}
+    for held in (inputs, output):
+        for component_type, name, attribute, values in _read(
+            held,
+            "SELECT component_type, component_name, attribute, "
+            "list(value ORDER BY timestep_index) FROM read_parquet('handover://series') "
+            "GROUP BY ALL",
+        ):
+            series[SeriesIdentity(component_type, name, attribute)] = values
+    version = NetworkHandover(
+        store,
+        topology=ObjectKey("version/topology.json"),
+        series=ObjectKey("version/series.parquet"),
+        run_values=ObjectKey("version/run_values.parquet"),
+    )
+    with version.open_topology_for_write() as stream:
+        stream.write(json.dumps(document).encode("utf-8"))
+    write_series_parquet(version.series, series)
+    return version
+
+
+@pytest.fixture(scope="module")
+def old_run(request: pytest.FixtureRequest) -> tuple[NetworkHandover, pypsa.Network]:
+    """A run whose solve wrote no run values, and PyPSA's own solve of the same network."""
+    build: Callable[..., NetworkModel] = request.getfixturevalue("build_three_node_network")
+    logging.getLogger("linopy").setLevel(logging.WARNING)
+    store = InMemoryObjectStore()
+    source = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    write_input_handover(source, build())
+    output = NetworkHandover(
+        store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
+    )
+    solver = PyPSASolver(SolverDependencies(object_store=store))
+    solver.solve(SolveRequest("run-1", {}, source, output))
+    version = _write_solved_version(store, build(), output)
+    solver.write_measures(MeasuresRequest("run-1", ASKED, version))
+    network = build_pypsa_network(build())
+    network.optimize(include_objective_constant=False)
+    return version, network
+
+
+@requires_pypsa
+def test_only_the_measures_asked_for_are_written(
+    old_run: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    version, _ = old_run
+
+    names = _read(version, "SELECT DISTINCT name FROM read_parquet('handover://run_values')")
+
+    assert {row[0] for row in names} == ASKED
+
+
+@requires_pypsa
+def test_every_measure_asked_for_is_named_as_computed_one_with_no_rows_included(
+    old_run: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    version, _ = old_run
+
+    found = _read(
+        version,
+        "SELECT decode(value) FROM parquet_kv_metadata('handover://run_values') "
+        f"WHERE decode(key) = '{COMPUTED_MEASURES_KEY}'",
+    )
+
+    assert set(found[0][0].split(",")) == ASKED
+
+
+@requires_pypsa
+@pytest.mark.parametrize("measure", ["supply", "revenue"])
+def test_a_measure_worked_out_from_the_stored_version_matches_pypsa_s_statistics(
+    old_run: tuple[NetworkHandover, pypsa.Network], measure: str
+) -> None:
+    # Arrange
+    version, network = old_run
+    expected = getattr(network.statistics, measure)(
+        groupby=False, nice_names=False, drop_zero=False
+    ).dropna()
+
+    # Act
+    stored = _read(
+        version,
+        "SELECT component_type, component_name, sum(value) "
+        "FROM read_parquet('handover://run_values') "
+        f"WHERE name = '{measure}' AND timestep_index IS NULL GROUP BY ALL",
+    )
+
+    # Assert
+    assert {(row[0], row[1]): row[2] for row in stored} == pytest.approx(
+        {key: float(value) for key, value in expected.items()}
+    )

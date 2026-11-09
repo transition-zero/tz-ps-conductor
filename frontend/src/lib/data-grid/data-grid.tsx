@@ -30,7 +30,6 @@ import {
 import { toast } from "sonner";
 import { plural } from "#/lib/format-number";
 import { guardFormula } from "#/lib/formula-guard";
-import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
 import {
 	ContextMenu,
@@ -82,12 +81,10 @@ interface DataGridProps<TRow> {
 	end?: ReactNode;
 	// The file name, without its extension, of the Export menu's downloads.
 	exportName?: string;
-	// What JSON export writes for each row shown; the row itself by default.
-	exportJson?: (row: TRow) => unknown;
-	// Adds a "JSON (columnar)" item, writing what this makes of the rows shown.
-	exportColumnar?: (rows: TRow[]) => unknown;
 	// False leaves a row the grid shows out of every export.
 	exportRow?: (row: TRow) => boolean;
+	// Called once an Export menu download has been made.
+	onExport?: (format: "csv") => void;
 	fitRows?: boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
@@ -107,6 +104,9 @@ interface DataGridProps<TRow> {
 	onPaste?: (cells: PastedCell[]) => void;
 	// The grid's width in pixels, once, when it first renders.
 	onMeasured?: (width: number) => void;
+	// Each change restores every column to the width its definition gives, which drops
+	// what a person dragged. Sort and column order stay.
+	widthsReset?: number;
 	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
 	// Ctrl/Cmd+A, and copy it. Columns that are not navigable, or hold no value, are
 	// never in it. Escape, a sort and a filter clear it.
@@ -240,29 +240,6 @@ function exportCsv<TRow>(
 	});
 }
 
-function exportJsonOf<TRow>(
-	api: GridApi<TRow>,
-	fileName: string,
-	toJson: (rows: TRow[]) => unknown,
-	exportRow: ((row: TRow) => boolean) | undefined,
-) {
-	const shown: TRow[] = [];
-	api.forEachNodeAfterFilterAndSort((node) => {
-		if (
-			node.data !== undefined &&
-			(exportRow === undefined || exportRow(node.data))
-		) {
-			shown.push(node.data);
-		}
-	});
-	saveFile(
-		fileName,
-		new Blob([JSON.stringify(toJson(shown), null, 2)], {
-			type: "application/json",
-		}),
-	);
-}
-
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
@@ -276,9 +253,8 @@ export function DataGrid<TRow>({
 	actions,
 	end,
 	exportName,
-	exportJson = (row) => row,
-	exportColumnar,
 	exportRow,
+	onExport,
 	fitRows = false,
 	rowClasses,
 	first,
@@ -288,6 +264,7 @@ export function DataGrid<TRow>({
 	onCellFocused,
 	onPaste,
 	onMeasured,
+	widthsReset,
 	cellRange = false,
 	menuItems,
 	onCellRangeClear,
@@ -337,6 +314,26 @@ export function DataGrid<TRow>({
 		() => columns.map((column) => toColDef(column, edition)),
 		[columns, edition],
 	);
+	const resetSeen = useRef(widthsReset);
+	useEffect(() => {
+		if (resetSeen.current === widthsReset) {
+			return;
+		}
+		resetSeen.current = widthsReset;
+		grid.current?.api.applyColumnState({
+			state: columnDefs.flatMap((def) => {
+				const colId = def.colId ?? def.field;
+				if (colId === undefined) {
+					return [];
+				}
+				return [
+					def.flex === undefined
+						? { colId, width: def.width }
+						: { colId, flex: def.flex },
+				];
+			}),
+		});
+	}, [widthsReset, columnDefs]);
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
 		[rowId],
@@ -539,38 +536,6 @@ export function DataGrid<TRow>({
 										onClick={() => {
 											const api = grid.current?.api;
 											if (api !== undefined) {
-												exportJsonOf(
-													api,
-													`${exportName}.json`,
-													(rows) => rows.map(exportJson),
-													exportRow,
-												);
-											}
-										}}
-									>
-										JSON
-									</DropdownMenuItem>
-									{exportColumnar !== undefined && (
-										<DropdownMenuItem
-											onClick={() => {
-												const api = grid.current?.api;
-												if (api !== undefined) {
-													exportJsonOf(
-														api,
-														`${exportName}.json`,
-														exportColumnar,
-														exportRow,
-													);
-												}
-											}}
-										>
-											JSON (columnar)
-										</DropdownMenuItem>
-									)}
-									<DropdownMenuItem
-										onClick={() => {
-											const api = grid.current?.api;
-											if (api !== undefined) {
 												exportCsv(
 													api,
 													columns,
@@ -578,6 +543,7 @@ export function DataGrid<TRow>({
 													false,
 													exportRow,
 												);
+												onExport?.("csv");
 											}
 										}}
 									>
@@ -594,6 +560,7 @@ export function DataGrid<TRow>({
 													true,
 													exportRow,
 												);
+												onExport?.("csv");
 											}
 										}}
 									>

@@ -83,6 +83,34 @@ Feature: A pandas Series as a time series, checked where it is set
     When the series call net.add_component("Link", "l3", bus0="a", bus1="b", bus2="c", efficiency2=eff) runs
     Then the series network's link "l3" has find_value("efficiency2") answering (0.9, 0.8, 0.7)
 
+  Scenario Outline: A Series matches timesteps that read as the same dates and times in another form
+    Given a series network "n" with the timesteps <timesteps>
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=<series>) runs
+    Then the series network's generator "solar" has find_value("p_max_pu") answering (0.1, 0.4)
+    And the series network keeps the timesteps <timesteps>
+
+    Examples:
+      | timesteps                                        | series                                                                                 |
+      | "2013-01-01T00:00:00" and "2013-01-01T01:00:00"  | pd.Series([0.1, 0.4], index=pd.date_range("2013-01-01", periods=2, freq="h"))          |
+      | "2013-01-01 00:00" and "2013-01-01 01:00"        | pd.Series([0.1, 0.4], index=pd.date_range("2013-01-01", periods=2, freq="h"))          |
+      | "2013-01-01T00:00" and "2013-01-01T01:00"        | pd.Series([0.1, 0.4], index=["2013-01-01 00:00:00", "2013-01-01 01:00:00"])            |
+      | "2013-01-01 00:00:00.500" and "2013-01-01 01:00" | pd.Series([0.1, 0.4], index=["2013-01-01T00:00:00.5", "2013-01-01T01:00:00.000"])      |
+
+  Scenario: A label that is not a date matches only its own text
+    Given a series network "n" with the timesteps "t0" and "t1"
+    And the series network holds bus "a"
+    When the series call net.add_component("Generator", "solar", bus="a", p_max_pu=pd.Series([0.1, 0.4], index=["T0", "t1"])) runs
+    Then the series call is refused with ValueShapeError naming "'T0' at position 0, where the network's timestep is 't0'"
+
+  Scenario: Timesteps that read as the dates and times already held keep the labels and the series
+    Given a series network "n" with the timesteps "2013-01-01T00:00:00" and "2013-01-01T01:00:00"
+    And the series network holds bus "a"
+    And the series network holds generator "solar" with bus="a", p_max_pu=[0.1, 0.4]
+    When the series call net.set_timesteps(pd.date_range("2013-01-01", periods=2, freq="h")) runs
+    Then the series network keeps the timesteps "2013-01-01T00:00:00" and "2013-01-01T01:00:00"
+    And the series network's generator "solar" has find_value("p_max_pu") answering (0.1, 0.4)
+
   Scenario: A Series holding the timesteps in another order is refused
     Given a series network "n" with the timesteps "t0", "t1" and "t2"
     And the series network holds bus "a"
@@ -168,7 +196,7 @@ Feature: A pandas Series as a time series, checked where it is set
 
     Examples:
       | timesteps                                    | series                                                                    | fragment                                                                                   |
-      | "2025-01-01 00:00:00", "2025-01-01 01:00:00" | pd.Series([0.1, 0.4], index=pd.date_range("2025-01-01", periods=2, freq="h")) | '2025-01-01T00:00:00' at position 0, where the network's timestep is '2025-01-01 00:00:00' |
+      | "2025-01-01 00:00:00", "2025-01-01 01:00:00" | pd.Series([0.1, 0.4], index=pd.date_range("2025-01-02", periods=2, freq="h")) | '2025-01-02 00:00:00' at position 0, where the network's timestep is '2025-01-01 00:00:00' |
       | "t0", "t1", "t2"                             | pd.Series([0.1, 0.4, 0.9], index=["t0", "t2", "t1"])                      | 't2' at position 1, where the network's timestep is 't1'                                   |
       | "t0", "t1", "t2"                             | pd.Series([0.1, 0.4, 0.9], index=["t0", "t1", "t1"])                      | 't1' at position 2, where the network's timestep is 't2'                                   |
       | "t0", "t1", "t2"                             | pd.Series([0.1, 0.4, 0.9])                                                | '0' at position 0, where the network's timestep is 't0'                                    |

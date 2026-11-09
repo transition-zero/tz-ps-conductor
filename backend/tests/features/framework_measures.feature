@@ -1,0 +1,101 @@
+# Bound to tests/steps/framework_measures.py, with wordings from constraint_vocabulary.py,
+# framework_description.py and api_lifecycle.py, and run by tests/test_features.py.
+
+Feature: Publishing the measures and built-ins a derived value may call
+
+  Scenario: PyPSA publishes each measure and built-in with its unit and dimensions
+    Given a running API against an empty warehouse
+    When the measures of framework "pypsa" are read
+    Then the API answers 200
+    And the framework's measures are
+      | name               | unit     | dimensions       |
+      | optimal_capacity   | MW       | components       |
+      | installed_capacity | MW       | components       |
+      | supply             | MWh      | components, time |
+      | withdrawal         | MWh      | components, time |
+      | capex              | currency | components       |
+      | opex               | currency | components, time |
+      | revenue            | currency | components, time |
+    And the framework's built-ins are
+      | name            | unit         | dimensions       |
+      | capacity_factor | p.u.         | components       |
+      | curtailment     | MWh          | components, time |
+      | market_value    | currency/MWh | components       |
+      | total_timestep_weight | unitless     |                  |
+      | objective       | currency     |                  |
+
+  Scenario: Calliope publishes only the measures and built-ins it provides
+    Given a running API against an empty warehouse
+    When the measures of framework "calliope" are read
+    Then the API answers 200
+    And the framework's measures are
+      | name             | unit   | dimensions       |
+      | optimal_capacity | power  | components       |
+      | supply           | energy | components, time |
+      | withdrawal       | energy | components, time |
+      | capex            | cost   | components       |
+      | opex             | cost   | components, time |
+    And the framework's built-ins are
+      | name            | unit     | dimensions |
+      | capacity_factor | unitless | components |
+      | total_timestep_weight | unitless |            |
+      | objective       | cost     |            |
+
+  Scenario: PyPSA describes the arguments and the purpose of each measure and built-in
+    Given a running API against an empty warehouse
+    When the measures of framework "pypsa" are read
+    Then the API answers 200
+    And the framework's measures are described as
+      | name               | arguments   | description                                                    |
+      | optimal_capacity   | components? | The capacity the solve chose for each component.               |
+      | installed_capacity | components? | The capacity each component had before the solve.              |
+      | supply             | components? | The energy each component put into the system in each timestep. |
+      | withdrawal         | components? | The energy each component took out of the system in each timestep. |
+      | capex              | components? | The capital cost of each component's capacity.                 |
+      | opex               | components? | The operating cost of each component in each timestep.         |
+      | revenue            | components? | What each component earned at the market price in each timestep. |
+    And the framework's built-ins are described as
+      | name            | arguments   | description                                                                  |
+      | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
+      | curtailment     | components? | The energy each component could have supplied but did not, in each timestep. |
+      | market_value    | components? | The average price each component's supply earned, which is revenue over supply. |
+      | total_timestep_weight           |             | The sum of the timestep weightings.                                                    |
+      | objective       |             | The objective value of the solve.                                            |
+
+  Scenario: Calliope describes the measures and built-ins it provides
+    Given a running API against an empty warehouse
+    When the measures of framework "calliope" are read
+    Then the API answers 200
+    And the framework's measures are described as
+      | name             | arguments   | description                                                         |
+      | optimal_capacity | components? | The capacity the solve chose for each component.                    |
+      | supply           | components? | The energy each component put into the system in each timestep.     |
+      | withdrawal       | components? | The energy each component took out of the system in each timestep.  |
+      | capex            | components? | The capital cost of each component's capacity.                      |
+      | opex             | components? | The operating cost of each component in each timestep.              |
+    And the framework's built-ins are described as
+      | name            | arguments   | description                                                                  |
+      | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
+      | total_timestep_weight           |             | The sum of the timestep weightings.                                                    |
+      | objective       |             | The objective value of the solve.                                            |
+
+  Scenario: A framework that provides no measures publishes none
+    Given a running API against an empty warehouse
+    And a stub framework "plain-fw" that takes no constraints is installed
+    When the measures of framework "plain-fw" are read
+    Then the API answers 200
+    And the framework publishes no measures and no built-ins
+
+  Scenario: The measures are revalidated before reuse, and answer 304 while current
+    Given a running API against an empty warehouse
+    When the measures of framework "pypsa" are read
+    Then the response must be revalidated before it is reused
+    When the measures of framework "pypsa" are read again with the ETag they were served
+    Then the API answers 304
+    And the response carries no body
+
+  Scenario: The measures of a framework this deployment lacks are not found
+    Given a running API against an empty warehouse
+    When the measures of framework "genx" are read
+    Then the API answers 404
+    And the problem is a "framework-not-found"

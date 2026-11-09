@@ -27,7 +27,7 @@ def test_an_aware_index_is_stored_as_naive_utc(rewrite_calliope_file: Any) -> No
 
     # Assert
     assert read.timesteps.tz is None
-    assert model.timesteps[0] == "2005-01-01T00:00:00"
+    assert model.timesteps[0] == "2005-01-01 00:00:00"
     demand = model.find_component(
         ComponentKey(name="demand_power@region1", component_type="TechNode")
     )
