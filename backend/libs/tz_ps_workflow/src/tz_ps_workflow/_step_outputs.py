@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import pkgutil
 import types
 from collections.abc import Iterator, Mapping
 from enum import Enum
@@ -13,7 +14,11 @@ from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_composer import Network
 from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
-from tz_ps_workflow.errors import StepOutputNotRecordedError, UnsupportedValueError
+from tz_ps_workflow.errors import (
+    StepOutputNotRecordedError,
+    UnreadableOutputError,
+    UnsupportedValueError,
+)
 
 _RECORDED: Final = "recorded"
 
@@ -181,12 +186,41 @@ def _load_model(node: Mapping[str, JsonValue], output_type: Any) -> BaseModel:
     stored by its name, not by its alias."""
     class_name, fields = node[_CLASS], node[_FIELDS]
     assert isinstance(class_name, str) and isinstance(fields, Mapping)
-    model_class = _list_model_classes(output_type)[class_name]
+    model_class = _get_model_class(class_name, output_type)
     values: dict[str, Any] = {
         name: _load_value(field, model_class.model_fields[name].annotation)
         for name, field in fields.items()
     }
     return model_class.model_construct(**values)
+
+
+def _get_model_class(class_name: str, output_type: Any) -> type[BaseModel]:
+    members = _list_model_classes(output_type)
+    if class_name in members:
+        return members[class_name]
+    return _load_subclass(class_name, tuple(members.values()))
+
+
+def _load_subclass(class_name: str, members: tuple[type[BaseModel], ...]) -> type[BaseModel]:
+    """Imports the module that ``class_name`` names, so its top-level code runs before the
+    subclass check."""
+    try:
+        found: object = pkgutil.resolve_name(class_name)
+    except (ImportError, AttributeError, ValueError) as error:
+        raise _build_unreadable_error(class_name, members) from error
+    if not (isinstance(found, type) and issubclass(found, members)):
+        raise _build_unreadable_error(class_name, members)
+    return found
+
+
+def _build_unreadable_error(
+    class_name: str, members: tuple[type[BaseModel], ...]
+) -> UnreadableOutputError:
+    declared = ", ".join(_build_class_name(member) for member in members) or "no model"
+    return UnreadableOutputError(
+        f"the recorded model {class_name!r} cannot be imported, or is not a subclass of the "
+        f"declared {declared}"
+    )
 
 
 def _list_model_classes(output_type: Any) -> dict[str, type[BaseModel]]:
