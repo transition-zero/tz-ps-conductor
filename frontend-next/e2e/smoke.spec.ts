@@ -1,20 +1,26 @@
 import { expect, test } from "@playwright/test";
 
-for (const [scheme, other] of [
-	["light", "dark"],
-	["dark", "light"],
+for (const [scheme, other, label] of [
+	["light", "dark", "Dark"],
+	["dark", "light", "Light"],
 ] as const) {
 	test.describe(`in ${scheme}`, () => {
 		test.use({ colorScheme: scheme });
 
-		test(`the index offers the ${other} theme`, async ({ page }) => {
-			// Act
+		test(`the index follows the system, then switches to ${other}`, async ({
+			page,
+		}) => {
+			// Arrange
 			await page.goto("/");
+			const html = page.locator("html");
+			await expect(html).toHaveCSS("color-scheme", scheme);
+
+			// Act
+			await page.getByRole("button", { name: "Theme" }).click();
+			await page.getByRole("radio", { name: label }).click();
 
 			// Assert
-			await expect(
-				page.getByRole("button", { name: `Switch to ${other} theme` }),
-			).toBeVisible();
+			await expect(html).toHaveCSS("color-scheme", other);
 		});
 	});
 }

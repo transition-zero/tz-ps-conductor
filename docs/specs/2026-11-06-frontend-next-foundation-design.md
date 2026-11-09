@@ -302,9 +302,10 @@ All sixteen were decided by the owner on 6 Nov 2026.
   `frontend/`: its `server.ts` starts a backend per worker on a free port, which one
   shared backend does not need. The backend serves the bundled `static`, so the browser
   points at `vite preview` rather than at the backend's own origin.
-- One smoke spec: the index offers the other theme, in light and in dark. The
-  capabilities assertion waits for the SDK package; until then the `webServer`'s readiness
-  URL, `/api/capabilities` through the preview's proxy, is the only backend check.
+- One smoke spec: in light and in dark, the index follows the system theme, then switches
+  to the other through the theme menu. The capabilities assertion waits for the SDK
+  package; until then the `webServer`'s readiness URL, `/api/capabilities` through the
+  preview's proxy, is the only backend check.
 - No visual baselines yet. Each later epic's e2e rung adds its own at 1440×900.
 - `grid.ts` and `solar.ts` come over only when a spec needs them.
 
