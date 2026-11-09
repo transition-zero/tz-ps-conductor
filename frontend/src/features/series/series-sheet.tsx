@@ -2,6 +2,7 @@ import {
 	CopyIcon,
 	DotsThreeIcon,
 	DownloadSimpleIcon,
+	EqualsIcon,
 	TableIcon,
 	TrashIcon,
 	UploadSimpleIcon,
@@ -81,6 +82,7 @@ import {
 	invalidCells,
 	type SeriesCells,
 	type SeriesDraft,
+	withEdits,
 	withoutSeries,
 } from "./series-draft";
 import { SaveSeriesDraftDialog } from "./series-draft-bar";
@@ -286,6 +288,24 @@ function SeriesBoard({
 	const cellCount = Object.keys(cells).length;
 	const begin = (action: Action) =>
 		cellCount > 0 ? setUnsaved({ action, step: "ask" }) : proceed(action);
+	const startFromStatic = () => {
+		const base = draft?.baseVersion ?? network.version_id;
+		if (base == null || column.fallback === undefined) {
+			return;
+		}
+		const text = String(column.fallback);
+		editing.history.undoable(() =>
+			editSeriesDraft(network.project, network.name, (current) =>
+				withEdits(
+					current,
+					base,
+					type,
+					field.name,
+					labels.map((_, index) => ({ component, index, text })),
+				),
+			),
+		);
+	};
 	const writable =
 		!readOnly &&
 		labels.length > 0 &&
@@ -373,6 +393,16 @@ function SeriesBoard({
 							<CopyIcon data-icon="inline-start" />
 							Copy from another series
 						</Button>
+						{held === undefined && column.fallback !== undefined && (
+							<Button
+								variant="outline"
+								disabled={!writable}
+								onClick={startFromStatic}
+							>
+								<EqualsIcon data-icon="inline-start" />
+								Start from the static value
+							</Button>
+						)}
 						{draftOnly ? (
 							<Button
 								variant="ghost"
