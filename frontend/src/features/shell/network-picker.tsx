@@ -1,14 +1,18 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
-import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
-import { formatCount } from "#/lib/format-number";
 import {
 	getGetNetworkQueryOptions,
 	getListNetworksQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { type ReactNode, useState } from "react";
+import {
+	useShownOlderVersion,
+	versionSearch,
+} from "#/features/components/older-version";
+import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
+import { formatCount } from "#/lib/format-number";
 import {
 	Command,
 	CommandEmpty,
@@ -128,6 +132,7 @@ export function TypePicker({
 		...getListFrameworkComponentTypesQueryOptions(read.data?.framework ?? ""),
 		enabled: read.data !== undefined,
 	});
+	const older = useShownOlderVersion(project, network, read.data?.version_id);
 	const counts = read.data?.component_counts ?? {};
 
 	return (
@@ -154,6 +159,7 @@ export function TypePicker({
 										void navigate({
 											to: "/projects/$project/networks/$name/components/$type",
 											params: { project, name: network, type: type.url_token },
+											search: versionSearch(older),
 										})
 									}
 								>

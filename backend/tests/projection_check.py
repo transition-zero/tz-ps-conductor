@@ -97,8 +97,11 @@ def check_projection(source: Any, imported: Any) -> ProjectionResult:
             result.omissions.append(Omission(f"no series for unregistered type {type_name!r}"))
         outputs = _output_attributes(component)
         defaults = _declared_defaults(component)
+        missing = static.isna()
         for row_name in static.index:
-            _check_component(result, static, type_name, str(row_name), outputs, defaults, held)
+            _check_component(
+                result, static, missing, type_name, str(row_name), outputs, defaults, held
+            )
     _record_fallbacks(result, held)
     return result
 
@@ -138,6 +141,7 @@ def _imported_value(component: Any, attribute: str) -> tuple[Any, bool]:
 def _check_component(
     result: ProjectionResult,
     static: pd.DataFrame,
+    missing: pd.DataFrame,
     type_name: str,
     row_name: str,
     outputs: frozenset[str],
@@ -166,7 +170,7 @@ def _check_component(
         if not present:
             # Absent is only explained by the value equalling its declared default,
             # which this check does not decide - unless the PyPSA-side value is absent.
-            _check_absence(result, static, type_name, row_name, attribute, defaults)
+            _check_absence(result, static, missing, type_name, row_name, attribute, defaults)
             continue
         result.compared += 1
         if not _is_scalar_equal(static.at[row_name, attribute], held_value):
@@ -184,6 +188,7 @@ def _check_component(
 def _check_absence(
     result: ProjectionResult,
     static: pd.DataFrame,
+    missing: pd.DataFrame,
     type_name: str,
     row_name: str,
     attribute: str,
@@ -192,7 +197,7 @@ def _check_absence(
     """An attribute absent on the composer side is explained when it equals the PyPSA
     default, which this check cannot decide. It records nothing rather than guessing,
     except where the value is one a default could never be."""
-    if static.isna().at[row_name, attribute]:
+    if missing.at[row_name, attribute]:
         return
     value = static.at[row_name, attribute]
     if attribute in defaults and _is_scalar_equal(value, defaults[attribute]):

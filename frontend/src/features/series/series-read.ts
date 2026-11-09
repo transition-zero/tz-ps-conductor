@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
 import {
 	getGetNetworkOutputSeriesItemQueryKey,
 	getGetNetworkOutputSeriesQueryKey,
@@ -10,7 +10,7 @@ import {
 	getNetworkOutputSeriesItem,
 	getNetworkSeries,
 	getNetworkSeriesItem,
-} from "#/sdk/generated/networks/networks";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 
 // The read has no upper limit, so a long series comes in windows. 50,000 values, about
 // 1 MB of JSON, take a year of quarter-hours (35,040) in one read.

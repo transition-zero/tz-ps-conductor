@@ -1,4 +1,4 @@
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
 import { nextFreeName } from "../grid/values";
 import {
 	currentName,

@@ -16,11 +16,13 @@ const DEFAULT_CONFIG_FILE = "config.json";
 const MAPPING_SECTIONS = ["storage", "http_server"];
 const GIB = 1024 ** 3;
 // The backend's SOLVE_LIMIT_FLOOR_BYTES, SMALLEST_DERIVED_SOLVE_LIMIT_BYTES,
-// MAXIMUM_QUERY_LIMIT_BYTES and QUERY_LIMITS_PER_SOLVE_LIMIT, in compute_config.py.
+// MAXIMUM_QUERY_LIMIT_BYTES, QUERY_LIMITS_PER_SOLVE_LIMIT and
+// MEASURES_BACKFILL_PROCESSES, in compute_config.py.
 const SOLVE_LIMIT_FLOOR_BYTES = 4 * GIB;
 const SMALLEST_SOLVE_LIMIT_BYTES = 256 * 1024 ** 2;
 const MAXIMUM_QUERY_LIMIT_BYTES = GIB;
 const QUERY_LIMITS_PER_SOLVE_LIMIT = 4;
+const MEASURES_BACKFILL_PROCESSES = 1;
 // Fixed, whatever the fraction is: the floor's cap and the line past which solves warn.
 const SHARE_OF_MEMORY_FOR_SOLVES = 0.8;
 const LOG_LEVELS = new Set(["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]);
@@ -99,7 +101,7 @@ export interface Machine {
 export interface SolveMemory {
 	readonly solveBytes: number;
 	readonly queryBytes: number;
-	/** The solves together may use more than 80% of the memory. */
+	/** The solves and the measures backfill together may use more than 80% of the memory. */
 	readonly overcommitted: boolean;
 }
 
@@ -227,7 +229,10 @@ export function calculateSolveMemory(
 		SOLVE_LIMIT_FLOOR_BYTES,
 		Math.floor(SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes),
 	);
-	const solveBytes = Math.max(Math.floor(budget / solves), floor);
+	const solveBytes = Math.max(
+		Math.floor(budget / (solves + MEASURES_BACKFILL_PROCESSES)),
+		floor,
+	);
 	return {
 		solveBytes,
 		queryBytes: Math.min(
@@ -238,13 +243,16 @@ export function calculateSolveMemory(
 	};
 }
 
-/** The solves together may use more than 80% of the memory. */
+/** The solves and the measures backfill together may use more than 80% of the memory. */
 export function isOvercommitted(
 	memoryBytes: number,
 	solves: number,
 	solveBytes: number,
 ): boolean {
-	return solves * solveBytes > SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes;
+	return (
+		(solves + MEASURES_BACKFILL_PROCESSES) * solveBytes >
+		SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes
+	);
 }
 
 /** The range "Solves at once" takes (decision 19). The backend takes any count from 1, so

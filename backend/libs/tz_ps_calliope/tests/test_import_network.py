@@ -210,7 +210,7 @@ def test_a_value_over_timesteps_is_a_series_on_its_component() -> None:
     region2 = _find(model, "TechNode", "ccgt@region2").find_value("source_use_max")
     np.testing.assert_array_equal(region1, [1.0, 2.0])
     np.testing.assert_array_equal(region2, [math.nan, 3.0])
-    assert model.timesteps == ("2005-01-01T00:00:00", "2005-01-01T01:00:00")
+    assert model.timesteps == ("2005-01-01 00:00:00", "2005-01-01 01:00:00")
 
 
 def test_a_series_with_a_gap_that_every_node_holds_alike_goes_on_the_tech() -> None:

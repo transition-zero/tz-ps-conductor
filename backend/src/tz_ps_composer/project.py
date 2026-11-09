@@ -13,6 +13,7 @@ from uuid import uuid4
 from tz_ps_datawarehouse import (
     ComponentsChange,
     ConstraintsChange,
+    DerivedValuesChange,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     SeriesChangeRefusedError,
@@ -25,8 +26,13 @@ from tz_ps_models import (
     AuthoringStep,
     ComponentSelection,
     ConstraintCheck,
+    ConstraintProblem,
     CopiedFrom,
     CustomConstraint,
+    DerivedValue,
+    DerivedValueResults,
+    ExpressionMode,
+    FloatArray,
     NetworkDocument,
     NetworkKey,
     NetworkModel,
@@ -36,14 +42,28 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     ProjectRecord,
+    ReferencePreview,
+    RunValuesQuery,
+    RunValueTable,
+    SeriesIdentity,
     SeriesIndex,
+    SeriesSelection,
     VersionId,
     VersionInfo,
     parse_network_no_series,
+    parse_network_without_series,
 )
+from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
+from tz_ps_composer.derived_value_results import (
+    VersionValues,
+    build_derived_value_results,
+    build_reference_preview,
+    read_staged_series,
+)
 from tz_ps_composer.errors import (
     ComponentNotFoundError,
     NetworkNotSolvedError,
@@ -410,6 +430,101 @@ class Project:
             self._warehouse.networks.get_version(key, version_id=found.version_id)
         )
 
+    def read_run_values(
+        self, name: str, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        """The run values the version holds, as ``query`` keeps and groups them. Raises
+        RunValuesNotKeptError where the warehouse keeps none."""
+        return self._warehouse.networks.read_run_values(
+            NetworkKey(project=self.name, name=name), query, version_id=version_id
+        )
+
+    def calculate_derived_values(
+        self,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        derived_values: Sequence[DerivedValue] | None = None,
+    ) -> DerivedValueResults:
+        """``derived_values``, by default the version's own, worked out from the results
+        of ``version_id``, by default the version ``get_results`` answers. Only the series
+        and measures each expression names are read.
+
+        A derived value the version cannot resolve, such as one naming an attribute its
+        framework lacks, answers its problem instead of cells. Raises
+        NetworkNotSolvedError for a version that holds no successful solve, and what
+        ``get_network`` raises.
+        """
+        if version_id is None:
+            version_id = self._find_results_info(
+                name, run_id=None, parent_version_id=None
+            ).version_id
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key, version_id=version_id)
+        record = stored.record
+        if record.version.status is not NetworkStatus.SUCCEEDED:
+            raise NetworkNotSolvedError(self.name, name, record.version.status.value)
+        values = self._build_version_values(stored)
+        held = record.derived_values if derived_values is None else tuple(derived_values)
+        return DerivedValueResults(
+            record, build_derived_value_results(held, record.framework_name, values)
+        )
+
+    def read_reference_preview(
+        self, name: str, reference: str, *, mode: ExpressionMode, limit: int
+    ) -> ReferencePreview:
+        """The components the first reference in ``reference`` matches on this network,
+        and the first ``limit`` of its components' values over the first ``limit``
+        timesteps, as ``mode`` reads them: a constraint reads an input's values only, and
+        a derived value also an output's, from the version ``get_results`` answers where
+        there is one. A reference the mode refuses answers its problem. Raises what
+        ``get_network`` raises."""
+        version_id = None
+        if mode is ExpressionMode.DERIVED and self.has_results(name):
+            version_id = self._find_results_info(
+                name, run_id=None, parent_version_id=None
+            ).version_id
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key, version_id=version_id)
+        record = stored.record
+        matched, components, cells, problem = build_reference_preview(
+            reference, mode, self._build_version_values(stored), record.framework_name, limit
+        )
+        return ReferencePreview(
+            record, matched, components, min(limit, len(record.timesteps)), cells, problem
+        )
+
+    def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
+        record = stored.record
+        model = parse_network_without_series(stored.document)
+        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(model)
+        if lookup is None:
+            return None
+        read_at = record.version.version_id
+        return VersionValues(
+            lookup,
+            len(record.timesteps),
+            lambda selection: self._read_result_series(record, selection),
+            lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
+            is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+            metadata=model.metadata,
+        )
+
+    def _read_result_series(
+        self, record: NetworkRecord, selection: SeriesSelection
+    ) -> dict[SeriesIdentity, FloatArray]:
+        staging = self._build_staging(record.framework_name, None)
+        try:
+            self._warehouse.networks.write_input_series(
+                record.key,
+                staging.staged_parquet,
+                version_id=record.version.version_id,
+                selection=selection,
+            )
+            return read_staged_series(staging, len(record.timesteps))
+        finally:
+            staging.discard()
+
     def has_results(
         self,
         name: str,
@@ -705,13 +820,20 @@ class Project:
         return _build_narrowed_index(index, url_tokens, attributes, component_names)
 
     def read_single_value_outputs(
-        self, name: str, *, version_id: VersionId
+        self,
+        name: str,
+        *,
+        version_id: VersionId,
+        url_tokens: Collection[str] = (),
+        component_names: Collection[str] = (),
     ) -> dict[str, dict[str, dict[str, float]]]:
         """Each output series of one value, as its value, keyed url token, attribute,
         component name, with any that is not a finite number left out. It reads no
-        longer series and loads no network. Raises what ``get_output_series_index``
-        raises."""
-        index = self.get_output_series_index(name, version_id=version_id)
+        longer series and loads no network. ``url_tokens`` and ``component_names`` narrow
+        it as they narrow ``get_output_series_index``, which it raises what it raises."""
+        index = self.get_output_series_index(
+            name, version_id=version_id, url_tokens=url_tokens, component_names=component_names
+        )
         spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
         names_by_type_and_attribute: dict[tuple[str, str], list[str]] = {}
         for held in index.series:
@@ -899,8 +1021,9 @@ class Project:
         expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
         """Replace the time axis of one of this project's networks, as the
-        ``Network.timesteps`` setter does, dropping the results. The axis already held
-        writes nothing and answers the current version.
+        ``Network.timesteps`` setter does, dropping the results. Labels that name the
+        timesteps already held, by ``find_unmatched_timestep``, write nothing and answer the
+        current version.
 
         Whether a series is in the way is read off the document, so a refusal loads no
         number. A stale ``expected_version_id`` raises VersionConflictError before that
@@ -910,7 +1033,8 @@ class Project:
         """
         index = self.get_series_index(name)
         current = index.record.version.version_id
-        if tuple(timesteps) == index.record.timesteps:
+        held = index.record.timesteps
+        if len(timesteps) == len(held) and find_unmatched_timestep(timesteps, held) is None:
             return index.record.version
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(index.record.key, expected_version_id, current)
@@ -961,6 +1085,42 @@ class Project:
             expected_version_id=current,
         )
 
+    def update_derived_values(
+        self,
+        name: str,
+        derived_values: Sequence[DerivedValue],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the derived values of one of this project's networks, keeping its
+        results: the new version reports the same outputs, run values and status, so
+        ``get_results`` answers it. The list already held writes nothing and answers the
+        current version.
+
+        A stale ``expected_version_id`` raises VersionConflictError before the derived
+        values are checked. Raises ValueError for a name held twice, and
+        InvalidDerivedValuesError, before anything is written. The write is guarded on the
+        version checked, as ``update_constraints``'s is.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key)
+        current = stored.record.version.version_id
+        if tuple(derived_values) == stored.record.derived_values:
+            return stored.record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(stored.record.key, expected_version_id, current)
+        model = _build_model_for_check(stored).model_copy(update={"derived_values": derived_values})
+        model.validate_derived_values()
+        return self._warehouse.networks.update(
+            key,
+            DerivedValuesChange(model.derived_values),
+            title,
+            description=description,
+            expected_version_id=current,
+        )
+
     def check_constraints(
         self, name: str, constraints: Sequence[CustomConstraint]
     ) -> ConstraintCheck:
@@ -969,6 +1129,14 @@ class Project:
         Raises ConstraintsNotSupportedError for a framework that takes none."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
         return _build_model_for_check(stored).check_constraints(constraints)
+
+    def list_derived_value_problems(
+        self, name: str, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        """Check ``derived_values`` against the current version of one of this project's
+        networks, as a save would, warnings included, and write nothing. No series is read."""
+        stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
+        return _build_model_for_check(stored).list_derived_value_problems(derived_values)
 
     def slice_timesteps(
         self,

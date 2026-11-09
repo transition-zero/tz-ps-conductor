@@ -1,8 +1,9 @@
+import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import type { Constraint } from "#/sdk/generated/model/constraint";
-import type { Network } from "#/sdk/generated/model/network";
-import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
+import { colouredText, expressionOf } from "#/test/expression";
 import { network, version } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
@@ -13,6 +14,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const CONSTRAINTS = "*/projects/:project/networks/:name/constraints";
 
@@ -91,12 +93,30 @@ test("the Constraints section lists each constraint's name, expression and descr
 
 	// Assert
 	expect(section.getByText("Battery balance")).toBeInTheDocument();
-	expect(section.getByText(CHARGE.expression)).toHaveClass("font-mono");
+	expect(section.getByText(expressionOf(CHARGE.expression))).toHaveClass(
+		"font-mono",
+	);
 	expect(
 		section.getByText("Charger and discharger sized together"),
 	).toBeVisible();
 	expect(section.getByText("Gas cap")).toBeInTheDocument();
-	expect(section.getByText(CAP.expression)).toBeInTheDocument();
+	expect(section.getByText(expressionOf(CAP.expression))).toBeInTheDocument();
+});
+
+test("a constraint's expression has the card's whole width, with its figures and buttons on the line above", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	const card = section.getByRole("listitem");
+	const expression = section.getByText(expressionOf(CHARGE.expression));
+	expect(expression.parentElement).toBe(card);
+	expect(
+		within(card).getByRole("button", { name: "Edit Battery balance" }),
+	).toBeInTheDocument();
 });
 
 test("a network with no constraints says so and offers Add constraint", async () => {
@@ -140,7 +160,9 @@ test("Add constraint writes the whole list with the version's If-Match", async (
 		},
 	]);
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(await section.findByText(CAP.expression)).toBeInTheDocument();
+	expect(
+		await section.findByText(expressionOf(CAP.expression)),
+	).toBeInTheDocument();
 });
 
 test("Editing a constraint replaces it in place", async () => {
@@ -403,4 +425,105 @@ test("A stale save offers to reload, and the next save names the version reloade
 			state.written[1]?.body as { constraints: Constraint[] } | undefined
 		)?.constraints.map((constraint) => constraint.name),
 	).toEqual(["Battery balance", "Gas cap", "Wind floor"]);
+});
+
+test("a saved constraint sends constraints_saved once, with the count and no name or text", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveConstraints([CHARGE]);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Gas cap",
+		expression: CAP.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	await screen.findByText("Saved constraint Gas cap.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("constraints_saved", { count: 2 });
+});
+
+test("a deleted constraint sends constraints_saved with the count left", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveConstraints([CHARGE, CAP]);
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Gas cap" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Delete constraint" }),
+	);
+
+	// Assert
+	await screen.findByText("Deleted constraint Gas cap.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("constraints_saved", { count: 1 });
+});
+
+test("a refused constraint save sends save_refused with the problem's slug and no text", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () =>
+			problemResponse(422, "invalid-constraints", "A constraint is invalid.", {
+				errors: [
+					{
+						location: "body.constraints.1.expression",
+						message: "Unknown quantity Generator.pp.",
+						position: 4,
+					},
+				],
+			}),
+		),
+	);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Gas cap",
+		expression: "sum(Generator.pp) <= 1",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	await within(dialog).findByText("Unknown quantity Generator.pp.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("save_refused", {
+		what: "constraints",
+		reason: "invalid-constraints",
+	});
+});
+
+test("each constraint's expression is coloured by class", async () => {
+	// Arrange
+	serveConstraints([CAP]);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	const expression = section.getByText(expressionOf(CAP.expression));
+	expect(colouredText(expression)).toEqual([
+		["function", "sum"],
+		["type", "Generator"],
+		["attribute", "carrier"],
+		["value", '"gas"'],
+		["attribute", "p"],
+		["value", "4000"],
+	]);
 });

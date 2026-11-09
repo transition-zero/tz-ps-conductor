@@ -457,7 +457,7 @@ class LocalSolveWorker:
                     return Published(Outcome.build_cancelled(), None)
                 handovers = find_handover_run(run.input, run.target)
                 if handovers is not None:
-                    return self._write_the_target(job_id, handovers, attempt)
+                    return self._write_the_target(job_id, run, handovers, attempt)
                 network = find_versioned_network(run.input, run.target)
                 if network is None or network.version_id is None:
                     logger.info(
@@ -469,17 +469,17 @@ class LocalSolveWorker:
                 return self._write_the_authored_version(job_id, run, network, attempt)
 
     def _write_the_target(
-        self, job_id: str, handovers: HandoverRun, attempt: SolveAttempt
+        self, job_id: str, run: Run, handovers: HandoverRun, attempt: SolveAttempt
     ) -> Published:
         try:
-            self._write_the_solve_into_the_target(handovers, attempt)
+            self._write_the_solve_into_the_target(run, handovers, attempt)
         except Exception as failure:
             logger.exception("could not write the target of job %r", job_id)
             return _build_failed_target_write(attempt, failure)
         return Published(attempt.outcome, None)
 
     def _write_the_solve_into_the_target(
-        self, handovers: HandoverRun, attempt: SolveAttempt
+        self, run: Run, handovers: HandoverRun, attempt: SolveAttempt
     ) -> None:
         if attempt.handover is None:
             # As for a stored version: a failed attempt left no objects to author from.
@@ -487,6 +487,7 @@ class LocalSolveWorker:
                 handovers.input.keys, handovers.target.keys, as_network_status(attempt.outcome)
             )
             return
+        self._handover.write_results_run_id(attempt.handover, run.run_id)
         self._handover.write_solved_network(
             handovers.input.keys, attempt.handover, handovers.target.keys
         )
@@ -537,6 +538,7 @@ class LocalSolveWorker:
                 status=as_network_status(attempt.outcome),
                 parent_version_id=asked.parent_version_id,
             )
+        self._handover.write_results_run_id(attempt.handover, asked.author.run_id)
         # No status: the solver wrote one into the handover's topology document, and the
         # warehouse copies it. The runner names a status only where there is no handover
         # to read one from.

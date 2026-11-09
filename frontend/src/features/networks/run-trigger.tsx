@@ -1,10 +1,10 @@
 import { PlayIcon } from "@phosphor-icons/react";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import {
 	CancelRunButton,
 	CancelRunIconButton,
 } from "#/features/runs/cancel-run";
-import type { Network } from "#/sdk/generated/model/network";
-import type { Run } from "#/sdk/generated/model/run";
 import { Button } from "#/ui/components/button";
 import { StatusDot } from "#/ui/components/status";
 
@@ -74,14 +74,8 @@ export function RunTrigger({
 		);
 	}
 	if (!saveFirst) {
-		const solved = network.status === "succeeded";
 		return (
-			<Button
-				size="lg"
-				disabled={solved}
-				title={solved ? "This version is already solved." : undefined}
-				onClick={onClick}
-			>
+			<Button size="lg" onClick={onClick}>
 				<PlayIcon weight="fill" />
 				Run…
 			</Button>

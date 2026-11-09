@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import itertools
 import math
-from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, Final, TypeVar
 from urllib.parse import quote
@@ -21,13 +21,16 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     ProjectNotFoundError,
     RunFilter,
+    UnknownResultError,
     VersionConflictError,
     VersionNotFoundError,
     Warehouse,
     WorkflowRunFilter,
     WorkflowRunStore,
 )
+from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
 from tz_ps_models import (
+    RESULTS_RUN_ID,
     UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
     ComponentModel,
@@ -37,6 +40,8 @@ from tz_ps_models import (
     CopiedFrom,
     CurveSupport,
     CustomConstraint,
+    DerivedValue,
+    Dimension,
     FailureReason,
     FieldReference,
     Framework,
@@ -73,7 +78,7 @@ from tz_ps_models import (
     list_negative_capacities,
     validate_storable_text,
 )
-from tz_ps_models.values import CurvePoints, is_curve_value
+from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
@@ -122,6 +127,7 @@ from tz_ps_composer.dependencies import (
     get_workflow_run_store,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.measures_backfill import read_measure_status
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
 from tz_ps_composer.series_csv import WideSeriesCsv
@@ -131,13 +137,20 @@ from tz_ps_composer.version_comparison import (
     ComparedComponent,
     ComparedSeries,
     ConstraintComparison,
+    DerivedValueComparison,
     FieldChange,
     SeriesComparison,
     VersionComparison,
 )
 from tz_ps_http import schemas
+from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import get_correlation_id
+from tz_ps_http.derived_value_results import (
+    LiveEvaluationLimits,
+    build_derived_value_results,
+    build_expression_preview,
+)
 from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
@@ -149,8 +162,19 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
+from tz_ps_http.measures import (
+    build_run_measures,
+    build_run_values_query,
+    build_unavailable_measures,
+)
 from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
-from tz_ps_http.results import build_constraint_results, build_outputs, get_objective
+from tz_ps_http.results import (
+    build_component_outputs,
+    build_constraint_results,
+    build_global_constraint_results,
+    build_outputs,
+    get_objective,
+)
 from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
 
 
@@ -192,6 +216,14 @@ def build_capabilities_dependency() -> Capabilities:
 
 def read_max_import_bytes() -> int:
     return get_config(HttpServerConfig).max_import_bytes
+
+
+def read_live_evaluation_limits() -> LiveEvaluationLimits:
+    config = get_config(HttpServerConfig)
+    return LiveEvaluationLimits(
+        max_values=config.live_evaluation_max_values,
+        max_components=config.live_evaluation_max_components,
+    )
 
 
 def read_check_releases() -> bool:
@@ -251,6 +283,7 @@ def build_network_imports_dependency(
 
 NetworkImportsDep = Annotated[NetworkImports, Depends(build_network_imports_dependency)]
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
+LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_evaluation_limits)]
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
@@ -611,6 +644,40 @@ def write_network_constraints(
     return _build_version_resource(info)
 
 
+@router.put(
+    "/projects/{project}/networks/{name}/derived-values",
+    operation_id="write_network_derived_values",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's derived values with the list sent, saving a new version. "
+        "The inputs are unchanged, so the new version keeps the results of the previous "
+        "one, and `GET …/results` with no `version` answers it. The list it already holds "
+        "writes nothing."
+    ),
+)
+def write_network_derived_values(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDerivedValues,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_derived_values(
+            name,
+            [DerivedValue.model_validate(sent.model_dump()) for sent in body.derived_values],
+            title="replace derived values",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
 @router.post(
     "/projects/{project}/networks/{name}/constraints:check",
     operation_id="check_network_constraints",
@@ -646,7 +713,10 @@ def _build_checked_constraint(
         name=name,
         problems=[
             schemas.ConstraintCheckProblem(
-                severity=problem.severity, message=problem.message, position=problem.position
+                severity=problem.severity,
+                message=problem.message,
+                position=problem.position,
+                end=problem.end,
             )
             for problem in check.problems
             if problem.index == index
@@ -662,6 +732,73 @@ def _build_checked_constraint(
             if count.index == index
         ],
     )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/derived-values:check",
+    operation_id="check_network_derived_values",
+    response_model=schemas.DerivedValueCheck,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Check a list of derived values against the network's current version, as a save "
+        "would, and write nothing. Each derived value answers its errors and warnings with "
+        "their positions."
+    ),
+)
+def check_network_derived_values(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDerivedValues,
+    projects: ProjectsDep,
+) -> schemas.DerivedValueCheck:
+    sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
+    problems = projects.get(project).list_derived_value_problems(name, sent)
+    return schemas.DerivedValueCheck(
+        derived_values=[
+            schemas.CheckedDerivedValue(
+                name=held.name,
+                problems=[
+                    schemas.ConstraintCheckProblem(
+                        severity=problem.severity,
+                        message=problem.message,
+                        position=problem.position,
+                        end=problem.end,
+                    )
+                    for problem in problems
+                    if problem.index == index
+                ],
+            )
+            for index, held in enumerate(sent)
+        ]
+    )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/expressions:preview",
+    operation_id="preview_network_expression",
+    response_model=schemas.ExpressionPreview,
+    responses=schemas.build_problem_responses(404, 422),
+    tags=["networks"],
+    description=(
+        "What the first reference in `reference` reads on the network, as an editor shows "
+        "it: the components it matches, and the first `limit` components' values over "
+        "the first `limit` timesteps where its mode reads one. A constraint reads an "
+        "input's values; a derived value also reads an output's, from the version holding "
+        "the latest results. A reference the mode refuses answers its problem. Writes "
+        "nothing."
+    ),
+)
+def preview_network_expression(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.ExpressionPreviewRequest,
+    projects: ProjectsDep,
+) -> schemas.ExpressionPreview:
+    preview = projects.get(project).read_reference_preview(
+        name, body.reference, mode=body.mode, limit=body.limit
+    )
+    return build_expression_preview(preview)
 
 
 @router.post(
@@ -1350,6 +1487,7 @@ def _build_comparison_resource(comparison: VersionComparison) -> schemas.Network
         components=components,
         series=_build_series_comparison(comparison.series),
         constraints=_build_constraint_comparison(comparison.constraints),
+        derived_values=_build_derived_value_comparison(comparison.derived_values),
         summary=schemas.ComparisonSummary(
             added=sum(len(compared.added) for compared in components.values()),
             removed=sum(len(compared.removed) for compared in components.values()),
@@ -1370,6 +1508,22 @@ def _build_constraint_comparison(compared: ConstraintComparison) -> schemas.Cons
         removed=[_build_constraint_resource(constraint) for constraint in compared.removed],
         changed=[
             schemas.ChangedConstraint(
+                name=changed.name,
+                fields=[_build_field_change(change) for change in changed.fields],
+            )
+            for changed in compared.changed
+        ],
+    )
+
+
+def _build_derived_value_comparison(
+    compared: DerivedValueComparison,
+) -> schemas.DerivedValueComparison:
+    return schemas.DerivedValueComparison(
+        added=[_build_derived_value_resource(held) for held in compared.added],
+        removed=[_build_derived_value_resource(held) for held in compared.removed],
+        changed=[
+            schemas.ChangedDerivedValue(
                 name=changed.name,
                 fields=[_build_field_change(change) for change in changed.fields],
             )
@@ -1439,6 +1593,11 @@ def _build_copied_from(source: CopiedFrom) -> schemas.CopiedFrom:
     )
 
 
+def _find_results_run_id(metadata: Mapping[str, MetadataValue]) -> str | None:
+    held = metadata.get(RESULTS_RUN_ID)
+    return held if isinstance(held, str) else None
+
+
 def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     return schemas.Network(
         project=serialize_project_name(record.key.project),
@@ -1448,9 +1607,11 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         version_id=record.version.version_id,
         status=record.version.status,
         metadata=dict(record.metadata),
+        results_run_id=_find_results_run_id(record.metadata),
         timesteps=list(record.timesteps),
         description=record.description,
         constraints=[_build_constraint_resource(held) for held in record.constraints],
+        derived_values=[_build_derived_value_resource(held) for held in record.derived_values],
         component_counts=_count_components_by_url_token(record),
     )
 
@@ -1461,6 +1622,10 @@ def _build_custom_constraint(sent: schemas.Constraint) -> CustomConstraint:
 
 def _build_constraint_resource(constraint: CustomConstraint) -> schemas.Constraint:
     return schemas.Constraint.model_validate(constraint.model_dump())
+
+
+def _build_derived_value_resource(held: DerivedValue) -> schemas.DerivedValue:
+    return schemas.DerivedValue.model_validate(held.model_dump())
 
 
 def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:
@@ -1944,7 +2109,10 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
         "One page of the components of one type, by name. `name_prefix` keeps the "
         "components whose name starts with it, ignoring case and full- or half-width "
         "forms (NFKC, then casefold), before paging. Without `limit`, the page holds every "
-        "component it keeps."
+        "component it keeps. With `outputs=true` the page also answers `outputs`: the "
+        "version's status and, for the components on the page, each output constant and "
+        "series of one value by component name, and the length of each longer series. A "
+        "version no solve wrote answers its status and empty maps."
     ),
 )
 def list_components(
@@ -1957,6 +2125,7 @@ def list_components(
     limit: ComponentPageLimit = None,
     offset: PageOffset = 0,
     name_prefix: str = "",
+    outputs: Annotated[bool, Query()] = False,
     if_none_match: IfNoneMatch = None,
 ) -> schemas.ComponentPage | Response:
     holder = projects.get(project)
@@ -1964,7 +2133,7 @@ def list_components(
     record = holder.get_network_record(name, version_id=version)
     spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
     declared = _get_path_component_type(spellings, component_type)
-    etag = _build_etag(record.version.version_id)
+    etag = _build_component_page_etag(record.version.version_id, outputs)
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
     page = holder.get_network_no_series(
@@ -1974,14 +2143,46 @@ def list_components(
     )
     assert page.component_total is not None  # a selected read always counts its matches
     version_id = page.record.version.version_id
-    response.headers.update(_build_validators(_build_etag(version_id)))
+    response.headers.update(_build_validators(_build_component_page_etag(version_id, outputs)))
     return schemas.ComponentPage(
         version_id=version_id,
         items=[_build_declared_body(body, declared) for body in page.bodies],
         total=page.component_total,
         limit=limit,
         offset=offset,
+        outputs=_build_page_outputs(holder, name, page, declared) if outputs else None,
     )
+
+
+def _build_component_page_etag(version_id: str, outputs: bool) -> str:
+    marker = "outputs" if outputs else "no-outputs"
+    return _build_etag(_hash_revisions([version_id, marker]))
+
+
+def _build_page_outputs(
+    holder: Project, name: str, page: NetworkNoSeries, declared: ComponentType
+) -> schemas.ComponentOutputs:
+    status = page.record.version.status
+    names = [body["name"] for body in page.bodies]
+    if status is not NetworkStatus.SUCCEEDED or not names:
+        return build_component_outputs(status, {}, {}, {})
+    version_id = page.record.version.version_id
+    token = declared.url_token
+    held = build_outputs(build_run_result(page.results_model)).get(token, {})
+    single_values = holder.read_single_value_outputs(
+        name, version_id=version_id, url_tokens=(token,), component_names=names
+    ).get(token, {})
+    longer_lengths: dict[str, dict[str, int]] = {}
+    index = holder.get_output_series_index(
+        name, version_id=version_id, url_tokens=(token,), component_names=names
+    )
+    for series in index.series:
+        if series.length > 1:
+            identity = series.identity
+            longer_lengths.setdefault(identity.attribute, {})[identity.component_name] = (
+                series.length
+            )
+    return build_component_outputs(status, held, single_values, longer_lengths)
 
 
 @router.get(
@@ -2021,7 +2222,10 @@ def get_network_results(
         info, model = slim.record.version, slim.results_model
     if info.status is not NetworkStatus.SUCCEEDED:
         raise NetworkNotSolvedError(holder.name, name, info.status.value)
-    result = build_run_result(model)
+    result = build_run_result(
+        model,
+        lambda query: holder.read_run_values(name, query, version_id=info.version_id),
+    )
     outputs = build_outputs(result)
     if not series:
         for token, by_attribute in holder.read_single_value_outputs(
@@ -2036,6 +2240,7 @@ def get_network_results(
         snapshots=list(result.timesteps),
         outputs=outputs,
         constraints=build_constraint_results(result),
+        global_constraints=build_global_constraint_results(result),
     )
 
 
@@ -2185,6 +2390,29 @@ def get_network_output_series_item(
         return _build_series_json_response(
             read, read.iterate_item_json(), immutable=_is_cacheable_for_good(holder, version)
         )
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/results/derived-values",
+    operation_id="get_network_derived_value_results",
+    response_model=schemas.DerivedValueResults,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["networks"],
+    description=(
+        "The version's own derived values, worked out from the results of the solve "
+        "that wrote it. With no `version`, the version `GET …/results` answers. A derived "
+        "value that cannot be worked out answers its problem in place of a value."
+    ),
+)
+def get_network_derived_value_results(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    projects: ProjectsDep,
+    live_limits: LiveEvaluationLimitsDep,
+    version: VersionQuery = None,
+) -> schemas.DerivedValueResults:
+    results = projects.get(project).calculate_derived_values(name, version_id=version)
+    return build_derived_value_results(results, live_limits=live_limits)
 
 
 @router.get(
@@ -2470,7 +2698,8 @@ def _build_solve_option(option: SolveOption, descriptions: bool) -> schemas.Solv
     tags=["registry"],
     description=(
         "The quantities a custom constraint of a network on this framework may name, each "
-        "with the filter keys it takes. Empty for a framework that publishes none."
+        "with the filter keys it takes, and the keys a run's measures may be grouped and "
+        "filtered by. Empty for a framework that publishes none."
     ),
 )
 def get_framework_constraint_vocabulary(
@@ -2478,9 +2707,52 @@ def get_framework_constraint_vocabulary(
 ) -> schemas.ConstraintVocabulary | Response:
     found = _get_installed_framework(framework)
     body = schemas.ConstraintVocabulary.model_validate(
-        found.constraint_vocabulary.model_dump(mode="json")
+        {
+            **found.constraint_vocabulary.model_dump(mode="json"),
+            "measure_keys": [*found.measure_keys],
+        }
     )
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+@router.get(
+    "/frameworks/{framework}/measures",
+    operation_id="get_framework_measures",
+    response_model=schemas.FrameworkMeasures,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The measures and built-ins a derived value on a network of this framework may "
+        "call, each with its arguments, a description, the base unit its values are in "
+        "and its dimensions."
+    ),
+)
+def get_framework_measures(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.FrameworkMeasures | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.FrameworkMeasures(
+        measures=[
+            _build_measure_description(held, found.name)
+            for held in list_framework_measures(found.name)
+        ],
+        built_ins=[
+            _build_measure_description(held, found.name)
+            for held in list_framework_built_ins(found.name)
+        ],
+    )
+    etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+def _build_measure_description(measure: Measure, framework: str) -> schemas.MeasureDescription:
+    return schemas.MeasureDescription(
+        name=measure.name,
+        arguments=list(measure.arguments),
+        description=measure.description,
+        unit=measure.get_unit(framework),
+        dimensions=[Dimension(held) for held in measure.dimensions],
+    )
 
 
 def _build_component_type_summary(
@@ -2550,6 +2822,8 @@ def _build_field_description(
         curve=_build_curve_support(parameter_type.curve),
         references=_build_field_reference(parameter_type.references),
         default_rank=parameter_type.default_rank,
+        group=parameter_type.group,
+        paired_input=parameter_type.paired_input,
     )
 
 
@@ -3016,7 +3290,156 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
         snapshots=list(result.timesteps),
         outputs=build_outputs(result),
         constraints=build_constraint_results(result),
+        global_constraints=build_global_constraint_results(result),
     )
+
+
+@router.post(
+    "/runs/{id}/measures:query",
+    operation_id="query_run_measures",
+    response_model=schemas.RunMeasures,
+    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    tags=["runs"],
+    description=(
+        "Sums the measures the run's solve computed per component into the groups the "
+        "body names, keeping the components its filters match, and answers each "
+        "measure with its unit. A run whose solve computed no measures answers each "
+        "measure with no rows, and a measure the measures backfill is still to compute "
+        "is named in `measures_computing`, or in `measures_unavailable`, with why, when "
+        "the backfill could not work it out."
+    ),
+)
+def query_run_measures(
+    run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
+) -> schemas.RunMeasures:
+    measures, _ = _read_run_measures(run_id, body, runner)
+    return measures
+
+
+def _read_run_measures(
+    run_id: str, body: schemas.MeasureQuery, runner: Runner
+) -> tuple[schemas.RunMeasures, str]:
+    """The run's measures, and the name of the framework its network is on."""
+    key, version = runner.get_authored_version(run_id)
+    try:
+        status = read_measure_status(runner.networks, key, version, runner.solvers)
+    except (NetworkNotFoundError, VersionNotFoundError) as gone:
+        raise UnknownResultError(run_id) from gone
+    table = runner.read_run_values(run_id, build_run_values_query(body))
+    measures = build_run_measures(
+        run_id, body, table, status.computing, build_unavailable_measures(status.failed)
+    )
+    return measures, table.framework_name
+
+
+@router.get(
+    "/runs/{id}/derived-values",
+    operation_id="get_run_derived_values",
+    response_model=schemas.DerivedValueResults,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["runs"],
+    description=(
+        "The network's current derived values, worked out from the results of the run, "
+        "so a formula edited since shows on every past run. A derived value that cannot "
+        "be worked out on the run's version answers its problem in place of a value."
+    ),
+)
+def get_run_derived_values(
+    run_id: RunIdSegment,
+    runner: RunnerDep,
+    projects: ProjectsDep,
+    live_limits: LiveEvaluationLimitsDep,
+) -> schemas.DerivedValueResults:
+    return _calculate_run_derived_values(run_id, runner, projects, live_limits)
+
+
+@router.post(
+    "/runs/{id}/derived-values:calculate",
+    operation_id="calculate_run_derived_values",
+    response_model=schemas.DerivedValueResults,
+    responses=schemas.build_problem_responses(404, 409, 422),
+    tags=["runs"],
+    description=(
+        "The derived values sent, worked out from the results of the run as "
+        "`GET /runs/{id}/derived-values` works out the network's own, and saved nowhere. "
+        "A derived value that cannot be worked out answers its problem in place of a "
+        "value, as `…/derived-values:check` words it. `is_live` says whether the network "
+        "is small enough to work out on each pause in typing."
+    ),
+)
+def calculate_run_derived_values(
+    run_id: RunIdSegment,
+    body: schemas.NetworkDerivedValues,
+    runner: RunnerDep,
+    projects: ProjectsDep,
+    live_limits: LiveEvaluationLimitsDep,
+) -> schemas.DerivedValueResults:
+    sent = [DerivedValue.model_validate(held.model_dump()) for held in body.derived_values]
+    return _calculate_run_derived_values(run_id, runner, projects, live_limits, sent)
+
+
+def _calculate_run_derived_values(
+    run_id: str,
+    runner: Runner,
+    projects: ProjectFactory,
+    live_limits: LiveEvaluationLimits,
+    derived_values: Sequence[DerivedValue] | None = None,
+) -> schemas.DerivedValueResults:
+    key, version = runner.get_authored_version(run_id)
+    holder = projects.get(key.project)
+    held = (
+        holder.get_network_record(key.name).derived_values
+        if derived_values is None
+        else derived_values
+    )
+    try:
+        status = read_measure_status(runner.networks, key, version, runner.solvers)
+        results = holder.calculate_derived_values(key.name, version_id=version, derived_values=held)
+    except (NetworkNotFoundError, VersionNotFoundError) as gone:
+        raise UnknownResultError(run_id) from gone
+    return build_derived_value_results(
+        results,
+        status.computing,
+        build_unavailable_measures(status.failed),
+        live_limits=live_limits,
+    )
+
+
+@router.post(
+    "/runs:compare",
+    operation_id="compare_runs",
+    response_model=schemas.RunComparison,
+    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    tags=["runs"],
+    description=(
+        "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "
+        "network's current derived values as `GET /runs/{id}/derived-values` does, then "
+        "lines them up by name, derived values ignoring case. A value one run lacks is a "
+        "gap, and a value per timestep is answered only when every run is on the same time "
+        "axis; across different axes a derived value over time is not compared."
+    ),
+)
+def compare_runs(
+    body: schemas.RunComparisonQuery,
+    runner: RunnerDep,
+    projects: ProjectsDep,
+    live_limits: LiveEvaluationLimitsDep,
+) -> schemas.RunComparison:
+    # An unknown run answers 404 before a server that keeps no measures answers 501.
+    views = {run_id: runner.get_run_view(run_id) for run_id in body.runs}
+    readings = []
+    for run_id in body.runs:
+        measures, framework = _read_run_measures(run_id, body, runner)
+        view = views[run_id]
+        readings.append(
+            RunReading(
+                run=_build_run_resource(view.run, view.latest_attempt),
+                framework=framework,
+                measures=measures,
+                derived_values=_calculate_run_derived_values(run_id, runner, projects, live_limits),
+            )
+        )
+    return build_run_comparison(body, readings)
 
 
 _RUN_STATUS_BY_JOB_STATUS = {

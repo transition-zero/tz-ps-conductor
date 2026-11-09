@@ -5,6 +5,8 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { cn } from "cn";
 import {
 	ImportNetworkButton,
@@ -17,8 +19,6 @@ import {
 } from "#/lib/data-grid";
 import { formatDate } from "#/lib/format-date";
 import { plural } from "#/lib/format-number";
-import type { Project } from "#/sdk/generated/model/project";
-import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
 	Empty,
 	EmptyContent,

@@ -140,6 +140,7 @@ def build_network_record(key: NetworkKey, row: Row[Any]) -> NetworkRecord:
         version=build_version_info(row),
         timesteps=tuple(row.timesteps),
         constraints=tuple(row.constraints),
+        derived_values=tuple(row.derived_values),
         description=row.network_description,
         component_counts=row._mapping[COMPONENT_COUNTS] or {},
     )

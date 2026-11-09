@@ -1,5 +1,5 @@
-import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
-import type { WorkflowRunStatus } from "#/sdk/generated/model/workflowRunStatus";
+import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
+import type { WorkflowRunStatus } from "@tz-ps-composer/sdk/generated/model/workflowRunStatus";
 import { StatusPill, type Tone } from "#/ui/components/status";
 
 const TONE: Record<WorkflowRunStatus, Tone> = {

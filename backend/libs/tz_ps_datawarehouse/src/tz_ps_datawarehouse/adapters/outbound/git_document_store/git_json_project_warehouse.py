@@ -310,23 +310,33 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
 
     def get(self, name: str) -> ProjectRecord:
         segment = encode_project_segment(name)
+        if name == RESERVED_PROJECT:
+            return self._commit_the_reserved_project_if_absent(segment)
         current_sha = _git.find_ref_sha(
             self._root, GitJsonProjectWarehouse.build_project_current_ref(segment)
         )
         if current_sha is None:
-            if name == RESERVED_PROJECT:
-                # Unguarded: this is a read, and two readers racing to materialize the
-                # reserved project write the same body, so neither may be refused.
-                record = self._commit_project(
-                    ProjectModel(name=RESERVED_PROJECT),
-                    title="Materialize unassigned project",
-                    expected=None,
-                )
-                logger.info("materialized the reserved unassigned project")
-                return record
             raise_logged(logger, ProjectNotFoundError(name))
         logger.debug("read project %r", name)
         return self._read_record_at_commit(segment, current_sha)
+
+    def _commit_the_reserved_project_if_absent(self, segment: str) -> ProjectRecord:
+        # Looked up under the lock, so a reader waits for a materialize in progress
+        # rather than committing a second version, or answering once the ref has moved
+        # while the mirror publish is still being written.
+        ref = GitJsonProjectWarehouse.build_project_current_ref(segment)
+        with self._mirror.hold(RESERVED_PROJECT):
+            current_sha = _git.find_ref_sha(self._root, ref)
+            if current_sha is not None:
+                logger.debug("read project %r", RESERVED_PROJECT)
+                return self._read_record_at_commit(segment, current_sha)
+            record = self._commit_project(
+                ProjectModel(name=RESERVED_PROJECT),
+                title="Materialize unassigned project",
+                expected=None,
+            )
+        logger.info("materialized the reserved unassigned project")
+        return record
 
     def _read_project_at_commit(self, segment: str, commit_sha: str) -> ProjectModel:
         content = self._reads.read_blob_at_path(commit_sha, f"{segment}.json")
@@ -387,8 +397,8 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return True
 
     def _list_refs_naming(self, name: str) -> list[str]:
-        """Every ref the project and its networks hold, and every attempt ref naming one of
-        their versions."""
+        """Every ref the project and its networks hold, and every attempt ref and run values
+        ref naming one of their versions."""
         segment = encode_project_segment(name)
         attempts_prefix = GitJsonNetworkWarehouse.build_attempt_refs_prefix()
         listed = _git.list_refs(
@@ -396,12 +406,20 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             f"{GitJsonProjectWarehouse.build_projects_ref()}{segment}/",
             f"{GitJsonNetworkWarehouse.build_networks_ref()}{segment}/",
             attempts_prefix,
+            _git.RUN_VALUES_REFS_PREFIX,
         )
-        held = [(ref, sha) for ref, sha in listed if not ref.startswith(attempts_prefix)]
-        shas = {sha for _, sha in held}
-        return [ref for ref, _ in held] + [
-            ref for ref, sha in listed if ref.startswith(attempts_prefix) and sha in shas
+        held = [
+            (ref, sha)
+            for ref, sha in listed
+            if not ref.startswith((attempts_prefix, _git.RUN_VALUES_REFS_PREFIX))
         ]
+        shas = {sha for _, sha in held}
+        added = _git.list_run_values_refs_naming(listed, shas)
+        return (
+            [ref for ref, _ in held]
+            + [ref for ref, sha in listed if ref.startswith(attempts_prefix) and sha in shas]
+            + [ref for ref, _ in added]
+        )
 
     def exists(self, name: str) -> bool:
         if name == RESERVED_PROJECT:

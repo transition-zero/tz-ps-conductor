@@ -1,6 +1,6 @@
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import Papa from "papaparse";
 import { guardFormula } from "#/lib/formula-guard";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import { gridFields } from "../grid/grid-fields";
 
 // No port-family member: a family is open-ended, so a row that needs one adds its
