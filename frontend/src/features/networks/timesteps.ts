@@ -120,6 +120,9 @@ export function labelTime(value: string): number | undefined {
 		return at;
 	}
 	const [hours = 0, minutes = 0] = offset.slice(1).split(":").map(Number);
+	if (hours > 23 || minutes > 59) {
+		return undefined;
+	}
 	const sign = offset.startsWith("-") ? -1 : 1;
 	return at - sign * (hours * HOUR + minutes * MINUTE);
 }

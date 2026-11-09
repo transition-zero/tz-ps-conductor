@@ -18,3 +18,21 @@ test.each([
 	// Assert
 	expect(spacing).toEqual({ hours });
 });
+
+test.each([
+	["an impossible date", "2030-02-30"],
+	["an hour past 23", "2030-01-01T25:00"],
+	["a minute past 59", "2030-01-01T00:99"],
+	["a second past 59", "2030-01-01 00:00:60"],
+	["an offset hour past 23", "2030-01-01T00:00+99:00"],
+	["an offset minute past 59", "2030-01-01T00:00+00:99"],
+])("no weightings from the spacing of a label with %s", (_, bad) => {
+	// Act
+	const spacing = weightingsFromSpacing([bad, "2030-12-31T00:00"]);
+
+	// Assert
+	expect(spacing).toEqual({
+		problem:
+			"The snapshots must be dates and times to set weightings from their spacing.",
+	});
+});
