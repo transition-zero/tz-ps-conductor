@@ -69,9 +69,9 @@ test("a feature with a raw colour and an arbitrary value fails", () => {
 	]);
 });
 
-test("the same file in src/components passes", () => {
+test("the same file in src/ui passes", () => {
 	// Arrange
-	const file = "src/components/ui/fixture.tsx";
+	const file = "src/ui/fixture.tsx";
 
 	// Act
 	const categories = lint(file, RESTYLED);
@@ -91,14 +91,71 @@ test("a Lucide icon in a feature passes", () => {
 	expect(categories).toEqual([]);
 });
 
-test("src/components importing a route fails", () => {
+test("src/ui importing a route fails", () => {
 	// Arrange
-	const file = "src/components/ui/fixture.tsx";
+	const file = "src/ui/fixture.tsx";
 
 	// Act
 	const categories = lint(
 		file,
 		`import { Route } from "@/routes/__root";\nexport const Fixture = Route;`,
+	);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+});
+
+test("the same file in src/components fails", () => {
+	// Arrange
+	const file = "src/components/fixture.tsx";
+
+	// Act
+	const categories = lint(file, RESTYLED);
+
+	// Assert
+	expect(categories).toEqual([
+		"lint/nursery/noTailwindArbitraryValue",
+		"lint/nursery/noTailwindRawColors",
+		"lint/nursery/noTailwindRestyledComponents",
+	]);
+});
+
+test("src/ui importing @/lib/utils passes", () => {
+	// Arrange
+	const file = "src/ui/fixture.tsx";
+
+	// Act
+	const categories = lint(
+		file,
+		`import { cn } from "@/lib/utils";\nexport const Fixture = cn;`,
+	);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
+test("src/ui importing the rest of src/lib fails", () => {
+	// Arrange
+	const file = "src/ui/fixture.tsx";
+
+	// Act
+	const categories = lint(
+		file,
+		`import { format } from "@/lib/format";\nexport const Fixture = format;`,
+	);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+});
+
+test("importing cn from the package fails", () => {
+	// Arrange
+	const file = "src/features/projects/fixture.tsx";
+
+	// Act
+	const categories = lint(
+		file,
+		`import { cn } from "cn";\nexport const Fixture = cn;`,
 	);
 
 	// Assert

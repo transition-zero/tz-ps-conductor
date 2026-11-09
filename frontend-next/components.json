@@ -16,9 +16,9 @@
   "menuAccent": "subtle",
   "aliases": {
     "components": "@/components",
-    "ui": "@/components/ui",
-    "utils": "@/components/lib/utils",
-    "lib": "@/components/lib",
-    "hooks": "@/components/hooks"
+    "ui": "@/ui",
+    "utils": "@/lib/utils",
+    "lib": "@/lib",
+    "hooks": "@/hooks"
   }
 }

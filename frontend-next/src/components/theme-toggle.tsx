@@ -1,15 +1,11 @@
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { useLingui } from "@lingui/react/macro";
-import { cn } from "cn";
 import { ContrastIcon, type LucideIcon, MoonIcon, SunIcon } from "lucide-react";
 import { useId } from "react";
-import { Button } from "@/components/ui/button";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { type Theme, useTheme } from "./theme-provider";
 
 const ICONS: Record<Theme, LucideIcon> = {
@@ -21,7 +17,7 @@ const ICONS: Record<Theme, LucideIcon> = {
 // Hovering a `group/theme` turns the sun's rays, rocks the moon back and swings the
 // contrast icon's filled half to the other side.
 const MOTION =
-	"motion-safe:transition-transform motion-safe:duration-450 motion-safe:ease-[cubic-bezier(0.34,1.4,0.64,1)]";
+	"motion-safe:transition-transform motion-safe:duration-flourish motion-safe:ease-spring";
 const HOVER: Record<Theme, string> = {
 	light:
 		"motion-safe:group-hover/theme:rotate-45 motion-safe:group-hover/theme:scale-106",
@@ -81,7 +77,7 @@ function MiniApp({ look }: { look: (typeof LOOK)["light"] }) {
 function ThemePreview({ theme }: { theme: Theme }) {
 	const clip = useId();
 	return (
-		<svg viewBox="0 0 72 48" className="block aspect-[3/2] w-full" aria-hidden>
+		<svg viewBox="0 0 72 48" className="block aspect-3/2 w-full" aria-hidden>
 			{theme === "system" ? (
 				<>
 					<defs>
@@ -120,63 +116,63 @@ function ThemeToggle() {
 						size="icon"
 						aria-label={t`Theme`}
 						title={t`Theme`}
-						className="group/theme text-foreground-secondary"
+						className="group/theme"
 					/>
 				}
 			>
 				<TriggerIcon
-					className={cn("size-[17px]", MOTION, HOVER[theme])}
+					className={cn("size-4", MOTION, HOVER[theme])}
 					strokeWidth={1.75}
 				/>
 			</PopoverTrigger>
-			<PopoverContent
-				align="end"
-				sideOffset={6}
-				className="w-80 gap-0 rounded-[10px] border border-border-strong p-2 shadow-float ring-0"
-			>
-				<RadioGroup
-					value={theme}
-					onValueChange={(next) => setTheme(next as Theme)}
-					aria-label={t`Theme`}
-					className="grid grid-cols-3 gap-3 p-1.5"
-				>
-					{options.map(([id, label]) => {
-						const on = theme === id;
-						const Icon = ICONS[id];
-						return (
-							<Radio.Root
-								key={id}
-								value={id}
-								className="group/theme flex flex-col items-center gap-2 rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-							>
-								<span
-									className={cn(
-										"block w-full overflow-hidden rounded-lg ring-1 transition-shadow",
-										on
-											? "ring-2 ring-brand ring-offset-2 ring-offset-muted"
-											: "ring-border-strong group-hover/theme:ring-foreground/30",
-									)}
+			<PopoverContent align="end" sideOffset={6} className="w-80">
+				<div className="p-2.5">
+					<RadioGroup
+						value={theme}
+						onValueChange={(next) => setTheme(next as Theme)}
+						aria-label={t`Theme`}
+						render={<div className="grid grid-cols-3 gap-3" />}
+					>
+						{options.map(([id, label]) => {
+							const on = theme === id;
+							const Icon = ICONS[id];
+							return (
+								<Radio.Root
+									key={id}
+									value={id}
+									render={
+										<span className="group/theme flex cursor-pointer flex-col items-center gap-2" />
+									}
 								>
-									<ThemePreview theme={id} />
-								</span>
-								<span
-									className={cn(
-										"flex items-center gap-1.5 text-[12.5px]",
-										on
-											? "font-medium text-foreground"
-											: "text-foreground-secondary group-hover/theme:text-foreground",
-									)}
-								>
-									<Icon
-										className={cn("size-3", MOTION, HOVER[id])}
-										strokeWidth={2}
-									/>
-									{label}
-								</span>
-							</Radio.Root>
-						);
-					})}
-				</RadioGroup>
+									<span
+										className={cn(
+											"block w-full overflow-hidden rounded-lg ring-1 transition-shadow",
+											on
+												? "ring-2 ring-brand ring-offset-2 ring-offset-popover"
+												: "ring-border-strong group-hover/theme:ring-foreground/30",
+										)}
+									>
+										<ThemePreview theme={id} />
+									</span>
+									<span
+										className={cn(
+											"flex items-center gap-1.5 text-xs",
+											on
+												? "font-medium text-foreground"
+												: "text-foreground-secondary group-hover/theme:text-foreground",
+										)}
+									>
+										<Icon
+											className={cn("size-3", MOTION, HOVER[id])}
+											strokeWidth={2}
+										/>
+										{label}
+									</span>
+								</Radio.Root>
+							);
+						})}
+					</RadioGroup>
+				</div>
 			</PopoverContent>
 		</Popover>
 	);

@@ -62,6 +62,7 @@
 	--radius-toolbar: 0.75rem;
 	--radius-float: 1.25rem;
 	--radius-badge: 9999px;
+	--shadow-float: var(--float-shadow);
 }
 
 /* The same in both modes: sizes, elevation, motion and layering. */
@@ -72,18 +73,20 @@
 	--spacing-header: 4rem;
 	--spacing-shell-top: 3rem;
 	--spacing-tab-row: 2.875rem;
-	--shadow-float:
-		0 0 0 1px rgb(28 25 23 / 4%), 0 2px 6px rgb(28 25 23 / 4%),
-		0 4px 12px rgb(28 25 23 / 8%);
 	--shadow-segment: 0 1px 2px rgb(0 0 0 / 6%), 0 2px 8px rgb(0 0 0 / 7%);
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
+	--ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 	--transition-duration-fast: 120ms;
 	--transition-duration-base: 200ms;
+	--transition-duration-flourish: 450ms;
 	--z-index-overlay: 50;
 }
 
 :root {
 	color-scheme: light;
+	--float-shadow:
+		0 0 0 1px rgb(28 25 23 / 4%), 0 2px 6px rgb(28 25 23 / 4%),
+		0 4px 12px rgb(28 25 23 / 8%);
 	--radius: 0.5rem;
 	--background: #f5f5f4;
 	--foreground: #1c1917;
@@ -132,7 +135,7 @@
 
 .dark {
 	color-scheme: dark;
-	--shadow-float:
+	--float-shadow:
 		0 0 0 1px rgb(255 255 255 / 6%), 0 4px 12px rgb(0 0 0 / 50%),
 		0 8px 24px rgb(0 0 0 / 50%);
 	--background: #121212;
