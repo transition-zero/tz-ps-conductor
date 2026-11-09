@@ -1,5 +1,5 @@
 import type { ParserRuleContext, Token } from "antlr4ng";
-import { findArityMessage, isInGroup } from "./functions";
+import { findArityMessage, isInGroup, resolveAlias } from "./functions";
 import {
 	type ArgumentsContext,
 	type ComparisonContext,
@@ -620,7 +620,7 @@ function buildCall(
 	}
 	return {
 		kind: "call",
-		fn: name.getText(),
+		fn: resolveAlias(name.getText()),
 		args,
 		over,
 		position: start(name),

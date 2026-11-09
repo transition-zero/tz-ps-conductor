@@ -48,8 +48,15 @@ export function listConstraintFunctions(): string[] {
 	);
 }
 
+const ALIASES: Record<string, string> = table.aliases;
+
+/** An alias is a function's old name, kept so that saved expressions still read. */
+export function resolveAlias(name: string): string {
+	return ALIASES[name] ?? name;
+}
+
 export function signatureOf(name: string): FunctionSignature | undefined {
-	return SIGNATURES[name];
+	return SIGNATURES[resolveAlias(name)];
 }
 
 export function isInGroup(group: FunctionGroup, name: string): boolean {

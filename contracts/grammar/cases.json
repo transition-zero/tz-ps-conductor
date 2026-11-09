@@ -1262,6 +1262,13 @@
         }
       },
       {
+        "text": "sum(Generator.p) <= 5 * hours()",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
         "text": "total_timestep_weight(Generator.p) >= 1",
         "refusal": {
           "position": 0,
@@ -1463,6 +1470,13 @@
       },
       {
         "text": "objective() / total_timestep_weight()",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "objective() / hours()",
         "shape": {
           "components": false,
           "time": false

@@ -107,6 +107,9 @@
       "description": "The objective value of the solve."
     }
   },
+  "aliases": {
+    "hours": "total_timestep_weight"
+  },
   "results": [
     "optimal_capacity",
     "installed_capacity",

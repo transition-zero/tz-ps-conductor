@@ -104,11 +104,3 @@ def test_changing_a_functions_arguments_in_the_table_changes_its_arity_refusal(
 
     # Assert
     assert message == "`total_timestep_weight` takes one value."
-
-
-def test_hours_is_refused_as_an_unknown_function() -> None:
-    # Act
-    message = _refusal_of("objective() / hours()")
-
-    # Assert
-    assert message == "There is no function `hours`."

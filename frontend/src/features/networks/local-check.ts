@@ -107,11 +107,14 @@ export function useLocalCheck({
 			if (known !== true) {
 				return known === false ? [type] : [];
 			}
-			if (mode === "constraint" && step === undefined) {
-				const held = vocabulary.some(
+			if (
+				mode === "constraint" &&
+				step === undefined &&
+				vocabulary.some(
 					({ name }) => name === `${type.name}.${attribute?.name}`,
-				);
-				return attribute === undefined || held ? [] : [attribute];
+				)
+			) {
+				return [];
 			}
 			if (types === undefined) {
 				return [];

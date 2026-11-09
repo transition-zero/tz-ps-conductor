@@ -51,6 +51,11 @@ def _load_table() -> Mapping[str, Any]:
     return cast(Mapping[str, Any], json.loads(text))
 
 
+def resolve_alias(name: str) -> str:
+    """An alias is a function's old name, kept so that saved expressions still read."""
+    return cast(str, _load_table()["aliases"].get(name, name))
+
+
 def find_function(name: str) -> FunctionSignature | None:
     held = _load_table()["functions"].get(name)
     if held is None:

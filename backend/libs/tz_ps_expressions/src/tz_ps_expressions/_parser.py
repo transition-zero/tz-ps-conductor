@@ -11,6 +11,7 @@ from antlr4 import CommonTokenStream, InputStream, Token
 from antlr4.error.ErrorListener import ErrorListener
 from antlr4.tree.Tree import TerminalNode
 
+from tz_ps_expressions._functions import resolve_alias
 from tz_ps_expressions._generated.ExpressionLexer import ExpressionLexer
 from tz_ps_expressions._generated.ExpressionParser import ExpressionParser
 from tz_ps_expressions._messages import END_TOKEN, build_refusal_message, build_syntax_message
@@ -296,7 +297,14 @@ def _build_call(name: Any, node: Any, end: int) -> Call:
         else:
             over = argument.name().getText()
             over_position = argument.name().start.start
-    return Call(name.getText(), tuple(arguments), name.start.start, over, over_position, end=end)
+    return Call(
+        resolve_alias(name.getText()),
+        tuple(arguments),
+        name.start.start,
+        over,
+        over_position,
+        end=end,
+    )
 
 
 def _build_reference(type_name: Any, node: Any, end: int) -> Quantity | Selection:

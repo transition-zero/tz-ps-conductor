@@ -148,6 +148,7 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 				unit: "MW",
 				display_name: "Nominal power",
 			}),
+			field("capital_cost", { unit: "currency/MW" }),
 			field("p", {
 				is_output: true,
 				kind: "variable",
@@ -1811,6 +1812,23 @@ test("a type or an attribute the vocabulary does not hold is coloured as an erro
 
 	// Assert
 	await waitFor(() => expect(unknownNames(box)).toEqual(["Generatr", "pp"]));
+});
+
+test("an input the type holds that the vocabulary does not, as it does not vary over time, is not coloured as an error", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const held = holdChecks();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(box, "Generator.capital_cost <= 5");
+	await waitFor(() => expect(held).toHaveLength(1));
+	held[0]?.answer([]);
+
+	// Assert
+	await waitFor(() => expect(unknownNames(box)).toEqual([]));
+	expect(box).not.toHaveAttribute("aria-invalid");
 });
 
 test("typing fast sends one check and reads each named type's fields once", async () => {

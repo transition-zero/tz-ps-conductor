@@ -249,8 +249,9 @@ constant beside the objective, so `objective()` is the total however the run cal
 `optimize` (`_optimize_call.py:35`).
 
 (2026-11-08): `hours()` was renamed `total_timestep_weight()`. It sums the timestep
-weightings, which may be unit weights on daily steps, so "hours" was wrong, and so is the unit `h`: its unit is `unitless`. `hours()` is now an
-unknown function, with no alias.
+weightings, which may be unit weights on daily steps, so "hours" was wrong, and so is the unit `h`: its unit is `unitless`. `hours()` stays as an
+alias of `total_timestep_weight()`, in `aliases` in `functions.json`, so saved expressions
+still check; completion offers only the new name.
 
 ### 7. Name shorthand — **Decided**
 
