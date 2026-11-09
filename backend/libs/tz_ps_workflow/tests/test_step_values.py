@@ -353,6 +353,8 @@ def test_add_step_refuses_a_model_that_no_step_module_defines() -> None:
 
 
 _MODEL_STEPS = """\
+from enum import StrEnum
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from tz_ps_composer import Network
@@ -371,6 +373,14 @@ class Tagged(BaseModel):
 
 class Aliased(BaseModel):
     kind: str = Field(alias="type")
+
+
+class Cost(BaseModel):
+    ratio: float = 0
+
+
+class Dollar(StrEnum):
+    VAR = "$var"
 
 
 @step(name="models.describe", version=1)
@@ -398,3 +408,33 @@ def test_add_step_refuses_a_model_that_the_generated_module_cannot_give_back(
 
     with pytest.raises(UnsupportedValueError, match=f"'describe'.*{class_name}"):
         _start_workflow().add_step("describe", models.describe, description=model)
+
+
+def test_add_step_refuses_a_dict_whose_enum_key_has_a_value_that_starts_with_a_dollar(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    models = build_step_module("model_steps", _MODEL_STEPS)
+
+    with pytest.raises(UnsupportedValueError, match=r"'describe'.*not a str that starts with '\$'"):
+        _start_workflow().add_step("describe", models.describe, description={models.Dollar.VAR: 1})
+
+
+@pytest.mark.parametrize(
+    ("ratio", "expected"),
+    [(0.0, "description=Cost(ratio=0.0)"), (None, "description=Cost()")],
+    ids=["a-float-equal-to-an-int-default", "the-default-itself"],
+)
+def test_a_model_field_is_left_out_only_when_it_holds_its_default_of_the_same_type(
+    build_step_module: Callable[[str, str], types.ModuleType],
+    tmp_path: Path,
+    ratio: float | None,
+    expected: str,
+) -> None:
+    models = build_step_module("model_steps", _MODEL_STEPS)
+    cost = models.Cost() if ratio is None else models.Cost(ratio=ratio)
+
+    _start_workflow().add_step("describe", models.describe, description=cost).write(
+        tmp_path / "one_model.py"
+    )
+
+    assert ast.unparse(_list_calls(tmp_path / "one_model.py")["describe"].keywords[0]) == expected
