@@ -7,14 +7,7 @@ export const cn = createCn({
 		theme: {
 			shadow: ["float", "segment"],
 			radius: ["panel", "toolbar", "float", "badge"],
-			spacing: [
-				"control",
-				"control-sm",
-				"row",
-				"header",
-				"shell-top",
-				"tab-row",
-			],
+			spacing: ["row", "header", "shell-top", "tab-row"],
 			ease: ["standard", "spring"],
 		},
 		classGroups: {

@@ -23,51 +23,94 @@ const HOVER: Record<Theme, string> = {
 	system: "motion-safe:group-hover/theme:rotate-180",
 };
 
-// Fixed colours: each tile shows its theme whatever the app is in now.
-const LOOK = {
-	light: {
-		bg: "#f6f5f3",
-		panel: "#ffffff",
-		line: "#e7e5e2",
-		bar: "#d6d3cf",
-		ink: "#a8a29e",
-		accent: "#4353ff",
-	},
-	dark: {
-		bg: "#151515",
-		panel: "#1f1f1f",
-		line: "#2c2c2c",
-		bar: "#3a3a3a",
-		ink: "#5c5c5c",
-		accent: "#ffb405",
-	},
-};
-
-function MiniApp({ look }: { look: (typeof LOOK)["light"] }) {
+// Each tile sets its own theme class, so it shows that theme whatever the app is in.
+function MiniApp({ theme }: { theme: "light" | "dark" }) {
 	return (
-		<g>
-			<rect width="72" height="48" fill={look.bg} />
-			<rect x="0" y="0" width="18" height="48" fill={look.panel} />
-			<rect x="18" y="0" width="0.6" height="48" fill={look.line} />
-			<rect x="4" y="6" width="10" height="2.4" rx="1.2" fill={look.accent} />
-			<rect x="4" y="12" width="9" height="2" rx="1" fill={look.bar} />
-			<rect x="4" y="17" width="7" height="2" rx="1" fill={look.bar} />
-			<rect x="4" y="22" width="8" height="2" rx="1" fill={look.bar} />
+		<g className={theme}>
+			<rect width="72" height="48" className="fill-background" />
+			<rect x="0" y="0" width="18" height="48" className="fill-card" />
+			<rect x="18" y="0" width="0.6" height="48" className="fill-border" />
+			<rect
+				x="4"
+				y="6"
+				width="10"
+				height="2.4"
+				rx="1.2"
+				className="fill-brand"
+			/>
+			<rect
+				x="4"
+				y="12"
+				width="9"
+				height="2"
+				rx="1"
+				className="fill-border-strong"
+			/>
+			<rect
+				x="4"
+				y="17"
+				width="7"
+				height="2"
+				rx="1"
+				className="fill-border-strong"
+			/>
+			<rect
+				x="4"
+				y="22"
+				width="8"
+				height="2"
+				rx="1"
+				className="fill-border-strong"
+			/>
 			<rect
 				x="23"
 				y="6"
 				width="44"
 				height="37"
 				rx="3"
-				fill={look.panel}
-				stroke={look.line}
+				className="fill-card stroke-border"
 				strokeWidth="0.6"
 			/>
-			<rect x="27" y="11" width="16" height="2.4" rx="1.2" fill={look.ink} />
-			<rect x="27" y="18" width="36" height="1.8" rx="0.9" fill={look.bar} />
-			<rect x="27" y="23" width="30" height="1.8" rx="0.9" fill={look.bar} />
-			<rect x="27" y="28" width="33" height="1.8" rx="0.9" fill={look.bar} />
-			<rect x="27" y="33" width="24" height="1.8" rx="0.9" fill={look.bar} />
+			<rect
+				x="27"
+				y="11"
+				width="16"
+				height="2.4"
+				rx="1.2"
+				className="fill-foreground-faint"
+			/>
+			<rect
+				x="27"
+				y="18"
+				width="36"
+				height="1.8"
+				rx="0.9"
+				className="fill-border-strong"
+			/>
+			<rect
+				x="27"
+				y="23"
+				width="30"
+				height="1.8"
+				rx="0.9"
+				className="fill-border-strong"
+			/>
+			<rect
+				x="27"
+				y="28"
+				width="33"
+				height="1.8"
+				rx="0.9"
+				className="fill-border-strong"
+			/>
+			<rect
+				x="27"
+				y="33"
+				width="24"
+				height="1.8"
+				rx="0.9"
+				className="fill-border-strong"
+			/>
 		</g>
 	);
 }
@@ -83,13 +126,13 @@ function ThemePreview({ theme }: { theme: Theme }) {
 							<rect x="36" y="0" width="36" height="48" />
 						</clipPath>
 					</defs>
-					<MiniApp look={LOOK.light} />
+					<MiniApp theme="light" />
 					<g clipPath={`url(#${clip})`}>
-						<MiniApp look={LOOK.dark} />
+						<MiniApp theme="dark" />
 					</g>
 				</>
 			) : (
-				<MiniApp look={LOOK[theme]} />
+				<MiniApp theme={theme} />
 			)}
 		</svg>
 	);
