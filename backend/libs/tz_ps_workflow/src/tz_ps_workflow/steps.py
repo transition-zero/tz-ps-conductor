@@ -150,8 +150,8 @@ def update_component(
     label="Solve",
     group="Model",
     description=(
-        "Solves the network and gives the solved network and its objective, but an infeasible "
-        "solve stops the run unless on_infeasible is CONTINUE."
+        "Solves the network and gives the solved network and its objective. A failed solve "
+        "stops the run, except an infeasible solve when on_infeasible is CONTINUE."
     ),
 )
 async def solve(
