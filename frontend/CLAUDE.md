@@ -315,6 +315,8 @@ Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrappe
   "Go to Projects" (Projects is the page's name).
 - British spelling.
 - Dates as `d MMM yyyy` ("26 Sep 2026"), through `formatDate` in `src/lib/format-date.ts`.
+- Timestep labels, and the time axis summary that shows them, are simplified ISO: `YYYY-MM-DD HH:MM`,
+  with `:SS` only when the seconds are not zero.
 - Toasts are one short sentence with a full stop: "Created Iberia 2035.".
 - The reserved project is `_unassigned` on the wire and `<No Project>` on screen. Never
   show the token. `projectLabel` and `isReservedProject` in
