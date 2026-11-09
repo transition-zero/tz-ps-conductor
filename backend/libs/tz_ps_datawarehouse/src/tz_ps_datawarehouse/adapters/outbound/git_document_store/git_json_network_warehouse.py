@@ -43,6 +43,7 @@ from tz_ps_models import (
     ComponentSelection,
     CopiedFrom,
     FloatArray,
+    MeasureFailure,
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
@@ -85,8 +86,11 @@ from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     RUN_VALUES_FILE,
     copy_run_values,
+    read_measure_failures,
     read_run_value_names,
     read_run_value_table,
+    write_measure_failures,
+    write_merged_run_values,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -1544,6 +1548,77 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         logger.debug("read the run values of network %r (project %r)", key.name, key.project)
         return table
 
+    def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        self._write_run_values_successor(
+            key,
+            version_id,
+            lambda held, fresh: write_merged_run_values(held, run_values, fresh, self._limits),
+        )
+        logger.info(
+            "added run values to version %s of network %r (project %r)",
+            version_id,
+            key.name,
+            key.project,
+        )
+
+    def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        self._write_run_values_successor(
+            key,
+            version_id,
+            lambda held, fresh: write_measure_failures(held, failures, fresh, self._limits),
+        )
+        logger.info(
+            "recorded %d measure failure(s) on version %s of network %r (project %r)",
+            len(failures),
+            version_id,
+            key.name,
+            key.project,
+        )
+
+    def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        commit_sha = self._get_commit_sha(key, version_id)
+        with TemporaryDirectory() as scratch:
+            return read_measure_failures(
+                _git.find_run_values(self._root, commit_sha, Path(scratch)), self._limits
+            )
+
+    def _write_run_values_successor(
+        self, key: NetworkKey, version_id: VersionId, write: Callable[[Path | None, Path], None]
+    ) -> None:
+        """``write`` takes the version's run values file and writes its successor."""
+        commit_sha = self._get_commit_sha(key, version_id)
+        expected = _git.find_run_values_ref_sha(self._root, commit_sha)
+        with TemporaryDirectory() as scratch:
+            fresh = Path(scratch) / "fresh.parquet"
+            write(_git.find_run_values(self._root, commit_sha, Path(scratch)), fresh)
+            self._write_after_any_pending_rename(
+                lambda: self._write_run_values_ref(key, commit_sha, fresh, expected)
+            )
+
+    def _write_run_values_ref(
+        self, key: NetworkKey, commit_sha: str, run_values: Path, expected: str
+    ) -> None:
+        """Under the lock a delete holds, so no ref outlives its version, and a merge
+        that read the run values another write has since replaced raises."""
+        with self._mirror.hold(key):
+            refs = self._read_refs_of(key, commit_sha)
+            if self._is_a_rename_pending(key, refs):
+                raise _PendingRenameError(key.project)
+            current_sha = self._find_current_sha(key, refs)
+            if current_sha is None:
+                raise_logged(logger, NetworkNotFoundError(key))
+            if not self._has_version(key, VersionId(commit_sha), refs):
+                raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
+            _git.write_run_values_ref(self._root, commit_sha, run_values, expected=expected)
+            if current_sha == commit_sha:
+                self._publish_version(key, *_build_segments(key), commit_sha)
+
     def list_versions(
         self,
         key: NetworkKey,
@@ -1602,7 +1677,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         project, name = _build_segments(key)
         with self._mirror.hold(key):
             held = self._read_whole_namespace_of(
-                key, GitJsonNetworkWarehouse.build_attempt_refs_prefix()
+                key,
+                GitJsonNetworkWarehouse.build_attempt_refs_prefix(),
+                _git.RUN_VALUES_REFS_PREFIX,
             )
             if self._is_a_rename_pending(key, held):
                 raise _PendingRenameError(key.project)
@@ -1633,7 +1710,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 raise_logged(logger, VersionHasDerivedVersionsError(key, version_id, derived_count))
 
             _git.delete_refs(
-                self._root, [version_ref, *self._list_attempt_refs_naming({target_sha}, held)]
+                self._root, [version_ref, *self._list_refs_going_with({target_sha}, held)]
             )
 
     def delete(self, key: NetworkKey) -> None:
@@ -1650,7 +1727,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         project, name = _build_segments(key)
         with self._mirror.hold(key):
             held = self._read_whole_namespace_of(
-                key, GitJsonNetworkWarehouse.build_attempt_refs_prefix()
+                key,
+                GitJsonNetworkWarehouse.build_attempt_refs_prefix(),
+                _git.RUN_VALUES_REFS_PREFIX,
             )
             # Before any ref is acted on: a rename stopped before its ref transaction still
             # holds them under the old name, and its roll-forward expects every one.
@@ -1673,7 +1752,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     *(ref for ref, _ in version_refs),
                     current_ref,
                     _git.build_network_mirror_ref(project, name),
-                    *self._list_attempt_refs_naming({sha for _, sha in version_refs}, held),
+                    *self._list_refs_going_with({sha for _, sha in version_refs}, held),
                 ],
             )
 
@@ -1722,14 +1801,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return _git_network_rename.read_aliases(self._root)
 
     @staticmethod
-    def _list_attempt_refs_naming(shas: set[str], refs: _git.RefSnapshot) -> list[str]:
+    def _list_refs_going_with(shas: set[str], refs: _git.RefSnapshot) -> list[str]:
         """An attempt ref outliving the version it names would answer a replayed publish
         with a version id no read can resolve, so the two go together."""
-        return [
+        attempts = [
             ref
             for ref, sha in refs.list_under(GitJsonNetworkWarehouse.build_attempt_refs_prefix())
             if sha in shas
         ]
+        added = _git.list_run_values_refs_naming(refs.list_under(_git.RUN_VALUES_REFS_PREFIX), shas)
+        return [*attempts, *(ref for ref, _ in added)]
 
     def exists(self, key: NetworkKey) -> bool:
         project, name = _build_segments(key)

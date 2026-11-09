@@ -11,6 +11,11 @@ class ImportStepsNotBoundError(RuntimeError):
         super().__init__("the durable runtime was started with no import steps to run")
 
 
+class MeasuresStepsNotBoundError(RuntimeError):
+    def __init__(self) -> None:
+        super().__init__("the durable runtime was started with no measures backfill to run")
+
+
 class SystemDatabaseMismatchError(RuntimeError):
     def __init__(self, launched_url: str, requested_url: str) -> None:
         super().__init__(

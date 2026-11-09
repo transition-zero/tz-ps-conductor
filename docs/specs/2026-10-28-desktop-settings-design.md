@@ -77,7 +77,8 @@ Design items 2–4 are built in part 1's PR, not in the settings window's.
 3. **Parallel solves (`durable.worker_concurrency`) default to 2,** not 4.
 4. **The backend computes the default,** not the desktop app. When no
    `compute.solve_memory_limit_bytes` is set, it is 80% of the memory the process can see,
-   divided by `durable.worker_concurrency`, and at least min(4 GiB, 80% of that memory).
+   divided by `durable.worker_concurrency` plus one (the measures backfill's process), and at
+   least min(4 GiB, 80% of that memory).
    - In a container, "the memory it can see" is the cgroup limit: v2 `memory.max`, v1
      `memory.limit_in_bytes`. Otherwise it is the machine's total.
    - `compute.memory_limit_bytes` must stay below the solve limit, as
@@ -147,10 +148,10 @@ and after the number of parallel solves changes.
 
 5. **The window's preview reads `os.totalmem()`.** The desktop app's backend runs on the
    same machine, so no endpoint is needed. It shows decimal GB to one decimal place.
-   - **The rule:** per solve = max(fraction × memory ÷ solves at once, min(4 GiB, 80% of
+   - **The rule:** per solve = max(fraction × memory ÷ (solves at once + 1), min(4 GiB, 80% of
      the memory)); query limit = min(1 GiB, per solve ÷ 4). The 80% in the floor is fixed,
      not the fraction (owner, 2026-10-28).
-   - When solves at once × per solve passes 80% of the memory, the Solving tab warns, for a
+   - When (solves at once + 1) × per solve passes 80% of the memory, the Solving tab warns, for a
      hand-set `compute.solve_memory_limit_bytes` too. When a
      solve would get less than 256 MiB, the count is refused on its control, as the backend
      refuses it at start.

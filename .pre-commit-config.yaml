@@ -135,6 +135,16 @@ repos:
         files: ^frontend/(.*\.(ts|tsx|js|jsx|json|css|html)|biome\.json)$
         pass_filenames: false
 
+  # --- Frontend-next (TS/React) -------------------------------------------
+  - repo: local
+    hooks:
+      - id: frontend-next-biome
+        name: frontend-next biome (lint + format)
+        entry: bash -c 'cd frontend-next && exec pnpm exec biome check --write'
+        language: system
+        files: ^frontend-next/(.*\.(ts|tsx|js|jsx|json|css|html)|biome\.json)$
+        pass_filenames: false
+
   # --- Desktop (Electron) -------------------------------------------------
   - repo: local
     hooks:

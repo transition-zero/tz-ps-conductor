@@ -87,6 +87,8 @@ import type {
   ListRunsParams,
   MeasureQuery,
   Run,
+  RunComparison,
+  RunComparisonQuery,
   RunCreate,
   RunLogPage,
   RunMeasures,
@@ -398,7 +400,97 @@ export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>
 
 
 
-export const getGetRunUrl = (id: string,) => {
+export const getCompareRunsUrl = () => {
+
+
+
+
+  return `/runs:compare`
+}
+
+/**
+ * Reads each run's measures as `POST /runs/{id}/measures:query` does and its
+ * network's current derived values as `GET /runs/{id}/derived-values` does,
+ * then lines them up by name, derived values ignoring case. Writes nothing.
+ * @summary Compare the measures and derived values of completed runs.
+ */
+export const compareRuns = async (runComparisonQuery: RunComparisonQuery, options?: Parameters<typeof customFetch>[1]): Promise<RunComparison> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<RunComparison>(getCompareRunsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(runComparisonQuery)
+  }
+);}
+
+
+
+
+
+export const getCompareRunsMutationKey = () => ['compareRuns'] as const;
+
+export const getCompareRunsMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof compareRuns>>, TError,CompareRunsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof compareRuns>>, TError,CompareRunsMutationVariables, TContext> => {
+
+const mutationKey = getCompareRunsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof compareRuns>>, CompareRunsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  compareRuns(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CompareRunsMutationResult = NonNullable<Awaited<ReturnType<typeof compareRuns>>>
+    export type CompareRunsMutationBody = RunComparisonQuery
+    export type CompareRunsMutationError = ErrorType<Error>
+    export type CompareRunsMutationVariables = {data: RunComparisonQuery}
+
+    /**
+ * @summary Compare the measures and derived values of completed runs.
+ */
+export const useCompareRuns = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof compareRuns>>, TError,CompareRunsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof compareRuns>>,
+        TError,
+        CompareRunsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCompareRunsMutationOptions(options), queryClient);
+    }
+    export const getGetRunUrl = (id: string,) => {
 
 
 
@@ -1211,7 +1303,9 @@ export const getQueryRunMeasuresUrl = (id: string,) => {
  * Sums the measures the run's solve computed per component into the groups
  * the body names, keeping the components its filters match, and answers
  * each measure with its unit. A run whose solve computed no measures
- * answers each measure with no rows. Writes nothing.
+ * answers each measure with no rows, and `measures_computing` names each
+ * one the measures backfill is still to compute, or `measures_unavailable`
+ * each one it could not work out, with why. Writes nothing.
  * @summary Query the measures a completed run computed, grouped and filtered.
  */
 export const queryRunMeasures = async (id: string,

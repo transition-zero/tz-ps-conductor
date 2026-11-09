@@ -24,6 +24,10 @@ logger = logging.getLogger(__name__)
 
 HANDOVER_PREFIX = "handover"
 
+MEASURES_PREFIX = "measures"
+"""Apart from ``HANDOVER_PREFIX``, so the start-up sweep of jobs' handovers never takes a
+run's measures handover, which belongs to no job."""
+
 _SEPARATOR = "/"
 
 _JOB_SEGMENT = 1
@@ -54,6 +58,14 @@ class HandoverSpace:
 
     def build_output_handover(self, job_id: str, attempt: int) -> NetworkHandover:
         prefix = f"{_build_job_prefix(job_id)}/{attempt}/output"
+        return self._build_handover_under(
+            prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
+        )
+
+    def build_measures_handover(self, run_id: str) -> NetworkHandover:
+        """Where a run's stored version is put to work out its measures. Derived from the
+        run alone, so a repeated attempt writes the same objects again."""
+        prefix = f"{MEASURES_PREFIX}{_SEPARATOR}{run_id}"
         return self._build_handover_under(
             prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
         )

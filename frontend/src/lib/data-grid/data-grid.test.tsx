@@ -10,6 +10,7 @@ import {
 	gridEdition,
 } from ".";
 import { gridTestId, stubGridWidth } from "./testing";
+import { gridTheme } from "./theme";
 
 interface Plant {
 	id: string;
@@ -193,6 +194,18 @@ test("a grid sized to its rows grows with them instead of scrolling", async () =
 	expect(container.querySelector(".ag-layout-auto-height")).not.toBeNull();
 });
 
+test("a grid sized to its rows has no minimum body height", () => {
+	// Act
+	const css = (
+		gridTheme as unknown as { _getParamsCss(): string }
+	)._getParamsCss();
+
+	// Assert
+	expect(css).toMatch(
+		/--ag-auto-height-min-body-height: var\(--ag-inherited-auto-height-min-body-height, 0(px)?\);/,
+	);
+});
+
 async function exportAs(item: string) {
 	await userEvent.click(screen.getByRole("button", { name: "Export" }));
 	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
@@ -286,18 +299,13 @@ describe("export", () => {
 
 		// Act
 		await exportAs("CSV (selected columns)");
-		await exportAs("JSON");
 
 		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(2));
+		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
 			'"name","Technology","Capacity"',
 			`"Alqueva","'=hydro","520"`,
 			'"Tarifa","","90"',
-		]);
-		expect(JSON.parse((await downloads[1]?.text) ?? "")).toEqual([
-			PLANTS[0],
-			PLANTS[2],
 		]);
 	});
 
@@ -334,56 +342,25 @@ describe("export", () => {
 		]);
 	});
 
-	test("JSON holds the rows the grid shows, in its order", async () => {
+	test("the Export menu offers CSV and no JSON", async () => {
 		// Arrange
 		renderWithQuery(
 			<DataGrid
 				columns={COLUMNS}
 				rows={PLANTS}
 				rowId={plantId}
-				filterPlaceholder="Filter…"
 				exportName="plants"
-			/>,
-		);
-		await screen.findByTestId(gridTestId.cell("p1", "name"));
-		await userEvent.type(screen.getByRole("textbox", { name: "Filter…" }), "d");
-		await waitFor(() =>
-			expect(
-				screen.queryByTestId(gridTestId.cell("p2", "name")),
-			).not.toBeInTheDocument(),
-		);
-
-		// Act
-		await exportAs("JSON");
-
-		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(downloads[0]?.fileName).toBe("plants.json");
-		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual([
-			PLANTS[0],
-			PLANTS[2],
-		]);
-	});
-
-	test("JSON holds what exportJson makes of each row", async () => {
-		// Arrange
-		renderWithQuery(
-			<DataGrid
-				columns={COLUMNS}
-				rows={PLANTS.slice(0, 1)}
-				rowId={plantId}
-				exportName="plants"
-				exportJson={(plant) => plant.name}
 			/>,
 		);
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 
 		// Act
-		await exportAs("JSON");
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
 
 		// Assert
-		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual(["Alqueva"]);
+		expect(
+			(await screen.findAllByRole("menuitem")).map((item) => item.textContent),
+		).toEqual(["CSV (selected columns)", "CSV (all columns)"]);
 	});
 
 	test("a grid with no export name offers no export", async () => {

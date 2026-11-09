@@ -256,6 +256,80 @@ def test_a_links_far_end_counts_its_flow_after_the_efficiency(
     assert sum(_series_of(written, "Link", "p0", "vic_discharger")) == pytest.approx(20.0, abs=1e-6)
 
 
+_TIE_LINE = {
+    "component_type": "Line",
+    "name": "tie",
+    "bus0": "VIC",
+    "bus1": "SA",
+    "s_nom": 100.0,
+    "x": 0.01,
+}
+
+_TIE_TRANSFORMER = {
+    "component_type": "Transformer",
+    "name": "tie",
+    "bus0": "VIC",
+    "bus1": "SA",
+    "s_nom": 100.0,
+    "x": 0.01,
+}
+
+
+@requires_pypsa
+@pytest.mark.parametrize("tie", [_TIE_LINE, _TIE_TRANSFORMER], ids=["line", "transformer"])
+@pytest.mark.parametrize(
+    ("attribute", "bound"), [("p0", "<= 5"), ("p1", ">= -5")], ids=["near end", "far end"]
+)
+def test_a_branch_flow_is_held_at_every_snapshot(
+    build_three_node_network: Callable[..., NetworkModel],
+    tie: dict[str, Any],
+    attribute: str,
+    bound: str,
+) -> None:
+    """The cheaper VIC gas feeds SA through the tie, so unconstrained its flow exceeds 5 at
+    some snapshot; p1 is minus p0 on a lossless branch, so both bounds hold p0 to 5."""
+    # Arrange
+    kind = tie["component_type"]
+    unconstrained = _series_of(_solve(build_three_node_network(extra=(tie,))), kind, "p0", "tie")
+    flow = ("flow", f'sum({kind}[bus0="VIC"].{attribute}, over=components) {bound}')
+
+    # Act
+    written = _solve(build_three_node_network(flow, extra=(tie,)))
+
+    # Assert
+    assert max(unconstrained) > 5.0 + 1e-6
+    assert max(_series_of(written, kind, "p0", "tie")) == pytest.approx(5.0, abs=1e-6)
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    ("attribute", "bound"), [("p0", ">= -5"), ("p1", "<= 5")], ids=["near end", "far end"]
+)
+def test_a_line_flow_is_held_with_its_losses(
+    build_three_node_network: Callable[..., NetworkModel], attribute: str, bound: str
+) -> None:
+    """Unconstrained, the tie carries about 9.8 from SA to VIC at one snapshot."""
+    # Arrange
+    # The buses keep v_nom 1. With s_nom 10 the first of two tangents sits at a flow of 5,
+    # where the loss is r × 25, 0.1 MW.
+    lossy = {**_TIE_LINE, "s_nom": 10.0, "r": 0.004}
+    flow = ("flow", f'sum(Line[bus0="VIC"].{attribute}, over=components) {bound}')
+    request = replace(
+        _request_for(build_three_node_network(flow, extra=(lossy,))),
+        params={"transmission_losses": 2},
+    )
+
+    # Act
+    written = PyPSASolver(SolverDependencies(object_store=InMemoryObjectStore())).solve(request)
+
+    # Assert
+    near = _series_of(written, "Line", "p0", "tie")
+    far = _series_of(written, "Line", "p1", "tie")
+    assert max(p0 + p1 for p0, p1 in zip(near, far, strict=True)) > 1e-6
+    reported = [-p0 for p0 in near] if attribute == "p0" else far
+    assert max(reported) == pytest.approx(5.0, abs=1e-6)
+
+
 @requires_pypsa
 def test_an_inactive_component_is_left_out(
     build_three_node_network: Callable[..., NetworkModel],
@@ -707,6 +781,20 @@ def test_a_mean_over_time_is_the_weighted_sum_over_the_count(
 
     # Act
     written = _solve(build_three_node_network(mean))
+
+    # Assert
+    assert sum(_series_of(written, "Generator", "p", "vic_wind")) == pytest.approx(30.0, abs=1e-6)
+
+
+@requires_pypsa
+def test_hours_is_the_horizon_s_hours(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    floor = ("floor", 'sum(Generator["vic_wind"].p) >= 10 * hours()')
+
+    # Act
+    written = _solve(build_three_node_network(floor))
 
     # Assert
     assert sum(_series_of(written, "Generator", "p", "vic_wind")) == pytest.approx(30.0, abs=1e-6)

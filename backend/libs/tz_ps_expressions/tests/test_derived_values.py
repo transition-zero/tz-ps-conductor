@@ -11,6 +11,7 @@ from tz_ps_expressions import (
     Selection,
     build_derived_shape,
     parse_derived_value,
+    validate_derived_measures,
 )
 from tz_ps_testing.paths import REPOSITORY
 
@@ -63,6 +64,16 @@ def _refusal_of(text: str, framework: str = "pypsa", *, has_network: bool = Fals
         ("capacity_factor(Generator)", (True, False)),
         ('market_value(Generator["wind"])', (False, False)),
         ("curtailment()", (True, True)),
+        ("count(Bus.marginal_price > 100)", (False, False)),
+        ("count(Bus.marginal_price > 100, over=time)", (True, False)),
+        (
+            "mean(Bus.marginal_price < 0 or Bus.marginal_price > 100, over=components)",
+            (False, True),
+        ),
+        ("where(Generator.p > 0, Generator.p_nom_opt)", (True, True)),
+        ("where(Generator.p_nom_opt > 0, Generator.p_nom_opt, 0)", (True, False)),
+        ("objective()", (False, False)),
+        ("objective() / hours()", (False, False)),
         ("sum(supply(Generator), over=time)", (True, False)),
         ("sum(opex(), over=components)", (False, True)),
         (
@@ -88,7 +99,49 @@ def test_a_derived_value_reads_results_and_measures_by_shape(
         ("supply(Generator.p)", "0: `supply` takes components, or nothing for all of them."),
         ("supply(Generator, Link)", "0: `supply` takes one value."),
         ("supply(Generator, over=time)", "23: `supply` takes no `over=`."),
-        ("2 * objective()", "4: `objective` can't be used in a derived value yet."),
+        ("objective(Generator)", "0: `objective` takes nothing."),
+        ("hours(over=time)", "11: `hours` takes no `over=`."),
+        (
+            "(Bus.marginal_price > 100)",
+            "1: A condition can be used only inside `count`, `mean` or `where`.",
+        ),
+        (
+            "sum(Bus.marginal_price > 100)",
+            "4: A condition can be used only inside `count`, `mean` or `where`.",
+        ),
+        (
+            "2 * (Bus.marginal_price > 1 and Bus.marginal_price < 9)",
+            "5: A condition can be used only inside `count`, `mean` or `where`.",
+        ),
+        (
+            "count((Bus.marginal_price > 1) > 0)",
+            "7: A condition can be used only inside `count`, `mean` or `where`.",
+        ),
+        (
+            "where(Bus.marginal_price > 1, Bus.marginal_price < 9)",
+            "30: A condition can be used only inside `count`, `mean` or `where`.",
+        ),
+        (
+            "where(Bus.marginal_price, 1)",
+            "6: `where` takes a condition, such as `Bus.marginal_price > 100`.",
+        ),
+        (
+            "count(Bus.marginal_price > 1 and Bus.marginal_price)",
+            "33: `and` takes a condition, such as `Bus.marginal_price > 100`.",
+        ),
+        (
+            "count(not Bus.marginal_price)",
+            "10: `not` takes a condition, such as `Bus.marginal_price > 100`.",
+        ),
+        (
+            "where(Bus.marginal_price > 1)",
+            "0: `where` takes a condition and one or two values.",
+        ),
+        (
+            "where(Bus.marginal_price > 1, 1, 2, 3)",
+            "0: `where` takes a condition and one or two values.",
+        ),
+        ("where(Bus.marginal_price > 1, 1, over=time)", "38: `where` takes no `over=`."),
         ("cost(Generator)", "0: There is no function `cost`."),
         ('Generator[carrier="x"]', "0: Name an attribute after `Generator`."),
         ("Generator.p_nim", "10: `Generator.p_nim` is not an attribute."),
@@ -104,18 +157,18 @@ def test_a_derived_value_refuses_what_it_cannot_read(text: str, refusal: str) ->
 
 def test_a_built_in_its_framework_does_not_provide_is_refused() -> None:
     # Act
-    found = _refusal_of("2 * market_value(Generator)", "calliope")
+    found = _refusal_of("2 * curtailment(Generator)", "calliope")
 
     # Assert
-    assert found == "4: `market_value` isn't available on calliope."
+    assert found == "4: `curtailment` isn't available on calliope."
 
 
-def test_a_measure_its_framework_does_not_provide_is_refused() -> None:
+def test_a_priced_measure_on_a_framework_without_prices_is_refused_for_want_of_prices() -> None:
     # Act
-    found = _refusal_of("revenue(Generator)", "calliope")
+    found = _refusal_of("revenue(Generator) + market_value(Generator)", "calliope")
 
     # Assert
-    assert found == "0: `revenue` isn't available on calliope."
+    assert found == "0: calliope has no prices, so `revenue` isn't available."
 
 
 def test_a_measure_aligns_by_component_with_the_other_side() -> None:
@@ -127,3 +180,8 @@ def test_a_measure_aligns_by_component_with_the_other_side() -> None:
 
     # Assert
     assert found.startswith("33: The two sides share no component.")
+
+
+def test_objective_is_read_on_any_framework() -> None:
+    # Act
+    validate_derived_measures(parse_derived_value("objective() / hours()"), "calliope")

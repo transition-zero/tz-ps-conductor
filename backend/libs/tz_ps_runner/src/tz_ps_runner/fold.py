@@ -30,6 +30,8 @@ RunValuesReader = Callable[[RunValuesQuery], RunValueTable]
 """Reads the run values of the version ``network`` is; raises ``RunValuesNotKeptError``
 where the warehouse keeps none."""
 
+_NO_CELLS = CellValues(dimensions=(), rows=())
+
 _CELL_KINDS = (RunValueKind.DUAL, RunValueKind.BINDING)
 
 
@@ -37,7 +39,8 @@ def build_run_result(
     network: NetworkModel, read_run_values: RunValuesReader | None = None
 ) -> RunResult:
     """Without ``read_run_values``, or where the warehouse keeps none, a constraint with a
-    row per cell is left out."""
+    row per cell is left out. Where it keeps some, such a constraint it holds no row of is
+    reported with a dual of None and no cells."""
     return RunResult(
         framework_name=network.framework_name,
         timesteps=network.timesteps,
@@ -58,8 +61,6 @@ def build_run_result(
 def _list_constraint_results(
     network: NetworkModel, read_run_values: RunValuesReader | None
 ) -> list[ConstraintResult]:
-    """A constraint the solve did not report, as one solved before constraints were
-    applied, is left out."""
     cells = _read_constraint_cells(network, read_run_values)
     results = []
     for constraint in network.constraints:
@@ -69,12 +70,12 @@ def _list_constraint_results(
             results.append(
                 ConstraintResult(name=constraint.name, dual=_as_number(dual), binding=binding)
             )
-        elif (RunValueKind.BINDING, constraint.name) in cells:
+        elif cells is not None:
             results.append(
                 ConstraintResult(
                     name=constraint.name,
                     dual=cells.get((RunValueKind.DUAL, constraint.name)),
-                    binding=cells[(RunValueKind.BINDING, constraint.name)],
+                    binding=cells.get((RunValueKind.BINDING, constraint.name), _NO_CELLS),
                 )
             )
     return results
@@ -82,16 +83,16 @@ def _list_constraint_results(
 
 def _read_constraint_cells(
     network: NetworkModel, read_run_values: RunValuesReader | None
-) -> Mapping[tuple[RunValueKind, str], CellValues]:
+) -> Mapping[tuple[RunValueKind, str], CellValues] | None:
     """Read only for the constraints the metadata does not report, which are those with a
-    row per cell."""
+    row per cell. None where there is nothing to read them from."""
     names = frozenset(
         constraint.name
         for constraint in network.constraints
         if build_constraint_binding_key(constraint.name) not in network.metadata
     )
     if read_run_values is None or not names:
-        return {}
+        return None
     cells: dict[tuple[RunValueKind, str], list[RunValueGroup]] = {}
     try:
         for kind in _CELL_KINDS:
@@ -106,7 +107,7 @@ def _read_constraint_cells(
             for group in table.groups:
                 cells.setdefault((kind, group.name), []).append(group)
     except RunValuesNotKeptError:
-        return {}
+        return None
     return {key: _build_cell_values(groups) for key, groups in cells.items()}
 
 

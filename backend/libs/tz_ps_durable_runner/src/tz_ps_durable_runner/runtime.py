@@ -25,6 +25,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import (
     ImportSteps,
+    MeasuresSteps,
+    MeasuresWritten,
     Published,
     ScheduledJobs,
     SolveAttempt,
@@ -39,6 +41,7 @@ from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
     ImportStepsNotBoundError,
+    MeasuresStepsNotBoundError,
     PublishFailedError,
     SystemDatabaseMismatchError,
 )
@@ -49,9 +52,11 @@ APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 # Its own queue, so imports never wait behind a long solve for a worker slot.
 IMPORT_QUEUE_NAME = "tz-ps-import"
+# One worker: the backfill works out one run's measures at a time, beside the solves.
+MEASURES_QUEUE_NAME = "tz-ps-measures"
 SCHEDULED_JOB_QUEUE_NAME = "tz-ps-scheduled-job"
 # A new queue goes here too, or a process without scheduled jobs never takes its work.
-_QUEUES_OF_A_RUNTIME_WITHOUT_SCHEDULED_JOBS = [QUEUE_NAME, IMPORT_QUEUE_NAME]
+_QUEUES_OF_A_RUNTIME_WITHOUT_SCHEDULED_JOBS = [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME]
 
 # Bump when a step is added, removed, reordered or renamed in solve_durably, or when its
 # parameters change: recovery replays by step position and deserializes the recorded
@@ -64,14 +69,18 @@ _QUEUES_OF_A_RUNTIME_WITHOUT_SCHEDULED_JOBS = [QUEUE_NAME, IMPORT_QUEUE_NAME]
 # 10: Outcome, held in SolveAttempt and Published, replaces is_success with status.
 # 11: solve_durably takes the run's input and target in place of its network.
 # 12: HandoverKeys, held in the solve request, gains run_values.
-# 13: run_scheduled_job joins, which a process on 12 has not registered.
-APPLICATION_VERSION = "13"
+# 13: write_missing_measures_durably joins, which a process on 12 has not registered.
+# 14: run_scheduled_job joins, which a process on 13 has not registered.
+APPLICATION_VERSION = "14"
 
 _SUFFIX_LENGTH = 8
 
 # DBOS's default is 1.0. Its listener thread sleeps this long between polls, and
 # DBOS.destroy() joins it, so every stop waits up to one interval.
 _NOTIFICATION_POLL_SECONDS = 0.05
+
+# The shortest time between two checks of the import queue for new work; DBOS's default is 1.0.
+_IMPORT_QUEUE_POLL_SECONDS = 0.1
 
 # The name dbos._logger.init_logger gives the handler.
 _DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
@@ -93,6 +102,9 @@ class DurableRuntime:
     config: DurableConfig
     imports: ImportSteps | None = None
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
+    measures: MeasuresSteps | None = None
+    """``None`` for a runtime that backfills no measures; a backfill recovered into it
+    fails."""
     scheduled_jobs: ScheduledJobs | None = None
     """``None`` for a runtime that runs no scheduled job, which then takes none from their
     queue. Read at launch only: a later start that rebinds the runtime changes neither."""
@@ -181,7 +193,12 @@ def stop_durable_runtime() -> None:
 
 def _register_queues(config: DurableConfig) -> None:
     DBOS.register_queue(QUEUE_NAME, worker_concurrency=config.worker_concurrency)
-    DBOS.register_queue(IMPORT_QUEUE_NAME, worker_concurrency=config.import_concurrency)
+    DBOS.register_queue(
+        IMPORT_QUEUE_NAME,
+        worker_concurrency=config.import_concurrency,
+        polling_interval_sec=_IMPORT_QUEUE_POLL_SECONDS,
+    )
+    DBOS.register_queue(MEASURES_QUEUE_NAME, worker_concurrency=1)
     # One run at a time across every process, so a long run never overlaps the next.
     DBOS.register_queue(SCHEDULED_JOB_QUEUE_NAME, global_concurrency=1)
 
@@ -232,6 +249,13 @@ def _get_runtime() -> DurableRuntime:
     if runtime is None:
         raise DurableRuntimeNotLaunchedError
     return runtime
+
+
+def _get_measures_steps() -> MeasuresSteps:
+    measures = _get_runtime().measures
+    if measures is None:
+        raise MeasuresStepsNotBoundError
+    return measures
 
 
 def _get_import_steps() -> ImportSteps:
@@ -365,6 +389,23 @@ def _import_staged_file(import_id: str) -> ImportOutcome:
 @DBOS.step()
 def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
     _get_import_steps().record_outcome(import_id, outcome)
+
+
+@DBOS.workflow()
+def write_missing_measures_durably() -> list[MeasuresWritten]:
+    """Lists the runs once, then a step per run, so a replay after a restart reads each
+    finished run's result and works out only the runs still to do."""
+    return [_write_missing_measures(run_id) for run_id in _list_runs_missing_measures()]
+
+
+@DBOS.step()
+def _list_runs_missing_measures() -> list[str]:
+    return _get_measures_steps().list_runs_missing_measures()
+
+
+@DBOS.step()
+def _write_missing_measures(run_id: str) -> MeasuresWritten:
+    return _get_measures_steps().write_missing_measures(run_id)
 
 
 @DBOS.workflow()

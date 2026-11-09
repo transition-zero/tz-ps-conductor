@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import {
 	isUserpilotUrl,
+	NO_USERPILOT_VARIABLE,
 	ProductTips,
 	readUserpilotToken,
 } from "../src/product-tips.ts";
@@ -184,5 +185,22 @@ test.describe("the token stamped into package.json", () => {
 
 		// Assert
 		expect([stamped, empty, absent]).toEqual([TOKEN, undefined, undefined]);
+	});
+
+	test("is withheld when the build is told to carry none", () => {
+		// Arrange
+		writeFileSync(
+			path.join(scratch, "package.json"),
+			JSON.stringify({ userpilotToken: TOKEN }),
+		);
+
+		// Act
+		const withheld = readUserpilotToken(scratch, {
+			[NO_USERPILOT_VARIABLE]: "1",
+		});
+		const unset = readUserpilotToken(scratch, {});
+
+		// Assert
+		expect([withheld, unset]).toEqual([undefined, TOKEN]);
 	});
 });

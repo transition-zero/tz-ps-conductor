@@ -10,6 +10,7 @@ from dbos import DBOS
 from tz_ps_durable_runner import DurableConfig, start_durable_runtime, stop_durable_runtime
 from tz_ps_durable_runner.runtime import (
     IMPORT_QUEUE_NAME,
+    MEASURES_QUEUE_NAME,
     QUEUE_NAME,
     SCHEDULED_JOB_QUEUE_NAME,
     DurableRuntime,
@@ -131,7 +132,7 @@ def test_the_scheduled_job_queue_runs_one_job_at_a_time_across_every_process(
 @pytest.mark.parametrize(
     ("jobs", "listened"),
     [
-        (None, [[QUEUE_NAME, IMPORT_QUEUE_NAME]]),
+        (None, [[QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME]]),
         (CountedJobs(parts=1), []),
     ],
     ids=["without-jobs-leaves-their-queue", "with-jobs-listens-to-every-queue"],

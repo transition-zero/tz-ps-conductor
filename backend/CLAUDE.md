@@ -292,9 +292,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   only the code that opens a connection knows that format. The warehouse's cap
   (`storage.duckdb_memory_limit_bytes`) and the solve side's (`compute.memory_limit_bytes`)
   are separate settings.
-- **The memory limits must fit the machine:** `durable.worker_concurrency` times
+- **The memory limits must fit the machine:** `durable.worker_concurrency` plus one times
   `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
-  limit.
+  limit. The one is the measures backfill's process, which runs on a queue of its own
+  beside the solves and takes the solve limit (`MEASURES_BACKFILL_PROCESSES`).
 
 ### Errors
 
@@ -493,14 +494,18 @@ The run and job contracts are the `RunStore` docstrings
 - **`RunStore.create_job` does not check that the run exists.** No route reaches it;
   give it that guard before one does.
 - **Bump `APPLICATION_VERSION` (`tz_ps_durable_runner/runtime.py`) when a step, a
-  parameter, or a type a step returns changes in `solve_durably` or `import_durably`,**
-  a type another package owns included (`ImportOutcome`, `NetworkFileWarning`). DBOS
+  parameter, or a type a step returns changes in `solve_durably`, `import_durably` or
+  `write_missing_measures_durably`,** a type another package owns included (`ImportOutcome`,
+  `NetworkFileWarning`, `MeasuresWritten`). DBOS
   recovers only a workflow whose version matches, replays by step position and
   deserializes the recorded arguments and results, so a change without a bump replays
   into the wrong step or raises `TypeError`. A change inside a step, such as the solve
   process or the log capture in `_solve_once`, needs none. Start-up fails the solves a
   bump strands and runs the stranded imports again from the staged file (owner,
   2026-10-10).
+- **Bump `APPLICATION_VERSION` too when a framework's measures, or how they are worked
+  out, change.** The measures backfill records each measure it could not work out under
+  that version and does not try it again until the version moves (owner, 2026-11-04).
 - **The run store logs its submit and replay lines inside its own `set_log_context`,**
   because `Runner.solve` and the routes hold only the request id, so the run and job ids
   are not yet set where those lines are made.
@@ -746,12 +751,15 @@ DuckDB binds that solver alone.
   a `length`, and `NetworkModel.iterate_series_values()`, which gives each series' own array.
   `build_version_to_write` takes both. Do not call `model_dump(mode="json")` on a write path:
   it makes a Python float for each value.
-- **The values reach DuckDB in parts of `PART_VALUE_COUNT` (one million).**
-  `_series_view.create_series_view` writes each part to a parquet file in a scratch folder
-  and reads the files back as one view, so DuckDB never holds every value. Open it through
-  `_series_codec.open_series_connection`, which removes the scratch folder after the
-  connection closes, because Windows cannot remove a file that is open. A part carries a NaN
-  flag, because DuckDB reads a NaN in a numpy array as NULL.
+- **The values reach DuckDB in parts of `PART_VALUE_COUNT` (one million).** A write that
+  copies no stored rows, such as an import, writes each part straight to a file of its own in
+  its partition (`_series_view.write_partitions`), named as DuckDB's `PARTITION_BY` names it.
+  A write that copies stored rows goes through `_series_view.create_series_view`, which writes
+  each part to a parquet file in a scratch folder and reads the files back as one view, so
+  DuckDB never holds every value. Open that through `_series_codec.open_series_connection`,
+  which removes the scratch folder after the connection closes, because Windows cannot remove
+  a file that is open. A part carries a NaN flag, because DuckDB reads a NaN in a numpy array
+  as NULL.
 - **A partitioned `COPY` sets `partitioned_write_flush_threshold` to 122,880 rows**, DuckDB's
   own row group size. At the default a write of ten million values held about 18 bytes more
   for each value.

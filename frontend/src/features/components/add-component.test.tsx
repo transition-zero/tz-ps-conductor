@@ -1628,6 +1628,32 @@ describe("separate values", () => {
 		]);
 	});
 
+	test("a separate field gives each name its own value, a shared field gives every name the same one, and an empty value is left out", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await sheetWithNames(["G1", "G2", "G3"]);
+		await pick(sheet, "Bus", "ES2");
+		await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+		await typeInto(sheet, "Marginal Cost", "7");
+		await separate(sheet, "P Nom");
+		await typeInto(sheet, "P Nom for G1", "100");
+		await typeInto(sheet, "P Nom for G3", "300");
+
+		// Act
+		await submit(sheet, 3);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(
+			storedDraft().entries.map((entry: { body: unknown }) => entry.body),
+		).toEqual([
+			{ bus: "ES2", marginal_cost: 7, p_nom: 100 },
+			{ bus: "ES2", marginal_cost: 7 },
+			{ bus: "ES2", marginal_cost: 7, p_nom: 300 },
+		]);
+	});
+
 	test("a column pasted into a separate input spreads down the names, split on lines and tabs, never commas", async () => {
 		// Arrange
 		arrange();

@@ -1,11 +1,16 @@
 import { CodeCompletionCore } from "antlr4-c3";
 import type { Token } from "antlr4ng";
 import { ExpressionParser } from "./generated/ExpressionParser";
+import messages from "./generated/messages.json";
 import { tokenStream } from "./syntax";
 
-/** `from` and `typed` are in UTF-16 units, as a textarea counts. */
+/**
+ * `from` and `typed` are in UTF-16 units, as a textarea counts. `keywords` are the
+ * condition keywords the grammar takes at the cursor.
+ */
 export type Completion =
-	| { kind: "type"; from: number; typed: string }
+	| { kind: "type"; from: number; typed: string; keywords: string[] }
+	| { kind: "keyword"; from: number; typed: string; keywords: string[] }
 	| {
 			kind: "attribute";
 			type: string;
@@ -37,6 +42,13 @@ const NAMES = new Set([
 	ExpressionParser.IN,
 	ExpressionParser.NOT,
 	ExpressionParser.LIKE,
+	ExpressionParser.AND,
+	ExpressionParser.OR,
+]);
+const KEYWORDS = new Map([
+	[ExpressionParser.AND, "and"],
+	[ExpressionParser.OR, "or"],
+	[ExpressionParser.NOT, "not"],
 ]);
 const VALUES = new Set([
 	...NAMES,
@@ -52,6 +64,23 @@ const OPERATORS = new Set([
 	ExpressionParser.GT,
 	ExpressionParser.GE,
 ]);
+
+const { functions } = messages;
+
+/** The functions the language itself defines; a measure is its framework's. */
+export const LANGUAGE_FUNCTIONS = [
+	...new Set([
+		...functions.collapsing,
+		...functions.inputs_only,
+		...functions.conditional,
+		...functions.run_level,
+	]),
+];
+
+/** What accepting a function writes: its name and `(`, or `()` when it takes nothing. */
+export function functionCall(name: string): string {
+	return functions.run_level.includes(name) ? `${name}()` : `${name}(`;
+}
 
 export function completionAt(
 	text: string,
@@ -74,10 +103,14 @@ export function completionAt(
 	parser.removeErrorListeners();
 	const core = new CodeCompletionCore(parser);
 	core.preferredRules = new Set([
+		ExpressionParser.RULE_head,
 		ExpressionParser.RULE_name,
 		ExpressionParser.RULE_value,
 	]);
-	const { rules } = core.collectCandidates(caret);
+	const { rules, tokens: candidates } = core.collectCandidates(caret);
+	const keywords = [...KEYWORDS]
+		.filter(([token]) => candidates.has(token))
+		.map(([, word]) => word);
 
 	const raw = typing?.text ?? "";
 	const from = cursor - raw.length;
@@ -92,16 +125,23 @@ export function completionAt(
 		const typed = quote === undefined ? raw : raw.slice(1);
 		return { kind: "value", type, key, from, typed, quote };
 	}
-	const name = rules.get(ExpressionParser.RULE_name);
-	if (name === undefined || (typing !== undefined && !NAMES.has(typing.type))) {
+	if (typing !== undefined && !NAMES.has(typing.type)) {
 		return undefined;
+	}
+	if (rules.has(ExpressionParser.RULE_head)) {
+		return { kind: "type", from, typed: raw, keywords };
+	}
+	const name = rules.get(ExpressionParser.RULE_name);
+	if (name === undefined) {
+		// A keyword is offered only once typing starts, since one fits after any value.
+		return typing === undefined || keywords.length === 0
+			? undefined
+			: { kind: "keyword", from, typed: raw, keywords };
 	}
 	const afterDot = tokens[caret - 1]?.type === ExpressionParser.DOT;
 	switch (name.ruleList.at(-1)) {
 		case ExpressionParser.RULE_argument:
 			return { kind: "over", from, typed: raw };
-		case ExpressionParser.RULE_factor:
-			return { kind: "type", from, typed: raw };
 		case ExpressionParser.RULE_reference: {
 			const owner = afterDot ? ownerBeforeDot(tokens, caret - 1) : undefined;
 			return owner === undefined

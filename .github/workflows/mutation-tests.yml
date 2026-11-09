@@ -6,7 +6,8 @@ name: Mutation tests
 # package keeps its mutants/ folder in an artifact, so a run goes on where the last one
 # stopped; the Actions cache deletes an entry that no run reads for 7 days. The results
 # are the mutation-results artifact; a run opens no issue and fails only when the kit
-# itself fails.
+# itself fails. `alert` posts that failure, and the first good run after one, to Slack
+# through .github/actions/ci-alert.
 on:
   schedule:
     # 00:00 UTC on Wednesday.
@@ -28,6 +29,40 @@ env:
   KIT: python -m ci_scripts.mutation_kit --settings mutation.toml
 
 jobs:
+  # The kit's own tests, which every other workflow leaves out (owner, 2026-11-05).
+  kit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Resolve the Python version
+        id: resolve
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python ${{ steps.resolve.outputs.version }}
+        run: uv python install ${{ steps.resolve.outputs.version }}
+
+      - name: Sync dependencies
+        env:
+          UV_PYTHON: ${{ steps.resolve.outputs.version }}
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          --no-install-package calliope
+
+      - name: Test
+        env:
+          UV_PYTHON: ${{ steps.resolve.outputs.version }}
+        run: uv run pytest -m mutation_kit -n logical --durations=30
+
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -210,3 +245,24 @@ jobs:
         with:
           name: mutation-results
           path: mutation-results/report
+
+  alert:
+    needs: [kit-tests, plan, coverage, mutate, report]
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/ci-alert
+        with:
+          workflow: Mutation tests
+          file: mutation-tests.yml
+          needs: ${{ toJSON(needs) }}
+          webhook: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          token: ${{ github.token }}

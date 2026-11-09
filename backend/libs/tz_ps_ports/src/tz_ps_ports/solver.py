@@ -152,6 +152,57 @@ class SolveRequestRecord:
 
 
 @dataclass(frozen=True)
+class MeasuresRequest:
+    """Work out measures of a network that was solved before, without solving it again."""
+
+    solve_id: str
+    """Names the work as ``SolveRequest.solve_id`` does; ``tz_ps_runner`` passes the run id."""
+
+    measures: frozenset[str]
+    """The names to compute, each one the framework declares."""
+
+    handover: NetworkHandover
+    """The solved version, as ``NetworkWarehouse.write_handover`` writes it, outputs
+    included. Its run values object is where the measures go."""
+
+    log: SolverLog = _DiscardedLog()
+
+    log_context: Mapping[str, str] = field(default_factory=dict)
+
+    cancellation: SolveCancellation = _NeverCancelled()
+
+    def build_record(self, framework: str) -> MeasuresRequestRecord:
+        return MeasuresRequestRecord(
+            framework=framework,
+            solve_id=self.solve_id,
+            measures=tuple(sorted(self.measures)),
+            handover=self.handover.as_record(),
+            log_context=dict(self.log_context),
+        )
+
+    @classmethod
+    def build_from_record(
+        cls, record: MeasuresRequestRecord, object_store: ObjectStore, log: SolverLog
+    ) -> MeasuresRequest:
+        return cls(
+            solve_id=record.solve_id,
+            measures=frozenset(record.measures),
+            handover=NetworkHandover.build_from_record(record.handover, object_store),
+            log=log,
+            log_context=record.log_context,
+        )
+
+
+@dataclass(frozen=True)
+class MeasuresRequestRecord:
+    framework: str
+    solve_id: str
+    measures: tuple[str, ...]
+    handover: HandoverKeys
+    log_context: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class SolvedResponse:
     kind: Literal["solved"] = "solved"
 
@@ -230,3 +281,19 @@ The registry loads this from the ``tz_ps_runner.solvers`` entry-point group and 
 it once. A caller of ``tz_ps_runner`` must never need to know a solver's memory limit,
 so nothing about the machine travels with a solve call.
 """
+
+
+@runtime_checkable
+class MeasuresWriter(Protocol):
+    """A solver that can work out measures of a network it solved before."""
+
+    def write_measures(self, request: MeasuresRequest) -> None:
+        """Compute ``request.measures`` off the solved network the handover's topology and
+        series hold, with the framework's own calculation, and write them, alone, into the
+        handover's run values object, as ``Solver.solve`` writes its run values: in
+        ``RUN_VALUES_COLUMNS``, naming every measure computed under
+        ``COMPUTED_MEASURES_KEY``, one with no rows included.
+
+        Raise as ``Solver.solve`` raises.
+        """
+        ...

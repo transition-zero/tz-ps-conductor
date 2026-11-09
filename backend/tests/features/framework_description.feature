@@ -287,7 +287,8 @@ Feature: Describing the installed frameworks over HTTP
       | pypsa     | generators | mu_upper                   | result   |
       | pypsa     | buses      | marginal_price             | result   |
       | pypsa     | lines      | s_nom                      | variable |
-      | pypsa     | lines      | p0                         | result   |
+      | pypsa     | lines      | p0                         | variable |
+      | pypsa     | lines      | s_nom_opt                  | result   |
       | pypsa     | links      | p1                         | variable |
       | pypsa     | stores     | e                          | variable |
       | pypsa     | loads      | p_set                      | input    |

@@ -115,7 +115,7 @@ export function VersionTypeRail({
 	label: string;
 	summary: string;
 	typeLink: (urlToken: string, props: TypeLinkProps) => ReactNode;
-	onExport?: (type: string, format: "csv" | "json") => void;
+	onExport?: (type: string, format: "csv") => void;
 }) {
 	const network = useQuery(versionBodyQueryOptions(version));
 	const types = useQuery({

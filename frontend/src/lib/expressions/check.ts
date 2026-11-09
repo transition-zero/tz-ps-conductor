@@ -1,10 +1,14 @@
 import type { ParserRuleContext, Token } from "antlr4ng";
 import {
 	type ArgumentsContext,
+	type ConditionContext,
+	ConjunctionContext,
 	type ExpressionContext,
 	ExpressionParser,
 	type FactorContext,
 	type FilterContext,
+	type HeadContext,
+	type InversionContext,
 	type NameContext,
 	type ReferenceContext,
 	type SelectionContext,
@@ -67,7 +71,8 @@ type Node =
 			attribute: { name: string; position: number };
 			position: number;
 	  }
-	| { kind: "selection"; type: string; position: number };
+	| { kind: "selection"; type: string; position: number }
+	| { kind: "condition"; position: number };
 
 interface Checked {
 	shape: Shape;
@@ -134,6 +139,8 @@ function check(node: Node, find: FindAttribute): Checked {
 			return checkQuantity(node, find);
 		case "selection":
 			throw refuse("selection", node.position, { type: node.type });
+		case "condition":
+			throw refuse("condition_in_constraint", node.position);
 	}
 }
 
@@ -154,6 +161,18 @@ function checkCall(
 	const { fn, position, over } = node;
 	if (FUNCTIONS.results.includes(fn)) {
 		throw refuse("measure", position, { function: fn });
+	}
+	if (FUNCTIONS.run_level.includes(fn)) {
+		if (over !== undefined) {
+			throw refuse("over_function", over.position, { function: fn });
+		}
+		if (node.args.length > 0) {
+			throw refuse("no_arguments", position, { function: fn });
+		}
+		return SCALAR;
+	}
+	if (fn === "where") {
+		throw refuse("condition_in_constraint", position);
 	}
 	if (
 		!FUNCTIONS.collapsing.includes(fn) &&
@@ -330,24 +349,44 @@ function buildFactor(node: FactorContext): Node {
 	if (node.NUMBER() !== null) {
 		return { kind: "number", position };
 	}
-	const inner = node.expression();
+	const inner = node.condition();
 	if (inner !== null) {
-		return buildExpression(inner);
+		return buildCondition(inner);
 	}
-	const name = node.name() as NameContext;
+	const name = node.head() as HeadContext;
 	const args = node.arguments();
 	return args !== null
 		? buildCall(name, args)
 		: buildReference(name, node.reference() as ReferenceContext);
 }
 
-function buildCall(name: NameContext, node: ArgumentsContext): Node {
+// A constraint refuses every condition, so one is built only as far as where it starts.
+function buildCondition(node: ConditionContext | ConjunctionContext): Node {
+	const operands = node.children.filter(
+		(child): child is ConjunctionContext | InversionContext =>
+			"ruleIndex" in child,
+	);
+	const [only] = operands;
+	if (operands.length > 1 || only === undefined) {
+		return { kind: "condition", position: start(node) };
+	}
+	if (only instanceof ConjunctionContext) {
+		return buildCondition(only);
+	}
+	const comparison = only.comparison();
+	if (comparison === null || comparison.comparator() !== null) {
+		return { kind: "condition", position: start(only) };
+	}
+	return buildExpression(comparison.expression()[0] as ExpressionContext);
+}
+
+function buildCall(name: HeadContext, node: ArgumentsContext): Node {
 	const args: Node[] = [];
 	let over: { name: string; position: number } | undefined;
 	for (const argument of node.argument()) {
-		const inner = argument.expression();
+		const inner = argument.condition();
 		if (inner !== null) {
-			args.push(buildExpression(inner));
+			args.push(buildCondition(inner));
 		} else {
 			const dimension = argument.name() as NameContext;
 			over = { name: dimension.getText(), position: start(dimension) };
@@ -363,7 +402,7 @@ function buildCall(name: NameContext, node: ArgumentsContext): Node {
 }
 
 export function buildReference(
-	type: NameContext,
+	type: HeadContext,
 	node: ReferenceContext,
 ): Extract<Node, { kind: "quantity" | "selection" }> {
 	const selection = node.selection();

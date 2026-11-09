@@ -28,6 +28,8 @@ class SolvedNetwork:
     run_values: DataFrame | None = None
     """A long frame holding a column for each of ``RUN_VALUES_COLUMNS``, in any order, or
     None for a solve that computed none."""
+    measures: tuple[str, ...] = ()
+    """Every measure the solve computed, including one that yielded no rows."""
 
 
 @dataclass(frozen=True)

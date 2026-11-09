@@ -7,26 +7,31 @@ STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 install:
 	$(MAKE) -C backend install
 	$(MAKE) -C frontend install
+	$(MAKE) -C frontend-next install
 	$(MAKE) -C desktop install
 
-# Both dev servers, backend on :8080 and frontend on :3000. The frontend proxies
-# the API's paths to the backend, so use :3000 — :8080 serves no app.
-# `kill 0` takes down the whole process group, so Ctrl-C stops both.
+# The dev servers: backend on :8080, frontend on :3000 and frontend-next on :5173.
+# Each frontend proxies the API's paths to the backend, so use :3000 or :5173;
+# :8080 serves no app. `kill 0` takes down the whole process group, so Ctrl-C stops
+# all three.
 dev:
 	@trap 'kill 0' INT TERM; \
 	$(MAKE) -C backend serve & \
 	$(MAKE) -C frontend dev & \
+	$(MAKE) -C frontend-next dev & \
 	wait
 
 # Every pre-commit hook, both sides included.
 lint:
 	$(MAKE) -C backend lint
 	$(MAKE) -C frontend lint
+	$(MAKE) -C frontend-next lint
 	$(MAKE) -C desktop lint
 
 test:
 	$(MAKE) -C backend test
 	$(MAKE) -C frontend test
+	$(MAKE) -C frontend-next test
 	$(MAKE) -C desktop test
 
 # Neither of these has a backend counterpart: mypy runs as a pre-commit hook, so
@@ -36,6 +41,8 @@ test:
 check: lint test
 	$(MAKE) -C frontend typecheck
 	$(MAKE) -C frontend build
+	$(MAKE) -C frontend-next typecheck
+	$(MAKE) -C frontend-next build
 	$(MAKE) -C desktop typecheck
 	$(MAKE) -C desktop build
 

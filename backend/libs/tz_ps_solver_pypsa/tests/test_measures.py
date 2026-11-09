@@ -9,7 +9,7 @@ from typing import Any
 
 import pypsa
 import pytest
-from tz_ps_models import NetworkModel, ObjectKey
+from tz_ps_models import COMPUTED_MEASURES_KEY, NetworkModel, ObjectKey
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_solver_pypsa._measures import build_measure_values
 from tz_ps_solver_pypsa.solver import PyPSASolver
@@ -237,3 +237,19 @@ def test_the_frame_holds_each_text_column_as_one_categorical(
     assert {column: str(frame[column].dtype) for column in texts} == dict.fromkeys(
         texts, "category"
     )
+
+
+@requires_pypsa
+def test_a_solve_names_every_measure_it_computed_one_with_no_rows_included(
+    solved: tuple[NetworkHandover, pypsa.Network],
+) -> None:
+    handover, _ = solved
+
+    found = _read(
+        handover,
+        "SELECT decode(value) FROM parquet_kv_metadata('handover://run_values') "
+        "WHERE decode(key) = ?",
+        COMPUTED_MEASURES_KEY,
+    )
+
+    assert set(found[0][0].split(",")) == set(MEASURES)

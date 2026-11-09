@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 from tz_ps_models import FailureReason, LogLine, LogSource
-from tz_ps_ports import SolveError, SolveLimits, SolveRequest, SolverLog
+from tz_ps_ports import MeasuresRequest, SolveError, SolveLimits, SolveRequest, SolverLog
 from tz_ps_pypsa.solve_options import HIGHS, LIMITS_AS_BOUNDS, SPARSE_KIRCHHOFF
-from tz_ps_solver_support import write_output_handover
+from tz_ps_solver_support import write_output_handover, write_run_values
 
 from tz_ps_solver_pypsa._constraint_values import build_constraint_values
 from tz_ps_solver_pypsa._custom_constraints import (
@@ -27,7 +27,7 @@ from tz_ps_solver_pypsa._custom_constraints import (
 )
 from tz_ps_solver_pypsa._input_handover import read_input_handover
 from tz_ps_solver_pypsa._limits_as_bounds import update_limits_as_bounds
-from tz_ps_solver_pypsa._measures import build_measure_values
+from tz_ps_solver_pypsa._measures import build_measure_values, list_measure_names
 from tz_ps_solver_pypsa._optimize_call import (
     build_optimize_arguments,
     build_solver_banner,
@@ -109,8 +109,18 @@ def solve_handover(
         run_values = build_measure_values(read.network)
         if not constraint_values.empty:
             run_values = pd.concat([run_values, constraint_values], ignore_index=True)
-        solved = replace(solved, run_values=run_values)
+        solved = replace(solved, run_values=run_values, measures=list_measure_names())
     write_output_handover(request.output_handover, solved, limits)
+
+
+def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:
+    read = read_input_handover(request.handover, limits)
+    write_run_values(
+        request.handover,
+        build_measure_values(read.network, request.measures),
+        list_measure_names(request.measures),
+        limits,
+    )
 
 
 def _get_objective(pypsa_network: pypsa.Network) -> float:

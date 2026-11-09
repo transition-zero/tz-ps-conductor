@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -20,6 +20,7 @@ from tz_ps_models import (
     ComponentSelection,
     CopiedFrom,
     HeldSeries,
+    MeasureFailure,
     NetworkAlias,
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -688,6 +689,21 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def read_run_values(
         self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
     ) -> RunValueTable:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
         raise_logged(logger, RunValuesNotKeptError(key))
 
     async def list_versions(

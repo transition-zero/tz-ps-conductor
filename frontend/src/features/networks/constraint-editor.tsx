@@ -14,6 +14,8 @@ import {
 	accept,
 	type Completion,
 	completionAt,
+	functionCall,
+	LANGUAGE_FUNCTIONS,
 	offersFor,
 } from "#/lib/expressions/completion";
 import { underlined } from "#/lib/expressions/position";
@@ -21,8 +23,12 @@ import type { ExpressionMode } from "#/lib/expressions/syntax";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { MeasureDescription } from "#/sdk/generated/model/measureDescription";
 import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import {
+	getGetFrameworkMeasuresQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "#/sdk/generated/registry/registry";
 import { Textarea } from "#/ui/components/textarea";
 import {
 	fieldOfFilterKey,
@@ -30,12 +36,15 @@ import {
 	targetOf,
 	typeFieldsQueryOptions,
 } from "./expression-fields";
+import { measuresOf } from "./measures";
 
 const DIMENSIONS = ["components", "time"];
 
 interface Offer {
 	text: string;
 	hint?: string;
+	/** What accepting it writes, where that is not `text`. */
+	insert?: string;
 }
 
 // The textarea's box, repeated so the underline lands under the characters it marks.
@@ -95,6 +104,10 @@ export function ConstraintEditor({
 	const fields = useQuery(
 		typeFieldsQueryOptions(network.framework, types.data, completedType),
 	).data?.fields;
+	const measures = useQuery({
+		...getGetFrameworkMeasuresQueryOptions(network.framework),
+		enabled: mode === "derived",
+	}).data;
 	const step =
 		completion?.kind === "attribute" || completion?.kind === "key"
 			? completion.step
@@ -114,6 +127,7 @@ export function ConstraintEditor({
 				types:
 					types.data?.items.map(({ component_type }) => component_type) ?? [],
 				vocabulary,
+				measures: measuresOf(measures),
 				values,
 				fields: fields ?? [],
 				target,
@@ -124,6 +138,7 @@ export function ConstraintEditor({
 			mode,
 			types.data,
 			vocabulary,
+			measures,
 			values,
 			fields,
 			target,
@@ -151,7 +166,7 @@ export function ConstraintEditor({
 		if (completion === undefined || offer === undefined) {
 			return;
 		}
-		const next = accept(value, cursor, completion, offer.text);
+		const next = accept(value, cursor, completion, offer.insert ?? offer.text);
 		pendingCursor.current = next.cursor;
 		setCursor(next.cursor);
 		setOpen(false);
@@ -276,6 +291,7 @@ interface OfferSources {
 	/** Every component type, which a derived value may name. */
 	types: readonly string[];
 	vocabulary: readonly ConstraintQuantity[];
+	measures: readonly MeasureDescription[];
 	values: readonly string[];
 	/** The completed type's fields. */
 	fields: readonly FieldDescription[];
@@ -297,11 +313,31 @@ function offersOf(
 		return { ...quantity, type, attribute };
 	});
 	if (completion.kind === "type") {
-		const types =
-			mode === "derived"
-				? sources.types
-				: [...new Set(quantities.map(({ type }) => type))];
-		return offersFor(completion, types).map((text) => ({ text }));
+		if (mode === "constraint") {
+			const types = [...new Set(quantities.map(({ type }) => type))];
+			return offersFor(completion, types).map((text) => ({ text }));
+		}
+		const units = new Map(
+			sources.measures.map(({ name, unit }) => [name, unit]),
+		);
+		const functions = LANGUAGE_FUNCTIONS.filter((name) => !units.has(name));
+		return [
+			...offersFor(completion, sources.types).map((text) => ({ text })),
+			...offersFor(completion, functions).map((text) => ({
+				text,
+				hint: "function",
+				insert: functionCall(text),
+			})),
+			...offersFor(completion, [...units.keys()]).map((text) => ({
+				text,
+				hint: units.get(text),
+				insert: functionCall(text),
+			})),
+			...keywordOffers(completion),
+		];
+	}
+	if (completion.kind === "keyword") {
+		return mode === "derived" ? keywordOffers(completion) : [];
 	}
 	if (completion.kind === "over") {
 		return offersFor(completion, DIMENSIONS).map((text) => ({ text }));
@@ -337,13 +373,31 @@ function offersOf(
 			return offersFor(completion, inputs).map((text) => ({ text }));
 		}
 		const held = quantities.filter(({ type }) => type === completion.type);
-		const keys = [...new Set(held.flatMap(({ filter_keys }) => filter_keys))];
+		const keys =
+			mode === "derived"
+				? [
+						"name",
+						...fields
+							.filter(({ kind }) => kind === "input")
+							.map(({ name }) => name),
+					]
+				: [...new Set(held.flatMap(({ filter_keys }) => filter_keys))];
 		return offersFor(completion, keys).map((text) => {
 			const target = targetOf(fieldOfFilterKey(fields, text));
 			return target === undefined ? { text } : { text, hint: `→ ${target}` };
 		});
 	}
 	return offersFor(completion, values).map((text) => ({ text }));
+}
+
+// A condition is a derived value's alone, so only a derived value offers its keywords.
+function keywordOffers(
+	completion: Extract<Completion, { kind: "type" | "keyword" }>,
+): Offer[] {
+	return offersFor(completion, completion.keywords).map((text) => ({
+		text,
+		insert: `${text} `,
+	}));
 }
 
 // A constraint offers the vocabulary's quantities; a derived value any number the type

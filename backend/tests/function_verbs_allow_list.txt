@@ -10,12 +10,8 @@ tz_ps_calliope.attribute_names:AttributeName.spell
 tz_ps_calliope.attribute_names:sort_dimensions
 tz_ps_calliope.component_classes:CalliopeComponent._coerce_member
 tz_ps_calliope.component_classes:_describe_grammar_error
-tz_ps_calliope.constraints:_check_quantity
 tz_ps_calliope.constraints:_join
-tz_ps_calliope.constraints:_resolve_quantities
 tz_ps_calliope.constraints:count_quantity_matches
-tz_ps_calliope.constraints:resolve_linear_constraint
-tz_ps_calliope.constraints:select_matches
 tz_ps_calliope.export:_collect_inputs
 tz_ps_calliope.export:_group_by_type
 tz_ps_calliope.export:_name_dimensions
@@ -117,7 +113,6 @@ tz_ps_datawarehouse.adapters.outbound.postgresql._records:_select_project_id
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:lock_project_row
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:select_projects
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:share_project_row
-tz_ps_datawarehouse.adapters.outbound.postgresql._saves:_insert_rows
 tz_ps_datawarehouse.adapters.outbound.postgresql._schema:_added_in_a_version
 tz_ps_datawarehouse.adapters.outbound.postgresql._schema:_removal
 tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse:PostgresqlNetworkWarehouse.exists
@@ -253,7 +248,6 @@ tz_ps_runner.local_process_solver:_describe_bytes
 tz_ps_runner.local_process_solver:_exit_once_ended
 tz_ps_runner.local_process_solver:_exit_when_the_parent_ends
 tz_ps_runner.local_process_solver:_serve_one_solve
-tz_ps_runner.local_process_solver:_take_response
 tz_ps_runner.memory_limit:_limit_with_a_job_object
 tz_ps_runner.memory_limit:_limit_with_rlimit
 tz_ps_runner.memory_limit:limit_memory
@@ -262,7 +256,6 @@ tz_ps_runner.solve_run:SolveRun._wait_until_terminal
 tz_ps_runner.worker:_AttemptLog._keep_going
 tz_ps_runner.worker:_report_a_storage_failure
 tz_ps_solver_calliope._custom_constraints:_compile
-tz_ps_solver_calliope._custom_constraints:_compile_term
 tz_ps_solver_calliope._custom_constraints:compile_constraints
 tz_ps_solver_calliope.placement:_place_metadata
 tz_ps_solver_calliope.placement:_place_result

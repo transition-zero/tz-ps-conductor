@@ -48,6 +48,7 @@ from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 
 from tz_ps_composer.capabilities import CapabilityReason
+from tz_ps_composer.measures_backfill import UnavailableMeasureReason
 from tz_ps_composer.release import ReleaseChannel
 
 PROBLEM_JSON = "application/problem+json"
@@ -305,6 +306,16 @@ class CheckedConstraint(BaseModel):
 class ConstraintCheck(BaseModel):
     constraints: list[CheckedConstraint]
     """One per constraint sent, in the order sent."""
+
+
+class CheckedDerivedValue(BaseModel):
+    name: str
+    problems: list[ConstraintCheckProblem]
+
+
+class DerivedValueCheck(BaseModel):
+    derived_values: list[CheckedDerivedValue]
+    """One per derived value sent, in the order sent."""
 
 
 class TimestepsSlice(BaseModel):
@@ -601,6 +612,18 @@ class ConstraintQuantity(BaseModel):
 class ConstraintVocabulary(BaseModel):
     quantities: list[ConstraintQuantity]
     filter_keys: list[str]
+    measure_keys: list[str]
+
+
+class MeasureDescription(BaseModel):
+    name: str
+    unit: str
+    dimensions: list[Dimension]
+
+
+class FrameworkMeasures(BaseModel):
+    measures: list[MeasureDescription]
+    built_ins: list[MeasureDescription]
 
 
 class FrameworkPage(BaseModel):
@@ -975,6 +998,10 @@ class DerivedValueResults(BaseModel):
     authoring_run_id: str | None
     timesteps: list[str]
     derived_values: list[DerivedValueResult]
+    measures_computing: list[str]
+    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    measures_unavailable: list[UnavailableMeasure]
+    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
 
 
 class ExpressionPreviewRequest(BaseModel):
@@ -1033,8 +1060,71 @@ class MeasureValues(BaseModel):
     rows: list[MeasureRow]
 
 
+class UnavailableMeasure(BaseModel):
+    name: str
+    reason: UnavailableMeasureReason
+    detail: str
+
+
 class RunMeasures(BaseModel):
     run_id: str
     timesteps: list[str]
     group_by: list[str]
     measures: list[MeasureValues]
+    measures_computing: list[str]
+    """The measures the run's framework declares that its version does not hold yet. The
+    measures backfill adds them; until then each answers no rows."""
+    measures_unavailable: list[UnavailableMeasure]
+    """The measures the run's version does not hold that the backfill could not work out,
+    and will not try again until the application changes how measures are worked out."""
+
+
+class RunComparisonQuery(MeasureQuery):
+    runs: Annotated[list[str], Field(min_length=2, max_length=10)]
+
+    @field_validator("runs")
+    @classmethod
+    def _validate_distinct_runs(cls, runs: list[str]) -> list[str]:
+        repeated = [run for run, count in Counter(runs).items() if count > 1]
+        if repeated:
+            raise ValueError(f"each run is compared once: {', '.join(map(repr, repeated))}")
+        return runs
+
+
+class ComparedRun(BaseModel):
+    run: Run
+    framework: str
+    version_id: str
+    measures_computing: list[str]
+    measures_unavailable: list[UnavailableMeasure]
+
+
+class ComparedMeasureCell(BaseModel):
+    total: float
+    values: list[float] | None
+
+
+class ComparedMeasureRow(BaseModel):
+    group: dict[str, str | None]
+    cells: list[ComparedMeasureCell | None]
+
+
+class ComparedMeasure(BaseModel):
+    name: str
+    units: list[str]
+    dimensions: list[str]
+    absent_from: list[str]
+    rows: list[ComparedMeasureRow]
+
+
+class ComparedDerivedValue(BaseModel):
+    name: str
+    results: list[DerivedValueResult | None]
+
+
+class RunComparison(BaseModel):
+    runs: list[ComparedRun]
+    timesteps: list[str] | None
+    group_by: list[str]
+    measures: list[ComparedMeasure]
+    derived_values: list[ComparedDerivedValue]

@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import cast
 
 from tz_ps_expressions import Measure, find_measure, list_framework_measures
-from tz_ps_models import RunValueGroup, RunValuesQuery, RunValueTable
+from tz_ps_models import MeasureFailure, RunValueGroup, RunValuesQuery, RunValueTable
 
-from tz_ps_http.schemas import MeasureQuery, MeasureRow, MeasureValues, RunMeasures
+from tz_ps_composer.measures_backfill import UnavailableMeasureReason
+from tz_ps_http.schemas import (
+    MeasureQuery,
+    MeasureRow,
+    MeasureValues,
+    RunMeasures,
+    UnavailableMeasure,
+)
 
 
 def build_run_values_query(body: MeasureQuery) -> RunValuesQuery:
@@ -19,7 +27,24 @@ def build_run_values_query(body: MeasureQuery) -> RunValuesQuery:
     )
 
 
-def build_run_measures(run_id: str, body: MeasureQuery, table: RunValueTable) -> RunMeasures:
+def build_unavailable_measures(failures: Sequence[MeasureFailure]) -> list[UnavailableMeasure]:
+    return [
+        UnavailableMeasure(
+            name=failure.measure,
+            reason=UnavailableMeasureReason.BACKFILL_FAILED,
+            detail=f"Working it out from the run's results failed: {failure.reason}",
+        )
+        for failure in failures
+    ]
+
+
+def build_run_measures(
+    run_id: str,
+    body: MeasureQuery,
+    table: RunValueTable,
+    measures_computing: Sequence[str],
+    measures_unavailable: Sequence[UnavailableMeasure],
+) -> RunMeasures:
     """Every measure asked for, or every one the run's framework provides, each with its
     unit, whether or not the run holds any of it."""
     measures = [
@@ -30,6 +55,8 @@ def build_run_measures(run_id: str, body: MeasureQuery, table: RunValueTable) ->
         timesteps=list(table.timesteps),
         group_by=list(body.group_by),
         measures=[_build_measure_values(measure, body, table) for measure in measures],
+        measures_computing=list(measures_computing),
+        measures_unavailable=list(measures_unavailable),
     )
 
 
@@ -38,7 +65,7 @@ def _build_measure_values(
 ) -> MeasureValues:
     return MeasureValues(
         name=measure.name,
-        unit=measure.unit,
+        unit=measure.get_unit(table.framework_name),
         dimensions=list(measure.dimensions),
         rows=[
             _build_row(body.group_by, group) for group in table.groups if group.name == measure.name

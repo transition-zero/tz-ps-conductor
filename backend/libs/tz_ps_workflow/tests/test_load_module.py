@@ -714,6 +714,7 @@ _SOLVE = '    solve(cheap_gas_output, id="solve")\n'
 _TEST = "    if gas_price > 50.0:\n"
 _OTHERWISE = "    else:\n        if_expensive_output = load_output\n"
 _PASS_DEF = "def raise_loop_pass(loop_input: Network, step_mw: float)"
+_RECURSION_LIMITS = [1_000, 3_000, 10_000]
 _PAST_THE_RECURSION_LIMIT = 2_000
 """Above Python's default recursion limit of 1,000, and below the 3,000 levels that
 ``ast.parse`` builds on Windows in CPython 3.13 (``Py_C_RECURSION_LIMIT``): past that, the
@@ -1095,6 +1096,46 @@ def test_the_parser_refuses_a_module_that_holds_any_other_python_at_its_first_su
     assert str(refusal.value).startswith(f"line {position[0]}, column {position[1]}: ")
 
 
+@pytest.mark.parametrize("limit", _RECURSION_LIMITS)
+@pytest.mark.parametrize("negations", [98, 500, _PAST_THE_RECURSION_LIMIT])
+def test_a_condition_nested_past_the_fixed_depth_is_refused_at_any_recursion_limit(
+    tmp_path: Path,
+    set_recursion_limit: Callable[[int], None],
+    limit: int,
+    negations: int,
+) -> None:
+    # Arrange
+    test = f"    if {'not ' * negations}gas_price > 50.0:\n"
+    text = _apply_edits(_PRICE_CHECK, ((_TEST, test),))
+    (tmp_path / "module.py").write_text(text, encoding="utf-8")
+    set_recursion_limit(limit)
+
+    # Act
+    with pytest.raises(NotGeneratedCodeError, match="nests deeper") as refusal:
+        Workflow.load_module(tmp_path / "module.py")
+
+    # Assert
+    assert (refusal.value.line, refusal.value.column) == _find_position(text, "if not")
+
+
+@pytest.mark.parametrize("limit", _RECURSION_LIMITS)
+def test_a_condition_just_under_the_fixed_depth_loads_at_any_recursion_limit(
+    tmp_path: Path, set_recursion_limit: Callable[[int], None], limit: int
+) -> None:
+    # Arrange
+    test = f"    if {'not ' * 97}gas_price > 50.0:\n"
+    (tmp_path / "module.py").write_text(
+        _apply_edits(_PRICE_CHECK, ((_TEST, test),)), encoding="utf-8"
+    )
+    set_recursion_limit(limit)
+
+    # Act
+    Workflow.load_module(tmp_path / "module.py").write(tmp_path / "written.py")
+
+    # Assert
+    assert (tmp_path / "written.py").read_text(encoding="utf-8").count("not ") == 97
+
+
 def test_a_refusal_counts_the_column_in_characters(tmp_path: Path) -> None:
     text = _CHEAP_GAS.replace('carrier="gas"', 'carrier="gaz ☃", x=f"z"')
     (tmp_path / "cheap_gas.py").write_text(text, encoding="utf-8")
@@ -1376,8 +1417,12 @@ def chained(base: NetworkRef) -> None:
 """
 
 
+@pytest.mark.parametrize("limit", _RECURSION_LIMITS)
 def test_a_field_path_deeper_than_the_comparison_can_walk_is_refused_at_the_module_start(
-    tmp_path: Path, install_step_package: _InstallStepPackage
+    tmp_path: Path,
+    install_step_package: _InstallStepPackage,
+    set_recursion_limit: Callable[[int], None],
+    limit: int,
 ) -> None:
     # Arrange
     install_step_package(
@@ -1385,6 +1430,7 @@ def test_a_field_path_deeper_than_the_comparison_can_walk_is_refused_at_the_modu
     )
     text = _CHAINED.format(links=".link" * 2_000)
     (tmp_path / "chained.py").write_text(text, encoding="utf-8")
+    set_recursion_limit(limit)
 
     # Act
     with pytest.raises(NotGeneratedCodeError, match="nests deeper") as refusal:
@@ -1392,7 +1438,6 @@ def test_a_field_path_deeper_than_the_comparison_can_walk_is_refused_at_the_modu
 
     # Assert
     assert (refusal.value.line, refusal.value.column) == (1, 1)
-    assert isinstance(refusal.value.__cause__, RecursionError)
 
 
 def test_a_step_of_a_package_that_its_entry_point_announces_reads_back(

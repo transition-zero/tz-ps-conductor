@@ -35,6 +35,7 @@ from tz_ps_models import (
     CopiedFrom,
     CustomConstraint,
     DerivedValue,
+    MeasureFailure,
     NamedModel,
     NetworkAlias,
     NetworkDiff,
@@ -816,6 +817,37 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        """Add the measures in ``run_values``, an object in ``RUN_VALUES_COLUMNS`` that
+        names what it computed as a solve's does, to those version ``version_id`` holds.
+        The version keeps every value it holds and its id: a measure it already computed
+        keeps its values, and ``run_values``' rows for it are dropped, so a repeated call
+        changes nothing. ``list_run_value_names`` then lists each measure computed.
+
+        Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
+        NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        """Record that the measures of ``failures`` could not be added to version
+        ``version_id``, each in place of a failure recorded before for its measure. The
+        version keeps every value it holds and its id, and a measure ``update_run_values``
+        adds later is no longer failed. Raises as ``update_run_values`` does.
+        """
+        ...
+
+    def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        """The failures recorded on the version, by measure. Raises as
+        ``list_run_value_names`` does."""
+        ...
+
     def list_versions(
         self,
         key: NetworkKey,
@@ -1050,6 +1082,18 @@ class AsyncNetworkWarehouse(Protocol):
     async def read_run_values(
         self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
     ) -> RunValueTable: ...
+
+    async def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None: ...
+
+    async def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None: ...
+
+    async def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]: ...
 
     async def list_versions(
         self,

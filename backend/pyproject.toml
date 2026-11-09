@@ -111,6 +111,8 @@ markers = [
     "pypsa_coverage: runs a PyPSA coverage port; skipped unless --pypsa-coverage is given",
     "calliope: a Calliope test, run by CI's Calliope shard alone (see conftest.py)",
     "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
+    "memory: bounds what an operation holds in memory; CI runs it nightly, not on a pull request",
+    "mutation_kit: tests the mutation kit; CI runs it weekly in mutation-tests.yml",
 ]
 
 [tool.ruff]
