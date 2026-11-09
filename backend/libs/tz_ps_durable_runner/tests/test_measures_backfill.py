@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from dbos import DBOS
 from tz_ps_durable_runner import (
+    DurableConfig,
     start_durable_runtime,
     stop_durable_runtime,
     submit_measures_backfill,
@@ -151,7 +152,12 @@ def test_a_restart_resumes_the_backfill_without_repeating_a_finished_run(
 
     # Act
     start_durable_runtime(
-        runtime_for(recording_work(), url=child.build_workflows_url(tmp_path), measures=measures)
+        runtime_for(
+            recording_work(),
+            url=child.build_workflows_url(tmp_path),
+            config=DurableConfig(heartbeat_seconds=0.05, takeover_seconds=1.0),
+            measures=measures,
+        )
     )
     try:
         (recovered,) = DBOS.list_workflows(name=write_missing_measures_durably.__qualname__)
