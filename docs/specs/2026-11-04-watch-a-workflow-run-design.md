@@ -36,9 +36,9 @@ milestone 1c. The new build order is 1, 1b, 1c, 4, 5, 8, 2, 3, 6, 7, 9.
   (Decision 13: the runs of a project show on the project's page.)
 - The server and the notebook use the same storage: the desktop app, or a local `make dev`.
   The hosted service shows no notebook run until milestone 5.
-- Every workflow page is a beta feature. A modeller turns on beta mode in Settings. The beta
-  setting stays hidden until the modeller types a special key sequence. Beta mode is off by
-  default on every server.
+- Every workflow page shows on every server, with no beta mode (decision 27).
+- The sidebar shows the workflows of each project under the project, and a click opens the
+  latest run (decision 26).
 
 **Proving workflow:** the workflow of milestone 1, started in a notebook and watched in the
 browser.
@@ -55,8 +55,6 @@ browser.
 - A network with no `gas` generator shows the check as failed, with its reason, and every
   later step as not started.
 - The graph of a run is the same for the same workflow, whatever form its fluent calls took.
-- With beta mode off, the browser shows no workflow page and no link to one. The beta setting
-  shows in Settings only after the key sequence.
 
 If this text and #817 disagree, #817 is correct.
 
@@ -86,8 +84,6 @@ In scope:
   run with the status of each node and each pass, and the code beside it, in light and dark;
 - the node kinds of milestone 1: a step, a condition, a loop until a test passes, and its
   "finished when" test;
-- a beta features mode: a Settings dialog, the hidden key sequence that shows the beta
-  setting, and the beta gate on every workflow page and link (decisions 15 to 20);
 - the proving workflow of milestone 1, started in a notebook and watched in the browser.
 
 Out of scope, and the milestone that adds it:
@@ -332,7 +328,7 @@ GET /api/workflow-runs/3f2a9c0d5e/steps?limit=100&offset=0
 
 ### What the modeller sees
 
-This sample shows decisions 1, 11 and 13. Each part shows only while beta mode is on.
+This sample shows decisions 1, 11 and 13.
 
 The page of the project Demo:
 
@@ -762,8 +758,8 @@ server cannot do before the modeller clicks.
 
 **Decided:** B, no capability in milestone 1b. Decision 6 makes `tz-ps-workflow` a
 dependency of `tz-ps-http`, so a server with these routes always installs the engine. It
-lacks one only when the engine fails to load, which is a broken install. The runs show
-whenever beta mode is on. Milestone 5 adds a capability when a server can lack the start of
+lacks one only when the engine fails to load, which is a broken install. The runs always
+show. Milestone 5 adds a capability when a server can lack the start of
 a run. By @thomaschristopherking on 2026-11-04.
 
 ### 13. How a modeller reaches the runs page: **Decided**
@@ -783,8 +779,7 @@ Runs page for network runs. A workflow run in this milestone belongs to no proje
 page later.
 
 **Decided:** none of the options as written. A workflow belongs to a project (milestone 4),
-so the runs of a project show on the page of the project, beside its networks, while beta
-mode is on. Each run has a workflow icon from `@phosphor-icons/react`, so that a modeller
+so the runs of a project show on the page of the project, beside its networks. Each run has a workflow icon from `@phosphor-icons/react`, so that a modeller
 tells it from a network. The global navigation does not change, so #1369, decision 7, stays
 as it is. Decision 23 says how a run knows its project. By @thomaschristopherking on 2026-11-04.
 
@@ -810,7 +805,7 @@ in the product.
 milestone 5 adds the start route. The script runs `uv run --no-sync`, as
 `support/server.ts` does. By @thomaschristopherking on 2026-11-04.
 
-### 15. The workflow pages are a beta feature: **Decided**
+### 15. The workflow pages are a beta feature: **Reversed by decision 27**
 
 **Decided:** every workflow page and control in the frontend is a beta feature. A modeller
 turns on a beta features mode in Settings. The beta setting stays hidden until the modeller
@@ -819,7 +814,7 @@ and a local server too, so a user does not get a feature before it is ready. By
 @thomaschristopherking on 2026-11-04. Decisions 16 to 20 hold the details. The epics of
 milestones 1c, 2, 3, 6, 7, 8 and 9 put their frontend parts behind the same mode.
 
-### 16. What keeps beta mode off for a user: **Decided**
+### 16. What keeps beta mode off for a user: **Reversed by decision 27**
 
 The browser frontend has no Settings page. Its pages are projects, networks and runs
 (`frontend/src/routes/_shell/`). The desktop app has its own Settings window, with the tabs
@@ -869,7 +864,7 @@ but each preview build doubles the release work.
 `localStorage`, off when the browser holds none. The server does not change. By
 @thomaschristopherking on 2026-11-04.
 
-### 17. The key sequence, and where it listens: **Decided**
+### 17. The key sequence, and where it listens: **Reversed by decision 27**
 
 The app has two global key listeners now: the shortcut of the sidebar
 (`frontend/src/ui/components/sidebar.tsx:97-110`) and the cell keys of the grid
@@ -890,20 +885,20 @@ The app has two global key listeners now: the shortcut of the sidebar
   field.
 - The sequence needs no Enter or Start key at the end.
 
-### 18. What the setting does after the sequence: **Decided**
+### 18. What the setting does after the sequence: **Reversed by decision 27**
 
 **Decided:** the setting shows until the dialog closes. While beta mode is on, the setting
 stays shown, so a person can always turn beta mode off. When beta mode is off, the next visit
 needs the Konami code again. By @thomaschristopherking on 2026-11-04.
 
-### 19. What beta mode hides: **Decided**
+### 19. What beta mode hides: **Reversed by decision 27**
 
 **Decided:** the frontend only, with one switch. Each beta page, link and control checks
 `isBetaOn`. A list in the frontend, `BETA_FEATURES`, names each beta part, for example
 `workflows`, and a test finds the gate of each name. The HTTP routes stay live, so notebooks,
 scripts and tests use them as before. By @thomaschristopherking on 2026-11-04.
 
-### 20. When the workflow pages leave beta: **Decided**
+### 20. When the workflow pages leave beta: **Reversed by decision 27**
 
 **Decided:** when the owner decides. Every workflow part stays under the one name `workflows`.
 One later issue removes it. By @thomaschristopherking on 2026-11-04.
@@ -975,6 +970,12 @@ stores no workflow until milestone 4, so a workflow is the name that its runs gi
 
 **Decided:** A. By @thomaschristopherking on 2026-11-09.
 
+### 27. Beta mode is removed: **Decided**
+
+The owner removed beta mode on 2026-11-09, so decisions 15 to 20 no longer apply. Every
+workflow page and link shows on every server. The frontend has no Settings dialog and no key
+sequence, and the stack has no part that adds them. By @thomaschristopherking on 2026-11-09.
+
 ## Changes by package
 
 - `backend/libs/tz_ps_workflow`:
@@ -1013,10 +1014,8 @@ stores no workflow until milestone 4, so a workflow is the name that its runs gi
 - `frontend/src/routes/_shell/projects/$project/`: the runs of the project on its page, with
   a workflow icon (decision 13).
 - `frontend/src/routes/_shell/workflow-runs/`: the run route.
-- `frontend/src/features/settings`: the Settings dialog, its link in the navigation rail and
-  the hidden key sequence (decisions 16 to 18).
-- `frontend/src/features/beta`: beta mode, `BETA_FEATURES` and `isBetaOn` (decisions 16
-  and 19).
+- `frontend/src/features/explorer`: the workflows of each project under the project, with a
+  workflow icon, each a link to its latest run (decision 26).
 - `frontend/src/sdk/generated`: regenerated with `pnpm generate-api`.
 - `frontend/src/test`: workflow run fixtures.
 - `frontend/e2e/workflow-runs.spec.ts` and `frontend/e2e/support`: the journey and the script
@@ -1055,8 +1054,5 @@ stores no workflow until milestone 4, so a workflow is the name that its runs gi
 | The graph looks right in light and dark | Playwright, through `expectScreen` |
 | A node can take focus by keyboard | Playwright journey, and `pnpm a11y-audit` |
 | The notebook's run saves a version with 110 MW of gas, equal to plain PyPSA in the objective (0.01 EUR), the gas `p_nom` and the hourly gas dispatch (1e-6 MW), and its node statuses read as the browser shows them | the notebook, run in CI by `backend/tests/test_examples_notebooks.py` |
-| With beta mode off, the frontend shows no workflow run, no link to one and no beta setting | Vitest tests of the project page and the Settings dialog |
-| The beta setting shows only after the key sequence, and stays shown while beta mode is on (decision 18) | Vitest test of the Settings dialog |
-| A browser that holds no beta value has beta mode off | Vitest test of `isBetaOn` |
-| The Konami code shows the setting after a third ↑ before it, and a text field does not take part in it | Vitest test of the Settings dialog |
-| The journey turns on beta mode with the Konami code, then opens the project page and the run | `frontend/e2e/workflow-runs.spec.ts` |
+| The sidebar lists the workflows of a project under its networks, each a link to its latest run (decision 26) | Vitest test of the explorer |
+| The journey opens the project page and the run | `frontend/e2e/workflow-runs.spec.ts` |

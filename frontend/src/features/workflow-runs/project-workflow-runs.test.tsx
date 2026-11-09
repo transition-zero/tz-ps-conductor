@@ -1,6 +1,5 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
-import { turnBetaModeOn } from "#/features/beta/beta-mode";
 import { gridTestId } from "#/lib/data-grid/testing";
 import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
 import {
@@ -72,7 +71,6 @@ function runNames(rows: HTMLElement[]) {
 
 test("the project page lists its workflow runs in the order the server answers, newest first", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	const asked = arrangeRuns([
 		workflowRun("run-3", { name: "raise-gas" }),
@@ -95,7 +93,6 @@ test("the project page lists its workflow runs in the order the server answers, 
 
 test("a workflow run opens its run page", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	const run = workflowRun("3f2a9c0d5e", { name: "raise-gas" });
 	arrangeRuns([run]);
@@ -117,7 +114,6 @@ test("a workflow run opens its run page", async () => {
 
 test("a workflow run has a workflow icon, and a network has none", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	arrangeRuns([workflowRun("run-2"), workflowRun("run-1")]);
 
@@ -140,7 +136,6 @@ test("a workflow run has a workflow icon, and a network has none", async () => {
 
 test("the list shows no run id", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	arrangeRuns([workflowRun("3f2a9c0d5e", { name: "raise-gas" })]);
 
@@ -154,7 +149,6 @@ test("the list shows no run id", async () => {
 
 test("each run shows its status", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	arrangeRuns([
 		workflowRun("run-6", { status: "queued", started_at: null }),
@@ -186,7 +180,6 @@ test("each run shows its status", async () => {
 
 test("a run shows when it started, and how long it took once it ended", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	arrangeRuns([
 		workflowRun("run-4", {
@@ -225,7 +218,6 @@ test("a run shows when it started, and how long it took once it ended", async ()
 
 test("a run with no name says so", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	arrangeRuns([workflowRun("run-1", { name: null })]);
 
@@ -269,7 +261,6 @@ async function shownRunNames() {
 
 test("Next shows the next page of runs", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	const offsets = arrangeTwelveRuns();
 	await renderWithRouter({ initialLocation: "/projects/Demo" });
@@ -290,7 +281,6 @@ test("Next shows the next page of runs", async () => {
 
 test("Previous shows the page before", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	arrangeTwelveRuns();
 	await renderWithRouter({ initialLocation: "/projects/Demo" });
@@ -310,7 +300,6 @@ test("Previous shows the page before", async () => {
 
 test("a page that cannot be read keeps Previous, which shows the page before", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	arrangeTwelveRuns();
 	server.use(
@@ -346,7 +335,6 @@ test("a page that cannot be read keeps Previous, which shows the page before", a
 
 test("another project's runs open at their first page", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	const offsets = arrangeTwelveRuns();
 	const { router } = await renderWithRouter({
@@ -376,7 +364,6 @@ test("another project's runs open at their first page", async () => {
 
 test("one page of runs shows no pager", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	arrangeRuns([workflowRun("run-1")]);
 
@@ -391,7 +378,6 @@ test("one page of runs shows no pager", async () => {
 
 test("a project with no workflow runs says so", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	arrangeRuns([]);
 
@@ -406,7 +392,6 @@ test("a project with no workflow runs says so", async () => {
 
 test("a list that cannot be read says so, and the networks still show", async () => {
 	// Arrange
-	turnBetaModeOn();
 	arrangeDemo();
 	server.use(
 		http.get("*/projects/:project/workflow-runs", () =>
@@ -426,22 +411,4 @@ test("a list that cannot be read says so, and the networks still show", async ()
 	expect(
 		await screen.findByTestId(gridTestId.rowNode("short-of-supply")),
 	).toBeInTheDocument();
-});
-
-test("the section hides, and reads no run, while beta mode is off", async () => {
-	// Arrange
-	arrangeDemo();
-	const asked = arrangeRuns([workflowRun("run-1")]);
-
-	// Act
-	await renderWithRouter({ initialLocation: "/projects/Demo" });
-
-	// Assert
-	expect(
-		await screen.findByTestId(gridTestId.rowNode("short-of-supply")),
-	).toBeInTheDocument();
-	expect(
-		screen.queryByRole("region", { name: "Workflow runs" }),
-	).not.toBeInTheDocument();
-	expect(asked).toEqual([]);
 });
