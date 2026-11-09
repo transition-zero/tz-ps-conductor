@@ -11,8 +11,16 @@ import {
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
+import { getGetFrameworkComponentTypeMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { captureDownloads } from "#/test/download";
-import { component, componentPage, network, version } from "#/test/fixtures";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	field,
+	network,
+	version,
+} from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
 import { arrangeSeries, LABELS, serveTypeSeries } from "#/test/series";
@@ -490,4 +498,34 @@ test("an unsolved version's attribute list holds no output series", async () => 
 	expect(
 		(await screen.findAllByRole("option")).map((option) => option.textContent),
 	).toEqual(["p_max_pu · 1 series", "p_set · none"]);
+});
+
+test("a solved type whose only series attributes are outputs opens on the first output", async () => {
+	// Arrange
+	arrangeSolvedVersion({ current: "v-10" });
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators", {
+				fields: [
+					field("bus", { value_type: "string", required: true }),
+					field("p", {
+						unit: "MW",
+						is_output: true,
+						series_support: "optional",
+					}),
+				],
+			}),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: SET });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "p" }),
+	).toBeInTheDocument();
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("20");
+	expect(screen.getByText("Read-only")).toBeInTheDocument();
+	expect(screen.queryByText(/has no attribute that takes a series/)).toBeNull();
 });

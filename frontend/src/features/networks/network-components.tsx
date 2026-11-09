@@ -66,7 +66,11 @@ export function NetworkComponents({ network }: { network: Network }) {
 		getGetNetworkSeriesIndexQueryOptions(network.project, network.name),
 	);
 	const draft = useDraft(network.project, network.name);
-	const counts = countsWithDraft(network.component_counts ?? {}, draft);
+	const counts = countsWithDraft(
+		network.component_counts ?? {},
+		draft,
+		network.version_id,
+	);
 	const changed = draft === undefined ? undefined : typeCounts(draft);
 	const held = (types.data?.items ?? []).filter(
 		(type) => (counts[type.url_token] ?? 0) > 0 || changed?.has(type.url_token),

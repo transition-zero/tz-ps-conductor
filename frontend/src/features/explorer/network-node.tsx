@@ -58,7 +58,7 @@ export function NetworkNode({
 	const { name } = network;
 	const draft = useDraft(project, name);
 	const total = Object.values(
-		countsWithDraft(network.component_counts ?? {}, draft),
+		countsWithDraft(network.component_counts ?? {}, draft, network.version_id),
 	).reduce((sum, count) => sum + count, 0);
 	const [open, setOpen] = useOpenWhen(current ? currentType : undefined);
 	const types = useQuery({
@@ -115,7 +115,11 @@ export function NetworkNode({
 							network={network}
 							types={types.data.items}
 							currentType={current ? currentType : undefined}
-							counts={countsWithDraft(network.component_counts ?? {}, draft)}
+							counts={countsWithDraft(
+								network.component_counts ?? {},
+								draft,
+								network.version_id,
+							)}
 							changed={draft === undefined ? NO_CHANGES : typeCounts(draft)}
 						/>
 					)}

@@ -260,7 +260,13 @@ export function AttributeSeriesPage({
 		indexQueryOptions(project, network, version),
 	);
 	const inputs = useMemo(() => seriesFields(description), [description]);
-	const output = findOutput(description, search.attribute);
+	const solved = networkRead.results_run_id != null;
+	const chosen =
+		search.attribute ??
+		(solved && inputs.length === 0
+			? description.fields.find(isOutputSeries)?.name
+			: undefined);
+	const output = findOutput(description, chosen);
 	const outputIndex = useQuery({
 		...outputIndexQueryOptions(
 			project,
@@ -282,7 +288,6 @@ export function AttributeSeriesPage({
 				: [...inputs, extra],
 		[inputs, extra],
 	);
-	const solved = networkRead.results_run_id != null;
 	const pickable = useMemo(
 		() =>
 			solved
@@ -304,8 +309,7 @@ export function AttributeSeriesPage({
 				: { ...index.series[type], [output.name]: outputHeld },
 		[index, type, output, outputHeld],
 	);
-	const attribute =
-		search.attribute ?? defaultAttribute(fields, typeHeld ?? {});
+	const attribute = chosen ?? defaultAttribute(fields, typeHeld ?? {});
 	const field = fields.find((item) => item.name === attribute);
 	const held = (attribute && typeHeld?.[attribute]) || NO_HELD;
 	const noun = typeLabel(type);

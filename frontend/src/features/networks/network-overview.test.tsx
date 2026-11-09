@@ -859,3 +859,89 @@ test("the component tiles count the draft in and mark a changed type as unsaved"
 		region("Components").queryByText("No components yet."),
 	).not.toBeInTheDocument();
 });
+
+test("a draft the network has moved past leaves the component counts as saved", async () => {
+	// Arrange
+	arrange([]);
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-3",
+				component_counts: { buses: 2 },
+			}),
+		),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([componentTypeSummary("Bus", "buses")]),
+		),
+	);
+	storeDraft(
+		[
+			{
+				op: "delete",
+				type: "buses",
+				name: "ES1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		{ baseVersion: "v-2" },
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await region("Components").findByRole("link", { name: /^Bus/ }),
+	).toHaveTextContent("Bus, unsaved changes2");
+});
+
+test("a line two deleted buses share leaves the line count once", async () => {
+	// Arrange
+	arrange([]);
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-2",
+				component_counts: { buses: 2, lines: 3 },
+			}),
+		),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Line", "lines"),
+			]),
+		),
+	);
+	const shared = [{ type: "lines", name: "ES1-PT1" }];
+	storeDraft(
+		[
+			{
+				op: "delete",
+				type: "buses",
+				name: "ES1",
+				cascade: true,
+				referrers: shared,
+			},
+			{
+				op: "delete",
+				type: "buses",
+				name: "PT1",
+				cascade: true,
+				referrers: shared,
+			},
+		],
+		{ baseVersion: "v-2" },
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await region("Components").findByRole("link", { name: /^Line/ }),
+	).toHaveTextContent("Line2");
+	expect(
+		region("Components").getByRole("link", { name: /^Bus/ }),
+	).toHaveTextContent("Bus, unsaved changes0");
+});
