@@ -105,7 +105,7 @@ Change a row there and in this table together.
   knows the tokens. A component built from them goes flat in `src/components/`. Flat
   directories, not atomic design.
 - **Outside `src/ui`, a class names a token from `src/styles.css`.** Biome's Tailwind
-  rules reject a raw colour, an arbitrary value or a restyled component there, with no
+  rules reject a raw colour or an arbitrary value there, with no
   exemption list; a missing token is added to `styles.css`, not worked around.
 - **A piece used a second time moves to `src/components`.**
 - **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR to

@@ -240,8 +240,8 @@ All sixteen were decided by the owner on 6 Nov 2026.
     imports `shadcn/tailwind.css`, which generated components need);
   - `components/theme-toggle.tsx` and `components/theme.test.tsx`; the provider is
     shadcn's Vite one, with a listener for the OS theme;
-  - Biome's nursery rules `noTailwindRawColors`, `noTailwindArbitraryValue` and
-    `noTailwindRestyledComponents`, with the `"tailwind": { "stylesheet": "./src/styles.css" }`
+  - Biome's nursery rules `noTailwindRawColors` and `noTailwindArbitraryValue` (not
+    #1472's `noTailwindRestyledComponents`: a component's classes are ours to set), with the `"tailwind": { "stylesheet": "./src/styles.css" }`
     key, and `scripts/biome-lint.test.ts`.
 - The rules apply with **no exemption list**, since the tree starts clean.
 - Biome bans no package that isn't installed in `frontend-next`, so the Radix, Phosphor,

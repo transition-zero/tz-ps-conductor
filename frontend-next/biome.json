@@ -41,8 +41,7 @@
 			"preset": "recommended",
 			"nursery": {
 				"noTailwindArbitraryValue": "error",
-				"noTailwindRawColors": "error",
-				"noTailwindRestyledComponents": "error"
+				"noTailwindRawColors": "error"
 			},
 			"style": {
 				"noRestrictedImports": {
@@ -71,8 +70,7 @@
 				"rules": {
 					"nursery": {
 						"noTailwindArbitraryValue": "off",
-						"noTailwindRawColors": "off",
-						"noTailwindRestyledComponents": "off"
+						"noTailwindRawColors": "off"
 					},
 					"style": {
 						"noRestrictedImports": {

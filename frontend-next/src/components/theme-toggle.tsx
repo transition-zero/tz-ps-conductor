@@ -131,7 +131,7 @@ function ThemeToggle() {
 						value={theme}
 						onValueChange={(next) => setTheme(next as Theme)}
 						aria-label={t`Theme`}
-						render={<div className="grid grid-cols-3 gap-3" />}
+						className="grid grid-cols-3 gap-3"
 					>
 						{options.map(([id, label]) => {
 							const on = theme === id;
@@ -140,9 +140,7 @@ function ThemeToggle() {
 								<Radio.Root
 									key={id}
 									value={id}
-									render={
-										<span className="group/theme flex cursor-pointer flex-col items-center gap-2" />
-									}
+									className="group/theme flex cursor-pointer flex-col items-center gap-2"
 								>
 									<span
 										className={cn(

@@ -7,7 +7,7 @@ import { afterEach, expect, test } from "vitest";
 const frontend = join(import.meta.dirname, "..");
 const biome = join(frontend, "node_modules/.bin/biome");
 
-const RESTYLED = [
+const RAW = [
 	`import { Button } from "@base-ui/react/button";`,
 	`export const Fixture = () => (`,
 	`\t<Button className="rounded-[3px] bg-stone-100 px-9">Save</Button>`,
@@ -59,13 +59,12 @@ test("a feature with a raw colour and an arbitrary value fails", () => {
 	const file = "src/features/projects/fixture.tsx";
 
 	// Act
-	const categories = lint(file, RESTYLED);
+	const categories = lint(file, RAW);
 
 	// Assert
 	expect(categories).toEqual([
 		"lint/nursery/noTailwindArbitraryValue",
 		"lint/nursery/noTailwindRawColors",
-		"lint/nursery/noTailwindRestyledComponents",
 	]);
 });
 
@@ -74,7 +73,7 @@ test("the same file in src/ui passes", () => {
 	const file = "src/ui/fixture.tsx";
 
 	// Act
-	const categories = lint(file, RESTYLED);
+	const categories = lint(file, RAW);
 
 	// Assert
 	expect(categories).toEqual([]);
@@ -110,13 +109,12 @@ test("the same file in src/components fails", () => {
 	const file = "src/components/fixture.tsx";
 
 	// Act
-	const categories = lint(file, RESTYLED);
+	const categories = lint(file, RAW);
 
 	// Assert
 	expect(categories).toEqual([
 		"lint/nursery/noTailwindArbitraryValue",
 		"lint/nursery/noTailwindRawColors",
-		"lint/nursery/noTailwindRestyledComponents",
 	]);
 });
 
