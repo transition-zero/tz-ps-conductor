@@ -42,6 +42,7 @@ from tz_ps_models import (
     InvalidSolveParamsError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    UnknownMethodError,
     ValueCountError,
     ValueShapeError,
 )
@@ -556,6 +557,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         log_detail=str,
     ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
+    UnknownMethodError: Problem(422, "unknown-method", "Unknown method"),
     CorruptRecordError: Problem(
         500,
         "stored-network-unreadable",

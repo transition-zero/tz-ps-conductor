@@ -58,12 +58,15 @@ HANDOVER_TARGET = HandoverTarget(keys=_build_keys("workflow-run/run-7/solve"))
 
 
 def _request_for(
-    network: NetworkRef, solve_params: dict[str, JsonValue] | None = None
+    network: NetworkRef,
+    solve_params: dict[str, JsonValue] | None = None,
+    method: str = "optimize",
 ) -> RunRequest:
     return RunRequest(
         input=StoredVersionInput(network=network),
         target=NewVersionTarget(),
         solve_params=solve_params or {},
+        method=method,
     )
 
 
@@ -72,10 +75,14 @@ REQUEST = _request_for(BASELINE)
 EVERY_KIND = {
     "stored version into a new version": REQUEST,
     "stored version into a handover": RunRequest(
-        input=StoredVersionInput(network=BASELINE), target=HANDOVER_TARGET
+        method="optimize", input=StoredVersionInput(network=BASELINE), target=HANDOVER_TARGET
     ),
-    "handover into a new version": RunRequest(input=HANDOVER_INPUT, target=NewVersionTarget()),
-    "handover into a handover": RunRequest(input=HANDOVER_INPUT, target=HANDOVER_TARGET),
+    "handover into a new version": RunRequest(
+        method="optimize", input=HANDOVER_INPUT, target=NewVersionTarget()
+    ),
+    "handover into a handover": RunRequest(
+        method="optimize", input=HANDOVER_INPUT, target=HANDOVER_TARGET
+    ),
 }
 
 # A job names the run it is an attempt at; no adapter checks that the run exists,
@@ -109,6 +116,18 @@ def test_a_run_records_what_the_solve_was_asked_to_do(run_store: RunStore) -> No
     run = run_store.get(run_store.submit(request).run_id)
 
     assert run.solve_params == {"solver": "highs", "threads": 4}
+
+
+def test_a_run_records_the_method_it_was_asked_to_run(run_store: RunStore) -> None:
+    run = run_store.get(run_store.submit(_request_for(BASELINE, method="plan")).run_id)
+
+    assert run.method == "plan"
+
+
+def test_a_listed_run_names_its_method(run_store: RunStore) -> None:
+    run_store.submit(_request_for(BASELINE, method="plan"))
+
+    assert [view.run.method for view in run_store.list()] == ["plan"]
 
 
 def test_a_stored_version_input_at_no_version_is_refused(run_store: RunStore) -> None:
@@ -345,6 +364,13 @@ def test_an_idempotency_key_replayed_for_other_solve_params_raises(run_store: Ru
         run_store.submit(_request_for(BASELINE, {"solver": "gurobi"}), idempotency_key="retry-me")
 
 
+def test_an_idempotency_key_replayed_for_another_method_raises(run_store: RunStore) -> None:
+    run_store.submit(_request_for(BASELINE, method="optimize"), idempotency_key="retry-me")
+
+    with pytest.raises(IdempotencyConflictError):
+        run_store.submit(_request_for(BASELINE, method="pf"), idempotency_key="retry-me")
+
+
 @pytest.mark.parametrize("asked", EVERY_KIND.values(), ids=EVERY_KIND.keys())
 def test_an_idempotency_key_replayed_for_the_same_input_and_target_returns_the_first_run(
     run_store: RunStore, asked: RunRequest
@@ -367,7 +393,8 @@ def test_an_idempotency_key_replayed_for_another_handover_raises(run_store: RunS
 
     with pytest.raises(IdempotencyConflictError):
         run_store.submit(
-            RunRequest(input=elsewhere, target=HANDOVER_TARGET), idempotency_key="retry-me"
+            RunRequest(method="optimize", input=elsewhere, target=HANDOVER_TARGET),
+            idempotency_key="retry-me",
         )
 
 

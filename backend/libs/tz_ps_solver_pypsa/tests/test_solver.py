@@ -190,6 +190,7 @@ def _request_for(model: NetworkModel) -> SolveRequest:
         NetworkHandover(
             store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
         ),
+        method="optimize",
     )
 
 
@@ -417,6 +418,7 @@ def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
         {},
         source,
         NetworkHandover(store, topology=ObjectKey("out/topology.json"), series=series),
+        method="optimize",
     )
 
     # DuckDB wraps a failure raised inside the filesystem, and neither the wrapper type
@@ -495,7 +497,7 @@ def test_the_solver_is_released_before_the_output_handover_is_written(
     output = NetworkHandover(watching_store, topology=written[0], series=written[1])
 
     # Act
-    _solver().solve(SolveRequest("run-1", {}, source, output))
+    _solver().solve(SolveRequest("run-1", {}, source, output, method="optimize"))
 
     # Assert
     assert [watching_store.alive_at_write[key] for key in written] == [[], []]
@@ -522,7 +524,7 @@ def test_the_solver_is_released_before_the_output_handover_is_written_with_a_cus
     )
 
     # Act
-    _solver().solve(SolveRequest("run-1", {}, source, output))
+    _solver().solve(SolveRequest("run-1", {}, source, output, method="optimize"))
 
     # Assert
     assert [watching_store.alive_at_write[key] for key in written] == [[], []]

@@ -302,6 +302,9 @@ RUNS = Table(
     Column("target_topology_key", Text, nullable=True),
     Column("target_series_key", Text, nullable=True),
     Column("solve_params_json", Text, nullable=False),
+    # A run stored before methods ran its framework's default method; revision 0007 says
+    # which.
+    Column("method", Text, nullable=False, server_default="optimize"),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("finished_at", DateTime(timezone=True), nullable=True),
     Column("output_version_id", Text, nullable=True),

@@ -1,0 +1,63 @@
+# Bound to tests/steps/frameworks_methods.py and run by tests/test_features.py. The running
+# API and the status and problem steps are api_lifecycle's, and the read of the solve
+# options is solve_options'.
+
+Feature: The methods a run of a network may take
+
+  Scenario: PyPSA declares optimize, its default method, which writes results with an objective
+    Given a running API against an empty warehouse
+    When the methods of framework "pypsa" are read
+    Then the API answers 200
+    And the methods are listed in this order
+      | name     |
+      | optimize |
+    And method "optimize" is labelled "Optimize", needs nothing, writes "results" and has an objective
+
+  @calliope
+  Scenario: Calliope declares plan, its default method, which writes results with an objective
+    Given a running API against an empty warehouse
+    When the methods of framework "calliope" are read
+    Then the API answers 200
+    And the methods are listed in this order
+      | name |
+      | plan |
+    And method "plan" is labelled "Plan", needs nothing, writes "results" and has an objective
+
+  Scenario: The default method offers the solve options this deployment can honour
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    And the methods of framework "pypsa" are read
+    Then method "optimize" offers the options the solve options were read with
+
+  Scenario: The methods leave out every description unless asked for them, and move their ETag with the asking
+    Given a running API against an empty warehouse
+    When the methods of framework "pypsa" are read
+    Then the API answers 200
+    And no method or option carries a description
+    When the methods of framework "pypsa" are read asking for descriptions
+    Then the API answers 200
+    And every method and option carries its description
+    And the ETag is not the one the methods were first served
+
+  Scenario: The methods are revalidated before reuse, and answer 304 while current
+    Given a running API against an empty warehouse
+    When the methods of framework "pypsa" are read
+    Then the response must be revalidated before it is reused
+    When the methods of framework "pypsa" are read again with the ETag they were served
+    Then the API answers 304
+    And the response carries no body
+
+  Scenario: The methods move their ETag when a framework's methods change
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring method "solve"
+    When the methods of framework "stub-fw" are read
+    And the stub framework's method "solve" is labelled differently
+    And the methods of framework "stub-fw" are read again with the ETag they were served
+    Then the API answers 200
+    And the ETag is not the one the methods were first served
+
+  Scenario: The methods of a framework this deployment lacks are not found
+    Given a running API against an empty warehouse
+    When the methods of framework "genx" are read
+    Then the API answers 404
+    And the problem is a "framework-not-found"

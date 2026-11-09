@@ -63,6 +63,7 @@ from tz_ps_models import (
     ReferenceStrength,
     Run,
     RunInput,
+    RunMethod,
     SeriesIndex,
     SolveOption,
     StepRecord,
@@ -2746,6 +2747,49 @@ def list_framework_solve_options(
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
+@router.get(
+    "/frameworks/{framework}/methods",
+    operation_id="list_framework_methods",
+    response_model=schemas.RunMethodPage,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The methods a run of a network on this framework may name in `method`, the "
+        "default method first, each with what it needs, what the version it writes holds, "
+        "and the options it takes in `solve_params`. A choice that depends on the machine "
+        "offers only what this deployment can solve with, as `solve-options` does. Each "
+        "method's and each option's description is left out unless `descriptions=true`."
+    ),
+)
+def list_framework_methods(
+    framework: FrameworkSegment,
+    response: Response,
+    runner: RunnerDep,
+    if_none_match: IfNoneMatch = None,
+    descriptions: DescriptionsQuery = False,
+) -> schemas.RunMethodPage | Response:
+    found = _get_installed_framework(framework)
+    methods = runner.list_methods(found.name)
+    body = schemas.RunMethodPage(
+        items=[_build_run_method(method, descriptions) for method in methods]
+    )
+    revision = _hash_revisions([found.revision, *(method.options.revision for method in methods)])
+    etag = _build_described_etag(revision, descriptions)
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+def _build_run_method(method: RunMethod, descriptions: bool) -> schemas.RunMethod:
+    return schemas.RunMethod(
+        name=method.name,
+        label=method.label,
+        description=method.description if descriptions else None,
+        preconditions=list(method.preconditions),
+        writes=method.writes,
+        has_objective=method.has_objective,
+        options=[_build_solve_option(option, descriptions) for option in method.options.options],
+    )
+
+
 def _build_solve_option(option: SolveOption, descriptions: bool) -> schemas.SolveOption:
     held = option.model_dump()
     return schemas.SolveOption.model_validate(
@@ -3201,9 +3245,10 @@ def _find_imported_network(
     tags=["runs"],
     description=(
         "Submit a run for the stored network's latest version, or, with `If-Match`, for "
-        "the version it names while that is still the latest. `solve_params` chooses "
-        "how it is solved, from the framework's solve options; left out, the run is "
-        "solved with the framework's defaults."
+        "the version it names while that is still the latest. `method` names one of the "
+        "framework's methods; left out, the run takes the framework's default method. "
+        "`solve_params` chooses how it is solved, from that method's options; left out, "
+        "the run is solved with the method's defaults."
     ),
 )
 def create_run(
@@ -3218,8 +3263,10 @@ def create_run(
 ) -> schemas.Run:
     network = _get_network_without_series_values(project, name, projects)
     _refuse_a_stale_if_match(network, if_match)
+    asked = body or schemas.RunCreate()
     submitted = network.solve(
-        params=(body or schemas.RunCreate()).solve_params,
+        method=asked.method,
+        params=asked.solve_params,
         runner=runner,
         idempotency_key=idempotency_key,
     )
@@ -3527,6 +3574,7 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         finished_at=attempt.finished_at,
         objective=run.objective,
         solve_seconds=run.solve_seconds,
+        method=run.method,
         solve_params=dict(run.solve_params),
     )
 

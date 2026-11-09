@@ -102,7 +102,11 @@ def main(state_dir: Path) -> None:
 
     reference = _stored()
     run_id = runner.solve(
-        RunRequest(input=StoredVersionInput(network=reference), target=NewVersionTarget())
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=reference),
+            target=NewVersionTarget(),
+        )
     )
     (state_dir / RUN_ID).write_text(run_id)
     time.sleep(_BLOCK_SECONDS)

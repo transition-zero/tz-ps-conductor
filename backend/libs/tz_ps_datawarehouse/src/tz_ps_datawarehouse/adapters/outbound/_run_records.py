@@ -85,6 +85,7 @@ def build_run(row: Row[Any]) -> Run:
         input=build_run_input(row),
         target=build_run_target(row),
         solve_params=json.loads(row.solve_params_json),
+        method=row.method,
         created_at=row.created_at,
         finished_at=row.finished_at,
         output_version_id=(
@@ -105,6 +106,7 @@ def build_run_request(row: Row[Any]) -> RunRequest:
         input=build_run_input(row),
         target=build_run_target(row),
         solve_params=json.loads(row.solve_params_json),
+        method=row.method,
     )
 
 

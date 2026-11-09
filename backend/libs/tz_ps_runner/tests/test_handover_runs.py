@@ -83,6 +83,7 @@ INPUT_KEYS = _build_keys("workflow-run/run-7/load")
 TARGET_KEYS = _build_keys("workflow-run/run-7/solve")
 
 HANDOVER_REQUEST = RunRequest(
+    method="optimize",
     input=HandoverInput(framework=FRAMEWORK, keys=INPUT_KEYS),
     target=HandoverTarget(keys=TARGET_KEYS),
 )
@@ -246,6 +247,13 @@ def _read_topology(handover: NetworkHandover) -> dict[str, object]:
 
 
 class TestASolveFromAHandoverIntoAHandover:
+    def test_the_solver_is_asked_for_the_run_s_method(self, solving: _Solving) -> None:
+        # Act
+        solving.runner.solve(HANDOVER_REQUEST.model_copy(update={"method": "fix"}))
+
+        # Assert
+        assert [request.method for request in solving.solver.requests] == ["fix"]
+
     def test_the_target_holds_the_input_network_and_the_solved_series(
         self, solving: _Solving, space: HandoverSpace
     ) -> None:
@@ -320,6 +328,7 @@ class TestASolveFromAHandoverIntoAHandover:
 
         solving.runner.solve(
             RunRequest(
+                method="optimize",
                 input=HandoverInput(framework=FRAMEWORK, keys=TARGET_KEYS),
                 target=HandoverTarget(keys=later_keys),
             )
@@ -513,10 +522,14 @@ _STORED = NetworkRef(project=KEY.project, name=KEY.name, version_id=VersionId("v
     "mismatched",
     [
         RunRequest(
-            input=HandoverInput(framework=FRAMEWORK, keys=INPUT_KEYS), target=NewVersionTarget()
+            method="optimize",
+            input=HandoverInput(framework=FRAMEWORK, keys=INPUT_KEYS),
+            target=NewVersionTarget(),
         ),
         RunRequest(
-            input=StoredVersionInput(network=_STORED), target=HandoverTarget(keys=TARGET_KEYS)
+            method="optimize",
+            input=StoredVersionInput(network=_STORED),
+            target=HandoverTarget(keys=TARGET_KEYS),
         ),
     ],
     ids=["handover into a new version", "stored version into a handover"],

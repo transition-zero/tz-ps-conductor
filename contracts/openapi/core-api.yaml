@@ -2242,6 +2242,52 @@ components:
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
 
+    RunMethodPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: In the order the framework declares them, the default method first.
+          items: {$ref: '#/components/schemas/RunMethod'}
+
+    RunMethod:
+      type: object
+      required: [name, label, preconditions, writes, has_objective, options]
+      properties:
+        name:
+          type: string
+          description: The name a run's `method` names this method by.
+        label: {type: string}
+        description:
+          type: string
+          description: Present only when the read is sent `descriptions=true`.
+        preconditions:
+          type: array
+          items: {$ref: '#/components/schemas/MethodPrecondition'}
+          description: What the version a run solves must hold; empty for a method that needs nothing.
+        writes: {$ref: '#/components/schemas/MethodWrites'}
+        has_objective:
+          type: boolean
+          description: Whether a run of the method reports an objective.
+        options:
+          type: array
+          items: {$ref: '#/components/schemas/SolveOption'}
+          description: >-
+            The options a run of the method may choose in `solve_params`, as
+            list_framework_solve_options lists them.
+
+    MethodPrecondition:
+      type: string
+      enum: [has_results, fixed_capacities, no_cyclic_storage]
+
+    MethodWrites:
+      type: string
+      enum: [results, inputs]
+      description: >-
+        What the version a run of the method writes holds beside its parent's inputs:
+        `results`, or `inputs` the method changed and no results.
+
     SolveOptionCondition:
       type: object
       required: [option, values]
@@ -2263,6 +2309,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        method:
+          type: [string, 'null']
+          description: >-
+            One of the methods list_framework_methods lists for the network's framework.
+            Null or left out, the run takes the framework's default method; a name the
+            framework does not declare is refused with 422 `unknown-method`.
         solve_params:
           type: object
           additionalProperties: true
@@ -2547,7 +2599,7 @@ components:
 
     Run:
       type: object
-      required: [id, status, submitted_at, solve_params]
+      required: [id, status, submitted_at, method, solve_params]
       properties:
         id: {type: string}
         status:
@@ -2600,6 +2652,12 @@ components:
             - $ref: '#/components/schemas/RunNetwork'
             - type: 'null'
           description: Null for a run that reads a handover in place of a stored network.
+        method:
+          type: string
+          description: >-
+            The method the run runs: the one it was submitted with, or the framework's
+            default method. A run submitted before runs named a method reads as its
+            framework's default method.
         solve_params:
           type: object
           additionalProperties: true
@@ -6665,6 +6723,51 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /frameworks/{framework}/methods:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: list_framework_methods
+      summary: List the methods a run of a network on this framework may take.
+      description: |
+        The default method first, which a run that names no `method` takes, then the
+        others in the order the framework declares them. Each says what the version a
+        run solves must hold, what the version it writes holds, whether it reports an
+        objective, and the options it takes in `solve_params`. A choice that depends on
+        the machine offers only what this deployment can solve with, as
+        list_framework_solve_options does, which lists the default method's options.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+        - $ref: '#/components/parameters/Descriptions'
+      responses:
+        '200':
+          description: Every method the framework declares.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: >-
+                A digest of the framework's `revision` and of each method's options as
+                served, quoted, so it moves when either does, and when `descriptions`
+                does.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RunMethodPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: This deployment has installed no framework of that name (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /frameworks/{framework}/constraint-vocabulary:
     parameters:
       - $ref: '#/components/parameters/FrameworkName'
@@ -6766,9 +6869,11 @@ paths:
         run and starts no further attempt; submit again without the key to run
         the network once more.
 
-        The optional body's `solve_params` chooses how the network is solved, from
-        the options list_framework_solve_options publishes for its framework. Left
-        out, or empty, the run is solved with the framework's defaults.
+        The optional body's `method` names one of the methods list_framework_methods
+        publishes for its framework; left out, the run takes the framework's default
+        method. Its `solve_params` chooses how the network is solved, from that
+        method's options. Left out, or empty, the run is solved with the method's
+        defaults.
 
         Send an `If-Match` naming the version to solve, as the confirmation that
         led to the run showed it. While that version is still the network's
@@ -6814,7 +6919,8 @@ paths:
           description: |
             The network is not runnable (e.g. no components), the
             Idempotency-Key was blank, the `If-Match` is not one strong
-            entity-tag, or a solve param is not one the framework
+            entity-tag, the `method` is not one the framework declares
+            (`unknown-method`), or a solve param is not one the method
             offers (`invalid-solve-params`, with one `errors` entry per refused
             param, located as `body.solve_params.<name>`).
           content:

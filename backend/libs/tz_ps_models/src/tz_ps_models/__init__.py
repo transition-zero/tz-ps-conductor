@@ -54,6 +54,7 @@ from tz_ps_models.errors import (
     UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    UnknownMethodError,
     UnpinnedNetworkError,
     UnsupportedFrameworkWarning,
     ValueCountError,
@@ -142,6 +143,7 @@ from tz_ps_models.run import (
     StoredVersionInput,
 )
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
+from tz_ps_models.run_method import MethodPrecondition, MethodWrites, RunMethod
 from tz_ps_models.run_result import (
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
@@ -290,6 +292,10 @@ __all__ = [
     "UnknownComponentTypeError",
     "UndeclaredComponentWarning",
     "UnknownFrameworkError",
+    "UnknownMethodError",
+    "MethodPrecondition",
+    "MethodWrites",
+    "RunMethod",
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",

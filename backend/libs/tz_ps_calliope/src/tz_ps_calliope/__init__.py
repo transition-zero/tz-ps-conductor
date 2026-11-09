@@ -13,6 +13,7 @@ from tz_ps_models import (
     DerivedValue,
     NetworkModel,
     QuantityMatchCount,
+    RunMethod,
     SolveOptions,
 )
 from tz_ps_models.errors import Inconsistency
@@ -30,6 +31,7 @@ from tz_ps_calliope.constraints import (
 from tz_ps_calliope.derived_values import ValueLookup as CalliopeValueLookup
 from tz_ps_calliope.derived_values import list_derived_problems
 from tz_ps_calliope.import_network import import_read_model
+from tz_ps_calliope.methods import CALLIOPE_METHODS
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
 from tz_ps_calliope.rules import list_network_problems
@@ -52,6 +54,10 @@ class CalliopeFramework(Framework):
     @property
     def solve_options(self) -> SolveOptions:
         return CALLIOPE_SOLVE_OPTIONS
+
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return CALLIOPE_METHODS
 
     @property
     def supports_constraints(self) -> bool:

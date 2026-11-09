@@ -89,6 +89,8 @@ export interface Run {
   solve_seconds?: number | null;
   /** Null for a run that reads a handover in place of a stored network. */
   network?: RunNetwork | null;
+  /** The method the run runs: the one it was submitted with, or the framework's default method. A run submitted before runs named a method reads as its framework's default method. */
+  method: string;
   /** The solve params the run was submitted with, as sent; empty for a run solved with the framework's defaults. */
   solve_params: RunSolveParams;
   /**

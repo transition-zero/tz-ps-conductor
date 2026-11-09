@@ -28,6 +28,8 @@ from tz_ps_models import (
     FailureReason,
     ImportFailureReason,
     ImportStatus,
+    MethodPrecondition,
+    MethodWrites,
     NetworkRef,
     NetworkStatus,
     ParameterGroup,
@@ -742,6 +744,20 @@ class SolveOptionPage(BaseModel):
     items: list[SolveOption]
 
 
+class RunMethod(BaseModel):
+    name: str
+    label: str
+    description: OptInDescription = None
+    preconditions: list[MethodPrecondition]
+    writes: MethodWrites
+    has_objective: bool
+    options: list[SolveOption]
+
+
+class RunMethodPage(BaseModel):
+    items: list[RunMethod]
+
+
 class CurveSupport(BaseModel):
     x: str
     scaled_by: str | None
@@ -802,6 +818,7 @@ class ComponentTypeDescription(BaseModel):
 class RunCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    method: str | None = None
     solve_params: dict[str, JsonValue] = {}
 
 
@@ -817,6 +834,7 @@ class Run(BaseModel):
     finished_at: datetime | None = None
     objective: ExtendedFloat | None = None
     solve_seconds: float | None = None
+    method: str
     solve_params: dict[str, JsonValue]
 
 

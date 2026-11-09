@@ -90,6 +90,7 @@ class Run(BaseModel):
     input: RunInput
     target: RunTarget
     solve_params: Mapping[str, JsonValue] = {}
+    method: str
     created_at: datetime
     # Only a success stamps this, so it means the results are readable; a run whose
     # attempts all failed keeps None. When an attempt ended, whatever its outcome, is

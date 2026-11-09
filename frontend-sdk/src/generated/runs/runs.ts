@@ -144,9 +144,11 @@ export const getCreateRunUrl = (project: string,
  * run and starts no further attempt; submit again without the key to run
  * the network once more.
  *
- * The optional body's `solve_params` chooses how the network is solved, from
- * the options list_framework_solve_options publishes for its framework. Left
- * out, or empty, the run is solved with the framework's defaults.
+ * The optional body's `method` names one of the methods list_framework_methods
+ * publishes for its framework; left out, the run takes the framework's default
+ * method. Its `solve_params` chooses how the network is solved, from that
+ * method's options. Left out, or empty, the run is solved with the method's
+ * defaults.
  *
  * Send an `If-Match` naming the version to solve, as the confirmation that
  * led to the run showed it. While that version is still the network's

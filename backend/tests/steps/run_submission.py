@@ -263,15 +263,35 @@ def _(
     _submit_with_key(lifecycle_context, run_submission_context, project, network, "")
 
 
+@when(
+    parsers.parse(
+        'a run of "{project}"/"{network}" naming method "{method}" is submitted with '
+        'idempotency key "{key}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    run_submission_context: RunSubmissionContext,
+    project: str,
+    network: str,
+    method: str,
+    key: str,
+) -> None:
+    _submit_with_key(
+        lifecycle_context, run_submission_context, project, network, key, {"method": method}
+    )
+
+
 def _submit_with_key(
     lifecycle_context: LifecycleContext,
     context: RunSubmissionContext,
     project: str,
     network: str,
     key: str,
+    body: dict[str, str] | None = None,
 ) -> None:
     response = _client(lifecycle_context).post(
-        f"{network_url(project, network)}/runs", headers={"Idempotency-Key": key}
+        f"{network_url(project, network)}/runs", headers={"Idempotency-Key": key}, json=body
     )
     context.submissions.append(response)
     lifecycle_context.response = response

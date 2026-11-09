@@ -18,6 +18,34 @@ Feature: Submitting a run, reading it back, and what a run that has not finished
     And the response is served as application/json
     And the run names network "baseline" of "acme" at the noted version
 
+  Scenario: A run submitted with no method takes the framework's default method
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    Then the API answers 202
+    And the run reads method "optimize"
+    When the Location header is followed
+    Then the run reads method "optimize"
+    And the run is listed with method "optimize"
+
+  Scenario: A run keeps the method it was submitted with
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline" with method "optimize"
+    Then the API answers 202
+    And the run reads method "optimize"
+    When the Location header is followed
+    Then the run reads method "optimize"
+
+  Scenario: A method the network's framework does not declare is refused, and no run starts
+    Given a running API whose solver reports generator "gas" with a p of "7"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline" with method "plan"
+    Then the API answers 422
+    And the response is served as application/problem+json
+    And the problem is a "unknown-method"
+    And no run is listed
+
   Scenario: A run submitted for an unknown project is refused
     Given a running API whose solver reports generator "gas" with a p of "7"
     When a run submission is attempted for "ghost"/"baseline"

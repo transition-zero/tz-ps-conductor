@@ -65,6 +65,7 @@ class RunStatements:
             **serialize_run_input(run.request.input),
             **serialize_run_target(run.request.target),
             solve_params_json=json.dumps(dict(run.request.solve_params)),
+            method=run.request.method,
             created_at=self._build_now(),
             finished_at=None,
             idempotency_key=run.idempotency_key,

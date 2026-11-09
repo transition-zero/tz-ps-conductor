@@ -42,6 +42,6 @@ def build_solve_request() -> BuildRequest:
             series=ObjectKey("out/series.parquet"),
             run_values=ObjectKey("out/run_values.parquet"),
         )
-        return SolveRequest("run-1", params or {}, source, output)
+        return SolveRequest("run-1", params or {}, source, output, method="plan")
 
     return build

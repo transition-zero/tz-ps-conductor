@@ -29,6 +29,7 @@ from tz_ps_models import (
     RecordResult,
     Run,
     RunMeasurements,
+    RunMethod,
     RunResult,
     RunValuesQuery,
     RunValueTable,
@@ -119,9 +120,31 @@ class Runner:
         return submission.run_id
 
     def build_solve_options(self, framework_name: str) -> SolveOptions:
-        """The options the framework declares, as its solver on this machine can honour
-        them. Raises UnknownFrameworkError for a framework nothing registers."""
-        declared = Framework.get(framework_name).solve_options
+        """The options of the framework's default method, as its solver on this machine
+        can honour them. Raises UnknownFrameworkError for a framework nothing
+        registers."""
+        framework = Framework.get(framework_name)
+        return self.build_method_options(framework_name, framework.default_method)
+
+    def build_method_options(self, framework_name: str, method: str) -> SolveOptions:
+        """The options ``method`` declares, as the framework's solver on this machine can
+        honour them. Raises UnknownFrameworkError for a framework nothing registers, and
+        UnknownMethodError for a method it does not declare."""
+        declared = Framework.get(framework_name).get_method(method).options
+        return self._build_narrowed_options(framework_name, declared)
+
+    def list_methods(self, framework_name: str) -> list[RunMethod]:
+        """The methods the framework declares, each with its options as
+        ``build_method_options`` gives them. Raises UnknownFrameworkError for a framework
+        nothing registers."""
+        return [
+            method.model_copy(
+                update={"options": self._build_narrowed_options(framework_name, method.options)}
+            )
+            for method in Framework.get(framework_name).methods
+        ]
+
+    def _build_narrowed_options(self, framework_name: str, declared: SolveOptions) -> SolveOptions:
         try:
             solver = self.solvers.get_solver(framework_name)
         except UnknownSolverError:

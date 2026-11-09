@@ -366,7 +366,7 @@ class LocalSolveWorker:
         if self._mark_running(task, record.framework_name) is JobStatus.CANCELLED:
             return self._discard_the_cancelled_attempt(task.job_id)
         input_handover = self._write_the_input(task, key, version_id)
-        request = self._build_solve_request(task, run_id, input_handover)
+        request = self._build_solve_request(task, run, input_handover)
         return self._solve_unless_cancelled(task.job_id, solver, request)
 
     def _solve_in_place(self, task: SolveTask, run_id: str, input: HandoverInput) -> SolveAttempt:
@@ -375,10 +375,12 @@ class LocalSolveWorker:
             logger.warning("job %r reads a handover that is not stored", task.job_id)
             return SolveAttempt(_build_no_handover_outcome(missing))
         solver = self._get_solver(input.framework)
+        with _report_a_storage_failure():
+            run = self._lifecycle.get_run_of_job(task.job_id)
         if self._mark_running(task, input.framework) is JobStatus.CANCELLED:
             return self._discard_the_cancelled_attempt(task.job_id)
         input_handover = self._handover.build_handover_from_record(input.keys)
-        request = self._build_solve_request(task, run_id, input_handover)
+        request = self._build_solve_request(task, run, input_handover)
         return self._solve_unless_cancelled(task.job_id, solver, request)
 
     def _find_missing_input_key(self, keys: HandoverKeys) -> ObjectKey | None:
@@ -427,14 +429,15 @@ class LocalSolveWorker:
         return input_handover
 
     def _build_solve_request(
-        self, task: SolveTask, run_id: str, input_handover: NetworkHandover
+        self, task: SolveTask, run: Run, input_handover: NetworkHandover
     ) -> SolveRequest:
         log = _AttemptLog(self._log, task.job_id, task.attempt)
         # A recovered step repeats its attempt, so the lines its first run wrote go.
         log.restart()
         return SolveRequest(
-            solve_id=run_id,
+            solve_id=run.run_id,
             params=task.params,
+            method=run.method,
             input_handover=input_handover,
             output_handover=self._handover.build_output_handover(task.job_id, task.attempt),
             log=log,
