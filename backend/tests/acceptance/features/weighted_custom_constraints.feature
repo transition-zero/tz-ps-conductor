@@ -11,7 +11,7 @@ Feature: Custom constraints count the hours each snapshot stands for
     And wind does not supply 0.3 of the load, counted by the objective weighting
     And wind does not supply 0.3 of the load, counted with every snapshot weighted 1
 
-  @calliope
+  @calliope @python_only
   Scenario: A Calliope network refuses timestep weights other than 1
     Given a project with the Calliope "national scale" network
     When the modeller sets the network's timestep weights to alternate 1 and 5
