@@ -10,7 +10,7 @@ import {
 	XIcon,
 } from "lucide-react";
 import type * as React from "react";
-import { Button } from "@/ui/components/button";
+import { Button } from "@/components/ui/button";
 
 const toast = ToastPrimitive.createToastManager();
 

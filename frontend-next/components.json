@@ -5,7 +5,7 @@
   "tsx": true,
   "tailwind": {
     "config": "",
-    "css": "src/ui/styles.css",
+    "css": "src/styles.css",
     "baseColor": "neutral",
     "cssVariables": true,
     "prefix": ""
@@ -15,10 +15,10 @@
   "menuColor": "default",
   "menuAccent": "subtle",
   "aliases": {
-    "components": "@/ui/components",
-    "ui": "@/ui/components",
-    "utils": "@/ui/lib/utils",
-    "lib": "@/ui/lib",
-    "hooks": "@/ui/hooks"
+    "components": "@/components",
+    "ui": "@/components/ui",
+    "utils": "@/components/lib/utils",
+    "lib": "@/components/lib",
+    "hooks": "@/components/hooks"
   }
 }

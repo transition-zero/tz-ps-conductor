@@ -26,7 +26,7 @@ const roots: string[] = [];
 function lint(file: string, content: string): string[] {
 	const root = mkdtempSync(join(tmpdir(), "biome-"));
 	roots.push(root);
-	for (const path of ["biome.json", "src/ui/styles.css"]) {
+	for (const path of ["biome.json", "src/styles.css"]) {
 		mkdirSync(dirname(join(root, path)), { recursive: true });
 		cpSync(join(frontend, path), join(root, path));
 	}
@@ -69,9 +69,9 @@ test("a feature with a raw colour and an arbitrary value fails", () => {
 	]);
 });
 
-test("the same file in src/ui passes", () => {
+test("the same file in src/components passes", () => {
 	// Arrange
-	const file = "src/ui/components/fixture.tsx";
+	const file = "src/components/ui/fixture.tsx";
 
 	// Act
 	const categories = lint(file, RESTYLED);
@@ -91,9 +91,9 @@ test("a Lucide icon in a feature passes", () => {
 	expect(categories).toEqual([]);
 });
 
-test("src/ui importing a route fails", () => {
+test("src/components importing a route fails", () => {
 	// Arrange
-	const file = "src/ui/components/fixture.tsx";
+	const file = "src/components/ui/fixture.tsx";
 
 	// Act
 	const categories = lint(

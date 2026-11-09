@@ -4,8 +4,12 @@ import { useLingui } from "@lingui/react/macro";
 import { cn } from "cn";
 import { ContrastIcon, type LucideIcon, MoonIcon, SunIcon } from "lucide-react";
 import { useId } from "react";
-import { Button } from "./button";
-import { Popover, PopoverContent, PopoverTrigger } from "./popover";
+import { Button } from "@/components/ui/button";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
 import { type Theme, useTheme } from "./theme-provider";
 
 const ICONS: Record<Theme, LucideIcon> = {
@@ -128,7 +132,7 @@ function ThemeToggle() {
 			<PopoverContent
 				align="end"
 				sideOffset={6}
-				className="w-80 gap-0 rounded-[10px] border border-border-strong bg-muted p-2 shadow-float ring-0"
+				className="w-80 gap-0 rounded-[10px] border border-border-strong p-2 shadow-float ring-0"
 			>
 				<RadioGroup
 					value={theme}

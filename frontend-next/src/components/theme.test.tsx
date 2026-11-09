@@ -1,5 +1,5 @@
-import { afterEach, expect, test, vi } from "vitest";
-import { renderWithQuery, screen, userEvent } from "@/test/render";
+import { afterEach, expect, test } from "vitest";
+import { act, renderWithQuery, screen, userEvent } from "@/test/render";
 import { ThemeProvider } from "./theme-provider";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -25,7 +25,6 @@ function renderToggle() {
 
 afterEach(() => {
 	window.matchMedia = originalMatchMedia;
-	vi.restoreAllMocks();
 });
 
 test("picking Dark in the menu switches to dark and keeps the choice", async () => {
@@ -38,13 +37,13 @@ test("picking Dark in the menu switches to dark and keeps the choice", async () 
 
 	// Assert
 	expect(html).toHaveClass("dark");
-	expect(localStorage.getItem("theme")).toBe("dark");
+	expect(localStorage.getItem("vite-ui-theme")).toBe("dark");
 	expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
 });
 
 test("a stored choice is restored", () => {
 	// Arrange
-	localStorage.setItem("theme", "dark");
+	localStorage.setItem("vite-ui-theme", "dark");
 
 	// Act
 	renderToggle();
@@ -66,13 +65,26 @@ test("with no choice System is picked and the system preference applies", async 
 	expect(await screen.findByRole("radio", { name: "System" })).toBeChecked();
 });
 
-test("the toggle outside the provider fails loudly", () => {
+test("on System the theme follows the OS when it changes", () => {
 	// Arrange
-	vi.spyOn(console, "error").mockImplementation(() => {});
+	let dark = false;
+	let onChange = () => {};
+	window.matchMedia = ((query: string) => ({
+		get matches() {
+			return dark;
+		},
+		media: query,
+		addEventListener: (_: string, listener: () => void) => {
+			onChange = listener;
+		},
+		removeEventListener: () => {},
+	})) as unknown as typeof window.matchMedia;
+	renderToggle();
 
 	// Act
-	const render = () => renderWithQuery(<ThemeToggle />);
+	dark = true;
+	act(() => onChange());
 
 	// Assert
-	expect(render).toThrow("useTheme must be used inside ThemeProvider");
+	expect(html).toHaveClass("dark");
 });

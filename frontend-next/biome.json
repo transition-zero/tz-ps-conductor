@@ -19,7 +19,7 @@
 			"**/playwright.config.ts",
 			"!**/src/routeTree.gen.ts",
 			"!**/src/sdk/generated",
-			"!**/src/ui/styles.css",
+			"!**/src/styles.css",
 			"!**/playwright-report",
 			"!**/test-results"
 		]
@@ -47,7 +47,7 @@
 		}
 	},
 	"tailwind": {
-		"stylesheet": "./src/ui/styles.css"
+		"stylesheet": "./src/styles.css"
 	},
 	"javascript": {
 		"formatter": {
@@ -56,7 +56,7 @@
 	},
 	"overrides": [
 		{
-			"includes": ["**/src/ui/**"],
+			"includes": ["**/src/components/**"],
 			"linter": {
 				"rules": {
 					"nursery": {
@@ -74,23 +74,23 @@
 											"@tanstack/react-query",
 											"@tanstack/react-query/**"
 										],
-										"message": "src/ui fetches no data."
+										"message": "src/components fetches no data."
 									},
 									{
 										"group": ["@/sdk", "@/sdk/**"],
-										"message": "src/ui may not import src/sdk."
+										"message": "src/components may not import src/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**"],
-										"message": "src/ui may not import src/lib."
+										"message": "src/components may not import src/lib."
 									},
 									{
 										"group": ["@/features", "@/features/**"],
-										"message": "src/ui may not import src/features."
+										"message": "src/components may not import src/features."
 									},
 									{
 										"group": ["@/routes", "@/routes/**"],
-										"message": "src/ui may not import src/routes."
+										"message": "src/components may not import src/routes."
 									}
 								]
 							}
@@ -99,8 +99,8 @@
 							"level": "error",
 							"options": {
 								"deniedGlobals": {
-									"fetch": "src/ui fetches no data.",
-									"XMLHttpRequest": "src/ui fetches no data."
+									"fetch": "src/components fetches no data.",
+									"XMLHttpRequest": "src/components fetches no data."
 								}
 							}
 						}
@@ -118,8 +118,8 @@
 							"options": {
 								"patterns": [
 									{
-										"group": ["@/ui", "@/ui/**"],
-										"message": "src/sdk may not import src/ui."
+										"group": ["@/components", "@/components/**"],
+										"message": "src/sdk may not import src/components."
 									},
 									{
 										"group": ["@/lib", "@/lib/**"],
