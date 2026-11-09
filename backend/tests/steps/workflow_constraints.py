@@ -38,8 +38,8 @@ _WIND_PROFILE: Final = [0.2 + 0.12 * (hour % 6) for hour in range(_HOURS)]
 
 # A guard against a hang, as TIMEOUT_SECONDS in tests/support/waits.py is.
 _RUN_SECONDS: Final = 300.0
-_OBJECTIVE_EUR: Final = 0.01
-_ENERGY_MW: Final = 1e-6
+_OBJECTIVE_TOLERANCE_EUR: Final = 0.01
+_TOLERANCE_MW: Final = 1e-6
 
 
 @dataclass
@@ -204,17 +204,17 @@ def _(
     solved = _get_workflow_solve(workflow_run_context)
     reference = _get_reference(workflow_constraint_context)
     objectives = solved.objective, reference.objective
-    assert objectives[0] == pytest.approx(objectives[1], abs=_OBJECTIVE_EUR), objectives
+    assert objectives[0] == pytest.approx(objectives[1], abs=_OBJECTIVE_TOLERANCE_EUR), objectives
     wind_mw = _read_wind_mw(solved), _read_wind_mw(reference)
-    assert wind_mw[0] == pytest.approx(wind_mw[1], abs=_ENERGY_MW), wind_mw
+    assert wind_mw[0] == pytest.approx(wind_mw[1], abs=_TOLERANCE_MW), wind_mw
     gas = _read_dispatch(solved, "gas"), _read_dispatch(reference, "gas")
-    assert gas[0] == pytest.approx(gas[1], abs=_ENERGY_MW), gas
+    assert gas[0] == pytest.approx(gas[1], abs=_TOLERANCE_MW), gas
 
 
 @then(parsers.parse("the solve of the workflow gives {gas_mwh:g} MWh of gas"))
 def _(workflow_run_context: WorkflowRunContext, gas_mwh: float) -> None:
     solved_mwh = _calculate_gas_mwh(_get_workflow_solve(workflow_run_context))
-    assert solved_mwh == pytest.approx(gas_mwh, abs=_ENERGY_MW), solved_mwh
+    assert solved_mwh == pytest.approx(gas_mwh, abs=_TOLERANCE_MW), solved_mwh
 
 
 @then(
@@ -237,4 +237,4 @@ def _() -> None:
 @then(parsers.parse("the saved version of the wind network has {gas_mwh:g} MWh of gas"))
 def _(gas_mwh: float) -> None:
     saved_mwh = _calculate_gas_mwh(_get_saved_version())
-    assert saved_mwh == pytest.approx(gas_mwh, abs=_ENERGY_MW), saved_mwh
+    assert saved_mwh == pytest.approx(gas_mwh, abs=_TOLERANCE_MW), saved_mwh
