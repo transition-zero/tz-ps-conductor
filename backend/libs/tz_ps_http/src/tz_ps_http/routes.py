@@ -676,7 +676,10 @@ def _build_checked_constraint(
         name=name,
         problems=[
             schemas.ConstraintCheckProblem(
-                severity=problem.severity, message=problem.message, position=problem.position
+                severity=problem.severity,
+                message=problem.message,
+                position=problem.position,
+                end=problem.end,
             )
             for problem in check.problems
             if problem.index == index
@@ -723,6 +726,7 @@ def check_network_derived_values(
                         severity=problem.severity,
                         message=problem.message,
                         position=problem.position,
+                        end=problem.end,
                     )
                     for problem in problems
                     if problem.index == index
@@ -2682,7 +2686,8 @@ def get_framework_constraint_vocabulary(
     tags=["registry"],
     description=(
         "The measures and built-ins a derived value on a network of this framework may "
-        "call, each with the base unit its values are in and its dimensions."
+        "call, each with its arguments, a description, the base unit its values are in "
+        "and its dimensions."
     ),
 )
 def get_framework_measures(
@@ -2706,6 +2711,8 @@ def get_framework_measures(
 def _build_measure_description(measure: Measure, framework: str) -> schemas.MeasureDescription:
     return schemas.MeasureDescription(
         name=measure.name,
+        arguments=list(measure.arguments),
+        description=measure.description,
         unit=measure.get_unit(framework),
         dimensions=[Dimension(held) for held in measure.dimensions],
     )

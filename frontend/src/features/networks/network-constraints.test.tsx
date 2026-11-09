@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import type { Constraint } from "#/sdk/generated/model/constraint";
 import type { Network } from "#/sdk/generated/model/network";
 import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
+import { colouredText, expressionOf } from "#/test/expression";
 import { network, version } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
@@ -92,12 +93,14 @@ test("the Constraints section lists each constraint's name, expression and descr
 
 	// Assert
 	expect(section.getByText("Battery balance")).toBeInTheDocument();
-	expect(section.getByText(CHARGE.expression)).toHaveClass("font-mono");
+	expect(section.getByText(expressionOf(CHARGE.expression))).toHaveClass(
+		"font-mono",
+	);
 	expect(
 		section.getByText("Charger and discharger sized together"),
 	).toBeVisible();
 	expect(section.getByText("Gas cap")).toBeInTheDocument();
-	expect(section.getByText(CAP.expression)).toBeInTheDocument();
+	expect(section.getByText(expressionOf(CAP.expression))).toBeInTheDocument();
 });
 
 test("a network with no constraints says so and offers Add constraint", async () => {
@@ -141,7 +144,9 @@ test("Add constraint writes the whole list with the version's If-Match", async (
 		},
 	]);
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(await section.findByText(CAP.expression)).toBeInTheDocument();
+	expect(
+		await section.findByText(expressionOf(CAP.expression)),
+	).toBeInTheDocument();
 });
 
 test("Editing a constraint replaces it in place", async () => {
@@ -486,4 +491,23 @@ test("a refused constraint save sends save_refused with the problem's slug and n
 		what: "constraints",
 		reason: "invalid-constraints",
 	});
+});
+
+test("each constraint's expression is coloured by class", async () => {
+	// Arrange
+	serveConstraints([CAP]);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	const expression = section.getByText(expressionOf(CAP.expression));
+	expect(colouredText(expression)).toEqual([
+		["function", "sum"],
+		["type", "Generator"],
+		["attribute", "carrier"],
+		["value", '"gas"'],
+		["attribute", "p"],
+		["value", "4000"],
+	]);
 });

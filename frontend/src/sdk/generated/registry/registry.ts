@@ -1308,8 +1308,8 @@ export const getGetFrameworkMeasuresUrl = (framework: string,) => {
 
 /**
  * Each measure and built-in a derived value on a network of this framework may
- * call, with the base unit its values are in and its dimensions, for a client
- * to show. Empty for a framework that provides none.
+ * call, with its arguments, a description, the base unit its values are in and its
+ * dimensions, for a client to show. Empty for a framework that provides none.
  * @summary Read the measures and built-ins a derived value on this framework may call.
  */
 export const getFrameworkMeasures = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<FrameworkMeasures> => {

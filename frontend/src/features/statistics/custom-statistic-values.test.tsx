@@ -11,7 +11,8 @@ import {
 	getListRunsMockHandler,
 } from "#/sdk/generated/runs/runs.msw";
 import { captureDownloads } from "#/test/download";
-import { network, run, runPage } from "#/test/fixtures";
+import { expressionOf } from "#/test/expression";
+import { measureDescription, network, run, runPage } from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import {
 	act,
@@ -158,7 +159,7 @@ describe("Custom statistics", () => {
 		// Assert
 		const wind = section("Wind energy");
 		expect(
-			wind.getByText('sum(supply(Generator[carrier="wind"]))'),
+			wind.getByText(expressionOf('sum(supply(Generator[carrier="wind"]))')),
 		).toBeVisible();
 		expect(wind.getByText("1.2345")).toBeVisible();
 		expect(wind.getByText("GWh")).toBeVisible();
@@ -312,7 +313,7 @@ describe("Custom statistics", () => {
 			derived({
 				name: "Firm share",
 				expression:
-					'sum(supply(Generator)) / sum(supply(Generator[carrier="gas"])) * mean(capacity_factor(Generator)) / hours()',
+					'sum(supply(Generator)) / sum(supply(Generator[carrier="gas"])) * mean(capacity_factor(Generator)) / total_timestep_weight()',
 			}),
 		]);
 
@@ -328,7 +329,11 @@ describe("Custom statistics", () => {
 			within(units)
 				.getAllByRole("listitem")
 				.map((item) => item.textContent),
-		).toEqual(["supply MWh", "capacity_factor p.u.", "hours h"]);
+		).toEqual([
+			"supply MWh",
+			"capacity_factor p.u.",
+			"total_timestep_weight unitless",
+		]);
 	});
 
 	test("a Calliope custom statistic shows the framework's own word for each unit", async () => {
@@ -337,13 +342,14 @@ describe("Custom statistics", () => {
 		server.use(
 			getGetFrameworkMeasuresMockHandler({
 				measures: [
-					{
-						name: "supply",
-						unit: "energy",
-						dimensions: ["components", "time"],
-					},
+					measureDescription(
+						"supply",
+						"energy",
+						["components", "time"],
+						"Supply.",
+					),
 				],
-				built_ins: [{ name: "objective", unit: "cost", dimensions: [] }],
+				built_ins: [measureDescription("objective", "cost", [], "Objective.")],
 			}),
 		);
 		arrangeDerived([
@@ -378,6 +384,7 @@ describe("Custom statistics", () => {
 					severity: "error",
 					message: "`Generator.q` is not an attribute of Generator.",
 					position: 10,
+					end: 11,
 				},
 			}),
 		]);

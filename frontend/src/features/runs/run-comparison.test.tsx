@@ -94,6 +94,7 @@ function notComparable(name: string): DerivedValueResult {
 			severity: "warning",
 			message: "Not comparable: the runs are on different time axes.",
 			position: null,
+			end: null,
 		},
 	};
 }

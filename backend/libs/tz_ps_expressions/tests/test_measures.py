@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from tz_ps_expressions import MEASURES, find_measure, list_framework_measures
-from tz_ps_expressions._messages import list_functions
+from tz_ps_expressions._functions import list_functions
 
 
 def test_every_measure_is_a_results_function_both_parsers_know() -> None:

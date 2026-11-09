@@ -16,6 +16,7 @@ import { RUN_POLL_MS } from "#/features/runs/run-status";
 import { StillComputing, Unavailable } from "#/features/runs/still-computing";
 import { seriesHeader } from "#/features/series/csv";
 import { ifMatch } from "#/features/series/series-write";
+import { ExpressionText } from "#/lib/expressions/expression-text";
 import { saveFile } from "#/lib/save-file";
 import type { DerivedValue } from "#/sdk/generated/model/derivedValue";
 import type { DerivedValueCells } from "#/sdk/generated/model/derivedValueCells";
@@ -207,7 +208,7 @@ function CustomStatistic({
 							)}
 						</h3>
 						<code className="whitespace-pre-wrap break-words font-mono text-muted-foreground text-xs">
-							{expression}
+							<ExpressionText text={expression} />
 						</code>
 						<CalledUnits called={calledMeasures(measures, expression)} />
 						{description !== undefined && description !== "" && (

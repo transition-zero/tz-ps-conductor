@@ -65,7 +65,24 @@ def _(lifecycle_context: LifecycleContext, group: str, datatable: list[list[str]
         for name, unit, dimensions in rows
     ]
     body = _body(lifecycle_context)
-    assert body[_member(group)] == expected, body
+    assert [
+        {key: held[key] for key in ("name", "unit", "dimensions")} for held in body[_member(group)]
+    ] == expected, body
+
+
+@then(parsers.parse("the framework's {group} are described as"))
+def _(lifecycle_context: LifecycleContext, group: str, datatable: list[list[str]]) -> None:
+    header, *rows = datatable
+    assert header == ["name", "arguments", "description"], header
+    expected = [
+        {"name": name, "arguments": _split(arguments), "description": description}
+        for name, arguments, description in rows
+    ]
+    body = _body(lifecycle_context)
+    assert [
+        {key: held[key] for key in ("name", "arguments", "description")}
+        for held in body[_member(group)]
+    ] == expected, body
 
 
 @then(parsers.parse('the framework\'s {group} are named "{names}"'))

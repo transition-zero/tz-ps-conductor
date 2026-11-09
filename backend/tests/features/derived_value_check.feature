@@ -20,7 +20,7 @@ Feature: Checking a network's derived values as they are typed
           {
             "name": "shape",
             "problems": [
-              {"severity": "error", "message": "`supply` takes components, or nothing for all of them.", "position": 0}
+              {"severity": "error", "message": "`supply` takes components, or nothing for all of them.", "position": 0, "end": 19}
             ]
           }
         ]
@@ -33,20 +33,20 @@ Feature: Checking a network's derived values as they are typed
     And project "acme" holds network "baseline" over 2 timesteps
     When the derived values [{"name": "broken", "expression": "<expression>"}] are checked against the network
     Then the API answers 200
-    And the derived values check refuses "<message>" at position <position>
+    And the derived values check refuses "<message>" from <position> to <end>
 
     Examples:
-      | case                      | expression             | position | message                                                         |
-      | a comparison              | sum(Generator.p) <= 5  | 17       | Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`. |
-      | a condition outside count | sum(Generator.p > 1)   | 4        | A condition can be used only inside `count`, `mean` or `where`. |
-      | where with no value       | where(Generator.p > 1) | 0        | `where` takes a condition and one or two values.                |
+      | case                      | expression             | position | end      | message                                                         |
+      | a comparison              | sum(Generator.p) <= 5  | 17       | 19       | Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`. |
+      | a condition outside count | sum(Generator.p > 1)   | 4        | 19       | A condition can be used only inside `count`, `mean` or `where`. |
+      | where with no value       | where(Generator.p > 1) | 0        | 22       | `where` takes a condition and one or two values.                |
 
   Scenario: A filter that matches nothing is a warning on a derived values check
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the derived values [{"name": "solar", "expression": "sum(Generator[carrier=\"solar\"].p)"}] are checked against the network
     Then the API answers 200
-    And the derived values check warns "No Generator matches all of these filters." at position 4
+    And the derived values check warns "No Generator matches all of these filters." from 4 to 32
 
   Scenario: A derived values check of an empty list finds nothing
     Given a running API against an empty warehouse

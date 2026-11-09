@@ -53,6 +53,7 @@ Feature: Compare runs across versions, networks and projects
     And compared derived value "total" is "80, 120"
     And the compared derived value "per_generator" of generator "wind_north" is "40, 60"
     And compared derived value "hourly" is not compared, because the runs are on different time axes
+    And the problem of compared derived value "hourly" has no position and no end
 
   Scenario: Runs on one time axis keep their values per timestep
     Given a running API against an empty warehouse

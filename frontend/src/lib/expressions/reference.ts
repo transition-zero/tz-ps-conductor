@@ -14,7 +14,12 @@ import {
 	type ReferenceContext,
 } from "./generated/ExpressionParser";
 import { utf16Offset } from "./position";
-import { type ExpressionMode, syntaxRefusal, tokenStream } from "./syntax";
+import {
+	type ExpressionMode,
+	endOf,
+	syntaxRefusal,
+	tokenStream,
+} from "./syntax";
 
 /**
  * A reference in an expression, spanning `start` to `end` in UTF-16 units. `text` is what
@@ -101,6 +106,7 @@ function spanned(
 	const built = buildReference(
 		factor.head() as HeadContext,
 		factor.reference() as ReferenceContext,
+		endOf(factor),
 	);
 	const call = built.kind === "selection" ? callAround(factor) : undefined;
 	const shown = call ?? factor;
