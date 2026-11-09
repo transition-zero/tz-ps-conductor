@@ -8,6 +8,7 @@ from tz_ps_models import WorkflowRunRecord, WorkflowRunStatus
 from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
 
 from tz_ps_workflow._engine import EngineRun, run_to_end
+from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._stored_runs import StoredRun, load_stored_run
@@ -47,6 +48,11 @@ class WorkflowEngine:
         except Exception as fault:
             # An escape would leave the run queued or running for good.
             _record_fault(store, record, fault)
+
+    def find_missing_step_package(self, run_id: str) -> str | None:
+        registry = discover_steps()
+        required = self._store.get(run_id).request.steps
+        return next((step.package for step in required if not registry.can_run(step)), None)
 
 
 def _read_record(store: WorkflowRunStore, run_id: str) -> WorkflowRunRecord:

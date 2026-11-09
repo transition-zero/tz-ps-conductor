@@ -3,9 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from uuid import uuid4
 
-from pydantic import JsonValue
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
+from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
 
 from tz_ps_composer.dependencies import (
     get_object_store,
@@ -31,7 +30,7 @@ def run_workflow(
 ) -> WorkflowRun:
     """Checks the steps and the values before anything runs, and answers once the store
     holds the run and the durable runtime has it."""
-    _validate_usable_steps(graph)
+    steps = _build_required_steps(graph)
     values = build_run_values(graph, given)
     run_params = build_run_solve_params(solve_params)
     text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
@@ -39,7 +38,12 @@ def run_workflow(
     store = get_workflow_run_store()
     code_hash = write_module_text(get_object_store(), text)
     run_id = uuid4().hex
-    request = _build_request(code_hash, serialize_run_values(graph, values), run_params)
+    request = WorkflowRunRequest(
+        code_hash=code_hash,
+        values=serialize_run_values(graph, values),
+        steps=steps,
+        solve_params=run_params,
+    )
     store.create(run_id, request, executor_id=executor.executor_id)
     ended = build_run_end(run_id)
     try:
@@ -72,13 +76,11 @@ def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
     return RunContents(stored.values, stored.solve_params, outputs)
 
 
-def _validate_usable_steps(graph: WorkflowGraph) -> None:
+def _build_required_steps(graph: WorkflowGraph) -> tuple[RequiredStep, ...]:
+    """Refuses a step that no run can use, before anything runs."""
     registry = discover_steps()
+    required = set()
     for step in list_step_calls(graph):
         registry.validate_usable_step(step.function)
-
-
-def _build_request(
-    code_hash: str, values: Mapping[str, JsonValue], solve_params: SolveParamsByFramework
-) -> WorkflowRunRequest:
-    return WorkflowRunRequest(code_hash=code_hash, values=values, solve_params=solve_params)
+        required.add(registry.build_required_step(step.function))
+    return tuple(sorted(required, key=lambda step: step.name))

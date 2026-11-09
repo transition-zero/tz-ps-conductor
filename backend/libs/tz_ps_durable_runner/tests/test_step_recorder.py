@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -79,14 +80,7 @@ def start_with_workflow_runs(
 ) -> Iterator[Callable[[_RecordingWorkflowRuns | None], None]]:
     def start(workflow_runs: _RecordingWorkflowRuns | None) -> None:
         runtime = runtime_for(recording_work())
-        start_durable_runtime(
-            DurableRuntime(
-                system_database_url=runtime.system_database_url,
-                work=runtime.work,
-                config=runtime.config,
-                workflow_runs=workflow_runs,
-            )
-        )
+        start_durable_runtime(replace(runtime, workflow_runs=workflow_runs))
 
     _calls.clear()
     _step_keys[:] = ["first", "second"]

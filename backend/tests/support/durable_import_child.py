@@ -13,9 +13,11 @@ from pathlib import Path
 
 from tz_ps_datawarehouse import (
     StorageConfig,
+    build_heartbeat_store,
     build_import_store,
     build_run_store,
     build_solved_network_writer,
+    build_workflow_run_store,
 )
 from tz_ps_durable_runner import (
     DbosExecutor,
@@ -99,6 +101,8 @@ def main(state_dir: Path, *, after_save: bool) -> None:
     start_durable_runtime(
         DurableRuntime(
             system_database_url=build_workflows_url(storage),
+            heartbeats=build_heartbeat_store(storage),
+            workflow_run_store=build_workflow_run_store(storage),
             work=build_runner(storage).worker,
             config=DurableConfig(),
             imports=BlockingImportSteps(imports, state_dir, after_save=after_save),

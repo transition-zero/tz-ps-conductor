@@ -8,12 +8,14 @@ from __future__ import annotations
 import concurrent.futures
 import logging
 import threading
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import NoReturn, Protocol, override
+from typing import Final, NoReturn, Protocol, override
 
-from dbos import DBOS, DBOSConfig, Queue
+from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
+from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
     FailureReason,
     ImportOutcome,
@@ -44,7 +46,9 @@ from tz_ps_durable_runner.errors import (
     SystemDatabaseMismatchError,
     WorkflowRunsNotBoundError,
 )
+from tz_ps_durable_runner.root_workflows import submit_root_workflow
 from tz_ps_durable_runner.step_recorder import DbosStepRecorder
+from tz_ps_durable_runner.takeover import TakeOver, TakeOverLoop
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +56,9 @@ APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 # Its own queue, so imports never wait behind a long solve for a worker slot.
 IMPORT_QUEUE_NAME = "tz-ps-import"
-RUN_QUEUE_NAME = "tz-ps-workflow-run"
+# Each process takes workflow runs from a run queue of its own, so a run reaches only the
+# process that started it or a process that took it over with its step packages.
+_RUN_QUEUE_PREFIX = "tz-ps-workflow-run"
 # One worker: the backfill works out one run's measures at a time, beside the solves.
 MEASURES_QUEUE_NAME = "tz-ps-measures"
 
@@ -97,6 +103,8 @@ class DurableRuntime:
     system_database_url: str
     work: SolveSteps
     config: DurableConfig
+    heartbeats: ExecutorHeartbeatStore
+    workflow_run_store: WorkflowRunStore
     imports: ImportSteps | None = None
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
     workflow_runs: WorkflowRuns | None = None
@@ -110,12 +118,21 @@ _lock = threading.Lock()
 # Module-level because ``@DBOS.workflow()`` must decorate a module-level function,
 # which cannot close over an injected collaborator; ``None`` means "not launched".
 _runtime: DurableRuntime | None = None
+_take_over_loop: TakeOverLoop | None = None
+
+_ENDED_STATUSES: Final = frozenset(
+    {WorkflowStatusString.SUCCESS.value, WorkflowStatusString.ERROR.value}
+)
+
+_WAITING_STATUSES: Final = frozenset(
+    {WorkflowStatusString.ENQUEUED.value, WorkflowStatusString.DELAYED.value}
+)
 
 
 def start_durable_runtime(runtime: DurableRuntime) -> None:
     """Rebinding on every call matters: rebuilding the composition root builds a fresh
-    worker, and the workflow must reach that one, not the previous wiring's.
-    """
+    worker, and the workflow must reach that one, not the previous wiring's. Each launch
+    makes a new random executor id."""
     global _runtime
     with _lock:
         if _runtime is None:
@@ -123,14 +140,10 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
             # once, and a recovered step reads the runtime through _get_runtime.
             _runtime = runtime
             try:
-                DBOS(config=_dbos_config(runtime.system_database_url))
-                DBOS.launch()
-                _remove_the_dbos_console_handler()
-                # register_queue refuses to run on a thread with a running event loop.
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    pool.submit(_register_queues, runtime.config).result()
+                _start_dbos(runtime, uuid.uuid4().hex)
             except BaseException:
                 _runtime = None
+                _stop_take_over()
                 DBOS.destroy()
                 raise
             return
@@ -173,26 +186,106 @@ class _DropDbosCopyOfALoggedError(logging.Filter):
 logging.getLogger("dbos").addFilter(_DropDbosCopyOfALoggedError())
 
 
+def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
+    global _take_over_loop
+    # The first beat comes before any run this process owns, or another process could
+    # read the run's owner as stopped.
+    runtime.heartbeats.record_beat(executor_id, time.time())
+    DBOS(config=_dbos_config(runtime.system_database_url, executor_id))
+    DBOS.listen_queues(
+        [QUEUE_NAME, IMPORT_QUEUE_NAME, MEASURES_QUEUE_NAME, build_run_queue_name(executor_id)]
+    )
+    DBOS.launch()
+    _remove_the_dbos_console_handler()
+    # register_queue refuses to run on a thread with a running event loop.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(_register_queues, runtime.config, executor_id).result()
+    _take_over_loop = TakeOverLoop(_build_take_over, runtime.config.heartbeat_seconds)
+    _take_over_loop.start()
+
+
 def stop_durable_runtime() -> None:
     global _runtime
     with _lock:
         if _runtime is None:
             return
+        _stop_take_over()
         # Plain destroy: destroy_registry=True would drop solve_durably's registration,
         # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
         DBOS.destroy()
         _runtime = None
 
 
-def _register_queues(config: DurableConfig) -> None:
+def _stop_take_over() -> None:
+    global _take_over_loop
+    if _take_over_loop is not None:
+        _take_over_loop.stop()
+    _take_over_loop = None
+
+
+def _build_take_over(stranded_run_ids: set[str]) -> TakeOver:
+    runtime = _get_runtime()
+    return TakeOver(
+        executor_id=DBOS.executor_id,
+        heartbeats=runtime.heartbeats,
+        workflow_run_store=runtime.workflow_run_store,
+        workflow_runs=runtime.workflow_runs,
+        takeover_seconds=runtime.config.takeover_seconds,
+        submit_taken_over_run=submit_taken_over_run,
+        holds_run_workflow=holds_run_workflow,
+        stranded_run_ids=stranded_run_ids,
+    )
+
+
+def _register_queues(config: DurableConfig, executor_id: str) -> None:
     DBOS.register_queue(QUEUE_NAME, worker_concurrency=config.worker_concurrency)
     DBOS.register_queue(
         IMPORT_QUEUE_NAME,
         worker_concurrency=config.import_concurrency,
         polling_interval_sec=_IMPORT_QUEUE_POLL_SECONDS,
     )
-    DBOS.register_queue(RUN_QUEUE_NAME, worker_concurrency=config.worker_concurrency)
+    DBOS.register_queue(
+        build_run_queue_name(executor_id), worker_concurrency=config.worker_concurrency
+    )
     DBOS.register_queue(MEASURES_QUEUE_NAME, worker_concurrency=1)
+
+
+def build_run_queue_name(executor_id: str) -> str:
+    return f"{_RUN_QUEUE_PREFIX}:{executor_id}"
+
+
+def submit_workflow_run(run_id: str) -> None:
+    """On this process's own run queue, so no other process runs it while this one lives."""
+    submit_root_workflow(
+        build_run_workflow_id(run_id),
+        build_run_queue_name(DBOS.executor_id),
+        run_workflow_durably,
+        run_id,
+    )
+
+
+def submit_taken_over_run(run_id: str) -> bool:
+    """Moves the run's workflow to this process's run queue, or submits it when no workflow
+    was enqueued before its process stopped. Answers False for a workflow that ended, which
+    ``DBOS.resume_workflow`` would leave as it is. The caller holds the run's take-over."""
+    workflow_id = build_run_workflow_id(run_id)
+    status = DBOS.get_workflow_status(workflow_id)
+    if status is None:
+        submit_workflow_run(run_id)
+        return True
+    if status.status in _ENDED_STATUSES:
+        return False
+    DBOS.resume_workflow(workflow_id, queue_name=build_run_queue_name(DBOS.executor_id))
+    return True
+
+
+def holds_run_workflow(run_id: str) -> bool:
+    status = DBOS.get_workflow_status(build_run_workflow_id(run_id))
+    if status is None or status.status in _ENDED_STATUSES:
+        return False
+    if status.status in _WAITING_STATUSES:
+        return status.queue_name == build_run_queue_name(DBOS.executor_id)
+    return True
 
 
 def find_solve_queue() -> Queue | None:
@@ -216,9 +309,10 @@ def build_run_workflow_id(run_id: str) -> str:
     return f"workflow-run:{run_id}"
 
 
-def _dbos_config(system_database_url: str) -> DBOSConfig:
+def _dbos_config(system_database_url: str, executor_id: str) -> DBOSConfig:
     return {
         "name": APP_NAME,
+        "executor_id": executor_id,
         "system_database_url": system_database_url,
         "application_version": APPLICATION_VERSION,
         "notification_listener_polling_interval_sec": _NOTIFICATION_POLL_SECONDS,

@@ -546,8 +546,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   call, for a test of the step. `@step` refuses a return type that is not a `Network`, a
   plain value, or a frozen pydantic model whose fields are of these; a type it cannot yet
   resolve is checked again at `add_step`.
-- **A run is a durable workflow, `run_workflow_durably(run_id)`, on the `tz-ps-workflow-run`
-  queue.** `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with
+- **A run is a durable workflow, `run_workflow_durably(run_id)`, on the run queue of the
+  process that submits it, `tz-ps-workflow-run:<executor id>`.** `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with
   no version becomes the current version, a saved `Network` becomes the version it holds,
   and a `Network` with unsaved changes is `UnsavedNetworkError`), writes the text
   `build_module_text` gives to `workflow-code/<code hash>.py` in the object store, creates
@@ -593,6 +593,36 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   DBOS refuses a workflow started inside a step and makes one started inside a workflow its
   child, so `submit_root_workflow` leaves the caller's DBOS context behind. The `solve` step
   submits `solve_durably` that way.
+- **Each process has an executor id of its own, and takes over the work of a process that
+  stopped** (owner, decision 29 and #966 decisions 1, 2 and 6). Each launch of the durable
+  runtime makes a random executor id, writes a beat to the `executor_heartbeats` table of
+  `jobs.sqlite` (`ExecutorHeartbeatStore`, built by `build_heartbeat_store`, whose async form
+  `AsyncExecutorHeartbeatStore` no adapter implements yet) before DBOS
+  launches, and then every `durable.heartbeat_seconds` (10). Each cycle of `TakeOverLoop`
+  (`tz_ps_durable_runner.takeover`) treats an executor with no beat in the last
+  `durable.takeover_seconds` (300) as stopped, and recovers its pending workflows with
+  DBOS's private `_recover_pending_workflows`, which `tests/test_durable_recovery.py` holds
+  a DBOS upgrade to. A restarted process does not know its old id, so its own unfinished
+  work continues after the limit. `DurableConfig` refuses a limit no longer than the beat.
+- **A workflow run reaches only a process that has its step packages** (owner, decision
+  33). Each process takes workflow runs only from a run queue of its own,
+  `tz-ps-workflow-run:<executor id>` (`DBOS.listen_queues`), so a recovered run goes back
+  to the stopped process's queue, where no process takes it. Each cycle reads every live
+  run whose executor is not live (`WorkflowRunStore.list_unowned_runs`), queued and never
+  started included. A process that has every step package moves the run to itself with
+  `record_takeover`, a write guarded on the old executor, and then onto its own queue with
+  `DBOS.resume_workflow(id, queue_name=...)` (`submit_taken_over_run`), or submits it when no
+  workflow was ever enqueued. **Claim before you resume:** `resume_workflow` checks no
+  executor. A run whose durable workflow ended, while the store holds no end for it, fails
+  with the note `its durable workflow ended before the run recorded its end`, because
+  `resume_workflow` leaves an ended workflow as it is. A process without a package writes
+  the note `waiting for a process with step package '<name>'` with `record_note`, guarded
+  on the owner it read, and leaves the run. The engine passes `record_outcome` the executor
+  the record named when the run started, so a process that resumes after another took its
+  run over records no end. A process has a step's package when an entry point announces the
+  step's module, the module imports cleanly, and the installed step's version is the one
+  `WorkflowRunRequest.steps` recorded or newer (`StepRegistry.can_run`). SQLite revision 0014
+  adds the beats, the run's `executor_id` and its `steps`.
 - **`get_workflow_run(run_id)` is a handle to a run that any process started.** It starts
   the durable runtime and reads the record. The first read of `values` or of a step output
   reads the stored module and rebuilds the values and the output types from the parsed
