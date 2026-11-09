@@ -25,6 +25,7 @@ Feature: Choosing how a run is solved
       | mip_feasibility_tolerance    |
       | mip_abs_gap                  |
       | random_seed                  |
+      | qp_regularization_value      |
     And option "pass_names_to_solver" is a boolean defaulting to false
     And option "limits_as_bounds" is a boolean defaulting to false
     And option "sparse_kirchhoff" is a boolean defaulting to true
