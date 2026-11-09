@@ -173,7 +173,7 @@ async function enterCost(
 ) {
 	await typeInto(panel, "Overnight cost", overnight);
 	await userEvent.click(panel.getByRole("button", { name: "kW" }));
-	await typeInto(panel, "Discount rate", rate);
+	await typeInto(panel, "Discount rate (per unit)", rate);
 	await typeInto(panel, "Lifetime", lifetime);
 }
 
@@ -512,6 +512,46 @@ test("commas that group digits in threes are still read", async () => {
 	expect(panel.getByRole("button", { name: "Use" })).toBeEnabled();
 });
 
+test("the discount rate is labelled per unit", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+
+	// Act
+	const panel = await openCalculator(sheet);
+
+	// Assert
+	expect(panel.getByText("per unit")).toBeVisible();
+});
+
+test("a discount rate above 1 warns that it is a percentage, and is still used", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+	await enterCost(panel, { rate: "5" });
+
+	// Assert
+	expect(panel.getByText("5 is 500 %. For 5 %, enter 0.05.")).toBeVisible();
+	expect(panel.getByRole("button", { name: "Use" })).toBeEnabled();
+});
+
+test("a discount rate of 0.05 shows no percentage warning", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	expect(panel.queryByText(/enter 0\.05/)).toBeNull();
+});
+
 test("per km multiplies by the length typed in the sheet", async () => {
 	// Arrange
 	arrange();
@@ -522,7 +562,7 @@ test("per km multiplies by the length typed in the sheet", async () => {
 	const panel = await openCalculator(sheet);
 	await typeInto(panel, "Overnight cost", "2000");
 	await userEvent.click(panel.getByRole("button", { name: "kVA" }));
-	await typeInto(panel, "Discount rate", "0.05");
+	await typeInto(panel, "Discount rate (per unit)", "0.05");
 	await typeInto(panel, "Lifetime", "30");
 
 	// Act
@@ -542,7 +582,7 @@ test("per km with no length set refuses with the reason", async () => {
 	const sheet = await openAdd("Add line");
 	const panel = await openCalculator(sheet);
 	await typeInto(panel, "Overnight cost", "2000");
-	await typeInto(panel, "Discount rate", "0.05");
+	await typeInto(panel, "Discount rate (per unit)", "0.05");
 	await typeInto(panel, "Lifetime", "30");
 
 	// Act
@@ -582,7 +622,9 @@ test("the last inputs reopen for the same type and not for another", async () =>
 	// Act
 	const lines = await renderComponentGrid("lines");
 	const other = await openCalculator(await openAdd("Add line"));
-	const otherRate = other.getByRole("textbox", { name: "Discount rate" });
+	const otherRate = other.getByRole("textbox", {
+		name: "Discount rate (per unit)",
+	});
 	const otherValue = (otherRate as HTMLInputElement).value;
 	lines.unmount();
 	await renderComponentGrid();
@@ -590,9 +632,9 @@ test("the last inputs reopen for the same type and not for another", async () =>
 
 	// Assert
 	expect(otherValue).toBe("");
-	expect(same.getByRole("textbox", { name: "Discount rate" })).toHaveValue(
-		"0.07",
-	);
+	expect(
+		same.getByRole("textbox", { name: "Discount rate (per unit)" }),
+	).toHaveValue("0.07");
 	expect(same.getByRole("textbox", { name: "Lifetime" })).toHaveValue("25");
 	expect(same.getByRole("textbox", { name: "FOM" })).toHaveValue("3");
 	expect(same.getByRole("button", { name: "Millions" })).toHaveAttribute(
@@ -642,7 +684,9 @@ test("a rate remembered as a percentage is not reopened as a per unit rate", asy
 	const panel = await openCalculator(await openAdd());
 
 	// Assert
-	expect(panel.getByRole("textbox", { name: "Discount rate" })).toHaveValue("");
+	expect(
+		panel.getByRole("textbox", { name: "Discount rate (per unit)" }),
+	).toHaveValue("");
 });
 
 test("the calculator still works when storage is blocked", async () => {

@@ -153,12 +153,14 @@ function NumberInput({
 	value,
 	unit,
 	invalid,
+	label,
 	onChange,
 }: {
 	id: string;
 	value: string;
 	unit: string;
 	invalid: boolean;
+	label?: string;
 	onChange: (value: string) => void;
 }) {
 	return (
@@ -168,6 +170,7 @@ function NumberInput({
 				value={value}
 				inputMode="decimal"
 				aria-invalid={invalid}
+				aria-label={label}
 				className="h-full text-end tabular-nums"
 				onChange={(event) => onChange(event.target.value)}
 			/>
@@ -421,13 +424,22 @@ function Calculator({
 				</Row>
 			)}
 			<Row label="Discount rate" htmlFor={`${id}-rate`}>
-				<NumberInput
-					id={`${id}-rate`}
-					value={rate}
-					unit=""
-					invalid={invalid.rate}
-					onChange={setRate}
-				/>
+				<div className="flex min-w-0 flex-col gap-1">
+					<NumberInput
+						id={`${id}-rate`}
+						value={rate}
+						unit="per unit"
+						label="Discount rate (per unit)"
+						invalid={invalid.rate}
+						onChange={setRate}
+					/>
+					{values.rate !== undefined && values.rate > 1 && (
+						<p className="text-warning text-xs">
+							{formatNumber(values.rate)} is {formatNumber(values.rate * 100)}{" "}
+							%. For 5 %, enter 0.05.
+						</p>
+					)}
+				</div>
 			</Row>
 			<Row label="Lifetime" htmlFor={`${id}-lifetime`}>
 				<NumberInput

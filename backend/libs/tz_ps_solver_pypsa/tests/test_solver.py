@@ -1283,6 +1283,40 @@ def test_the_run_log_omits_pypsa_messages_a_ui_user_cannot_act_on(
 
 
 @requires_pypsa
+@pytest.mark.parametrize(
+    "component",
+    ["orphan_load", "stiff_line"],
+    ids=["undefined bus", "zero reactance"],
+)
+def test_the_run_log_keeps_the_pypsa_warnings_a_ui_user_can_act_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, component: str
+) -> None:
+    # Arrange
+    import pypsa
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    optimize = OptimizationAccessor.__call__
+
+    def complain_then_optimize(self: OptimizationAccessor, **kwargs: Any) -> tuple[str, str]:
+        n = pypsa.Network()
+        n.add("Bus", ["a", "b"])
+        n.add("Load", "orphan_load", bus="nowhere")
+        n.add("Line", "stiff_line", bus0="a", bus1="b", x=0, r=0.1)
+        n.consistency_check()
+        return optimize(self, **kwargs)
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", complain_then_optimize)
+    log = _KeptLog()
+    request = replace(_request_for(_single_bus_network(generator_capacity=2000)), log=log)
+
+    # Act
+    _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert log.count(LogSource.PYPSA, component) > 0
+
+
+@requires_pypsa
 def test_the_solver_offers_exactly_the_solvers_installed_here() -> None:
     # Arrange
     import linopy

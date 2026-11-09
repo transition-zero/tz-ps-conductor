@@ -149,7 +149,7 @@ async function typeInto(
 async function enterCost(panel: ReturnType<typeof within>, per = "kW") {
 	await typeInto(panel, "Overnight cost", "2000");
 	await userEvent.click(panel.getByRole("button", { name: per }));
-	await typeInto(panel, "Discount rate", "0.05");
+	await typeInto(panel, "Discount rate (per unit)", "0.05");
 	await typeInto(panel, "Lifetime", "30");
 }
 

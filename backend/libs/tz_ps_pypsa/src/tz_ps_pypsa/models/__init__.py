@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:900bc3b31dd2ea2fa978eca56442eee0eb6874ce41eeb056d580fe6b03764aef
+# Registry hash: sha256:2a11d2c3e51cf133fe97edc4911ee16524352ade514fc0dcf04575d87d018675
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generated component models and their discriminated union."""
@@ -1152,7 +1152,7 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Up Time",
                 description=(
-                    "Minimum number of snapshots for status to be 1. Only used if "
+                    "Minimum number of timesteps for status to be 1. Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
@@ -1168,7 +1168,7 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Down Time",
                 description=(
-                    "Minimum number of snapshots for status to be 0. Only used if "
+                    "Minimum number of timesteps for status to be 0. Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
@@ -1184,9 +1184,9 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Up Time Before",
                 description=(
-                    "Number of snapshots that the generator was online before the "
-                    "first optimized snapshot. Replaced by the solved status if "
-                    "earlier snapshots were already optimized. Only used if "
+                    "Number of timesteps that the generator was online before the "
+                    "first optimized timestep. Replaced by the solved status if "
+                    "earlier timesteps were already optimized. Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
@@ -1202,9 +1202,9 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Down Time Before",
                 description=(
-                    "Number of snapshots that the generator was offline before the "
-                    "first optimized snapshot. Replaced by the solved status if "
-                    "earlier snapshots were already optimized. Takes precedence over "
+                    "Number of timesteps that the generator was offline before the "
+                    "first optimized timestep. Replaced by the solved status if "
+                    "earlier timesteps were already optimized. Takes precedence over "
                     "`up_time_before` if positive. Only used if `committable=True`. "
                     "Does not consider snapshot weightings."
                 ),
@@ -3075,7 +3075,7 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Up Time",
                 description=(
-                    "Minimum number of snapshots for status to be 1.  Only used if "
+                    "Minimum number of timesteps for status to be 1.  Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
@@ -3091,7 +3091,7 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Down Time",
                 description=(
-                    "Minimum number of snapshots for status to be 0.  Only used if "
+                    "Minimum number of timesteps for status to be 0.  Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
@@ -3107,9 +3107,9 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Up Time Before",
                 description=(
-                    "Number of snapshots that the link was online before the first "
-                    "optimized snapshot. Replaced by the solved status if earlier "
-                    "snapshots were already optimized. Only used if "
+                    "Number of timesteps that the link was online before the first "
+                    "optimized timestep. Replaced by the solved status if earlier "
+                    "timesteps were already optimized. Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
@@ -3125,9 +3125,9 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Down Time Before",
                 description=(
-                    "Number of snapshots that the link was offline before the first "
-                    "optimized snapshot. Replaced by the solved status if earlier "
-                    "snapshots were already optimized. Takes precedence over "
+                    "Number of timesteps that the link was offline before the first "
+                    "optimized timestep. Replaced by the solved status if earlier "
+                    "timesteps were already optimized. Takes precedence over "
                     "`up_time_before` if positive. Only used if `committable=True`. "
                     "Does not consider snapshot weightings."
                 ),
@@ -4297,7 +4297,7 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Up Time",
                 description=(
-                    "Minimum number of snapshots for status to be 1.  Only used if "
+                    "Minimum number of timesteps for status to be 1.  Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
@@ -4313,7 +4313,7 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Down Time",
                 description=(
-                    "Minimum number of snapshots for status to be 0.  Only used if "
+                    "Minimum number of timesteps for status to be 0.  Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
@@ -4329,9 +4329,9 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Up Time Before",
                 description=(
-                    "Number of snapshots that the process was online before the first "
-                    "optimized snapshot. Replaced by the solved status if earlier "
-                    "snapshots were already optimized. Only used if "
+                    "Number of timesteps that the process was online before the first "
+                    "optimized timestep. Replaced by the solved status if earlier "
+                    "timesteps were already optimized. Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
@@ -4347,9 +4347,9 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Down Time Before",
                 description=(
-                    "Number of snapshots that the process was offline before the "
-                    "first optimized snapshot. Replaced by the solved status if "
-                    "earlier snapshots were already optimized. Takes precedence over "
+                    "Number of timesteps that the process was offline before the "
+                    "first optimized timestep. Replaced by the solved status if "
+                    "earlier timesteps were already optimized. Takes precedence over "
                     "`up_time_before` if positive. Only used if `committable=True`. "
                     "Does not consider snapshot weightings."
                 ),

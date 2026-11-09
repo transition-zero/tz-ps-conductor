@@ -179,12 +179,24 @@ ATTRIBUTE_UNITS = {"marginal_cost_quadratic": "currency/MWh²"}
 """Upstream gives a quadratic coefficient the unit of the linear one."""
 
 
+TIMESTEP_COUNTS = {"min_up_time", "min_down_time", "up_time_before", "down_time_before"}
+
+_SNAPSHOT_WORD = re.compile(r"\b(S?)napshot(s?)\b(?! weightings)", re.IGNORECASE)
+
+
+def _timestep_word(match: re.Match[str]) -> str:
+    return f"{'T' if match.group(1) == 'S' else 't'}imestep{match.group(2)}"
+
+
 def normalise_unit(row: dict[str, str]) -> dict[str, str]:
     unit = row.get("unit")
     if unit is None:
         return row
     unit = ATTRIBUTE_UNITS.get(row.get("attribute", ""), UNIT_SPELLINGS.get(unit, unit))
-    return {**row, "unit": unit}
+    row = {**row, "unit": unit}
+    if row.get("attribute") in TIMESTEP_COUNTS:
+        row["description"] = _SNAPSHOT_WORD.sub(_timestep_word, row["description"])
+    return row
 
 
 def content_hash(registry: dict[str, Any]) -> str:

@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:900bc3b31dd2ea2fa978eca56442eee0eb6874ce41eeb056d580fe6b03764aef
+# Registry hash: sha256:2a11d2c3e51cf133fe97edc4911ee16524352ade514fc0dcf04575d87d018675
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """ShuntImpedance component model (input fields only)."""

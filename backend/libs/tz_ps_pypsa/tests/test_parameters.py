@@ -325,3 +325,20 @@ def test_a_parameter_is_declared_in_the_unit_the_ui_speaks(
 
     # Assert
     assert parameter.unit == unit
+
+
+@pytest.mark.parametrize(
+    "attribute", ["min_up_time", "min_down_time", "up_time_before", "down_time_before"]
+)
+def test_a_unit_commitment_time_is_described_in_timesteps(attribute: str) -> None:
+    # Arrange
+    framework = PyPSAFramework()
+    component_type = framework.get_component_type("Generator")
+
+    # Act
+    parameter = next(
+        p for p in framework.list_parameter_types(component_type) if p.name == attribute
+    )
+
+    # Assert
+    assert "snapshots" not in parameter.description.replace("snapshot weightings", "")
