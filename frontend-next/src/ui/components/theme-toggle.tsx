@@ -116,7 +116,7 @@ function ThemeToggle() {
 						size="icon"
 						aria-label={t`Theme`}
 						title={t`Theme`}
-						className="group/theme text-foreground-secondary hover:bg-accent hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground"
+						className="group/theme text-foreground-secondary"
 					/>
 				}
 			>
