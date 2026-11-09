@@ -29,7 +29,8 @@ frontend-next.
 - Changing what Orval generates: the same hooks, types, mocks, overrides and mutator.
 - MSW in frontend-next's tests. Its `src/test/setup.ts` stays a stub; the package only makes
   the mocks available for when that test setup is built.
-- Any API call in frontend-next. It gains the dependency, not a use of it.
+- Any API call in frontend-next's pages. It gains the dependency and the one smoke use in
+  answer B, not a feature.
 - `desktop/`, which consumes the built frontend through `make bundle` and is unaffected.
 
 ### What would make this a failure even if it builds
@@ -52,7 +53,8 @@ A separate PR, merged before this work:
 - Every workflow step that sets `node-version: 22` for `frontend/` moves to the same Node 24
   that frontend-next uses (`lts/*` today). Those steps are in `frontend.yml` (two),
   `e2e.yml`, `lint.yml` (the frontend half), `desktop.yml`, `build-wheel.yml`,
-  `deploy-pages.yml` and `a11y-audit.yml`.
+  `deploy-pages.yml` and `a11y-audit.yml`. In `lint.yml` and `desktop.yml` the step also
+  serves `desktop/`, which moves with it (answer C).
 - `@types/node` in `frontend/` follows to the Node 24 major. `dependabot.yml` ignores
   `@types/node` majors for `/frontend`, so the bump is by hand.
 
@@ -121,8 +123,8 @@ a mix of old linked files and misses the new ones. Vite also caches pre-bundled
 dependencies in `node_modules/.vite` and does not watch `node_modules`. So after each
 regenerate both apps need a forced reinstall of the package and a dev server restart. Root
 `make install` installs `frontend-sdk` first and then both apps; `make -C frontend-sdk api`
-refreshes both apps' copies after it generates. Open question A asks whether that is good
-enough.
+refreshes both apps' copies after it generates. A running dev server then needs a restart
+(answer A).
 
 ### Compiled as source
 
@@ -231,29 +233,17 @@ An npm entry for `/frontend-sdk`. frontend-next stays unwatched, as it is today.
 - The Docker image builds, and `make release-smoke` serves the frontend.
 - A Pages build with `VITE_API_BASE_URL` set calls that base URL.
 
-## Open questions for the owner
+## Answered by the owner on 2026-11-09
 
-### A. Does a running dev server need to pick up a regenerated SDK?
-
-With `file:`, a regenerate means a forced reinstall in both apps and a dev server restart
-(see "How each app installs it"). If the contract-change loop must show in a running app
-without that, `file:` is the wrong mechanism, and the alternative is `link:` with Vite's
-`resolve.dedupe` for react-query and msw, plus a check that types resolve to one copy.
-
-### B. Does frontend-next import something from the SDK in this work?
-
-`tsc` and Vite compile only the package files that something imports. With no import,
-frontend-next's typecheck and build never touch the package, so running frontend-next's CI
-on `frontend-sdk/**` proves nothing, and the "Compiled as source" checks cannot be done
-there. The choice is a minimal smoke import now (a type, or one query's options in a test),
-or leaving frontend-next's guard until it first calls the API.
-
-### C. Does desktop's CI move to Node 24 with the frontend?
-
-In `lint.yml` and `desktop.yml` one `setup-node` step serves both `frontend/` and `desktop/`.
-Moving it to Node 24 runs desktop's lint, build and smoke test on 24 while its floor stays
-22 (its range already accepts 24). The other way is a second `setup-node` in each of those
-jobs, frontend on 24 and desktop on 22.
+- **A. A regenerated SDK reaches a running app after a reinstall and a restart.** `file:`
+  stands; live pickup is not needed.
+- **B. frontend-next imports from the SDK in this work,** so its typecheck, build and CI
+  compile the package. The import is the smallest real use the builder can make: a test that
+  builds one generated query's options, or a type import in a place that already needs it,
+  not a new page.
+- **C. Desktop's CI moves to Node 24 with the frontend,** in the Node 24 PR: the shared
+  `setup-node` step in `lint.yml` and `desktop.yml` moves for both. Desktop's own Node range
+  already accepts 24 and is left as it is (my call).
 
 ## Left to the builder
 
