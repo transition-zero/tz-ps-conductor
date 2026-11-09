@@ -24,23 +24,14 @@ _COMPONENT = re.compile(r'(?P<component_type>\w+) "(?P<name>[^"]+)"')
 
 _COMPONENT_TYPES = {"generator": "Generator", "load": "Load"}
 
-_POWER = "[carriers=power]"
 _OUTPUTS: Mapping[str, tuple[SeriesKey, ...]] = {
     "wind": (("Generator", "wind", "p"),),
     "load": (("Load", "demand", "p"),),
-    "csp": tuple(
-        ("TechNode", f"csp@{node}", f"flow_out{_POWER}")
-        for node in ("region1_1", "region1_2", "region1_3")
-    ),
-    "demand": tuple(
-        ("TechNode", f"demand_power@{node}", f"flow_in{_POWER}") for node in ("region1", "region2")
-    ),
 }
 """The outputs each word of a share names, in the networks of the templates."""
 
 _SNAPSHOT_WEIGHTINGS = {"objective weighting": "objective", "generators weighting": "generators"}
-_TIMESTEP_WEIGHTS = "timestep weights"
-_UNWEIGHTED = re.compile(r"every (?:snapshot|timestep) weighted 1")
+_UNWEIGHTED = "every snapshot weighted 1"
 
 
 class RunDsl:
@@ -144,9 +135,7 @@ class RunDsl:
         network = self._root.network
         if weighting in _SNAPSHOT_WEIGHTINGS:
             return network.read_weighting(_SNAPSHOT_WEIGHTINGS[weighting])
-        if weighting == _TIMESTEP_WEIGHTS:
-            return network.read_timestep_weights()
-        if _UNWEIGHTED.fullmatch(weighting):
+        if weighting == _UNWEIGHTED:
             return [1.0] * network.count_snapshots()
         raise ValueError(f"{weighting!r} names no weighting")
 

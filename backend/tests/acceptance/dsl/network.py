@@ -46,8 +46,8 @@ class NetworkDsl:
     def has_constraint(self, name: str, expression: str) -> None:
         self._driver.has_constraint(name, expression)
 
-    def has_alternating_timestep_weights(self, first: float, second: float) -> None:
-        self._driver.has_series(
+    def set_alternating_timestep_weights(self, first: float, second: float) -> None:
+        self._driver.set_series(
             *_GLOBAL,
             _TIMESTEP_WEIGHTS,
             [first if index % 2 == 0 else second for index in range(self.count_snapshots())],
@@ -58,9 +58,6 @@ class NetworkDsl:
 
     def read_weighting(self, name: str) -> list[float]:
         return self._driver.read_weighting(name)
-
-    def read_timestep_weights(self) -> list[float]:
-        return self._driver.read_series(*_GLOBAL, _TIMESTEP_WEIGHTS)
 
     def has_weighting(self, name: str, values: Weighting) -> None:
         self._driver.has_weighting(name, values)

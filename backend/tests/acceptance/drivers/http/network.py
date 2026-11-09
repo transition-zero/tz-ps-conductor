@@ -83,6 +83,16 @@ class HttpNetworkDriver:
         self._write_series(component_type, component, attribute, values)
         self._series[(component_type, component, attribute)] = tuple(values)
 
+    def set_series(
+        self, component_type: str, component: str, attribute: str, values: Sequence[float]
+    ) -> None:
+        self._start_action()
+        response = self._send_series(component_type, component, attribute, values)
+        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
+            self._refusals = [error["message"] for error in response.json().get("errors", [])]
+            return
+        _expect(response, httpx.codes.OK)
+
     def has_constraint(self, name: str, expression: str) -> None:
         held = self._read_network(self._name)["constraints"]
         response = self._send(
@@ -173,20 +183,6 @@ class HttpNetworkDriver:
         if held is None:
             raise AssertionError(f"expected the network to hold the {name} weighting")
         return [float(value) for value in held]
-
-    def read_series(self, component_type: str, component: str, attribute: str) -> list[float]:
-        response = self._send("GET", f"{self._network_path()}/series")
-        _expect(response, httpx.codes.OK)
-        series = response.json()["series"]
-        values = (
-            series.get(self._get_url_token(component_type), {}).get(attribute, {}).get(component)
-        )
-        if not isinstance(values, list):
-            raise AssertionError(
-                f"expected {component_type} {component!r} to hold a series of {attribute!r}, "
-                f"found {values!r}"
-            )
-        return [float(value) for value in values]
 
     def confirm_weighting(self, name: str, values: Weighting) -> None:
         self._confirm_weightings(self._name, {name: self._expand(values)})
@@ -361,8 +357,13 @@ class HttpNetworkDriver:
     def _write_series(
         self, component_type: str, component: str, attribute: str, values: Sequence[float]
     ) -> None:
+        _expect(self._send_series(component_type, component, attribute, values), httpx.codes.OK)
+
+    def _send_series(
+        self, component_type: str, component: str, attribute: str, values: Sequence[float]
+    ) -> httpx.Response:
         body = {self._get_url_token(component_type): {attribute: {component: list(values)}}}
-        _expect(self._send("PATCH", f"{self._network_path()}/series", json=body), httpx.codes.OK)
+        return self._send("PATCH", f"{self._network_path()}/series", json=body)
 
     def _get_url_token(self, component_type: str) -> str:
         if not self._url_tokens:

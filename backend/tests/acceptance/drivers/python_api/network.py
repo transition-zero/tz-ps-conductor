@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 from tz_ps_datawarehouse import VersionConflictError
 from tz_ps_models import CustomConstraint
-from tz_ps_models.errors import InvalidSnapshotWeightingsError, PartYearInvestmentWarning
+from tz_ps_models.errors import (
+    InvalidNetworkValuesError,
+    InvalidSnapshotWeightingsError,
+    PartYearInvestmentWarning,
+)
 
 from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots
 from tz_ps_composer import Network, Project
@@ -35,7 +39,9 @@ class PythonNetworkDriver:
         self._series: dict[SeriesKey, tuple[float, ...]] = {}
         self._versions_before: list[VersionInfo] = []
         self._version_read: VersionId | None = None
-        self._refusal: InvalidSnapshotWeightingsError | VersionConflictError | None = None
+        self._refusal: (
+            InvalidSnapshotWeightingsError | InvalidNetworkValuesError | VersionConflictError | None
+        ) = None
         self._comparison: VersionComparison | None = None
         self._unsaved: Network | None = None
         self._slice_warnings: list[str] = []
@@ -86,6 +92,17 @@ class PythonNetworkDriver:
         network.update_component(component_type, component, set={attribute: list(values)})
         network.save(title=_TITLE)
         self._series[(component_type, component, attribute)] = tuple(values)
+
+    def set_series(
+        self, component_type: str, component: str, attribute: str, values: Sequence[float]
+    ) -> None:
+        self._start_action()
+        network = self._get_project().get_network(self._name)
+        try:
+            network.update_component(component_type, component, set={attribute: list(values)})
+            network.save(title=_TITLE)
+        except InvalidNetworkValuesError as refusal:
+            self._refusal = refusal
 
     def has_constraint(self, name: str, expression: str) -> None:
         project = self._get_project()
@@ -179,15 +196,6 @@ class PythonNetworkDriver:
             raise AssertionError(f"expected the network to hold the {name} weighting")
         return [float(value) for value in held]
 
-    def read_series(self, component_type: str, component: str, attribute: str) -> list[float]:
-        found = (
-            self._get_project().get_network(self._name).find_component(component_type, component)
-        )
-        values = None if found is None else getattr(found, attribute)
-        if values is None:
-            raise AssertionError(f"expected {component_type} {component!r} to hold {attribute!r}")
-        return [float(value) for value in np.atleast_1d(np.asarray(values, dtype=float))]
-
     def confirm_weighting(self, name: str, values: Weighting) -> None:
         self._confirm_weightings(self._name, {name: self._expand(values)})
 
@@ -267,7 +275,9 @@ class PythonNetworkDriver:
                 raise AssertionError(f"expected {name!r} listed unchanged, found {entry}")
 
     def confirm_refused(self, reason: str) -> None:
-        if not isinstance(self._refusal, InvalidSnapshotWeightingsError):
+        if not isinstance(
+            self._refusal, (InvalidSnapshotWeightingsError, InvalidNetworkValuesError)
+        ):
             raise AssertionError(f"expected a refusal because {reason}, found {self._refusal!r}")
         messages = [problem.message for problem in self._refusal.problems]
         if reason not in messages:

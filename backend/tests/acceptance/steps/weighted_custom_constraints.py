@@ -1,4 +1,4 @@
-from pytest_bdd import given, parsers, then
+from pytest_bdd import given, parsers, then, when
 
 from tests.acceptance.dsl.root import Dsl
 
@@ -13,9 +13,15 @@ def _has_constraint(dsl: Dsl, name: str, expression: str) -> None:
     dsl.network.has_constraint(name, expression)
 
 
-@given(parsers.re(r"the network's timestep weights alternate (?P<first>\S+) and (?P<second>\S+)"))
-def _has_alternating_timestep_weights(dsl: Dsl, first: str, second: str) -> None:
-    dsl.network.has_alternating_timestep_weights(float(first), float(second))
+@when(
+    parsers.re(
+        r"the modeller sets the network's timestep weights to alternate (?P<first>\S+) and "
+        r"(?P<second>\S+)"
+    ),
+    converters={"first": float, "second": float},
+)
+def _set_alternating_timestep_weights(dsl: Dsl, first: float, second: float) -> None:
+    dsl.network.set_alternating_timestep_weights(first, second)
 
 
 @then(

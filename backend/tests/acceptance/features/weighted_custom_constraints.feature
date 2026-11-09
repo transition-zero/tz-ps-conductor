@@ -12,12 +12,7 @@ Feature: Custom constraints count the hours each snapshot stands for
     And wind does not supply 0.3 of the load, counted with every snapshot weighted 1
 
   @calliope
-  Scenario: A Calliope flow sum counts hours by the timestep weights
+  Scenario: A Calliope network refuses timestep weights other than 1
     Given a project with the Calliope "national scale" network
-    And the network's timestep weights alternate 1 and 5
-    And the constraint "csp share" holds sum(TechNode[techs="csp"].flow_out) >= 0.3 * sum(TechNode[techs="demand_power"].flow_in)
-    When the modeller solves the network
-    Then the run succeeds
-    And the constraint "csp share" is binding
-    And csp supplies 0.3 of the demand, counted by the timestep weights
-    And csp does not supply 0.3 of the demand, counted with every timestep weighted 1
+    When the modeller sets the network's timestep weights to alternate 1 and 5
+    Then the change is refused because a Calliope network weighs every timestep 1
