@@ -156,7 +156,7 @@ export function NewNetworkDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-lg" {...drop.targetProps}>
+			<DialogContent className="sm:max-w-xl" {...drop.targetProps}>
 				{open && (
 					<NewNetworkForm
 						project={project}

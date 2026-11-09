@@ -654,7 +654,42 @@ test("the time axis card names an hourly step for labels that include seconds", 
 	expect(step.nextElementSibling).toHaveTextContent("Hourly");
 });
 
-test("the time axis card calls labels with non-zero seconds irregular", async () => {
+test.each([
+	["a space", ["2011-01-01 00:00", "2011-01-01 01:00", "2011-01-01 02:00"]],
+	[
+		"a space and seconds",
+		["2011-01-01 00:00:00", "2011-01-01 01:00:00", "2011-01-01 02:00:00"],
+	],
+	[
+		"a fraction of zero",
+		[
+			"2011-01-01T00:00:00.000",
+			"2011-01-01T01:00:00.000",
+			"2011-01-01T02:00:00.000",
+		],
+	],
+])(
+	"the time axis card names an hourly step for labels written with %s",
+	async (_, timesteps) => {
+		// Arrange
+		arrange([]);
+		server.use(
+			getGetNetworkMockHandler(
+				network("Iberia 2035", "iberia-base", { version_id: "v-2", timesteps }),
+			),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: PAGE });
+
+		// Assert
+		await screen.findByRole("region", { name: "Time axis" });
+		const step = region("Time axis").getByText("Step");
+		expect(step.nextElementSibling).toHaveTextContent("Hourly");
+	},
+);
+
+test("the time axis card names an hourly step for labels that all carry the same seconds", async () => {
 	// Arrange
 	arrange([]);
 	server.use(
@@ -676,7 +711,7 @@ test("the time axis card calls labels with non-zero seconds irregular", async ()
 	// Assert
 	await screen.findByRole("region", { name: "Time axis" });
 	const step = region("Time axis").getByText("Step");
-	expect(step.nextElementSibling).toHaveTextContent("Irregular");
+	expect(step.nextElementSibling).toHaveTextContent("Hourly");
 });
 
 test("the time axis card calls labels with out-of-range seconds irregular", async () => {
