@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 
-// A `versions/$version` URL is always an earlier version: its `beforeLoad` redirects the
-// current one away and has already fetched this query.
+// The network's own URL is the only address of its current version: the version layout's
+// `beforeLoad` redirects the current id there, so a `versions/$version` URL is always an
+// earlier, read-only version, and that `beforeLoad` has already fetched this query.
 export function useReadOnlyVersion() {
 	const { project = "", name = "", version } = useParams({ strict: false });
 	const { data } = useQuery({

@@ -167,7 +167,8 @@ The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 ## Pull requests
 
 A PR that changes what the app looks like embeds a light and a dark screenshot of each
-affected screen, at 1440x900.
+affected screen, at 1440x900. These stand in for Playwright screenshot baselines, which
+`frontend-next/e2e` does not keep.
 
 ## Style
 
