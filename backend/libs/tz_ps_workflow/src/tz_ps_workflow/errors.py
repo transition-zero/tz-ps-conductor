@@ -112,6 +112,9 @@ class SolveFailedError(WorkflowError): ...
 class StepOutputNotRecordedError(WorkflowError): ...
 
 
+class UnreadableOutputError(WorkflowError): ...
+
+
 class NotGeneratedCodeError(WorkflowError):
     """``line`` and ``column`` count from 1, as an editor counts them."""
 
