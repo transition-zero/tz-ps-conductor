@@ -6,6 +6,7 @@ STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 # run this rather than either subproject's install on a fresh clone.
 install:
 	$(MAKE) -C backend install
+	$(MAKE) -C frontend-sdk install
 	$(MAKE) -C frontend install
 	$(MAKE) -C frontend-next install
 	$(MAKE) -C desktop install
@@ -24,12 +25,14 @@ dev:
 # Every pre-commit hook, both sides included.
 lint:
 	$(MAKE) -C backend lint
+	$(MAKE) -C frontend-sdk lint
 	$(MAKE) -C frontend lint
 	$(MAKE) -C frontend-next lint
 	$(MAKE) -C desktop lint
 
 test:
 	$(MAKE) -C backend test
+	$(MAKE) -C frontend-sdk test
 	$(MAKE) -C frontend test
 	$(MAKE) -C frontend-next test
 	$(MAKE) -C desktop test
@@ -39,6 +42,7 @@ test:
 # package, which `check` does not need. The build is a gate rather than a
 # by-product - an import can resolve for tsc and vitest and still fail the bundler.
 check: lint test
+	$(MAKE) -C frontend-sdk typecheck
 	$(MAKE) -C frontend typecheck
 	$(MAKE) -C frontend build
 	$(MAKE) -C frontend-next typecheck

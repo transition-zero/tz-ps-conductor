@@ -1,7 +1,7 @@
 name: Lint
 
 # The root `make lint` covers the whole repo — repo-wide hooks, backend
-# ruff/mypy, and frontend, frontend-next and desktop biome — so this runs with no `paths:` filter. That is
+# ruff/mypy, and frontend-sdk, frontend, frontend-next and desktop biome — so this runs with no `paths:` filter. That is
 # also what lets it be a required status check: a path-filtered job would stay
 # pending forever on a PR that misses its filter.
 # The pull_request trigger carries no `branches:` filter, so a PR onto a feature
@@ -56,7 +56,7 @@ jobs:
         working-directory: backend
         run: uv sync --locked --all-packages --all-groups --no-group registry --all-extras
 
-      # `make lint` runs Biome through the frontend's and the desktop's own targets,
+      # `make lint` runs Biome through the SDK's, the frontend's and the desktop's own targets,
       # so the Node toolchain has to be here even though nothing else in this job is JS.
       - name: Install pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -69,8 +69,13 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: |
+            frontend-sdk/pnpm-lock.yaml
             frontend/pnpm-lock.yaml
             desktop/pnpm-lock.yaml
+
+      - name: Install frontend-sdk dependencies
+        working-directory: frontend-sdk
+        run: pnpm install --frozen-lockfile
 
       - name: Install frontend dependencies
         working-directory: frontend
