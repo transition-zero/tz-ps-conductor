@@ -523,3 +523,42 @@ test("a long network name wraps in the rail instead of being cut short", async (
 			.className,
 	).not.toContain("truncate");
 });
+
+test("the counts take the draft's creates and deletes in", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{ op: "create", type: "generators", name: "new-1", body: {} },
+			{ op: "create", type: "generators", name: "new-2", body: {} },
+			{
+				op: "delete",
+				type: "buses",
+				name: "ES1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+
+	// Assert
+	const row = within(
+		(await tree().findByRole("link", { name: /^iberia-base/ })).closest(
+			"li",
+		) as HTMLElement,
+	);
+	expect(row.getByText("482")).toBeVisible();
+	await tree().findByRole("link", { name: /^Generator/ });
+	expect(typeLinks()).toEqual([
+		"Bus, unsaved changes411 components",
+		"Carrier9 components",
+		"Generator, unsaved changes62 components",
+	]);
+});

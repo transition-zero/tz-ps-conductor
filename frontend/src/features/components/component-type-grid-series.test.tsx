@@ -14,7 +14,7 @@ async function cellOf(row: string, column: string) {
 	return within(await screen.findByTestId(gridTestId.cell(row, column)));
 }
 
-test("a series-capable cell without a series offers an Add series button named by its text first, and one with a series shows its length", async () => {
+test("a series-capable cell without a series offers a small Add series icon button, and one with a series shows its length", async () => {
 	// Arrange
 	arrangeSeries();
 
@@ -25,7 +25,10 @@ test("a series-capable cell without a series offers an Add series button named b
 	const empty = await cellOf("ES1-ccgt", "p_max_pu");
 	expect(
 		empty.getByRole("button", { name: "Add series for p_max_pu of ES1-ccgt" }),
-	).toHaveTextContent("Add series");
+	).toHaveAttribute("title", "Add series");
+	expect(
+		empty.getByRole("button", { name: "Add series for p_max_pu of ES1-ccgt" }),
+	).toHaveTextContent(/^$/);
 	const held = await cellOf("ES1-solar", "p_max_pu");
 	expect(
 		held.getByRole("button", { name: "Open the p_max_pu series of ES1-solar" }),
@@ -35,6 +38,24 @@ test("a series-capable cell without a series offers an Add series button named b
 			name: /^Add series/,
 		}),
 	).toBeNull();
+});
+
+test("double-clicking a series-capable cell without a series edits its value, never opening the series panel", async () => {
+	// Arrange
+	arrangeSeries();
+	await renderComponentGrid();
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ES1-ccgt", "p_max_pu"),
+	);
+
+	// Act
+	await userEvent.dblClick(cell);
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "P Max Pu" }),
+	).toBeVisible();
+	expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });
 
 test("a component the draft creates shows Add series disabled, saying to save it first", async () => {

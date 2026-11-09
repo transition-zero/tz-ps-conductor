@@ -2,7 +2,8 @@ import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { typeCounts } from "#/features/components/draft/draft";
+import { countsWithDraft, typeCounts } from "#/features/components/draft/draft";
+import { DraftDot } from "#/features/components/draft-dot";
 import {
 	useShownOlderVersion,
 	versionSearch,
@@ -56,10 +57,9 @@ export function NetworkNode({
 }: NetworkNodeProps) {
 	const { name } = network;
 	const draft = useDraft(project, name);
-	const total = Object.values(network.component_counts ?? {}).reduce(
-		(sum, count) => sum + count,
-		0,
-	);
+	const total = Object.values(
+		countsWithDraft(network.component_counts ?? {}, draft, network.version_id),
+	).reduce((sum, count) => sum + count, 0);
 	const [open, setOpen] = useOpenWhen(current ? currentType : undefined);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
@@ -115,6 +115,11 @@ export function NetworkNode({
 							network={network}
 							types={types.data.items}
 							currentType={current ? currentType : undefined}
+							counts={countsWithDraft(
+								network.component_counts ?? {},
+								draft,
+								network.version_id,
+							)}
 							changed={draft === undefined ? NO_CHANGES : typeCounts(draft)}
 						/>
 					)}
@@ -172,15 +177,6 @@ function NetworkRunState({
 	);
 }
 
-function DraftDot() {
-	return (
-		<>
-			<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
-			<span className="sr-only">, unsaved changes</span>
-		</>
-	);
-}
-
 function AddComponentItem({
 	project,
 	network,
@@ -231,17 +227,18 @@ function TypeItems({
 	network,
 	types,
 	currentType,
+	counts,
 	changed,
 }: {
 	project: string;
 	network: Network;
 	types: ComponentTypeSummary[];
 	currentType: string | undefined;
+	counts: Readonly<Record<string, number>>;
 	changed: ReadonlyMap<string, number>;
 }) {
 	const [unfolded, setUnfolded] = useState(false);
 	const older = useShownOlderVersion(project, network.name, network.version_id);
-	const counts = network.component_counts ?? {};
 	const countOf = (type: ComponentTypeSummary) => counts[type.url_token] ?? 0;
 	const unused = types.filter(
 		(type) =>

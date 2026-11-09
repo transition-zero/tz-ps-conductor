@@ -1,3 +1,4 @@
+import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +22,10 @@ import {
 } from "#/features/forms/problem";
 import { useRefusal } from "#/features/forms/refusal";
 import { track } from "#/features/product-tips/track";
+import {
+	networkRunsQueryOptions,
+	repeatedRun,
+} from "#/features/runs/repeated-run";
 import { isInFlight } from "#/features/runs/run-format";
 import {
 	choiceProblems,
@@ -33,6 +38,7 @@ import {
 import { SolveOptionsFields } from "#/features/runs/solve-options-fields";
 import { ifMatch } from "#/features/series/series-write";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
+import { shortId } from "#/lib/short-id";
 import type { Network } from "#/sdk/generated/model/network";
 import type { Run } from "#/sdk/generated/model/run";
 import {
@@ -115,6 +121,17 @@ export function RunNetworkButton({
 	const options = solveOptions.data?.items;
 	const form = useAppForm({ defaultValues: { solve: {} as SolveChoice } });
 	const { refusal, reset, show, clear } = useRefusal<string>();
+	const runs = useQuery({
+		...networkRunsQueryOptions(project, network.name),
+		enabled: open === "confirm",
+	});
+	const choice = useStore(form.store, (state) => state.values.solve);
+	const [found, setFound] = useState<Run>();
+	const cachedRepeat =
+		options === undefined || runs.data === undefined || changed !== undefined
+			? undefined
+			: repeatedRun(options, runs.data, network, solveParams(options, choice));
+	const repeated = found ?? cachedRepeat;
 	const [advanced, setAdvanced] = useState(false);
 	useEffect(() => {
 		if (draft === undefined) {
@@ -242,11 +259,36 @@ export function RunNetworkButton({
 		}
 	};
 
+	// True when the dialog must not run: the network's runs, read fresh, hold one that
+	// already solved `target` with the chosen options, or they could not be read.
+	const refusesRepeat = async (target: Network) => {
+		if (options === undefined) {
+			return false;
+		}
+		try {
+			const fresh = await queryClient.fetchQuery(
+				networkRunsQueryOptions(project, network.name),
+			);
+			const again = repeatedRun(
+				options,
+				fresh,
+				target,
+				solveParams(options, form.state.values.solve),
+			);
+			setFound(again);
+			return again !== undefined;
+		} catch (error) {
+			toastProblem(error, "Could not check the earlier runs.");
+			return true;
+		}
+	};
+
 	const openWith = (dialog: "confirm" | DraftDialog) => {
 		idempotencyKey.current ??= crypto.randomUUID();
 		posted.current = false;
 		pin(network.version_id ?? undefined);
 		setChanged(undefined);
+		setFound(undefined);
 		form.reset();
 		reset();
 		setAdvanced(false);
@@ -262,6 +304,9 @@ export function RunNetworkButton({
 			});
 		} catch (error) {
 			toastProblem(error, "Could not read the network.");
+			return false;
+		}
+		if (await refusesRepeat(current)) {
 			return false;
 		}
 		idempotencyKey.current ??= crypto.randomUUID();
@@ -280,7 +325,10 @@ export function RunNetworkButton({
 			advanced={advanced}
 			disabled={create.isPending}
 			onAdvancedChange={setAdvanced}
-			onEdit={clear}
+			onEdit={(name) => {
+				clear(name);
+				setFound(undefined);
+			}}
 		/>
 	);
 
@@ -354,7 +402,10 @@ export function RunNetworkButton({
 						className="contents"
 						onSubmit={async (event) => {
 							event.preventDefault();
-							if (!checkChoice()) {
+							if (repeated !== undefined || !checkChoice()) {
+								return;
+							}
+							if (changed === undefined && (await refusesRepeat(network))) {
 								return;
 							}
 							const started =
@@ -390,10 +441,28 @@ export function RunNetworkButton({
 						)}
 						{fields}
 						<AlertDialogFooter>
+							{repeated !== undefined && (
+								<p
+									id="repeated-run"
+									role="status"
+									className="text-muted-foreground text-sm sm:mr-auto sm:self-center"
+								>
+									Run {shortId(repeated.id)} already solved this version with
+									these options.
+								</p>
+							)}
 							<AlertDialogCancel disabled={create.isPending}>
 								Cancel
 							</AlertDialogCancel>
-							<Button type="submit" disabled={create.isPending}>
+							<Button
+								type="submit"
+								disabled={
+									create.isPending || repeated !== undefined || runs.isPending
+								}
+								aria-describedby={
+									repeated === undefined ? undefined : "repeated-run"
+								}
+							>
 								{changed === undefined ? "Run" : "Run the current version"}
 							</Button>
 						</AlertDialogFooter>

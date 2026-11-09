@@ -28,7 +28,13 @@ import {
 	version,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
-import { screen, userEvent, waitFor, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
@@ -192,7 +198,7 @@ async function typeInto(
 	await userEvent.type(input, text);
 }
 
-test("Add puts a create in the draft, shown first in the grid, which counts it while the tree counts what is saved", async () => {
+test("Add puts a create in the draft, shown first in the grid, which the tree counts too", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -221,7 +227,7 @@ test("Add puts a create in the draft, shown first in the grid, which counts it w
 	]);
 	const types = tree().getByRole("list", { name: "iberia-base types" });
 	const generators = within(types).getByRole("link", { name: /^Generator/ });
-	expect(generators).toHaveAccessibleName(/2\s*components/);
+	expect(generators).toHaveAccessibleName(/3\s*components/);
 	expect(generators).toHaveTextContent("unsaved changes");
 	expect(
 		within(screen.getByRole("main")).getByText(/^3 components/),
@@ -263,7 +269,7 @@ test("a type with no saved components stays in the tree while the draft creates 
 	// Assert
 	const types = tree().getByRole("list", { name: "iberia-base types" });
 	const loads = await within(types).findByRole("link", { name: /^Load/ });
-	expect(loads).toHaveAccessibleName(/0\s*components/);
+	expect(loads).toHaveAccessibleName(/1\s*component/);
 	expect(loads).toHaveTextContent("unsaved changes");
 	expect(within(types).queryByRole("link", { name: /^Store/ })).toBeNull();
 	expect(within(types).getByText("+ 1 empty type")).toBeVisible();
@@ -1379,6 +1385,35 @@ describe("several names", () => {
 		expect(storedDraft().entries).toEqual([existing]);
 	});
 
+	test("an add begun from the network page returns to it after Add to draft", async () => {
+		// Arrange
+		arrange();
+		const { router } = await renderWithRouter({
+			initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+		});
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Add component" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Generator" }),
+		);
+		const sheet = within(
+			await screen.findByRole("dialog", { name: "Add generator" }),
+		);
+		await pick(sheet, "Bus", "ES1");
+
+		// Act
+		await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+		// Assert
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(1));
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				"/projects/Iberia 2035/networks/iberia-base",
+			),
+		);
+	});
+
 	test("a single add gets no toast", async () => {
 		// Arrange
 		arrange();
@@ -1697,6 +1732,107 @@ describe("separate values", () => {
 			"1,250",
 			"400",
 		]);
+	});
+
+	test("a table pasted into a name, a header row and a row per component, fills the names and each field, sharing a column whose rows agree", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tbus\tp_nom\nG1\tES2\t100\nG2\tES2\t250\n");
+		await submit(sheet, 2);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(storedDraft().entries).toEqual([
+			{
+				op: "create",
+				type: "generators",
+				name: "G1",
+				body: { bus: "ES2", p_nom: 100 },
+			},
+			{
+				op: "create",
+				type: "generators",
+				name: "G2",
+				body: { bus: "ES2", p_nom: 250 },
+			},
+		]);
+	});
+
+	test.each([
+		[
+			"a value under no header",
+			"name\tp_nom\nG1\t100\t5\n",
+			"Column 3 has values but no header.",
+		],
+		[
+			"a row with values and no name",
+			"name\tp_nom\nG1\t100\n\t250\n",
+			"Row 3 has no name.",
+		],
+		[
+			"a column that matches no field",
+			"name\tp_nmo\nG1\t100\n",
+			"p_nmo matches no field.",
+		],
+	])(
+		"a table pasted with %s is refused and leaves the sheet as it was",
+		async (_, text, message) => {
+			// Arrange
+			arrange();
+			await renderComponentGrid();
+			const sheet = await openSheet();
+			await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+			// Act
+			await userEvent.paste(text);
+
+			// Assert
+			expect(sheet.getByText(message)).toBeVisible();
+			expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue("");
+			expect(
+				sheet.getByRole("button", { name: /^Show all/ }),
+			).toBeInTheDocument();
+		},
+	);
+
+	test("a table pasted into a name shows an otherwise hidden field it fills", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tmarginal_cost\nG1\t7\n");
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue(
+			"7",
+		);
+		expect(sheet.queryByRole("button", { name: /^Show all/ })).toBeNull();
+	});
+
+	test("a pasted column with no values leaves what was typed in its field", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+		await typeInto(sheet, "Marginal Cost", "55");
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tmarginal_cost\nG1\t\nG2\t\n");
+
+		// Assert
+		expect(sheet.getByRole("textbox", { name: "Marginal Cost" })).toHaveValue(
+			"55",
+		);
 	});
 
 	test("separate bool and reference fields use their own controls, named for each name", async () => {
