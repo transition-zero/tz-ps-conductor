@@ -111,17 +111,17 @@ the roughly 218 files in `src/` that import it, and the two in `e2e/`, with no o
 
 ### How each app installs it
 
-Each app depends on it as `"@tz-ps-composer/sdk": "file:../frontend-sdk"`. pnpm hard-links
-a `file:` directory's files into the app's own store (copying only where it cannot link)
-and resolves its peers from that app's install, so each app holds one react-query and one
-msw. A `link:` dependency would not: a symlink resolves the SDK's imports from
-`frontend-sdk/node_modules`, giving a second react-query.
+Each app depends on it as `"@tz-ps-composer/sdk": "file:../frontend-sdk"`. pnpm 12 copies
+a `file:` directory's files into the app's own `node_modules` (on macOS as clones, with
+their own inodes) and resolves its peers from that app's install, so each app holds one
+react-query and one msw. A `link:` dependency would not: a symlink resolves the SDK's
+imports from `frontend-sdk/node_modules`, giving a second react-query.
 
-The hard links have a catch. An edit made in place shows in the app at once, but Orval's
-`clean: true` deletes and rewrites every generated file, so after a regenerate the app holds
-a mix of old linked files and misses the new ones. Vite also caches pre-bundled
-dependencies in `node_modules/.vite` and does not watch `node_modules`. So after each
-regenerate both apps need a forced reinstall of the package and a dev server restart. Root
+The copy has a catch. Neither an edit in place nor a regenerate reaches the app until the
+app runs `pnpm install`, which brings the copy up to date: new files, changed files and
+deleted ones. Vite also caches pre-bundled dependencies in `node_modules/.vite`, keyed on
+the lockfile, which a refreshed copy does not change. So after each regenerate both apps
+need a `pnpm install`, their Vite cache cleared, and a dev server restart. Root
 `make install` installs `frontend-sdk` first and then both apps; `make -C frontend-sdk api`
 refreshes both apps' copies after it generates. A running dev server then needs a restart
 (answer A).
