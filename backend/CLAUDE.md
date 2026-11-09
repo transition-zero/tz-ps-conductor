@@ -60,7 +60,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
-| `make pypsa-coverage` | Run the PyPSA coverage ports, which CI leaves out. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
+| `make pypsa-coverage` | Run the PyPSA coverage ports, which CI leaves out but for 7. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make mutation-check` | Every test that fails only under mutmut, by package (`PACKAGE=<name>` for one). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
@@ -114,10 +114,12 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   a feature file the `@calliope` tag. One that misses its mark fails on every other
   shard. Do not guard one with a `skipif` on `find_spec("calliope")` in `tests/`: the
   mark skips it where Calliope is absent.
-- **The PyPSA coverage ports run on demand, not in CI** (owner, 2026-10-21). The notebooks
-  under `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
-  `tests/test_examples_notebooks.py` marks them `pypsa_coverage`, and `tests/conftest.py`
-  skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. Update
+- **The PyPSA coverage ports run on demand, not in CI, except 7** (owner, 2026-10-21 and
+  2026-11-06). The notebooks under `docs/examples/pypsa/`, except example-3, back
+  `docs/examples/pypsa/COVERAGE.md`. `tests/test_examples_notebooks.py` marks them
+  `pypsa_coverage`, and `tests/conftest.py` skips them unless `--pypsa-coverage` is given,
+  which `make pypsa-coverage` passes. The `pypsa-weightings` job of `backend-tests.yml`
+  passes it for the 7 that prove a PyPSA solve uses snapshot weightings. Update
   `COVERAGE.md` only when a run shows that a gap closed or changed. Do not record the date
   or commit of a run in it.
 - **A test in `tests/` that waits on a solve, an import or a child process waits through

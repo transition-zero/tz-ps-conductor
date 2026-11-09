@@ -16,6 +16,9 @@ name: Backend tests
 # The `memory` tests run in a job of their own, and only when the caller asks for it:
 # the nightly does, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
 # run in neither; mutation-tests.yml runs them weekly.
+#
+# `pypsa-weightings` runs 7 of the PyPSA coverage notebooks, which every other job skips,
+# on every leg.
 on:
   workflow_call:
     inputs:
@@ -234,3 +237,44 @@ jobs:
 
       - name: Test
         run: uv run pytest -m "memory and not calliope" -n logical --durations=30
+
+  # The 7 PyPSA coverage notebooks whose only gap was snapshot weightings, each with a
+  # weighting other than 1, so each fails if a PyPSA solve stops using the weightings. The
+  # other ports run on demand only (backend/CLAUDE.md). Node IDs, not -k, so a renamed
+  # notebook fails the job rather than dropping out of it.
+  pypsa-weightings:
+    runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.pythons) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          --no-install-package calliope
+
+      - name: Test
+        run: >-
+          uv run pytest --pypsa-coverage -n logical --durations=0
+          "tests/test_examples_notebooks.py::test_an_example_notebook_runs_end_to_end[plan_capacity_for_one_electricity_node]"
+          "tests/test_examples_notebooks.py::test_an_example_notebook_runs_end_to_end[make_methanol_on_an_island]"
+          "tests/test_examples_notebooks.py::test_an_example_notebook_runs_end_to_end[make_demand_elastic]"
+          "tests/test_examples_notebooks.py::test_an_example_notebook_runs_end_to_end[size_generators_from_a_load_duration_curve]"
+          "tests/test_examples_notebooks.py::test_an_example_notebook_runs_end_to_end[size_a_nuclear_plant_in_modules]"
+          "tests/test_examples_notebooks.py::test_an_example_notebook_runs_end_to_end[schedule_generator_maintenance]"
+          "tests/test_examples_notebooks.py::test_an_example_notebook_runs_end_to_end[send_flow_through_a_delayed_pipeline]"
