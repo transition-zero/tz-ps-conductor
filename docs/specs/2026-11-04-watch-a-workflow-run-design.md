@@ -979,7 +979,7 @@ sequence, and the stack has no part that adds them. By @thomaschristopherking on
 ### 28. How a modeller reads a value that a box cuts: **Decided**
 
 A box is 288 pixels wide, so it cuts a long value, such as the `has_component` of the
-check, `ComponentId(component_type='Generator', name='gas')`, to one row. The owner asked on
+check, `{component_type: "Generator", name: "gas"}`, to one row. The owner asked on
 2026-11-09 for boxes that expand.
 
 **Decided:** each box and group that has lines has a toggle in its header. An expanded node
