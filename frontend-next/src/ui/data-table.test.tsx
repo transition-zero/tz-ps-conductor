@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ColDef } from "ag-grid-community";
 import axe from "axe-core";
-import { afterEach, expect, test, vi } from "vitest";
-import { render, screen, userEvent } from "@/test/render";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { renderWithQuery as render, screen, userEvent } from "@/test/render";
 import { DataTable } from "./data-table";
 
 // AG Grid injects no theme CSS where `document.fonts` is missing, as in jsdom,
@@ -54,6 +54,120 @@ test("shows each row's cells and hands a clicked row to the handler", async () =
 	expect(onRowClick).toHaveBeenCalledExactlyOnceWith(PLANTS[1]);
 });
 
+test.each([
+	{
+		name: "select",
+		control: () => (
+			<select aria-label="Pick">
+				<option>act</option>
+			</select>
+		),
+	},
+	{
+		name: "textarea",
+		control: () => <textarea aria-label="Note" defaultValue="act" />,
+	},
+])(
+	"a click on a $name in a cell does not click its row",
+	async ({ name, control }) => {
+		// Arrange
+		const onRowClick = vi.fn();
+		const withControl: ColDef<Plant>[] = [
+			{ field: "name", headerName: "Name" },
+			{ headerName: "Control", cellRenderer: control },
+		];
+		render(
+			<DataTable
+				aria-label="Plants"
+				columns={withControl}
+				rows={PLANTS.slice(0, 1)}
+				onRowClick={onRowClick}
+			/>,
+		);
+		await screen.findByText("Alqueva");
+
+		// Act
+		await userEvent.click(
+			document.querySelector(`.ag-cell ${name}`) as Element,
+		);
+
+		// Assert
+		expect(onRowClick).not.toHaveBeenCalled();
+	},
+);
+
+test("Enter on a cell opens its row", async () => {
+	// Arrange
+	const onRowClick = vi.fn();
+	render(
+		<DataTable
+			aria-label="Plants"
+			columns={COLUMNS}
+			rows={PLANTS}
+			onRowClick={onRowClick}
+		/>,
+	);
+	const cell = (await screen.findByText("Tarifa")).closest(".ag-cell");
+
+	// Act
+	(cell as HTMLElement).focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(onRowClick).toHaveBeenCalledExactlyOnceWith(PLANTS[2]);
+});
+
+test("Enter on a cell holding a link follows the link, not the row", async () => {
+	// Arrange
+	const onRowClick = vi.fn();
+	const linked: ColDef<Plant>[] = [
+		{
+			field: "name",
+			headerName: "Name",
+			cellRenderer: ({ value }: { value: string }) => (
+				<a href={`#${value}`}>{value}</a>
+			),
+		},
+	];
+	render(
+		<DataTable
+			aria-label="Plants"
+			columns={linked}
+			rows={PLANTS}
+			onRowClick={onRowClick}
+		/>,
+	);
+	const cell = (await screen.findByRole("link", { name: "Cestas" })).closest(
+		".ag-cell",
+	);
+
+	// Act
+	(cell as HTMLElement).focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(window.location.hash).toBe("#Cestas");
+	expect(onRowClick).not.toHaveBeenCalled();
+});
+
+test("the grid is named by its label", async () => {
+	// Act
+	render(<DataTable aria-label="Plants" columns={COLUMNS} rows={PLANTS} />);
+
+	// Assert
+	expect(
+		await screen.findByRole("grid", { name: "Plants" }),
+	).toBeInTheDocument();
+});
+
+test("an empty table says so in Composer's words", async () => {
+	// Act
+	render(<DataTable aria-label="Plants" columns={COLUMNS} rows={[]} />);
+
+	// Assert
+	expect(await screen.findByText("No rows to show")).toBeInTheDocument();
+});
+
 test("a link in a cell is followed without also clicking its row", async () => {
 	// Arrange
 	const onRowClick = vi.fn();
@@ -91,7 +205,7 @@ test("under .dark the header and rows take the dark tokens", async () => {
 		"utf8",
 	);
 	document.head.append(style);
-	document.documentElement.classList.add("dark");
+	onTestFinished(() => style.remove());
 	const token = (name: string) => {
 		const probe = document.createElement("i");
 		probe.style.color = `var(${name})`;
@@ -100,6 +214,8 @@ test("under .dark the header and rows take the dark tokens", async () => {
 		probe.remove();
 		return color;
 	};
+	const lightCard = token("--card");
+	document.documentElement.classList.add("dark");
 
 	// Act
 	render(<DataTable aria-label="Plants" columns={COLUMNS} rows={PLANTS} />);
@@ -110,13 +226,13 @@ test("under .dark the header and rows take the dark tokens", async () => {
 	const row = screen.getByText("Alqueva").closest(".ag-row");
 	expect(header).not.toBeNull();
 	expect(row).not.toBeNull();
+	expect(token("--card")).not.toBe(lightCard);
 	expect(getComputedStyle(header as Element).color).toBe(
 		token("--muted-foreground"),
 	);
 	expect(getComputedStyle(row as Element).backgroundColor).toBe(
 		token("--card"),
 	);
-	style.remove();
 });
 
 test("passes an axe check", async () => {

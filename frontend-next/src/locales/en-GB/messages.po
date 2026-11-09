@@ -23,6 +23,14 @@ msgstr "Dark"
 msgid "Light"
 msgstr "Light"
 
+#: src/ui/data-table.tsx
+msgid "Loading…"
+msgstr "Loading…"
+
+#: src/ui/data-table.tsx
+msgid "No rows to show"
+msgstr "No rows to show"
+
 #: src/components/theme-toggle.tsx
 msgid "System"
 msgstr "System"
