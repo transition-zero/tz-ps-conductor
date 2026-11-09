@@ -22,6 +22,7 @@ from tests.steps.component_handle import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403
 from tests.steps.component_list_revalidation import *  # noqa: F401, F403
 from tests.steps.component_listings import *  # noqa: F401, F403
+from tests.steps.component_outputs import *  # noqa: F401, F403
 from tests.steps.component_reads_without_series import *  # noqa: F401, F403
 from tests.steps.component_references import *  # noqa: F401, F403
 from tests.steps.component_referrers import *  # noqa: F401, F403
@@ -45,6 +46,7 @@ from tests.steps.network_derived_values import *  # noqa: F401, F403
 from tests.steps.network_descriptions import *  # noqa: F401, F403
 from tests.steps.network_file_uploads import *  # noqa: F401, F403
 from tests.steps.network_renames import *  # noqa: F401, F403
+from tests.steps.network_results_run import *  # noqa: F401, F403
 from tests.steps.network_results_without_series import *  # noqa: F401, F403
 from tests.steps.network_timestep_slices import *  # noqa: F401, F403
 from tests.steps.network_timesteps import *  # noqa: F401, F403
@@ -77,6 +79,7 @@ from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403
 from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403
+from tests.steps.workflow_runs import *  # noqa: F401, F403
 from tests.steps.write_preconditions import *  # noqa: F401, F403
 
 scenarios("features")

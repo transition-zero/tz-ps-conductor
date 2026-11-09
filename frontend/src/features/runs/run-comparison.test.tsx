@@ -1,13 +1,24 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import type { ComparedMeasure } from "@tz-ps-composer/sdk/generated/model/comparedMeasure";
+import type { ComparedRun } from "@tz-ps-composer/sdk/generated/model/comparedRun";
+import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
+import type { RunComparison } from "@tz-ps-composer/sdk/generated/model/runComparison";
+import type { RunComparisonQuery } from "@tz-ps-composer/sdk/generated/model/runComparisonQuery";
+import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkConstraintVocabularyMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
-import type { ComparedMeasure } from "#/sdk/generated/model/comparedMeasure";
-import type { ComparedRun } from "#/sdk/generated/model/comparedRun";
-import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
-import type { RunComparison } from "#/sdk/generated/model/runComparison";
-import type { RunComparisonQuery } from "#/sdk/generated/model/runComparisonQuery";
-import { getGetFrameworkConstraintVocabularyMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { capabilities, pypsaConstraintVocabulary, run } from "#/test/fixtures";
+import {
+	capabilities,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	network,
+	pypsaConstraintVocabulary,
+	run,
+} from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { problemResponse } from "#/test/problem";
 import {
@@ -28,6 +39,7 @@ function compared(id: string, name: string, framework = "pypsa"): ComparedRun {
 		run: run(id, {
 			status: "succeeded",
 			network: { project: "Iberia 2035", name, version_id: "v-1" },
+			output_version_id: `${name}-solved`,
 			finished_at: "2026-10-07T14:06:40Z",
 		}),
 		framework,
@@ -82,6 +94,7 @@ function notComparable(name: string): DerivedValueResult {
 			severity: "warning",
 			message: "Not comparable: the runs are on different time axes.",
 			position: null,
+			end: null,
 		},
 	};
 }
@@ -137,7 +150,7 @@ async function firstGrid(region: string) {
 }
 
 describe("Run comparison page", () => {
-	test("two runs on different networks compare side by side, with a missing derived value as a gap", async () => {
+	test("two runs on different networks compare side by side, with a missing custom statistic as a gap", async () => {
 		// Arrange
 		const asked = answer(() =>
 			comparison({
@@ -155,9 +168,9 @@ describe("Run comparison page", () => {
 		await renderWithRouter({ initialLocation: PAGE });
 
 		// Assert
-		const table = await firstGrid("Derived values");
+		const table = await firstGrid("Custom statistics");
 		expect(headersOf(table)).toEqual([
-			"Derived value",
+			"Custom statistic",
 			"Unit",
 			expect.stringContaining("iberia-base"),
 			expect.stringContaining("iberia-high"),
@@ -168,6 +181,47 @@ describe("Run comparison page", () => {
 		expect(cellsOf(table, /^total/)).toEqual(["80", "90"]);
 		expect(cellsOf(table, /^wind/)).toEqual(["40", "—"]);
 		expect(asked[0]?.runs).toEqual([FIRST, SECOND]);
+	});
+
+	test("a run's link opens its output version's components, read-only", async () => {
+		// Arrange
+		answer(() =>
+			comparison({
+				derived_values: [
+					{
+						name: "total",
+						results: [scalar("total", 80), scalar("total", 90)],
+					},
+				],
+			}),
+		);
+		server.use(
+			getGetNetworkMockHandler(
+				network("Iberia 2035", "iberia-high", {
+					framework: "PyPSA",
+					component_counts: { generators: 2 },
+				}),
+			),
+			getListFrameworkComponentTypesMockHandler(
+				componentTypeSummaryPage([
+					componentTypeSummary("Generator", "generators"),
+				]),
+			),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: PAGE });
+
+		// Assert
+		const table = await firstGrid("Custom statistics");
+		await waitFor(() =>
+			expect(
+				within(table).getByRole("link", { name: "Open iberia-high" }),
+			).toHaveAttribute(
+				"href",
+				"/projects/Iberia%202035/networks/iberia-high/components/generators?version=iberia-high-solved",
+			),
+		);
 	});
 
 	test("each measure row takes one scale across the runs", async () => {
@@ -359,7 +413,7 @@ describe("Run comparison page", () => {
 				"hourly: Not comparable: the runs are on different time axes.",
 			),
 		).toBeVisible();
-		const table = await firstGrid("Derived values");
+		const table = await firstGrid("Custom statistics");
 		expect(rowsOf(table).map((cells) => cells[0])).toEqual(["total"]);
 		expect(cellsOf(table, /^total/)).toEqual(["80", "120"]);
 		expect(
@@ -392,7 +446,7 @@ describe("Run comparison page", () => {
 
 		// Assert
 		await findGrid("hourly over time");
-		const table = await firstGrid("Derived values");
+		const table = await firstGrid("Custom statistics");
 		expect(rowsOf(table).map((cells) => cells[0])).toEqual(["total"]);
 	});
 

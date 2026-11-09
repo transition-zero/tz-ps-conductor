@@ -11,7 +11,13 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_import_store
+from tz_ps_datawarehouse import (
+    StorageConfig,
+    WarehouseKind,
+    build_heartbeat_store,
+    build_import_store,
+    build_workflow_run_store,
+)
 from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
@@ -71,8 +77,10 @@ def relaunch(tmp_path: Path) -> Iterator[Callable[[], NetworkImports]]:
         start_durable_runtime(
             DurableRuntime(
                 system_database_url=build_workflows_url(storage),
+                heartbeats=build_heartbeat_store(storage),
+                workflow_run_store=build_workflow_run_store(storage),
                 work=build_runner(storage).worker,
-                config=DurableConfig(),
+                config=DurableConfig(heartbeat_seconds=0.1, takeover_seconds=1.0),
                 imports=RecordingImportSteps(imports, tmp_path),
             )
         )

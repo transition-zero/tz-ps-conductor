@@ -117,7 +117,7 @@ class MathsBuilder:
         return left / right
 
     def _build_call(self, node: Call) -> CompiledSide:
-        if node.function == "hours":
+        if node.function == "total_timestep_weight":
             return CompiledSide(_HOURS)
         if node.function not in ("sum", "mean") or len(node.arguments) != 1:
             raise self.build_error("does not resolve on Calliope")

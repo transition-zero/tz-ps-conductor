@@ -30,6 +30,7 @@ from tz_ps_models import (
     ImportStatus,
     NetworkRef,
     NetworkStatus,
+    ParameterGroup,
     ProblemSeverity,
     ReferenceKind,
     ReferenceStrength,
@@ -73,6 +74,8 @@ class PositionedError(LocatedError):
     position: int
     """The 0-based offset, in code points, of the character at fault in the text the
     location names."""
+    end: int
+    """Just past what starts at ``position``, in code points."""
 
 
 class Error(BaseModel):
@@ -283,6 +286,9 @@ class ConstraintCheckProblem(BaseModel):
     message: str
     position: int | None
     """The 0-based offset, in code points, of the character at fault in the expression."""
+    end: int | None
+    """Just past what starts at ``position``, in code points; null exactly when
+    ``position`` is."""
 
 
 class QuantityMatchCount(BaseModel):
@@ -332,6 +338,7 @@ class Network(BaseModel):
     version_id: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
     metadata: dict[str, MetadataValue] = {}
+    results_run_id: str | None = None
     timesteps: list[str] = []
     description: str = ""
     constraints: list[Constraint] = []
@@ -401,8 +408,15 @@ class CellValues(BaseModel):
 
 class ConstraintResult(BaseModel):
     name: str
+    value: float | CellValues | None
+    slack: float | CellValues | None
     dual: float | CellValues | None
     binding: bool | CellValues
+
+
+class GlobalConstraintResult(ConstraintResult):
+    is_applied: bool
+    detail: str | None
 
 
 class NetworkResults(BaseModel):
@@ -412,6 +426,7 @@ class NetworkResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+    global_constraints: list[GlobalConstraintResult] = []
 
 
 class _ComponentAttributes(BaseModel):
@@ -536,12 +551,21 @@ class NetworkCopy(BaseModel):
     description: StorableText | None = None
 
 
+class ComponentOutputs(BaseModel):
+    status: NetworkStatus
+    values: dict[str, dict[str, float]]
+    series: dict[str, dict[str, int]]
+
+
 class ComponentPage(BaseModel):
     version_id: str
     items: list[ComponentBody]
     total: int
     limit: int | None
     offset: int
+    outputs: Annotated[
+        ComponentOutputs | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
+    ] = None
 
 
 class WriteWarning(BaseModel):
@@ -617,6 +641,8 @@ class ConstraintVocabulary(BaseModel):
 
 class MeasureDescription(BaseModel):
     name: str
+    arguments: list[str]
+    description: str
     unit: str
     dimensions: list[Dimension]
 
@@ -710,6 +736,8 @@ class FieldDescription(BaseModel):
     curve: CurveSupport | None
     references: FieldReference | None
     default_rank: int | None
+    group: ParameterGroup | None
+    paired_input: str | None
 
 
 class PortFamily(BaseModel):
@@ -965,6 +993,7 @@ class RunResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+    global_constraints: list[GlobalConstraintResult] = []
 
 
 class DerivedValueCellRow(BaseModel):
@@ -1002,6 +1031,11 @@ class DerivedValueResults(BaseModel):
     """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
     measures_unavailable: list[UnavailableMeasure]
     """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    is_live: bool
+    """Whether the version's components times its timesteps is within
+    ``http_server.live_evaluation_max_values`` and its components within
+    ``http_server.live_evaluation_max_components``, so a client may work out a draft on each
+    pause in typing."""
 
 
 class ExpressionPreviewRequest(BaseModel):

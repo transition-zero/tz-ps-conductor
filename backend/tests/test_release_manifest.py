@@ -130,6 +130,7 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
                 "tz_ps_datawarehouse.adapters.outbound.postgresql.backend:PostgresqlBackend"
             ),
         },
+        "tz_ps_composer.workflow_runs": {"engine": "tz_ps_workflow._durable_runs:WorkflowEngine"},
     }
 
 

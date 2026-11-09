@@ -23,12 +23,6 @@ def build_check_message(key: str, **values: str) -> str:
     return _build_text(_load_table()["checks"][key], values)
 
 
-def list_functions(group: str) -> frozenset[str]:
-    """``group`` is a key of the table's ``functions``: ``collapsing``, ``inputs_only``,
-    ``elementwise`` or ``results``."""
-    return frozenset(_load_table()["functions"][group])
-
-
 def build_syntax_message(
     expected: frozenset[str], previous: str | None, found: str | None, mode: str
 ) -> str:

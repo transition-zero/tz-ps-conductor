@@ -1,13 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { http } from "msw";
-import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetComponentReferrersQueryKey,
 	getListComponentsQueryKey,
-} from "#/sdk/generated/components/components";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
+} from "@tz-ps-composer/sdk/generated/components/components";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkResultsQueryKey,
@@ -15,22 +12,25 @@ import {
 	getGetNetworkSeriesItemQueryKey,
 	getGetNetworkSeriesQueryKey,
 	getGetNetworkVersionQueryKey,
-} from "#/sdk/generated/networks/networks";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 	getUpdateNetworkMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { http } from "msw";
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
 	capabilities,

@@ -53,6 +53,7 @@ Feature: Compare runs across versions, networks and projects
     And compared derived value "total" is "80, 120"
     And the compared derived value "per_generator" of generator "wind_north" is "40, 60"
     And compared derived value "hourly" is not compared, because the runs are on different time axes
+    And the problem of compared derived value "hourly" has no position and no end
 
   Scenario: Runs on one time axis keep their values per timestep
     Given a running API against an empty warehouse
@@ -67,6 +68,16 @@ Feature: Compare runs across versions, networks and projects
     And the compared runs share the timesteps "t0, t1"
     And the compared "supply" of generator "wind_north" is "20 then 20, 20 then 20" over time
     And compared derived value "hourly" is "40 then 40, 40 then 40" over time
+
+  Scenario: Runs whose labels name the same times share their time axis
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network over "2013-01-01T00:00:00, 2013-01-01T01:00:00" in "acme"/"baseline"
+    And the run is kept as "baseline"
+    And a succeeded run of the two-bus network over "2013-01-01 00:00, 2013-01-01 01:00" in "beta"/"variant"
+    And the run is kept as "variant"
+    When runs "baseline, variant" are compared over time
+    Then the API answers 200
+    And the compared runs share the timesteps "2013-01-01T00:00:00, 2013-01-01T01:00:00"
 
   Scenario: Measures compare by group
     Given a running API against an empty warehouse

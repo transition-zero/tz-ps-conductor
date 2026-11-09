@@ -1,10 +1,10 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import type { RunComparison } from "@tz-ps-composer/sdk/generated/model/runComparison";
+import type { RunComparisonQuery } from "@tz-ps-composer/sdk/generated/model/runComparisonQuery";
+import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
-import type { RunComparison } from "#/sdk/generated/model/runComparison";
-import type { RunComparisonQuery } from "#/sdk/generated/model/runComparisonQuery";
-import { getGetFrameworkConstraintVocabularyMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
 import {
 	capabilities,
 	pypsaConstraintVocabulary,

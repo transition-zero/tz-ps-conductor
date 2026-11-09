@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from tz_ps_workflow._engine import (
     PassLimitReachedError,
+    RunCancelledError,
     build_step_key,
     get_active_report,
     set_pass_key,
@@ -71,6 +72,9 @@ class _Loop[T]:
             yield
         except PassLimitReachedError:
             self.record_not_converged()
+            raise
+        except RunCancelledError:
+            self.report.record_step_cancelled(self.key)
             raise
         except Exception as error:
             self.report.record_step_failed(self.key, error)

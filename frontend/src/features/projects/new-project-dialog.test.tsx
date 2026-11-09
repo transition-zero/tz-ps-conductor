@@ -1,9 +1,9 @@
-import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
 import {
 	getCreateProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { HttpResponse, http } from "msw";
+import { describe, expect, test } from "vitest";
 import { project, projectPage } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {

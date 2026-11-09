@@ -37,7 +37,7 @@ def test_a_run_pins_a_network_ref_with_no_version_to_the_current_version() -> No
 
     # Assert
     assert run.values["base"] == NetworkRef(project="acme", name="baseline", version_id=current)
-    assert get_finished_run(run).get_status() is WorkflowRunStatus.SUCCEEDED
+    assert get_finished_run(run).get_status().status is WorkflowRunStatus.SUCCEEDED
 
 
 def test_the_run_record_keeps_the_pinned_version_of_a_network_ref() -> None:

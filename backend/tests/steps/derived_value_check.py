@@ -37,13 +37,15 @@ def _(lifecycle_context: LifecycleContext, docstring: str) -> None:
     assert body == json.loads(docstring), body
 
 
-@then(parsers.parse('the derived values check refuses "{message}" at position {position:d}'))
-def _(lifecycle_context: LifecycleContext, message: str, position: int) -> None:
+@then(parsers.parse('the derived values check refuses "{message}" from {position:d} to {end:d}'))
+def _(lifecycle_context: LifecycleContext, message: str, position: int, end: int) -> None:
     problems = _body(lifecycle_context)["derived_values"][0]["problems"]
-    assert problems == [{"severity": "error", "message": message, "position": position}], problems
+    expected = {"severity": "error", "message": message, "position": position, "end": end}
+    assert problems == [expected], problems
 
 
-@then(parsers.parse('the derived values check warns "{message}" at position {position:d}'))
-def _(lifecycle_context: LifecycleContext, message: str, position: int) -> None:
+@then(parsers.parse('the derived values check warns "{message}" from {position:d} to {end:d}'))
+def _(lifecycle_context: LifecycleContext, message: str, position: int, end: int) -> None:
     problems = _body(lifecycle_context)["derived_values"][0]["problems"]
-    assert problems == [{"severity": "warning", "message": message, "position": position}], problems
+    expected = {"severity": "warning", "message": message, "position": position, "end": end}
+    assert problems == [expected], problems

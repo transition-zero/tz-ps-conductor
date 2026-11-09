@@ -1,6 +1,6 @@
 import { act, fireEvent } from "@testing-library/react";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { afterEach, expect, test } from "vitest";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { drawnLine, strokeColours, stubChartBox } from "#/test/canvas";
 import { renderWithQuery, screen, userEvent } from "#/test/render";
 import { LineChart } from "./line-chart";

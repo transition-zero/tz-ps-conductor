@@ -1,18 +1,18 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
-import type { Network } from "#/sdk/generated/model/network";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import { storeDraft } from "#/test/draft";
 import {
 	capabilities,

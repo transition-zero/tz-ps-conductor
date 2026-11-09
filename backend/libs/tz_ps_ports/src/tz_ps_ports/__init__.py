@@ -11,6 +11,7 @@ from tz_ps_ports.errors import (
     ObjectNotFoundError,
     SolveCancelledError,
     SolveError,
+    StepNotRecordedError,
     TransientSolveError,
     UnknownScheduledJobError,
 )
@@ -87,6 +88,7 @@ __all__ = [
     "ScheduledJobs",
     "StepRecorder",
     "InProcessStepRecorder",
+    "StepNotRecordedError",
     "FileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
     "LIBRARY_LOGGER_ENTRY_POINT_GROUP",

@@ -5,10 +5,12 @@ from dataclasses import dataclass
 
 from tz_ps_datawarehouse import (
     DurableRunStore,
+    ExecutorHeartbeatStore,
     ImportStore,
     NetworkWarehouse,
     ProjectWarehouse,
     StorageConfig,
+    WorkflowRunStore,
     build_solved_network_writer,
 )
 from tz_ps_durable_runner import (
@@ -22,7 +24,7 @@ from tz_ps_durable_runner import (
     submit_measures_backfill,
     submit_stranded_imports,
 )
-from tz_ps_ports import ImportSteps, ObjectStore, ScheduledJobs
+from tz_ps_ports import ImportSteps, ObjectStore, ScheduledJobs, WorkflowRuns
 from tz_ps_runner import (
     HandoverSpace,
     Runner,
@@ -46,6 +48,9 @@ class DurableRunnerDependencies:
     config: DurableConfig
     imports: ImportSteps
     import_store: ImportStore
+    workflow_runs: WorkflowRuns | None
+    workflow_run_store: WorkflowRunStore
+    heartbeats: ExecutorHeartbeatStore
     scheduled_jobs: ScheduledJobs | None = None
 
 
@@ -79,7 +84,10 @@ def start_durable_runner(
             system_database_url=build_workflows_url(dependencies.storage),
             work=runner.worker,
             config=dependencies.config,
+            heartbeats=dependencies.heartbeats,
+            workflow_run_store=dependencies.workflow_run_store,
             imports=dependencies.imports,
+            workflow_runs=dependencies.workflow_runs,
             measures=MeasuresBackfill(runner, dependencies.solvers, handover),
             scheduled_jobs=dependencies.scheduled_jobs,
         )

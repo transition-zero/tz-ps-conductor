@@ -18,6 +18,7 @@ from tz_ps_models import (
     FieldReference,
     Framework,
     NetworkModel,
+    ParameterGroup,
     ParameterType,
     PortFamily,
     ReferenceKind,
@@ -266,6 +267,43 @@ def _(
 
 @given(
     parsers.parse(
+        'a stub framework "{framework}" declaring a "{component_type}" at "{url_token}" '
+        'whose output "{output}" sits after its input "{input_}" in group "{group}"'
+    )
+)
+def _(
+    framework_read_context: FrameworkReadContext,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    component_type: str,
+    url_token: str,
+    output: str,
+    input_: str,
+    group: str,
+) -> None:
+    declared = ComponentType(
+        name=component_type,
+        url_token=url_token,
+        framework_name=framework,
+        parameter_types=(
+            _build_parameter_type(framework, input_, "the input").model_copy(
+                update={"group": ParameterGroup(group)}
+            ),
+            _build_parameter_type(framework, output, "the output").model_copy(
+                update={
+                    "is_output_field": True,
+                    "kind": AttributeKind.RESULT,
+                    "group": ParameterGroup(group),
+                    "paired_input": input_,
+                }
+            ),
+        ),
+    )
+    _install_stub(framework_read_context, monkeypatch, _StubFramework(framework, (declared,)))
+
+
+@given(
+    parsers.parse(
         'a stub framework "{framework}" declaring "{first}" at "{first_token}", then '
         '"{second}" at "{second_token}", each naming a "{target}" at "{target_token}"'
     )
@@ -503,6 +541,8 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
             if parameter_type.references is None
             else parameter_type.references.model_dump(mode="json"),
             "default_rank": parameter_type.default_rank,
+            "group": None if parameter_type.group is None else parameter_type.group.value,
+            "paired_input": parameter_type.paired_input,
         }
         for parameter_type in declared
     ]
@@ -616,6 +656,12 @@ def _(lifecycle_context: LifecycleContext, name: str, kind: str) -> None:
 def _(lifecycle_context: LifecycleContext, name: str, rank: str) -> None:
     field = _find_field(lifecycle_context, name)
     assert field["default_rank"] == json.loads(rank), field
+
+
+@then(parsers.parse('field "{name}" has group {group} and paired input {paired}'))
+def _(lifecycle_context: LifecycleContext, name: str, group: str, paired: str) -> None:
+    field = _find_field(lifecycle_context, name)
+    assert (field["group"], field["paired_input"]) == (json.loads(group), json.loads(paired)), field
 
 
 @then(parsers.re(r"its ranked (?P<kind>inputs|outputs) are, in rank order, (?P<names>.+)"))
