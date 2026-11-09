@@ -23,6 +23,7 @@ from tz_ps_composer.dependencies import get_object_store
 
 _KEPT_STEPS = """\
 from enum import Enum
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from tz_ps_models import NetworkRef
@@ -199,6 +200,28 @@ def local_child(value: float) -> Base:
         pass
 
     return Local(x=1)
+
+
+T = TypeVar("T")
+
+
+class Tagged(Base, Generic[T]):
+    tag: T
+
+
+@step(name="kept.tagged", version=1)
+def tagged(value: float) -> Base:
+    return Tagged[int](x=1, tag=2)
+
+
+@step(name="kept.held_tagged", version=1)
+def held_tagged(value: float) -> Holder:
+    return Holder(inner=Tagged[int](x=1, tag=2))
+
+
+@step(name="kept.declared_tagged", version=1)
+def declared_tagged(value: float) -> Tagged[int]:
+    return Tagged[int](x=1, tag=2)
 """
 
 
@@ -295,6 +318,28 @@ def test_a_record_that_names_a_class_outside_the_declared_type_is_unreadable(
     # Act / Assert
     with pytest.raises(UnreadableOutputError, match=class_name):
         run.get_step_output("answer")
+
+
+@pytest.mark.parametrize("step_name", ["tagged", "held_tagged"], ids=["return-type", "model-field"])
+def test_a_recorded_step_that_answers_an_undeclared_parametrised_generic_model_fails(
+    kept: types.ModuleType, step_name: str
+) -> None:
+    run = _run_steps(("answer", getattr(kept, step_name)))
+
+    (record,) = run.list_step_statuses()
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert (record.status, record.error_type) == (StepStatus.FAILED, "UnsupportedValueError")
+
+
+def test_a_recorded_parametrised_generic_model_that_the_step_declares_reads_back(
+    kept: types.ModuleType,
+) -> None:
+    run = _run_steps(("answer", kept.declared_tagged))
+
+    output = run.get_step_output("answer")
+
+    assert output == kept.Tagged[int](x=1, tag=2)
+    assert type(output) is kept.Tagged[int]
 
 
 def _set_recorded_class_name(run: WorkflowRun, step_key: str, class_name: str) -> None:

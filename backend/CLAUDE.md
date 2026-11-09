@@ -582,8 +582,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   so no validator runs again; a `model` node with no `class` is malformed. A class that is
   not a member is imported by that name, so the read runs its module's top-level code, and
   is built only when it is a subclass of a member. A class defined in a function, or one
-  that is not such a subclass, raises `UnreadableOutputError` at the read. Nothing is
-  pickled. A step that kept no output, a RECOMPUTE step or one that failed, raises
+  that is not such a subclass, raises `UnreadableOutputError` at the read. A parametrised
+  generic model such as `Gen[int]` fails the step with `UnsupportedValueError` unless it is
+  a member, as no import resolves the `[int]` in its name. Nothing is pickled. A step that kept no output, a RECOMPUTE step or one that failed, raises
   `StepOutputNotRecordedError`. A plain value holds only finite floats, so an infinity or a
   NaN in a RECORD step's output fails the step with `UnsupportedValueError`: JSON holds
   neither, and pydantic would write each as `null`. A dict with a tuple key fails the step

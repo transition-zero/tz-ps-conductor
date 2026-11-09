@@ -59,15 +59,20 @@ class StepOutputs:
 
     def write_output(self, step_key: str, output: object) -> None:
         prefix = self._build_prefix(step_key)
-        record = {_VALUE: _write_value(output, f"{prefix}/{_VALUE}")}
+        record = {
+            _VALUE: _write_value(output, self._get_output_type(step_key), f"{prefix}/{_VALUE}")
+        }
         with self._object_store.open_for_write(ObjectKey(f"{prefix}/{_RECORD_FILE}")) as stream:
             stream.write(json.dumps(record).encode("utf-8"))
 
     def read_output(self, step_key: str) -> object:
         """Raises StepOutputNotRecordedError when the step kept no output."""
         node = self._read_record(step_key)[_VALUE]
+        return _load_value(node, self._get_output_type(step_key))
+
+    def _get_output_type(self, step_key: str) -> Any:
         # Only a step of this run's workflow keeps an output, and its last key part is its id.
-        return _load_value(node, self._output_types[step_key.rsplit("/", 1)[-1]])
+        return self._output_types[step_key.rsplit("/", 1)[-1]]
 
     def _read_record(self, step_key: str) -> dict[str, JsonValue]:
         key = ObjectKey(f"{self._build_prefix(step_key)}/{_RECORD_FILE}")
@@ -94,13 +99,13 @@ def _build_not_recorded_error(step_key: str) -> StepOutputNotRecordedError:
     )
 
 
-def _write_value(value: object, prefix: str) -> JsonValue:
+def _write_value(value: object, declared_type: Any, prefix: str) -> JsonValue:
     """Writes each ``Network`` in ``value`` as a handover under ``prefix``, and answers the
     JSON node that names it."""
     if isinstance(value, Network):
         return {_NETWORK: _write_network(value, prefix)}
     if isinstance(value, BaseModel):
-        return {_MODEL: _write_model(value, prefix)}
+        return {_MODEL: _write_model(value, declared_type, prefix)}
     return {_PLAIN: _serialize_plain_value(value, prefix)}
 
 
@@ -111,8 +116,20 @@ def _write_network(network: Network, prefix: str) -> JsonValue:
     return dumped
 
 
-def _write_model(model: BaseModel, prefix: str) -> JsonValue:
+def _write_model(model: BaseModel, declared_type: Any, prefix: str) -> JsonValue:
+    _validate_readable_class(type(model), declared_type, prefix)
     return {_CLASS: _build_class_name(type(model)), _FIELDS: _write_fields(model, prefix)}
+
+
+def _validate_readable_class(model_class: type[BaseModel], declared_type: Any, prefix: str) -> None:
+    """The read imports a class that is not a member by its name, and the name of a
+    parametrised generic class holds its arguments, so no import resolves it."""
+    is_parametrised = model_class.__pydantic_generic_metadata__["origin"] is not None
+    if is_parametrised and _build_class_name(model_class) not in _list_model_classes(declared_type):
+        raise UnsupportedValueError(
+            f"the step output at {prefix!r} holds the parametrised generic model "
+            f"{model_class.__qualname__!r}, and only a declared member can be one"
+        )
 
 
 def _build_class_name(model_class: type[BaseModel]) -> str:
@@ -121,8 +138,8 @@ def _build_class_name(model_class: type[BaseModel]) -> str:
 
 def _write_fields(model: BaseModel, prefix: str) -> JsonValue:
     return {
-        name: _write_value(getattr(model, name), f"{prefix}/{name}")
-        for name in type(model).model_fields
+        name: _write_value(getattr(model, name), field.annotation, f"{prefix}/{name}")
+        for name, field in type(model).model_fields.items()
     }
 
 
