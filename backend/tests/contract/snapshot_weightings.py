@@ -135,6 +135,26 @@ def test_writing_weightings_with_a_stale_if_match_answers_412(network: _Network)
     _assert_problem(response, httpx.codes.PRECONDITION_FAILED, "precondition-failed")
 
 
+def test_writing_the_weightings_held_with_a_stale_if_match_answers_the_current_version(
+    network: _Network,
+) -> None:
+    # Arrange
+    stale = network.write_weightings({"objective": [3.0] * len(_SNAPSHOTS)}).json()
+    described = network.client.patch(network.path, json={"description": "changed"})
+    _expect_ok(described)
+
+    # Act
+    response = network.write_weightings(
+        {"objective": [3.0] * len(_SNAPSHOTS)}, if_match=stale["version_id"]
+    )
+
+    # Assert
+    assert response.status_code == httpx.codes.OK, response.text
+    current = described.headers["etag"]
+    assert response.headers["etag"] == current
+    assert f'"{response.json()["version_id"]}"' == current
+
+
 @pytest.mark.parametrize(
     ("weightings", "location", "message"),
     [

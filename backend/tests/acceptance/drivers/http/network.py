@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 _PYTHON_ONLY = "the http driver has no network object to change before a save"
 _IMPORT_ENDED = {"succeeded", "failed"}
+_REFUSALS = {httpx.codes.PRECONDITION_FAILED, httpx.codes.UNPROCESSABLE_ENTITY}
 _SPELLING_BY_NON_FINITE = {math.inf: "Infinity", -math.inf: "-Infinity"}
 
 
@@ -30,7 +31,8 @@ class HttpNetworkDriver:
         self._series: dict[SeriesKey, tuple[float, ...]] = {}
         self._url_tokens: dict[str, str] = {}
         self._versions_before: list[str] = []
-        self._refusals: list[str] | None = None
+        self._version_read: str | None = None
+        self._refusal: httpx.Response | None = None
         self._comparison: dict[str, Any] | None = None
         self._slice_warnings: list[str] = []
 
@@ -61,9 +63,10 @@ class HttpNetworkDriver:
         for component in template.components:
             self._add_component(component.component_type, component.name, component.attributes)
         if template.weightings:
-            self._write_weightings(
+            written = self._write_weightings(
                 {name: [value] * template.snapshots for name, value in template.weightings.items()}
             )
+            _expect(written, httpx.codes.OK)
 
     def has_network_from_before(
         self, project: str, network: str, series: Mapping[SeriesKey, Sequence[float]]
@@ -80,34 +83,29 @@ class HttpNetworkDriver:
         self._series[(component_type, component, attribute)] = tuple(values)
 
     def has_weighting(self, name: str, values: Weighting) -> None:
-        self._write_weightings({name: self._expand(values)})
+        _expect(self._write_weightings({name: self._expand(values)}), httpx.codes.OK)
 
     def has_all_weightings(self, value: float) -> None:
-        self._write_weightings(self._expand_all(value))
+        _expect(self._write_weightings(self._expand_all(value)), httpx.codes.OK)
 
     def read(self) -> None:
-        self._read_network(self._name)
+        response = self._send("GET", self._network_path())
+        _expect(response, httpx.codes.OK)
+        self._version_read = response.headers["ETag"]
 
     def has_description_changed(self, description: str) -> None:
-        raise NotImplementedError("the HTTP driver does not yet send a version read")
+        response = self._send("PATCH", self._network_path(), json={"description": description})
+        _expect(response, httpx.codes.OK)
 
     def set_weighting(self, name: str, values: Weighting) -> None:
         self._start_action()
-        response = self._send(
-            "PUT",
-            f"{self._network_path()}/snapshot-weightings",
-            json={"weightings": {name: _spell(self._expand(values))}},
-        )
-        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
-            self._refusals = [error["message"] for error in response.json().get("errors", [])]
-            return
-        _expect(response, httpx.codes.OK)
+        self._try_write_weightings({name: self._expand(values)})
 
     def set_all_weightings(self, value: float, *, unsaved: bool = False) -> None:
         if unsaved:
             raise NotImplementedError(_PYTHON_ONLY)
         self._start_action()
-        self._write_weightings(self._expand_all(value))
+        self._try_write_weightings(self._expand_all(value))
 
     def slice(self, keep: Sequence[int]) -> None:
         self._start_action()
@@ -254,16 +252,25 @@ class HttpNetworkDriver:
                 raise AssertionError(f"expected {name!r} listed unchanged, found {entry}")
 
     def confirm_refused(self, reason: str) -> None:
-        if self._refusals is None:
-            raise AssertionError(f"expected a refusal because {reason}, found none")
-        if reason not in self._refusals:
-            raise AssertionError(f"expected a refusal because {reason}, found {self._refusals}")
+        refusal = self._get_refusal(
+            httpx.codes.UNPROCESSABLE_ENTITY, "invalid-snapshot-weightings", reason
+        )
+        messages = [error["message"] for error in refusal.get("errors", [])]
+        if reason not in messages:
+            raise AssertionError(f"expected a refusal because {reason}, found {messages}")
 
     def confirm_refused_as_stale(self) -> None:
-        raise NotImplementedError("the HTTP driver does not yet send a version read")
+        self._get_refusal(
+            httpx.codes.PRECONDITION_FAILED,
+            "precondition-failed",
+            "the network changed since it was read",
+        )
 
     def confirm_not_refused(self) -> None:
-        raise NotImplementedError("the HTTP driver does not yet send a version read")
+        if self._refusal is not None:
+            raise AssertionError(
+                f"expected no refusal, found {self._refusal.status_code}: {self._refusal.text}"
+            )
 
     def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
         return httpx.request(method, f"{self._api}{path}", **arguments)
@@ -334,13 +341,33 @@ class HttpNetworkDriver:
             }
         return self._url_tokens[component_type]
 
-    def _write_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
-        response = self._send(
+    def _write_weightings(self, weightings: Mapping[str, Sequence[float]]) -> httpx.Response:
+        headers = {} if self._version_read is None else {"If-Match": self._version_read}
+        return self._send(
             "PUT",
             f"{self._network_path()}/snapshot-weightings",
             json={"weightings": {name: _spell(values) for name, values in weightings.items()}},
+            headers=headers,
         )
+
+    def _try_write_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
+        response = self._write_weightings(weightings)
+        if response.status_code in _REFUSALS:
+            self._refusal = response
+            return
         _expect(response, httpx.codes.OK)
+
+    def _get_refusal(self, status: int, slug: str, reason: str) -> dict[str, Any]:
+        refusal = self._refusal
+        if refusal is None:
+            raise AssertionError(f"expected a refusal because {reason}, found none")
+        problem: dict[str, Any] = refusal.json()
+        if (refusal.status_code, problem.get("type")) != (status, f"/problems/{slug}"):
+            raise AssertionError(
+                f"expected a {status} /problems/{slug} because {reason}, found "
+                f"{refusal.status_code}: {refusal.text}"
+            )
+        return problem
 
     def _read_network(self, name: str) -> dict[str, Any]:
         response = self._send("GET", self._network_path(name))

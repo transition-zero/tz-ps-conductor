@@ -4516,7 +4516,8 @@ paths:
             The network is no longer at the version the `If-Match` names
             (`/problems/precondition-failed`). A refusal that a stale `If-Match`
             names is reported this way too, so the client reads the network again
-            first.
+            first. The weightings the network already holds are not refused, even
+            with a stale `If-Match`: they answer `200` with the current version.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
