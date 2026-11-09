@@ -31,6 +31,7 @@ from tz_ps_ports import (
     SolveSteps,
     SolveTask,
     TransientSolveError,
+    WorkflowRuns,
     set_log_context,
 )
 
@@ -41,7 +42,9 @@ from tz_ps_durable_runner.errors import (
     MeasuresStepsNotBoundError,
     PublishFailedError,
     SystemDatabaseMismatchError,
+    WorkflowRunsNotBoundError,
 )
+from tz_ps_durable_runner.step_recorder import DbosStepRecorder
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +52,7 @@ APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
 # Its own queue, so imports never wait behind a long solve for a worker slot.
 IMPORT_QUEUE_NAME = "tz-ps-import"
+RUN_QUEUE_NAME = "tz-ps-workflow-run"
 # One worker: the backfill works out one run's measures at a time, beside the solves.
 MEASURES_QUEUE_NAME = "tz-ps-measures"
 
@@ -95,6 +99,8 @@ class DurableRuntime:
     config: DurableConfig
     imports: ImportSteps | None = None
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
+    workflow_runs: WorkflowRuns | None = None
+    """``None`` for a runtime that runs no workflow runs; one recovered into it fails."""
     measures: MeasuresSteps | None = None
     """``None`` for a runtime that backfills no measures; a backfill recovered into it
     fails."""
@@ -185,6 +191,7 @@ def _register_queues(config: DurableConfig) -> None:
         worker_concurrency=config.import_concurrency,
         polling_interval_sec=_IMPORT_QUEUE_POLL_SECONDS,
     )
+    DBOS.register_queue(RUN_QUEUE_NAME, worker_concurrency=config.worker_concurrency)
     DBOS.register_queue(MEASURES_QUEUE_NAME, worker_concurrency=1)
 
 
@@ -203,6 +210,12 @@ def build_workflow_id(job_id: str) -> str:
     return f"{job_id}:{uuid.uuid4().hex[:_SUFFIX_LENGTH]}"
 
 
+def build_run_workflow_id(run_id: str) -> str:
+    """The run id itself, prefixed: a run has one workflow, so a second submission of it
+    starts nothing."""
+    return f"workflow-run:{run_id}"
+
+
 def _dbos_config(system_database_url: str) -> DBOSConfig:
     return {
         "name": APP_NAME,
@@ -217,6 +230,13 @@ def _get_runtime() -> DurableRuntime:
     if runtime is None:
         raise DurableRuntimeNotLaunchedError
     return runtime
+
+
+def _get_workflow_runs() -> WorkflowRuns:
+    workflow_runs = _get_runtime().workflow_runs
+    if workflow_runs is None:
+        raise WorkflowRunsNotBoundError
+    return workflow_runs
 
 
 def _get_measures_steps() -> MeasuresSteps:
@@ -357,6 +377,13 @@ def _import_staged_file(import_id: str) -> ImportOutcome:
 @DBOS.step()
 def _record_import_outcome(import_id: str, outcome: ImportOutcome) -> None:
     _get_import_steps().record_outcome(import_id, outcome)
+
+
+@DBOS.workflow()
+def run_workflow_durably(run_id: str) -> None:
+    """Takes the run id alone: the engine reads the run and its code from storage again, and
+    each recorded step answers from its record."""
+    _get_workflow_runs().run(run_id, DbosStepRecorder())
 
 
 @DBOS.workflow()

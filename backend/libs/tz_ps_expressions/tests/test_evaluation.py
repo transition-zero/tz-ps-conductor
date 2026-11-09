@@ -227,7 +227,8 @@ def test_a_division_by_zero_in_the_other_value_is_refused_only_where_it_is_taken
 def test_a_where_inside_a_where_takes_only_the_cells_both_conditions_take() -> None:
     # Act
     found = _calculate(
-        "where(Generator.p > 0, where(hours() > 1, Generator.p_nom_opt / Generator.p, 0), 0)"
+        "where(Generator.p > 0,"
+        " where(total_timestep_weight() > 1, Generator.p_nom_opt / Generator.p, 0), 0)"
     )
 
     # Assert
@@ -357,9 +358,9 @@ def test_two_branch_where_takes_the_other_value_where_its_condition_does_not_hol
     assert found == (("gas", "wind"), [[-40.0, 30.0], [-20.0, 20.0]])
 
 
-def test_the_run_level_functions_read_the_objective_and_the_hours() -> None:
+def test_the_run_level_functions_read_the_objective_and_the_total_timestep_weight() -> None:
     # Act
-    found = _calculate("objective() / hours()")
+    found = _calculate("objective() / total_timestep_weight()")
 
     # Assert
     assert found == (None, [[617.25]])
@@ -368,7 +369,8 @@ def test_the_run_level_functions_read_the_objective_and_the_hours() -> None:
 def test_where_s_two_values_align_by_name_with_each_other() -> None:
     # Act
     found = _calculate(
-        'where(hours() > 1, Generator["gas", "wind"].p, Generator[name in (wind)].p_nom)'
+        'where(total_timestep_weight() > 1, Generator["gas", "wind"].p,'
+        " Generator[name in (wind)].p_nom)"
     )
 
     # Assert

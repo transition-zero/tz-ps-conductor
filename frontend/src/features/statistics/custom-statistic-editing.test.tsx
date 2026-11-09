@@ -1,6 +1,8 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { CHECK_DELAY_MS } from "#/features/networks/constraint-check";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ConstraintCheckProblem } from "#/sdk/generated/model/constraintCheckProblem";
 import type { DerivedValue } from "#/sdk/generated/model/derivedValue";
 import type { ExpressionPreview } from "#/sdk/generated/model/expressionPreview";
 import type { ExpressionPreviewRequest } from "#/sdk/generated/model/expressionPreviewRequest";
@@ -16,12 +18,14 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { colouredText, expressionOf } from "#/test/expression";
 import {
 	componentTypeDescription,
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
 	fieldReference,
+	measureDescription,
 	network,
 	version,
 } from "#/test/fixtures";
@@ -75,7 +79,7 @@ function serveDerivedValues(derivedValues: DerivedValue[] | undefined) {
 				version_id: "v-8",
 				derived_values: body.derived_values,
 			};
-			return HttpResponse.json(version(8, "Saved derived values"));
+			return HttpResponse.json(version(8, "Saved custom statistics"));
 		}),
 	);
 	return state;
@@ -108,6 +112,7 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 				unit: "MW",
 				display_name: "Active power",
 			}),
+			field("p_set", { unit: "MW" }),
 			field("p_nom_opt", {
 				is_output: true,
 				unit: "MW",
@@ -164,19 +169,19 @@ function preview(
 
 async function openPage() {
 	await renderWithRouter({
-		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base/statistics",
 	});
-	await screen.findByRole("heading", { name: "Derived values" });
-	return within(screen.getByRole("region", { name: "Derived values" }));
+	await screen.findByRole("heading", { name: "Custom statistics" });
+	return within(screen.getByRole("region", { name: "Custom statistics" }));
 }
 
 async function openAddDialog() {
 	const section = await openPage();
 	await userEvent.click(
-		section.getByRole("button", { name: "Add derived value" }),
+		section.getByRole("button", { name: "Add custom statistic" }),
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "Add derived value",
+		name: "Add custom statistic",
 	});
 	return { dialog, box: within(dialog).getByLabelText("Expression") };
 }
@@ -211,7 +216,7 @@ function optionLabels() {
 		.map((option) => option.textContent);
 }
 
-test("the Derived values section lists each one's name, unit, expression and description", async () => {
+test("the Custom statistics section lists each one's name, unit, expression and description", async () => {
 	// Arrange
 	serveDerivedValues([FACTOR, PRICE]);
 
@@ -219,21 +224,21 @@ test("the Derived values section lists each one's name, unit, expression and des
 	const section = await openPage();
 
 	// Assert
-	const rows = within(
-		section.getByRole("list", { name: "Derived values" }),
-	).getAllByRole("listitem");
+	const rows = [
+		...section.getByRole("list", { name: "Custom statistics" }).children,
+	];
 	expect(rows).toHaveLength(2);
 	expect(rows[0]).toHaveTextContent("Wind capacity factor");
 	expect(rows[0]).toHaveTextContent("p.u.");
 	expect(
-		within(rows[0] as HTMLElement).getByText(FACTOR.expression),
+		within(rows[0] as HTMLElement).getByText(expressionOf(FACTOR.expression)),
 	).toHaveClass("font-mono");
 	expect(rows[0]).toHaveTextContent("Per wind farm");
 	expect(rows[1]).toHaveTextContent("Mean price");
 	expect(rows[1]).toHaveTextContent("currency/MWh");
 });
 
-test("a network with no derived values says so and offers Add derived value", async () => {
+test("a network with no custom statistics says so and offers Add custom statistic", async () => {
 	// Arrange
 	serveDerivedValues(undefined);
 
@@ -241,13 +246,13 @@ test("a network with no derived values says so and offers Add derived value", as
 	const section = await openPage();
 
 	// Assert
-	expect(section.getByText(/No derived values/)).toBeInTheDocument();
+	expect(section.getByText(/No custom statistics/)).toBeInTheDocument();
 	expect(
-		section.getByRole("button", { name: "Add derived value" }),
+		section.getByRole("button", { name: "Add custom statistic" }),
 	).toBeEnabled();
 });
 
-test("Add derived value writes the whole list with the version's If-Match", async () => {
+test("Add custom statistic writes the whole list with the version's If-Match", async () => {
 	// Arrange
 	const state = serveDerivedValues([FACTOR]);
 	const { dialog } = await openAddDialog();
@@ -262,19 +267,19 @@ test("Add derived value writes the whole list with the version's If-Match", asyn
 
 	// Assert
 	expect(
-		await screen.findByText("Saved derived value Mean price."),
+		await screen.findByText("Saved custom statistic Mean price."),
 	).toBeInTheDocument();
 	expect(state.written).toEqual([
 		{ ifMatch: '"v-7"', body: { derived_values: [FACTOR, PRICE] } },
 	]);
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("dialog", { name: "Add derived value" }),
+			screen.queryByRole("dialog", { name: "Add custom statistic" }),
 		).not.toBeInTheDocument(),
 	);
 });
 
-test("editing a derived value replaces it in place", async () => {
+test("editing a custom statistic replaces it in place", async () => {
 	// Arrange
 	const state = serveDerivedValues([FACTOR, PRICE]);
 	const section = await openPage();
@@ -282,7 +287,7 @@ test("editing a derived value replaces it in place", async () => {
 		section.getByRole("button", { name: "Edit Wind capacity factor" }),
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "Edit derived value",
+		name: "Edit custom statistic",
 	});
 	expect(within(dialog).getByLabelText("Unit (optional)")).toHaveValue("p.u.");
 
@@ -294,7 +299,7 @@ test("editing a derived value replaces it in place", async () => {
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
 	// Assert
-	await screen.findByText("Saved derived value Wind capacity factor.");
+	await screen.findByText("Saved custom statistic Wind capacity factor.");
 	expect(state.written).toEqual([
 		{
 			ifMatch: '"v-7"',
@@ -312,7 +317,7 @@ test("editing a derived value replaces it in place", async () => {
 	]);
 });
 
-test("deleting a derived value writes the list without it", async () => {
+test("deleting a custom statistic writes the list without it", async () => {
 	// Arrange
 	const state = serveDerivedValues([FACTOR, PRICE]);
 	const section = await openPage();
@@ -325,19 +330,19 @@ test("deleting a derived value writes the list without it", async () => {
 		name: "Delete Wind capacity factor?",
 	});
 	await userEvent.click(
-		within(confirm).getByRole("button", { name: "Delete derived value" }),
+		within(confirm).getByRole("button", { name: "Delete custom statistic" }),
 	);
 
 	// Assert
 	expect(
-		await screen.findByText("Deleted derived value Wind capacity factor."),
+		await screen.findByText("Deleted custom statistic Wind capacity factor."),
 	).toBeInTheDocument();
 	expect(state.written).toEqual([
 		{ ifMatch: '"v-7"', body: { derived_values: [PRICE] } },
 	]);
 });
 
-test("a comparison is refused as a derived value as it is typed, and Save still sends it", async () => {
+test("a comparison is refused as a custom statistic as it is typed, and Save still sends it", async () => {
 	// Arrange
 	const state = serveDerivedValues([]);
 	server.use(
@@ -346,7 +351,7 @@ test("a comparison is refused as a derived value as it is typed, and Save still 
 			return problemResponse(
 				422,
 				"invalid-derived-values",
-				"Mean price is not a derived value.",
+				"Mean price is not a custom statistic.",
 				{
 					errors: [
 						{
@@ -384,7 +389,7 @@ test("a comparison is refused as a derived value as it is typed, and Save still 
 		),
 	);
 	expect(
-		screen.getByRole("dialog", { name: "Add derived value" }),
+		screen.getByRole("dialog", { name: "Add custom statistic" }),
 	).toBeInTheDocument();
 });
 
@@ -407,6 +412,7 @@ test("a shape error elsewhere in the expression, such as supply(Generator.p), sh
 										message:
 											"`supply` takes components, or nothing for all of them.",
 										position: 0,
+										end: 19,
 									},
 								]
 							: [],
@@ -431,12 +437,14 @@ test("a shape error elsewhere in the expression, such as supply(Generator.p), sh
 	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
 		"supply",
 	);
-	expect(checked.at(-1)).toEqual({
-		derived_values: [
-			PRICE,
-			{ name: "Supply", expression: "supply(Generator.p)" },
-		],
-	});
+	await waitFor(() =>
+		expect(checked.at(-1)).toEqual({
+			derived_values: [
+				PRICE,
+				{ name: "Supply", expression: "supply(Generator.p)" },
+			],
+		}),
+	);
 });
 
 test("a warning from the check shows below the expression", async () => {
@@ -453,6 +461,7 @@ test("a warning from the check shows below the expression", async () => {
 							severity: "warning",
 							message: "No Generator matches all of these filters.",
 							position: 4,
+							end: 32,
 						},
 					],
 				})),
@@ -476,7 +485,7 @@ test("a warning from the check shows below the expression", async () => {
 	);
 });
 
-test("the derived editor offers a measure and a built-in with its unit", async () => {
+test("the custom statistic editor offers a measure and a built-in with its unit", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -488,19 +497,21 @@ test("the derived editor offers a measure and a built-in with its unit", async (
 	// Assert
 	await waitFor(() => expect(optionLabels()).toEqual(["supplyMWh"]));
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("supply(");
+	expect(box).toHaveValue("supply()");
 	await userEvent.clear(box);
 	await userEvent.type(box, "capacity_f");
 	await waitFor(() => expect(optionLabels()).toEqual(["capacity_factorp.u."]));
 });
 
-test("the derived editor offers the measures of the network's framework alone", async () => {
+test("the custom statistic editor offers the measures of the network's framework alone", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
 	server.use(
 		getGetFrameworkMeasuresMockHandler({
-			measures: [{ name: "supply", unit: "MWh", dimensions: ["components"] }],
+			measures: [
+				measureDescription("supply", "MWh", ["components"], "Supply."),
+			],
 			built_ins: [],
 		}),
 	);
@@ -519,18 +530,28 @@ test("the derived editor offers the measures of the network's framework alone", 
 	).not.toBeInTheDocument();
 });
 
-test("the derived editor offers a Calliope measure and the run-level built-ins in the framework's own words, unscaled", async () => {
+test("the custom statistic editor offers a Calliope measure and the run-level built-ins in the framework's own words, unscaled", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
 	server.use(
 		getGetFrameworkMeasuresMockHandler({
 			measures: [
-				{ name: "supply", unit: "energy", dimensions: ["components", "time"] },
+				measureDescription(
+					"supply",
+					"energy",
+					["components", "time"],
+					"Supply.",
+				),
 			],
 			built_ins: [
-				{ name: "objective", unit: "cost", dimensions: [] },
-				{ name: "hours", unit: "h", dimensions: [] },
+				measureDescription("objective", "cost", [], "Objective."),
+				measureDescription(
+					"total_timestep_weight",
+					"unitless",
+					[],
+					"The sum of the timestep weightings.",
+				),
 			],
 		}),
 	);
@@ -548,7 +569,7 @@ test("the derived editor offers a Calliope measure and the run-level built-ins i
 	expect(box).toHaveValue("objective()");
 });
 
-test("the derived editor offers every component type, and a type's results and references", async () => {
+test("the custom statistic editor offers every component type, and a type's results and references", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -559,23 +580,31 @@ test("the derived editor offers every component type, and a type's results and r
 
 	// Assert
 	await waitFor(() =>
-		expect(optionLabels()).toEqual(["Generator", "GlobalConstraint"]),
+		expect(optionLabels()).toEqual([
+			"Generator",
+			"GlobalConstraint",
+			"total_timestep_weightunitless",
+		]),
 	);
 	await userEvent.keyboard("{Enter}.");
 	await waitFor(() =>
 		expect(optionLabels()).toEqual([
-			"pvariable",
-			"p_nom_optresult",
+			"pvariable · MW",
+			"p_setinput · MW",
+			"p_nom_optresult · MW",
 			"bus→ Bus",
 		]),
 	);
 	await userEvent.type(box, "bus.");
 	await waitFor(() =>
-		expect(optionLabels()).toEqual(["v_nominput", "marginal_priceresult"]),
+		expect(optionLabels()).toEqual([
+			"v_nominput · kV",
+			"marginal_priceresult · currency/MWh",
+		]),
 	);
 });
 
-test("the derived editor offers the functions, and accepting one writes its call", async () => {
+test("the custom statistic editor offers the functions, and accepting one writes its call", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -587,7 +616,7 @@ test("the derived editor offers the functions, and accepting one writes its call
 	// Assert
 	await waitFor(() => expect(optionLabels()).toEqual(["countfunction"]));
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("count(");
+	expect(box).toHaveValue("count()");
 	await userEvent.clear(box);
 	await userEvent.type(box, "obj");
 	await waitFor(() => expect(optionLabels()).toEqual(["objectivecurrency"]));
@@ -595,7 +624,7 @@ test("the derived editor offers the functions, and accepting one writes its call
 	expect(box).toHaveValue("objective()");
 });
 
-test("in a condition the derived editor offers and, or and not as they are typed", async () => {
+test("in a condition the custom statistic editor offers and, or and not as they are typed", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -607,14 +636,16 @@ test("in a condition the derived editor offers and, or and not as they are typed
 	// Assert
 	await waitFor(() => expect(optionLabels()).toEqual(["and"]));
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("count(Bus.marginal_price > 100 and ");
-	await userEvent.type(box, "no");
+	expect(box).toHaveValue("count(Bus.marginal_price > 100 and )");
+	await userEvent.keyboard("no");
 	await waitFor(() => expect(optionLabels()).toEqual(["not"]));
 	await userEvent.keyboard("{Enter}");
-	await userEvent.type(box, "Bu");
+	await userEvent.keyboard("Bu");
 	await waitFor(() => expect(optionLabels()).toEqual(["Bus"]));
 	await userEvent.keyboard("{Enter}.mar");
-	await waitFor(() => expect(optionLabels()).toEqual(["marginal_priceresult"]));
+	await waitFor(() =>
+		expect(optionLabels()).toEqual(["marginal_priceresult · currency/MWh"]),
+	);
 });
 
 test("a condition missing after and is refused as it is typed", async () => {
@@ -639,7 +670,7 @@ test("a condition missing after and is refused as it is typed", async () => {
 	);
 });
 
-test("the derived editor offers a type's input fields as filter keys after its bracket", async () => {
+test("the custom statistic editor offers a type's input fields as filter keys after its bracket", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -654,7 +685,7 @@ test("the derived editor offers a type's input fields as filter keys after its b
 	);
 });
 
-test("a valid derived value previews the values of the reference at the cursor", async () => {
+test("a valid custom statistic previews the values of the reference at the cursor", async () => {
 	// Arrange
 	serveDerivedValues([]);
 	serveTypes();
@@ -770,6 +801,7 @@ test("a preview the server refuses shows its message", async () => {
 			problem: {
 				message: "`Generator.p_nim` is not an attribute.",
 				position: 10,
+				end: 15,
 				severity: "error",
 			},
 		}),
@@ -796,13 +828,14 @@ test("a refusal underlines the position the server gives, not the syntax check's
 			return problemResponse(
 				422,
 				"invalid-derived-values",
-				"Mean price is not a derived value.",
+				"Mean price is not a custom statistic.",
 				{
 					errors: [
 						{
 							location: "body.derived_values.0.expression",
 							message: "`Generator.p_nim` is not an attribute.",
 							position: 10,
+							end: 15,
 						},
 					],
 				},
@@ -844,7 +877,7 @@ test("after a 412 and Reload, Save sends the version Reload fetched", async () =
 					"The network changed.",
 				);
 			}
-			return HttpResponse.json(version(10, "Saved derived values"));
+			return HttpResponse.json(version(10, "Saved custom statistics"));
 		}),
 	);
 	const { dialog } = await openAddDialog();
@@ -866,14 +899,14 @@ test("after a 412 and Reload, Save sends the version Reload fetched", async () =
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
 	// Assert
-	await screen.findByText("Saved derived value Mean price.");
+	await screen.findByText("Saved custom statistic Mean price.");
 	expect(state.written.map(({ ifMatch }) => ifMatch)).toEqual([
 		'"v-7"',
 		'"v-9"',
 	]);
 });
 
-test("a refusal of another derived value in the list names it", async () => {
+test("a refusal of another custom statistic in the list names it", async () => {
 	// Arrange
 	serveDerivedValues([FACTOR, PRICE]);
 	server.use(
@@ -881,7 +914,7 @@ test("a refusal of another derived value in the list names it", async () => {
 			problemResponse(
 				422,
 				"invalid-derived-values",
-				"A derived value is not valid.",
+				"A custom statistic is not valid.",
 				{
 					errors: [
 						{
@@ -899,7 +932,7 @@ test("a refusal of another derived value in the list names it", async () => {
 		section.getByRole("button", { name: "Edit Mean price" }),
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "Edit derived value",
+		name: "Edit custom statistic",
 	});
 
 	// Act
@@ -911,4 +944,327 @@ test("a refusal of another derived value in the list names it", async () => {
 			"Wind capacity factor: `capacity_factor` is not a measure.",
 		),
 	).toBeInTheDocument();
+});
+
+test("each custom statistic's expression is coloured by class", async () => {
+	// Arrange
+	serveDerivedValues([PRICE]);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	const expression = section.getByText(expressionOf(PRICE.expression));
+	expect(colouredText(expression)).toEqual([
+		["function", "mean"],
+		["type", "Bus"],
+		["attribute", "marginal_price"],
+		["keyword", "over"],
+		["attribute", "time"],
+	]);
+});
+
+test("a custom statistic's expression is coloured by class as it is typed", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.click(box);
+	await userEvent.paste("mean(Bus.marginal_price, over=time)");
+
+	// Assert
+	const overlay = box.parentElement?.querySelector("[aria-hidden]");
+	expect(colouredText(overlay as Element)).toEqual([
+		["function", "mean"],
+		["type", "Bus"],
+		["attribute", "marginal_price"],
+		["keyword", "over"],
+		["attribute", "time"],
+	]);
+});
+
+test("the caret inside where( shows its signature and description, with the current argument marked", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await userEvent.click(box);
+	await userEvent.paste("where(");
+
+	// Assert
+	const reading = within(dialog).getByRole("region", { name: "At the cursor" });
+	expect(reading).toHaveTextContent("where(condition, value, otherwise?)");
+	expect(reading).toHaveTextContent(
+		"The value where the condition holds, else otherwise, else nothing.",
+	);
+	expect(markedArgument(reading)).toBe("condition");
+	await userEvent.paste("1, ");
+	expect(markedArgument(reading)).toBe("value");
+});
+
+test("a measure's signature and description come from its framework", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await userEvent.click(box);
+	await userEvent.paste("capacity_factor(");
+
+	// Assert
+	const reading = within(dialog).getByRole("region", { name: "At the cursor" });
+	await waitFor(() =>
+		expect(reading).toHaveTextContent("capacity_factor(components?)"),
+	);
+	expect(reading).toHaveTextContent(
+		"The supply over the horizon as a share of what the optimal capacity could supply.",
+	);
+	expect(markedArgument(reading)).toBe("components?");
+});
+
+test("moving the caret between arguments updates the signature in the live region", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { dialog, box } = await openAddDialog();
+	await userEvent.click(box);
+	await userEvent.paste("where(1, 2, 3)");
+	const reading = () =>
+		within(dialog).queryByRole("region", { name: "At the cursor" });
+
+	// Act
+	await userEvent.keyboard("{Home}{ArrowRight>9/}");
+
+	// Assert
+	expect(reading()?.closest("[aria-live=polite]")).not.toBeNull();
+	expect(markedArgument(reading())).toBe("value");
+	await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+	expect(markedArgument(reading())).toBe("otherwise?");
+	await userEvent.keyboard("{End}");
+	expect(reading()?.textContent ?? "").not.toContain("where(condition");
+});
+
+test("an attribute offer shows its unit beside its kind", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "Generator.p_s");
+
+	// Assert
+	await waitFor(() => expect(optionLabels()).toEqual(["p_setinput · MW"]));
+});
+
+test("Alt+Space opens the completions, and the field's tooltip names both shortcuts", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const { box } = await openAddDialog();
+	await userEvent.click(box);
+	await userEvent.paste("Gen");
+	await userEvent.keyboard("{Escape}");
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.keyboard("{Alt>}[Space]{/Alt}");
+
+	// Assert
+	await waitFor(() => expect(optionLabels()).toEqual(["Generator"]));
+	expect(box).toHaveValue("Gen");
+	expect(box).toHaveAttribute("title", "Completions: Ctrl+Space or Alt+Space");
+});
+
+function markedArgument(reading: HTMLElement | null) {
+	return reading?.querySelector("[aria-current=true]")?.textContent;
+}
+
+// Holds every check until the test answers it, with the same problems for each
+// custom statistic sent.
+function holdChecks() {
+	const held: {
+		expressions: string[];
+		answer: (problems: ConstraintCheckProblem[]) => void;
+	}[] = [];
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const sent = (await request.json()) as NetworkDerivedValues;
+			const problems = await new Promise<ConstraintCheckProblem[]>((answer) =>
+				held.push({
+					expressions: sent.derived_values.map(({ expression }) => expression),
+					answer,
+				}),
+			);
+			return {
+				derived_values: sent.derived_values.map(({ name }) => ({
+					name,
+					problems,
+				})),
+			};
+		}),
+	);
+	return held;
+}
+
+function unknownNames(box: HTMLElement) {
+	const overlay = box.parentElement?.querySelector("[aria-hidden]");
+	return [...(overlay?.querySelectorAll("[data-unknown]") ?? [])].map(
+		(span) => span.textContent,
+	);
+}
+
+const NOT_AN_ATTRIBUTE = "`Generator.pp` is not an attribute.";
+
+test("an attribute the type does not have is refused while the check is held", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, { name: "Total", expression: "sum(Generator.pp)" });
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			expect.stringContaining(NOT_AN_ATTRIBUTE),
+		),
+	);
+	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
+		"pp",
+	);
+	await waitFor(() => expect(held).toHaveLength(1));
+	held[0]?.answer([]);
+});
+
+test("once the check answers the text typed, its problems replace the browser's", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+	await fillDialog(dialog, { name: "Total", expression: "sum(Generator.pp)" });
+	await within(dialog).findByTestId("expression-underline");
+	await waitFor(() => expect(held).toHaveLength(1));
+
+	// Act
+	held[0]?.answer([
+		{ severity: "error", message: "The server says no.", position: 0, end: 3 },
+	]);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(dialog).getByTestId("expression-underline"),
+		).toHaveTextContent("sum"),
+	);
+	expect(box).toHaveAccessibleDescription(
+		expect.stringContaining("The server says no."),
+	);
+	expect(box).not.toHaveAccessibleDescription(
+		expect.stringContaining(NOT_AN_ATTRIBUTE),
+	);
+});
+
+test("a measure the framework does not list is left to the check", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				measureDescription("supply", "MWh", ["components", "time"], ""),
+			],
+			built_ins: [],
+		}),
+	);
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+	await fillDialog(dialog, { name: "Total", expression: "sum(revenue())" });
+	await waitFor(() => expect(held).toHaveLength(1));
+	expect(
+		within(dialog).queryByTestId("expression-underline"),
+	).not.toBeInTheDocument();
+
+	// Act
+	held[0]?.answer([
+		{
+			severity: "error",
+			message: "`revenue` needs prices.",
+			position: 4,
+			end: 13,
+		},
+	]);
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			expect.stringContaining("`revenue` needs prices."),
+		),
+	);
+	expect(box).not.toHaveAccessibleDescription(
+		expect.stringContaining("can't be used in a derived value yet"),
+	);
+});
+
+test("a type or an attribute the framework does not have is coloured as an error as it is typed", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	holdChecks();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.click(box);
+	await userEvent.paste("sum(Generatr.p) + sum(Generator.pp) + sum(Bus.v_nom)");
+
+	// Assert
+	await waitFor(() => expect(unknownNames(box)).toEqual(["Generatr", "pp"]));
+});
+
+test("typing fast sends one check and reads each named type's fields once", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	serveTypes();
+	const checked: string[] = [];
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+			const sent = (await request.json()) as NetworkDerivedValues;
+			checked.push(...sent.derived_values.map(({ expression }) => expression));
+			return {
+				derived_values: sent.derived_values.map(({ name }) => ({
+					name,
+					problems: [],
+				})),
+			};
+		}),
+	);
+	const read: string[] = [];
+	server.events.on("request:start", ({ request }) => {
+		const path = new URL(request.url).pathname;
+		if (path.includes("/component-types/")) {
+			read.push(path.split("/").at(-1) ?? "");
+		}
+	});
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(Generator.p) + sum(Bus.v_nom)", {
+		delay: 10,
+	});
+	await new Promise((resolve) => setTimeout(resolve, CHECK_DELAY_MS + 300));
+
+	// Assert
+	server.events.removeAllListeners("request:start");
+	expect(checked).toEqual(["sum(Generator.p) + sum(Bus.v_nom)"]);
+	expect([...read].sort()).toEqual(["buses", "generators"]);
 });

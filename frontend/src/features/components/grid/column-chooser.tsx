@@ -10,12 +10,12 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/ui/components/popover";
+import { isStatisticName } from "./statistic-columns";
 
-// A view keeps its own choice: the solved grid's fields include outputs.
-const storageKey = (framework: string, type: string, view?: string) =>
-	`composer.columns.${framework}/${type}${view === undefined ? "" : `#${view}`}`;
+const storageKey = (framework: string, type: string) =>
+	`composer.columns.${framework}/${type}`;
 
-function readChoice(key: string): Set<string> | undefined {
+function readStored(key: string): Set<string> | undefined {
 	try {
 		const stored = localStorage.getItem(key);
 		if (stored === null) {
@@ -28,6 +28,39 @@ function readChoice(key: string): Set<string> | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+// The solved grid once kept its own choice under this suffix. Its outputs join the
+// type's one choice, and its inputs only where the type had no choice of its own.
+const LEGACY_SUFFIX = "#solved";
+
+function readChoice(
+	key: string,
+	outputs: ReadonlySet<string>,
+): { visible: Set<string> | undefined; waiting: boolean } {
+	const current = readStored(key);
+	const solved = readStored(key + LEGACY_SUFFIX);
+	if (solved === undefined) {
+		return { visible: current, waiting: false };
+	}
+	// With no outputs known, merging would drop the solved choice and delete its key.
+	if (current !== undefined && outputs.size === 0) {
+		return { visible: current, waiting: true };
+	}
+	const merged =
+		current === undefined
+			? solved
+			: new Set([
+					...current,
+					...[...solved].filter((name) => outputs.has(name)),
+				]);
+	writeChoice(key, merged);
+	try {
+		localStorage.removeItem(key + LEGACY_SUFFIX);
+	} catch {
+		// Blocked storage keeps the old key; it is read again next time.
+	}
+	return { visible: merged, waiting: false };
 }
 
 function writeChoice(key: string, visible: ReadonlySet<string> | undefined) {
@@ -48,23 +81,25 @@ export function useColumnChoice(
 	type: string,
 	defaults: ReadonlySet<string>,
 	pinned: ReadonlySet<string>,
-	view?: string,
+	outputs: ReadonlySet<string>,
 ) {
-	const key = storageKey(framework, type, view);
+	const key = storageKey(framework, type);
 	const [chosen, setChosen] = useState(() => ({
 		key,
-		visible: readChoice(key),
+		...readChoice(key, outputs),
 	}));
 	let current = chosen.visible;
-	if (chosen.key !== key) {
-		current = readChoice(key);
-		setChosen({ key, visible: current });
+	if (chosen.key !== key || (chosen.waiting && outputs.size > 0)) {
+		const read = readChoice(key, outputs);
+		current = read.visible;
+		setChosen({ key, ...read });
 	}
 	const choose = (visible: ReadonlySet<string> | undefined) => {
 		writeChoice(key, visible);
 		setChosen({
 			key,
 			visible: visible === undefined ? undefined : new Set(visible),
+			waiting: false,
 		});
 	};
 	const shown = current ?? defaults;
@@ -98,8 +133,10 @@ const OTHER = "Other";
 // a field with no group goes last.
 function sections(fields: readonly FieldDescription[]) {
 	const order = [...Object.values(ParameterGroup), null] as const;
-	return order.flatMap((group) => {
-		const members = fields.filter((field) => field.group === group);
+	const attributes = order.flatMap((group) => {
+		const members = fields.filter(
+			(field) => !isStatisticName(field.name) && field.group === group,
+		);
 		return members.length === 0
 			? []
 			: [
@@ -109,12 +146,19 @@ function sections(fields: readonly FieldDescription[]) {
 					},
 				];
 	});
+	const statistics = fields.filter((field) => isStatisticName(field.name));
+	return statistics.length === 0
+		? attributes
+		: [...attributes, { label: "Statistics", fields: statistics }];
 }
 
 export const isRequired = (field: FieldDescription) => field.required === true;
 
 export const requiredNames = (fields: readonly FieldDescription[]) =>
 	new Set(fields.filter(isRequired).map((field) => field.name));
+
+export const outputNames = (fields: readonly FieldDescription[]) =>
+	new Set(fields.filter((field) => field.is_output).map((field) => field.name));
 
 export function ColumnChooser({
 	fields,
@@ -230,7 +274,11 @@ export function ColumnChooser({
 												{field.display_name}
 											</span>
 											<span className="max-w-28 shrink-0 truncate text-muted-foreground text-xs">
-												{pinned ? "Required" : field.name}
+												{pinned
+													? "Required"
+													: isStatisticName(field.name)
+														? field.unit
+														: field.name}
 											</span>
 										</label>
 									);

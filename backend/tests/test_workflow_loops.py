@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
     ComponentKey,
@@ -14,10 +15,19 @@ from tz_ps_models import (
     WorkflowRunStatus,
 )
 from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
-from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
+from tz_ps_workflow import (
+    LoopBody,
+    LoopInput,
+    Output,
+    StepOutputNotRecordedError,
+    Var,
+    Workflow,
+    WorkflowRun,
+)
 from tz_ps_workflow.steps import (
     Add,
     OnInfeasible,
+    SolveResult,
     check_predicate,
     load,
     save,
@@ -110,7 +120,7 @@ def test_the_passes_are_infeasible_at_30_50_70_and_90_mw_then_feasible_at_110_mw
     run = _run_raise_gas()
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert [_read_gas_and_status(_load_solved_pass(run, number)) for number in range(1, 6)] == [
         (30.0, NetworkStatus.INFEASIBLE),
         (50.0, NetworkStatus.INFEASIBLE),
@@ -138,7 +148,7 @@ def test_with_a_pass_limit_of_3_the_loop_ends_not_converged_and_keeps_its_last_p
     run = _run_raise_gas(max_passes=3)
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.NOT_CONVERGED
+    assert run.get_status().status is WorkflowRunStatus.NOT_CONVERGED
     steps = list_step_keys_and_statuses(run)
     assert steps[2:] == [
         ("raise-loop", StepStatus.NOT_CONVERGED),
@@ -160,3 +170,38 @@ def test_each_infeasible_pass_keeps_its_reason() -> None:
 
     reasons = [_get_step(run, f"raise-loop/{number}/solve").detail for number in (1, 2)]
     assert all(reason is not None and "infeasible" in reason for reason in reasons)
+
+
+def test_the_solve_output_of_pass_2_reads_back_as_its_solve_result_with_its_detail() -> None:
+    # Arrange
+    _save_short_of_supply()
+
+    # Act
+    run = _run_raise_gas(max_passes=2)
+
+    # Assert
+    output = run.get_step_output("raise-loop/2/solve")
+    assert isinstance(output, SolveResult)
+    assert output.is_feasible is False
+    assert output.detail is not None
+    assert output.detail == _get_step(run, "raise-loop/2/solve").detail
+    assert _read_gas_and_status(output.network) == (50.0, NetworkStatus.INFEASIBLE)
+
+
+def test_the_output_of_a_load_reads_back_as_the_network_it_loaded() -> None:
+    _save_short_of_supply()
+
+    run = _run_raise_gas(max_passes=1)
+
+    output = run.get_step_output("load")
+    assert isinstance(output, Network)
+    assert _read_gas_and_status(output) == (30.0, NetworkStatus.NOT_RUN)
+
+
+def test_a_recomputed_change_in_a_pass_keeps_no_output() -> None:
+    _save_short_of_supply()
+
+    run = _run_raise_gas(max_passes=1)
+
+    with pytest.raises(StepOutputNotRecordedError, match="'raise-loop/1/raise'"):
+        run.get_step_output("raise-loop/1/raise")

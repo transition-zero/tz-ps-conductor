@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ComponentBody } from './componentBody.ts';
+import type { ComponentOutputs } from './componentOutputs.ts';
 
 export interface ComponentPage {
   /** The version these components are from. */
@@ -67,4 +68,6 @@ export interface ComponentPage {
      */
   limit: number | null;
   offset: number;
+  /** Present only when the read is sent `outputs=true`. */
+  outputs?: ComponentOutputs;
 }

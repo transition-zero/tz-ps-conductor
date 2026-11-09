@@ -1,69 +1,84 @@
 from __future__ import annotations
 
-import hashlib
-import types
-from collections.abc import Callable, Mapping
-from typing import Final, cast
+from collections.abc import Mapping
 from uuid import uuid4
 
 from pydantic import JsonValue
-from tz_ps_models import WorkflowRunRequest
-from tz_ps_ports import InProcessStepRecorder
+from tz_ps_datawarehouse import WorkflowRunStore
+from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
 
-from tz_ps_composer.dependencies import get_workflow_run_store
-from tz_ps_workflow._engine import EngineRun, run_in_worker_thread
+from tz_ps_composer.dependencies import (
+    get_object_store,
+    get_runner,
+    get_workflow_run_executor,
+    get_workflow_run_store,
+)
 from tz_ps_workflow._generator import build_module_text
-from tz_ps_workflow._graph import StepCall, WorkflowGraph, iterate_steps
+from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._registry import discover_steps
-from tz_ps_workflow._run import WorkflowRun
-from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._run import RunContents, WorkflowRun
+from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_solve_params
 from tz_ps_workflow._run_values import build_run_values, serialize_run_values
-
-# The process that launches a run also runs it, so it is the executor of each run it holds.
-_PROCESS_EXECUTOR_ID: Final = uuid4().hex
+from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._stored_code import write_module_text
+from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
 
 
 def run_workflow(
     graph: WorkflowGraph, given: Mapping[str, object], solve_params: SolveParamsByFramework
 ) -> WorkflowRun:
     """Checks the steps and the values before anything runs, and answers once the store
-    holds the run."""
+    holds the run and the durable runtime has it."""
     _validate_usable_steps(graph)
     values = build_run_values(graph, given)
     run_params = build_run_solve_params(solve_params)
     text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
+    executor = get_workflow_run_executor()
     store = get_workflow_run_store()
+    code_hash = write_module_text(get_object_store(), text)
     run_id = uuid4().hex
-    request = _build_request(text, serialize_run_values(graph, values), run_params)
-    store.create(run_id, request, executor_id=_PROCESS_EXECUTOR_ID)
-    report = RunReport(run_id, _PROCESS_EXECUTOR_ID, store)
-    entry = _load_entry_function(graph, text)
-    run_in_worker_thread(
-        EngineRun(run_id, InProcessStepRecorder(), report, entry, values, run_params)
-    )
-    return WorkflowRun(run_id, values, run_params, store, report.ended)
+    request = _build_request(code_hash, serialize_run_values(graph, values), run_params)
+    store.create(run_id, request, executor_id=executor.executor_id)
+    ended = build_run_end(run_id)
+    try:
+        executor.submit_workflow_run(run_id)
+    except Exception as error:
+        store.record_outcome(
+            run_id, executor.executor_id, WorkflowRunStatus.FAILED, note=f"not submitted: {error}"
+        )
+        set_run_end(run_id)
+        raise
+    outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
+    contents = RunContents(values, run_params, outputs)
+    return WorkflowRun(run_id, store, lambda: contents, ended)
+
+
+def get_workflow_run(run_id: str) -> WorkflowRun:
+    """A handle to a run that any process started, read from storage. It starts the durable
+    runtime, so this process can continue an unfinished run. Raises
+    WorkflowRunNotFoundError. The values and the outputs raise the error of stored code
+    that this process cannot parse, and the status reads still."""
+    get_runner()
+    store = get_workflow_run_store()
+    store.get(run_id)
+    return WorkflowRun(run_id, store, lambda: _load_contents(store, run_id), find_run_end(run_id))
+
+
+def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
+    stored = load_stored_run(store.get(run_id), get_object_store())
+    outputs = stored.build_outputs(get_object_store())
+    return RunContents(stored.values, stored.solve_params, outputs)
 
 
 def _validate_usable_steps(graph: WorkflowGraph) -> None:
     registry = discover_steps()
-    for step in iterate_steps(graph.steps):
-        if isinstance(step, StepCall):
-            registry.validate_usable_step(step.function)
+    for step in list_step_calls(graph):
+        registry.validate_usable_step(step.function)
 
 
 def _build_request(
-    text: str, values: Mapping[str, JsonValue], solve_params: SolveParamsByFramework
+    code_hash: str, values: Mapping[str, JsonValue], solve_params: SolveParamsByFramework
 ) -> WorkflowRunRequest:
-    code_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return WorkflowRunRequest(code_hash=code_hash, values=values, solve_params=solve_params)
-
-
-def _load_entry_function(graph: WorkflowGraph, text: str) -> Callable[..., object]:
-    """Runs ``text``, which ``graph`` generated and nothing stored or changed, as the module
-    a run executes."""
-    python_name = build_python_name(graph.name)
-    module = types.ModuleType(python_name)
-    exec(compile(text, f"<workflow {graph.name}>", "exec"), module.__dict__)
-    return cast(Callable[..., object], module.__dict__[python_name])

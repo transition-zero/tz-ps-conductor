@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import logging
+from typing import Final
+
+from tz_ps_datawarehouse import WorkflowRunStore
+from tz_ps_models import WorkflowRunRecord, WorkflowRunStatus
+from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
+
+from tz_ps_workflow._engine import EngineRun, run_to_end
+from tz_ps_workflow._run_ends import set_run_end
+from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._stored_runs import StoredRun, load_stored_run
+from tz_ps_workflow.errors import (
+    NotGeneratedCodeError,
+    StoredModuleChangedError,
+    StoredModuleNotFoundError,
+)
+
+logger = logging.getLogger(__name__)
+
+_CODE_FAULTS = (StoredModuleNotFoundError, StoredModuleChangedError, NotGeneratedCodeError)
+
+_CODE_FAULT: Final = "the stored code cannot run"
+
+_START_FAULT: Final = "the run could not start"
+
+
+class WorkflowEngine:
+    """The engine that the ``tz_ps_composer.workflow_runs`` entry point announces. It reads
+    each run from storage, so a run continues in any process after a restart."""
+
+    def __init__(self, workflow_run_store: WorkflowRunStore, object_store: ObjectStore) -> None:
+        self._store = workflow_run_store
+        self._object_store = object_store
+
+    def run(self, run_id: str, recorder: StepRecorder) -> None:
+        store = self._store
+        record = _read_record(store, run_id)
+        if record.status.is_terminal:
+            return
+        try:
+            stored = load_stored_run(record, self._object_store)
+            _run_stored(stored, store, self._object_store, recorder)
+        except StepNotRecordedError:
+            raise
+        except Exception as fault:
+            # An escape would leave the run queued or running for good.
+            _record_fault(store, record, fault)
+
+
+def _read_record(store: WorkflowRunStore, run_id: str) -> WorkflowRunRecord:
+    """Raises the store's error, and a handle in this process then raises it too."""
+    try:
+        return store.get(run_id)
+    except Exception as fault:
+        set_run_end(run_id, fault)
+        raise
+
+
+def _run_stored(
+    stored: StoredRun, store: WorkflowRunStore, object_store: ObjectStore, recorder: StepRecorder
+) -> None:
+    run_id = stored.record.run_id
+    report = RunReport(run_id, stored.record.executor_id, store)
+    outputs = stored.build_outputs(object_store)
+    entry = stored.load_entry_function()
+    run_to_end(
+        EngineRun(run_id, recorder, report, outputs, entry, stored.values, stored.solve_params)
+    )
+    set_run_end(run_id, report.ended.exception())
+
+
+def _record_fault(store: WorkflowRunStore, record: WorkflowRunRecord, fault: Exception) -> None:
+    """Raises the store's error when it cannot record the end, and a handle in this process
+    then raises it too."""
+    run_id = record.run_id
+    reason = _CODE_FAULT if isinstance(fault, _CODE_FAULTS) else _START_FAULT
+    note = f"{reason}: {fault}"
+    logger.error("workflow run %s failed: %s", run_id, note)
+    try:
+        store.record_outcome(run_id, record.executor_id, WorkflowRunStatus.FAILED, note=note)
+    except Exception as error:
+        set_run_end(run_id, error)
+        raise
+    set_run_end(run_id)

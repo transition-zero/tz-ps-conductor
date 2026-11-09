@@ -58,10 +58,10 @@ Feature: Preview what a reference in an expression reads
     And a succeeded run of the two-bus network in "acme"/"baseline"
     When "<reference>" is previewed as a <mode>
     Then the API answers 200
-    And the preview is refused at <position> with "<message>"
+    And the preview is refused from <position> to <end> with "<message>"
 
     Examples:
-      | case                | reference          | mode          | position | message                                                    |
-      | a result            | Bus.marginal_price | constraint    | 4        | `Bus.marginal_price` is a result, which a constraint can't use. |
-      | an unknown attribute | Generator.p_nim   | derived value | 10       | `Generator.p_nim` is not an attribute.                     |
-      | text that is not one | Generator.        | derived value | 10       | Expected an attribute, but found the end.                  |
+      | case                | reference          | mode          | position | end      | message                                                    |
+      | a result            | Bus.marginal_price | constraint    | 4        | 18       | `Bus.marginal_price` is a result, which a constraint can't use. |
+      | an unknown attribute | Generator.p_nim   | derived value | 10       | 15       | `Generator.p_nim` is not an attribute.                     |
+      | text that is not one | Generator.        | derived value | 10       | 10       | Expected an attribute, but found the end.                  |

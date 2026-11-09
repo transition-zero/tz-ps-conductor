@@ -768,12 +768,36 @@ person who starts the run knows the machine, so the run must give them.
 Choice by the builder: a step cannot ask for the solver's own default of an option that the
 run sets, because `None` means "take the run's value".
 
+### 33. How the composition root reaches the workflow engine: **Decided**
+
+Raised by #966 on 2026-10-23. The durable workflow `run_workflow_durably` must call the
+engine. The engine implements the `WorkflowRuns` port and lives in `tz_ps_workflow`. The
+layers contract puts `tz_ps_workflow` above `tz_ps_composer`, so the composition root cannot
+import it. Decision 12 and "Changes by package" say that the composition root binds
+`WorkflowRuns`, but not how. Options considered:
+
+- (A) `tz_ps_workflow` announces its engine in a new entry point group, for example
+  `tz_ps_composer.workflow_runs`, and `get_runner()` loads it. Every process that has
+  `tz-ps-workflow` installed binds the engine, so `tz-ps-composer serve` also takes over the
+  runs of a dead process when it has their step packages.
+- (B) `tz_ps_workflow` sets `dependencies.set_workflow_runs(...)` when it is imported. Only a
+  process that imported `tz_ps_workflow` runs a workflow, so the server never does in
+  milestone 1.
+
+The comment of 2026-10-23 on this issue gives the cost of each option.
+
+**Decided:** A, by @thomaschristopherking on 2026-10-26. `tz_ps_workflow` announces its engine
+in the entry point group `tz_ps_composer.workflow_runs`, and `get_runner()` loads it, as the
+composer loads frameworks and solve runtimes. So every process that has `tz-ps-workflow`
+installed binds the engine, and can take over a run when it has the run's step packages.
+
 ## Changes by package
 
 - New `backend/libs/tz_ps_workflow`: the `Workflow` builder, the graph, the code generator,
   the parser, `@step`, `Recovery`, the step registry, the built-in steps, `loop_until`,
   `Finished`, `NextPass`, `LoopResult`, `OnLimit`, the conditions, `WorkflowRun`, and the
-  engine that satisfies `WorkflowRuns`. A row in the layers contract above `tz_ps_composer`,
+  engine that satisfies `WorkflowRuns`, announced in the `tz_ps_composer.workflow_runs` entry
+  point group (decision 33). A row in the layers contract above `tz_ps_composer`,
   a `root_packages` entry and a release manifest entry.
 - `backend/libs/tz_ps_models`: `HandoverKeys`, `RunInput`, `RunTarget`, and `Run` with an
   input and a target; `WorkflowRunStatus` and `StepStatus`; `SolveOptions.build_merged_params`.
@@ -795,7 +819,8 @@ run sets, because `None` means "take the run's value".
   id for each process, the heartbeat and the take-over of a dead executor's workflows.
 - `backend/src/tz_ps_composer`: `Network.solve` builds a `RunRequest`; `Project.save_network_as`;
   the `Network` wrapper of the handover codec; the composition root builds the workflow run
-  store and binds `WorkflowRuns`.
+  store and binds the `WorkflowRuns` that the `tz_ps_composer.workflow_runs` entry point group
+  announces (decision 33).
 - `backend/libs/tz_ps_http`: the run route builds a `RunRequest`; 409 `result-not-stored`.
 - `contracts/openapi/core-api.yaml`: one sentence in the 409 text of `GET /runs/{id}/results`.
 - `backend/CLAUDE.md`: `Var` under "The exceptions to every rule above".

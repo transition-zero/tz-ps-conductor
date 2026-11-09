@@ -22,10 +22,14 @@ import messages from "./generated/messages.json";
 /** A constraint compares two sides; a derived value is one expression. */
 export type ExpressionMode = "constraint" | "derived";
 
-/** `position` counts code points, as the API does. */
+/**
+ * `position` and `end` count code points, as the API does. `end` is just past what starts
+ * at `position`; `utf16Range` gives both in the textarea's units.
+ */
 export interface SyntaxRefusal {
 	message: string;
 	position: number;
+	end: number;
 }
 
 interface ExpectedEntry {
@@ -134,16 +138,16 @@ export function syntaxRefusal(
 function lexicalRefusal(tokens: Token[]): SyntaxRefusal | undefined {
 	for (const token of tokens) {
 		if (token.type === ExpressionLexer.UNREADABLE) {
-			return {
-				message: refusal("unreadable", { text: token.text ?? "" }),
-				position: token.start,
-			};
+			return tokenRefusal(
+				refusal("unreadable", { text: token.text ?? "" }),
+				token,
+			);
 		}
 		if (token.type === ExpressionLexer.OPEN_STRING) {
-			return {
-				message: refusal("open_string", { quote: token.text?.[0] ?? "" }),
-				position: token.start,
-			};
+			return tokenRefusal(
+				refusal("open_string", { quote: token.text?.[0] ?? "" }),
+				token,
+			);
 		}
 	}
 	return undefined;
@@ -167,30 +171,27 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 		const key =
 			node.start === null ? undefined : SENSE_REFUSALS.get(node.start.type);
 		if (key !== undefined && node.start !== null) {
-			yield { message: refusal(key), position: node.start.start };
+			yield tokenRefusal(refusal(key), node.start);
 		}
 	} else if (
 		node instanceof ComparatorContext &&
 		node.start?.type === ExpressionParser.ASSIGN
 	) {
-		yield { message: refusal("single_equals"), position: node.start.start };
+		yield tokenRefusal(refusal("single_equals"), node.start);
 	} else if (node instanceof FactorContext) {
 		const number = node.NUMBER();
 		if (number !== null && !Number.isFinite(Number(number.getText()))) {
-			yield {
-				message: refusal("number_too_large"),
-				position: number.symbol.start,
-			};
+			yield tokenRefusal(refusal("number_too_large"), number.symbol);
 		}
 	} else if (node instanceof ArgumentsContext) {
 		const [, second] = node
 			.argument()
-			.map((argument) => argument.OVER())
-			.filter((over) => over !== null);
+			.filter((argument) => argument.OVER() !== null);
 		if (second !== undefined) {
 			yield {
 				message: refusal("repeated_over"),
-				position: second.symbol.start,
+				position: second.start?.start ?? 0,
+				end: endOf(second),
 			};
 		}
 	}
@@ -220,7 +221,17 @@ function syntaxError(
 			mode,
 		),
 		position: found.start,
+		end: found.stop + 1,
 	};
+}
+
+function tokenRefusal(message: string, token: Token): SyntaxRefusal {
+	return { message, position: token.start, end: token.stop + 1 };
+}
+
+/** Where the text of a parse node ends, in code points, past its last token. */
+export function endOf(node: ParserRuleContext): number {
+	return (node.stop?.stop ?? -1) + 1;
 }
 
 function tokenName(type: number): string {

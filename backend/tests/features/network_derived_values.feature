@@ -107,7 +107,7 @@ Feature: A network's derived values
     Then the API answers 200
     When the results of network "baseline" of "acme" are fetched
     Then the API answers 200
-    And the results report the constraints [{"name": "gas_floor", "dual": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 10.0, "values": null}]}, "binding": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 1.0, "values": null}]}}]
+    And the results report the constraints [{"name": "gas_floor", "value": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 40.0, "values": null}]}, "slack": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 0.0, "values": null}]}, "dual": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 10.0, "values": null}]}, "binding": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 1.0, "values": null}]}}]
 
   Scenario: Derived values added, removed and changed are compared by name
     Given a running API against an empty versioned warehouse
@@ -154,18 +154,18 @@ Feature: A network's derived values
     When the derived values of the network are replaced with [{"name": "fine", "expression": "sum(Generator.p)"}, {"name": "broken", "expression": "<expression>"}]
     Then the API answers 422
     And the problem is a "invalid-derived-values"
-    And the refusal locates "body.derived_values.1.expression" at position <position>
+    And the refusal locates "body.derived_values.1.expression" from <position> to <end>
     And the refusal says "<message>"
     And the problem detail says "broken"
     And the network is still at the version that was remembered
 
     Examples:
-      | case                      | expression                 | position | message                                                    |
-      | a comparison              | sum(Generator.p) <= 5      | 17       | Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`. |
-      | an unknown attribute      | Generator.p_nim            | 10       | Generator.p_nim                                            |
-      | a measure of an attribute | supply(Generator.p)        | 0        | `supply` takes components, or nothing for all of them.     |
-      | a condition outside count | sum(Generator.p > 1)       | 4        | A condition can be used only inside `count`, `mean` or `where`. |
-      | where with no value       | where(Generator.p > 1)     | 0        | `where` takes a condition and one or two values.           |
+      | case                      | expression                 | position | end      | message                                                    |
+      | a comparison              | sum(Generator.p) <= 5      | 17       | 19       | Expected `+`, `-`, `*`, `/` or the end of the expression, but found `<=`. |
+      | an unknown attribute      | Generator.p_nim            | 10       | 15       | Generator.p_nim                                            |
+      | a measure of an attribute | supply(Generator.p)        | 0        | 19       | `supply` takes components, or nothing for all of them.     |
+      | a condition outside count | sum(Generator.p > 1)       | 4        | 19       | A condition can be used only inside `count`, `mean` or `where`. |
+      | where with no value       | where(Generator.p > 1)     | 0        | 22       | `where` takes a condition and one or two values.           |
 
   Scenario Outline: A list that is not a set of named derived values is refused, <case>
     Given a running API against an empty warehouse

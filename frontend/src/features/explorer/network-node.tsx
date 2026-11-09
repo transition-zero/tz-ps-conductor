@@ -3,6 +3,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { typeCounts } from "#/features/components/draft/draft";
+import {
+	useShownOlderVersion,
+	versionSearch,
+} from "#/features/components/older-version";
 import { useDraft } from "#/features/components/use-draft";
 import {
 	TreeCount,
@@ -236,6 +240,7 @@ function TypeItems({
 	changed: ReadonlyMap<string, number>;
 }) {
 	const [unfolded, setUnfolded] = useState(false);
+	const older = useShownOlderVersion(project, network.name, network.version_id);
 	const counts = network.component_counts ?? {};
 	const countOf = (type: ComponentTypeSummary) => counts[type.url_token] ?? 0;
 	const unused = types.filter(
@@ -265,6 +270,7 @@ function TypeItems({
 									name: network.name,
 									type: type.url_token,
 								}}
+								search={versionSearch(older)}
 							/>
 						}
 					>

@@ -1,7 +1,11 @@
+"""Each node's ``end`` is the code point just past its text, so ``text[start:end]`` is
+the node, where ``find_start`` gives ``start``. A name, an operator and a sense are each
+one ASCII token, so each ``*_end`` is its start plus its length."""
+
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 
@@ -57,14 +61,15 @@ class Filter:
     position: int
     operator: FilterOperator = FilterOperator.EQUAL
     step: str | None = None
+    end: int = field(kw_only=True)
 
 
 @dataclass(frozen=True)
 class Quantity:
     """``component_type[filters].attribute``, or ``component_type[filters].step.attribute``
     one step through a reference. The names are opaque here: the framework decides what
-    each, and each filter key, means. ``position`` is where the reference starts; each
-    other position is where its name starts."""
+    each, and each filter key, means. ``position`` is where the reference starts and
+    ``end`` is where that ends; each other position is where its name starts."""
 
     component_type: str
     filters: tuple[Filter, ...]
@@ -74,11 +79,26 @@ class Quantity:
     attribute_position: int
     step: str | None = None
     step_position: int | None = None
+    end: int = field(kw_only=True)
 
     @property
     def name(self) -> str:
         steps = (self.component_type, self.step, self.attribute)
         return ".".join(step for step in steps if step is not None)
+
+    @property
+    def component_type_end(self) -> int:
+        return self.component_type_position + len(self.component_type)
+
+    @property
+    def attribute_end(self) -> int:
+        return self.attribute_position + len(self.attribute)
+
+    @property
+    def step_end(self) -> int | None:
+        if self.step is None or self.step_position is None:
+            return None
+        return self.step_position + len(self.step)
 
 
 @dataclass(frozen=True)
@@ -88,18 +108,25 @@ class Selection:
     component_type: str
     filters: tuple[Filter, ...]
     position: int
+    end: int = field(kw_only=True)
+
+    @property
+    def component_type_end(self) -> int:
+        return self.position + len(self.component_type)
 
 
 @dataclass(frozen=True)
 class Number:
     value: float
     position: int
+    end: int = field(kw_only=True)
 
 
 @dataclass(frozen=True)
 class Negation:
     operand: Expression
     position: int
+    end: int = field(kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -110,6 +137,11 @@ class Operation:
     left: Expression
     right: Expression
     position: int
+    end: int = field(kw_only=True)
+
+    @property
+    def operator_end(self) -> int:
+        return self.position + len(self.operator)
 
 
 @dataclass(frozen=True)
@@ -122,6 +154,13 @@ class Call:
     position: int
     over: str | None = None
     over_position: int | None = None
+    end: int = field(kw_only=True)
+
+    @property
+    def over_end(self) -> int | None:
+        if self.over is None or self.over_position is None:
+            return None
+        return self.over_position + len(self.over)
 
 
 @dataclass(frozen=True)
@@ -132,6 +171,11 @@ class Comparison:
     left: Expression
     right: Expression
     position: int
+    end: int = field(kw_only=True)
+
+    @property
+    def operator_end(self) -> int:
+        return self.position + len(self.comparator)
 
 
 @dataclass(frozen=True)
@@ -142,12 +186,18 @@ class LogicalOperation:
     left: Expression
     right: Expression
     position: int
+    end: int = field(kw_only=True)
+
+    @property
+    def operator_end(self) -> int:
+        return self.position + len(self.operator)
 
 
 @dataclass(frozen=True)
 class LogicalNot:
     operand: Expression
     position: int
+    end: int = field(kw_only=True)
 
 
 Condition = Comparison | LogicalOperation | LogicalNot
@@ -161,6 +211,10 @@ class ParsedConstraint:
     sense: Sense
     right: Expression
     sense_position: int
+
+    @property
+    def sense_end(self) -> int:
+        return self.sense_position + len(self.sense)
 
 
 def iterate_references(parsed: ParsedConstraint | Expression) -> Iterator[Quantity | Selection]:

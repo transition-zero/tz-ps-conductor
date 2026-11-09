@@ -16,6 +16,8 @@ from tz_ps_models import (
     ObjectKey,
     build_constraint_binding_key,
     build_constraint_dual_key,
+    build_constraint_slack_key,
+    build_constraint_value_key,
 )
 from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies, SolveRequest
 from tz_ps_solver_pypsa._custom_constraints import add_compiled_constraints, compile_constraints
@@ -201,6 +203,85 @@ def test_a_slack_constraint_reports_a_zero_dual_and_that_it_does_not_bind(
     # Assert
     assert metadata[build_constraint_binding_key("loose")] is False
     assert metadata[build_constraint_dual_key("loose")] == pytest.approx(0.0, abs=1e-9)
+
+
+@requires_pypsa
+def test_a_single_row_cap_reports_its_value_and_the_room_below_it(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    loose = ("loose", 'sum(Generator[carrier="solar"].p_nom) <= 100000')
+
+    # Act
+    written = _solve(build_three_node_network(loose))
+
+    # Assert
+    solar = _whole_horizon_output(written, "Generator", "sa_solar", "p_nom_opt")
+    assert solar > 100.0
+    metadata = _metadata(written)
+    assert metadata[build_constraint_value_key("loose")] == pytest.approx(solar, abs=1e-6)
+    assert metadata[build_constraint_slack_key("loose")] == pytest.approx(100000 - solar, abs=1e-6)
+
+
+@requires_pypsa
+def test_a_single_row_floor_reports_the_room_above_it(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    floor = ("floor", 'sum(Generator[carrier="solar"].p_nom) >= 10')
+
+    # Act
+    written = _solve(build_three_node_network(floor))
+
+    # Assert
+    solar = _whole_horizon_output(written, "Generator", "sa_solar", "p_nom_opt")
+    slack = _metadata(written)[build_constraint_slack_key("floor")]
+    assert slack == pytest.approx(solar - 10, abs=1e-6)
+    assert slack > 100.0
+
+
+_GAS_LIMITS = (
+    {
+        "component_type": "GlobalConstraint",
+        "name": "gas_floor",
+        "type": "tech_capacity_expansion_limit",
+        "carrier_attribute": "gas",
+        "sense": ">=",
+        "constant": 10.0,
+    },
+    {
+        "component_type": "GlobalConstraint",
+        "name": "gas_room",
+        "type": "tech_capacity_expansion_limit",
+        "carrier_attribute": "gas",
+        "sense": "<=",
+        "constant": 100000.0,
+    },
+)
+
+
+@requires_pypsa
+def test_a_global_constraint_reports_its_value_slack_dual_and_binding(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Act
+    written = _solve(build_three_node_network(extra=_GAS_LIMITS))
+
+    # Assert
+    metadata = _metadata(written)
+    gas = _whole_horizon_output(written, "Generator", "vic_gas", "p_nom_opt")
+    assert gas == pytest.approx(10.0, abs=1e-6)
+    assert metadata[build_constraint_value_key("gas_floor", is_global=True)] == pytest.approx(10.0)
+    assert metadata[build_constraint_slack_key("gas_floor", is_global=True)] == pytest.approx(
+        0.0, abs=1e-6
+    )
+    assert metadata[build_constraint_binding_key("gas_floor", is_global=True)] is True
+    assert metadata[build_constraint_dual_key("gas_floor", is_global=True)] > 0.0
+    assert metadata[build_constraint_slack_key("gas_room", is_global=True)] == pytest.approx(
+        100000.0 - gas, abs=1e-6
+    )
+    assert metadata[build_constraint_binding_key("gas_room", is_global=True)] is False
+    assert build_constraint_value_key("gas_floor") not in metadata
 
 
 @requires_pypsa
@@ -787,11 +868,11 @@ def test_a_mean_over_time_is_the_weighted_sum_over_the_count(
 
 
 @requires_pypsa
-def test_hours_is_the_horizon_s_hours(
+def test_total_timestep_weight_is_the_sum_of_the_snapshot_weightings(
     build_three_node_network: Callable[..., NetworkModel],
 ) -> None:
     # Arrange
-    floor = ("floor", 'sum(Generator["vic_wind"].p) >= 10 * hours()')
+    floor = ("floor", 'sum(Generator["vic_wind"].p) >= 10 * total_timestep_weight()')
 
     # Act
     written = _solve(build_three_node_network(floor))
@@ -927,6 +1008,44 @@ def test_a_per_component_constraint_reports_each_component_s_dual(
     # Assert
     assert [(held[0], held[1], held[2]) for held in rows] == [("Generator", "vic_gas", None)]
     assert rows[0][3] > 1.0
+
+
+@requires_pypsa
+def test_a_per_component_constraint_reports_each_component_s_value_and_slack(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    floor = ("gas_floor", 'Generator[carrier="gas"].p_nom >= 100')
+    written = _solve_keeping_run_values(build_three_node_network(floor))
+    gas = _whole_horizon_output(written, "Generator", "vic_gas", "p_nom_opt")
+
+    # Act
+    values = _constraint_rows(written, "value", "gas_floor")
+    slacks = _constraint_rows(written, "slack", "gas_floor")
+
+    # Assert
+    assert [held[:3] for held in values + slacks] == [("Generator", "vic_gas", None)] * 2
+    assert values[0][3] == pytest.approx(gas, abs=1e-6)
+    assert slacks[0][3] == pytest.approx(gas - 100, abs=1e-6)
+
+
+@requires_pypsa
+def test_a_per_timestep_constraint_reports_a_value_and_slack_per_snapshot_and_their_total(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    written = _solve_keeping_run_values(build_three_node_network(_HOURLY_WIND))
+    wind = _series_of(written, "Generator", "p", "vic_wind")
+    bounds = [0.3 * (vic + sa) for vic, sa in zip(_VIC_LOAD, _SA_LOAD, strict=True)]
+
+    # Act
+    values = [held[3] for held in _constraint_rows(written, "value", "hourly_wind")]
+    slacks = [held[3] for held in _constraint_rows(written, "slack", "hourly_wind")]
+
+    # Assert
+    assert values == pytest.approx([sum(wind), *wind], abs=1e-6)
+    expected = [held - bound for held, bound in zip(wind, bounds, strict=True)]
+    assert slacks == pytest.approx([sum(expected), *expected], abs=1e-6)
 
 
 @requires_pypsa

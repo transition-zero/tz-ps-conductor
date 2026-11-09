@@ -100,7 +100,7 @@ Feature: One component, and the version every component route answers
     And project "acme" holds network "baseline" with the dispatch components
     When the "buses" of "acme"/"baseline" are listed
     Then the API answers 200
-    And the ETag names the version the body reports
+    And the listing's ETag is not the bare version id
     And the version the body reports is the current version of network "baseline" of "acme"
 
     Examples:

@@ -67,8 +67,6 @@
 
 /* The same in both modes: sizes, elevation, motion and layering. */
 @theme {
-	--spacing-control: 2.5rem;
-	--spacing-control-sm: 1.625rem;
 	--spacing-row: 3.25rem;
 	--spacing-header: 4rem;
 	--spacing-shell-top: 3rem;
@@ -82,7 +80,8 @@
 	--z-index-overlay: 50;
 }
 
-:root {
+:root,
+.light {
 	color-scheme: light;
 	--float-shadow:
 		0 0 0 1px rgb(28 25 23 / 4%), 0 2px 6px rgb(28 25 23 / 4%),

@@ -2,74 +2,57 @@ import { createContext, useContext, useEffect, useState } from "react";
 
 export type Theme = "dark" | "light" | "system";
 
-type ThemeProviderProps = {
-	children: React.ReactNode;
-	defaultTheme?: Theme;
-	storageKey?: string;
-};
-
 type ThemeProviderState = {
 	theme: Theme;
 	setTheme: (theme: Theme) => void;
 };
 
-const initialState: ThemeProviderState = {
-	theme: "system",
-	setTheme: () => null,
-};
+// index.html repeats this key and the "system" default to set the class before paint.
+const STORAGE_KEY = "vite-ui-theme";
 
-const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
+const ThemeProviderContext = createContext<ThemeProviderState | undefined>(
+	undefined,
+);
 
-export function ThemeProvider({
-	children,
-	defaultTheme = "system",
-	storageKey = "vite-ui-theme",
-	...props
-}: ThemeProviderProps) {
-	const [theme, setTheme] = useState<Theme>(
-		() => (localStorage.getItem(storageKey) as Theme) || defaultTheme,
-	);
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
+	const [theme, setTheme] = useState<Theme>(() => {
+		try {
+			const stored = localStorage.getItem(STORAGE_KEY);
+			return stored === "dark" || stored === "light" || stored === "system"
+				? stored
+				: "system";
+		} catch {
+			return "system";
+		}
+	});
 
 	useEffect(() => {
 		const root = window.document.documentElement;
-
-		root.classList.remove("light", "dark");
-
-		if (theme === "system") {
-			const systemTheme = window.matchMedia("(prefers-color-scheme: dark)")
-				.matches
-				? "dark"
-				: "light";
-
-			root.classList.add(systemTheme);
-			return;
-		}
-
-		root.classList.add(theme);
-	}, [theme]);
-
-	useEffect(() => {
-		if (theme !== "system") return;
 		const query = window.matchMedia("(prefers-color-scheme: dark)");
-		const onChange = () => {
-			const root = window.document.documentElement;
+		const apply = () => {
+			const dark = theme === "dark" || (theme === "system" && query.matches);
 			root.classList.remove("light", "dark");
-			root.classList.add(query.matches ? "dark" : "light");
+			root.classList.add(dark ? "dark" : "light");
 		};
-		query.addEventListener("change", onChange);
-		return () => query.removeEventListener("change", onChange);
+
+		apply();
+		if (theme !== "system") return;
+		query.addEventListener("change", apply);
+		return () => query.removeEventListener("change", apply);
 	}, [theme]);
 
 	const value = {
 		theme,
 		setTheme: (theme: Theme) => {
-			localStorage.setItem(storageKey, theme);
+			try {
+				localStorage.setItem(STORAGE_KEY, theme);
+			} catch {}
 			setTheme(theme);
 		},
 	};
 
 	return (
-		<ThemeProviderContext.Provider {...props} value={value}>
+		<ThemeProviderContext.Provider value={value}>
 			{children}
 		</ThemeProviderContext.Provider>
 	);
