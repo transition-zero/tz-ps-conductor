@@ -57,6 +57,9 @@ import type { ExtendedFloat } from './extendedFloat.ts';
 /**
  * Each snapshot weighting by name, with one value for each snapshot, in axis
  * order. A name the framework declares and this leaves out is 1 at every
- * snapshot.
+ * snapshot. A weighting must be a finite number of 0 or more. The values are
+ * `ExtendedFloat` only so that `"NaN"` and `"Infinity"` reach the weightings
+ * check, which refuses them with `/problems/invalid-snapshot-weightings`, as
+ * it refuses a negative value.
  */
 export interface WeightingValuesByName {[key: string]: ExtendedFloat[]}
