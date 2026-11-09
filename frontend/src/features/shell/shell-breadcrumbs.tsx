@@ -6,7 +6,6 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import type { ReactElement, ReactNode } from "react";
-import { useIsBetaOn } from "#/features/beta/beta-mode";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { workflowRunName } from "#/features/workflow-runs/workflow-run-status";
@@ -45,7 +44,6 @@ export function ShellBreadcrumbs() {
 	});
 	const workflowRun = matchRoute({ to: "/workflow-runs/$id" });
 	const isNetworkRun = id !== undefined && workflowRun === false;
-	const isWorkflowsOn = useIsBetaOn("workflows");
 
 	return (
 		<Breadcrumb>
@@ -68,9 +66,7 @@ export function ShellBreadcrumbs() {
 						<CrumbPage>{id}</CrumbPage>
 					</Crumb>
 				)}
-				{workflowRun !== false && isWorkflowsOn && (
-					<WorkflowRunCrumbs id={workflowRun.id} />
-				)}
+				{workflowRun !== false && <WorkflowRunCrumbs id={workflowRun.id} />}
 				{project !== undefined && (
 					<Crumb>
 						<PickerCrumb

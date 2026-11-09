@@ -18,7 +18,6 @@ test.describe("a project with one workflow run", () => {
 			network: "iberia-base",
 		});
 		const id = await runRaiseGas(server, project, network);
-		await page.addInitScript(() => localStorage.setItem("composer.beta", "on"));
 
 		// Act
 		await page.goto(`/workflow-runs/${id}`);

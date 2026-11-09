@@ -15,6 +15,7 @@ import {
 	TreeToggle,
 	useOpenWhen,
 } from "#/features/explorer/tree";
+import { WorkflowNodes } from "#/features/explorer/workflow-nodes";
 import {
 	NewNetworkDialog,
 	type NewNetworkMode,
@@ -261,6 +262,7 @@ function ProjectNode({
 							currentType={currentType}
 						/>
 					))}
+					<WorkflowNodes project={name} />
 				</SidebarMenuSub>
 			)}
 		</SidebarMenuItem>

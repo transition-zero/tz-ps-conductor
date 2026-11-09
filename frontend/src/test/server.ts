@@ -30,6 +30,7 @@ import {
 	getGetWorkflowRunGraphMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunsMockHandler,
+	getListWorkflowsMockHandler,
 	getWorkflowRunsMock,
 } from "#/sdk/generated/workflow-runs/workflow-runs.msw";
 import {
@@ -41,6 +42,7 @@ import {
 	pypsaConstraintVocabulary,
 	pypsaSolveOptions,
 	runPage,
+	workflowPage,
 	workflowRunGraph,
 	workflowRunNodes,
 	workflowRunPage,
@@ -87,6 +89,7 @@ export const server = setupServer(
 	getGetWorkflowRunGraphMockHandler(workflowRunGraph("3f2a9c0d5e")),
 	// The generated statuses name random steps; these are the graph's above.
 	getListWorkflowRunNodesMockHandler(workflowRunNodes()),
+	getListWorkflowsMockHandler(workflowPage([])),
 	// The generated log has random lines and cursors, and the Log tab polls it until
 	// it is complete; a run here has written nothing.
 	getGetRunLogMockHandler({
