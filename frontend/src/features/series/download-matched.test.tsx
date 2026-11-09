@@ -38,6 +38,7 @@ import {
 	WIDE_SERIES,
 } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const downloads = captureDownloads();
 
@@ -268,4 +269,22 @@ test("a refused download shows the server's reason in a toast and saves no file"
 		await screen.findByText("network 'iberia-base' holds no version 'v-7'"),
 	).toBeInTheDocument();
 	expect(downloads).toEqual([]);
+});
+
+test("Download CSV of an input sends no results_downloaded", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSet();
+	serveSeriesCsv(() => WIDE_SERIES.csv);
+	await renderSet();
+
+	// Act
+	await userEvent.click(await matchedButton());
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	expect(track).not.toHaveBeenCalledWith(
+		"results_downloaded",
+		expect.anything(),
+	);
 });

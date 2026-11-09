@@ -7,6 +7,7 @@ import { problemResponse } from "#/test/problem";
 import { screen, userEvent, waitFor, within } from "#/test/render";
 import { arrangeSeries, LABELS, openSheet, serveSeries } from "#/test/series";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 const SERIES =
 	"*/projects/:project/networks/:name/series/generators/p_max_pu/:component";
@@ -563,4 +564,56 @@ test("the preview's y range fits the file's points in the visible window, not th
 	const [, high] = String(chart.dataset.yRange).split(",").map(Number);
 	expect(high).toBeGreaterThan(2);
 	expect(high).toBeLessThan(10);
+});
+
+test("a loaded file sends series_uploaded once, with the component type and no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSeries({ version: "v-9", timesteps: HOURS });
+	captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	await choose(dialog, THREE_HOURLY_2019);
+	await pick(dialog, "Value column", "ES_south_pv");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Load 6 values" }));
+
+	// Assert
+	await screen.findByText("Loaded p_max_pu for ES1-ccgt.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("series_uploaded", {
+		component_type: "generators",
+	});
+});
+
+test("a load the server reports as not created sends nothing", async () => {
+	// Arrange
+	const track = startUserpilot();
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	captureWrites(() =>
+		HttpResponse.json({
+			version_id: "v-9",
+			version_number: 9,
+			title: "update series",
+			created_at: "2026-10-11T08:00:00Z",
+			created: false,
+			changed: [],
+			unchanged: [
+				{ type: "generators", attribute: "p_max_pu", component: "ES1-solar" },
+			],
+		}),
+	);
+	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
+	await choose(
+		dialog,
+		["utc_time,pv", ...LABELS.map((label) => `${label},1`)].join("\n"),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
+
+	// Assert
+	await screen.findByText("Nothing changed.");
+	expect(track).not.toHaveBeenCalled();
 });

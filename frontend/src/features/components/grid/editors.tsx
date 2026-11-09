@@ -30,7 +30,7 @@ import {
 	helpersFor,
 } from "../field-helper";
 import { type NetworkScope, ReferenceCommand } from "../reference-command";
-import { componentRowsQueryOptions } from "../rows/component-rows";
+import { componentRowsWithOutputsQueryOptions } from "../rows/component-rows";
 import { useDraft } from "../use-draft";
 import { isNumeric, referenceTargets } from "./grid-fields";
 import { useEditScope } from "./grid-scope";
@@ -294,7 +294,11 @@ export function ReferenceEditor({ row, colId, close }: EditorProps) {
 export function NameEditor({ row, colId, close, cell }: EditorProps) {
 	const { context } = useEditScope(colId);
 	const { data } = useSuspenseQuery(
-		componentRowsQueryOptions(context.project, context.network, context.type),
+		componentRowsWithOutputsQueryOptions(
+			context.project,
+			context.network,
+			context.type,
+		),
 	);
 	const draft = useDraft(context.project, context.network);
 	const rows = overlayRows(

@@ -32,6 +32,8 @@ from tz_ps_durable_runner.runtime import (
 )
 from tz_ps_models import NewVersionTarget, RecordResult, StoredVersionInput
 
+IMPORT_QUEUE_POLL_SECONDS = 0.1
+
 _TIMEOUT_SECONDS = 30.0
 
 # The doubles come from conftest as classes: a test module cannot import them by
@@ -287,5 +289,21 @@ def test_a_launched_runtime_beats_in_the_jobs_database(
 
         # Assert
         assert runtime.heartbeats.list_live_executor_ids(since=launched) == [DBOS.executor_id]
+    finally:
+        stop_durable_runtime()
+
+
+def test_the_import_queue_is_checked_ten_times_a_second(
+    runtime_for: Any, recording_work: WorkFactory
+) -> None:
+    # Arrange
+    start_durable_runtime(runtime_for(recording_work()))
+    try:
+        # Act
+        queue = DBOS.retrieve_queue(IMPORT_QUEUE_NAME)
+
+        # Assert
+        assert queue is not None
+        assert queue.polling_interval_sec == IMPORT_QUEUE_POLL_SECONDS
     finally:
         stop_durable_runtime()

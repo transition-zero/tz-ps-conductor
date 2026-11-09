@@ -1,13 +1,13 @@
-import { WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
-import { nameInUse, nameRefusal } from "#/features/forms/names";
+import { nameRefusal } from "#/features/forms/names";
 import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { syntaxRefusal } from "#/lib/expressions/syntax";
 import type { Constraint } from "#/sdk/generated/model/constraint";
@@ -34,43 +34,22 @@ import {
 } from "#/ui/components/dialog";
 import { Field, FieldError, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
+import { CheckWarnings } from "./check-warnings";
 import {
 	constraintCheckQueryOptions,
 	describeMatches,
-	errorsOf,
+	draftList,
 	useDebounced,
-	warningsOf,
 } from "./constraint-check";
 import { ConstraintEditor } from "./constraint-editor";
+import { type Refused, useExpressionProblems } from "./expression-problems";
+import { ExpressionReference } from "./expression-reference";
 
 type ConstraintField = "name" | "description" | "expression";
 
 interface Base {
 	version: Network["version_id"];
 	constraints: Constraint[];
-}
-
-interface Refused {
-	expression: string;
-	position: number;
-}
-
-// The list a check is sent, with the draft at `at` under a name no other constraint
-// holds in any case, so a name still being typed cannot make the whole check a 422.
-function draftList(
-	constraints: readonly Constraint[],
-	at: number,
-	draft: { name: string; expression: string },
-): Constraint[] {
-	const others = constraints.filter((_, index) => index !== at);
-	const taken = others.map(({ name }) => name);
-	let name = draft.name.trim() || "Draft";
-	for (let suffix = 2; nameInUse(name, taken) !== undefined; suffix += 1) {
-		name = `Draft ${suffix}`;
-	}
-	const list = constraints.slice();
-	list[at] = { name, expression: draft.expression };
-	return list;
 }
 
 export function ConstraintDialog({
@@ -130,6 +109,8 @@ function ConstraintForm({
 	const [reloadError, setReloadError] = useState<string | undefined>(undefined);
 	const { refusal, reset, show, clear } = useRefusal<ConstraintField>();
 	const [refused, setRefused] = useState<Refused | undefined>(undefined);
+	const [cursor, setCursor] = useState(0);
+	const readingId = useId();
 	const write = useWriteNetworkConstraints({
 		request: { headers: ifMatch(base.version) },
 	});
@@ -194,18 +175,28 @@ function ConstraintForm({
 					});
 				} catch (error) {
 					const problem = readProblem(error);
+					if (problem?.status === 422 || problem?.status === 409) {
+						track("save_refused", {
+							what: "constraints",
+							reason: problemSlug(problem),
+						});
+					}
 					if (
 						problem !== undefined &&
 						problemSlug(problem) === "precondition-failed"
 					) {
 						setStale(true);
 					} else {
-						const position = problem?.errors?.find(
+						const failing = problem?.errors?.find(
 							({ location }) =>
 								location === `body.constraints.${at}.expression`,
-						)?.position;
-						if (position !== undefined) {
-							setRefused({ expression: value.expression, position });
+						);
+						if (failing?.position !== undefined) {
+							setRefused({
+								expression: value.expression,
+								position: failing.position,
+								end: failing.end ?? null,
+							});
 						}
 						const located = mapProblem(error, [
 							`constraints.${at}.name`,
@@ -224,6 +215,7 @@ function ConstraintForm({
 					}
 					return;
 				}
+				track("constraints_saved", { count: constraints.length });
 				await settle(queryClient, network);
 				toast.success(`Saved constraint ${next.name}.`);
 				onDone();
@@ -256,8 +248,6 @@ function ConstraintForm({
 				: syntaxRefusal(checking.expression),
 		[checking.expression],
 	);
-	const syntax =
-		checking.expression === expression ? settledRefusal : undefined;
 	const check = useQuery({
 		...constraintCheckQueryOptions(network, sent),
 		enabled:
@@ -271,14 +261,16 @@ function ConstraintForm({
 		check.isSuccess
 			? check.data.constraints[at]
 			: undefined;
-	const checkError =
-		syntax ??
-		(checked === undefined ? undefined : errorsOf(checked.problems)[0]);
-	const warnings = checked === undefined ? [] : warningsOf(checked.problems);
-	const underlineAt =
-		refused !== undefined && refused.expression === expression
-			? refused.position
-			: (checkError?.position ?? undefined);
+	const problems = useExpressionProblems({
+		network,
+		mode: "constraint",
+		vocabulary: quantities,
+		expression,
+		cursor,
+		refused,
+		problems: checked?.problems,
+		evaluation: undefined,
+	});
 
 	return (
 		<form
@@ -372,10 +364,7 @@ function ConstraintForm({
 							<FieldLabel htmlFor="constraint-expression">
 								Expression
 							</FieldLabel>
-							<FieldControl
-								error={message ?? checkError?.message}
-								place="top-end"
-							>
+							<FieldControl error={message ?? problems.error} place="top-end">
 								<ConstraintEditor
 									id="constraint-expression"
 									network={network}
@@ -386,25 +375,13 @@ function ConstraintForm({
 										clear("expression");
 										field.handleChange(next);
 									}}
-									problemAt={underlineAt}
+									onCursorChange={setCursor}
+									aria-describedby={readingId}
+									underlines={problems.located}
+									unknown={problems.unknown}
 								/>
 							</FieldControl>
-							{warnings.length > 0 && (
-								<ul aria-label="Warnings" className="grid gap-1 text-sm">
-									{warnings.map((warning) => (
-										<li
-											key={`${warning.position}:${warning.message}`}
-											className="flex items-start gap-1 text-warning"
-										>
-											<WarningIcon
-												aria-hidden
-												className="mt-0.5 size-4 shrink-0 text-warning-accent"
-											/>
-											{warning.message}
-										</li>
-									))}
-								</ul>
-							)}
+							<CheckWarnings warnings={problems.warnings} />
 							{checked !== undefined && checked.quantities.length > 0 && (
 								<ul
 									aria-label="Matches"
@@ -417,6 +394,14 @@ function ConstraintForm({
 									))}
 								</ul>
 							)}
+							<ExpressionReference
+								network={network}
+								mode="constraint"
+								text={field.state.value}
+								cursor={cursor}
+								id={readingId}
+								problem={problems.atCursor}
+							/>
 						</Field>
 					);
 				}}

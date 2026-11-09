@@ -65,6 +65,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+	delete window.userpilot;
 	// Sonner keeps its toasts in a module-level store that outlives the Toaster.
 	toast.dismiss();
 	cleanup();

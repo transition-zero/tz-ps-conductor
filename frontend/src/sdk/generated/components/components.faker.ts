@@ -75,7 +75,15 @@ export const getEditComponentsResponseMock = (overrideResponse: Partial<Extract<
 
 export const getListComponentsResponseMock = (overrideResponse: Partial<Extract<ComponentPage, object>> = {}): ComponentPage => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.string.alpha({length: {min: 1, max: 20}}), name: faker.string.alpha({length: {min: 1, max: 20}}), unmapped: faker.helpers.arrayElement([{
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.datatype.boolean(),faker.number.int(),faker.number.float({fractionDigits: 2}),faker.string.alpha({length: {min: 10, max: 20}}),])
-      }, undefined])})), total: faker.number.int(), limit: faker.helpers.arrayElement([faker.number.int(), null]), offset: faker.number.int(), ...overrideResponse})
+      }, undefined])})), total: faker.number.int(), limit: faker.helpers.arrayElement([faker.number.int(), null]), offset: faker.number.int(), outputs: faker.helpers.arrayElement([{status: faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), values: {
+        [faker.string.alphanumeric(5)]: {
+        [faker.string.alphanumeric(5)]: faker.number.float({fractionDigits: 2})
+      }
+      }, series: {
+        [faker.string.alphanumeric(5)]: {
+        [faker.string.alphanumeric(5)]: faker.number.int()
+      }
+      }}, undefined]), ...overrideResponse})
 
 export const getCreateComponentResponseComponentBodyMock = (overrideResponse: Partial<ComponentBody> = {}): ComponentBody => ({...{component_type: faker.string.alpha({length: {min: 1, max: 20}}), name: faker.string.alpha({length: {min: 1, max: 20}}), unmapped: faker.helpers.arrayElement([{
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.datatype.boolean(),faker.number.int(),faker.number.float({fractionDigits: 2}),faker.string.alpha({length: {min: 10, max: 20}}),])

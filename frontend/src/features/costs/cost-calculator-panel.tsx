@@ -1,7 +1,7 @@
 import { CalculatorIcon } from "@phosphor-icons/react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { withoutGrouping } from "#/features/components/grid/values";
-import { spanOf, stepWords } from "#/features/networks/timesteps";
+import { axisStep, stepWords } from "#/features/networks/timesteps";
 import { formatNumber } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Button } from "#/ui/components/button";
@@ -114,7 +114,7 @@ function stepNote(timesteps: readonly string[]): string | undefined {
 	if (timesteps.length < 2) {
 		return undefined;
 	}
-	const span = spanOf(timesteps);
+	const span = axisStep(timesteps);
 	if (span?.every === "1" && span.unit === "hours") {
 		return undefined;
 	}

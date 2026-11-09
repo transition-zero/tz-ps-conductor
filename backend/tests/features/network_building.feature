@@ -79,7 +79,7 @@ Feature: Building a network with one name per component operation
     Given an empty PyPSA network "n"
     When set_timesteps(pd.date_range("2025-01-01", periods=3, freq="h")) runs
     Then the call returns network "n"
-    And network "n" has the timesteps "2025-01-01T00:00:00", "2025-01-01T01:00:00" and "2025-01-01T02:00:00"
+    And network "n" has the timesteps "2025-01-01 00:00:00", "2025-01-01 01:00:00" and "2025-01-01 02:00:00"
 
   Scenario: Assigning the timesteps still sets them
     Given an empty PyPSA network "n"

@@ -15,3 +15,16 @@ export function componentRowsQueryOptions(
 		version === undefined ? undefined : { version },
 	);
 }
+
+// The rows with the outputs of their solve beside them; without a version, the latest.
+export function componentRowsWithOutputsQueryOptions(
+	project: string,
+	network: string,
+	type: string,
+	version?: string,
+) {
+	return getListComponentsSuspenseQueryOptions(project, network, type, {
+		outputs: true,
+		...(version === undefined ? {} : { version }),
+	});
+}

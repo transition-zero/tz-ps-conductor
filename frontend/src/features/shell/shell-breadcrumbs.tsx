@@ -37,6 +37,10 @@ export function ShellBreadcrumbs() {
 	const comparing = matchRoute({
 		to: "/projects/$project/networks/$name/versions/compare",
 	});
+	const statistics = matchRoute({
+		to: "/projects/$project/networks/$name/statistics",
+	});
+	const comparingRuns = matchRoute({ to: "/runs/compare" }) !== false;
 	const seriesSet = matchRoute({
 		to: "/projects/$project/networks/$name/components/$type/series",
 	});
@@ -45,10 +49,14 @@ export function ShellBreadcrumbs() {
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
-					{id !== undefined ? (
-						<span className="px-2 py-1 font-semibold text-foreground">
+					{pathname === "/runs" ? (
+						<CrumbPage>Runs</CrumbPage>
+					) : id !== undefined || comparingRuns ? (
+						<BreadcrumbLink
+							render={<Link to="/runs" activeOptions={{ exact: true }} />}
+						>
 							Runs
-						</span>
+						</BreadcrumbLink>
 					) : pathname === "/projects" ? (
 						<CrumbPage>Projects</CrumbPage>
 					) : (
@@ -60,6 +68,11 @@ export function ShellBreadcrumbs() {
 				{id !== undefined && (
 					<Crumb>
 						<CrumbPage>{id}</CrumbPage>
+					</Crumb>
+				)}
+				{comparingRuns && (
+					<Crumb>
+						<CrumbPage>Compare</CrumbPage>
 					</Crumb>
 				)}
 				{project !== undefined && (
@@ -82,7 +95,7 @@ export function ShellBreadcrumbs() {
 						<PickerCrumb
 							label={name}
 							link={
-								type === undefined && !versions ? undefined : (
+								type === undefined && !versions && !statistics ? undefined : (
 									<Link
 										to="/projects/$project/networks/$name"
 										params={{ project, name }}
@@ -111,6 +124,11 @@ export function ShellBreadcrumbs() {
 						) : (
 							<CrumbPage>Versions</CrumbPage>
 						)}
+					</Crumb>
+				)}
+				{project !== undefined && name !== undefined && statistics && (
+					<Crumb>
+						<CrumbPage>Statistics</CrumbPage>
 					</Crumb>
 				)}
 				{project !== undefined && name !== undefined && comparing && (

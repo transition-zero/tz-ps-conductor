@@ -1,7 +1,7 @@
 name: Lint
 
 # The root `make lint` covers the whole repo — repo-wide hooks, backend
-# ruff/mypy, and frontend and desktop biome — so this runs with no `paths:` filter. That is
+# ruff/mypy, and frontend, frontend-next and desktop biome — so this runs with no `paths:` filter. That is
 # also what lets it be a required status check: a path-filtered job would stay
 # pending forever on a PR that misses its filter.
 # The pull_request trigger carries no `branches:` filter, so a PR onto a feature
@@ -66,7 +66,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: |
             frontend/pnpm-lock.yaml
@@ -78,6 +78,19 @@ jobs:
 
       - name: Install desktop dependencies
         working-directory: desktop
+        run: pnpm install --frozen-lockfile
+
+      # frontend-next follows each new LTS while the others stay on Node 22. This
+      # setup comes last, so `make lint` runs every tree's Biome on it.
+      - name: Set up Node for frontend-next
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: frontend-next/pnpm-lock.yaml
+
+      - name: Install frontend-next dependencies
+        working-directory: frontend-next
         run: pnpm install --frozen-lockfile
 
       - name: Lint

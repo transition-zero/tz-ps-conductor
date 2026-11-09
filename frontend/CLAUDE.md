@@ -55,16 +55,21 @@ at their locked versions during the add, so the lockfile changes only by it.
 | `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
 | `src/test`     | anything                                     |
 
-`pnpm check:boundaries` enforces these, in `make lint`; each violation names its rule.
+`biome.json` holds the `src/ui`, `src/sdk`, `src/lib` and `src/features` rows as one
+`noRestrictedImports` override each. Change a row there and in this table together.
 
+- **An override replaces the top-level `noRestrictedImports` list rather than adding to
+  it,** so each override repeats the global bans. A new global ban goes in every one.
+- **The overrides see only `#/` and `@/` paths.** Cross a layer through an alias; a
+  relative import that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
   own layer's row: a `src/ui` test may not mock `src/sdk`.
 - `src/ui` and `src/sdk` import nothing outside themselves, nor outside `src/`. They are
   packages in waiting; keep them extractable by `git mv`.
 - `src/ui` holds no data fetching and no domain types. A component that knows about a
   `Network`, a `Run` or a `Component` belongs in `src/features`.
-- A new directory under `src/` is not a layer until `scripts/check-boundaries.ts` lists
-  it. Change a rule there and in this table together.
+- A new directory under `src/` is not a layer until it has a row here and, if it is
+  restricted, an override.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`; tests
   import `gridTestId` from `#/lib/data-grid/testing`.
 - `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.
@@ -147,7 +152,7 @@ Route loaders prefetch; components read from the cache.
   through `useFileDrop` on its `DialogContent`, ignoring a drop while the form submits.
   A drop goes through the same field and validator as the picker.
 - **`NetworkDrop` takes a `.nc` dropped on the window, and its header comment says
-  where.** The component type page takes window drops of its own, `.csv` and `.json`
+  where.** The component type page takes window drops of its own, `.csv`
   only, so a `.nc` dropped there is refused.
 - **A dialog opened from more than one place has one host in `ShellLayout`,** opened
   through a module store read with `useSyncExternalStore`, as `ImportNetworksHost` is.
@@ -218,6 +223,11 @@ them is a review finding. Paths are under `src/`.
 | Saving a `Blob` as a file | `saveFile` | `lib/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
+| A read-only grid of values, as tall as its rows up to ten, then scrolling; a column of values scaled by a divisor or formatted its own way, sorted by number, or of a key with a gap as "—"; a grid of values by shape, by component or by timestep, whose value over both shows a chosen component's timesteps | `ValuesGrid`, `valueColumn`, `keyColumn`, `ShapedGrid` | `features/runs/cells` |
+| A value or gap as text, a column's unit scaled with k, M, G or T (only `W`, `Wh` and `currency`), and a CSV of text and values in base units | `formatCell`, `scaleFor`, `writeCsv` | `features/runs/cells` |
+| A small inline table of values, for a preview beside an editor | `CellsTable` | `features/runs/cells` |
+| A grid's cells as text, in the order it shows them, once it has rendered (tests) | `findGrid`, `headersOf`, `rowsOf` | `test/grid-text` |
+| The measures a run's results still wait on, and those they cannot have, with why | `StillComputing`, `Unavailable` | `features/runs/still-computing` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |
 | A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
@@ -231,13 +241,11 @@ them is a review finding. Paths are under `src/`.
 | A column of values from a CSV | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
 | A CSV text cell guarded against formulas; every CSV writer and reader uses it | `guardFormula`, `unguardFormula` | `lib/formula-guard` |
 | A component file read into rows | `readComponents` | `features/components/import/read-components` |
-| Many names from one value or one per name each, as the import and the Add sheet both mean it | `expandColumnar` | `features/components/import/read-components` |
-| A type's components as columnar JSON, which reads back as all unchanged | `columnarBodies` | `features/components/grid/columnar-export` |
 | A component file's headers matched to a type's fields | `mapColumns` | `features/components/import/map-columns` |
 | A component file planned row by row | `planImport` | `features/components/import/plan-import` |
 | The names a type's references may take | `referencedTypes`, `referenceNames` | `features/components/import/reference-names` |
 | The port-family member a key names | `familyMember` | `features/components/grid/grid-fields` |
-| A component file's plan written into the drafts | `applyImport`, `applySeries` | `features/components/import/apply-import` |
+| A component file's plan written into the drafts | `applyImport` | `features/components/import/apply-import` |
 | Importing a type's components from a file | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
@@ -307,6 +315,8 @@ Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrappe
   "Go to Projects" (Projects is the page's name).
 - British spelling.
 - Dates as `d MMM yyyy` ("26 Sep 2026"), through `formatDate` in `src/lib/format-date.ts`.
+- Timestep labels, and the time axis summary that shows them, are simplified ISO: `YYYY-MM-DD HH:MM`,
+  with `:SS` only when the seconds are not zero.
 - Toasts are one short sentence with a full stop: "Created Iberia 2035.".
 - The reserved project is `_unassigned` on the wire and `<No Project>` on screen. Never
   show the token. `projectLabel` and `isReservedProject` in

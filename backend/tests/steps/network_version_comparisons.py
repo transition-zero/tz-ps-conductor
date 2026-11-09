@@ -262,4 +262,5 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert not body["timesteps"]["changed"], body
     assert not body["description"]["changed"], body
     assert body["constraints"] == {"added": [], "removed": [], "changed": []}, body
+    assert body["derived_values"] == {"added": [], "removed": [], "changed": []}, body
     assert body["summary"] == {"added": 0, "removed": 0, "changed": 0}, body

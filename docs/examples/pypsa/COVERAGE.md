@@ -262,7 +262,7 @@ These matched PyPSA exactly and need no change:
 - Line `s_max_pu` as a constant and as a series, `v_ang_max`, extendable lines, standard and
   custom `LineType` and `TransformerType`, tap positions and phase shifters in the
   optimisation.
-- Duals: bus prices, custom constraint duals, and with `assign_all_duals` the link and line
+- Duals: bus prices, custom constraint duals, and, with `assign_all_duals` (on by default), the link and line
   `mu_lower` and `mu_upper`.
 - `overnight_cost`, `discount_rate`, `lifetime` and `fom_cost` at weight 1.
 - `slice_timesteps` in place of `optimize(snapshots=...)`.

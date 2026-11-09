@@ -70,4 +70,6 @@ export type ListComponentsParams = {
   offset?: PageOffsetParameter;
   /** Keep only the components whose name starts with this, ignoring case and full- or half-width forms (both folded with NFKC, then casefold). `total` counts what it keeps, and the page is taken from those. */
   name_prefix?: string;
+  /** Answer `outputs` beside the items. Without it `outputs` is left out of the body, and the ETag differs from the one this answers. */
+  outputs?: boolean;
 };

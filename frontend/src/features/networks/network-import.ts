@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { nameInUse, nextNewName } from "#/features/forms/names";
 import { readProblem } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import { getImport } from "#/sdk/generated/imports/imports";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
@@ -97,6 +98,11 @@ export async function settleImport(
 		await new Promise((resolve) => setTimeout(resolve, IMPORT_POLL_MS));
 		current = await readImport(current.id);
 	}
+	track("network_imported", {
+		framework: current.framework.toLowerCase(),
+		outcome: current.status === "succeeded" ? "succeeded" : "failed",
+		...(current.failure_reason != null && { reason: current.failure_reason }),
+	});
 	return current;
 }
 

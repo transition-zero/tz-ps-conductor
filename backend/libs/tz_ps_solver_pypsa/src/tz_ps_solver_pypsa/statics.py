@@ -76,8 +76,9 @@ def _build_pypsa_value(parameter: Parameter) -> Any:
 class SolveMeasurements:
     objective: float
     seconds: float
-    constraints: Mapping[str, float | bool] = field(default_factory=dict)
-    """Each custom constraint's dual and whether it binds, under the network metadata keys
+    constraints: Mapping[str, float | bool | str] = field(default_factory=dict)
+    """Each single-row constraint's value, slack, dual and whether it binds, and why each
+    GlobalConstraint PyPSA built no row for is not applied, under the network metadata keys
     ``tz_ps_models`` names."""
     objective_constant: float = 0.0
 

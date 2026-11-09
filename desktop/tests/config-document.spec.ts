@@ -278,8 +278,8 @@ test("reports a file whose sections are not mappings as read-only, naming the se
 
 for (const [machine, memoryBytes, solveBytes, queryBytes] of [
 	["8 GiB machine", 8 * GIB, 4 * GIB, GIB],
-	["16 GiB machine", 16 * GIB, 6_871_947_673, GIB],
-	["32 GiB machine", 32 * GIB, 13_743_895_347, GIB],
+	["16 GiB machine", 16 * GIB, 4_581_298_449, GIB],
+	["32 GiB machine", 32 * GIB, 9_162_596_898, GIB],
 	["4 GiB machine", 4 * GIB, 3_435_973_836, 858_993_459],
 	["2 GiB container", 2 * GIB, 1_717_986_918, 429_496_729],
 ] as const) {
@@ -294,6 +294,14 @@ for (const [machine, memoryBytes, solveBytes, queryBytes] of [
 		]);
 	});
 }
+
+test("leaves room for the measures backfill beside the solves", () => {
+	// Act
+	const memory = calculateSolveMemory(32 * GIB, 0.8, 1);
+
+	// Assert
+	expect(memory.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 2));
+});
 
 test("warns when the solves together may use more than 80% of the memory", () => {
 	// Act

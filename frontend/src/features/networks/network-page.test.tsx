@@ -56,6 +56,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { startUserpilot } from "#/test/usage-events";
 
 test("the network page shows its name and version", async () => {
 	// Arrange
@@ -1032,4 +1033,21 @@ test("deleting a network drops every cached read under it, and only its own", as
 		"/projects/Iberia 2035/networks/iberia-base-2050/components:referrers",
 		"/projects/Iberia 2035/networks/iberia-base-2050/versions/v1",
 	]);
+});
+
+test("deleting a network sends network_deleted once, with no name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	serveIberiaWithBase();
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await deleteFromHeader();
+
+	// Assert
+	await screen.findByText("Deleted iberia-base.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_deleted");
 });

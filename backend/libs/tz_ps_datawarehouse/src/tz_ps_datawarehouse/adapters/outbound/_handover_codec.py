@@ -15,6 +15,7 @@ from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, build_url
 from tz_ps_models import SERIES_COLUMNS, FloatArray, NetworkModel, SeriesIdentity
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -148,6 +149,12 @@ def read_topology(handover: NetworkHandover) -> dict[str, Any]:
     with handover.open_topology_for_read() as stream:
         loaded: dict[str, Any] = json.loads(stream.read().decode("utf-8"))
     return loaded
+
+
+def write_metadata_entry(handover: NetworkHandover, name: str, value: MetadataValue) -> None:
+    document = read_topology(handover)
+    document["metadata"] = {**(document.get("metadata") or {}), name: value}
+    _write_topology(handover, document)
 
 
 def _write_topology(handover: NetworkHandover, document: dict[str, Any]) -> None:

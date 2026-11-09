@@ -73,7 +73,7 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
 )
-from tz_ps_models import NetworkStatus, ObjectKey
+from tz_ps_models import RUN_VALUES_COLUMNS, NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
@@ -529,9 +529,12 @@ def _build_solved_handover(
     prefix: str = "handover/job-1/0/output",
     framework_name: str = "pypsa",
     run_values: list[tuple[Any, ...]] | None = None,
+    run_values_columns: tuple[str, ...] = RUN_VALUES_COLUMNS,
+    computed_measures: tuple[str, ...] | None = None,
 ) -> SolvedFixture:
     """The output handover a solve writes, without running one. ``run_values`` are rows
-    in ``RUN_VALUES_COLUMNS``; given, the handover holds a run values object."""
+    in ``run_values_columns``; given, the handover holds a run values object, which names
+    ``computed_measures`` as computed when they are given."""
     import duckdb
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
@@ -560,20 +563,36 @@ def _build_solved_handover(
             connection.executemany("INSERT INTO solved VALUES (?, ?, ?, ?, ?)", rows)
         connection.execute(f"COPY (SELECT * FROM solved) TO '{SERIES_URL}' (FORMAT PARQUET)")
         if run_values is not None:
-            _write_run_values(connection, run_values)
+            _write_run_values(connection, run_values, run_values_columns, computed_measures)
     return SolvedFixture(handover, held)
 
 
-def _write_run_values(connection: Any, rows: list[tuple[Any, ...]]) -> None:
-    from tz_ps_duckdb_filesystem import RUN_VALUES_URL
+_RUN_VALUE_TYPES = {"timestep_index": "INTEGER", "value": "DOUBLE"}
 
-    connection.execute(
-        "CREATE TABLE run_values (kind VARCHAR, name VARCHAR, component_type VARCHAR, "
-        "component_name VARCHAR, timestep_index INTEGER, value DOUBLE)"
-    )
+
+def _write_run_values(
+    connection: Any,
+    rows: list[tuple[Any, ...]],
+    columns: tuple[str, ...],
+    computed_measures: tuple[str, ...] | None,
+) -> None:
+    from tz_ps_duckdb_filesystem import RUN_VALUES_URL
+    from tz_ps_models import COMPUTED_MEASURES_KEY
+
+    declared = ", ".join(f"{name} {_RUN_VALUE_TYPES.get(name, 'VARCHAR')}" for name in columns)
+    connection.execute(f"CREATE TABLE run_values ({declared})")
     if rows:
-        connection.executemany("INSERT INTO run_values VALUES (?, ?, ?, ?, ?, ?)", rows)
-    connection.execute(f"COPY (SELECT * FROM run_values) TO '{RUN_VALUES_URL}' (FORMAT PARQUET)")
+        connection.executemany(
+            f"INSERT INTO run_values VALUES ({', '.join('?' * len(columns))})", rows
+        )
+    metadata = (
+        ""
+        if computed_measures is None
+        else f", KV_METADATA {{{COMPUTED_MEASURES_KEY}: '{','.join(computed_measures)}'}}"
+    )
+    connection.execute(
+        f"COPY (SELECT * FROM run_values) TO '{RUN_VALUES_URL}' (FORMAT PARQUET{metadata})"
+    )
 
 
 @pytest.fixture()
