@@ -1,7 +1,7 @@
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
-} from "#/sdk/generated/networks/networks";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 
 export interface VersionRef {
 	project: string;

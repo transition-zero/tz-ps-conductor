@@ -5,7 +5,11 @@ import unicodedata
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import RunStore
-from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter, read_handover_metadata
+from tz_ps_datawarehouse.solved_network import (
+    SolvedNetworkWriter,
+    read_handover_metadata,
+    write_handover_metadata_entry,
+)
 from tz_ps_models import (
     HandoverInput,
     HandoverKeys,
@@ -15,6 +19,7 @@ from tz_ps_models import (
     RunInput,
     RunTarget,
 )
+from tz_ps_models.run_result import RESULTS_RUN_ID
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, ObjectStore
 
@@ -23,6 +28,10 @@ from tz_ps_runner.errors import HandoverKeyReservedError, HandoverKeySharedError
 logger = logging.getLogger(__name__)
 
 HANDOVER_PREFIX = "handover"
+
+MEASURES_PREFIX = "measures"
+"""Apart from ``HANDOVER_PREFIX``, so the start-up sweep of jobs' handovers never takes a
+run's measures handover, which belongs to no job."""
 
 _SEPARATOR = "/"
 
@@ -58,6 +67,14 @@ class HandoverSpace:
             prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
         )
 
+    def build_measures_handover(self, run_id: str) -> NetworkHandover:
+        """Where a run's stored version is put to work out its measures. Derived from the
+        run alone, so a repeated attempt writes the same objects again."""
+        prefix = f"{MEASURES_PREFIX}{_SEPARATOR}{run_id}"
+        return self._build_handover_under(
+            prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
+        )
+
     def build_handover_from_record(self, record: HandoverKeys) -> NetworkHandover:
         return NetworkHandover.build_from_record(record, self.object_store)
 
@@ -68,6 +85,11 @@ class HandoverSpace:
             self.build_handover_from_record(input),
             self.build_handover_from_record(solved),
             self.build_handover_from_record(target),
+        )
+
+    def write_results_run_id(self, solved: HandoverKeys, run_id: str) -> None:
+        write_handover_metadata_entry(
+            self.build_handover_from_record(solved), RESULTS_RUN_ID, run_id
         )
 
     def write_network_without_results(

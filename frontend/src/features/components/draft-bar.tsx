@@ -1,4 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	getGetNetworkQueryOptions,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import {
@@ -6,12 +12,6 @@ import {
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
 import { findVersion } from "#/features/versions/version-label";
-import {
-	getGetNetworkQueryOptions,
-	getListNetworkVersionsQueryKey,
-	getListNetworkVersionsQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { changesLabel } from "./change-list";

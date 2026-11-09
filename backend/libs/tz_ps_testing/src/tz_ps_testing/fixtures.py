@@ -31,8 +31,17 @@ def duckdb_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return tmp_path_factory.mktemp("duckdb")
 
 
+@pytest.fixture(scope="session")
+def matplotlib_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One matplotlib config folder for each test process: PyPSA imports matplotlib, which
+    builds its font cache under the home, about 14 seconds a solve process on a Mac."""
+    return tmp_path_factory.mktemp("matplotlib")
+
+
 @pytest.fixture(autouse=True)
-def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, duckdb_folder: Path) -> Path:
+def isolated_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, duckdb_folder: Path, matplotlib_folder: Path
+) -> Path:
     """Config defaults resolve through expanduser, so a test that builds the real
     dependencies without a `storage` section would otherwise read and write the
     developer's real ~/tz-ps-composer.
@@ -42,6 +51,7 @@ def isolated_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, duckdb_folder
     _create_folder_link(home / ".duckdb", duckdb_folder)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))  # the Windows leg of the CI matrix
+    monkeypatch.setenv("MPLCONFIGDIR", str(matplotlib_folder))
     return home
 
 

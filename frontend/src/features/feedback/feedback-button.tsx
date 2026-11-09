@@ -7,11 +7,11 @@ import {
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useRouterState } from "@tanstack/react-router";
+import { getGetVersionQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { type ReactNode, useState } from "react";
 import { useAppForm } from "#/features/forms/app-form";
 import { isInDesktopApp } from "#/features/updates/desktop-bridge";
-import { getGetVersionQueryOptions } from "#/sdk/generated/capabilities/capabilities";
-import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import { Field, FieldGroup, FieldLabel } from "#/ui/components/field";

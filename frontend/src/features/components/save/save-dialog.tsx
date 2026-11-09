@@ -1,5 +1,17 @@
 import { ArrowCounterClockwiseIcon, PlayIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	editComponents,
+	getListComponentsQueryKey,
+	useEditComponents,
+} from "@tz-ps-composer/sdk/generated/components/components";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkSeriesIndexQueryKey,
+	getListNetworksQueryKey,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { cn } from "cn";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -9,24 +21,13 @@ import {
 } from "#/features/capabilities/capabilities";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import { problemSlug, readProblem } from "#/features/forms/problem";
+import { track } from "#/features/product-tips/track";
 import { changedSeries } from "#/features/series/series-draft";
 import { saveSeriesDraftAfter } from "#/features/series/series-draft-save";
 import { useSeriesDraft } from "#/features/series/series-draft-store";
 import { findVersion } from "#/features/versions/version-label";
 import { plural } from "#/lib/format-number";
 import { invalidateAll } from "#/lib/invalidate-all";
-import {
-	editComponents,
-	getListComponentsQueryKey,
-	useEditComponents,
-} from "#/sdk/generated/components/components";
-import {
-	getGetNetworkQueryKey,
-	getGetNetworkSeriesIndexQueryKey,
-	getListNetworksQueryKey,
-	getListNetworkVersionsQueryKey,
-	getListNetworkVersionsQueryOptions,
-} from "#/sdk/generated/networks/networks";
 import { Alert } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -61,6 +62,7 @@ import { readIncomingFields } from "../incoming";
 import { type TypeMaps, typeNameOf } from "../type-label";
 import { removedDifference, toastFollowing, toastSaved } from "./saved-toast";
 import { suggestTitle } from "./suggest-title";
+import { trackSavedComponents } from "./track-saved";
 
 type Outcome =
 	| {
@@ -160,6 +162,12 @@ export function SaveVersionDialog({
 				});
 				return;
 			}
+			if (problem.status === 422 || problem.status === 409) {
+				track("save_refused", {
+					what: "components",
+					reason: problemSlug(problem),
+				});
+			}
 			const slug = problemSlug(problem);
 			if (slug === "precondition-failed" || slug === "version-conflict") {
 				onStale();
@@ -185,6 +193,7 @@ export function SaveVersionDialog({
 			});
 			return;
 		}
+		trackSavedComponents(draft);
 		setSettling(true);
 		// Every type, not just those sent: a rename rewrites the saved references to it
 		// in other types, and a cascade removes their components.

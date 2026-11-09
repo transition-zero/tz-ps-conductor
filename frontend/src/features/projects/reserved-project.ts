@@ -1,5 +1,5 @@
-import type { NetworkPage } from "#/sdk/generated/model/networkPage";
-import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
+import type { NetworkPage } from "@tz-ps-composer/sdk/generated/model/networkPage";
+import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 
 // The API sends no flag for the reserved project; its name on the wire is the only mark.
 export const RESERVED_PROJECT = "_unassigned";

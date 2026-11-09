@@ -1,5 +1,22 @@
+import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getListFrameworkComponentTypesQueryOptions,
+	getListFrameworkSolveOptionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
+import {
+	createRun,
+	useCreateRun,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -20,6 +37,11 @@ import {
 	toastProblem,
 } from "#/features/forms/problem";
 import { useRefusal } from "#/features/forms/refusal";
+import { track } from "#/features/product-tips/track";
+import {
+	networkRunsQueryOptions,
+	repeatedRun,
+} from "#/features/runs/repeated-run";
 import { isInFlight } from "#/features/runs/run-format";
 import {
 	choiceProblems,
@@ -32,19 +54,7 @@ import {
 import { SolveOptionsFields } from "#/features/runs/solve-options-fields";
 import { ifMatch } from "#/features/series/series-write";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
-import type { Network } from "#/sdk/generated/model/network";
-import type { Run } from "#/sdk/generated/model/run";
-import {
-	getGetNetworkQueryKey,
-	getGetNetworkQueryOptions,
-	getListNetworkVersionsQueryKey,
-	getListNetworkVersionsQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getListFrameworkComponentTypesQueryOptions,
-	getListFrameworkSolveOptionsQueryOptions,
-} from "#/sdk/generated/registry/registry";
-import { createRun, useCreateRun } from "#/sdk/generated/runs/runs";
+import { shortId } from "#/lib/short-id";
 import { Alert } from "#/ui/components/alert";
 import {
 	AlertDialog,
@@ -114,6 +124,17 @@ export function RunNetworkButton({
 	const options = solveOptions.data?.items;
 	const form = useAppForm({ defaultValues: { solve: {} as SolveChoice } });
 	const { refusal, reset, show, clear } = useRefusal<string>();
+	const runs = useQuery({
+		...networkRunsQueryOptions(project, network.name),
+		enabled: open === "confirm",
+	});
+	const choice = useStore(form.store, (state) => state.values.solve);
+	const [found, setFound] = useState<Run>();
+	const cachedRepeat =
+		options === undefined || runs.data === undefined || changed !== undefined
+			? undefined
+			: repeatedRun(options, runs.data, network, solveParams(options, choice));
+	const repeated = found ?? cachedRepeat;
 	const [advanced, setAdvanced] = useState(false);
 	useEffect(() => {
 		if (draft === undefined) {
@@ -185,6 +206,7 @@ export function RunNetworkButton({
 			});
 			idempotencyKey.current = undefined;
 			keyedBody.current = undefined;
+			track("run_started", { framework: network.framework.toLowerCase() });
 			onStarted(run);
 			return true;
 		} catch (error) {
@@ -240,11 +262,35 @@ export function RunNetworkButton({
 		}
 	};
 
+	// True when the network's runs, read fresh, hold one that already solved `target`
+	// with the chosen options. A failed read lets the run go: the check is advice only.
+	const refusesRepeat = async (target: Network) => {
+		if (options === undefined) {
+			return false;
+		}
+		try {
+			const fresh = await queryClient.fetchQuery(
+				networkRunsQueryOptions(project, network.name),
+			);
+			const again = repeatedRun(
+				options,
+				fresh,
+				target,
+				solveParams(options, form.state.values.solve),
+			);
+			setFound(again);
+			return again !== undefined;
+		} catch {
+			return false;
+		}
+	};
+
 	const openWith = (dialog: "confirm" | DraftDialog) => {
 		idempotencyKey.current ??= crypto.randomUUID();
 		posted.current = false;
 		pin(network.version_id ?? undefined);
 		setChanged(undefined);
+		setFound(undefined);
 		form.reset();
 		reset();
 		setAdvanced(false);
@@ -260,6 +306,9 @@ export function RunNetworkButton({
 			});
 		} catch (error) {
 			toastProblem(error, "Could not read the network.");
+			return false;
+		}
+		if (await refusesRepeat(current)) {
 			return false;
 		}
 		idempotencyKey.current ??= crypto.randomUUID();
@@ -278,7 +327,10 @@ export function RunNetworkButton({
 			advanced={advanced}
 			disabled={create.isPending}
 			onAdvancedChange={setAdvanced}
-			onEdit={clear}
+			onEdit={(name) => {
+				clear(name);
+				setFound(undefined);
+			}}
 		/>
 	);
 
@@ -352,7 +404,10 @@ export function RunNetworkButton({
 						className="contents"
 						onSubmit={async (event) => {
 							event.preventDefault();
-							if (!checkChoice()) {
+							if (repeated !== undefined || !checkChoice()) {
+								return;
+							}
+							if (changed === undefined && (await refusesRepeat(network))) {
 								return;
 							}
 							const started =
@@ -388,10 +443,28 @@ export function RunNetworkButton({
 						)}
 						{fields}
 						<AlertDialogFooter>
+							{repeated !== undefined && (
+								<p
+									id="repeated-run"
+									role="status"
+									className="text-muted-foreground text-sm sm:mr-auto sm:self-center"
+								>
+									Run {shortId(repeated.id)} already solved this version with
+									these options.
+								</p>
+							)}
 							<AlertDialogCancel disabled={create.isPending}>
 								Cancel
 							</AlertDialogCancel>
-							<Button type="submit" disabled={create.isPending}>
+							<Button
+								type="submit"
+								disabled={
+									create.isPending || repeated !== undefined || runs.isPending
+								}
+								aria-describedby={
+									repeated === undefined ? undefined : "repeated-run"
+								}
+							>
 								{changed === undefined ? "Run" : "Run the current version"}
 							</Button>
 						</AlertDialogFooter>

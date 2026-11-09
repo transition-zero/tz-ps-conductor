@@ -20,6 +20,7 @@ from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     OBJECTIVE,
+    RESULTS_RUN_ID,
     SOLVE_TIME,
     ComponentModel,
     HandoverInput,
@@ -256,12 +257,12 @@ class TestASolveFromAHandoverIntoAHandover:
     def test_the_target_reports_that_the_solve_succeeded(
         self, solving: _Solving, space: HandoverSpace
     ) -> None:
-        solving.runner.solve(HANDOVER_REQUEST)
+        run_id = solving.runner.solve(HANDOVER_REQUEST)
 
         topology = _read_topology(space.build_handover_from_record(TARGET_KEYS))
         assert (topology["status"], topology["metadata"]) == (
             "succeeded",
-            {OBJECTIVE: 1500.0, SOLVE_TIME: 2.5},
+            {OBJECTIVE: 1500.0, SOLVE_TIME: 2.5, RESULTS_RUN_ID: run_id},
         )
 
     def test_the_solver_reads_the_input_in_place(self, solving: _Solving) -> None:
