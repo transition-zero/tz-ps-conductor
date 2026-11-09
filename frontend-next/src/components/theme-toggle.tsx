@@ -14,8 +14,6 @@ const ICONS: Record<Theme, LucideIcon> = {
 	system: ContrastIcon,
 };
 
-// Hovering a `group/theme` turns the sun's rays, rocks the moon back and swings the
-// contrast icon's filled half to the other side.
 const MOTION =
 	"motion-safe:transition-transform motion-safe:duration-flourish motion-safe:ease-spring";
 const HOVER: Record<Theme, string> = {

@@ -27,13 +27,13 @@ function lint(file: string, content: string): string[] {
 	}
 	mkdirSync(dirname(join(root, file)), { recursive: true });
 	writeFileSync(join(root, file), content);
-	const { stdout, stderr } = spawnSync(
+	const { stdout, stderr, error } = spawnSync(
 		biome,
 		["lint", "--reporter=json", "--max-diagnostics=none", file],
 		{ cwd: root, encoding: "utf8" },
 	);
-	if (stdout === "") {
-		throw new Error(stderr);
+	if (!stdout) {
+		throw error ?? new Error(stderr);
 	}
 	const report = JSON.parse(stdout) as {
 		diagnostics: { category: string }[];
@@ -85,6 +85,24 @@ test("src/ui importing a route fails", () => {
 	const categories = lint(
 		file,
 		`import { Route } from "@/routes/__root";\nexport const Fixture = Route;`,
+	);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+});
+
+test.each([
+	["src/components", "@/sdk/client"],
+	["src/hooks", "@/ui/button"],
+	["src/sdk", "@/lib/utils"],
+])("%s importing %s fails", (dir, path) => {
+	// Arrange
+	const file = `${dir}/fixture.tsx`;
+
+	// Act
+	const categories = lint(
+		file,
+		`import { x } from "${path}";\nexport const Fixture = x;`,
 	);
 
 	// Assert

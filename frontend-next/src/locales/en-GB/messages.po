@@ -23,14 +23,6 @@ msgstr "Dark"
 msgid "Light"
 msgstr "Light"
 
-#: src/ui/components/theme-toggle.tsx
-#~ msgid "Switch to dark theme"
-#~ msgstr "Switch to dark theme"
-
-#: src/ui/components/theme-toggle.tsx
-#~ msgid "Switch to light theme"
-#~ msgstr "Switch to light theme"
-
 #: src/components/theme-toggle.tsx
 msgid "System"
 msgstr "System"
