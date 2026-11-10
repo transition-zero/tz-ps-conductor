@@ -4,7 +4,7 @@ import ast
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from inspect import Parameter
-from typing import Annotated, Final
+from typing import Annotated, Final, TypeIs
 
 from tz_ps_models import NetworkRef
 
@@ -27,6 +27,7 @@ from tz_ps_workflow.errors import NotGeneratedCodeError
 _BUILT_IN_TYPES: Final[Mapping[str, type]] = {"bool": bool, "int": int, "float": float, "str": str}
 # NetworkRef, then OfFramework(...).
 _ANNOTATED_PART_COUNT: Final = 2
+_NETWORK_VARIABLE_TYPE: Final = 'Annotated[NetworkRef, OfFramework("<framework>")]'
 
 
 @dataclass(frozen=True)
@@ -208,18 +209,19 @@ def _parse_variable_type(parameter: ast.arg, names: FunctionNames) -> type:
 def _find_network_framework(name: str, annotation: ast.expr, names: FunctionNames) -> str | None:
     """The framework of ``Annotated[NetworkRef, OfFramework("<framework>")]``, or None for a
     type that is not ``Annotated``."""
-    if not (
-        isinstance(annotation, ast.Subscript) and _is_import_of(annotation.value, Annotated, names)
-    ):
+    if not _is_annotated(annotation, names):
         return None
     framework = _find_framework_text(annotation.slice, names)
     if framework is None:
-        raise names.build_refusal(
-            annotation,
-            f"the type of the network variable {name} is "
-            'Annotated[NetworkRef, OfFramework("<framework>")]',
-        )
+        message = f"the type of the network variable {name} is {_NETWORK_VARIABLE_TYPE}"
+        raise names.build_refusal(annotation, message)
     return framework
+
+
+def _is_annotated(annotation: ast.expr, names: FunctionNames) -> TypeIs[ast.Subscript]:
+    return isinstance(annotation, ast.Subscript) and _is_import_of(
+        annotation.value, Annotated, names
+    )
 
 
 def _find_framework_text(parts: ast.expr, names: FunctionNames) -> str | None:

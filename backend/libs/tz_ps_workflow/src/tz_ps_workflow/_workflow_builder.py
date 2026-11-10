@@ -28,19 +28,15 @@ class WorkflowBuilder(StepBlock):
     def add_variable(
         self, name: str, value_type: type, *, default: object = Parameter.empty
     ) -> Self:
-        variable = build_variable(self._graph, Variable(name, value_type, default))
-        self._set_graph(replace(self._graph, variables=(*self._graph.variables, variable)))
-        return self
+        return self._add_variable_to_graph(Variable(name, value_type, default))
 
     def add_network_variable(
         self, name: str, *, framework: str, default: object = Parameter.empty
     ) -> Self:
-        """A run refuses a network of another framework. ``default`` can name a fixed
-        version."""
-        network = Variable(name, NetworkRef, default, validate_framework(name, framework))
-        variable = build_variable(self._graph, network)
-        self._set_graph(replace(self._graph, variables=(*self._graph.variables, variable)))
-        return self
+        """A run refuses a network of another framework, and keeps a version that ``default``
+        names."""
+        framework = validate_framework(name, framework)
+        return self._add_variable_to_graph(Variable(name, NetworkRef, default, framework))
 
     def list_network_frameworks(self, step_id: str) -> list[tuple[str, str]]:
         """Each argument of the step call that holds a network of a declared framework, as
@@ -58,6 +54,11 @@ class WorkflowBuilder(StepBlock):
         built = cls(graph.name)
         built._graph = graph
         return built
+
+    def _add_variable_to_graph(self, variable: Variable) -> Self:
+        built = build_variable(self._graph, variable)
+        self._set_graph(replace(self._graph, variables=(*self._graph.variables, built)))
+        return self
 
     def _list_steps(self) -> tuple[Step, ...]:
         return self._graph.steps

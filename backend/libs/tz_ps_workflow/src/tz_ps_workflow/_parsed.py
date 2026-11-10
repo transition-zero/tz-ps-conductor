@@ -13,8 +13,6 @@ from tz_ps_workflow.errors import NotGeneratedCodeError
 
 @dataclass(frozen=True)
 class ParsedVariable:
-    """``framework`` is None for every variable but a network variable."""
-
     node: ast.arg
     value_type: type
     default: object
