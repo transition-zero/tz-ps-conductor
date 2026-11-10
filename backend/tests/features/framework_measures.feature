@@ -16,6 +16,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | capex              | currency | components       |
       | opex               | currency | components, time |
       | revenue            | currency | components, time |
+      | load_weighted_price | currency/MWh | components |
     And the framework's built-ins are
       | name            | unit         | dimensions       |
       | capacity_factor | p.u.         | components       |
@@ -54,6 +55,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | capex              | components? | The capital cost of each component's capacity.                 |
       | opex               | components? | The operating cost of each component in each timestep.         |
       | revenue            | components? | What each component earned at the market price in each timestep. |
+      | load_weighted_price | components? | Each bus's price over the horizon, weighted at each timestep by the objective weighting and by all that the bus withdraws. |
     And the framework's built-ins are described as
       | name            | arguments   | description                                                                  |
       | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
