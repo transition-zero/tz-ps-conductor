@@ -945,7 +945,8 @@ class TestCorruptRecord:
 
         with pytest.raises(CorruptRecordError):
             network_warehouse.get_record(_network().network_key)
-        assert network_warehouse.list_records("acme") == []
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.list_records("acme")
 
     def test_get_raises_corrupt_record_on_a_body_the_model_refuses(
         self,
@@ -1191,9 +1192,9 @@ class TestTheDocumentPublishesThePartitions:
         assert self._series_of(network_warehouse) == _long_values()
 
 
-def test_a_record_whose_network_block_lacks_an_identity_is_left_out_of_the_record_listing(
-    tmp_path: Path,
-) -> None:
+def test_a_record_whose_network_block_lacks_an_identity_reports_corruption(tmp_path: Path) -> None:
+    """`list` and `list_records` must agree on the same file: both read the record's
+    identity off the raw document, and a record missing it is corrupt to either."""
     warehouse = JsonNetworkWarehouse(tmp_path)
     record = build_network_record_path(tmp_path, "acme", "baseline")
     record.parent.mkdir(parents=True)
@@ -1202,7 +1203,8 @@ def test_a_record_whose_network_block_lacks_an_identity_is_left_out_of_the_recor
         encoding="utf-8",
     )
 
-    assert warehouse.list_records("acme") == []
+    with pytest.raises(CorruptRecordError):
+        warehouse.list_records("acme")
     with pytest.raises(CorruptRecordError):
         warehouse.list("acme")
 

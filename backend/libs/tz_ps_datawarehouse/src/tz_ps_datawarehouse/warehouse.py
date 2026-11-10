@@ -936,9 +936,7 @@ class NetworkWarehouse(Protocol):
         ...
 
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        """The same networks as ``list``, with each one's record-level facts, less any
-        whose stored record does not parse: one bad record must not fail a listing, and
-        ``get_record`` of it still raises ``CorruptRecordError``.
+        """The same networks as ``list``, with each one's record-level facts.
 
         One pass over the stored records: a caller must not have to follow up with
         ``get_record`` or ``list_versions`` per network.

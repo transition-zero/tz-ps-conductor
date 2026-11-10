@@ -1074,7 +1074,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
         name = None if project is None else get_project_name(project)
         records = sorted(
-            self._iterate_readable_records(self._list_record_paths(name)),
+            (self._read_record(file) for file in self._list_record_paths(name)),
             key=lambda record: record.key,
         )
         logger.debug("listed network records for project %r: %d found", name, len(records))
@@ -1085,19 +1085,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         keys = sorted(self._iterate_keys_still_present(self._list_record_paths(name)))
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
-
-    def _iterate_readable_records(self, paths: Iterable[Path]) -> Iterator[NetworkRecord]:
-        """Leaves out a record deleted mid-scan, and one that does not parse, so one bad
-        file cannot fail a whole listing; reading that network alone still raises."""
-        for path in paths:
-            try:
-                record = self._read_record(path)
-            except FileNotFoundError:
-                continue
-            except CorruptRecordError:
-                logger.warning("left unreadable network record %s out of the listing", path)
-                continue
-            yield record
 
     def _iterate_keys_still_present(self, paths: Iterable[Path]) -> Iterator[NetworkKey]:
         """Leaves out a record deleted between the directory scan and its read, which waits
