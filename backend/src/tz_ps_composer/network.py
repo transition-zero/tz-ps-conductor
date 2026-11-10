@@ -421,7 +421,9 @@ class Network:
     def calculate_derived_value(self, expression: str) -> Cells:
         """The cells that ``Project.calculate_derived_values`` gives for ``expression`` on this
         network saved, read from this object and no warehouse. A measure reads the run values
-        that ``load_handover`` keeps, and raises RunValuesNotHeldError without them.
+        that ``load_handover`` keeps, and raises RunValuesNotHeldError without them. A save
+        keeps no run values, so only the version that a run of this network wrote gives the
+        same measure.
 
         Raises NetworkNotSolvedError unless the status is SUCCEEDED,
         DerivedValuesNotSupportedError for a framework that cannot calculate one, and
