@@ -14,6 +14,7 @@ from tz_ps_workflow.steps import (
     OnInfeasible,
     Scale,
     add_constraint,
+    calculate,
     check_predicate,
     load,
     remove_constraint,
@@ -28,6 +29,9 @@ from tz_ps_composer import Project
 RUN_SECONDS: Final = 30.0
 
 RUN_PROJECT: Final = "Demo"
+
+WIND_MW: Final = 'sum(Generator[carrier="wind"].p_nom)'
+GAS_SHARE: Final = 'sum(Generator[carrier="gas"].p) / sum(Load.p_set)'
 
 # The JSON form of build_raise_gas_workflow(), the sample of GET /workflow-runs/{id}/graph in
 # docs/specs/2026-11-04-watch-a-workflow-run-design.md.
@@ -130,10 +134,12 @@ def build_raise_gas_workflow() -> Workflow:
 
 
 def build_cut_gas_workflow() -> Workflow:
-    """The constraint steps of the design of milestone 1c, in the form of its sample."""
+    """The constraint and calculate steps of the design of milestone 1c, in the form of its
+    sample."""
     body = (
         LoopBody()
         .add_step("solve", solve)
+        .add_step("wind-mw", calculate, Output("solve").network, expression=WIND_MW)
         .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
         .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(Var("cut")))
     )
@@ -150,6 +156,7 @@ def build_cut_gas_workflow() -> Workflow:
             expression='sum(Generator[carrier="gas"].p) <= 1800',
         )
         .add_loop_until("cut-loop", max_passes=Var("max_passes"), body=body)
+        .add_step("gas-share", calculate, Output("cut-loop"), expression=GAS_SHARE)
         .add_step("uncap", remove_constraint, Output("cut-loop"), name="gas-cap")
         .add_step("save-uncapped", save, as_new_version_of=Var("base"))
     )

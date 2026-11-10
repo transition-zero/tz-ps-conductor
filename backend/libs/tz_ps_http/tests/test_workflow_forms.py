@@ -21,8 +21,10 @@ from tz_ps_models import (
 )
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.workflow_runs import (
+    GAS_SHARE,
     RAISE_GAS_FORM,
     RUN_PROJECT,
+    WIND_MW,
     build_cut_gas_workflow,
     build_raise_gas_workflow,
     write_run_code,
@@ -386,7 +388,35 @@ def test_the_constraint_steps_read_as_steps_whose_bound_is_a_change(tmp_path: Pa
             "kind": "step",
             "id": "uncap",
             "step": "workflow.remove_constraint",
+            "input": {"$output": "cut-loop", "attributes": []},
             "keywords": {"name": "gas-cap"},
+        },
+    ]
+
+
+def test_the_calculate_step_reads_as_a_step_whose_expression_is_a_plain_string(
+    tmp_path: Path,
+) -> None:
+    # Act
+    form = _build_form(build_cut_gas_workflow(), tmp_path)
+
+    # Assert
+    nodes = _list_steps_by_id(form)
+    body = nodes["cut-loop"]["body"]
+    assert isinstance(body, list)
+    assert [body[1], nodes["gas-share"]] == [
+        {
+            "kind": "step",
+            "id": "wind-mw",
+            "step": "workflow.calculate",
+            "input": {"$output": "solve", "attributes": ["network"]},
+            "keywords": {"expression": WIND_MW},
+        },
+        {
+            "kind": "step",
+            "id": "gas-share",
+            "step": "workflow.calculate",
+            "keywords": {"expression": GAS_SHARE},
         },
     ]
 

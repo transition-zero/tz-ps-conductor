@@ -701,6 +701,12 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   the run's `solve_params` for the network's framework (decision 32 of the design). The run
   keys them by the registered framework name, because a stored network can spell it in
   another case (`pypsa` for `PyPSA`).
+- **`add_step` checks an expression only as far as its process can.** A step parameter
+  `Annotated[str, OneNumberOver("net")]`, as the `expression` of `calculate` is, is checked
+  against the framework of `net`. A framework that the process does not register, or one
+  whose `find_value_lookup` answers None, gets the syntax check alone, so a stored module
+  still loads on a host without its framework. Discovery is off in the test process, so a
+  test of a name or a shape at `add_step` imports its framework package (`tz_ps_pypsa`).
 - **A step whose output is a `FeasibilityReport` with `is_feasible` False is `infeasible`,**
   and its `StepRecord.detail` holds the reason. `SolveResult` is the one such output.
 - **A change is a plain value of a step argument, and a `NetworkRef` is a plain value.**

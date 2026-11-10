@@ -19,6 +19,7 @@ import numpy as np
 from pydantic import JsonValue, ValidationError
 from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig
 from tz_ps_datawarehouse.solved_network import read_network_handover, write_network_handover
+from tz_ps_expressions import calculate_derived_value, parse_derived_value
 from tz_ps_models import (
     OBJECTIVE,
     AttributeFailure,
@@ -53,6 +54,7 @@ from tz_ps_models import (
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.constraints import normalise_constraints
 from tz_ps_models.derived_values import normalise_derived_values
+from tz_ps_models.expressions import Cells
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import (
     Refusal,
@@ -71,9 +73,11 @@ from tz_ps_composer.dependencies import (
     get_object_store,
     get_runner,
 )
+from tz_ps_composer.derived_value_results import build_network_values
 from tz_ps_composer.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
+    DerivedValuesNotSupportedError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
     NetworkNotSolvedError,
@@ -403,6 +407,23 @@ class Network:
                 )
             raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
         return float(self._model.metadata.get(OBJECTIVE, math.nan))
+
+    def calculate_derived_value(self, expression: str) -> Cells:
+        """The cells that ``Project.calculate_derived_values`` gives for ``expression`` on this
+        network saved, read from this object and no warehouse. A measure raises
+        RunValuesNotHeldError, as the object holds no run values.
+
+        Raises NetworkNotSolvedError unless the status is SUCCEEDED,
+        DerivedValuesNotSupportedError for a framework that cannot calculate one, and
+        ConstraintSyntaxError, ConstraintCheckError or DivisionByZeroError (tz_ps_expressions)
+        for an expression that it refuses.
+        """
+        if self._model.status is not NetworkStatus.SUCCEEDED:
+            raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
+        values = build_network_values(self._model)
+        if values is None:
+            raise DerivedValuesNotSupportedError(self.framework_name)
+        return calculate_derived_value(parse_derived_value(expression), values, self.framework_name)
 
     def build_frame(self, component_type: str | type[ComponentModel]) -> pd.DataFrame:
         """One row per component of the type, indexed by name, with a column per

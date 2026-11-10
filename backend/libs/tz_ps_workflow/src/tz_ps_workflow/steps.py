@@ -6,7 +6,7 @@ import operator
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, Final
+from typing import Annotated, ClassVar, Final
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 from tz_ps_models import (
@@ -30,6 +30,7 @@ from tz_ps_workflow._constraints import (
     get_constraint_index,
 )
 from tz_ps_workflow._engine import get_current_step
+from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
 from tz_ps_workflow._solve_handovers import build_solve_handovers
@@ -203,6 +204,18 @@ def remove_constraint(net: Network, name: str) -> Network:
     del constraints[get_constraint_index(constraints, name)]
     net.constraints = constraints
     return net
+
+
+@step(
+    name="workflow.calculate",
+    version=1,
+    label="Calculate",
+    group="Calculate",
+    description="Works out one number from an expression over a solved network.",
+)
+def calculate(net: Network, expression: Annotated[str, OneNumberOver("net")]) -> float:
+    """``add_step`` checks the expression in full against the framework of ``net``."""
+    return calculate_one_number(net, expression)
 
 
 @step(

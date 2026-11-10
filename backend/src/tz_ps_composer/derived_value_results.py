@@ -33,10 +33,13 @@ from tz_ps_models import (
     DerivedValue,
     DerivedValueResult,
     ExpressionMode,
+    FloatArray,
+    NetworkModel,
     RunValuesQuery,
     RunValueTable,
     SeriesIdentity,
     SeriesSelection,
+    ValueKind,
 )
 from tz_ps_models.expressions import (
     AttributeFacts,
@@ -48,7 +51,9 @@ from tz_ps_models.expressions import (
     Selection,
     ValueLookup,
 )
+from tz_ps_models.framework import get_framework_or_fallback
 
+from tz_ps_composer.errors import RunValuesNotHeldError
 from tz_ps_composer.series_patch import SeriesChangeStaging, _apply_limits
 
 if TYPE_CHECKING:
@@ -184,6 +189,45 @@ class VersionValues:
             values[row] = group.total if group.values is None else group.values
             is_held[row] = True
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
+
+
+def build_network_values(model: NetworkModel) -> VersionValues | None:
+    """What a calculation reads of a network in memory: its components and series, and no
+    run values. None for a framework whose derived values cannot be calculated yet."""
+    lookup = get_framework_or_fallback(model.framework_name).find_value_lookup(model)
+    if lookup is None:
+        return None
+    return VersionValues(
+        lookup,
+        len(model.timesteps),
+        lambda selection: _read_held_series(model, selection),
+        lambda query: _read_held_run_values(model, query),
+        metadata=model.metadata,
+    )
+
+
+def _read_held_series(
+    model: NetworkModel, selection: SeriesSelection
+) -> dict[SeriesIdentity, FloatArray]:
+    return {
+        identity: parameter.values
+        for component in model.components
+        for parameter in component.parameters
+        if parameter.value_kind is ValueKind.SERIES
+        and selection.is_selected(
+            identity := SeriesIdentity(
+                component.component_type, component.name, parameter.attribute
+            )
+        )
+    }
+
+
+def _read_held_run_values(model: NetworkModel, query: RunValuesQuery) -> RunValueTable:
+    measures = ", ".join(repr(name) for name in sorted(query.names))
+    raise RunValuesNotHeldError(
+        f"the network {model.name!r} holds no run values in memory, so the measure {measures} "
+        "cannot be read from it"
+    )
 
 
 def build_derived_value_results(
