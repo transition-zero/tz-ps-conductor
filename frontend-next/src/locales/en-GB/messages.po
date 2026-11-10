@@ -160,6 +160,10 @@ msgstr "Filtering operator"
 msgid "From"
 msgstr "From"
 
+#: src/features/shell/shell-not-found.tsx
+msgid "Go to Home"
+msgstr "Go to Home"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Greater than"
 msgstr "Greater than"
@@ -234,10 +238,6 @@ msgstr "No rows to show"
 msgid "Not blank"
 msgstr "Not blank"
 
-#: src/features/shell/shell-not-found.tsx
-msgid "Not found"
-msgstr "Not found"
-
 #: src/features/shell/crumbs.tsx
 msgid "Open {project}"
 msgstr "Open {project}"
@@ -258,6 +258,10 @@ msgstr "OR"
 #: src/features/shell/placeholder.tsx
 msgid "Overview"
 msgstr "Overview"
+
+#: src/features/shell/shell-not-found.tsx
+msgid "Page not found"
+msgstr "Page not found"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Press Ctrl+Enter to open filter"
@@ -336,10 +340,6 @@ msgstr "System"
 #: src/components/theme-toggle.tsx
 msgid "Theme"
 msgstr "Theme"
-
-#: src/features/shell/shell-not-found.tsx
-msgid "There is no page at this address."
-msgstr "There is no page at this address."
 
 #: src/components/data-grid/locale-text.ts
 msgid "To"
