@@ -124,7 +124,6 @@ class WorkflowGraph:
 
 
 def has_loop_pass_read(loop: LoopStep) -> bool:
-    """Whether the loop's test reads ``PassNumber()`` or ``Previous(...)``."""
     return any(has_pass_read(check.condition) for check in loop.finish_checks)
 
 

@@ -91,7 +91,6 @@ def _validate_joined(
     return conditions
 
 
-# The function of tz_ps_workflow.three_valued that a three-valued test calls for each join.
 THREE_VALUED_FUNCTIONS: Final[Mapping[type[All | Any | Not], Callable[..., object]]] = {
     All: three_valued.All,
     Any: three_valued.Any,

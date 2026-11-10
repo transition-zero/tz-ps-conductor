@@ -32,22 +32,25 @@ def loop_until[T](
     on_limit: OnLimit = OnLimit.STOP,
     **variables: object,
 ) -> T | LoopResult[T]:
-    """Calls ``pass_function`` once for each pass, from pass 1, until it answers ``Finished`` or
-    the loop reaches ``max_passes``. The loop has a row of its own in the run's statuses. A pass
-    function that takes ``current_pass`` gets the ``LoopPass`` that it runs."""
-    caller = f"the loop {id!r}"
-    loop_key = build_step_key(id)
-    loop = _Loop(
-        loop_key,
-        get_active_report(caller),
-        _build_pass_call(
-            pass_function, _PassContext(loop_key, get_active_outputs(caller)), variables
-        ),
-    )
+    """The loop has a row of its own in the run's statuses, and a pass function that takes
+    ``current_pass`` gets the ``LoopPass`` that it runs."""
+    loop: _Loop[T] = _build_loop(pass_function, id, variables)
     loop.record_started()
     with loop.record_end():
         _validate_pass_limit(loop.key, max_passes)
         return _build_loop_output(loop, loop.run_passes(start, max_passes), on_limit)
+
+
+def _build_loop[T](
+    pass_function: Callable[..., Finished[T] | NextPass[T]],
+    loop_id: str,
+    variables: Mapping[str, object],
+) -> _Loop[T]:
+    caller = f"the loop {loop_id!r}"
+    loop_key = build_step_key(loop_id)
+    context = _PassContext(loop_key, get_active_outputs(caller))
+    pass_call = _build_pass_call(pass_function, context, variables)
+    return _Loop(loop_key, get_active_report(caller), pass_call)
 
 
 @dataclass(frozen=True)
@@ -61,8 +64,6 @@ def _build_pass_call[T](
     context: _PassContext,
     variables: Mapping[str, object],
 ) -> Callable[[T, int], Finished[T] | NextPass[T]]:
-    """The generated module gives a pass function ``current_pass`` only when its test reads the
-    pass."""
     if CURRENT_PASS_NAME not in inspect.signature(pass_function).parameters:
         return lambda value, _: run_module_function(pass_function, value, **variables)
 

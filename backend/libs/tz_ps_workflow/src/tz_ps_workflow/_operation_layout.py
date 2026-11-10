@@ -55,8 +55,7 @@ class Called:
 
 @dataclass(frozen=True)
 class Deferred:
-    """A condition that a three-valued join runs only when it needs it, as ``lambda: a < b``.
-    Split, ruff hugs a call, and puts any other condition in the brackets of ``opening``."""
+    """A condition as ``lambda: a < b``, which a three-valued join runs only when it needs it."""
 
     inner: ConditionCode
 
@@ -210,12 +209,20 @@ def _build_operation_lines(code: ConditionCode, depth: int, prefix: str, suffix:
         return [flat]
     if isinstance(code, Bracketed):
         return build_lines(build_prefixed_code(code, prefix), depth, suffix)
-    if isinstance(code, Deferred) and isinstance(code.inner, Called):
-        return _build_operation_lines(code.inner, depth, f"{prefix}{_LAMBDA}", suffix)
     if isinstance(code, Grouped | Called | Deferred):
-        inner = _build_group_lines(code, depth + 1)
-        return [f"{indent}{prefix}{code.opening}", *inner, f"{indent}{code.closing}{suffix}"]
+        return _build_split_group_lines(code, depth, prefix, suffix)
     return _build_split_operation_lines(code, depth, prefix, suffix)
+
+
+def _build_split_group_lines(
+    group: Grouped | Called | Deferred, depth: int, prefix: str, suffix: str
+) -> list[str]:
+    """Ruff hugs a call that a lambda gives, and brackets any other condition of a lambda."""
+    if isinstance(group, Deferred) and isinstance(group.inner, Called):
+        return _build_operation_lines(group.inner, depth, f"{prefix}{_LAMBDA}", suffix)
+    indent = INDENT * depth
+    inner = _build_group_lines(group, depth + 1)
+    return [f"{indent}{prefix}{group.opening}", *inner, f"{indent}{group.closing}{suffix}"]
 
 
 def _build_split_operation_lines(
