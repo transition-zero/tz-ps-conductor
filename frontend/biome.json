@@ -77,7 +77,7 @@
 								"message": "uplot is imported only in src/lib/chart."
 							},
 							{
-								"group": ["@xyflow/**"],
+								"group": ["@xyflow/*", "@xyflow/*/**"],
 								"message": "@xyflow/* is imported only in src/lib/flow."
 							}
 						]
@@ -166,7 +166,7 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
@@ -265,7 +265,7 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
@@ -331,7 +331,7 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
@@ -402,7 +402,7 @@
 										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
@@ -548,7 +548,7 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
@@ -619,7 +619,7 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
@@ -688,7 +688,7 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
@@ -799,7 +799,7 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
@@ -877,7 +877,7 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
@@ -960,7 +960,7 @@
 										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
@@ -1130,7 +1130,7 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
-										"group": ["@xyflow/**"],
+										"group": ["@xyflow/*", "@xyflow/*/**"],
 										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
