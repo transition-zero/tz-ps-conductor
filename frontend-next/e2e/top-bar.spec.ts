@@ -87,6 +87,9 @@ for (const [width, folded] of [
 		await expect(projectCrumb.getByText(project)).toBeVisible({
 			visible: !folded,
 		});
+		await expect(projectCrumb.locator(".lucide-folder-open")).toBeVisible({
+			visible: folded,
+		});
 		await expect(
 			bar(page).getByRole("button", {
 				name: "Network High wind 2030, switch network",
