@@ -129,6 +129,9 @@ Change a row there and in this table together.
 - **Outside `src/ui`, a class names a token from `src/styles.css`.** Biome's Tailwind
   rules reject a raw colour or an arbitrary value there, with no
   exemption list; a missing token is added to `styles.css`, not worked around.
+- **A button takes the nearest of our four sizes, not the design's pixel height:** the
+  design's 24px is `xs`, 26–28px `sm`, 30–32px `default`, 36–40px `lg` (40px), and the
+  `icon-*` sizes follow the same steps. Add no size variant for a height the design uses.
 - **A piece used a second time moves to `src/components`.**
 - **Every icon comes from `@/ui/icons`,** the one file that imports `lucide-react`. A
   hover animation goes in `src/ui/icons.css` under `prefers-reduced-motion: no-preference`.
