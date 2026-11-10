@@ -10,7 +10,11 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import NetworkRef, VersionId
-from tz_ps_testing.workflow_runs import build_cut_gas_workflow
+from tz_ps_testing.workflow_runs import (
+    build_cut_gas_workflow,
+    build_fixed_passes_workflow,
+    build_three_valued_workflow,
+)
 from tz_ps_testing.workflow_steps import (
     Fuel,
     Retirement,
@@ -434,6 +438,8 @@ _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "plain_values.py": _build_plain_values,
     "retire_coal.py": _build_retire_coal,
     "cut_gas.py": build_cut_gas_workflow,
+    "fixed_passes.py": build_fixed_passes_workflow,
+    "three_valued.py": build_three_valued_workflow,
     "network_variables.py": _build_network_variables,
     "empty.py": lambda: Workflow("empty"),
     "long_name.py": lambda: Workflow(_LONG_NAME).add_network_variable("base", framework="pypsa"),

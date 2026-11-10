@@ -10,7 +10,7 @@ from typing import TypeAlias
 
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._comparisons import Condition
-from tz_ps_workflow._conditions import iterate_condition_sides
+from tz_ps_workflow._conditions import has_pass_read, iterate_condition_sides
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._references import Reference, Var
 from tz_ps_workflow.errors import VariableNotFoundError
@@ -121,6 +121,11 @@ class WorkflowGraph:
         )
         names = {value.name for value in values if isinstance(value, Var)}
         return [variable for variable in self.variables if variable.name in names]
+
+
+def has_loop_pass_read(loop: LoopStep) -> bool:
+    """Whether the loop's test reads ``PassNumber()`` or ``Previous(...)``."""
+    return any(has_pass_read(check.condition) for check in loop.finish_checks)
 
 
 def iterate_steps(steps: Iterable[Step]) -> Iterator[Step]:
