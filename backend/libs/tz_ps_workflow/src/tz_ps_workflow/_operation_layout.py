@@ -53,11 +53,28 @@ class Called:
         return ")"
 
 
-ConditionCode: TypeAlias = str | Bracketed | Operation | Grouped | Called
-_Group: TypeAlias = Bracketed | Grouped | Called
+@dataclass(frozen=True)
+class Deferred:
+    """A condition that a three-valued join runs only when it needs it, as ``lambda: a < b``.
+    Split, ruff hugs a call, and puts any other condition in the brackets of ``opening``."""
+
+    inner: ConditionCode
+
+    @property
+    def opening(self) -> str:
+        return f"{_LAMBDA}("
+
+    @property
+    def closing(self) -> str:
+        return ")"
+
+
+ConditionCode: TypeAlias = str | Bracketed | Operation | Grouped | Called | Deferred
+_Group: TypeAlias = Bracketed | Grouped | Called | Deferred
 _Segment: TypeAlias = str | _Group
 
 _BARE_OPENINGS: Final = frozenset({"(", "[", "{"})
+_LAMBDA: Final = "lambda: "
 
 
 def build_if_lines(code: ConditionCode, depth: int) -> list[str]:
@@ -92,6 +109,8 @@ def build_condition_text(code: ConditionCode) -> str:
     if isinstance(code, Called):
         operands = ", ".join(build_condition_text(operand) for operand in code.operands)
         return f"{code.opening}{operands}{code.closing}"
+    if isinstance(code, Deferred):
+        return f"{_LAMBDA}{build_condition_text(code.inner)}"
     return build_flat_text(code)
 
 
@@ -191,7 +210,9 @@ def _build_operation_lines(code: ConditionCode, depth: int, prefix: str, suffix:
         return [flat]
     if isinstance(code, Bracketed):
         return build_lines(build_prefixed_code(code, prefix), depth, suffix)
-    if isinstance(code, Grouped | Called):
+    if isinstance(code, Deferred) and isinstance(code.inner, Called):
+        return _build_operation_lines(code.inner, depth, f"{prefix}{_LAMBDA}", suffix)
+    if isinstance(code, Grouped | Called | Deferred):
         inner = _build_group_lines(code, depth + 1)
         return [f"{indent}{prefix}{code.opening}", *inner, f"{indent}{code.closing}{suffix}"]
     return _build_split_operation_lines(code, depth, prefix, suffix)

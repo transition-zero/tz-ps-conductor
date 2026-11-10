@@ -11,7 +11,7 @@ from tz_ps_workflow._names import (
     PASS_NUMBER_NAME,
     build_previous_name,
 )
-from tz_ps_workflow._operation_layout import Called, ConditionCode, Grouped, Operation
+from tz_ps_workflow._operation_layout import Called, ConditionCode, Deferred, Grouped, Operation
 from tz_ps_workflow._references import PassNumber, Previous, Reference
 from tz_ps_workflow._value_code import build_value_code
 
@@ -59,11 +59,12 @@ class _TwoValuedWriter:
 
 class _ThreeValuedWriter(_TwoValuedWriter):
     """Calls the functions of ``three_valued``, because Python's ``not``, ``and`` and ``or`` give
-    no third value."""
+    no third value. A join takes each condition as a lambda, so a guard keeps the conditions
+    after it from running, as ``and`` and ``or`` do."""
 
     @override
     def _build_join_code(self, condition: All | Any) -> ConditionCode:
-        joined = tuple(self.build(operand) for operand in condition.conditions)
+        joined = tuple(Deferred(self.build(operand)) for operand in condition.conditions)
         return Called(_build_call_opening(condition), joined)
 
     @override
