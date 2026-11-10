@@ -11,6 +11,7 @@ from tz_ps_workflow import (
     All,
     Any,
     Branch,
+    Equal,
     LoopBody,
     LoopInput,
     Not,
@@ -177,10 +178,15 @@ def test_a_test_that_reads_the_pass_number_ends_the_loop_after_that_many_passes(
     assert run.get_step_output(f"level-loop/{passes}/level") == float(passes)
 
 
+@pytest.mark.parametrize(
+    "test",
+    [Var("limit") > _CHANGE, All(PassNumber() > 0, Var("limit") > _CHANGE)],
+    ids=["comparison", "inside-a-join"],
+)
 def test_a_division_by_zero_in_a_loop_test_fails_the_run_and_its_loop_naming_the_test(
-    levels: types.ModuleType,
+    levels: types.ModuleType, test: object
 ) -> None:
-    workflow = _build_levels_workflow(levels, Var("limit") > _CHANGE, [0.0, 1.0, 2.0])
+    workflow = _build_levels_workflow(levels, test, [0.0, 1.0, 2.0])
 
     run = get_finished_run(workflow.run(project=RUN_PROJECT))
 
@@ -192,6 +198,25 @@ def test_a_division_by_zero_in_a_loop_test_fails_the_run_and_its_loop_naming_the
         "ConditionDivisionByZeroError",
         message,
     )
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        All(NotEqual(Previous(_LEVEL), 0.0), Var("limit") > _CHANGE),
+        Not(Any(Equal(Previous(_LEVEL), 0.0), Var("limit") <= _CHANGE)),
+    ],
+    ids=["all", "not-any"],
+)
+def test_a_guard_before_a_division_by_the_pass_before_keeps_the_division_from_running(
+    levels: types.ModuleType, test: object
+) -> None:
+    workflow = _build_levels_workflow(levels, test, [0.0, 50.0, 50.0])
+
+    run = get_finished_run(workflow.run(project=RUN_PROJECT))
+
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert _list_loop_rows(run) == _build_rows(3)
 
 
 def test_a_division_by_zero_in_a_condition_fails_the_run_naming_the_condition(

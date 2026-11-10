@@ -77,7 +77,26 @@ def _parse_three_valued_join(
     if node.keywords or not is_counted:
         count = "one condition" if join is Not else "two conditions or more"
         raise names.build_refusal(node, f"{join.__name__}(...) takes {count}, each by position")
-    return join(*(parse_condition(argument, names) for argument in node.args))
+    if issubclass(join, Not):
+        return Not(parse_condition(node.args[0], names))
+    return join(*(_parse_deferred(argument, join, names) for argument in node.args))
+
+
+def _parse_deferred(
+    node: ast.expr, join: type[All] | type[Any], names: FunctionNames
+) -> Condition | Reference:
+    if not (isinstance(node, ast.Lambda) and _has_no_parameters(node.args)):
+        raise names.build_refusal(
+            node,
+            f"{names.build_code_quote(node)} is not a lambda with no parameter, which "
+            f"{join.__name__}(...) takes for each condition",
+        )
+    return parse_condition(node.body, names)
+
+
+def _has_no_parameters(parameters: ast.arguments) -> bool:
+    held = (parameters.posonlyargs, parameters.args, parameters.kwonlyargs)
+    return not any(held) and parameters.vararg is None and parameters.kwarg is None
 
 
 def _parse_comparison(node: ast.Compare, names: FunctionNames) -> Condition:

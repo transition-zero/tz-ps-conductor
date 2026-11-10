@@ -3,6 +3,7 @@ generated module calls ``Not``, ``All`` and ``Any`` of this module in such a tes
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from typing import Final, final
 
 
@@ -58,19 +59,27 @@ def Not(value: object) -> bool | NoValue:
     return NO_VALUE if value is NO_VALUE else not value
 
 
-def All(*values: object) -> bool | NoValue:
-    """False when one value is false, else no value when one is no value, else True."""
-    if any(value is not NO_VALUE and not value for value in values):
-        return False
+def All(*conditions: Callable[[], object]) -> bool | NoValue:
+    """False at the first false condition, and, as with ``and``, no condition after it runs; else
+    no value when one gave no value; else True."""
+    values: list[object] = []
+    for condition in conditions:
+        values.append(condition())
+        if values[-1] is not NO_VALUE and not values[-1]:
+            return False
     return NO_VALUE if _holds_no_value(values) else True
 
 
-def Any(*values: object) -> bool | NoValue:
-    """True when one value is true, else no value when one is no value, else False."""
-    if any(value is not NO_VALUE and value for value in values):
-        return True
+def Any(*conditions: Callable[[], object]) -> bool | NoValue:
+    """True at the first true condition, and, as with ``or``, no condition after it runs; else no
+    value when one gave no value; else False."""
+    values: list[object] = []
+    for condition in conditions:
+        values.append(condition())
+        if values[-1] is not NO_VALUE and values[-1]:
+            return True
     return NO_VALUE if _holds_no_value(values) else False
 
 
-def _holds_no_value(values: tuple[object, ...]) -> bool:
+def _holds_no_value(values: Sequence[object]) -> bool:
     return any(value is NO_VALUE for value in values)
