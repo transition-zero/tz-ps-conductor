@@ -214,7 +214,7 @@ def remove_constraint(net: Network, name: str) -> Network:
     description="Works out one number from an expression over a solved network.",
 )
 def calculate(net: Network, expression: Annotated[str, OneNumberOver("net")]) -> float:
-    """``add_step`` checks the expression in full against the framework of ``net``."""
+    """``add_step`` checks the expression against the framework of ``net``."""
     return calculate_one_number(net, expression)
 
 
