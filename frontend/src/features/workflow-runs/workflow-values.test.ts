@@ -2,6 +2,8 @@ import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflow
 import { expect, test } from "vitest";
 import { formatWorkflowValue } from "./workflow-values";
 
+const WIND = { $output: "wind-mw", attributes: [] };
+
 test.each<[string, WorkflowValue, string]>([
 	["a string", "continue", '"continue"'],
 	["a number", 20, "20"],
@@ -49,6 +51,37 @@ test.each<[string, WorkflowValue, string]>([
 			],
 		},
 		"solve.is_feasible and (is_forced or not check.is_short)",
+	],
+	["the pass number", { $pass_number: {} }, "pass number"],
+	[
+		"the pass before",
+		{ $previous: { $output: "solve", attributes: ["objective"] } },
+		"previous(solve.objective)",
+	],
+	[
+		"the relative change from the pass before",
+		{
+			$divide: [
+				{ $abs: { $subtract: [WIND, { $previous: WIND }] } },
+				{ $previous: WIND },
+			],
+		},
+		"abs(wind-mw - previous(wind-mw)) / previous(wind-mw)",
+	],
+	[
+		"arithmetic that binds less tightly, in brackets",
+		{
+			$divide: [
+				{ $subtract: [WIND, 1] },
+				{ $divide: [{ $var: "a" }, { $subtract: [2, { $var: "b" }] }] },
+			],
+		},
+		"(wind-mw - 1) / (a / (2 - b))",
+	],
+	[
+		"a run of one operator, with no brackets",
+		{ $subtract: [{ $subtract: [WIND, 1] }, { $pass_number: {} }] },
+		"wind-mw - 1 - pass number",
 	],
 ])("%s reads as a modeller writes it", (_name, value, text) => {
 	// Arrange

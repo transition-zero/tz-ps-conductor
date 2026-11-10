@@ -417,6 +417,61 @@ test("the calculate step shows the network that it reads and its expression as t
 	).toEqual(["solve.network", '"sum(Generator[carrier=\\"wind\\"].p_nom)"']);
 });
 
+test("a loop test shows the pass number, the pass before and its arithmetic as text", async () => {
+	// Arrange
+	const wind = { $output: "wind-mw", attributes: [] };
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{
+			kind: "loop_until",
+			id: "cut-loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [
+				{ kind: "step", id: "solve", step: "workflow.solve" },
+				{
+					kind: "finished_when",
+					condition: {
+						$any: [
+							{
+								$compare: {
+									left: {
+										$divide: [
+											{ $abs: { $subtract: [wind, { $previous: wind }] } },
+											{ $previous: wind },
+										],
+									},
+									operator: "<",
+									right: { $var: "tolerance" },
+								},
+							},
+							{
+								$compare: {
+									left: { $pass_number: {} },
+									operator: ">=",
+									right: { $var: "passes" },
+								},
+							},
+						],
+					},
+					value: { $output: "solve", attributes: ["network"] },
+				},
+			],
+		},
+	];
+	answerRun(graph);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(
+		within(node("Finished when")).getByText(
+			"abs(wind-mw - previous(wind-mw)) / previous(wind-mw) < tolerance or pass number >= passes",
+		),
+	).toBeInTheDocument();
+});
+
 test("a step that reads a node other than the one above it has an edge from that node", async () => {
 	// Arrange
 	answerRun();
