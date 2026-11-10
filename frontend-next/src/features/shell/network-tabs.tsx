@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import { Link, linkOptions, useParams } from "@tanstack/react-router";
+import { linkOptions, useParams } from "@tanstack/react-router";
+import { TabLink } from "@/components/tab-link";
 import {
 	CustomGauge,
 	CustomMap,
@@ -78,18 +79,10 @@ export function NetworkTabs() {
 			className="flex h-tab-row items-end gap-1 border-b px-3"
 		>
 			{tabs.map(({ label, Icon, link }) => (
-				<Link
-					key={label}
-					{...link}
-					className="relative flex h-10 items-center gap-2 px-3 text-sm whitespace-nowrap text-foreground-secondary transition-colors hover:text-foreground"
-					activeProps={{
-						className:
-							"font-medium text-foreground after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:bg-brand [&>svg]:text-brand",
-					}}
-				>
+				<TabLink key={label} {...link}>
 					<Icon className="size-4 shrink-0" strokeWidth={1.75} />
 					{label}
-				</Link>
+				</TabLink>
 			))}
 		</nav>
 	);

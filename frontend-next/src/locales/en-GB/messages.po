@@ -11,9 +11,21 @@ msgstr ""
 msgid "After"
 msgstr "After"
 
+#: src/features/shell/crumbs.tsx
+msgid "All networks in this project"
+msgstr "All networks in this project"
+
+#: src/features/shell/crumbs.tsx
+msgid "All projects"
+msgstr "All projects"
+
 #: src/components/data-grid/locale-text.ts
 msgid "AND"
 msgstr "AND"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Back"
+msgstr "Back"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Before"
@@ -30,6 +42,14 @@ msgstr "Between"
 #: src/components/data-grid/locale-text.ts
 msgid "Blank"
 msgstr "Blank"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Bug report opened on GitHub"
+msgstr "Bug report opened on GitHub"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Cancel"
+msgstr "Cancel"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Choose one"
@@ -51,6 +71,7 @@ msgstr "Column filter"
 msgid "Column filtered"
 msgstr "Column filtered"
 
+#: src/features/shell/help-menu.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
 msgstr "Coming soon"
@@ -60,6 +81,7 @@ msgstr "Coming soon"
 msgid "Components"
 msgstr "Components"
 
+#: src/features/shell/top-bar.tsx
 #: src/routes/_shell/index.tsx
 msgid "Composer"
 msgstr "Composer"
@@ -76,6 +98,14 @@ msgstr "Dark"
 msgid "Date filter input"
 msgstr "Date filter input"
 
+#: src/features/shell/feedback-form.tsx
+msgid "Dislike"
+msgstr "Dislike"
+
+#: src/features/shell/help-menu.tsx
+msgid "Documentation"
+msgstr "Documentation"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Does not contain"
 msgstr "Does not contain"
@@ -91,6 +121,10 @@ msgstr "Ends with"
 #: src/components/data-grid/locale-text.ts
 msgid "Equals"
 msgstr "Equals"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Feedback opened on GitHub"
+msgstr "Feedback opened on GitHub"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Filter input"
@@ -116,10 +150,22 @@ msgstr "Greater than"
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
 
+#: src/features/shell/help-menu.tsx
+msgid "Help and feedback"
+msgstr "Help and feedback"
+
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "History"
 msgstr "History"
+
+#: src/features/shell/workspace-tabs.tsx
+msgid "Home"
+msgstr "Home"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Idea opened on GitHub"
+msgstr "Idea opened on GitHub"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Less than"
@@ -133,14 +179,30 @@ msgstr "Less than or equal to"
 msgid "Light"
 msgstr "Light"
 
+#: src/features/shell/feedback-form.tsx
+msgid "Like"
+msgstr "Like"
+
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Map"
 msgstr "Map"
 
+#: src/features/shell/feedback-form.tsx
+msgid "Mention the page you're on"
+msgstr "Mention the page you're on"
+
 #: src/features/shell/network-tabs.tsx
 msgid "Network"
 msgstr "Network"
+
+#: src/features/shell/crumbs.tsx
+msgid "Network {name}, switch network"
+msgstr "Network {name}, switch network"
+
+#: src/features/shell/crumbs.tsx
+msgid "Networks in this project"
+msgstr "Networks in this project"
 
 #: src/components/data-grid/locale-text.ts
 msgid "No rows to show"
@@ -153,6 +215,14 @@ msgstr "Not blank"
 #: src/features/shell/shell-not-found.tsx
 msgid "Not found"
 msgstr "Not found"
+
+#: src/features/shell/crumbs.tsx
+msgid "Open {project}"
+msgstr "Open {project}"
+
+#: src/features/shell/feedback-form.tsx
+msgid "Open on GitHub"
+msgstr "Open on GitHub"
 
 #: src/components/data-grid/locale-text.ts
 msgid "OR"
@@ -171,13 +241,42 @@ msgstr "Press Ctrl+Enter to open filter"
 msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
 
+#: src/features/shell/crumbs.tsx
+msgid "Project {project}, switch project"
+msgstr "Project {project}, switch project"
+
+#: src/features/shell/crumbs.tsx
 #: src/features/shell/placeholder.tsx
+#: src/features/shell/workspace-tabs.tsx
 msgid "Projects"
 msgstr "Projects"
+
+#: src/features/shell/feedback-form.tsx
+#: src/features/shell/help-menu.tsx
+msgid "Report a bug"
+msgstr "Report a bug"
+
+#: src/features/shell/crumbs.tsx
+msgid "Search networks"
+msgstr "Search networks"
+
+#: src/features/shell/crumbs.tsx
+msgid "Search projects"
+msgstr "Search projects"
+
+#: src/features/shell/feedback-form.tsx
+#: src/features/shell/help-menu.tsx
+msgid "Send feedback"
+msgstr "Send feedback"
 
 #: src/features/shell/placeholder.tsx
 msgid "Solve"
 msgstr "Solve"
+
+#: src/features/shell/feedback-form.tsx
+#: src/features/shell/help-menu.tsx
+msgid "Suggest an idea"
+msgstr "Suggest an idea"
 
 #: src/components/theme-toggle.tsx
 msgid "System"
@@ -195,10 +294,31 @@ msgstr "There is no page at this address."
 msgid "To"
 msgstr "To"
 
+#. placeholder {0}: i18n.number(number)
+#: src/features/shell/crumbs.tsx
+msgid "V{0}"
+msgstr "V{0}"
+
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Visualisation"
 msgstr "Visualisation"
+
+#: src/features/shell/feedback-form.tsx
+msgid "What happened, and what did you expect?"
+msgstr "What happened, and what did you expect?"
+
+#: src/features/shell/feedback-form.tsx
+msgid "What would you like to be able to do?"
+msgstr "What would you like to be able to do?"
+
+#: src/features/shell/feedback-form.tsx
+msgid "What's working, or what isn't?"
+msgstr "What's working, or what isn't?"
+
+#: src/features/shell/workspace-tabs.tsx
+msgid "Workspace"
+msgstr "Workspace"
 
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
