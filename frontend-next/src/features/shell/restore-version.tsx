@@ -42,6 +42,7 @@ export function RestoreVersion({
 	const navigate = useNavigate();
 	const [open, setOpen] = useState(false);
 	const [problem, setProblem] = useState<string>();
+	const [busy, setBusy] = useState(false);
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const restoring = useQuery(
 		getGetNetworkVersionQueryOptions(project, name, version),
@@ -58,6 +59,20 @@ export function RestoreVersion({
 	const from = n === undefined ? "" : i18n.number(n);
 	const onto =
 		current.data === undefined ? "" : i18n.number(current.data.version_number);
+
+	const close = () => {
+		setOpen(false);
+		setProblem(undefined);
+	};
+
+	const submit = async () => {
+		setBusy(true);
+		try {
+			await send();
+		} finally {
+			setBusy(false);
+		}
+	};
 
 	const send = async () => {
 		if (restoring.data === undefined) return;
@@ -82,7 +97,7 @@ export function RestoreVersion({
 			toast.add({
 				title: t`v${from} restored as v${i18n.number(restored.version_number)}`,
 			});
-			setOpen(false);
+			close();
 			void navigate({
 				to: "/projects/$project/networks/$name",
 				params: { project, name },
@@ -116,16 +131,16 @@ export function RestoreVersion({
 		<Dialog
 			open={open}
 			onOpenChange={(next) => {
-				if (restore.isPending) return;
-				setOpen(next);
-				setProblem(undefined);
+				if (busy) return;
+				if (next) setOpen(true);
+				else close();
 			}}
 		>
 			<Button className="h-8" onClick={() => setOpen(true)}>
 				<RotateCcwIcon />
 				{t`Restore this version…`}
 			</Button>
-			<DialogContent showCloseButton={!restore.isPending}>
+			<DialogContent showCloseButton={!busy}>
 				<DialogHeader>
 					<DialogTitle>{t`Restore v${from}?`}</DialogTitle>
 					<DialogDescription>
@@ -141,16 +156,14 @@ export function RestoreVersion({
 					</p>
 				)}
 				<DialogFooter>
-					<Button
-						variant="ghost"
-						disabled={restore.isPending}
-						onClick={() => setOpen(false)}
-					>
+					<Button variant="ghost" disabled={busy} onClick={close}>
 						{t`Cancel`}
 					</Button>
 					<Button
-						disabled={restore.isPending || restoring.data === undefined}
-						onClick={() => void send()}
+						disabled={
+							busy || restoring.data === undefined || current.data === undefined
+						}
+						onClick={() => void submit()}
 					>
 						<RotateCcwIcon />
 						{t`Restore`}

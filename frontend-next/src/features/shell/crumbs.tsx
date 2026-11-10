@@ -314,6 +314,7 @@ export function VersionBadge({
 		enabled: keepsHistory,
 	});
 	const number = readOnly?.version_number ?? current.data?.version_number;
+	const locked = readOnly !== null && keepsHistory;
 	if (number === undefined) return null;
 
 	const items = keepsHistory ? (versions.data?.items ?? []) : [];
@@ -373,9 +374,9 @@ export function VersionBadge({
 			className="shrink-0 bg-muted px-2.5 font-medium text-foreground"
 			trigger={
 				<>
-					{readOnly && <LockIcon className="size-3.5 shrink-0" />}
+					{locked && <LockIcon className="size-3.5 shrink-0" />}
 					<span>
-						{readOnly
+						{locked
 							? t`V${i18n.number(number)} · Read-only`
 							: t`V${i18n.number(number)}`}
 					</span>

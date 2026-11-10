@@ -28,6 +28,7 @@ const TITLES = [
 
 let versions: NetworkVersion[];
 let versionReads: number;
+let networkReads: number;
 
 function version(number: number, title: string): NetworkVersion {
 	return {
@@ -53,15 +54,17 @@ function capabilities(networkHistory: boolean) {
 beforeEach(() => {
 	versions = TITLES.map((title, index) => version(index + 1, title));
 	versionReads = 0;
+	networkReads = 0;
 	server.use(
-		getGetNetworkMockHandler(({ params }) =>
-			getGetNetworkResponseMock({
+		getGetNetworkMockHandler(({ params }) => {
+			networkReads += 1;
+			return getGetNetworkResponseMock({
 				project: String(params.project),
 				name: String(params.name),
 				framework: "PyPSA",
 				version_id: versions.at(-1)?.version_id,
-			}),
-		),
+			});
+		}),
 		http.get(
 			"*/projects/:project/networks/:name/versions/:versionId",
 			({ params }) => {
@@ -206,39 +209,122 @@ test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", asy
 	expect(await screen.findByText("V6")).toBeVisible();
 });
 
-test("a 412 keeps the dialog open with the alert and refetches the versions", async () => {
-	// Arrange
+// The first restore is refused because someone saved v6 meanwhile; any later one
+// succeeds. Returns each request's If-Match.
+function refuseOnce(type: string, status: number) {
+	const ifMatches: (string | null)[] = [];
 	server.use(
 		http.post(
 			"*/projects/:project/networks/:name/versions/:versionId\\:restore",
-			() =>
-				HttpResponse.json(
-					{
-						type: "/problems/precondition-failed",
-						title: "Precondition Failed",
-						status: 412,
-						detail: "stale",
-					},
-					{ status: 412 },
-				),
+			({ request }) => {
+				ifMatches.push(request.headers.get("If-Match"));
+				if (ifMatches.length > 1) {
+					versions = [...versions, version(versions.length + 1, "Restored")];
+					return HttpResponse.json(versions.at(-1));
+				}
+				versions = [...versions, version(6, "Someone else's")];
+				return HttpResponse.json(
+					{ type, title: "Refused", status },
+					{ status },
+				);
+			},
 		),
 	);
+	return ifMatches;
+}
+
+const STALE =
+	"Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it.";
+
+async function openRestore() {
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id1` });
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Restore this version…" }),
 	);
 	const dialog = within(await screen.findByRole("dialog"));
-	const readsBefore = versionReads;
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Restore" })).toBeEnabled(),
+	);
+	await waitFor(() => expect(versionReads).toBeGreaterThan(0));
+	return dialog;
+}
+
+test.each([
+	["/problems/precondition-failed", 412],
+	["/problems/version-conflict", 409],
+])(
+	"a %s refusal keeps the dialog open with the alert and refetches the network and versions",
+	async (type, status) => {
+		// Arrange
+		const ifMatches = refuseOnce(type, status);
+		const dialog = await openRestore();
+		const before = { versions: versionReads, network: networkReads };
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+		// Assert
+		expect(await dialog.findByRole("alert")).toHaveTextContent(STALE);
+		expect(screen.getByRole("dialog")).toBeVisible();
+		expect(versionReads).toBeGreaterThan(before.versions);
+		expect(networkReads).toBeGreaterThan(before.network);
+		expect(
+			await dialog.findByText(
+				"v1 is saved as a new version on top of v6. v6 stays in History.",
+			),
+		).toBeVisible();
+		await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+		expect(await screen.findByText("v1 restored as v7")).toBeVisible();
+		expect(ifMatches).toEqual(['"id5"', '"id6"']);
+	},
+);
+
+test("Cancel after a refusal reopens the dialog without the alert", async () => {
+	// Arrange
+	refuseOnce("/problems/precondition-failed", 412);
+	const dialog = await openRestore();
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+	await dialog.findByRole("alert");
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await userEvent.click(
+		screen.getByRole("button", { name: "Restore this version…" }),
+	);
 
 	// Assert
-	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it.",
+	expect(
+		within(await screen.findByRole("dialog")).queryByRole("alert"),
+	).toBeNull();
+});
+
+test("a second click on Restore while the first is refreshing sends nothing", async () => {
+	// Arrange
+	let restores = 0;
+	let saved = false;
+	server.use(
+		getRestoreNetworkVersionMockHandler(() => {
+			restores += 1;
+			saved = true;
+			versions = [...versions, version(6, "Restore v1: Initial version")];
+			return versions[5] as NetworkVersion;
+		}),
+		getListNetworkVersionsMockHandler(async () => {
+			versionReads += 1;
+			if (saved) await delay(300);
+			return { items: versions };
+		}),
 	);
-	expect(screen.getByRole("dialog")).toBeVisible();
-	expect(versionReads).toBeGreaterThan(readsBefore);
+	const dialog = await openRestore();
+	const restore = dialog.getByRole("button", { name: "Restore" });
+
+	// Act
+	await userEvent.click(restore);
+	await userEvent.click(restore);
+
+	// Assert
+	expect(await screen.findByText("v1 restored as v6")).toBeVisible();
+	expect(restores).toBe(1);
 });
 
 test("with network_history unavailable there is no History tab, version list or Restore", async () => {
@@ -250,6 +336,7 @@ test("with network_history unavailable there is no History tab, version list or 
 	const menu = await openMenu();
 
 	// Assert
+	expect(badge()).toHaveTextContent(/^V1$/);
 	expect(itemTexts(menu)).toEqual(["Make a copy…"]);
 	expect(
 		within(screen.getByRole("navigation", { name: "Network" }))
