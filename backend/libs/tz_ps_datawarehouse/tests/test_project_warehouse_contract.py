@@ -967,12 +967,14 @@ def test_project_count_leaves_out_an_unreadable_network(
     projects: ProjectWarehouse,
     networks: NetworkWarehouse,
     corrupt_a_network: Callable[[NetworkKey], None],
+    update_index: Callable[[], None],
 ) -> None:
     # Arrange
     projects.create(ProjectModel(name="acme"))
     networks.add(_network("acme", "baseline"), "create network")
     networks.add(_network("acme", "central"), "create network")
     corrupt_a_network(NetworkKey("acme", "baseline"))
+    update_index()
 
     # Act
     found = projects.get("acme")

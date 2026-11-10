@@ -222,6 +222,7 @@ def _build_async_postgresql_import_store(storage: StorageConfig) -> AsyncImportS
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
     from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
         _git,
+        _network_index,
         git_json_network_warehouse,
         git_json_project_warehouse,
     )
@@ -229,7 +230,10 @@ def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
     _git.configure_git(storage.git_path)
     root = storage.resolved_root_path
     networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
-        root, storage.max_inline_series_length, storage.duckdb_limits
+        root,
+        storage.max_inline_series_length,
+        storage.duckdb_limits,
+        index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
     )
     projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
     return Warehouse(networks=networks, projects=projects)

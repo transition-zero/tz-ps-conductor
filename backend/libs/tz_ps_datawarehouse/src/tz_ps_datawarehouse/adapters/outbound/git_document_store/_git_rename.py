@@ -25,6 +25,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename import RenameIntent
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index_sync import (
+    CurrentNetworkIndex,
+    NetworkSegments,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     PROJECTS_DIRECTORY,
     build_network_record_path_from_segments,
@@ -99,18 +103,20 @@ def _find_intent(root: Path, old: str) -> tuple[RenameIntent, str] | None:
     return None if sha is None else (_read_intent(root, sha), sha)
 
 
-def finish_every_pending_rename(root: Path) -> None:
+def finish_every_pending_rename(root: Path, *, index: CurrentNetworkIndex) -> None:
     """Run before any mirror scan. The network renames go first, so a project rename
     moves each network under the name it was renamed to. Building the mirror finishes
     every JSON intent first; the git intents follow."""
-    _git_network_rename.rename_every_pending_network(root)
+    _git_network_rename.rename_every_pending_network(root, index=index)
     mirror = ProjectMirror(root)
-    finish_the_pending_renames_naming(root, mirror)
+    finish_the_pending_renames_naming(root, mirror, index=index)
     _import_the_json_aliases(root)
     _git_network_rename.import_the_json_aliases(root)
 
 
-def finish_the_pending_renames_naming(root: Path, mirror: ProjectMirror, *names: str) -> None:
+def finish_the_pending_renames_naming(
+    root: Path, mirror: ProjectMirror, *names: str, index: CurrentNetworkIndex
+) -> None:
     """Only those naming one of ``names`` on either side, when given. Each is looked up
     again under its project locks, since another process may have finished it."""
     # Read before any lock: `record_lock` creates the directory this asks about.
@@ -123,7 +129,7 @@ def finish_the_pending_renames_naming(root: Path, mirror: ProjectMirror, *names:
             found = _find_intent(root, listed.old)
             if found is None:
                 continue
-            _finish_or_discard(root, mirror, *found, is_mirror_root_present)
+            _finish_or_discard(root, mirror, *found, is_mirror_root_present, index)
         logger.warning("finished the rename of project %r to %r", listed.old, listed.new)
 
 
@@ -133,6 +139,7 @@ def _finish_or_discard(
     intent: RenameIntent,
     intent_sha: str,
     is_mirror_root_present: bool,
+    index: CurrentNetworkIndex,
 ) -> None:
     """Call under ``hold_both_projects``."""
     if _is_the_restamp_pending(root, intent):
@@ -148,7 +155,7 @@ def _finish_or_discard(
             intent.old,
         )
     else:
-        rename(root, mirror, intent, intent_sha=intent_sha)
+        rename(root, mirror, intent, index=index, intent_sha=intent_sha)
 
 
 def _was_the_mirror_changed_since(root: Path, intent: RenameIntent) -> bool:
@@ -226,6 +233,7 @@ def rename(
     intent: RenameIntent,
     moves: NetworkMoves | None = None,
     *,
+    index: CurrentNetworkIndex,
     intent_sha: str | None = None,
 ) -> StoredProject:
     """Call under ``hold_both_projects``, with git holding ``intent.old``. ``intent_sha``
@@ -252,11 +260,25 @@ def rename(
                 *([] if starting else [_build_intent_deletion(intent, written)]),
             ],
         )
+        _write_the_moved_rows(index, intent, moves)
         if starting:
             _restamp_the_alias(root, *_record_the_restamp(root, intent, written))
         else:
             logger.warning("kept the first stamp of the rename of project %r", intent.old)
     return project.stored
+
+
+def _write_the_moved_rows(
+    index: CurrentNetworkIndex, intent: RenameIntent, moves: NetworkMoves
+) -> None:
+    """Each moved network has a new commit, so it moves to the top of newest-first."""
+    old_segment = encode_project_segment(intent.old)
+    new_segment = encode_project_segment(intent.new)
+    for move in moves.networks:
+        index.delete_network(NetworkSegments(old_segment, move.name_segment))
+        index.save_network_from_git(
+            NetworkSegments(new_segment, move.name_segment), move.commit_sha
+        )
 
 
 def _finish_the_restamp(root: Path, intent: RenameIntent, intent_sha: str) -> None:

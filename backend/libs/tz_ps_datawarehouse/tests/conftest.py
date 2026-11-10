@@ -394,6 +394,10 @@ class _Warehouses(NamedTuple):
     """Leaves the stored document of a network unreadable. None for a backend that stores
     rows, not documents."""
 
+    update_index: Callable[[], None] = lambda: None
+    """Brings git's index file in step with a ref moved outside the warehouse, which its
+    project counts read as they stand."""
+
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
@@ -428,6 +432,7 @@ def _git_warehouses(root: Path) -> _Warehouses:
         keeps_every_version=True,
         records_a_rename_version=True,
         corrupt_a_network=partial(_corrupt_a_git_network, root),
+        update_index=networks.update_index,
     )
 
 
@@ -539,6 +544,11 @@ def corrupt_a_network(_both_warehouses: _Warehouses) -> Callable[[NetworkKey], N
     if _both_warehouses.corrupt_a_network is None:
         pytest.skip("this backend stores rows, not documents")
     return _both_warehouses.corrupt_a_network
+
+
+@pytest.fixture()
+def update_index(_both_warehouses: _Warehouses) -> Callable[[], None]:
+    return _both_warehouses.update_index
 
 
 @pytest.fixture()

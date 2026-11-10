@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -80,14 +80,23 @@ class NetworkIndex:
         return self._is_new
 
     def save(self, network: IndexedNetwork) -> None:
+        self.save_networks([network])
+
+    def save_networks(self, networks: Iterable[IndexedNetwork]) -> None:
         with self._open_connection() as connection:
-            connection.execute(_UPSERT, _build_row(network))
+            connection.executemany(_UPSERT, (_build_row(network) for network in networks))
 
     def delete(self, project_segment: str, name_segment: str) -> None:
         with self._open_connection() as connection:
             connection.execute(
                 "DELETE FROM network_summary WHERE project_segment = ? AND name_segment = ?",
                 (project_segment, name_segment),
+            )
+
+    def delete_project(self, project_segment: str) -> None:
+        with self._open_connection() as connection:
+            connection.execute(
+                "DELETE FROM network_summary WHERE project_segment = ?", (project_segment,)
             )
 
     def list_summaries(

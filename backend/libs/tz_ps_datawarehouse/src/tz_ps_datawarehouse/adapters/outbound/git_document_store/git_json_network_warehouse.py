@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -107,14 +107,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
 from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
-from tz_ps_datawarehouse.adapters.outbound._stored_project import (
-    ProjectTally,
-    build_project_tallies,
-)
-from tz_ps_datawarehouse.adapters.outbound._summaries import (
-    build_network_summary,
-    build_summary_page,
-)
+from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     _git_network_rename,
@@ -130,6 +123,14 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rena
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_document import (
     build_network_document,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
+    INDEX_FILE_NAME,
+    NetworkIndex,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index_sync import (
+    CurrentNetworkIndex,
+    NetworkSegments,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     PROJECTS_DIRECTORY,
@@ -151,6 +152,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
     write_selected_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
+from tz_ps_datawarehouse.config import STATE_DIRECTORY
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
@@ -452,22 +454,43 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         root: Path,
         max_inline_length: int | None = None,
         limits: DuckdbLimits | None = None,
+        index_path: Path | None = None,
     ) -> None:
         _git.validate_git_installed()
-        _git.create_repository_if_absent(
-            root, before_the_scan=_git_rename.finish_every_pending_rename
-        )
         self._root = root
         self._reads = _git.CachedReads(root)
+        self._index = CurrentNetworkIndex(
+            root, NetworkIndex(index_path or root / STATE_DIRECTORY / INDEX_FILE_NAME), self._reads
+        )
+        _git.create_repository_if_absent(
+            root,
+            before_the_scan=partial(_git_rename.finish_every_pending_rename, index=self._index),
+        )
         self._records = RecordCache()
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
+        self.write_packed_refs()
         self._reconcile_a_missing_mirror()
+        if self._index.is_new:
+            self._index.save_index()
+        else:
+            self.update_index()
 
     @property
     def reads(self) -> _git.CachedReads:
         return self._reads
+
+    @property
+    def index(self) -> CurrentNetworkIndex:
+        return self._index
+
+    def write_packed_refs(self) -> None:
+        _git.write_packed_refs(self._root)
+
+    def update_index(self) -> None:
+        """Puts in step each row whose ``current`` ref moved or went without this warehouse."""
+        self._index.update_index()
 
     def _reconcile_a_missing_mirror(self) -> None:
         """The other direction of ``_git.create_repository_if_absent``'s scan, which asks
@@ -625,6 +648,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     raise _PendingRenameError(key.project)
                 self._validate_what_this_builds_on(key, save, refs)
                 advanced = self._point_refs_at(key, committed.commit_sha, save)
+                if advanced:
+                    self._index.save_network(
+                        NetworkSegments(project, name), committed.commit_sha, committed.document
+                    )
                 if advanced and save.keeps_parent_partitions:
                     self._publish_onto_held_partitions(key, save, committed.commit_sha)
                 elif advanced:
@@ -873,9 +900,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _rename_every_pending_project_and_network(self, project: str) -> None:
         """Call with no lock held: finishing a rename takes the project locks first."""
         _git_rename.finish_the_pending_renames_naming(
-            self._root, ProjectMirror(self._root), project
+            self._root, ProjectMirror(self._root), project, index=self._index
         )
-        _git_network_rename.rename_every_pending_network(self._root, project)
+        _git_network_rename.rename_every_pending_network(self._root, project, index=self._index)
 
     def add(
         self,
@@ -1772,6 +1799,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     *self._list_refs_going_with({sha for _, sha in version_refs}, held),
                 ],
             )
+            self._index.delete_network(NetworkSegments(project, name))
 
     def rename(
         self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
@@ -1802,7 +1830,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             intent = NetworkRenameIntent(
                 project=key.project, old=key.name, new=new_name, renamed_at=datetime.now(UTC)
             )
-            commit_sha = _git_network_rename.rename(self._root, intent)
+            commit_sha = _git_network_rename.rename(self._root, intent, index=self._index)
             record = self._read_record_at_commit(_build_segments(new_key)[1], commit_sha)
         logger.info("renamed network %r to %r (project %r)", key.name, new_name, key.project)
         return record
@@ -1848,15 +1876,15 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def list_summaries(
         self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
     ) -> NetworkSummaryPage:
-        records = self._read_readable_records(None)
-        summaries = (build_network_summary(record) for record in records)
-        return build_summary_page(summaries, order, limit=limit, offset=offset)
+        return self._index.list_summaries(order, limit=limit, offset=offset)
 
     def read_records_in_project(self, project: str) -> list[NetworkRecord]:
         return self._read_records(project)
 
     def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
-        return build_project_tallies(self._read_readable_records(project))
+        """Read as the index stands: a ``current`` ref moved outside this warehouse counts
+        once ``update_index`` has run."""
+        return self._index.read_tallies(project)
 
     def _read_records(self, project: str | None) -> list[NetworkRecord]:
         tips = self._read_current_tips(project)
@@ -1866,16 +1894,6 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
         logger.debug("listed network records for project %r: %d found", project, len(records))
         return records
-
-    def _read_readable_records(self, project: str | None) -> list[NetworkRecord]:
-        return sorted(self._iterate_readable_records(project), key=lambda record: record.key)
-
-    def _iterate_readable_records(self, project: str | None) -> Iterator[NetworkRecord]:
-        for segment, sha in self._read_current_tips(project):
-            try:
-                yield self._read_record_at_commit(segment, sha)
-            except CorruptRecordError as unreadable:
-                logger.warning("left network %s out of the listing: %s", unreadable.at, unreadable)
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         """One blob read per network: a record's creation time and version metadata cost

@@ -15,7 +15,9 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    NetworkSummary,
     SeriesIdentity,
+    VersionId,
     VersionInfo,
 )
 from tz_ps_ports import StoredObject
@@ -217,6 +219,21 @@ def build_record(
         constraints=tuple(document.get("constraints") or ()),
         derived_values=tuple(document.get("derived_values") or ()),
         component_counts=_count_components_by_type(document),
+    )
+
+
+def build_summary(
+    document: Mapping[str, Any], *, created_at: datetime, updated_at: datetime, version_id: str
+) -> NetworkSummary:
+    """Raises KeyError/TypeError/ValueError as ``build_record`` does."""
+    return NetworkSummary(
+        key=NetworkKey(project=document["project_name"], name=document["name"]),
+        framework_name=document["framework_name"],
+        created_at=created_at,
+        updated_at=updated_at,
+        version_id=VersionId(version_id),
+        component_counts=_count_components_by_type(document),
+        snapshot_count=len(document.get("timesteps") or ()),
     )
 
 

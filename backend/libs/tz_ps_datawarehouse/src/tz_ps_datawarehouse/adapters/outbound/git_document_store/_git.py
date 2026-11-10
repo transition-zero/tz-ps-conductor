@@ -321,6 +321,62 @@ def delete_refs(root: Path, refs: list[str]) -> None:
     _run_ref_transaction(root, [f"delete {ref}" for ref in refs])
 
 
+def write_packed_refs(root: Path) -> None:
+    """A scan of loose refs opens one file for each ref, and git reads a loose ref before
+    its packed copy, so a later save needs no pack of its own."""
+    _run_git(["pack-refs", "--all"], cwd=root)
+
+
+class CurrentRef(NamedTuple):
+    sha: str
+    updated_at: datetime
+    """The author date of the commit the ref names."""
+
+
+_EVERY_CURRENT_REF = f"{REF_ROOT}/networks/*/*/current"
+
+
+def read_current_ref_dates(
+    root: Path, refs: Sequence[str] = (_EVERY_CURRENT_REF,)
+) -> dict[tuple[str, str], CurrentRef]:
+    """Every network's ``current`` ref, or only ``refs``, keyed by its (project, name) path
+    segments, in one ``for-each-ref``. A ref git does not hold is left out."""
+    if not refs:
+        return {}
+    output = _run_git(
+        ["for-each-ref", "--format=%(refname) %(objectname) %(authordate:unix)", *refs], cwd=root
+    ).decode("utf-8")
+    held: dict[tuple[str, str], CurrentRef] = {}
+    for line in output.splitlines():
+        ref, sha, seconds = line.split(" ")
+        parts = ref.removeprefix(f"{REF_ROOT}/networks/").split("/")
+        if len(parts) == 3 and parts[2] == _CURRENT_REF and seconds:
+            held[parts[0], parts[1]] = CurrentRef(sha, datetime.fromtimestamp(int(seconds), UTC))
+    return held
+
+
+def read_blobs_at_paths(root: Path, entries: Sequence[tuple[str, str]]) -> list[bytes | None]:
+    """The blob each (commit, path) names, in the order given, in one ``cat-file --batch``.
+    None for an entry git cannot find."""
+    if not entries:
+        return []
+    payload = "".join(f"{commit_sha}:{path}\n" for commit_sha, path in entries)
+    output = _run_git(["cat-file", "--batch"], cwd=root, input_bytes=payload.encode("utf-8"))
+    blobs: list[bytes | None] = []
+    position = 0
+    for _ in entries:
+        end_of_header = output.index(b"\n", position)
+        header = output[position:end_of_header].split(b" ")
+        position = end_of_header + 1
+        if len(header) != 3:
+            blobs.append(None)
+            continue
+        size = int(header[2])
+        blobs.append(output[position : position + size])
+        position += size + 1
+    return blobs
+
+
 def _run_git(
     args: list[str],
     *,
@@ -1159,6 +1215,10 @@ def _run_ref_transaction(root: Path, commands: list[str]) -> None:
         return
     stdin = "".join(f"{command}\n" for command in commands)
     _run_git(["update-ref", "--stdin"], cwd=root, input_bytes=stdin.encode("utf-8"))
+
+
+def build_network_current_ref(project_segment: str, name_segment: str) -> str:
+    return f"{REF_ROOT}/networks/{project_segment}/{name_segment}/{_CURRENT_REF}"
 
 
 def build_network_mirror_ref(project_segment: str, name_segment: str) -> str:

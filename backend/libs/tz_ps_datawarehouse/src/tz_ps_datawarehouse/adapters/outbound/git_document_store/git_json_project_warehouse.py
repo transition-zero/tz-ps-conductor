@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecord
@@ -67,8 +68,10 @@ logger = logging.getLogger(__name__)
 class GitJsonProjectWarehouse(ProjectWarehouse):
     def __init__(self, root: Path, networks: GitJsonNetworkWarehouse) -> None:
         _git.validate_git_installed()
+        self._index = networks.index
         _git.create_repository_if_absent(
-            root, before_the_scan=_git_rename.finish_every_pending_rename
+            root,
+            before_the_scan=partial(_git_rename.finish_every_pending_rename, index=self._index),
         )
         self._root = root
         self._reads = networks.reads if networks.reads.root == root else _git.CachedReads(root)
@@ -277,13 +280,15 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
     def _finish_every_pending_rename(self, *names: str) -> None:
         """A write naming a project calls this first: another process may have stopped
         mid-rename."""
-        _git_rename.finish_the_pending_renames_naming(self._root, self._mirror, *names)
+        _git_rename.finish_the_pending_renames_naming(
+            self._root, self._mirror, *names, index=self._index
+        )
 
     def rename(self, old: str, new_name: str, *, description: str | None = None) -> ProjectRecord:
         # After the pending renames, which can create `old`; before any lock, whose file
         # would create an absent project's directory.
         self._finish_every_pending_rename(old, new_name)
-        _git_network_rename.rename_every_pending_network(self._root, old)
+        _git_network_rename.rename_every_pending_network(self._root, old, index=self._index)
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
         validate_renameable(logger, old, new_name, description)
@@ -301,7 +306,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
-            stored = _git_rename.rename(self._root, self._mirror, intent, moves)
+            stored = _git_rename.rename(self._root, self._mirror, intent, moves, index=self._index)
         logger.info("renamed project %r to %r", old, new_name)
         return stored.build_record(self._read_tally(new_name))
 
@@ -402,6 +407,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
                     self._network_mirror.discard_network(key)
                 self._mirror.discard_project(name)
                 _git.delete_refs(self._root, self._list_refs_naming(name))
+                self._index.delete_project(encode_project_segment(name))
         return True
 
     def _list_refs_naming(self, name: str) -> list[str]:
