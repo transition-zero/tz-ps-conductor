@@ -87,7 +87,11 @@ def _build_sort_keys(
 
 
 def build_summary_total_query() -> Select[Any]:
-    return select(func.count()).select_from(NETWORK)
+    return (
+        select(func.count())
+        .select_from(NETWORK)
+        .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
+    )
 
 
 def build_network_summary(row: Row[Any]) -> NetworkSummary:

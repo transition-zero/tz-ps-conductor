@@ -126,3 +126,21 @@ def test_a_page_reads_in_at_most_two_statements_in_one_transaction(
     # Assert
     assert len(statements) <= 2
     assert counted_statements()[1] - start == 1
+
+
+def test_the_total_is_the_number_of_networks_that_the_pages_reach(
+    postgresql_networks: Warehouse,
+) -> None:
+    # Arrange
+    postgresql_networks.projects.create(ProjectModel(name="other"))
+    postgresql_networks.networks.add(
+        NetworkModel(project_name="other", name="third", framework_name="pypsa"), "create"
+    )
+
+    # Act
+    pages = [
+        postgresql_networks.networks.list_summaries(limit=2, offset=offset) for offset in (0, 2, 4)
+    ]
+
+    # Assert
+    assert {page.total for page in pages} == {sum(len(page.items) for page in pages)}
