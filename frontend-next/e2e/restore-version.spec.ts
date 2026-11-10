@@ -28,7 +28,10 @@ test("an earlier version opens read-only from the badge and restores as a new ve
 		.click();
 
 	// Assert
-	await expect(page.getByText("v1 restored as v3")).toBeVisible();
+	await expect(page.getByText("Saved v3")).toBeVisible();
+	await expect(
+		page.getByText("zonal is back to how v1 was. v2 stays in History."),
+	).toBeVisible();
 	await expect(page).toHaveURL(new RegExp(`${base}$`));
 	await expect(bar.getByText("V3", { exact: true })).toBeVisible();
 });

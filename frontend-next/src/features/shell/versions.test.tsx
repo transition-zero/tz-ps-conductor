@@ -203,7 +203,10 @@ test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", asy
 	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
 
 	// Assert
-	expect(await screen.findByText("v1 restored as v6")).toBeVisible();
+	expect(await screen.findByText("Saved v6")).toBeVisible();
+	expect(
+		screen.getByText("zonal is back to how v1 was. v5 stays in History."),
+	).toBeVisible();
 	expect(ifMatch).toBe('"id5"');
 	expect(router.state.location.pathname).toBe(NETWORK);
 	expect(await screen.findByText("V6")).toBeVisible();
@@ -274,7 +277,7 @@ test.each([
 			),
 		).toBeVisible();
 		await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
-		expect(await screen.findByText("v1 restored as v7")).toBeVisible();
+		expect(await screen.findByText("Saved v7")).toBeVisible();
 		expect(ifMatches).toEqual(['"id5"', '"id6"']);
 	},
 );
@@ -344,7 +347,7 @@ test("a second click on Restore while the first is refreshing sends nothing", as
 	await userEvent.click(restore);
 
 	// Assert
-	expect(await screen.findByText("v1 restored as v6")).toBeVisible();
+	expect(await screen.findByText("Saved v6")).toBeVisible();
 	expect(restores).toBe(1);
 });
 

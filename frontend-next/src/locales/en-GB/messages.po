@@ -7,6 +7,10 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
+#: src/features/shell/restore-version.tsx
+msgid "{name} is back to how v{from} was. v{latest} stays in History."
+msgstr "{name} is back to how v{from} was. v{latest} stays in History."
+
 #: src/components/data-grid/locale-text.ts
 msgid "After"
 msgstr "After"
@@ -294,6 +298,11 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
+#. placeholder {0}: i18n.number(restored.version_number)
+#: src/features/shell/restore-version.tsx
+msgid "Saved v{0}"
+msgstr "Saved v{0}"
+
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
 msgstr "Search networks"
@@ -356,11 +365,6 @@ msgstr "V{0} · Read-only"
 #: src/features/shell/restore-version.tsx
 msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
-
-#. placeholder {0}: i18n.number(restored.version_number)
-#: src/features/shell/restore-version.tsx
-msgid "v{from} restored as v{0}"
-msgstr "v{from} restored as v{0}"
 
 #. placeholder {0}: i18n.number(number)
 #: src/features/shell/crumbs.tsx

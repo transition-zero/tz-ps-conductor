@@ -92,8 +92,11 @@ export function RestoreVersion({
 					typeof key === "string" &&
 					(key === prefix || key.startsWith(`${prefix}/`)),
 			});
+			const latest = i18n.number(current.data?.version_number ?? 0);
 			toast.add({
-				title: t`v${from} restored as v${i18n.number(restored.version_number)}`,
+				title: t`Saved v${i18n.number(restored.version_number)}`,
+				description: t`${name} is back to how v${from} was. v${latest} stays in History.`,
+				type: "success",
 			});
 			close();
 			void navigate({
