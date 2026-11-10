@@ -7,6 +7,12 @@ function listed(names: readonly string[]): string {
 	return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
+export function isComputing(
+	result: { measures_computing: readonly string[] } | undefined,
+): boolean {
+	return (result?.measures_computing.length ?? 0) > 0;
+}
+
 export function StillComputing({ measures }: { measures: readonly string[] }) {
 	if (measures.length === 0) {
 		return null;

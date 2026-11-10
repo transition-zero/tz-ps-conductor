@@ -2,6 +2,7 @@ import type { useRender } from "@base-ui/react/use-render";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
 import { type ComponentProps, useEffect, useState } from "react";
+import { isClientError } from "#/lib/client-error";
 import { StatusDot, StatusPill, type Tone } from "#/ui/components/status";
 import {
 	failureWords,
@@ -13,6 +14,12 @@ import {
 
 export const RUN_POLL_MS = 5_000;
 export const LOG_POLL_MS = 2_000;
+
+// A 4xx answer stops the poll, because the next poll gets the same answer.
+export function pollWhile<Data>(isActive: (data: Data | undefined) => boolean) {
+	return ({ state }: { state: { data: Data | undefined; error: unknown } }) =>
+		isActive(state.data) && !isClientError(state.error) ? RUN_POLL_MS : false;
+}
 
 const TONE: Record<RunStatus, Tone> = {
 	queued: "neutral",
