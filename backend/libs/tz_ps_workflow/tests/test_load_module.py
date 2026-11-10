@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 import sys
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +60,17 @@ from tz_ps_workflow.steps import (
 )
 
 _InstallStepPackage = Callable[..., None]
+
+# Python's default; jedi, which a notebook test loads, raises it to 3000 for its whole worker.
+_DEFAULT_RECURSION_LIMIT = 1000
+
+
+@pytest.fixture(autouse=True)
+def _pin_the_default_recursion_limit() -> Iterator[None]:
+    held = sys.getrecursionlimit()
+    sys.setrecursionlimit(_DEFAULT_RECURSION_LIMIT)
+    yield
+    sys.setrecursionlimit(held)
 
 
 def _build_raise_gas_loop(max_passes: int = 10) -> Workflow:
