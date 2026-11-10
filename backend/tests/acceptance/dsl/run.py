@@ -22,13 +22,21 @@ _SOLVER_BY_FRAMEWORK: Mapping[str, Mapping[str, JsonValue]] = {
 
 _COMPONENT = re.compile(r'(?P<component_type>\w+) "(?P<name>[^"]+)"')
 
-_COMPONENT_TYPES = {"generator": "Generator", "load": "Load", "bus": "Bus"}
+_COMPONENT_TYPES = {"generator": "Generator", "load": "Load", "bus": "Bus", "link": "Link"}
 
 _BUILT_INS = frozenset({"capacity_factor", "curtailment"})
 """Derived values PyPSA reports as statistics, which a scenario can name as it names a
 measure."""
 
-_RESULTS = _BUILT_INS | {"supply", "withdrawal", "revenue", "opex", "capex", "optimal_capacity"}
+_RESULTS = _BUILT_INS | {
+    "supply",
+    "withdrawal",
+    "revenue",
+    "opex",
+    "capex",
+    "optimal_capacity",
+    "load_weighted_price",
+}
 
 _TERM = re.compile(r"(?<![\w.])[a-z_]\w*(?:\.\w+)*\b(?!\s*\()")
 """A word of an expression that is not a function's name: a result, an attribute, or a

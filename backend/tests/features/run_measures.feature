@@ -64,7 +64,7 @@ Feature: Query the measures a run computed
     And a succeeded run of the two-bus network in "acme"/"baseline"
     When every measure of the run is queried
     Then the API answers 200
-    And the measures are "optimal_capacity, installed_capacity, supply, withdrawal, capex, opex, revenue"
+    And the measures are "optimal_capacity, installed_capacity, supply, withdrawal, capex, opex, revenue, load_weighted_price"
 
   Scenario: A PyPSA run's measures are in MW, MWh and currency
     Given a running API against an empty warehouse

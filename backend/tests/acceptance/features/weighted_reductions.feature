@@ -4,7 +4,9 @@ Feature: Reductions over time count the hours each snapshot stands for
   On a network whose snapshots stand for more than 1 hour, the result counts
   those hours, as the solve and the custom constraints do. Money, opex and revenue,
   counts the hours of the objective weighting and every other value the hours of the
-  generators weighting, as PyPSA's statistics do.
+  generators weighting, as PyPSA's statistics do. A bus's load-weighted price is
+  PyPSA's: each snapshot's price weighted by the objective weighting and by all that
+  the bus withdraws.
 
   Scenario: A sum over time of a power is an energy
     Given a project with the "three-hourly expansion" network
@@ -57,6 +59,21 @@ Feature: Reductions over time count the hours each snapshot stands for
     Given a project with the "unequal weightings" network
     When the modeller solves the network
     Then the derived value "mean(opex)" of generator "gas" is PyPSA's mean opex of generator "gas"
+
+  Scenario: A mean over time of a committable link's opex counts each start-up and shut-down once
+    Given a project with the "committable link" network
+    When the modeller solves the network
+    Then the derived value "mean(opex)" of link "turbine" is PyPSA's mean opex of link "turbine"
+
+  Scenario Outline: A bus's load-weighted price is PyPSA's load-weighted price
+    Given a project with the "<network>" network
+    When the modeller solves the network
+    Then the derived value "load_weighted_price" of bus "electricity" is PyPSA's for the "<network>" network
+
+    Examples:
+      | network            |
+      | varying weightings |
+      | unequal weightings |
 
   Scenario: A count over time of money gives the hours of the objective weighting
     Given a project with the "unequal weightings" network

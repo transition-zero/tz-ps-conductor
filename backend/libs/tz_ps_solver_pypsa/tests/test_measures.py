@@ -254,7 +254,7 @@ def test_a_solve_names_every_measure_it_computed_one_with_no_rows_included(
         COMPUTED_MEASURES_KEY,
     )
 
-    assert set(found[0][0].split(",")) == set(MEASURES)
+    assert set(found[0][0].split(",")) == {*MEASURES, "load_weighted_price"}
 
 
 UNROUNDED = 1e-12
@@ -336,4 +336,70 @@ def test_an_over_time_measure_s_timesteps_add_up_to_its_total(
     # Assert
     assert summed.to_dict() == pytest.approx(
         _read_frame(frame, measure, is_total=True).to_dict(), rel=0, abs=SUMMED
+    )
+
+
+@pytest.fixture(scope="module")
+def priced() -> pypsa.Network:
+    """The price is 10 at t0 and 50 after it. The three ways to weight it give 47.142857
+    by the objective weighting and the withdrawal, 43.333333 by the objective weighting
+    alone, and 38.0 by the generators weighting and the withdrawal."""
+    logging.getLogger("linopy").setLevel(logging.WARNING)
+    return _statistics_of(
+        NetworkModel.model_validate(
+            {
+                "name": "priced",
+                "framework_name": FRAMEWORK_NAME,
+                "timesteps": ["t0", "t1", "t2"],
+                "snapshot_weightings": {"objective": (1, 2, 3), "generators": (3, 2, 1)},
+                "components": [
+                    {"component_type": "Bus", "name": "b"},
+                    {"component_type": "Load", "name": "demand", "bus": "b", "p_set": [10, 20, 30]},
+                    {
+                        "component_type": "Generator",
+                        "name": "cheap",
+                        "bus": "b",
+                        "p_nom": 15.0,
+                        "marginal_cost": 10.0,
+                    },
+                    {
+                        "component_type": "Generator",
+                        "name": "dear",
+                        "bus": "b",
+                        "p_nom": 100.0,
+                        "marginal_cost": 50.0,
+                    },
+                ],
+            }
+        )
+    )
+
+
+@requires_pypsa
+def test_a_bus_s_load_weighted_price_weights_by_the_objective_and_the_withdrawal(
+    priced: pypsa.Network,
+) -> None:
+    # Act
+    frame = build_measure_values(priced)
+
+    # Assert
+    rows = frame.loc[frame["name"] == "load_weighted_price"]
+    assert [
+        (row.component_type, row.component_name, row.bus, row.timestep_index)
+        for row in rows.itertuples()
+    ] == [("Bus", "b", "b", pd.NA)]
+    assert rows["value"].iloc[0] == pytest.approx(330 / 7, rel=0, abs=UNROUNDED)
+
+
+@requires_pypsa
+def test_a_load_weighted_price_is_pypsa_s_unrounded_value(fractional: pypsa.Network) -> None:
+    # Arrange
+    expected = fractional.statistics.prices(weighting="load", round=0)
+
+    # Act
+    totals = _read_frame(build_measure_values(fractional), "load_weighted_price", is_total=True)
+
+    # Assert
+    assert totals.to_dict() == pytest.approx(
+        {("Bus", bus): float(value) for bus, value in expected.items()}, rel=0, abs=UNROUNDED
     )

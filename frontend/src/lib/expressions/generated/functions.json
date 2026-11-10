@@ -118,6 +118,7 @@
     "capex",
     "opex",
     "revenue",
+    "load_weighted_price",
     "capacity_factor",
     "curtailment",
     "market_value",

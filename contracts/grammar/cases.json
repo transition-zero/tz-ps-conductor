@@ -1331,6 +1331,9 @@
       "revenue": {
         "over_time": true
       },
+      "load_weighted_price": {
+        "over_time": false
+      },
       "capacity_factor": {
         "over_time": false
       },

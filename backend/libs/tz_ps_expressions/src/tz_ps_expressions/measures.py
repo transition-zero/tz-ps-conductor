@@ -114,6 +114,15 @@ MEASURES = (
         frozenset({PYPSA}),
         is_priced=True,
     ),
+    Measure(
+        "load_weighted_price",
+        "Each bus's price over the horizon, weighted at each timestep by the objective "
+        "weighting and by all that the bus withdraws.",
+        CURRENCY_PER_MEGAWATT_HOUR,
+        False,
+        frozenset({PYPSA}),
+        is_priced=True,
+    ),
 )
 
 
