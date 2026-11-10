@@ -10,6 +10,7 @@ dependencies = [
     "tz-ps-datawarehouse",
     "tz-ps-ports",
     "tz-ps-runner",
+    "tz-ps-workflow",
     "fastapi>=0.142.2",
     "uvicorn>=0.30",
     "python-multipart>=0.0.20",
@@ -47,6 +48,7 @@ tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-runner = { workspace = true }
 tz-ps-testing = { workspace = true }
+tz-ps-workflow = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

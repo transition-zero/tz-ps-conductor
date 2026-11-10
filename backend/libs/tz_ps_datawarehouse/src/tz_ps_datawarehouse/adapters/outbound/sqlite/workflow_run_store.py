@@ -23,6 +23,7 @@ from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     build_workflow_run,
     log_refused_end,
     parse_step_or_none,
+    parse_workflow_run_or_none,
 )
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
     WorkflowRunStatements,
@@ -35,7 +36,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_STEPS,
 )
 from tz_ps_datawarehouse.errors import WorkflowRunAlreadyExistsError, WorkflowRunNotFoundError
-from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
+from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter, WorkflowRunStore
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +146,19 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
                 return log_refused_end(_get_run(connection, run_id), held_by, status)
         logger.info("workflow run %r ended %s", run_id, status.value)
         return RecordResult.APPLIED
+
+    def list(
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]:
+        statement = STATEMENTS.build_run_list_query(filter, offset, limit)
+        with self._engine.connect() as connection:
+            runs = [parse_workflow_run_or_none(row) for row in connection.execute(statement)]
+        return [run for run in runs if run is not None]
+
+    def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
+        statement = STATEMENTS.build_run_count_query(filter)
+        with self._engine.connect() as connection:
+            return int(connection.execute(statement).scalar_one())
 
 
 def _get_run(connection: Connection, run_id: str) -> WorkflowRunRecord:
