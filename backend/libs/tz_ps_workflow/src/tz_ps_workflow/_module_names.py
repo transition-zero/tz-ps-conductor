@@ -9,6 +9,7 @@ from tz_ps_workflow._conditions import iterate_condition_parts, list_previous_re
 from tz_ps_workflow._graph import (
     ConditionStep,
     LoopStep,
+    Step,
     WorkflowGraph,
     iterate_loops,
     iterate_steps,
@@ -49,14 +50,18 @@ def _iterate_module_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     for variable in graph.variables:
         yield variable.name, f"the variable {variable.name!r}"
     for step in iterate_steps(graph.steps):
-        yield build_output_name(step.step_id), f"the output of the step {step.step_id!r}"
-        if isinstance(step, LoopStep):
-            yield build_pass_name(step.step_id), f"the body of the loop {step.step_id!r}"
-            yield LOOP_INPUT_NAME, "the input of a loop body"
-            yield CURRENT_PASS_NAME, "the pass of a loop body"
-            yield from _iterate_loop_test_names(step)
+        yield from _iterate_step_names(step)
     if any(isinstance(part, Absolute) for part in _iterate_condition_parts(graph)):
         yield ABS_NAME, "the built-in abs, which a condition calls"
+
+
+def _iterate_step_names(step: Step) -> Iterator[tuple[str, str]]:
+    yield build_output_name(step.step_id), f"the output of the step {step.step_id!r}"
+    if isinstance(step, LoopStep):
+        yield build_pass_name(step.step_id), f"the body of the loop {step.step_id!r}"
+        yield LOOP_INPUT_NAME, "the input of a loop body"
+        yield CURRENT_PASS_NAME, "the pass of a loop body"
+        yield from _iterate_loop_test_names(step)
 
 
 def _iterate_loop_test_names(loop: LoopStep) -> Iterator[tuple[str, str]]:

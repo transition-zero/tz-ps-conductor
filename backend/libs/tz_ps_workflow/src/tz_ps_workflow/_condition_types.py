@@ -6,6 +6,7 @@ from typing import Final
 from tz_ps_workflow._comparisons import (
     ORDER_OPERATORS,
     Absolute,
+    Arithmetic,
     Comparable,
     Comparison,
     Condition,
@@ -87,13 +88,17 @@ def _get_operand_type(within: ConditionScope, value: object) -> object:
         return within.scope.get_reference_type(value, within.place)
     if isinstance(value, PassNumber | Previous):
         return _get_pass_read_type(within, value)
-    if isinstance(value, Subtraction | Division):
-        left, right = (_get_number_type(within, side) for side in (value.left, value.right))
-        return int if isinstance(value, Subtraction) and left is right is int else float
-    if isinstance(value, Absolute):
-        return _get_number_type(within, value.value)
+    if isinstance(value, Subtraction | Division | Absolute):
+        return _get_arithmetic_type(within, value)
     validate_plain_value(value, within.place)
     return type(value)
+
+
+def _get_arithmetic_type(within: ConditionScope, value: Arithmetic) -> object:
+    if isinstance(value, Absolute):
+        return _get_number_type(within, value.value)
+    left, right = (_get_number_type(within, side) for side in (value.left, value.right))
+    return int if isinstance(value, Subtraction) and left is right is int else float
 
 
 def _get_number_type(within: ConditionScope, value: object) -> object:
@@ -107,21 +112,30 @@ def _get_number_type(within: ConditionScope, value: object) -> object:
 
 
 def _get_pass_read_type(within: ConditionScope, read: PassRead) -> object:
+    recorded = _validate_in_loop_test(within, read)
+    if isinstance(read, PassNumber):
+        return int
+    read_type = within.scope.get_reference_type(read.reference, within.place)
+    _validate_recorded(within.place, read, recorded)
+    return read_type
+
+
+def _validate_in_loop_test(within: ConditionScope, read: PassRead) -> frozenset[str]:
+    """Answers the RECORD steps of the loop body."""
     if within.recorded is None:
         raise PassReadOutsideLoopTestError(
             f"{within.place} reads {build_pass_read_text(read)}, which only the test of a loop, "
             "set_finished_when, can read"
         )
-    if isinstance(read, PassNumber):
-        return int
-    read_type = within.scope.get_reference_type(read.reference, within.place)
-    if read.reference.step_id not in within.recorded:
+    return within.recorded
+
+
+def _validate_recorded(place: str, read: Previous, recorded: frozenset[str]) -> None:
+    if read.reference.step_id not in recorded:
         raise PreviousNotRecordedError(
-            f"{within.place} reads {build_pass_read_text(read)}, and "
-            f"{read.reference.step_id!r} is not a RECORD step of the loop body, so its pass "
-            "before keeps no record"
+            f"{place} reads {build_pass_read_text(read)}, and {read.reference.step_id!r} is not a "
+            "RECORD step of the loop body, so its pass before keeps no record"
         )
-    return read_type
 
 
 def build_pass_read_text(read: PassRead) -> str:

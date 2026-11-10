@@ -58,9 +58,8 @@ class _TwoValuedWriter:
 
 
 class _ThreeValuedWriter(_TwoValuedWriter):
-    """Calls the functions of ``three_valued``, because Python's ``not``, ``and`` and ``or`` give
-    no third value. A join takes each condition as a lambda, so a guard keeps the conditions
-    after it from running, as ``and`` and ``or`` do."""
+    """Python's ``not``, ``and`` and ``or`` give no third value, and a join takes each condition
+    as a lambda, so a guard stops the conditions after it, as ``and`` does."""
 
     @override
     def _build_join_code(self, condition: All | Any) -> ConditionCode:

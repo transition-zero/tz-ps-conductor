@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 import math
 import numbers
@@ -87,8 +88,8 @@ class StepOutputs:
         return _load_field(node, self._get_output_type(step_key), attributes)
 
     def normalise_output(self, step_key: str, output: object) -> object:
-        """A number of another type, such as numpy's, becomes the ``float`` or ``int`` that the
-        step declares, as a replay reads it, so that a division by it in a condition raises."""
+        """A numpy number becomes the ``float`` or ``int`` that the step declares, as a replay
+        reads it, so a division by zero in a condition raises."""
         return _normalise_number(output, self._get_output_type(step_key))
 
     def _get_output_type(self, step_key: str) -> Any:
@@ -234,19 +235,18 @@ def _load_field(node: JsonValue, output_type: Any, attributes: tuple[str, ...]) 
         assert isinstance(node, Mapping)
         ((kind, held),) = node.items()
         if kind != _MODEL:
-            return _read_attributes(_load_value(node, output_type), attributes[index:])
-        assert isinstance(held, Mapping) and isinstance(held[_CLASS], str)
-        model_class = _get_model_class(held[_CLASS], output_type)
-        fields = held[_FIELDS]
-        assert isinstance(fields, Mapping)
-        node, output_type = fields[name], model_class.model_fields[name].annotation
+            return functools.reduce(getattr, attributes[index:], _load_value(node, output_type))
+        node, output_type = _get_model_field(held, output_type, name)
     return _load_value(node, output_type)
 
 
-def _read_attributes(value: object, attributes: tuple[str, ...]) -> object:
-    for name in attributes:
-        value = getattr(value, name)
-    return value
+def _get_model_field(held: JsonValue, output_type: Any, name: str) -> tuple[JsonValue, Any]:
+    """The stored node of the field ``name`` of a model node, and the type that it declares."""
+    assert isinstance(held, Mapping) and isinstance(held[_CLASS], str)
+    model_class = _get_model_class(held[_CLASS], output_type)
+    fields = held[_FIELDS]
+    assert isinstance(fields, Mapping)
+    return fields[name], model_class.model_fields[name].annotation
 
 
 def _load_model(node: Mapping[str, JsonValue], output_type: Any) -> BaseModel:

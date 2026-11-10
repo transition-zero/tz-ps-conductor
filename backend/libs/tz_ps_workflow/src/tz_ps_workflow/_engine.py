@@ -57,9 +57,6 @@ class CurrentStep:
 
 @dataclass(frozen=True)
 class EngineModule:
-    """The generated module of a run: its entry function, and the name of each condition in
-    it."""
-
     entry: Callable[..., object]
     conditions: ConditionNames
 

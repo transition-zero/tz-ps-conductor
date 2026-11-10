@@ -33,7 +33,7 @@ class LoopInput(Comparable):
 
 @dataclass(frozen=True)
 class PassNumber(Comparable):
-    """The number of the pass that a loop test runs in, counted from 1."""
+    """Counts from 1."""
 
 
 @dataclass(frozen=True)

@@ -119,12 +119,7 @@ def _build_pass_function_lines(loop: LoopStep, module: _Module) -> list[str]:
     """A pass function takes the pass only when its test reads it, so the code of a loop that
     does not stays as it was."""
     loop_type = build_annotation_code(module.loop_types[loop.step_id])
-    variables = module.graph.list_loop_variables(loop)
-    parameters = (
-        f"{LOOP_INPUT_NAME}: {loop_type}",
-        *((f"{CURRENT_PASS_NAME}: {LoopPass.__name__}",) if has_loop_pass_read(loop) else ()),
-        *(_build_variable_annotation(variable) for variable in variables),
-    )
+    parameters = _build_pass_parameters(loop, loop_type, module)
     returns = Operation("|", (f"Finished[{loop_type}]", f"NextPass[{loop_type}]"))
     body = [line for item in loop.body for line in _build_body_item_lines(item, module)]
     passed_on = build_output_name(loop.steps[-1].step_id) if loop.steps else LOOP_INPUT_NAME
@@ -133,6 +128,15 @@ def _build_pass_function_lines(loop: LoopStep, module: _Module) -> list[str]:
         *body,
         *build_lines(Bracketed("return NextPass(", (passed_on,), ")"), 1),
     ]
+
+
+def _build_pass_parameters(loop: LoopStep, loop_type: str, module: _Module) -> tuple[str, ...]:
+    variables = module.graph.list_loop_variables(loop)
+    return (
+        f"{LOOP_INPUT_NAME}: {loop_type}",
+        *((f"{CURRENT_PASS_NAME}: {LoopPass.__name__}",) if has_loop_pass_read(loop) else ()),
+        *(_build_variable_annotation(variable) for variable in variables),
+    )
 
 
 def _build_body_item_lines(item: Step | FinishCheck, module: _Module) -> list[str]:

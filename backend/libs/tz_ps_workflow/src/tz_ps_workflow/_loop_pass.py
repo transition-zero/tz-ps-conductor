@@ -16,8 +16,8 @@ class LoopPass:
     outputs: StepOutputs = field(repr=False, compare=False)
 
     def previous(self, step_id: str, *attributes: str) -> object:
-        """What the step, or a field of its output, gave in the pass before, read from its
-        record, so a run that continues after a restart reads it too. ``NO_VALUE`` in pass 1."""
+        """Reads the record, so a run that continues after a restart reads it too, and gives
+        ``NO_VALUE`` in pass 1."""
         if self.number == 1:
             return NO_VALUE
         pass_key = build_pass_key(self.loop_key, self.number - 1)
