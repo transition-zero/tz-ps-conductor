@@ -338,26 +338,31 @@ test("a long network name wraps in the rail and every line of it is visible", as
 	await expect(label).toBeVisible();
 
 	// Assert
-	const lines = await label.evaluate((element) => {
-		const range = document.createRange();
-		range.selectNodeContents(element);
-		const rail = element.closest("nav") as HTMLElement;
-		const bounds = rail.getBoundingClientRect();
-		return {
-			clipped: element.scrollWidth > element.clientWidth,
-			rects: [...range.getClientRects()].map((rect) => {
-				const hit = document.elementFromPoint(
-					rect.left + rect.width / 2,
-					rect.top + rect.height / 2,
-				);
+	await expect
+		.poll(() =>
+			label.evaluate((element) => {
+				const range = document.createRange();
+				range.selectNodeContents(element);
+				const rail = element.closest("nav") as HTMLElement;
+				const bounds = rail.getBoundingClientRect();
+				const rects = [...range.getClientRects()];
 				return {
-					inside: rect.left >= bounds.left && rect.right <= bounds.right,
-					seen: hit !== null && element.contains(hit),
+					clipped: element.scrollWidth > element.clientWidth,
+					wraps: rects.length > 1,
+					everyLineVisible: rects.every((rect) => {
+						const hit = document.elementFromPoint(
+							rect.left + rect.width / 2,
+							rect.top + rect.height / 2,
+						);
+						return (
+							rect.left >= bounds.left &&
+							rect.right <= bounds.right &&
+							hit !== null &&
+							element.contains(hit)
+						);
+					}),
 				};
 			}),
-		};
-	});
-	expect(lines.clipped).toBe(false);
-	expect(lines.rects.length).toBeGreaterThan(1);
-	expect(lines.rects.every(({ inside, seen }) => inside && seen)).toBe(true);
+		)
+		.toEqual({ clipped: false, wraps: true, everyLineVisible: true });
 });
