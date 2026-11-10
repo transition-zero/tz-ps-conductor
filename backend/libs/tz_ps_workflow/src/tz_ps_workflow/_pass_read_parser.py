@@ -4,10 +4,13 @@ import ast
 from typing import Final, TypeIs
 
 from tz_ps_workflow._function_names import FunctionNames
-from tz_ps_workflow._names import CURRENT_PASS_NAME
+from tz_ps_workflow._names import CURRENT_PASS_NAME, PREVIOUS_METHOD_NAME
 from tz_ps_workflow._references import Output, Previous
 
-_PREVIOUS_METHOD: Final = "previous"
+_PREVIOUS_CALL_REFUSAL: Final = (
+    f"{CURRENT_PASS_NAME}.{PREVIOUS_METHOD_NAME}(...) takes the id of a step, then the name of "
+    "each field, each a str"
+)
 
 
 def parse_previous_reads(function: ast.FunctionDef, names: FunctionNames) -> dict[str, Previous]:
@@ -38,20 +41,20 @@ def _is_previous_call(node: ast.expr) -> TypeIs[ast.Call]:
         return False
     owner = node.func.value
     is_owner = isinstance(owner, ast.Name) and owner.id == CURRENT_PASS_NAME
-    return is_owner and node.func.attr == _PREVIOUS_METHOD
+    return is_owner and node.func.attr == PREVIOUS_METHOD_NAME
 
 
 def _parse_previous_call(call: ast.Call, names: FunctionNames) -> Previous:
-    texts = [
+    texts = _list_text_arguments(call)
+    if call.keywords or not texts or len(texts) < len(call.args):
+        raise names.build_refusal(call, _PREVIOUS_CALL_REFUSAL)
+    step_id, *attributes = texts
+    return Previous(Output(step_id, tuple(attributes)))
+
+
+def _list_text_arguments(call: ast.Call) -> list[str]:
+    return [
         argument.value
         for argument in call.args
         if isinstance(argument, ast.Constant) and isinstance(argument.value, str)
     ]
-    if call.keywords or not texts or len(texts) < len(call.args):
-        raise names.build_refusal(
-            call,
-            f"{CURRENT_PASS_NAME}.{_PREVIOUS_METHOD}(...) takes the id of a step, then the name "
-            "of each field, each a str",
-        )
-    step_id, *attributes = texts
-    return Previous(Output(step_id, tuple(attributes)))

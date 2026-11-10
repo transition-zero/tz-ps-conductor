@@ -33,6 +33,7 @@ from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._names import (
     CURRENT_PASS_NAME,
     LOOP_INPUT_NAME,
+    PREVIOUS_METHOD_NAME,
     build_output_name,
     build_pass_name,
     build_previous_name,
@@ -147,7 +148,9 @@ def _build_body_item_lines(item: Step | FinishCheck, module: _Module) -> list[st
 def _build_previous_read_lines(read: Previous) -> list[str]:
     reference = read.reference
     names = (reference.step_id, *reference.attributes)
-    call = Bracketed(f"{CURRENT_PASS_NAME}.previous(", tuple(map(build_string_literal, names)), ")")
+    call = Bracketed(
+        f"{CURRENT_PASS_NAME}.{PREVIOUS_METHOD_NAME}(", tuple(map(build_string_literal, names)), ")"
+    )
     target = build_previous_name(reference.step_id, reference.attributes)
     return build_lines(Assignment(target, call), 1)
 

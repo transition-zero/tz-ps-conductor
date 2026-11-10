@@ -10,6 +10,10 @@ LOOP_INPUT_NAME: Final = "loop_input"
 
 CURRENT_PASS_NAME: Final = "current_pass"
 
+# The method and the field of LoopPass that a loop test reads.
+PREVIOUS_METHOD_NAME: Final = "previous"
+PASS_NUMBER_NAME: Final = "number"
+
 ABS_NAME: Final = "abs"
 
 _PREVIOUS_PREFIX: Final = "previous_"

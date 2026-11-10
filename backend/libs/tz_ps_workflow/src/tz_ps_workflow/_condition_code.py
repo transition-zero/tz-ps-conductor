@@ -1,11 +1,16 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-from typing import Final
+from dataclasses import replace
+from typing import Final, override
 
 from tz_ps_workflow._comparisons import Absolute, Comparison, Condition, Division, Subtraction
-from tz_ps_workflow._conditions import All, Any, Not, list_previous_reads
-from tz_ps_workflow._names import ABS_NAME, CURRENT_PASS_NAME, build_previous_name
+from tz_ps_workflow._conditions import THREE_VALUED_FUNCTIONS, All, Any, Not, is_three_valued
+from tz_ps_workflow._names import (
+    ABS_NAME,
+    CURRENT_PASS_NAME,
+    PASS_NUMBER_NAME,
+    build_previous_name,
+)
 from tz_ps_workflow._operation_layout import Called, ConditionCode, Grouped, Operation
 from tz_ps_workflow._references import PassNumber, Previous, Reference
 from tz_ps_workflow._value_code import build_value_code
@@ -18,16 +23,11 @@ _ATOM: Final = 3
 
 
 def build_condition_code(condition: Condition | Reference) -> ConditionCode:
-    """A test that reads ``Previous(...)`` calls the three-valued ``Not``, ``All`` and ``Any``,
-    because Python's ``not``, ``and`` and ``or`` give no third value."""
-    is_three_valued = bool(list_previous_reads(condition))
-    return _ConditionWriter(is_three_valued).build(condition)
+    writer = _ThreeValuedWriter() if is_three_valued(condition) else _TwoValuedWriter()
+    return writer.build(condition)
 
 
-@dataclass(frozen=True)
-class _ConditionWriter:
-    is_three_valued: bool
-
+class _TwoValuedWriter:
     def build(self, condition: Condition | Reference) -> ConditionCode:
         if isinstance(condition, Comparison):
             sides = (_build_operand_code(condition.left), _build_operand_code(condition.right))
@@ -39,9 +39,6 @@ class _ConditionWriter:
         return build_value_code(condition)
 
     def _build_join_code(self, condition: All | Any) -> ConditionCode:
-        if self.is_three_valued:
-            joined = tuple(self.build(operand) for operand in condition.conditions)
-            return Called(f"{type(condition).__name__}(", joined)
         operator = "and" if isinstance(condition, All) else "or"
         return Operation(operator, tuple(map(self._build_joined_code, condition.conditions)))
 
@@ -53,13 +50,29 @@ class _ConditionWriter:
 
     def _build_negation_code(self, condition: Not) -> ConditionCode:
         code = self.build(condition.condition)
-        if self.is_three_valued:
-            return Called(f"{Not.__name__}(", (code,))
         if isinstance(code, str):
             return f"not {code}"
         if isinstance(code, Grouped):
             return replace(code, opening=f"not {code.opening}")
         return Grouped("not (", code)
+
+
+class _ThreeValuedWriter(_TwoValuedWriter):
+    """Calls the functions of ``three_valued``, because Python's ``not``, ``and`` and ``or`` give
+    no third value."""
+
+    @override
+    def _build_join_code(self, condition: All | Any) -> ConditionCode:
+        joined = tuple(self.build(operand) for operand in condition.conditions)
+        return Called(_build_call_opening(condition), joined)
+
+    @override
+    def _build_negation_code(self, condition: Not) -> ConditionCode:
+        return Called(_build_call_opening(condition), (self.build(condition.condition),))
+
+
+def _build_call_opening(condition: All | Any | Not) -> str:
+    return f"{THREE_VALUED_FUNCTIONS[type(condition)].__name__}("
 
 
 def _build_operand_code(value: object) -> ConditionCode:
@@ -68,7 +81,7 @@ def _build_operand_code(value: object) -> ConditionCode:
     if isinstance(value, Absolute):
         return Called(f"{ABS_NAME}(", (_build_operand_code(value.value),))
     if isinstance(value, PassNumber):
-        return f"{CURRENT_PASS_NAME}.number"
+        return f"{CURRENT_PASS_NAME}.{PASS_NUMBER_NAME}"
     if isinstance(value, Previous):
         return build_previous_name(value.reference.step_id, value.reference.attributes)
     return build_value_code(value)

@@ -10,6 +10,7 @@ from tz_ps_models import NetworkRef
 
 from tz_ps_composer import Network
 from tz_ps_workflow import three_valued
+from tz_ps_workflow._conditions import THREE_VALUED_FUNCTIONS
 from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
@@ -51,7 +52,7 @@ _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
     },
     three_valued.__name__: {
         function.__name__: ImportedName(three_valued.__name__, function.__name__, function)
-        for function in (three_valued.All, three_valued.Any, three_valued.Not)
+        for function in THREE_VALUED_FUNCTIONS.values()
     },
 }
 

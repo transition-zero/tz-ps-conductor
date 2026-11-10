@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 from typing import Final
 
-from tz_ps_workflow import three_valued
 from tz_ps_workflow._comparisons import (
     Absolute,
     Comparable,
@@ -15,7 +14,7 @@ from tz_ps_workflow._comparisons import (
     NotEqual,
     Subtraction,
 )
-from tz_ps_workflow._conditions import All, Any, Not
+from tz_ps_workflow._conditions import THREE_VALUED_FUNCTIONS, All, Any, Not
 from tz_ps_workflow._function_names import FunctionNames
 from tz_ps_workflow._names import ABS_NAME
 from tz_ps_workflow._references import Reference
@@ -35,10 +34,8 @@ _ARITHMETIC: Final[dict[type[ast.operator], type[Subtraction] | type[Division]]]
     ast.Sub: Subtraction,
     ast.Div: Division,
 }
-_THREE_VALUED: Final[dict[object, type[All] | type[Any] | type[Not]]] = {
-    three_valued.All: All,
-    three_valued.Any: Any,
-    three_valued.Not: Not,
+_THREE_VALUED: Final[dict[object, type[All | Any | Not]]] = {
+    function: join for join, function in THREE_VALUED_FUNCTIONS.items()
 }
 
 
