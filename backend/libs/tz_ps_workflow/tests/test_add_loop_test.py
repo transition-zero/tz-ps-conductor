@@ -164,3 +164,15 @@ def test_a_loop_reserves_the_name_of_its_pass_and_of_each_pass_before_that_its_t
         _start_workflow().add_variable("previous_wind_mw", float, default=1.0).add_loop_until(
             "cut-loop", body=_build_body(Previous(_WIND) > 0.0), max_passes=4
         )
+
+
+def test_a_loop_test_or_a_condition_that_calls_abs_reserves_the_name_abs() -> None:
+    workflow = _start_workflow().add_variable("abs", float, default=1.0)
+    test = abs(_WIND - Var("abs")) > 1.0
+    condition = abs(Output("count") - Var("abs")) > 1.0
+
+    with pytest.raises(ReservedNameError, match="the built-in abs.*the variable 'abs'"):
+        workflow.copy().add_loop_until("cut-loop", body=_build_body(test), max_passes=4)
+    counted = workflow.add_step("count", calculate_component_count, component_type="Bus")
+    with pytest.raises(ReservedNameError, match="the built-in abs.*the variable 'abs'"):
+        counted.add_condition("if-far", condition, then=Branch(), otherwise=Branch())
