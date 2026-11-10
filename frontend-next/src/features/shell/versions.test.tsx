@@ -3,6 +3,7 @@ import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
 	getListNetworkVersionsMockHandler,
 	getRestoreNetworkVersionMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
@@ -65,14 +66,11 @@ beforeEach(() => {
 				version_id: versions.at(-1)?.version_id,
 			});
 		}),
-		http.get(
-			"*/projects/:project/networks/:name/versions/:versionId",
-			({ params }) => {
-				const found = versions.find((v) => v.version_id === params.versionId);
-				return found
-					? HttpResponse.json(found)
-					: HttpResponse.json({ status: 404 }, { status: 404 });
-			},
+		getGetNetworkVersionMockHandler(
+			({ params }) =>
+				versions.find(
+					(v) => v.version_id === params.versionId,
+				) as NetworkVersion,
 		),
 		getListNetworkVersionsMockHandler(() => {
 			versionReads += 1;
@@ -98,6 +96,21 @@ function itemTexts(menu: ReturnType<typeof within>) {
 	return menu
 		.getAllByRole("menuitem")
 		.map((item: HTMLElement) => item.textContent);
+}
+
+// Each restore adds the next version under the title it asks for. Returns what each
+// request sent.
+function restoreSucceeds() {
+	const sent: { ifMatch: string | null; title: string }[] = [];
+	server.use(
+		getRestoreNetworkVersionMockHandler(async ({ request }) => {
+			const { title = "" } = await request.json();
+			sent.push({ ifMatch: request.headers.get("If-Match"), title });
+			versions = [...versions, version(versions.length + 1, title)];
+			return versions.at(-1) as NetworkVersion;
+		}),
+	);
+	return sent;
 }
 
 test("the badge's menu lists the current version, then the 8 newest others newest first", async () => {
@@ -178,14 +191,7 @@ test("Make a copy… is disabled and says it is coming soon", async () => {
 
 test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", async () => {
 	// Arrange
-	let ifMatch: string | null = null;
-	server.use(
-		getRestoreNetworkVersionMockHandler(({ request }) => {
-			ifMatch = request.headers.get("If-Match");
-			versions = [...versions, version(6, "Restore v1: Initial version")];
-			return versions[5] as NetworkVersion;
-		}),
-	);
+	const sent = restoreSucceeds();
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/id1/map`,
 	});
@@ -207,7 +213,9 @@ test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", asy
 	expect(
 		screen.getByText("zonal is back to how v1 was. v5 stays in History."),
 	).toBeVisible();
-	expect(ifMatch).toBe('"id5"');
+	expect(sent).toEqual([
+		{ ifMatch: '"id5"', title: "Restore v1: Initial version" },
+	]);
 	expect(router.state.location.pathname).toBe(NETWORK);
 	expect(await screen.findByText("V6")).toBeVisible();
 });
@@ -324,18 +332,11 @@ test("Restore waits for the current version before it can be pressed", async () 
 
 test("a second click on Restore while the first is refreshing sends nothing", async () => {
 	// Arrange
-	let restores = 0;
-	let saved = false;
+	const sent = restoreSucceeds();
 	server.use(
-		getRestoreNetworkVersionMockHandler(() => {
-			restores += 1;
-			saved = true;
-			versions = [...versions, version(6, "Restore v1: Initial version")];
-			return versions[5] as NetworkVersion;
-		}),
 		getListNetworkVersionsMockHandler(async () => {
 			versionReads += 1;
-			if (saved) await delay(300);
+			if (sent.length > 0) await delay(300);
 			return { items: versions };
 		}),
 	);
@@ -348,7 +349,35 @@ test("a second click on Restore while the first is refreshing sends nothing", as
 
 	// Assert
 	expect(await screen.findByText("Saved v6")).toBeVisible();
-	expect(restores).toBe(1);
+	expect(sent).toHaveLength(1);
+});
+
+test("any other refusal keeps the dialog open with the server's detail", async () => {
+	// Arrange
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/versions/:versionId\\:restore",
+			() =>
+				HttpResponse.json(
+					{
+						title: "Unavailable",
+						status: 503,
+						detail: "The store is offline.",
+					},
+					{ status: 503 },
+				),
+		),
+	);
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"The store is offline.",
+	);
+	expect(screen.getByRole("dialog")).toBeVisible();
 });
 
 test("with network_history unavailable there is no History tab, version list or Restore", async () => {

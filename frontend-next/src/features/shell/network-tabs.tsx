@@ -80,8 +80,6 @@ export function NetworkTabs() {
 
 	return (
 		<div className="flex h-11.5 items-center gap-1 border-b border-border/55 bg-card px-3">
-			{/* The scroller clips the active tab's underline to the pixel above the border,
-			    as the designs do. */}
 			<nav
 				aria-label={t`Network`}
 				className="@container no-scrollbar -ms-2 flex h-full min-w-0 flex-1 scroll-fade-x items-end gap-1 overflow-x-auto"
