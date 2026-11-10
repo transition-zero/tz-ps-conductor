@@ -912,7 +912,9 @@ components:
         authoring_run_id:
           type: [string, 'null']
           description: The run that wrote them, or null where a person saved the version.
-        objective: {type: number}
+        objective:
+          type: [number, 'null']
+          description: Null for a method that reports no objective, such as a power flow.
         snapshots:
           type: array
           items: {type: string}
@@ -2648,7 +2650,7 @@ components:
 
     Run:
       type: object
-      required: [id, status, submitted_at, method, solve_params]
+      required: [id, status, submitted_at, method, solve_params, warnings]
       properties:
         id: {type: string}
         status:
@@ -2719,6 +2721,34 @@ components:
             The network version this run wrote its results onto. Follow it to read
             the solved model. Null until the run reaches an outcome, and for a run that
             writes no new version, such as one that writes a handover.
+        warnings:
+          type: array
+          items: {$ref: '#/components/schemas/RunWarning'}
+          description: >-
+            What a run that succeeded reports about its results, such as a power flow's
+            timesteps that did not converge. Empty until the run succeeds, for a run that
+            failed, and for a run that succeeded before runs kept warnings.
+
+    RunWarning:
+      type: object
+      required: [type, detail]
+      properties:
+        type:
+          $ref: '#/components/schemas/RunWarningType'
+        detail:
+          type: string
+          description: >-
+            The warning as a sentence a page may show. It may be reworded; match on
+            `type`.
+
+    RunWarningType:
+      type: string
+      description: >-
+        What a warning is about, which a client matches on. `pf-not-converged`: some
+        timesteps of a power flow did not converge, which `detail` names, and the version
+        the run wrote names every one in its metadata under `pf_not_converged`.
+      enum:
+        - pf-not-converged
 
     FailureReason:
       type: string
@@ -3637,8 +3667,9 @@ components:
       properties:
         run_id: {type: string}
         objective:
-          type: number
-          description: Objective value of the optimisation.
+          type: [number, 'null']
+          description: Objective value of the optimisation; null for a method that
+            reports no objective, such as a power flow.
         snapshots:
           type: array
           items: {type: string}
@@ -6740,7 +6771,7 @@ paths:
       description: |
         In the order the framework declares them. A run chooses among them in
         `solve_params` (create_run); an option left out takes its `default`. A choice
-        that depends on the machine, such as the PyPSA `solver` or the HiGHS `method`,
+        that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
         offers only what this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
@@ -7084,9 +7115,9 @@ paths:
         '409':
           description: |
             A run has no results to read, as `GET /runs/{id}/results` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`; or its version holds no successful solve
-            (`/problems/network-not-solved`).
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
+            version holds no successful solve (`/problems/network-not-solved`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7218,9 +7249,11 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            One of five. The run is not in a terminal state yet, so retry after
+            One of six. The run is not in a terminal state yet, so retry after
             polling (`/problems/run-unfinished`). It was cancelled, so it has no
-            results and no retry finds any (`/problems/run-cancelled`). It
+            results and no retry finds any (`/problems/run-cancelled`). Its method
+            changes inputs and writes no results, so no retry finds any
+            (`/problems/run-wrote-no-results`). It
             succeeded and the results it produced cannot be read
             (`/problems/results-expired`), which no retry
             recovers. It succeeded and its objective is not a number this response
@@ -7258,9 +7291,9 @@ paths:
         '409':
           description: |
             The run has no results to read, as `GET /runs/{id}/results` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`; or its version holds no successful solve
-            (`/problems/network-not-solved`).
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
+            version holds no successful solve (`/problems/network-not-solved`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7298,9 +7331,9 @@ paths:
         '409':
           description: |
             The run has no results to read, as `GET /runs/{id}/derived-values` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`; or its version holds no successful solve
-            (`/problems/network-not-solved`).
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
+            version holds no successful solve (`/problems/network-not-solved`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7346,8 +7379,8 @@ paths:
         '409':
           description: |
             The run has no results to read, as `GET /runs/{id}/results` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`.
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

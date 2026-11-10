@@ -57,6 +57,7 @@ import type { FailureReason } from './failureReason.ts';
 import type { RunNetwork } from './runNetwork.ts';
 import type { RunSolveParams } from './runSolveParams.ts';
 import type { RunStatus } from './runStatus.ts';
+import type { RunWarning } from './runWarning.ts';
 
 export interface Run {
   id: string;
@@ -98,4 +99,6 @@ export interface Run {
      * @nullable
      */
   output_version_id?: string | null;
+  /** What a run that succeeded reports about its results, such as a power flow's timesteps that did not converge. Empty until the run succeeds, for a run that failed, and for a run that succeeded before runs kept warnings. */
+  warnings: RunWarning[];
 }

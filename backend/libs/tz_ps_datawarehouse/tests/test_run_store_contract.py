@@ -38,6 +38,8 @@ from tz_ps_models import (
     RecordResult,
     RunLog,
     RunMeasurements,
+    RunWarning,
+    RunWarningType,
     StoredVersionInput,
     UnpinnedNetworkError,
     VersionId,
@@ -720,6 +722,48 @@ def test_a_failed_outcome_keeps_no_measurements(run_store: RunStore) -> None:
     # Assert
     run = run_store.get(submission.run_id)
     assert (run.objective, run.solve_seconds) == (None, None)
+
+
+_NOT_CONVERGED = RunWarning(
+    type=RunWarningType.PF_NOT_CONVERGED,
+    detail="The power flow did not converge at 1 timestep: t1.",
+)
+
+
+def test_a_successful_outcome_s_warnings_are_kept_on_the_attempt_and_the_run(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    submission = run_store.submit(_request_for(BASELINE))
+
+    # Act
+    run_store.record_outcome(
+        submission.job_id,
+        Outcome.build_success(warnings=(_NOT_CONVERGED,)),
+        output_version_id=VersionId("v4"),
+    )
+
+    # Assert
+    outcome = run_store.get_job(submission.job_id).outcome
+    assert outcome is not None
+    assert outcome.warnings == (_NOT_CONVERGED,)
+    assert run_store.get(submission.run_id).warnings == (_NOT_CONVERGED,)
+    (view,) = run_store.list()
+    assert view.run.warnings == (_NOT_CONVERGED,)
+
+
+def test_a_failed_outcome_keeps_no_warnings_on_the_run(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(_request_for(BASELINE))
+    failure = Outcome.build_failure(FailureReason.SOLVER_ERROR)
+
+    # Act
+    run_store.record_outcome(
+        submission.job_id, failure.model_copy(update={"warnings": (_NOT_CONVERGED,)})
+    )
+
+    # Assert
+    assert run_store.get(submission.run_id).warnings == ()
 
 
 def test_a_run_that_authored_nothing_keeps_no_output_version(run_store: RunStore) -> None:

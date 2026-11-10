@@ -301,7 +301,7 @@ test("a run's header lists the solve options it was submitted with", async () =>
 	arrangeRun({
 		...QUEUED,
 		solve_params: {
-			method: "hipo",
+			algorithm: "hipo",
 			threads: 8,
 			crossover: true,
 			solver_options: { presolve: "off", random_seed: 7 },
@@ -313,7 +313,7 @@ test("a run's header lists the solve options it was submitted with", async () =>
 
 	// Assert
 	expect(solveOptions()).toEqual([
-		"method hipo",
+		"algorithm hipo",
 		"threads 8",
 		"crossover true",
 		"solver_options presolve=off, random_seed=7",
@@ -726,6 +726,176 @@ test("the run page shows the objective, the solve time, and the output and solve
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base/versions/v-9",
 	);
+});
+
+describe("a run of each method", () => {
+	const POWER_FLOW: Run = {
+		...SUCCEEDED,
+		method: "pf",
+		objective: null,
+		solve_seconds: null,
+		warnings: [
+			{
+				type: "pf-not-converged",
+				detail:
+					"The power flow did not converge at 1 timestep: 2030-01-01 01:00:00.",
+			},
+		],
+	};
+	const FIX: Run = {
+		...SUCCEEDED,
+		method: "fix_optimal_capacities",
+		objective: null,
+		solve_seconds: null,
+	};
+
+	function arrangeOutputMetadata(metadata: Network["metadata"]) {
+		server.use(
+			getGetNetworkMockHandler(({ request }) =>
+				network("Iberia 2035", "iberia-base", {
+					version_id:
+						new URL(request.url).searchParams.get("version") ?? "v-10",
+					timesteps: [
+						"2030-01-01T00:00:00",
+						"2030-01-01T01:00:00",
+						"2030-01-01T02:00:00",
+					],
+					component_counts: { generators: 2, buses: 1 },
+					metadata,
+				}),
+			),
+		);
+	}
+
+	test("an optimize run names its method beside its solve options", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(await header().findByText("Optimize")).toBeInTheDocument();
+		expect(header().getByText("Method")).toBeInTheDocument();
+	});
+
+	test("a power flow run says it has no objective by its method, shows no solve time, and warns in its status", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(POWER_FLOW);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(await header().findByText("Power flow")).toBeInTheDocument();
+		const objective = screen.getByRole("region", { name: "Objective" });
+		expect(
+			await within(objective).findByText("None for this method"),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("region", { name: "Solve time" })).toBeNull();
+		expect(header().getByText("Succeeded · partly converged")).toHaveAttribute(
+			"title",
+			"The power flow did not converge at 1 timestep: 2030-01-01 01:00:00.",
+		);
+		expect(
+			await screen.findByRole("link", { name: "Statistics for this run" }),
+		).toBeInTheDocument();
+	});
+
+	test("a power flow run shows which timesteps did not converge, and the largest error of those that did", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeOutputMetadata({
+			pf_not_converged: '["2030-01-01 01:00:00"]',
+			pf_max_error: 3.2e-7,
+		});
+		arrangeRun(POWER_FLOW);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		const convergence = await screen.findByRole("region", {
+			name: "Convergence by timestep",
+		});
+		const strip = within(convergence).getByRole("img", {
+			name: "2 of 3 timesteps converged",
+		});
+		expect(
+			[...strip.children].map((cell) => cell.getAttribute("data-converged")),
+		).toEqual(["true", "false", "true"]);
+		expect(
+			within(convergence).getByText(
+				"The power flow did not converge at 1 timestep: 2030-01-01 01:00:00.",
+			),
+		).toBeInTheDocument();
+		expect(
+			within(convergence).getByText("2030-01-01T00:00:00"),
+		).toBeInTheDocument();
+		expect(
+			within(convergence).getByText("2030-01-01T02:00:00"),
+		).toBeInTheDocument();
+		expect(within(convergence).getByText("3.2 × 10⁻⁷")).toBeInTheDocument();
+	});
+
+	test("a power flow run that converged everywhere shows no convergence section", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeOutputMetadata({ pf_not_converged: "[]", pf_max_error: 1e-9 });
+		arrangeRun({ ...POWER_FLOW, warnings: [] });
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(
+			await within(
+				screen.getByRole("region", { name: "Objective" }),
+			).findByText("None for this method"),
+		).toBeInTheDocument();
+		expect(header().getByText("Succeeded")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("region", { name: "Convergence by timestep" }),
+		).toBeNull();
+	});
+
+	test("a run that fixed capacities links the version it wrote and its components, but no statistics or constraints, since it holds no results", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(FIX);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(
+			await header().findByText("Fix optimal capacities"),
+		).toBeInTheDocument();
+		expect(
+			within(screen.getByRole("region", { name: "Objective" })).getByText(
+				"None for this method",
+			),
+		).toBeInTheDocument();
+		const output = screen.getByRole("region", { name: "Output version" });
+		expect(
+			await within(output).findByRole("link", { name: "Components" }),
+		).toHaveAttribute(
+			"href",
+			"/projects/Iberia%202035/networks/iberia-base/components/buses?version=v-10",
+		);
+		expect(
+			within(output).getByRole("link", { name: "v10 Results of run 3f2a91c4" }),
+		).toBeInTheDocument();
+		expect(
+			within(output).queryByRole("link", { name: "Statistics for this run" }),
+		).toBeNull();
+		expect(
+			within(output).queryByRole("link", { name: "Constraints" }),
+		).toBeNull();
+		expect(screen.queryByRole("region", { name: "Solve time" })).toBeNull();
+	});
 });
 
 test("a succeeded run offers no Download results (JSON) button", async () => {
