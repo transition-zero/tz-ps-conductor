@@ -67,6 +67,8 @@
     "condition_here": "A condition can be used only inside `count`, `mean` or `where`.",
     "condition_wanted": "`{word}` takes a condition, such as `Bus.marginal_price > 100`.",
     "where_arguments": "`where` takes a condition and one or two values.",
-    "no_arguments": "`{function}` takes nothing."
+    "no_arguments": "`{function}` takes nothing.",
+    "energy_and_power": "This adds an energy to a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not.",
+    "hours": "`{function}` over time takes a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
   }
 }

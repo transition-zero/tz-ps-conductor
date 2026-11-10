@@ -1654,6 +1654,29 @@
           "end": 15,
           "message": "`Generator.p_nim` is not an attribute."
         }
+      },
+      {
+        "text": "supply(Generator) - Generator.p",
+        "refusal": {
+          "position": 18,
+          "end": 19,
+          "message": "This adds an energy to a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+        }
+      },
+      {
+        "text": "sum(supply(Generator) * supply(Generator))",
+        "refusal": {
+          "position": 0,
+          "end": 42,
+          "message": "`sum` over time takes a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+        }
+      },
+      {
+        "text": "sum(supply(Generator) * Generator.bus.marginal_price)",
+        "shape": {
+          "components": false,
+          "time": false
+        }
       }
     ]
   }

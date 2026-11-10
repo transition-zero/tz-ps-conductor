@@ -108,6 +108,28 @@ interface Checked {
 	shape: Shape;
 	variable: string | undefined;
 	isCondition?: boolean;
+	// How many times a value over time counts the hours of each timestep: 1 for an
+	// energy, 0 for a power; undefined where it has no time dimension.
+	hours?: number;
+}
+
+const WEIGHTED = new Set(["sum", "mean", "count"]);
+
+function calculateHours(
+	operator: string,
+	left: number | undefined,
+	right: number | undefined,
+): number | undefined {
+	if (left === undefined && right === undefined) {
+		return undefined;
+	}
+	if (operator === "*") {
+		return (left ?? 0) + (right ?? 0);
+	}
+	if (operator === "/") {
+		return (left ?? 0) - (right ?? 0);
+	}
+	return left ?? right;
 }
 
 class CheckRefusal extends Error {
@@ -212,7 +234,19 @@ function check(node: Node, rules: Rules): Checked {
 					throw refuse("divisor", node.operator, { name: right.variable });
 				}
 			}
-			return combine(left, right);
+			const operator = node.operator.name;
+			if (
+				(operator === "+" || operator === "-") &&
+				left.hours !== undefined &&
+				right.hours !== undefined &&
+				left.hours !== right.hours
+			) {
+				throw refuse("energy_and_power", node.operator);
+			}
+			return {
+				...combine(left, right),
+				hours: calculateHours(operator, left.hours, right.hours),
+			};
 		}
 		case "comparison":
 		case "logical":
@@ -253,7 +287,11 @@ function checkCondition(
 				return checkTest(node.operand, rules, "not");
 		}
 	})();
-	return { ...joined, isCondition: true };
+	return {
+		...joined,
+		isCondition: true,
+		hours: joined.shape.time ? 0 : undefined,
+	};
 }
 
 function combine(left: Checked, right: Checked): Checked {
@@ -322,6 +360,22 @@ function checkCall(
 		return argument;
 	}
 	const { shape } = argument;
+	const collapsesTime = shape.time && over?.name !== "components";
+	if (
+		collapsesTime &&
+		WEIGHTED.has(fn) &&
+		argument.hours !== 0 &&
+		argument.hours !== 1
+	) {
+		throw refuse("hours", node, { function: fn });
+	}
+	if (over?.name === "components") {
+		return {
+			shape: { components: false, time: shape.time },
+			variable: argument.variable,
+			hours: argument.hours,
+		};
+	}
 	const kept =
 		over?.name === "components"
 			? { components: false, time: shape.time }
@@ -343,10 +397,14 @@ function checkWhere(
 	}
 	refuseArity(node, node.fn);
 	const [condition, ...values] = node.args as [Node, ...Node[]];
-	return values.reduce(
-		(joined, value) => combine(joined, checkValue(value, rules)),
-		checkTest(condition, rules, "where"),
-	);
+	let hours: number | undefined;
+	let joined = checkTest(condition, rules, "where");
+	for (const value of values) {
+		const checked = checkValue(value, rules);
+		hours = calculateHours("+", hours, checked.hours);
+		joined = combine(joined, checked);
+	}
+	return { ...joined, hours };
 }
 
 function checkMeasure(
@@ -365,10 +423,12 @@ function checkMeasure(
 		throw refuse("arguments", node, { function: fn });
 	}
 	const [selection] = node.args;
+	const hours = measure.overTime ? 1 : undefined;
 	if (selection === undefined) {
 		return {
 			shape: { components: true, time: measure.overTime },
 			variable: undefined,
+			hours,
 		};
 	}
 	if (selection.kind !== "selection") {
@@ -380,6 +440,7 @@ function checkMeasure(
 			time: measure.overTime,
 		},
 		variable: undefined,
+		hours,
 	};
 }
 
@@ -418,6 +479,7 @@ function checkQuantity(
 	return {
 		shape: { components: !isOneName(node.filters), time: found.overTime },
 		variable: found.kind === "variable" ? `${owner}.${attribute}` : undefined,
+		hours: found.overTime ? 0 : undefined,
 	};
 }
 

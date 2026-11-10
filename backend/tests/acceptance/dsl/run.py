@@ -22,13 +22,19 @@ _SOLVER_BY_FRAMEWORK: Mapping[str, Mapping[str, JsonValue]] = {
 
 _COMPONENT = re.compile(r'(?P<component_type>\w+) "(?P<name>[^"]+)"')
 
-_COMPONENT_TYPES = {"generator": "Generator", "load": "Load"}
+_COMPONENT_TYPES = {"generator": "Generator", "load": "Load", "bus": "Bus"}
 
 _BUILT_INS = frozenset({"capacity_factor", "curtailment"})
 """Derived values PyPSA reports as statistics, which a scenario can name as it names a
 measure."""
 
-_COLLAPSED_MEASURE = re.compile(r"(?P<function>\w+)\((?P<measure>\w+)\)")
+_RESULTS = _BUILT_INS | {"supply", "withdrawal", "revenue", "opex", "capex", "optimal_capacity"}
+
+_TERM = re.compile(r"(?<![\w.])[a-z_]\w*(?:\.\w+)*\b(?!\s*\()")
+"""A word of an expression that is not a function's name: a result, an attribute, or a
+word of ``over=``."""
+
+_OVER_WORDS = frozenset({"over", "time", "components"})
 
 _OUTPUTS: Mapping[str, tuple[SeriesKey, ...]] = {
     "wind": (("Generator", "wind", "p"),),
@@ -125,30 +131,47 @@ class RunDsl:
         self._driver.confirm_measure_sums_to_total(measure, *_parse_component(component))
 
     def confirm_derived_value_matches_reference(
-        self, built_in: str, component: str, template: str
+        self, expression: str, component: str, template: str
     ) -> None:
         component_type, name = _parse_component(component)
-        values = _get_reference(template).derived_values.get((built_in, component_type, name))
+        values = _get_reference(template).derived_values.get((expression, component_type, name))
         if values is None:
-            raise ValueError(f"template {template!r} records no {built_in} of {component}")
-        self._driver.confirm_derived_value_matches(
-            f"{built_in}({_build_selection(component_type, name)})", values
-        )
+            raise ValueError(f"template {template!r} records no {expression} of {component}")
+        self._driver.confirm_derived_value_matches(_build_relative(expression, component), values)
+
+    def confirm_derived_value(self, expression: str, component: str | None, value: float) -> None:
+        """None for ``component`` takes ``expression`` as written."""
+        written = expression if component is None else _build_relative(expression, component)
+        self._driver.confirm_derived_value_matches(written, [value])
 
     def confirm_derived_value_is_measure_total(
         self, expression: str, component: str, measure: str, measured: str
     ) -> None:
-        """``expression`` applies a function to a measure, as ``sum(supply)``, and the
-        derived value reads that measure of ``component``."""
-        parsed = _COLLAPSED_MEASURE.fullmatch(expression)
-        if parsed is None:
-            raise ValueError(f"{expression!r} applies no function to a measure")
-        selection = _build_selection(*_parse_component(component))
         self._driver.confirm_derived_value_is_measure_total(
-            f"{parsed['function']}({parsed['measure']}({selection}))",
-            measure,
-            *_parse_component(measured),
+            _build_relative(expression, component), measure, *_parse_component(measured)
         )
+
+    def confirm_derived_value_is_measure_mean(
+        self, expression: str, component: str, measure: str, measured: str
+    ) -> None:
+        if self._template is None:
+            raise ValueError("only a scenario's template records a measure's mean")
+        constraints = tuple(self._root.network.list_constraint_names())
+        key = (constraints, measure, *_parse_component(measured))
+        mean = self._template.reference.measure_means.get(key)
+        if mean is None:
+            raise ValueError(f"the template records no mean {measure} of {measured} for {key}")
+        self._driver.confirm_derived_value_matches(_build_relative(expression, component), [mean])
+
+    def confirm_derived_value_total_is_measure_total(
+        self, expression: str, component: str, measure: str, measured: str
+    ) -> None:
+        self._driver.confirm_derived_value_total_is_measure_total(
+            _build_relative(expression, component), measure, *_parse_component(measured)
+        )
+
+    def confirm_derived_value_refused(self, expression: str, component: str, reason: str) -> None:
+        self._driver.confirm_derived_value_refused(_build_relative(expression, component), reason)
 
     def confirm_idle_snapshots(self, generator: str, count: int) -> None:
         self._driver.confirm_idle_snapshots(generator, count)
@@ -181,6 +204,21 @@ def _get_reference(template: str) -> Reference:
 
 def _build_selection(component_type: str, name: str) -> str:
     return f'{component_type}["{name}"]'
+
+
+def _build_relative(expression: str, component: str) -> str:
+    """``expression`` is written relative to ``component``: ``sum(supply * bus.marginal_price)``
+    of generator "wind" reads ``supply(Generator["wind"])`` and
+    ``Generator["wind"].bus.marginal_price``."""
+    selection = _build_selection(*_parse_component(component))
+
+    def build_term(found: re.Match[str]) -> str:
+        term = found[0]
+        if term in _OVER_WORDS:
+            return term
+        return f"{term}({selection})" if term in _RESULTS else f"{selection}.{term}"
+
+    return _TERM.sub(build_term, expression)
 
 
 def _parse_component(component: str) -> tuple[str, str]:

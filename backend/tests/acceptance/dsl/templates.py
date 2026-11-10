@@ -31,8 +31,15 @@ class Reference:
     constrained_objectives: Mapping[tuple[str, ...], float] = field(default_factory=dict)
     """The objective with custom constraints added, keyed by the constraints' names."""
     derived_values: Mapping[tuple[str, str, str], tuple[float, ...]] = field(default_factory=dict)
-    """Each built-in derived value of a component, keyed as ``measures`` is: its value at
-    each snapshot, or its one value where it does not vary over time."""
+    """Each derived value written relative to a component, as ``capacity_factor`` or
+    ``mean(marginal_price)``, keyed by that expression, the component type and the
+    component's name: its value at each snapshot, or its one value where it does not vary
+    over time."""
+    measure_means: Mapping[tuple[tuple[str, ...], str, str, str], float] = field(
+        default_factory=dict
+    )
+    """Each measure's mean over time, keyed by the names of the custom constraints added, the
+    measure, the component type and the component's name."""
 
 
 @dataclass(frozen=True)
@@ -133,7 +140,9 @@ def _update(component: TemplateComponent, **attributes: object) -> TemplateCompo
 # adds the constraint through `extra_functionality` as linopy rows written by hand, each
 # sum over snapshots weighted by the generators weighting. A derived value is its
 # `n.statistics` call with `round=0`: `capacity_factor()` as it stands, and
-# `curtailment(groupby_time=False)` times the generators weighting.
+# `curtailment(groupby_time=False)` times the generators weighting; a bus's mean price is
+# `prices(weighting="time", round=0)`. A measure's mean is its `n.statistics` call with
+# `groupby_time="mean"`, `round=0` and `drop_zero=False`.
 
 _THREE_HOURLY_EXPANSION = BuiltTemplate(
     framework="PyPSA",
@@ -293,7 +302,16 @@ _VARYING_WEIGHTINGS = BuiltTemplate(
         _update(_GAS, carrier="gas", marginal_cost=10.0),
         _update(_WIND, carrier="wind", p_max_pu=[0.8, 0.3, 0.6, 0.2, 0.9, 0.5]),
     ),
-    reference=Reference(constrained_objectives={("wind share",): 19961.939486671803}),
+    reference=Reference(
+        constrained_objectives={("wind share",): 19961.939486671803},
+        derived_values={
+            ("mean(marginal_price)", "Bus", "electricity"): (17.83657691512928,),
+        },
+        measure_means={
+            ((), "withdrawal", "Load", "demand"): 61.53846153846154,
+            (("wind share",), "supply", "Generator", "wind"): 18.461538461538463,
+        },
+    ),
 )
 
 TEMPLATES: Mapping[str, NetworkTemplate] = {
