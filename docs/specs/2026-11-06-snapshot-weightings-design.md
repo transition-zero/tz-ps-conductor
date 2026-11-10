@@ -310,6 +310,18 @@ Calliope gives a weight other than 1 only to a clustered model (`time_cluster`):
 
 Decided: B. The refusal is a Calliope network rule (`Framework.list_network_problems`, in `tz_ps_calliope/rules.py`), so `Network.validate()` and every solve make it, and it raises `InvalidNetworkValuesError`. Decided by @jed72 on 2026-11-09.
 
+### 16. Reductions over time in derived values - Decided
+
+A derived value can add up, average or count an output attribute over time. Decision 10 of `docs/specs/2026-10-27-expressions-and-results-design.md` says such a reduction counts hours, as the custom constraints do, and that design waited for this epic to store the weightings. Decision 6 already stores each measure in energy, so an expression can mix a value that counts hours (a measure) with one that does not (an output attribute). Found while building sub-issue 10 (#1736).
+
+- **How a reduction tells an energy from a power.** In the context of derived values over weighted snapshots, facing expressions that mix measures (already energy) with output attributes (power), we decided for an hours mark on each value, worked out by the check from the expression as units are, and neglected storing measures without the weighting (it reverses decision 6, and no one weighting fits `opex` or `revenue`), weighting attributes when they are read (per-snapshot `p` would show 3 times the dispatch) and refusing every mix (it refuses a correct revenue expression), to achieve sums, means and counts that match the solve and the constraints, accepting a new refusal for adding an energy to a power.
+- **Which weighting.** In the context of a reduction over time of an output attribute, facing PyPSA using `generators` for powers and flows and `objective` for prices, we decided for `generators` for every attribute except a bus `marginal_price`, which uses `objective`, and neglected `generators` for every attribute, to achieve PyPSA's own answers, accepting one rule that names a bus price.
+- **The mean of a measure.** In the context of `mean` over time of a measure, facing a measure already counted in hours, we decided for dividing by hours, and neglected dividing by snapshots, to achieve PyPSA's `groupby_time="mean"`, the mean power, accepting a change to a sub-issue 10 unit test.
+- **`hours()`.** In the context of the `hours()` function the expressions design promises, facing that it does not exist yet, we decided for leaving it out of this epic, and neglected adding it now, to achieve a sub-issue that only fixes wrong answers, accepting that `hours()` waits for its own issue.
+- **A row's total.** In the context of the total of each row of a derived value, facing that the API adds power values with no weighting, we decided for working it out in `tz_ps_expressions`, and neglected keeping it in `tz_ps_http`, to achieve the same total from the Python API and from HTTP, accepting that the Python API's result gains a total.
+
+Sub-issue 11 (#1743) builds this. Decided by @jed72 on 2026-11-10.
+
 ## Changes by package
 
 - `backend/tests/acceptance/`: the support code of decision 8, and the features, DSL and drivers below.
@@ -321,7 +333,7 @@ Decided: B. The refusal is a Calliope network rule (`Framework.list_network_prob
 - `tz_ps_reader_pypsa` and `tz_ps_pypsa`: keep the weightings on the file and in-process import, mapping the legacy `snapshots_weightings` to all three.
 - `tz_ps_solver_pypsa`: set `n.snapshot_weightings` in `build_pypsa_network`; refuse a solve whose objective weighting is 0 at any snapshot with `InvalidSnapshotWeightingsError` (decisions 9 and 14).
 - Result measures (#1201): per-snapshot contributions per decision 6, with `opex` summed one cost type at a time.
-- `tz_ps_expressions`: derived values over weighted snapshots per decision 6.
+- `tz_ps_expressions`: derived values over weighted snapshots per decisions 6 and 16, and each row's total.
 - `backend/src/tz_ps_composer`: the Python `Network` reads and sets weightings.
 - `frontend/src/features/networks`: the time axis shows and sets weightings.
 - `docs/examples/pypsa`: the notebooks and `COVERAGE.md`.
@@ -342,6 +354,7 @@ The acceptance tests below are the acceptance criteria. Each test that pins a be
 | 8. UI | `time_axis_weightings.feature`, through the frontend tests until a web driver exists |
 | 9. Coverage gap 1 | `make -C backend pypsa-coverage`; the CI job for the 7 notebooks of decision 11 |
 | 10. Derived values | `weighted_derived_values.feature` |
+| 11. Reductions over time | `weighted_reductions.feature` |
 
 ## Acceptance tests
 
@@ -861,6 +874,67 @@ Feature: Derived values over weighted snapshots
 
 The reference values are PyPSA's, built and solved as for sub-issue 5, with `round=0`: `n.statistics.capacity_factor()` on the `three-hourly expansion` network, and `n.statistics.curtailment(groupby_time=False)` times the generators weighting on the `three-hourly CO2 limit` network. The curtailment scenario uses `three-hourly CO2 limit` because it curtails wind at one snapshot, 17.25 MW, which is 51.75 MWh weighted 3; `three-hourly expansion` curtails no wind, so a curtailment scenario on it cannot fail.
 
+### Sub-issue 11: reductions over time count hours (#1743)
+
+`backend/tests/acceptance/features/weighted_reductions.feature`. Each scenario runs under `python` and `http`.
+
+```gherkin
+Feature: Reductions over time count the hours each snapshot stands for
+
+  A derived value can add up, average or count an output attribute over time.
+  On a network whose snapshots stand for more than 1 hour, the result counts
+  those hours, as the solve and the custom constraints do.
+
+  Scenario: A sum over time of a power is an energy
+    Given a project with the "three-hourly expansion" network
+    When the modeller solves the network
+    Then the derived value "sum(p)" of generator "wind" is the total supply of generator "wind"
+
+  Scenario: A sum over time of an energy times a price is counted once
+    Given a project with the "three-hourly expansion" network
+    When the modeller solves the network
+    Then the derived value "sum(supply * bus.marginal_price)" of generator "wind" is the total revenue of generator "wind"
+
+  Scenario: A count over time gives hours
+    Given a project with the "varying weightings" network
+    When the modeller solves the network
+    Then the derived value "count(p)" of load "demand" is 13 hours
+
+  Scenario: A mean over time of a power counts the hours of each snapshot
+    Given a project with the "varying weightings" network
+    When the modeller solves the network
+    Then the derived value "mean(p)" of load "demand" is PyPSA's mean withdrawal of load "demand"
+
+  Scenario: A share worked out as a derived value agrees with the constraint that set it
+    Given a project with the "varying weightings" network
+    And the constraint "wind share" holds sum(Generator[carrier="wind"].p) >= 0.3 * sum(Load.p_set)
+    When the modeller solves the network
+    Then the derived value "sum(Generator[carrier=wind].p) / sum(Load.p)" is 0.3
+
+  Scenario: The total of a power's row is an energy
+    Given a project with the "three-hourly expansion" network
+    When the modeller solves the network
+    Then the total of the derived value "p" of generator "wind" is the total supply of generator "wind"
+
+  Scenario: The mean over time of an energy is the mean power
+    Given a project with the "varying weightings" network
+    And the constraint "wind share" holds sum(Generator[carrier="wind"].p) >= 0.3 * sum(Load.p_set)
+    When the modeller solves the network
+    Then the derived value "mean(supply)" of generator "wind" is PyPSA's mean supply of generator "wind"
+
+  Scenario: The mean bus price over time is PyPSA's time-weighted price
+    Given a project with the "varying weightings" network
+    When the modeller solves the network
+    Then the derived value "mean(marginal_price)" of bus "electricity" is PyPSA's for the "varying weightings" network
+
+  Scenario: An energy and a power cannot be added
+    Given a project with the "three-hourly expansion" network
+    When the modeller solves the network
+    Then the derived value "supply - p" of generator "wind" is refused, because it adds an energy to a power
+```
+
+The reference values are PyPSA's own statistics on the templates built and solved as for sub-issue 5, with `round=0`: `supply()`, `revenue()` and `withdrawal()`, `supply(groupby_time="mean")` and `withdrawal(groupby_time="mean")`, and `prices(weighting="time")`. The count is the summed `generators` weighting, 13, because PyPSA has no count. "A sum over time of an energy times a price is counted once" passes before this sub-issue; it fails if every sum is weighted.
+
 ## Sub-issues
 
 | # | Sub-issue | Size | Depends on |
@@ -875,6 +949,7 @@ The reference values are PyPSA's, built and solved as for sub-issue 5, with `rou
 | 8 | #1534 **Show and set snapshot weightings on the time axis** (decisions 2 and 5) | M | 3 |
 | 9 | #1535 **Close coverage gap 1**: remove the hand-scaling workaround from the 13 notebooks, compare with PyPSA, update `COVERAGE.md`, add the CI job for the 7 notebooks of decision 11 | M | 5 |
 | 10 | #1736 **Fix derived values on a network with snapshot weightings**: `capacity_factor`, `curtailment` and sums over time of a measure (decision 6) | M | 6 |
+| 11 | #1743 **Count hours in derived values' reductions over time**: `sum`, `mean` and `count` of output attributes, and each row's total (decision 16) | M | 10 |
 
 Sub-issues 4 and 5 together close #1025.
 
