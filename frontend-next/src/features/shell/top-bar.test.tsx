@@ -1,8 +1,4 @@
 import {
-	getGetVersionMockHandler,
-	getGetVersionResponseMock,
-} from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
@@ -13,14 +9,11 @@ import {
 	getListProjectsMockHandler,
 	getListProjectsResponseMock,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 
-const open = vi.fn();
-
 beforeEach(() => {
-	vi.stubGlobal("open", open);
 	server.use(
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
@@ -50,13 +43,7 @@ beforeEach(() => {
 				})),
 			}),
 		),
-		getGetVersionMockHandler(getGetVersionResponseMock({ version: "1.2.3" })),
 	);
-});
-
-afterEach(() => {
-	open.mockReset();
-	vi.unstubAllGlobals();
 });
 
 function menuItems() {
@@ -139,64 +126,4 @@ test("outside a network the bar names Composer over the Home and Projects tabs",
 		["Home", "page"],
 		["Projects", null],
 	]);
-});
-
-async function reportABug(location: string, mention: boolean) {
-	await renderWithRouter({ initialLocation: location });
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Help and feedback" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Report a bug" }),
-	);
-	await userEvent.type(
-		screen.getByRole("textbox", { name: "Report a bug" }),
-		"The map is blank",
-	);
-	if (!mention) await userEvent.click(screen.getByRole("checkbox"));
-	await userEvent.click(screen.getByRole("button", { name: "Open on GitHub" }));
-	const [url] = open.mock.calls[0] as [string];
-	return new URL(url).searchParams;
-}
-
-test("Report a bug on the Map tab names the route pattern, not the project or network", async () => {
-	// Act
-	const query = await reportABug(
-		"/projects/Aurelia/networks/High%20wind%202030/map",
-		true,
-	);
-
-	// Assert
-	expect(query.get("title")).toBe("The map is blank");
-	expect(query.get("labels")).toBe("type:bug");
-	const body = query.get("body") ?? "";
-	expect(body).toContain("- Page: /projects/$project/networks/$name/map");
-	expect(body).not.toMatch(/Aurelia|High wind/);
-	expect(await screen.findByText("Bug report opened on GitHub")).toBeVisible();
-});
-
-test("Report a bug without mentioning the page sends no page details", async () => {
-	// Act
-	const query = await reportABug("/projects/gb/networks/zonal/map", false);
-
-	// Assert
-	expect(query.get("body")).toBe("The map is blank");
-});
-
-test("Documentation is disabled with a Coming soon tooltip", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: "/" });
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Help and feedback" }),
-	);
-	const documentation = await screen.findByRole("button", {
-		name: "Documentation",
-	});
-
-	// Act
-	await userEvent.hover(documentation);
-
-	// Assert
-	expect(documentation).toHaveAttribute("aria-disabled", "true");
-	expect(await screen.findByText("Coming soon")).toBeVisible();
 });

@@ -111,6 +111,7 @@ function Slash() {
 }
 
 const ROW = "h-10 px-3";
+const FIT = "min-w-0 shrink";
 
 function ProjectItems({ project }: { project: string }) {
 	// shortcut: the first 200 projects only; page through `total` once someone has more.
@@ -130,28 +131,26 @@ function ProjectItems({ project }: { project: string }) {
 export function ProjectCrumb({
 	project,
 	inNetwork,
-	iconOnly,
 }: {
 	project: string;
 	inNetwork: boolean;
-	iconOnly: boolean;
 }) {
 	const { t } = useLingui();
 	return (
 		<>
 			<Switcher
 				label={t`Project ${project}, switch project`}
+				className={FIT}
 				trigger={
-					iconOnly ? (
-						<span title={project} className="flex">
-							<FolderOpenIcon className="size-4" strokeWidth={1.75} />
-						</span>
-					) : (
-						<>
-							<span>{project}</span>
-							<ChevronDownIcon className="size-4 shrink-0" />
-						</>
-					)
+					// A narrow bar keeps only the folder icon.
+					<span title={project} className="flex min-w-0 items-center gap-1.5">
+						<FolderOpenIcon
+							className="hidden size-4 shrink-0 @max-2xl:block"
+							strokeWidth={1.75}
+						/>
+						<span className="truncate @max-2xl:hidden">{project}</span>
+						<ChevronDownIcon className="size-4 shrink-0 @max-2xl:hidden" />
+					</span>
 				}
 				search={t`Search projects`}
 				group={t`Projects`}
@@ -200,23 +199,19 @@ function NetworkItems({ project, name }: { project: string; name: string }) {
 export function NetworkCrumb({
 	project,
 	name,
-	truncate,
 }: {
 	project: string;
 	name: string;
-	truncate: boolean;
 }) {
 	const { t } = useLingui();
 	return (
 		<>
 			<Switcher
 				label={t`Network ${name}, switch network`}
-				className={cn(truncate && "min-w-0 shrink")}
+				className={FIT}
 				trigger={
 					<>
-						<span className={cn("text-foreground", truncate && "truncate")}>
-							{name}
-						</span>
+						<span className="truncate text-foreground">{name}</span>
 						<ChevronDownIcon className="size-4 shrink-0" />
 					</>
 				}

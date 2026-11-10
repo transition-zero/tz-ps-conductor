@@ -64,8 +64,6 @@ test("the top bar switches network and opens a prefilled bug report", async ({
 	await expect(page.getByText("Bug report opened on GitHub")).toBeVisible();
 });
 
-// The design folds at 720 px because Search (#1588) shares the bar; without it the
-// crumbs fit there, so the fold is shown narrower.
 for (const [width, folded] of [
 	[560, true],
 	[1024, false],
@@ -85,7 +83,9 @@ for (const [width, folded] of [
 		const projectCrumb = bar(page).getByRole("button", {
 			name: `Project ${project}, switch project`,
 		});
-		await expect(projectCrumb).toHaveText(folded ? "" : project);
+		await expect(projectCrumb.getByText(project)).toBeVisible({
+			visible: !folded,
+		});
 		await expect(
 			bar(page).getByRole("button", {
 				name: "Network High wind 2030, switch network",
@@ -112,13 +112,13 @@ test("widening the window after a fold shows the project's name again", async ({
 	const projectCrumb = bar(page).getByRole("button", {
 		name: `Project ${project}, switch project`,
 	});
-	await expect(projectCrumb).toHaveText("");
+	await expect(projectCrumb.getByText(project)).toBeHidden();
 
 	// Act
 	await page.setViewportSize({ width: 1440, height: 900 });
 
 	// Assert
-	await expect(projectCrumb).toHaveText(project);
+	await expect(projectCrumb.getByText(project)).toBeVisible();
 });
 
 test("opening a feedback form keeps one height while the popover widens", async ({

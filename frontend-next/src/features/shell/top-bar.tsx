@@ -1,10 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import { Link, useLocation, useParams } from "@tanstack/react-router";
-import { useRef } from "react";
+import { Link, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 import { HouseIcon } from "@/ui/icons";
-import { useCrumbFit } from "./crumb-fit";
 import { NetworkCrumb, ProjectCrumb, VersionBadge } from "./crumbs";
 import { HelpMenu } from "./help-menu";
 
@@ -14,13 +12,10 @@ const SWAP =
 export function TopBar() {
 	const { t } = useLingui();
 	const { project, name } = useParams({ strict: false });
-	const pathname = useLocation({ select: (location) => location.pathname });
-	const row = useRef<HTMLDivElement>(null);
-	const level = useCrumbFit(row, pathname);
 
 	return (
 		<header className="flex h-shell-top shrink-0 items-center gap-4 border-b bg-card px-3">
-			<div ref={row} className="flex min-w-0 flex-1 items-center gap-2">
+			<div className="@container flex min-w-0 flex-1 items-center gap-2">
 				<Link
 					to="/"
 					aria-label={t`Composer`}
@@ -48,15 +43,11 @@ export function TopBar() {
 					)}
 				</Link>
 				{project !== undefined && (
-					<ProjectCrumb
-						project={project}
-						inNetwork={name !== undefined}
-						iconOnly={level >= 1}
-					/>
+					<ProjectCrumb project={project} inNetwork={name !== undefined} />
 				)}
 				{project !== undefined && name !== undefined && (
 					<>
-						<NetworkCrumb project={project} name={name} truncate={level >= 4} />
+						<NetworkCrumb project={project} name={name} />
 						<VersionBadge project={project} name={name} />
 					</>
 				)}

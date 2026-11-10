@@ -8,18 +8,25 @@ export type Rating = "up" | "down";
 
 export interface PageDetails {
 	version: string | undefined;
+	desktop: boolean;
 	route: string;
 	framework: string | undefined;
+	window: string;
+	theme: "light" | "dark";
+	language: string;
 	userAgent: string;
 }
 
 export function detailsText(details: PageDetails): string {
 	const lines = [
 		`- App version: ${details.version ?? "unknown"}`,
+		`- ${details.desktop ? "Desktop app" : "Web app"}`,
 		`- Page: ${details.route}`,
 		...(details.framework === undefined
 			? []
 			: [`- Framework: ${details.framework}`]),
+		`- Window: ${details.window}, ${details.theme} theme`,
+		`- Language: ${details.language}`,
 		`- Browser: ${details.userAgent}`,
 	];
 	return `Page details\n${lines.join("\n")}`;

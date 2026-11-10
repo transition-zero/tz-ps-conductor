@@ -188,7 +188,7 @@
 		@apply border-border outline-ring/50;
 	}
 	button:not(:disabled),
-	[role="button"]:not([aria-disabled="true"]) {
+	[role="button"]:not(:disabled) {
 		cursor: pointer;
 	}
 	body {

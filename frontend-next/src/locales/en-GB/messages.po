@@ -15,15 +15,15 @@ msgstr "All networks in this project"
 msgid "All projects"
 msgstr "All projects"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "Back"
 msgstr "Back"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -50,7 +50,7 @@ msgstr "Composer"
 msgid "Dark"
 msgstr "Dark"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "Dislike"
 msgstr "Dislike"
 
@@ -58,7 +58,7 @@ msgstr "Dislike"
 msgid "Documentation"
 msgstr "Documentation"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "Feedback opened on GitHub"
 msgstr "Feedback opened on GitHub"
 
@@ -76,7 +76,7 @@ msgstr "History"
 msgid "Home"
 msgstr "Home"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
 
@@ -84,7 +84,7 @@ msgstr "Idea opened on GitHub"
 msgid "Light"
 msgstr "Light"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "Like"
 msgstr "Like"
 
@@ -93,7 +93,7 @@ msgstr "Like"
 msgid "Map"
 msgstr "Map"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
 msgstr "Mention the page you're on"
 
@@ -117,7 +117,7 @@ msgstr "Not found"
 msgid "Open {project}"
 msgstr "Open {project}"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
 
@@ -136,6 +136,7 @@ msgstr "Project {project}, switch project"
 msgid "Projects"
 msgstr "Projects"
 
+#: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
 msgid "Report a bug"
 msgstr "Report a bug"
@@ -148,6 +149,7 @@ msgstr "Search networks"
 msgid "Search projects"
 msgstr "Search projects"
 
+#: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
 msgid "Send feedback"
 msgstr "Send feedback"
@@ -156,6 +158,7 @@ msgstr "Send feedback"
 msgid "Solve"
 msgstr "Solve"
 
+#: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
@@ -182,15 +185,15 @@ msgstr "V{0}"
 msgid "Visualisation"
 msgstr "Visualisation"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "What happened, and what did you expect?"
 msgstr "What happened, and what did you expect?"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "What would you like to be able to do?"
 msgstr "What would you like to be able to do?"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/feedback-form.tsx
 msgid "What's working, or what isn't?"
 msgstr "What's working, or what isn't?"
 
