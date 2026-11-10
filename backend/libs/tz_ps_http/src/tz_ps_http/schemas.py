@@ -36,8 +36,10 @@ from tz_ps_models import (
     ReferenceStrength,
     RunLogLine,
     SeriesSupport,
+    StepStatus,
     StorableText,
     ValueType,
+    WorkflowRunStatus,
     validate_addressable_name,
     validate_project_name,
     validate_storable_text,
@@ -47,10 +49,12 @@ from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
+from tz_ps_workflow.graph import NodeStatus
 
 from tz_ps_composer.capabilities import CapabilityReason
 from tz_ps_composer.measures_backfill import UnavailableMeasureReason
 from tz_ps_composer.release import ReleaseChannel
+from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -820,6 +824,79 @@ class NetworkImport(BaseModel):
     load_failure_reason: LoadFailureReason | None = None
     network: Network | None = None
     warnings: list[WriteWarning]
+
+
+class WorkflowRun(BaseModel):
+    id: str
+    name: str | None
+    project: str | None
+    status: WorkflowRunStatus
+    note: str | None
+    submitted_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class WorkflowRunPage(BaseModel):
+    items: list[WorkflowRun]
+    total: int
+    limit: int
+    offset: int
+
+
+class Workflow(BaseModel):
+    name: str
+    latest_run: WorkflowRun
+
+
+class WorkflowPage(BaseModel):
+    items: list[Workflow]
+
+
+class WorkflowRunStep(BaseModel):
+    step_key: str
+    status: StepStatus
+    started_at: datetime
+    finished_at: datetime | None
+    detail: str | None
+
+
+class WorkflowRunStepPage(BaseModel):
+    items: list[WorkflowRunStep]
+    total: int
+    limit: int
+    offset: int
+
+
+class WorkflowRunGraph(BaseModel):
+    id: str
+    name: str | None
+    project: str | None
+    code: str
+    workflow: WorkflowForm
+    step_descriptions: dict[str, WorkflowStepDescription]
+    values: dict[str, JsonValue]
+
+
+class WorkflowRunNode(BaseModel):
+    step_key: str
+    step_id: str
+    passes: list[int]
+    status: NodeStatus
+    detail: str | None
+
+
+class WorkflowRunPass(BaseModel):
+    loop_key: str
+    passes: list[int]
+    status: NodeStatus
+    detail: str | None
+
+
+class WorkflowRunNodes(BaseModel):
+    status: WorkflowRunStatus
+    nodes: list[WorkflowRunNode]
+    passes: list[WorkflowRunPass]
 
 
 SeriesByComponent = dict[str, float | list[float]]

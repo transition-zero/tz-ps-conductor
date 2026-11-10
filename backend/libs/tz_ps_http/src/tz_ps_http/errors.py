@@ -76,3 +76,10 @@ class BatchRefusedError(HttpError):
         self.operation = operation
         self.field = field
         self.relocated = dict(relocated or {})
+
+
+class UnconvertibleGraphError(HttpError): ...
+
+
+class WorkflowRunUnreadableError(HttpError):
+    """Also raised when the JSON form cannot hold a part of the run's graph."""
