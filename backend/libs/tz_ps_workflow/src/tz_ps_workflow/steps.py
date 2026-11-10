@@ -181,7 +181,7 @@ def add_constraint(net: Network, name: str, expression: str, description: str = 
     description="Sets, adds to or multiplies the number alone on one side of a custom constraint.",
 )
 def update_constraint(net: Network, name: str, bound: Set | Add | Scale) -> Network:
-    """Writes the new number in place of the old one, and leaves the rest of the text as it is."""
+    """Leaves the text outside the bound as the modeller wrote it."""
     constraints = list(net.constraints)
     index = get_constraint_index(constraints, name)
     old_bound = get_bound(constraints[index], index)
@@ -333,14 +333,19 @@ def _calculate_bound(old_bound: ConstraintBound, changed: AttributeChange) -> fl
 
 
 def _get_operand(changed: AttributeChange) -> float:
-    operand = changed.value
-    if (
-        isinstance(operand, bool)
-        or not isinstance(operand, int | float)
-        or not math.isfinite(operand)
-    ):
+    operand = _find_float(changed.value)
+    if operand is None or not math.isfinite(operand):
         raise InvalidOperandError(f"{changed!r} holds no finite number")
-    return float(operand)
+    return operand
+
+
+def _find_float(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    try:
+        return float(value)
+    except OverflowError:
+        return None
 
 
 def _save_as_new_version(
