@@ -105,7 +105,6 @@ function Slash() {
 }
 
 function ProjectItems({ project }: { project: string }) {
-	// shortcut: the first 200 projects only; page through `total` once someone has more.
 	const { data } = useQuery(getListProjectsQueryOptions({ limit: 200 }));
 	return data?.items.map(({ name }) => (
 		<DropdownMenuItem

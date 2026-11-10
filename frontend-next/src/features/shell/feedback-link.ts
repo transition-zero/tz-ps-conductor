@@ -1,8 +1,4 @@
-export const REPO_URL = "https://github.com/transition-zero/tz-ps-composer";
-
-// GitHub accepts a prefilled link of a few thousand characters; this leaves room.
-const MAX_URL_LENGTH = 6000;
-const MAX_TITLE_LENGTH = 120;
+const REPO_URL = "https://github.com/transition-zero/tz-ps-composer";
 
 export type Rating = "up" | "down";
 
@@ -17,7 +13,7 @@ export interface PageDetails {
 	userAgent: string;
 }
 
-export function detailsText(details: PageDetails): string {
+function detailsText(details: PageDetails): string {
 	const lines = [
 		`- App version: ${details.version ?? "unknown"}`,
 		`- ${details.desktop ? "Desktop app" : "Web app"}`,
@@ -38,60 +34,43 @@ function newLink(
 	text: string,
 	details: PageDetails | undefined,
 ): string {
-	const tail = details === undefined ? "" : detailsText(details);
-	const join = (shown: string) =>
-		shown === "" || tail === "" ? shown + tail : `${shown}\n\n${tail}`;
-	const link = (shown: string) => {
-		const query = new URLSearchParams({ ...params, body: join(shown) });
-		return `${REPO_URL}/${kind}/new?${query}`;
-	};
-
-	// Only the user's text is cut: the details are short and fixed.
-	const kept = [...text];
-	while (kept.length > 0 && link(kept.join("")).length > MAX_URL_LENGTH) {
-		kept.length = Math.floor(kept.length * 0.9);
-	}
-	return link(kept.join(""));
+	const body = [text.trim(), details && detailsText(details)]
+		.filter(Boolean)
+		.join("\n\n");
+	return `${REPO_URL}/${kind}/new?${new URLSearchParams({ ...params, body })}`;
 }
 
 function firstLine(text: string): string {
-	return (text.trim().split("\n")[0] ?? "").trim().slice(0, MAX_TITLE_LENGTH);
+	return text.trim().split("\n")[0] ?? "";
 }
 
-export function issueLink(
-	text: string,
-	details: PageDetails | undefined,
-): string {
+export function issueLink(text: string, details: PageDetails | undefined) {
 	return newLink(
 		"issues",
 		{ title: firstLine(text), labels: "type:bug" },
-		text.trim(),
+		text,
 		details,
 	);
 }
 
-export function ideaLink(
-	text: string,
-	details: PageDetails | undefined,
-): string {
+export function ideaLink(text: string, details: PageDetails | undefined) {
 	return newLink(
 		"discussions",
 		{ category: "ideas", title: firstLine(text) },
-		text.trim(),
+		text,
 		details,
 	);
 }
 
 export function discussionLink(
-	form: { rating: Rating | null; comment: string },
+	{ rating, comment }: { rating: Rating | null; comment: string },
 	details: PageDetails | undefined,
-): string {
-	const thumb =
-		form.rating === null ? "" : form.rating === "up" ? "👍 " : "👎 ";
+) {
+	const thumb = rating === null ? "" : rating === "up" ? "👍 " : "👎 ";
 	return newLink(
 		"discussions",
-		{ category: "feedback", title: `${thumb}${firstLine(form.comment)}` },
-		form.comment.trim(),
+		{ category: "feedback", title: `${thumb}${firstLine(comment)}` },
+		comment,
 		details,
 	);
 }

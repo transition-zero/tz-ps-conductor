@@ -21,7 +21,6 @@ interface FormProps {
 	onDone: () => void;
 }
 
-// The route pattern, not the path: the path names the user's project and network.
 function usePageDetails(): PageDetails {
 	const { i18n } = useLingui();
 	const version = useQuery(getGetVersionQueryOptions()).data?.version;
