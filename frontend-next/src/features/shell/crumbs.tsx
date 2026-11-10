@@ -85,7 +85,7 @@ function Switcher({
 				</DropdownMenuTrigger>
 				<DropdownMenuContent className="w-80 p-2">
 					{search !== undefined && (
-						<div className="flex h-10 items-center gap-2 rounded-md bg-muted px-3">
+						<div className="flex h-10 items-center gap-2 rounded-md bg-background px-3">
 							<SearchIcon className="size-4 text-foreground-secondary" />
 							<Menu.Input
 								placeholder={search}
