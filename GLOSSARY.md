@@ -159,6 +159,10 @@ _Avoid_: Latest, head, tip
 For a network, when its current version was recorded, whether a person saved it or a solve wrote it. For a project, the later of its own last change and the last updated of each of its networks.
 _Avoid_: Modified, last edited, last activity
 
+**Last solve**:
+The solve state of a network's current version. Solves of earlier versions do not count: a network at version 10 that only version 9 was solved for reads not run.
+_Avoid_: Last run
+
 **Parent version**:
 The version that a new version was built on.
 _Avoid_: Base, previous version
