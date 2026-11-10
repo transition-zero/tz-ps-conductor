@@ -2,9 +2,14 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, useLocation, useParams } from "@tanstack/react-router";
 import { useRef } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { cn } from "@/lib/utils";
+import { HouseIcon } from "@/ui/icons";
 import { useCrumbFit } from "./crumb-fit";
 import { NetworkCrumb, ProjectCrumb, VersionBadge } from "./crumbs";
 import { HelpMenu } from "./help-menu";
+
+const SWAP =
+	"transition-[opacity,scale,filter] duration-base ease-standard motion-reduce:transition-none";
 
 export function TopBar() {
 	const { t } = useLingui();
@@ -19,13 +24,25 @@ export function TopBar() {
 				<Link
 					to="/"
 					aria-label={t`Composer`}
-					className="flex shrink-0 items-center gap-2 rounded-md pe-1"
+					className="group/home flex shrink-0 items-center gap-2 rounded-md pe-1 outline-none"
 				>
-					<img
-						src="/tz-icon.svg"
-						alt=""
-						className="size-5.5 dark:brightness-0 dark:invert"
-					/>
+					<span className="relative flex size-8 items-center justify-center rounded-md transition-colors group-hover/home:bg-accent group-focus-visible/home:bg-accent">
+						<img
+							src="/tz-icon.svg"
+							alt=""
+							className={cn(
+								SWAP,
+								"size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0 dark:brightness-0 dark:invert",
+							)}
+						/>
+						<HouseIcon
+							strokeWidth={1.75}
+							className={cn(
+								SWAP,
+								"absolute size-4.5 scale-60 opacity-0 blur-xs group-hover/home:scale-100 group-hover/home:opacity-100 group-hover/home:blur-none group-focus-visible/home:scale-100 group-focus-visible/home:opacity-100 group-focus-visible/home:blur-none",
+							)}
+						/>
+					</span>
 					{project === undefined && (
 						<span className="text-sm font-semibold">{t`Composer`}</span>
 					)}

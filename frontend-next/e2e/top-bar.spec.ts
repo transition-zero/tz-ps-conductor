@@ -53,6 +53,9 @@ test("the top bar switches network and opens a prefilled bug report", async ({
 	await page
 		.getByRole("textbox", { name: "Report a bug" })
 		.fill("The overview is blank");
+	await page
+		.context()
+		.route("https://github.com/**", (route) => route.fulfill({ body: "" }));
 	const popup = page.waitForEvent("popup");
 	await page.getByRole("button", { name: "Open on GitHub" }).click();
 	const body = new URL((await popup).url()).searchParams.get("body") ?? "";
@@ -116,4 +119,32 @@ test("widening the window after a fold shows the project's name again", async ({
 
 	// Assert
 	await expect(projectCrumb).toHaveText(project);
+});
+
+test("opening a feedback form keeps one height while the popover widens", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { path } = await network(request, "High wind 2030");
+	await page.goto(`${path}/map`);
+	await bar(page).getByRole("button", { name: "Help and feedback" }).click();
+
+	// Act
+	await page.getByRole("button", { name: "Report a bug" }).click();
+
+	// Assert
+	const heights = await page.getByRole("dialog").evaluate(
+		(popup) =>
+			new Promise<number[]>((resolve) => {
+				const seen: number[] = [];
+				const sample = () => {
+					seen.push(Math.round(popup.getBoundingClientRect().height));
+					if (seen.length < 30) requestAnimationFrame(sample);
+					else resolve(seen);
+				};
+				sample();
+			}),
+	);
+	expect(new Set(heights).size).toBe(1);
 });

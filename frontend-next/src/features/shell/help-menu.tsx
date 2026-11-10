@@ -146,7 +146,7 @@ function FeedbackForm({
 					onChange={(event) => setText(event.target.value)}
 					className="min-h-32 rounded-md border border-input bg-background px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
 				/>
-				<label className="flex w-fit items-center gap-2 text-sm text-foreground-secondary">
+				<label className="flex w-fit cursor-pointer items-center gap-2 text-sm whitespace-nowrap text-foreground-secondary">
 					<input
 						type="checkbox"
 						checked={withPage}
@@ -193,10 +193,14 @@ export function HelpMenu() {
 						size="icon"
 						aria-label={t`Help and feedback`}
 						title={t`Help and feedback`}
+						className="group/help"
 					/>
 				}
 			>
-				<LifeBuoyIcon className="size-4" strokeWidth={1.75} />
+				<LifeBuoyIcon
+					className="size-4 motion-safe:transition-transform motion-safe:duration-flourish motion-safe:ease-spring motion-safe:group-hover/help:rotate-45"
+					strokeWidth={1.75}
+				/>
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
