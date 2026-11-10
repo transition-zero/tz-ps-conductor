@@ -439,7 +439,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         name = get_existing_project_name(self.exists, project, log=logger)
-        records = self._networks.list_records(name)
+        records = self._networks.read_records_in_project(name)
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
 

@@ -50,8 +50,10 @@ from tz_ps_models import (
     NetworkKey,
     NetworkMetadata,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
     RunAttempt,
@@ -108,6 +110,10 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_
 from tz_ps_datawarehouse.adapters.outbound._stored_project import (
     ProjectTally,
     tally_networks,
+)
+from tz_ps_datawarehouse.adapters.outbound._summaries import (
+    build_network_summary,
+    build_summary_page,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
@@ -1832,18 +1838,26 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         refs = _git.list_refs(self._root, prefix)
         return [(ref.split("/")[-2], sha) for ref, sha in refs if ref.endswith("/current")]
 
-    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        name = None if project is None else get_project_name(project)
-        tips = self._read_current_tips(name)
+    def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        summaries = (build_network_summary(record) for record in self._read_records(None))
+        return build_summary_page(summaries, order, limit=limit, offset=offset)
+
+    def read_records_in_project(self, project: str) -> list[NetworkRecord]:
+        return self._read_records(project)
+
+    def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
+        return tally_networks(self._read_records(project))
+
+    def _read_records(self, project: str | None) -> list[NetworkRecord]:
+        tips = self._read_current_tips(project)
         records = sorted(
             (self._read_record_at_commit(segment, sha) for segment, sha in tips),
             key=lambda record: record.key,
         )
-        logger.debug("listed network records for project %r: %d found", name, len(records))
+        logger.debug("listed network records for project %r: %d found", project, len(records))
         return records
-
-    def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
-        return tally_networks(self.list_records(project))
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         """One blob read per network: a record's creation time and version metadata cost

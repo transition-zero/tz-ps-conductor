@@ -1310,7 +1310,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
 
         assert history[0].version_id == before
 
-    def test_list_records_is_not_raced_by_a_write(
+    def test_list_summaries_is_not_raced_by_a_write(
         self, monkeypatch: pytest.MonkeyPatch, warehouses: Warehouses
     ) -> None:
         held = _seeded(warehouses)
@@ -1320,7 +1320,7 @@ class TestVersionIdMatchesTheModelItWasReadWith:
             _every_version_info_held(monkeypatch) as blocked,
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
-            reading = pool.submit(warehouses.networks.list_records)
+            reading = pool.submit(warehouses.networks.list_summaries, limit=10)
             assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(reading)
             writing = pool.submit(_add_a_bus, warehouses, held, "zone_1")
             # An unguarded writer needs no lock here, so this is enough time for it to
@@ -1328,10 +1328,10 @@ class TestVersionIdMatchesTheModelItWasReadWith:
             # guards against. A guarded writer stays blocked past this window instead.
             wait([writing], timeout=_BLOCKED_SECONDS)
             blocked.release.set()
-            records = reading.result(timeout=_HELD_WRITE_SECONDS)
+            page = reading.result(timeout=_HELD_WRITE_SECONDS)
             writing.result(timeout=_HELD_WRITE_SECONDS)
 
-        assert records[0].version.version_id == before
+        assert page.items[0].version_id == before
 
 
 @contextmanager

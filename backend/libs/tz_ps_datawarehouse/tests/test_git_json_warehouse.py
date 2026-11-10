@@ -149,7 +149,7 @@ class TestAListingSurvivesAnUnreadableRecord:
         warehouse._create_the_first_version(_network(), title="first")
         self._plant_a_legacy_record(warehouse, tmp_path)
 
-        records = warehouse.list_records("acme")
+        records = warehouse.read_records_in_project("acme")
 
         assert [record.key.name for record in records] == ["baseline"]
         assert records[0].framework_name == "pypsa"
@@ -185,7 +185,7 @@ class TestAListingSurvivesAnUnreadableRecord:
         self._plant_a_legacy_record(warehouse, tmp_path, drop="framework_name")
 
         with pytest.raises(CorruptRecordError):
-            warehouse.list_records("acme")
+            warehouse.read_records_in_project("acme")
 
     def test_a_null_framework_name_is_corrupt_to_every_read_of_the_record(
         self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
@@ -197,7 +197,7 @@ class TestAListingSurvivesAnUnreadableRecord:
         with pytest.raises(CorruptRecordError):
             warehouse.list("acme")
         with pytest.raises(CorruptRecordError):
-            warehouse.list_records("acme")
+            warehouse.read_records_in_project("acme")
         with pytest.raises(CorruptRecordError):
             warehouse.get_record(key)
 
@@ -678,13 +678,17 @@ class TestRecords:
         # Assert
         assert len(reads) == 1
 
-    def test_list_records_covers_the_same_networks_as_list(
+    def test_list_summaries_covers_the_same_networks_as_list(
         self, warehouse: GitJsonNetworkWarehouse
     ) -> None:
         warehouse._create_the_first_version(_network(project="acme", name="a"), title="v1")
         warehouse._create_the_first_version(_network(project="other", name="c"), title="v1")
-        assert [record.key for record in warehouse.list_records()] == warehouse.list()
-        assert [record.key for record in warehouse.list_records("acme")] == warehouse.list("acme")
+        assert [
+            summary.key for summary in warehouse.list_summaries(limit=10).items
+        ] == warehouse.list()
+        assert [
+            record.key for record in warehouse.read_records_in_project("acme")
+        ] == warehouse.list("acme")
 
 
 def _project(name: str = "acme", description: str = "") -> ProjectModel:

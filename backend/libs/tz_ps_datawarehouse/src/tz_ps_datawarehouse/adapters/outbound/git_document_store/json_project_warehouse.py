@@ -296,7 +296,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         name = get_existing_project_name(self.exists, project, log=logger)
-        return self._networks.list_records(name)
+        return self._networks.read_records_in_project(name)
 
     def _create_the_reserved_project_if_absent(self) -> None:
         """The reserved project exists by definition but is written on first read, so a

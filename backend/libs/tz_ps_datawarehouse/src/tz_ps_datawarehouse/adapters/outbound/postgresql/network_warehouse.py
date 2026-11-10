@@ -27,8 +27,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
     RunValueName,
@@ -49,6 +51,10 @@ from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     parse_stored_network_awaiting_series,
+)
+from tz_ps_datawarehouse.adapters.outbound._summaries import (
+    build_network_summary,
+    build_summary_page,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
@@ -756,16 +762,18 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def list_aliases(self) -> list[NetworkAlias]:
         return []
 
-    async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        statement = build_network_records_query()
-        if project is not None:
-            statement = statement.where(PROJECT.c.name == get_project_name(project))
+    async def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
         async with self._engine.connect() as connection:
-            rows = (await connection.execute(statement)).all()
-        return [
-            build_network_record(NetworkKey(row._mapping[PROJECT_NAME], row.name), row)
+            rows = (await connection.execute(build_network_records_query())).all()
+        summaries = (
+            build_network_summary(
+                build_network_record(NetworkKey(row._mapping[PROJECT_NAME], row.name), row)
+            )
             for row in rows
-        ]
+        )
+        return build_summary_page(summaries, order, limit=limit, offset=offset)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         statement = _select_keys()

@@ -53,9 +53,11 @@ from tz_ps_models import (
     JobStatus,
     NetworkImport,
     NetworkNoSeries,
+    NetworkOrder,
     NetworkRecord,
     NetworkRef,
     NetworkStatus,
+    NetworkSummary,
     Outcome,
     ParameterType,
     ProjectRecord,
@@ -500,6 +502,12 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
     return schemas.NetworkPage(items=[_build_network_resource(record) for record in newest_first])
 
 
+_NETWORK_ORDERS = {
+    schemas.NetworkSort.NAME: NetworkOrder.NAME,
+    schemas.NetworkSort.LAST_UPDATED_FIRST: NetworkOrder.LAST_UPDATED_FIRST,
+}
+
+
 @router.get(
     "/networks",
     operation_id="list_all_networks",
@@ -517,15 +525,10 @@ def list_all_networks(
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
 ) -> schemas.NetworkSummaryPage:
-    by_key = sorted(
-        projects.list_network_records(),
-        key=lambda record: (serialize_project_name(record.key.project), record.key.name),
-    )
-    if sort is schemas.NetworkSort.LAST_UPDATED_FIRST:
-        by_key.sort(key=lambda record: record.version.created_at, reverse=True)
+    page = projects.list_network_summaries(_NETWORK_ORDERS[sort], limit=limit, offset=offset)
     return schemas.NetworkSummaryPage(
-        items=[_build_network_summary(record) for record in by_key[offset : offset + limit]],
-        total=len(by_key),
+        items=[_build_network_summary(summary) for summary in page.items],
+        total=page.total,
         limit=limit,
         offset=offset,
     )
@@ -1646,20 +1649,24 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         description=record.description,
         constraints=[_build_constraint_resource(held) for held in record.constraints],
         derived_values=[_build_derived_value_resource(held) for held in record.derived_values],
-        component_counts=_count_components_by_url_token(record),
+        component_counts=_count_components_by_url_token(
+            record.framework_name, record.component_counts
+        ),
     )
 
 
-def _build_network_summary(record: NetworkRecord) -> schemas.NetworkSummary:
+def _build_network_summary(summary: NetworkSummary) -> schemas.NetworkSummary:
     return schemas.NetworkSummary(
-        project=serialize_project_name(record.key.project),
-        name=record.key.name,
-        framework=record.framework_name,
-        created_at=record.created_at,
-        updated_at=record.version.created_at,
-        version_id=record.version.version_id,
-        component_counts=_count_components_by_url_token(record),
-        snapshot_count=len(record.timesteps),
+        project=serialize_project_name(summary.key.project),
+        name=summary.key.name,
+        framework=summary.framework_name,
+        created_at=summary.created_at,
+        updated_at=summary.updated_at,
+        version_id=summary.version_id,
+        component_counts=_count_components_by_url_token(
+            summary.framework_name, summary.component_counts
+        ),
+        snapshot_count=summary.snapshot_count,
     )
 
 
@@ -1675,11 +1682,13 @@ def _build_derived_value_resource(held: DerivedValue) -> schemas.DerivedValue:
     return schemas.DerivedValue.model_validate(held.model_dump())
 
 
-def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:
-    spellings = ComponentTypeSpellings.find_for_framework(record.framework_name)
+def _count_components_by_url_token(
+    framework_name: str, component_counts: dict[str, int]
+) -> dict[str, int]:
+    spellings = ComponentTypeSpellings.find_for_framework(framework_name)
     if spellings is None:
         return {}
-    return spellings.count_by_url_token(record.component_counts)
+    return spellings.count_by_url_token(component_counts)
 
 
 # -- components --------------------------------------------------------------

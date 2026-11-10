@@ -37,8 +37,10 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkNoSeries,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
     ProjectRecord,
@@ -1404,5 +1406,7 @@ class ProjectFactory:
     def list_project_records(self) -> list[ProjectRecord]:
         return self.warehouse.projects.list()
 
-    def list_network_records(self) -> list[NetworkRecord]:
-        return self.warehouse.networks.list_records(None)
+    def list_network_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        return self.warehouse.networks.list_summaries(order, limit=limit, offset=offset)

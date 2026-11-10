@@ -47,8 +47,10 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkOrder,
     NetworkRecord,
     NetworkStatus,
+    NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
     RunValueName,
@@ -102,6 +104,10 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import (
 from tz_ps_datawarehouse.adapters.outbound._stored_project import (
     ProjectTally,
     tally_networks,
+)
+from tz_ps_datawarehouse.adapters.outbound._summaries import (
+    build_network_summary,
+    build_summary_page,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
@@ -1075,17 +1081,25 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def list_aliases(self) -> list[NetworkAlias]:
         return _json_network_rename.read_aliases(self._root)
 
-    def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
-        name = None if project is None else get_project_name(project)
-        records = sorted(
-            (self._read_record(file) for file in self._list_record_paths(name)),
-            key=lambda record: record.key,
-        )
-        logger.debug("listed network records for project %r: %d found", name, len(records))
-        return records
+    def list_summaries(
+        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+    ) -> NetworkSummaryPage:
+        summaries = (build_network_summary(record) for record in self._read_records(None))
+        return build_summary_page(summaries, order, limit=limit, offset=offset)
+
+    def read_records_in_project(self, project: str) -> list[NetworkRecord]:
+        return self._read_records(project)
 
     def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
-        return tally_networks(self.list_records(project))
+        return tally_networks(self._read_records(project))
+
+    def _read_records(self, project: str | None) -> list[NetworkRecord]:
+        records = sorted(
+            (self._read_record(file) for file in self._list_record_paths(project)),
+            key=lambda record: record.key,
+        )
+        logger.debug("listed network records for project %r: %d found", project, len(records))
+        return records
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         name = None if project is None else get_project_name(project)
