@@ -79,12 +79,12 @@ export function NetworkTabs() {
 	];
 
 	return (
-		<div className="flex h-11.5 items-center gap-1 border-b bg-card px-3">
-			{/* Shifted down a pixel so the scroller doesn't clip the active tab's underline,
-			    which overlaps the row's border. */}
+		<div className="flex h-11.5 items-center gap-1 border-b border-border/55 bg-card px-3">
+			{/* The scroller clips the active tab's underline to the pixel above the border,
+			    as the designs do. */}
 			<nav
 				aria-label={t`Network`}
-				className="@container no-scrollbar relative top-px flex h-full min-w-0 flex-1 scroll-fade-x items-end gap-1 overflow-x-auto pb-px"
+				className="@container no-scrollbar -ms-2 flex h-full min-w-0 flex-1 scroll-fade-x items-end gap-1 overflow-x-auto"
 			>
 				{tabs.map(({ label, Icon, link }) => (
 					<TabLink key={label} {...link}>

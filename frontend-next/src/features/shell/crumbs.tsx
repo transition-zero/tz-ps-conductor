@@ -77,13 +77,13 @@ function Switcher({
 				<DropdownMenuTrigger
 					aria-label={label}
 					className={cn(
-						"flex h-8 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
+						"flex h-8 min-w-0 items-center gap-1.5 rounded-md ps-1.5 pe-1 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
 						className,
 					)}
 				>
 					{trigger}
 				</DropdownMenuTrigger>
-				<DropdownMenuContent className="w-80 p-2">
+				<DropdownMenuContent className="w-80 rounded-menu border-0 p-2 shadow-menu">
 					{search !== undefined && (
 						<div className="flex h-10 items-center gap-2 rounded-md bg-background px-3">
 							<SearchIcon className="size-4 text-foreground-secondary" />
@@ -94,10 +94,12 @@ function Switcher({
 							/>
 						</div>
 					)}
-					<Menu.List className="-mx-2 max-h-96 overflow-x-hidden overflow-y-auto px-2">
-						{groups.map((group) => (
+					<Menu.List className="-mx-2 mt-1.5 max-h-96 overflow-x-hidden overflow-y-auto px-2">
+						{groups.map((group, index) => (
 							<DropdownMenuGroup key={group.label}>
-								<DropdownMenuLabel className="px-3 pt-3 pb-1">
+								<DropdownMenuLabel
+									className={cn("px-3 pb-1.5", index === 0 ? "pt-2" : "pt-4")}
+								>
 									{group.label}
 								</DropdownMenuLabel>
 								{group.items}
@@ -111,7 +113,7 @@ function Switcher({
 								<DropdownMenuItem
 									key={label}
 									label={label}
-									className="h-10 px-3"
+									className="h-10 gap-3 rounded-menu-row px-3 font-medium"
 									render={link}
 								>
 									<Icon />
@@ -123,7 +125,7 @@ function Switcher({
 										<DropdownMenuItem
 											label={label}
 											disabled
-											className="h-10 px-3"
+											className="h-10 gap-3 rounded-menu-row px-3 font-medium"
 										>
 											<Icon />
 											<span className="truncate">{label}</span>
@@ -144,7 +146,7 @@ function Slash() {
 	return (
 		<span
 			aria-hidden
-			className="mx-1 shrink-0 text-xl font-extralight text-border-strong select-none"
+			className="-me-0.5 shrink-0 text-xl font-extralight text-border-strong select-none"
 		>
 			/
 		</span>
@@ -156,7 +158,7 @@ function ProjectItems({ project }: { project: string }) {
 	return data?.items.map(({ name }) => (
 		<DropdownMenuItem
 			key={name}
-			className="h-10 px-3"
+			className="h-10 gap-3 rounded-menu-row px-3 font-medium"
 			render={<Link to="/projects/$project" params={{ project: name }} />}
 		>
 			<span className="min-w-0 flex-1 truncate">{name}</span>
@@ -177,6 +179,7 @@ export function ProjectCrumb({
 		<>
 			<Switcher
 				label={t`Project ${project}, switch project`}
+				className="ms-1"
 				trigger={
 					// A narrow bar keeps only the folder icon.
 					<span title={project} className="flex min-w-0 items-center gap-1.5">
@@ -219,7 +222,7 @@ function NetworkItems({ project, name }: { project: string; name: string }) {
 	return data?.items.map((network) => (
 		<DropdownMenuItem
 			key={network.name}
-			className="h-10 px-3"
+			className="h-10 gap-3 rounded-menu-row px-3 font-medium"
 			render={
 				<Link
 					to="/projects/$project/networks/$name"
@@ -282,7 +285,10 @@ function VersionItem({
 }) {
 	const { t, i18n } = useLingui();
 	return (
-		<DropdownMenuItem className="h-10 gap-3 px-3" render={link}>
+		<DropdownMenuItem
+			className="h-10 gap-3 rounded-menu-row px-3 font-medium"
+			render={link}
+		>
 			<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
 				{t`v${i18n.number(version.version_number)}`}
 			</span>
@@ -371,7 +377,7 @@ export function VersionBadge({
 	return (
 		<Switcher
 			label={t`Version ${i18n.number(number)}, open versions`}
-			className="shrink-0 bg-foreground/[4.5%] px-2.5 font-medium text-foreground hover:bg-foreground/[9%] aria-expanded:bg-foreground/[9%]"
+			className="ms-1.5 h-7 shrink-0 bg-foreground/[4.5%] ps-2.5 pe-2 font-medium text-foreground hover:bg-foreground/[9%] aria-expanded:bg-foreground/[9%]"
 			trigger={
 				<>
 					{locked && <LockIcon className="size-3.5 shrink-0" />}
