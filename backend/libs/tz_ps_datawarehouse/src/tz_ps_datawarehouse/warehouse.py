@@ -501,7 +501,8 @@ class NetworkWarehouse(Protocol):
         solve that produced no results reaches the network. An ``InputsChange`` is a run's
         version too, written under the same rules as a ``SolveResult``: the parent with
         its outputs dropped, and each input its handover holds for a component the parent
-        holds written in place of the parent's value. It takes no output, no metadata and
+        holds written in place of the parent's value, a constant as a field of its
+        component, as an edit writes one. It takes no output, no metadata and
         no run values from the handover, and reports ``NetworkStatus.NOT_RUN``, because the
         run wrote no results; its parquet is copied parquet to parquet. A
         ``TimestepsChange`` is the parent cut to the timesteps it keeps, every series with it,

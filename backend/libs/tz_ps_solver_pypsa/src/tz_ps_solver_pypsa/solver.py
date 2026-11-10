@@ -70,19 +70,28 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         self._highs_methods = _read_accepted_highs_methods()
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
-        return declared.build_with_allowed_values(
-            SOLVER, self._licensed_solvers
-        ).build_with_allowed_values(
-            METHOD, self._highs_methods, describe_method(self._highs_methods)
-        )
+        """Narrows only what ``declared`` holds, because a method that solves nothing
+        declares no options."""
+        narrowed = declared
+        if declared.find_option(SOLVER) is not None:
+            narrowed = narrowed.build_with_allowed_values(SOLVER, self._licensed_solvers)
+        if declared.find_option(METHOD) is not None:
+            narrowed = narrowed.build_with_allowed_values(
+                METHOD, self._highs_methods, describe_method(self._highs_methods)
+            )
+        return narrowed
 
     def is_provisioned(self) -> bool:
         return _is_pypsa_importable()
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
+        from tz_ps_solver_pypsa._fix_methods import is_fix_method, solve_fix
         from tz_ps_solver_pypsa.solve import solve_handover
 
-        solve_handover(request, self._limits, self._log_poll_seconds)
+        if is_fix_method(request.method):
+            solve_fix(request, self._limits)
+        else:
+            solve_handover(request, self._limits, self._log_poll_seconds)
         return request.output_handover
 
     def write_measures(self, request: MeasuresRequest) -> None:

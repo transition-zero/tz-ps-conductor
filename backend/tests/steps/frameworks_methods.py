@@ -129,6 +129,29 @@ def _(lifecycle_context: LifecycleContext, name: str, label: str, writes: str) -
     assert method["has_objective"] is True, method
 
 
+@then(
+    parsers.parse(
+        'method "{name}" is labelled "{label}", needs "{precondition}", writes "{writes}", has '
+        "no objective and takes no options"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, name: str, label: str, precondition: str, writes: str
+) -> None:
+    method = _find_method(lifecycle_context, name)
+    assert (method["label"], method["preconditions"], method["writes"]) == (
+        label,
+        [precondition],
+        writes,
+    )
+    assert (method["has_objective"], method["options"]) == (False, []), method
+
+
+@then(parsers.parse('method "{name}" is described as "{description}"'))
+def _(lifecycle_context: LifecycleContext, name: str, description: str) -> None:
+    assert _find_method(lifecycle_context, name)["description"] == description
+
+
 @then(parsers.parse('method "{name}" offers the options the solve options were read with'))
 def _(
     lifecycle_context: LifecycleContext, solve_options_context: SolveOptionsContext, name: str

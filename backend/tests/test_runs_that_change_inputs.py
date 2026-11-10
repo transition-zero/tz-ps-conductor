@@ -215,11 +215,20 @@ def fix_run(runner: Runner) -> str:
 
 
 def _values_of(network: NetworkModel) -> dict[str, tuple[float, ...]]:
+    """Each parameter, and each number the component holds as a field."""
     held = network.find_component(
         ComponentModel(name="gas", component_type="Generator").component_key
     )
     assert held is not None
-    return {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}
+    fields = {
+        attribute: (float(value),)
+        for attribute, value in held.metadata.items()
+        if isinstance(value, (int, float))
+    }
+    return {
+        **fields,
+        **{parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters},
+    }
 
 
 def test_a_fix_run_writes_a_version_of_changed_inputs_and_no_results(

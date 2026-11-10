@@ -9,9 +9,20 @@ Feature: The methods a run of a network may take
     When the methods of framework "pypsa" are read
     Then the API answers 200
     And the methods are listed in this order
-      | name     |
-      | optimize |
+      | name                   |
+      | optimize               |
+      | fix_optimal_capacities |
+      | fix_optimal_dispatch   |
     And method "optimize" is labelled "Optimize", needs nothing, writes "results" and has an objective
+
+  Scenario: PyPSA's fix methods need results, write inputs, have no objective and take no options
+    Given a running API against an empty warehouse
+    When the methods of framework "pypsa" are read asking for descriptions
+    Then the API answers 200
+    And method "fix_optimal_capacities" is labelled "Fix optimal capacities", needs "has_results", writes "inputs", has no objective and takes no options
+    And method "fix_optimal_capacities" is described as "Each extendable capacity takes the optimum that run found, and stops being extendable, on a new version with no results."
+    And method "fix_optimal_dispatch" is labelled "Fix optimal dispatch", needs "has_results", writes "inputs", has no objective and takes no options
+    And method "fix_optimal_dispatch" is described as "Each set-point takes the dispatch that run found, on a new version with no results, ready for a power flow."
 
   @calliope
   Scenario: Calliope declares plan, its default method, which writes results with an objective

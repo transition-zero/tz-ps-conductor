@@ -386,10 +386,10 @@ class LocalSolveWorker:
         version_id = network.version_id or VersionId.LATEST
         record = self._read_the_record(key, version_id)
         solver = self._get_solver(record.framework_name)
-        self._validate_method_preconditions(run, key, record)
+        read_from = self._get_version_to_read(run, key, record, version_id)
         if self._mark_running(task, record.framework_name) is JobStatus.CANCELLED:
             return self._discard_the_cancelled_attempt(task.job_id)
-        input_handover = self._write_the_input(task, key, version_id)
+        input_handover = self._write_the_input(task, key, read_from)
         request = self._build_solve_request(task, run, input_handover)
         return self._solve_unless_cancelled(task.job_id, solver, request)
 
@@ -444,35 +444,41 @@ class LocalSolveWorker:
         with _report_a_storage_failure():
             return self._networks.get_record(key, version_id=version_id)
 
-    def _validate_method_preconditions(
-        self, run: Run, key: NetworkKey, record: NetworkRecord
-    ) -> None:
-        """The submission checked every precondition, but on a backend that keeps no
-        history the stored version can change before the solve. Only ``has_results`` is
-        checked again here; a kind the components answer is the framework solver's to
-        check on its input."""
+    def _get_version_to_read(
+        self, run: Run, key: NetworkKey, record: NetworkRecord, version_id: VersionId
+    ) -> VersionId:
+        """The version the run solves, or for a method that needs results, the version
+        holding the results it shows, whose input handover carries them: on a versioned
+        backend that can be a child of the run's version. The submission checked every
+        precondition, but on a backend that keeps no history the stored version can
+        change before the solve, so ``has_results`` is checked again here; a kind the
+        components answer is the framework solver's to check on its input."""
         method = get_framework_or_fallback(record.framework_name).find_method(run.method)
         if method is None or MethodPrecondition.HAS_RESULTS not in method.preconditions:
-            return
+            return version_id
         with _report_a_storage_failure():
-            has_results = self._has_results(key, record.version)
-        if not has_results:
+            results = self._find_results_version(key, record.version, version_id)
+        if results is None:
             raise SolveError(
                 FailureReason.INVALID, detail=MethodPrecondition.HAS_RESULTS.unmet_detail
             )
+        return results
 
-    def _has_results(self, key: NetworkKey, version: VersionInfo) -> bool:
+    def _find_results_version(
+        self, key: NetworkKey, version: VersionInfo, version_id: VersionId
+    ) -> VersionId | None:
+        """As ``Network.get_results`` finds them, from version metadata alone."""
         keeps_history = self._networks.keeps_history
         if version.status is NetworkStatus.SUCCEEDED and (
             version.authoring_run_id is not None or not keeps_history
         ):
-            return True
+            return version_id
         if not keeps_history:
-            return False
+            return None
         solved = self._networks.list_versions(
             key, status=NetworkStatus.SUCCEEDED, parent_version_id=version.version_id
         )
-        return bool(solved)
+        return solved[-1].version_id if solved else None
 
     def _write_the_input(
         self, task: SolveTask, key: NetworkKey, version_id: VersionId
