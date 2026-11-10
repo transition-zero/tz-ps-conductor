@@ -133,15 +133,23 @@ Feature: Submitting a run, reading it back, and what a run that has not finished
     And the response is served as application/problem+json
     And the problem is a "run-unfinished"
 
-  Scenario: The results of a run that reported no objective are refused
+  Scenario: The results of a run that reported no objective are read with none
     Given a running API whose solver reports no objective
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     And the run's results are read
-    Then the API answers 409
-    And the response is served as application/problem+json
-    And the problem is a "objective-unreportable"
+    Then the API answers 200
+    And the results report no objective
+
+  Scenario: The network's results from a run that reported no objective are read with none
+    Given a running API whose solver reports no objective
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the network's results without series are read
+    Then the API answers 200
+    And the results report no objective
 
   Scenario: An unknown run is refused
     Given a running API whose solver reports generator "gas" with a p of "7"

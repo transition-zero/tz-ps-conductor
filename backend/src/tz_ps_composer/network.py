@@ -32,6 +32,9 @@ from tz_ps_models import (
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
+    MethodAvailability,
+    MethodNotApplicableError,
+    MethodPrecondition,
     NetworkFileWarning,
     NetworkModel,
     NetworkRef,
@@ -40,6 +43,7 @@ from tz_ps_models import (
     Parameter,
     ReferenceStrength,
     Referrer,
+    RunMethod,
     StoredVersionInput,
     UnknownFrameworkError,
     UnresolvedReference,
@@ -383,6 +387,16 @@ class Network:
         if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
             return True
         return project.has_results(self.name, parent_version_id=info.version_id)
+
+    def list_method_availability(self) -> list[MethodAvailability]:
+        """Whether each method the framework declares can run on the version this network
+        holds, in the framework's order. A network with unsaved edits holds no results,
+        because a solve first saves a version that holds none."""
+        framework = get_framework_or_fallback(self.framework_name)
+        met: dict[MethodPrecondition, bool] = {}
+        return [
+            self._build_method_availability(framework, method, met) for method in framework.methods
+        ]
 
     @property
     def objective(self) -> float:
@@ -1164,8 +1178,9 @@ class Network:
         validates the network before anything is submitted, so a problem
         ``validate`` reports raises InvalidNetworkValuesError, checks ``method`` against
         the framework's methods, raising UnknownMethodError, and checks ``params``
-        against that method's options, raising InvalidSolveParamsError. No ``method``
-        is the framework's default method."""
+        against that method's options, raising InvalidSolveParamsError, and checks that
+        the version it solves meets the method's preconditions, raising
+        MethodNotApplicableError. No ``method`` is the framework's default method."""
         resolved_method = self._validate_solve(method, params, runner)
         if self.has_unsaved_changes:
             self._save_before_solving()
@@ -1222,11 +1237,32 @@ class Network:
         self.validate()
         framework = get_framework_or_fallback(self.framework_name)
         resolved = framework.default_method if method is None else method
-        framework.get_method(resolved)
+        found = framework.get_method(resolved)
         if params:
             options = (runner or get_runner()).build_method_options(self.framework_name, resolved)
             options.validate_params(params)
+        availability = self._build_method_availability(framework, found, {})
+        if availability.reason is not None:
+            raise MethodNotApplicableError(resolved, availability.reason)
         return resolved
+
+    def _build_method_availability(
+        self,
+        framework: Framework,
+        method: RunMethod,
+        met: dict[MethodPrecondition, bool],
+    ) -> MethodAvailability:
+        for precondition in method.preconditions:
+            if precondition not in met:
+                met[precondition] = self._is_precondition_met(framework, precondition)
+            if not met[precondition]:
+                return MethodAvailability(method=method.name, reason=precondition)
+        return MethodAvailability(method=method.name)
+
+    def _is_precondition_met(self, framework: Framework, precondition: MethodPrecondition) -> bool:
+        if precondition is MethodPrecondition.HAS_RESULTS:
+            return not self.has_unsaved_changes and self.has_results()
+        return framework.is_precondition_met(precondition, self._model)
 
     def _has_unsaved_edits(self) -> bool:
         return self.version is None or self._model.hash_content() != self._saved_digest

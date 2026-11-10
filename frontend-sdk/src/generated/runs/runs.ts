@@ -87,6 +87,7 @@ import type {
   ListRunsParams,
   MeasureQuery,
   NetworkDerivedValues,
+  NetworkMethodPage,
   Run,
   RunComparison,
   RunComparisonQuery,
@@ -119,6 +120,179 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getListNetworkMethodsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/methods`
+}
+
+/**
+ * Each method the network's framework declares, in the order
+ * list_framework_methods lists them, with whether a run of it can start from
+ * the network's latest version. A method that cannot names, as its `reason`,
+ * the first of its preconditions the version does not meet: the same slug
+ * create_run refuses a run of that method with (`method-not-applicable`).
+ * @summary Say which methods can run on the network's latest version.
+ */
+export const listNetworkMethods = async (project: string,
+    name: string, options?: Parameters<typeof customFetch>[1]): Promise<NetworkMethodPage> => {
+
+  return customFetch<NetworkMethodPage>(getListNetworkMethodsUrl(project,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListNetworkMethodsQueryKey = (project: string,
+    name: string,) => {
+    return [
+    `/projects/${project}/networks/${name}/methods`
+    ] as const;
+    }
+
+
+export const getListNetworkMethodsQueryOptions = <TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListNetworkMethodsQueryKey(project,name);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listNetworkMethods>>> = ({ signal }) => listNetworkMethods(project,name, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListNetworkMethodsQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworkMethods>>>
+export type ListNetworkMethodsQueryError = ErrorType<Error>
+
+
+export function useListNetworkMethods<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listNetworkMethods>>,
+          TError,
+          Awaited<ReturnType<typeof listNetworkMethods>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNetworkMethods<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listNetworkMethods>>,
+          TError,
+          Awaited<ReturnType<typeof listNetworkMethods>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNetworkMethods<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Say which methods can run on the network's latest version.
+ */
+
+export function useListNetworkMethods<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListNetworkMethodsQueryOptions(project,name,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListNetworkMethodsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListNetworkMethodsQueryKey(project,name);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listNetworkMethods>>> = ({ signal }) => listNetworkMethods(project,name, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListNetworkMethodsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listNetworkMethods>>>
+export type ListNetworkMethodsSuspenseQueryError = ErrorType<Error>
+
+
+export function useListNetworkMethodsSuspense<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNetworkMethodsSuspense<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListNetworkMethodsSuspense<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Say which methods can run on the network's latest version.
+ */
+
+export function useListNetworkMethodsSuspense<TData = Awaited<ReturnType<typeof listNetworkMethods>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listNetworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListNetworkMethodsSuspenseQueryOptions(project,name,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getCreateRunUrl = (project: string,
     name: string,) => {

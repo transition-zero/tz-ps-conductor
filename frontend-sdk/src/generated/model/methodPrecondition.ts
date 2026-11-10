@@ -53,6 +53,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * What a version must hold for a method to run on it. `has_results`: the version holds the results of a run, or a run against it wrote some. `fixed_capacities`: no capacity is left free. `no_cyclic_storage`: no storage is cyclic.
+ */
 export type MethodPrecondition = typeof MethodPrecondition[keyof typeof MethodPrecondition];
 
 

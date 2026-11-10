@@ -311,6 +311,8 @@ RUNS = Table(
     # Text, so an objective no float can hold keeps its ExtendedFloat sentinel.
     Column("objective", Text, nullable=True),
     Column("solve_seconds", Double, nullable=True),
+    # A JSON array of a success's warnings; null for none.
+    Column("warnings", Text, nullable=True),
     Column("idempotency_key", Text, nullable=True, unique=True),
     Index(None, "network_project", "network_name"),
 )
