@@ -20,9 +20,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_w
     GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.scheduled_jobs import (
-    PACK_REFS_CRON,
     PACK_REFS_JOB,
-    REPAIR_INDEX_CRON,
     REPAIR_INDEX_JOB,
     GitScheduledJobs,
 )
@@ -57,8 +55,8 @@ def test_git_lists_both_jobs_with_their_crons(tmp_path: Path) -> None:
 
     # Assert
     assert listed == [
-        ScheduledJob(PACK_REFS_JOB, PACK_REFS_CRON),
-        ScheduledJob(REPAIR_INDEX_JOB, REPAIR_INDEX_CRON),
+        ScheduledJob("pack-warehouse-refs", "0 0 * * * *"),
+        ScheduledJob("repair-network-index", "0 */5 * * * *"),
     ]
 
 
