@@ -199,7 +199,7 @@ class _Walk:
         if record is None:
             return NodeState(step_key, step_id, place.passes, unrecorded)
         status = NodeStatus(record.status.value)
-        return NodeState(step_key, step_id, place.passes, status, _find_detail(record))
+        return NodeState(step_key, step_id, place.passes, status, record.reason)
 
     def _find_status(self, step_key: str) -> StepStatus | None:
         record = self._records.get(step_key)
@@ -239,9 +239,3 @@ def _build_blocks_around_finish_check(
 
 def _list_steps(body: Iterable[Step | FinishCheck]) -> list[Step]:
     return [entry for entry in body if not isinstance(entry, FinishCheck)]
-
-
-def _find_detail(record: StepRecord) -> str | None:
-    if record.status is StepStatus.FAILED:
-        return record.error_message
-    return record.detail
