@@ -31,6 +31,7 @@ import {
 	getRunsMock,
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import {
+	getGetWorkflowRunGraphMockHandler,
 	getListWorkflowRunsMockHandler,
 	getListWorkflowsMockHandler,
 	getWorkflowRunsMock,
@@ -49,6 +50,7 @@ import {
 	pypsaSolveOptions,
 	runPage,
 	workflowPage,
+	workflowRunGraph,
 	workflowRunPage,
 } from "./fixtures";
 import { problemResponse } from "./problem";
@@ -126,6 +128,8 @@ export const server = setupServer(
 	getListRunsMockHandler(runPage([])),
 	// The generated workflow runs are random; the API starts with none.
 	getListWorkflowRunsMockHandler(workflowRunPage([])),
+	// A generated graph nests random nodes whose ids repeat; this is the workflow of milestone 1.
+	getGetWorkflowRunGraphMockHandler(workflowRunGraph("3f2a9c0d5e")),
 	getListWorkflowsMockHandler(workflowPage([])),
 	// The generated log has random lines and cursors, and the Log tab polls it until
 	// it is complete; a run here has written nothing.

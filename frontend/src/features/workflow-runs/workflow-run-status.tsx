@@ -20,6 +20,10 @@ const WORDS: Record<WorkflowRunStatus, string> = {
 	cancelled: "Cancelled",
 };
 
+export function workflowRunName(run: Pick<WorkflowRun, "name">): string {
+	return run.name ?? "Unnamed run";
+}
+
 function isWorkflowRunInFlight(run: WorkflowRun): boolean {
 	return run.status === "queued" || run.status === "running";
 }
