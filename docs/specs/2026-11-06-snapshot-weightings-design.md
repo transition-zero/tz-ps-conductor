@@ -849,9 +849,9 @@ Feature: Derived values over weighted snapshots
     Then the capacity factor of generator "wind" is PyPSA's for the "three-hourly expansion" network
 
   Scenario: Curtailment is in energy, not power
-    Given a project with the "three-hourly expansion" network
+    Given a project with the "three-hourly CO2 limit" network
     When the modeller solves the network
-    Then the curtailment of generator "wind" in each snapshot is PyPSA's for the "three-hourly expansion" network
+    Then the curtailment of generator "wind" in each snapshot is PyPSA's for the "three-hourly CO2 limit" network
 
   Scenario: A sum over time of a measure weights it once
     Given a project with the "three-hourly expansion" network
@@ -859,7 +859,7 @@ Feature: Derived values over weighted snapshots
     Then the derived value "sum(supply)" of generator "wind" is the total supply of generator "wind"
 ```
 
-The reference values are PyPSA's, from the `three-hourly expansion` network built and solved as for sub-issue 5, with `round=0`: `n.statistics.capacity_factor()` and `n.statistics.curtailment(groupby_time=False)` times the generators weighting.
+The reference values are PyPSA's, built and solved as for sub-issue 5, with `round=0`: `n.statistics.capacity_factor()` on the `three-hourly expansion` network, and `n.statistics.curtailment(groupby_time=False)` times the generators weighting on the `three-hourly CO2 limit` network. The curtailment scenario uses `three-hourly CO2 limit` because it curtails wind at one snapshot, 17.25 MW, which is 51.75 MWh weighted 3; `three-hourly expansion` curtails no wind, so a curtailment scenario on it cannot fail.
 
 ## Sub-issues
 
