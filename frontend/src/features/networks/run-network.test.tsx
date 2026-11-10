@@ -2324,6 +2324,85 @@ test("a repeat of the same method and options is refused, while another method o
 	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
 });
 
+function inChain(
+	id: string,
+	input: string,
+	output: string,
+	method?: string,
+): Run {
+	return run(id, {
+		status: "succeeded",
+		...(method === undefined ? {} : { method }),
+		network: {
+			project: "Iberia 2035",
+			name: "iberia-base",
+			version_id: input,
+		},
+		output_version_id: output,
+	});
+}
+
+test("a fix run on the same inputs but other results is not a repeat", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({
+			...IBERIA,
+			version_id: "v-5",
+			status: "succeeded",
+			results_run_id: "r-3",
+		}),
+		getListNetworkMethodsMockHandler(networkMethods({}, pypsaMethods(), "v-5")),
+	);
+	arrangeRuns([
+		inChain("r-3", "v-2", "v-5"),
+		inChain("r-2", "v-2", "v-3", "fix_optimal_capacities"),
+		inChain("r-1", "v-1", "v-2"),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+
+	// Act
+	await choose(dialog, "Method", "Fix optimal capacities");
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled(),
+	);
+	expect(dialog.queryByText(/already solved this version/)).toBeNull();
+});
+
+test("a fix run on the same results is a repeat", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({
+			...IBERIA,
+			version_id: "v-2",
+			status: "succeeded",
+			results_run_id: "r-1",
+		}),
+		getListNetworkMethodsMockHandler(networkMethods({}, pypsaMethods(), "v-2")),
+	);
+	arrangeRuns([
+		inChain("r-2", "v-2", "v-3", "fix_optimal_capacities"),
+		inChain("r-1", "v-1", "v-2"),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+
+	// Act
+	await choose(dialog, "Method", "Fix optimal capacities");
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run r-2 already solved this version with these options.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+});
+
 test("the runs back along a version's chain stop at the version a fix method wrote", async () => {
 	// Arrange
 	const optimized = run("r-1", {

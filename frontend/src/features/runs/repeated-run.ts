@@ -99,6 +99,21 @@ function effectiveParams(
 	return canonical(effective);
 }
 
+// A run read the results of the run that wrote its input version. A version no listed
+// run wrote, such as a saved one that kept its results, tells nothing, so it is no match.
+function readSameResults(
+	runs: readonly Run[],
+	earlier: Run,
+	resultsRunId: string | null | undefined,
+): boolean {
+	const written = runs.find(
+		(run) =>
+			run.output_version_id != null &&
+			run.output_version_id === earlier.network?.version_id,
+	);
+	return written !== undefined && written.id === resultsRunId;
+}
+
 export function repeatedRun(
 	methods: readonly RunMethod[],
 	runs: readonly Run[],
@@ -116,12 +131,14 @@ export function repeatedRun(
 		network.results_run_id,
 	);
 	const chosen = effectiveParams(method.options, params);
+	const readsResults = method.preconditions.includes("has_results");
 	return runs.find(
 		(run) =>
 			run.status === "succeeded" &&
 			run.method === method.name &&
 			run.network?.version_id != null &&
 			inputs.has(run.network.version_id) &&
-			effectiveParams(method.options, run.solve_params) === chosen,
+			effectiveParams(method.options, run.solve_params) === chosen &&
+			(!readsResults || readSameResults(runs, run, network.results_run_id)),
 	);
 }
