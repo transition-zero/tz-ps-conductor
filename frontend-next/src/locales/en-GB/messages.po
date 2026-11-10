@@ -51,6 +51,15 @@ msgstr "Column filter"
 msgid "Column filtered"
 msgstr "Column filtered"
 
+#: src/features/shell/placeholder.tsx
+msgid "Coming soon"
+msgstr "Coming soon"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Components"
+msgstr "Components"
+
 #: src/routes/_shell/index.tsx
 msgid "Composer"
 msgstr "Composer"
@@ -107,6 +116,11 @@ msgstr "Greater than"
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
 
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "History"
+msgstr "History"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Less than"
 msgstr "Less than"
@@ -119,6 +133,15 @@ msgstr "Less than or equal to"
 msgid "Light"
 msgstr "Light"
 
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Map"
+msgstr "Map"
+
+#: src/features/shell/network-tabs.tsx
+msgid "Network"
+msgstr "Network"
+
 #: src/components/data-grid/locale-text.ts
 msgid "No rows to show"
 msgstr "No rows to show"
@@ -127,9 +150,18 @@ msgstr "No rows to show"
 msgid "Not blank"
 msgstr "Not blank"
 
+#: src/features/shell/shell-not-found.tsx
+msgid "Not found"
+msgstr "Not found"
+
 #: src/components/data-grid/locale-text.ts
 msgid "OR"
 msgstr "OR"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Overview"
+msgstr "Overview"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Press Ctrl+Enter to open filter"
@@ -139,6 +171,14 @@ msgstr "Press Ctrl+Enter to open filter"
 msgid "Press Enter to sort"
 msgstr "Press Enter to sort"
 
+#: src/features/shell/placeholder.tsx
+msgid "Projects"
+msgstr "Projects"
+
+#: src/features/shell/placeholder.tsx
+msgid "Solve"
+msgstr "Solve"
+
 #: src/components/theme-toggle.tsx
 msgid "System"
 msgstr "System"
@@ -147,9 +187,18 @@ msgstr "System"
 msgid "Theme"
 msgstr "Theme"
 
+#: src/features/shell/shell-not-found.tsx
+msgid "There is no page at this address."
+msgstr "There is no page at this address."
+
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Visualisation"
+msgstr "Visualisation"
 
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
