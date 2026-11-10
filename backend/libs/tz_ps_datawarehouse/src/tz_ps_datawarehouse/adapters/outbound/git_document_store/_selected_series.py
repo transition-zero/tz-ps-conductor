@@ -90,8 +90,10 @@ def _list_held_series(parameters: Iterable[Mapping[str, Any]]) -> list[HeldSerie
 def build_selected_inputs(
     document: dict[str, Any], selection: SeriesSelection | None
 ) -> dict[str, Any]:
-    """The document without its results, keeping only the parameters ``selection``
-    keeps."""
+    """The document keeping only the parameters ``selection`` keeps, and without its
+    results unless the selection includes them."""
+    if selection is not None and selection.includes_results:
+        return _build_selected(dict(document), selection)
     return _build_selected(document_without_results(document), selection)
 
 

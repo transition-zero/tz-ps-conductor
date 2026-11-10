@@ -1,6 +1,6 @@
-import type { ComponentPage } from "#/sdk/generated/model/componentPage";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { StandardTypePage } from "#/sdk/generated/model/standardTypePage";
+import type { ComponentPage } from "@tz-ps-composer/sdk/generated/model/componentPage";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { StandardTypePage } from "@tz-ps-composer/sdk/generated/model/standardTypePage";
 import type { Draft } from "../draft/draft";
 import { referenceTargets } from "../grid/grid-fields";
 import { listedNames, type ReferenceTarget } from "../reference-command";

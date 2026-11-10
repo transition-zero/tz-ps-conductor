@@ -26,6 +26,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.constraints import normalise_constraints
+from tz_ps_models.derived_values import normalise_derived_values
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
@@ -80,6 +81,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
 from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
+    DerivedValuesChange,
     PutComponent,
     SeriesChange,
     SolveResult,
@@ -172,6 +174,7 @@ def build_fields(document: dict[str, Any], title: str, description: str) -> Vers
         metadata=document["metadata"],
         timesteps=tuple(document["timesteps"]),
         constraints=tuple(document["constraints"]),
+        derived_values=tuple(document.get("derived_values") or ()),
     )
 
 
@@ -212,6 +215,21 @@ async def build_constraints_change(
     return change, replace(fields, constraints=tuple(c.model_dump() for c in constraints))
 
 
+def build_derived_values_change(
+    parent: VersionAt, request: UpdateRequest, content: DerivedValuesChange
+) -> tuple[Change, VersionFields]:
+    """No row changes, so the new version holds the parent's outputs, and its status and
+    metadata are the parent's."""
+    derived_values = normalise_derived_values(content.derived_values)
+    fields = replace(
+        _build_cleared_fields(parent, request),
+        status=request.status or NetworkStatus(parent.row.status),
+        metadata=parent.row.metadata,
+        derived_values=tuple(held.model_dump() for held in derived_values),
+    )
+    return Change(), fields
+
+
 def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionFields:
     """The parent less its outputs, as ``document_without_results`` makes it: no metadata,
     and the status the caller names."""
@@ -225,6 +243,7 @@ def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionF
         metadata={},
         timesteps=tuple(parent.row.timesteps),
         constraints=tuple(parent.row.constraints),
+        derived_values=tuple(parent.row.derived_values),
     )
 
 

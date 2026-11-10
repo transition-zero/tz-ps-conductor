@@ -12,17 +12,20 @@ from tz_ps_expressions import (
     AttributeFacts,
     AttributeKind,
     ConstraintCheckError,
+    Expression,
     Filter,
     FilterOperator,
     ParsedConstraint,
     Quantity,
     Selection,
     build_constraint_shape,
+    build_derived_shape,
     iterate_references,
 )
 from tz_ps_models import ComponentModel, ComponentType, NetworkModel, ProblemSeverity
 from tz_ps_models.parameter import ParameterType, ReferenceKind, SeriesSupport, ValueType
 
+from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.constraints import (
     ACTIVE_ATTRIBUTE,
     NAME_KEY,
@@ -34,7 +37,8 @@ from tz_ps_pypsa.constraints import (
 )
 from tz_ps_pypsa.models import component_types
 
-Finding = tuple[str, int, ProblemSeverity]
+Finding = tuple[str, int, int, ProblemSeverity]
+"""A message, the position and end it marks, and its severity."""
 
 _NUMBERS = frozenset({ValueType.FLOAT, ValueType.INT})
 _COMPARISONS = frozenset(
@@ -72,7 +76,8 @@ def _find_target(parameter_type: ParameterType | None) -> str | None:
 
 
 class NetworkLookup:
-    """What the checker reads of PyPSA's registry and of one network."""
+    """What the checker and a derived value's calculation read of PyPSA's registry and of
+    one network."""
 
     def __init__(self, network: NetworkModel) -> None:
         self._network = network
@@ -92,7 +97,7 @@ class NetworkLookup:
     def has_network(self) -> bool:
         return True
 
-    def list_matches(self, quantity: Quantity) -> list[str]:
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
         return sorted(self.build_selection(quantity.component_type, quantity.filters).names)
 
     def build_selection(self, component_type: str, filters: tuple[Filter, ...]) -> _Matches:
@@ -120,6 +125,18 @@ class NetworkLookup:
         declared = _find_type(component.component_type)
         found = None if declared is None else declared.find_parameter_type(attribute)
         return None if found is None else found.default
+
+    def read_value(self, component_type: str, name: str, attribute: str) -> object:
+        component = self.find_component(component_type, name)
+        if component is None:
+            return None
+        declared = _find_type(component_type)
+        if declared is not None:
+            attribute = build_filter_attributes(declared).get(attribute, attribute)
+        held = component.find_value(attribute)
+        if isinstance(held, float):
+            return held
+        return self.read(component, attribute)
 
     def _list_components(self, component_type: str) -> dict[str, ComponentModel]:
         if component_type not in self._by_type:
@@ -182,9 +199,14 @@ def _is_within(held: object, operator: FilterOperator, value: float) -> bool:
     return held >= value
 
 
-def list_form_problems(network: NetworkModel, parsed: ParsedConstraint) -> list[Finding]:
+def list_form_problems(
+    network: NetworkModel, parsed: ParsedConstraint, *, with_unset_inputs: bool = True
+) -> list[Finding]:
     """Errors in names and filters first; then the first kind or shape refusal; then the
-    references the network leaves empty, and the selections that match nothing."""
+    references the network leaves empty, and the selections that match nothing.
+
+    ``with_unset_inputs=False`` leaves out the inputs a matched component leaves unset,
+    for a model that holds no series and so reads every series-held input as unset."""
     errors = [error for found in iterate_references(parsed) for error in _list_name_errors(found)]
     if errors:
         return errors
@@ -192,29 +214,46 @@ def list_form_problems(network: NetworkModel, parsed: ParsedConstraint) -> list[
     try:
         build_constraint_shape(parsed, lookup)
     except ConstraintCheckError as refusal:
-        return [(refusal.message, refusal.position, ProblemSeverity.ERROR)]
+        return [(refusal.message, refusal.position, refusal.end, ProblemSeverity.ERROR)]
     return [
         finding
         for found in iterate_references(parsed)
         if isinstance(found, Quantity)
-        for finding in _list_data_findings(lookup, found)
+        for finding in _list_data_findings(lookup, found, with_unset_inputs)
     ]
+
+
+def list_derived_form_problems(network: NetworkModel, expression: Expression) -> list[Finding]:
+    """As ``list_form_problems``, by the rules of a derived value: a selection a measure
+    takes is checked and matched as a quantity's is."""
+    references = list(iterate_references(expression))
+    errors = [error for found in references for error in _list_name_errors(found)]
+    if errors:
+        return errors
+    lookup = NetworkLookup(network)
+    try:
+        build_derived_shape(expression, lookup, FRAMEWORK_NAME)
+    except ConstraintCheckError as refusal:
+        return [(refusal.message, refusal.position, refusal.end, ProblemSeverity.ERROR)]
+    return [finding for found in references for finding in _list_data_findings(lookup, found)]
 
 
 def _list_name_errors(found: Quantity | Selection) -> list[Finding]:
     declared = _find_type(found.component_type)
     if declared is None:
         message = f"PyPSA has no component type `{found.component_type}`."
-        return [(message, found.position, ProblemSeverity.ERROR)]
+        return [(message, found.position, found.component_type_end, ProblemSeverity.ERROR)]
     errors = [error for wanted in found.filters for error in _list_filter_errors(declared, wanted)]
     if isinstance(found, Quantity):
         named = found.step if found.step is not None else found.attribute
-        position = (
-            found.step_position if found.step_position is not None else found.attribute_position
+        position, end = (
+            (found.step_position, found.step_end)
+            if found.step_position is not None and found.step_end is not None
+            else (found.attribute_position, found.attribute_end)
         )
         if declared.find_parameter_type(named) is None:
             message = build_unknown_quantity_message(declared.name, f"{declared.name}.{named}")
-            errors.insert(0, (message, position, ProblemSeverity.ERROR))
+            errors.insert(0, (message, position, end, ProblemSeverity.ERROR))
     return errors
 
 
@@ -228,7 +267,7 @@ def _list_filter_errors(declared: ComponentType, wanted: Filter) -> list[Finding
             f"{declared.name} cannot be filtered by `{wanted.key}`. "
             f"Use {taken}, or one of its inputs."
         )
-        return [(message, wanted.position, ProblemSeverity.ERROR)]
+        return [(message, wanted.position, wanted.end, ProblemSeverity.ERROR)]
     if wanted.step is not None:
         target = _find_type(_find_target(found) or "")
         found = None if target is None else target.find_parameter_type(wanted.step)
@@ -236,34 +275,57 @@ def _list_filter_errors(declared: ComponentType, wanted: Filter) -> list[Finding
     if found is not None:
         value_type = found.value_type
     key = wanted.key if wanted.step is None else f"{wanted.key}.{wanted.step}"
+    if (
+        found is not None
+        and found.kind is AttributeKind.INPUT
+        and found.series_support is not SeriesSupport.NONE
+    ):
+        message = (
+            f"`{key}` can hold a value per timestep, so it can't select components. "
+            "A filter keeps or drops a whole component."
+        )
+        return [(message, wanted.position, wanted.end, ProblemSeverity.ERROR)]
     if wanted.operator in _COMPARISONS and value_type is ValueType.STRING:
         message = f"`{key}` is text, so it can't be compared with `{wanted.operator}`."
-        return [(message, wanted.position, ProblemSeverity.ERROR)]
+        return [(message, wanted.position, wanted.end, ProblemSeverity.ERROR)]
     if wanted.operator is FilterOperator.LIKE and value_type in _NUMBERS:
         message = f"`{key}` is a number, so `like` can't match it."
-        return [(message, wanted.position, ProblemSeverity.ERROR)]
+        return [(message, wanted.position, wanted.end, ProblemSeverity.ERROR)]
     return []
 
 
-def _list_data_findings(lookup: NetworkLookup, quantity: Quantity) -> list[Finding]:
-    steps = [(wanted.key, wanted.position) for wanted in quantity.filters if wanted.step]
-    if quantity.step is not None and quantity.step_position is not None:
-        steps.append((quantity.step, quantity.step_position))
+def _list_data_findings(
+    lookup: NetworkLookup, quantity: Quantity | Selection, with_unset_inputs: bool = True
+) -> list[Finding]:
+    steps = [
+        (wanted.key, wanted.position, wanted.end) for wanted in quantity.filters if wanted.step
+    ]
+    if (
+        isinstance(quantity, Quantity)
+        and quantity.step is not None
+        and quantity.step_position is not None
+        and quantity.step_end is not None
+    ):
+        steps.append((quantity.step, quantity.step_position, quantity.step_end))
     errors = [
         error
-        for attribute, position in steps
-        for error in _list_empty_references(lookup, quantity.component_type, attribute, position)
+        for attribute, position, end in steps
+        for error in _list_empty_references(
+            lookup, quantity.component_type, attribute, position, end
+        )
     ]
     if errors:
         return errors
     matches = lookup.build_selection(quantity.component_type, quantity.filters)
     if matches.names:
+        if not with_unset_inputs or not isinstance(quantity, Quantity):
+            return []
         return _list_unset_inputs(lookup, quantity, matches.names)
     if not matches.held:
         message = f"The network holds no {quantity.component_type}."
     else:
         message = f"No {quantity.component_type} matches all of these filters."
-    return [(message, quantity.position, ProblemSeverity.WARNING)]
+    return [(message, quantity.position, quantity.end, ProblemSeverity.WARNING)]
 
 
 def _list_unset_inputs(
@@ -286,12 +348,12 @@ def _list_unset_inputs(
             held = lookup.find_component(owner.name, str(lookup.read(component, step)))
         if held is not None and getattr(held, quantity.attribute, None) is None:
             message = build_unset_input_message(held.component_type, held.name, quantity.attribute)
-            return [(message, quantity.position, ProblemSeverity.ERROR)]
+            return [(message, quantity.position, quantity.end, ProblemSeverity.ERROR)]
     return []
 
 
 def _list_empty_references(
-    lookup: NetworkLookup, component_type: str, attribute: str, position: int
+    lookup: NetworkLookup, component_type: str, attribute: str, position: int, end: int
 ) -> list[Finding]:
     """The first component whose reference names nothing the network holds."""
     declared = _find_type(component_type)
@@ -311,7 +373,7 @@ def _list_empty_references(
             )
         else:
             continue
-        return [(message, position, ProblemSeverity.ERROR)]
+        return [(message, position, end, ProblemSeverity.ERROR)]
     return []
 
 

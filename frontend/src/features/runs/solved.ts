@@ -1,7 +1,7 @@
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import type { VersionRef } from "#/features/versions/version-body";
-import type { Run } from "#/sdk/generated/model/run";
-import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
 
 // The network version a succeeded run wrote its results onto.
 export function solvedFrom(run: Run): VersionRef | undefined {

@@ -1,0 +1,205 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-11-06 16:39+0000\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en-GB\n"
+
+#: src/components/data-grid/locale-text.ts
+msgid "After"
+msgstr "After"
+
+#: src/components/data-grid/locale-text.ts
+msgid "AND"
+msgstr "AND"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Before"
+msgstr "Before"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Begins with"
+msgstr "Begins with"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Between"
+msgstr "Between"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Blank"
+msgstr "Blank"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Choose one"
+msgstr "Choose one"
+
+#: src/ui/dialog.tsx
+msgid "Close"
+msgstr "Close"
+
+#: src/ui/toast.tsx
+msgid "Close toast"
+msgstr "Close toast"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Column filter"
+msgstr "Column filter"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Column filtered"
+msgstr "Column filtered"
+
+#: src/features/shell/placeholder.tsx
+msgid "Coming soon"
+msgstr "Coming soon"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Components"
+msgstr "Components"
+
+#: src/routes/_shell/index.tsx
+msgid "Composer"
+msgstr "Composer"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Contains"
+msgstr "Contains"
+
+#: src/components/theme-toggle.tsx
+msgid "Dark"
+msgstr "Dark"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Date filter input"
+msgstr "Date filter input"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Does not contain"
+msgstr "Does not contain"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Does not equal"
+msgstr "Does not equal"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Ends with"
+msgstr "Ends with"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Equals"
+msgstr "Equals"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Filter input"
+msgstr "Filter input"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Filter…"
+msgstr "Filter…"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Filtering operator"
+msgstr "Filtering operator"
+
+#: src/components/data-grid/locale-text.ts
+msgid "From"
+msgstr "From"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Greater than"
+msgstr "Greater than"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Greater than or equal to"
+msgstr "Greater than or equal to"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "History"
+msgstr "History"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Less than"
+msgstr "Less than"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Less than or equal to"
+msgstr "Less than or equal to"
+
+#: src/components/theme-toggle.tsx
+msgid "Light"
+msgstr "Light"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Map"
+msgstr "Map"
+
+#: src/features/shell/network-tabs.tsx
+msgid "Network"
+msgstr "Network"
+
+#: src/components/data-grid/locale-text.ts
+msgid "No rows to show"
+msgstr "No rows to show"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Not blank"
+msgstr "Not blank"
+
+#: src/features/shell/shell-not-found.tsx
+msgid "Not found"
+msgstr "Not found"
+
+#: src/components/data-grid/locale-text.ts
+msgid "OR"
+msgstr "OR"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Overview"
+msgstr "Overview"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Press Ctrl+Enter to open filter"
+msgstr "Press Ctrl+Enter to open filter"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Press Enter to sort"
+msgstr "Press Enter to sort"
+
+#: src/features/shell/placeholder.tsx
+msgid "Projects"
+msgstr "Projects"
+
+#: src/features/shell/placeholder.tsx
+msgid "Solve"
+msgstr "Solve"
+
+#: src/components/theme-toggle.tsx
+msgid "System"
+msgstr "System"
+
+#: src/components/theme-toggle.tsx
+msgid "Theme"
+msgstr "Theme"
+
+#: src/features/shell/shell-not-found.tsx
+msgid "There is no page at this address."
+msgstr "There is no page at this address."
+
+#: src/components/data-grid/locale-text.ts
+msgid "To"
+msgstr "To"
+
+#: src/features/shell/network-tabs.tsx
+#: src/features/shell/placeholder.tsx
+msgid "Visualisation"
+msgstr "Visualisation"
+
+#: src/components/data-grid/locale-text.ts
+msgid "yyyy-mm-dd"
+msgstr "yyyy-mm-dd"

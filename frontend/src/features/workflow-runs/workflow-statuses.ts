@@ -1,12 +1,12 @@
+import type { WorkflowRunNode } from "@tz-ps-composer/sdk/generated/model/workflowRunNode";
+import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
+import type { WorkflowRunPass } from "@tz-ps-composer/sdk/generated/model/workflowRunPass";
 import type {
 	FlowBox,
 	FlowDot,
 	FlowGroup,
 	FlowStrip,
 } from "#/lib/flow/flow-layout";
-import type { WorkflowRunNode } from "#/sdk/generated/model/workflowRunNode";
-import type { WorkflowRunNodes } from "#/sdk/generated/model/workflowRunNodes";
-import type { WorkflowRunPass } from "#/sdk/generated/model/workflowRunPass";
 import { describeNodeStatus } from "./workflow-run-status";
 
 export interface WorkflowStatuses {

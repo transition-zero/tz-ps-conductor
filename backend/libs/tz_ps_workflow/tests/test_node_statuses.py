@@ -226,6 +226,33 @@ def test_a_step_after_a_failed_check_answers_not_started(steps: types.ModuleType
     ]
 
 
+def test_a_handle_read_from_storage_answers_the_statuses_from_the_graph_that_the_run_stored(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("stored")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("count", body=_build_counting_body(steps), max_passes=3)
+    )
+    run_id = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0)).run_id
+
+    # Act
+    stored = get_workflow_run(run_id)
+
+    # Assert
+    assert _list_keys_and_statuses(stored.list_node_statuses()) == [
+        ("first", NodeStatus.SUCCEEDED),
+        ("count", NodeStatus.SUCCEEDED),
+        ("count/1/add", NodeStatus.SUCCEEDED),
+        ("count/2/add", NodeStatus.SUCCEEDED),
+    ]
+    assert stored.list_pass_statuses() == [
+        PassState("count", (1,), NodeStatus.SUCCEEDED),
+        PassState("count", (2,), NodeStatus.SUCCEEDED),
+    ]
+
+
 @pytest.mark.parametrize(
     ("start", "plus", "minus"),
     [
@@ -858,6 +885,49 @@ def test_a_pass_of_a_loop_that_failed_before_the_pass_ran_answers_failed_with_it
     ]
 
 
+def test_the_last_pass_of_a_loop_that_failed_after_every_step_of_the_pass_answers_failed() -> None:
+    # Arrange
+    finish_check = FinishCheck(Output("solve").is_feasible, Output("solve").network)
+    graph = WorkflowGraph(
+        "finish", steps=(_build_loop("loop", _build_step("solve"), finish_check),)
+    )
+    reason = "'>' not supported between instances of 'NoneType' and 'float'"
+    records = [
+        StepRecord(
+            step_key="loop", status=StepStatus.FAILED, started_at=_STARTED_AT, error_message=reason
+        ),
+        _build_record("loop/1/solve", StepStatus.SUCCEEDED),
+        _build_record("loop/2/solve", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    states = list_pass_statuses(graph, records, WorkflowRunStatus.FAILED)
+
+    # Assert
+    assert states == [
+        PassState("loop", (1,), NodeStatus.SUCCEEDED),
+        PassState("loop", (2,), NodeStatus.FAILED, reason),
+    ]
+
+
+def test_a_pass_answers_the_reason_of_the_first_step_in_the_path_of_a_condition() -> None:
+    # Arrange
+    condition = _build_condition(
+        "if-short", then=(_build_step("solve-gas"), _build_step("solve-coal")), otherwise=()
+    )
+    graph = WorkflowGraph("order", steps=(_build_loop("loop", condition),))
+    records = [
+        _build_record("loop/1/solve-gas", StepStatus.INFEASIBLE, "the gas is short"),
+        _build_record("loop/1/solve-coal", StepStatus.INFEASIBLE, "the coal is short"),
+    ]
+
+    # Act
+    states = list_pass_statuses(graph, records, WorkflowRunStatus.RUNNING)
+
+    # Assert
+    assert states == [PassState("loop", (1,), NodeStatus.INFEASIBLE, "the gas is short")]
+
+
 def test_a_pass_that_a_cancel_stopped_before_its_end_answers_cancelled(
     steps: types.ModuleType,
 ) -> None:
@@ -1083,16 +1153,15 @@ def test_a_run_answers_the_status_of_each_node_and_each_pass(
     ]
 
 
-@_EACH_HANDLE
-def test_a_run_whose_stored_code_is_gone_raises_the_parser_error_for_its_node_and_pass_statuses(
-    steps: types.ModuleType, get_handle: Callable[[WorkflowRun], WorkflowRun]
+def test_a_run_read_by_id_whose_stored_code_is_gone_raises_the_parser_error_for_its_statuses(
+    steps: types.ModuleType,
 ) -> None:
     # Arrange
     workflow = _start_workflow("first").add_step("first", steps.add_one, Var("start"))
     started = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0))
     code_hash = get_workflow_run_store().get(started.run_id).request.code_hash
     get_object_store().discard(ObjectKey(f"workflow-code/{code_hash}.py"))
-    run = get_handle(started)
+    run = get_workflow_run(started.run_id)
 
     # Act / Assert
     assert run.get_status().status is WorkflowRunStatus.SUCCEEDED

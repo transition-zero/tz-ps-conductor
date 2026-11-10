@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
+import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import lighthouse, {
 	desktopConfig,
 	type Flags,
@@ -17,7 +18,6 @@ import lighthouse, {
 	snapshot,
 } from "lighthouse";
 import puppeteer, { type Page } from "puppeteer-core";
-import type { NetworkImport } from "../src/sdk/generated/model/networkImport.ts";
 import {
 	collect,
 	type Failure,

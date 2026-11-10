@@ -1,15 +1,19 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { formatCount, plural } from "#/lib/format-number";
-import type { Constraint } from "#/sdk/generated/model/constraint";
-import type { ConstraintCheckProblem } from "#/sdk/generated/model/constraintCheckProblem";
-import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
-import type { Network } from "#/sdk/generated/model/network";
-import type { QuantityMatchCount } from "#/sdk/generated/model/quantityMatchCount";
+import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
+import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
+import type { ConstraintQuantity } from "@tz-ps-composer/sdk/generated/model/constraintQuantity";
+import type { DerivedValue } from "@tz-ps-composer/sdk/generated/model/derivedValue";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { QuantityMatchCount } from "@tz-ps-composer/sdk/generated/model/quantityMatchCount";
 import {
 	checkNetworkConstraints,
+	checkNetworkDerivedValues,
 	getCheckNetworkConstraintsMutationKey,
-} from "#/sdk/generated/networks/networks";
+	getCheckNetworkDerivedValuesMutationKey,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { useEffect, useState } from "react";
+import { nameInUse } from "#/features/forms/names";
+import { formatCount, plural } from "#/lib/format-number";
 
 export const CHECK_DELAY_MS = 400;
 
@@ -35,6 +39,53 @@ export function constraintCheckQueryOptions(
 			),
 		placeholderData: keepPreviousData,
 	});
+}
+
+export function derivedValueCheckQueryOptions(
+	network: Network,
+	derivedValues: readonly DerivedValue[],
+) {
+	const { project, name } = network;
+	return queryOptions({
+		queryKey: [
+			...getCheckNetworkDerivedValuesMutationKey(),
+			project,
+			name,
+			network.version_id,
+			derivedValues,
+		],
+		queryFn: ({ signal }) =>
+			checkNetworkDerivedValues(
+				project,
+				name,
+				{ derived_values: [...derivedValues] },
+				{ signal },
+			),
+		placeholderData: keepPreviousData,
+	});
+}
+
+interface Draft {
+	name: string;
+	expression: string;
+}
+
+// The list a check is sent, with the draft at `at` under a name nothing else in the list
+// holds in any case, so a name still being typed cannot make the whole check a 422.
+export function draftList<T extends Draft>(
+	held: readonly T[],
+	at: number,
+	draft: Draft,
+): (T | Draft)[] {
+	const others = held.filter((_, index) => index !== at);
+	const taken = others.map(({ name }) => name);
+	let name = draft.name.trim() || "Draft";
+	for (let suffix = 2; nameInUse(name, taken) !== undefined; suffix += 1) {
+		name = `Draft ${suffix}`;
+	}
+	const list: (T | Draft)[] = held.slice();
+	list[at] = { name, expression: draft.expression };
+	return list;
 }
 
 export function useDebounced<T>(value: T, delay = CHECK_DELAY_MS): T {

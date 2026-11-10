@@ -1,0 +1,270 @@
+"""Calliope's measures on a solved one-node network, against what Calliope itself reports
+for the same solve: its ``cost`` global expression, its objective, its flow capacities and
+its ``total_generation``."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pandas as pd
+import pytest
+from tz_ps_models import (
+    COMPUTED_MEASURES_KEY,
+    OBJECTIVE,
+    NetworkModel,
+    ObjectKey,
+    SeriesIdentity,
+)
+from tz_ps_ports import MeasuresRequest, NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_solver_calliope import CalliopeSolver
+from tz_ps_solver_support import open_connection
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.input_handover import write_input_handover
+from tz_ps_testing.series_parquet import write_series_parquet
+
+from tz_ps_composer.network import Network
+
+_TIMESTEPS = [str(timestep) for timestep in pd.date_range("2005-01-01", periods=4, freq="h")]
+_DEMAND = [100.0, 80.0, 60.0, 100.0]
+_SUPPLIERS = ("ccgt", "peaker")
+
+
+def _build_network() -> NetworkModel:
+    """The cheap ccgt is capped at 70, so the dear peaker meets the rest of the demand."""
+    network = Network("one-node", "calliope")
+    network.set_timesteps(_TIMESTEPS)
+    network.add_component("Global", "global", objective="min_cost_optimisation")
+    network.add_component("Node", "region1")
+    for name, capacity_cost, cap in (("ccgt", 10.0, 70.0), ("peaker", 30.0, 1000.0)):
+        network.add_component(
+            "Tech",
+            name,
+            base_tech="supply",
+            lifetime=25.0,
+            flow_cap_max=cap,
+            **{
+                "carrier_out[carriers=power]": True,
+                "cost_flow_cap[costs=monetary]": capacity_cost,
+                "cost_flow_out[costs=monetary]": 0.5,
+                "cost_interest_rate[costs=monetary]": 0.1,
+            },
+        )
+        network.add_component("TechNode", f"{name}@region1", tech=name, node="region1")
+    network.add_component(
+        "Tech", "demand_power", base_tech="demand", **{"carrier_in[carriers=power]": True}
+    )
+    network.add_component(
+        "TechNode",
+        "demand_power@region1",
+        tech="demand_power",
+        node="region1",
+        sink_use_equals=_DEMAND,
+    )
+    network.validate()
+    return network.model
+
+
+@pytest.fixture(scope="module")
+def store() -> InMemoryObjectStore:
+    return InMemoryObjectStore()
+
+
+@pytest.fixture(scope="module")
+def solved(store: InMemoryObjectStore) -> NetworkHandover:
+    source = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    write_input_handover(source, _build_network())
+    output = NetworkHandover(
+        store,
+        topology=ObjectKey("out/topology.json"),
+        series=ObjectKey("out/series.parquet"),
+        run_values=ObjectKey("out/run_values.parquet"),
+    )
+    solver = CalliopeSolver(SolverDependencies(object_store=store))
+    return solver.solve(SolveRequest("run-1", {}, source, output))
+
+
+def _read_document(written: NetworkHandover) -> dict[str, Any]:
+    with written.open_topology_for_read() as stream:
+        document: dict[str, Any] = json.loads(stream.read().decode("utf-8"))
+    return document
+
+
+def _read_constant(written: NetworkHandover, component: str, attribute: str) -> float:
+    (values,) = [
+        parameter["values"]
+        for parameter in _read_document(written)["parameters"]
+        if parameter["component_name"] == component and parameter["attribute"] == attribute
+    ]
+    return float(values[0])
+
+
+def _read_series(written: NetworkHandover, component: str, attribute: str) -> list[float]:
+    with open_connection(written, None) as connection:
+        rows = connection.execute(
+            "SELECT value FROM read_parquet('handover://series') "
+            "WHERE component_name = ? AND attribute = ? ORDER BY timestep_index",
+            [component, attribute],
+        ).fetchall()
+    return [float(value) for (value,) in rows]
+
+
+def _read_totals(written: NetworkHandover, measure: str) -> dict[str, float]:
+    with open_connection(written, None) as connection:
+        rows = connection.execute(
+            "SELECT component_name, value FROM read_parquet('handover://run_values') "
+            "WHERE kind = 'measure' AND name = ? AND timestep_index IS NULL",
+            [measure],
+        ).fetchall()
+    return {str(name): float(value) for name, value in rows}
+
+
+def _read_over_time(written: NetworkHandover, measure: str, component: str) -> list[float]:
+    with open_connection(written, None) as connection:
+        rows = connection.execute(
+            "SELECT value FROM read_parquet('handover://run_values') "
+            "WHERE kind = 'measure' AND name = ? AND component_name = ? "
+            "AND timestep_index IS NOT NULL ORDER BY timestep_index",
+            [measure, component],
+        ).fetchall()
+    return [float(value) for (value,) in rows]
+
+
+def _read_computed(written: NetworkHandover) -> set[str]:
+    with open_connection(written, None) as connection:
+        rows = connection.execute(
+            "SELECT decode(value) FROM parquet_kv_metadata('handover://run_values') "
+            "WHERE decode(key) = ?",
+            [COMPUTED_MEASURES_KEY],
+        ).fetchall()
+    return {name for (held,) in rows for name in str(held).split(",") if name}
+
+
+def test_capex_and_opex_add_up_to_calliopes_cost_of_each_tech(solved: NetworkHandover) -> None:
+    # Act
+    capex, opex = _read_totals(solved, "capex"), _read_totals(solved, "opex")
+
+    # Assert
+    for tech in _SUPPLIERS:
+        component = f"{tech}@region1"
+        cost = _read_constant(solved, component, "cost[costs=monetary]")
+        assert capex[component] + opex[component] == pytest.approx(cost, rel=1e-9)
+
+
+def test_capex_and_opex_add_up_to_the_objective(solved: NetworkHandover) -> None:
+    # Act
+    total = sum(_read_totals(solved, "capex").values()) + sum(_read_totals(solved, "opex").values())
+
+    # Assert
+    assert total == pytest.approx(_read_document(solved)["metadata"][OBJECTIVE], rel=1e-9)
+
+
+def test_opex_over_time_is_calliopes_operating_cost_of_each_timestep(
+    solved: NetworkHandover,
+) -> None:
+    # Act
+    opex = _read_over_time(solved, "opex", "peaker@region1")
+
+    # Assert
+    expected = _read_series(solved, "peaker@region1", "cost_operation_variable[costs=monetary]")
+    assert opex == pytest.approx(expected)
+
+
+def test_supply_is_calliopes_total_generation_of_each_tech(solved: NetworkHandover) -> None:
+    # Act
+    supply = _read_totals(solved, "supply")
+
+    # Assert
+    for tech in _SUPPLIERS:
+        generated = _read_constant(solved, tech, "total_generation[carriers=power]")
+        assert supply[f"{tech}@region1"] == pytest.approx(generated)
+    assert _read_over_time(solved, "supply", "ccgt@region1") == pytest.approx(
+        [70.0, 70.0, 60.0, 70.0]
+    )
+
+
+def test_withdrawal_is_what_the_demand_takes(solved: NetworkHandover) -> None:
+    # Act
+    withdrawal = _read_totals(solved, "withdrawal")
+
+    # Assert
+    assert withdrawal == {"demand_power@region1": pytest.approx(sum(_DEMAND))}
+
+
+def test_optimal_capacity_is_the_flow_capacity_a_tech_puts_out(solved: NetworkHandover) -> None:
+    # Act
+    capacity = _read_totals(solved, "optimal_capacity")
+
+    # Assert
+    assert capacity == {
+        "ccgt@region1": pytest.approx(70.0),
+        "peaker@region1": pytest.approx(30.0),
+    }
+
+
+def test_a_solve_names_every_measure_calliope_provides(solved: NetworkHandover) -> None:
+    assert _read_computed(solved) == {
+        "optimal_capacity",
+        "supply",
+        "withdrawal",
+        "capex",
+        "opex",
+    }
+
+
+def _write_solved_version(store: InMemoryObjectStore) -> NetworkHandover:
+    """The stored version of the run, as the warehouse's handover writes it: the inputs,
+    and the outputs the solve handed over, with a run values object of its own."""
+    inputs = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    output = NetworkHandover(
+        store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
+    )
+    document = _read_document(inputs)
+    solved = _read_document(output)
+    document["parameters"] += solved["parameters"]
+    document["status"] = solved["status"]
+    document["metadata"] = solved["metadata"]
+    series: dict[SeriesIdentity, list[float | None]] = {}
+    for held in (inputs, output):
+        with open_connection(held, None) as connection:
+            rows = connection.execute(
+                "SELECT component_type, component_name, attribute, "
+                "list(value ORDER BY timestep_index) FROM read_parquet('handover://series') "
+                "GROUP BY ALL"
+            ).fetchall()
+        for component_type, name, attribute, values in rows:
+            series[SeriesIdentity(component_type, name, attribute)] = values
+    version = NetworkHandover(
+        store,
+        topology=ObjectKey("version/topology.json"),
+        series=ObjectKey("version/series.parquet"),
+        run_values=ObjectKey("version/run_values.parquet"),
+    )
+    with version.open_topology_for_write() as stream:
+        stream.write(json.dumps(document).encode("utf-8"))
+    write_series_parquet(version.series, series)
+    return version
+
+
+def test_measures_written_later_are_the_solves_own_and_only_those_asked_for(
+    store: InMemoryObjectStore, solved: NetworkHandover
+) -> None:
+    # Arrange
+    version = _write_solved_version(store)
+    solver = CalliopeSolver(SolverDependencies(object_store=store))
+
+    # Act
+    solver.write_measures(MeasuresRequest("run-1", frozenset({"supply", "opex"}), version))
+
+    # Assert
+    assert _read_computed(version) == {"supply", "opex"}
+    assert _read_totals(version, "supply") == _read_totals(solved, "supply")
+    assert _read_totals(version, "opex") == pytest.approx(_read_totals(solved, "opex"))
+    assert _read_over_time(version, "opex", "peaker@region1") == pytest.approx(
+        _read_over_time(solved, "opex", "peaker@region1")
+    )
+    assert _read_totals(version, "capex") == {}
