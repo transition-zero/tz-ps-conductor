@@ -132,7 +132,7 @@ Change a row there and in this table together.
 - **Content that scrolls inside a container goes in `ScrollArea` from `@/ui/scroll-area`,**
   not a bare `overflow-*-auto`, with `orientation="horizontal"` for a sideways one. Its
   viewport draws the same thin scrollbar on Windows as on macOS, and fades each edge along
-  its orientation that hides content, only where the browser has scroll timelines. A strip that hides its scrollbar,
+  its orientation that hides content. A strip that hides its scrollbar,
   such as a row of tabs, takes `scroll-fade-x` or `scroll-fade-y` itself. A fade never
   goes on an element with a shadow: its mask clips the shadow.
 - **A piece used a second time moves to `src/components`.**
