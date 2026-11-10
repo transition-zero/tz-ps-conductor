@@ -11,11 +11,10 @@ from tz_ps_models import NetworkRef
 
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._function_names import FunctionNames
-from tz_ps_workflow._names import CURRENT_PASS_NAME
+from tz_ps_workflow._names import CURRENT_PASS_NAME, PASS_NUMBER_NAME
 from tz_ps_workflow._references import Output, PassNumber, Previous, Reference
 
 _CONSTANT_TYPES: Final = (type(None), bool, int, float, str)
-_PASS_NUMBER_FIELD: Final = "number"
 
 
 def parse_value(node: ast.expr, names: FunctionNames) -> object:
@@ -118,9 +117,9 @@ def _is_current_pass(node: ast.expr, names: FunctionNames) -> bool:
 
 
 def _parse_pass_field(node: ast.Attribute, names: FunctionNames) -> PassNumber:
-    if node.attr != _PASS_NUMBER_FIELD:
+    if node.attr != PASS_NUMBER_NAME:
         raise names.build_refusal(
-            node, f"a test reads {CURRENT_PASS_NAME}.{_PASS_NUMBER_FIELD} alone of the pass"
+            node, f"a test reads {CURRENT_PASS_NAME}.{PASS_NUMBER_NAME} alone of the pass"
         )
     return PassNumber()
 

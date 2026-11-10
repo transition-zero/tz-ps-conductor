@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Final
 
+from tz_ps_workflow import three_valued
 from tz_ps_workflow._comparisons import Arithmetic, Comparison, Condition, iterate_operand_parts
 from tz_ps_workflow._references import PassNumber, Previous, Reference
 from tz_ps_workflow.errors import UnsupportedConditionError
@@ -67,6 +68,11 @@ def list_previous_reads(condition: Condition | Reference) -> list[Previous]:
     return list(dict.fromkeys(part for part in parts if isinstance(part, Previous)))
 
 
+def is_three_valued(condition: Condition | Reference) -> bool:
+    """In pass 1, a test that reads ``Previous(...)`` gives no value, a third value."""
+    return bool(list_previous_reads(condition))
+
+
 def has_pass_read(condition: Condition | Reference) -> bool:
     return any(
         isinstance(part, PassNumber | Previous) for part in iterate_condition_parts(condition)
@@ -83,3 +89,11 @@ def _validate_joined(
     for condition in conditions:
         validate_condition(condition, f"{name}(...)")
     return conditions
+
+
+# The function of tz_ps_workflow.three_valued that a three-valued test calls for each join.
+THREE_VALUED_FUNCTIONS: Final[Mapping[type[All | Any | Not], Callable[..., object]]] = {
+    All: three_valued.All,
+    Any: three_valued.Any,
+    Not: three_valued.Not,
+}
