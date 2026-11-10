@@ -22,29 +22,34 @@ from tz_ps_workflow.steps import (
 )
 
 from tests.steps.workflow_runs import WorkflowRunContext
-from tests.support.waits import wait_until
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "wind"
 _HOURS: Final = 24
+_BUS: Final = "bus"
 _LOAD_MW: Final = 100.0
+_GENERATOR: Final = "Generator"
+_GAS: Final = "gas"
+_GAS_MW: Final = 150.0
+_GAS_PRICE: Final = 60.0
+_WIND: Final = "wind"
+_WIND_COST: Final = 1000.0
 _GAS_CAP: Final = "gas-cap"
 _CAPPED_GAS: Final = 'sum(Generator[carrier="gas"].p) <= {bound:g}'
 
 # Six hours from 0.2 to 0.8 in steps of 0.12, four times, so each MW of wind gives 12 MWh.
 _WIND_PROFILE: Final = [0.2 + 0.12 * (hour % 6) for hour in range(_HOURS)]
 
-# A guard against a hang, as TIMEOUT_SECONDS in tests/support/waits.py is.
-_RUN_SECONDS: Final = 300.0
 _OBJECTIVE_TOLERANCE_EUR: Final = 0.01
 _TOLERANCE_MW: Final = 1e-6
 
 
 @dataclass
 class WorkflowConstraintContext:
-    reference: Network | None = None
+    solved_outside: Network | None = None
 
 
 @pytest.fixture
@@ -54,25 +59,37 @@ def workflow_constraint_context() -> WorkflowConstraintContext:
 
 def _save_wind_network(*constraints: CustomConstraint) -> None:
     Project.create(_PROJECT)
+    _build_wind_network(constraints).save(title="v1")
+
+
+def _build_wind_network(constraints: tuple[CustomConstraint, ...]) -> Network:
     network = Network(name=_NETWORK, framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.project_name = _PROJECT
     network.timesteps = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS))
-    network.add_component("Bus", "bus")
-    network.add_component("Load", "demand", bus="bus", p_set=_LOAD_MW)
+    network.add_component("Bus", _BUS)
+    network.add_component("Load", "demand", bus=_BUS, p_set=_LOAD_MW)
+    _add_gas(network)
+    _add_wind(network)
+    network.constraints = constraints
+    return network
+
+
+def _add_gas(network: Network) -> None:
     network.add_component(
-        "Generator", "gas", bus="bus", carrier="gas", p_nom=150.0, marginal_cost=60.0
+        _GENERATOR, _GAS, bus=_BUS, carrier=_GAS, p_nom=_GAS_MW, marginal_cost=_GAS_PRICE
     )
+
+
+def _add_wind(network: Network) -> None:
     network.add_component(
-        "Generator",
-        "wind",
-        bus="bus",
-        carrier="wind",
+        _GENERATOR,
+        _WIND,
+        bus=_BUS,
+        carrier=_WIND,
         p_nom_extendable=True,
-        capital_cost=1000.0,
+        capital_cost=_WIND_COST,
         p_max_pu=_WIND_PROFILE,
     )
-    network.constraints = constraints
-    network.save(title="v1")
 
 
 def _build_gas_cap(bound: float) -> CustomConstraint:
@@ -118,7 +135,7 @@ def _build_uncap() -> Workflow:
 def _run_to_end(context: WorkflowRunContext, workflow: Workflow, **values: Any) -> None:
     base = NetworkRef(project=_PROJECT, name=_NETWORK)
     run = workflow.run(project=_PROJECT, base=base, **values)
-    context.run = get_finished_run(run, seconds=_RUN_SECONDS)
+    context.run = get_finished_run(run, seconds=TIMEOUT_SECONDS)
 
 
 def _get_workflow_solve(context: WorkflowRunContext) -> Network:
@@ -128,27 +145,27 @@ def _get_workflow_solve(context: WorkflowRunContext) -> Network:
     return output.network
 
 
-def _get_reference(context: WorkflowConstraintContext) -> Network:
-    assert context.reference is not None, "the network was not solved outside a workflow"
-    return context.reference
+def _get_solved_outside(context: WorkflowConstraintContext) -> Network:
+    assert context.solved_outside is not None, "the network was not solved outside a workflow"
+    return context.solved_outside
 
 
 def _get_saved_version() -> Network:
     return Project.get(_PROJECT).get_network(_NETWORK)
 
 
-def _read_dispatch(network: Network, generator: str) -> np.ndarray:
-    dispatch = network.get_component_handle("Generator", generator).find_value("p")
+def _read_gas_dispatch(network: Network) -> np.ndarray:
+    dispatch = network.get_component_handle(_GENERATOR, _GAS).find_value("p")
     assert isinstance(dispatch, np.ndarray), dispatch
     return dispatch
 
 
 def _read_wind_mw(network: Network) -> object:
-    return network.get_component_handle("Generator", "wind").find_value("p_nom_opt")
+    return network.get_component_handle(_GENERATOR, _WIND).find_value("p_nom_opt")
 
 
 def _calculate_gas_mwh(network: Network) -> float:
-    return float(_read_dispatch(network, "gas").sum())
+    return float(_read_gas_dispatch(network).sum())
 
 
 @given(
@@ -175,7 +192,7 @@ def _(workflow_constraint_context: WorkflowConstraintContext) -> None:
     network = _get_saved_version()
     run = network.solve()
     wait_until(lambda: run.find_outcome() is not None, "the solve outside a workflow")
-    workflow_constraint_context.reference = network.get_results()
+    workflow_constraint_context.solved_outside = network.get_results()
 
 
 @when(
@@ -202,12 +219,12 @@ def _(
     workflow_constraint_context: WorkflowConstraintContext,
 ) -> None:
     solved = _get_workflow_solve(workflow_run_context)
-    reference = _get_reference(workflow_constraint_context)
-    objectives = solved.objective, reference.objective
+    solved_outside = _get_solved_outside(workflow_constraint_context)
+    objectives = solved.objective, solved_outside.objective
     assert objectives[0] == pytest.approx(objectives[1], abs=_OBJECTIVE_TOLERANCE_EUR), objectives
-    wind_mw = _read_wind_mw(solved), _read_wind_mw(reference)
+    wind_mw = _read_wind_mw(solved), _read_wind_mw(solved_outside)
     assert wind_mw[0] == pytest.approx(wind_mw[1], abs=_TOLERANCE_MW), wind_mw
-    gas = _read_dispatch(solved, "gas"), _read_dispatch(reference, "gas")
+    gas = _read_gas_dispatch(solved), _read_gas_dispatch(solved_outside)
     assert gas[0] == pytest.approx(gas[1], abs=_TOLERANCE_MW), gas
 
 

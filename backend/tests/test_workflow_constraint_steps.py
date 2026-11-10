@@ -23,7 +23,7 @@ from tz_ps_workflow.steps import (
 
 from tz_ps_composer.network import Network
 
-_GAS_CAP = 'sum(Generator[carrier="gas"].p) <= 1800'
+_GAS_CAP_EXPRESSION = 'sum(Generator[carrier="gas"].p) <= 1800'
 _WIND_FLOOR = CustomConstraint(name="wind-floor", expression="sum(Generator.p_nom) >= 10")
 
 
@@ -33,7 +33,7 @@ def _build_network(*constraints: CustomConstraint) -> Network:
     return network
 
 
-def _build_gas_cap(expression: str = _GAS_CAP) -> Network:
+def _build_capped_network(expression: str = _GAS_CAP_EXPRESSION) -> Network:
     held = CustomConstraint(name="gas-cap", expression=expression, description="the gas limit")
     return _build_network(held, _WIND_FLOOR)
 
@@ -44,13 +44,15 @@ def test_add_constraint_adds_a_custom_constraint_after_those_that_the_network_ho
 
     # Act
     changed = add_constraint(
-        network, name="gas-cap", expression=_GAS_CAP, description="the gas limit"
+        network, name="gas-cap", expression=_GAS_CAP_EXPRESSION, description="the gas limit"
     )
 
     # Assert
     assert changed.constraints == (
         _WIND_FLOOR,
-        CustomConstraint(name="gas-cap", expression=_GAS_CAP, description="the gas limit"),
+        CustomConstraint(
+            name="gas-cap", expression=_GAS_CAP_EXPRESSION, description="the gas limit"
+        ),
     )
 
 
@@ -61,13 +63,13 @@ def test_add_constraint_refuses_a_name_that_the_network_holds_in_any_case(name: 
 
     # Act and assert
     with pytest.raises(DuplicateConstraintError, match="'wind-floor'"):
-        add_constraint(network, name=name, expression=_GAS_CAP)
+        add_constraint(network, name=name, expression=_GAS_CAP_EXPRESSION)
     assert network.constraints == (_WIND_FLOOR,)
 
 
 @pytest.mark.parametrize(
     ("name", "expression"),
-    [("", _GAS_CAP), (" gas-cap", _GAS_CAP), ("gas-cap", "")],
+    [("", _GAS_CAP_EXPRESSION), (" gas-cap", _GAS_CAP_EXPRESSION), ("gas-cap", "")],
     ids=["empty-name", "name-with-a-space-before-it", "empty-expression"],
 )
 def test_add_constraint_refuses_a_constraint_that_no_network_can_hold(
@@ -85,10 +87,11 @@ def test_add_constraint_refuses_a_constraint_that_no_network_can_hold(
 @pytest.mark.parametrize(
     ("expression", "changed", "expected"),
     [
-        (_GAS_CAP, Scale(0.5), 'sum(Generator[carrier="gas"].p) <= 900'),
-        (_GAS_CAP, Add(-100.0), 'sum(Generator[carrier="gas"].p) <= 1700'),
-        (_GAS_CAP, Set(2400), 'sum(Generator[carrier="gas"].p) <= 2400'),
-        (_GAS_CAP, Add(0.5), 'sum(Generator[carrier="gas"].p) <= 1800.5'),
+        (_GAS_CAP_EXPRESSION, Scale(0.5), 'sum(Generator[carrier="gas"].p) <= 900'),
+        (_GAS_CAP_EXPRESSION, Add(-100.0), 'sum(Generator[carrier="gas"].p) <= 1700'),
+        (_GAS_CAP_EXPRESSION, Set(2400), 'sum(Generator[carrier="gas"].p) <= 2400'),
+        (_GAS_CAP_EXPRESSION, Add(0.5), 'sum(Generator[carrier="gas"].p) <= 1800.5'),
+        (_GAS_CAP_EXPRESSION, Add(0.1234567), 'sum(Generator[carrier="gas"].p) <= 1800.1234567'),
         (
             '1800 >= sum(Generator[carrier="gas"].p)',
             Scale(0.5),
@@ -109,6 +112,7 @@ def test_add_constraint_refuses_a_constraint_that_no_network_can_hold(
         "add",
         "set",
         "add-a-fraction",
+        "add-a-fraction-of-many-digits",
         "bound-on-the-left",
         "layout-kept",
         "to-a-negative-bound",
@@ -121,7 +125,7 @@ def test_update_constraint_changes_the_bound_alone_and_keeps_the_rest_as_written
     expression: str, changed: Set | Add | Scale, expected: str
 ) -> None:
     # Arrange
-    network = _build_gas_cap(expression)
+    network = _build_capped_network(expression)
 
     # Act
     update_constraint(network, name="gas-cap", bound=changed)
@@ -135,7 +139,7 @@ def test_update_constraint_changes_the_bound_alone_and_keeps_the_rest_as_written
 
 def test_update_constraint_finds_the_name_in_any_case() -> None:
     # Arrange
-    network = _build_gas_cap()
+    network = _build_capped_network()
 
     # Act
     update_constraint(network, name="GAS-CAP", bound=Scale(0.5))
@@ -150,25 +154,34 @@ def test_update_constraint_finds_the_name_in_any_case() -> None:
         "sum(Generator.p) <= sum(Load.p_set)",
         "sum(Generator.p) <= 1800 + 0",
         "-sum(Generator.p) >= -2 * 900",
-        "1800 <= 2400",
     ],
-    ids=["no-number", "a-sum-of-numbers", "a-product-of-numbers", "two-numbers"],
+    ids=["no-number", "a-sum-of-numbers", "a-product-of-numbers"],
 )
 def test_update_constraint_refuses_a_constraint_with_no_side_that_is_one_number(
     expression: str,
 ) -> None:
     # Arrange
-    network = _build_gas_cap(expression)
+    network = _build_capped_network(expression)
 
     # Act and assert
-    with pytest.raises(BoundNotFoundError, match="'gas-cap'"):
+    with pytest.raises(BoundNotFoundError, match="'gas-cap'.* has 0$"):
         update_constraint(network, name="gas-cap", bound=Scale(0.5))
     assert network.constraints[0].expression == expression
 
 
+def test_update_constraint_refuses_a_constraint_whose_two_sides_are_numbers() -> None:
+    # Arrange
+    network = _build_capped_network("1800 <= 2400")
+
+    # Act and assert
+    with pytest.raises(BoundNotFoundError, match="'gas-cap'.* has 2$"):
+        update_constraint(network, name="gas-cap", bound=Scale(0.5))
+    assert network.constraints[0].expression == "1800 <= 2400"
+
+
 def test_update_constraint_refuses_a_constraint_that_does_not_parse_and_names_it() -> None:
     # Arrange
-    network = _build_gas_cap("sum(Generator.p <= 1800")
+    network = _build_capped_network("sum(Generator.p <= 1800")
 
     # Act and assert
     with pytest.raises(InvalidConstraintsError, match="'gas-cap'"):
@@ -177,47 +190,56 @@ def test_update_constraint_refuses_a_constraint_that_does_not_parse_and_names_it
 
 @pytest.mark.parametrize(
     "changed",
-    [Set("900"), Set(None), Set(True), Add(math.nan), Scale(math.inf)],
-    ids=["set-a-str", "set-none", "set-a-bool", "add-nan", "scale-infinity"],
+    [Set("900"), Set(None), Set(True), Set(10**400), Add(math.nan), Scale(math.inf)],
+    ids=[
+        "set-a-str",
+        "set-none",
+        "set-a-bool",
+        "set-an-int-too-large-for-a-float",
+        "add-nan",
+        "scale-infinity",
+    ],
 )
 def test_update_constraint_refuses_an_operand_that_is_no_finite_number(
     changed: Set | Add | Scale,
 ) -> None:
     # Arrange
-    network = _build_gas_cap()
+    network = _build_capped_network()
 
     # Act and assert
     with pytest.raises(InvalidOperandError, match="holds no finite number"):
         update_constraint(network, name="gas-cap", bound=changed)
-    assert network.constraints[0].expression == _GAS_CAP
+    assert network.constraints[0].expression == _GAS_CAP_EXPRESSION
 
 
 def test_update_constraint_refuses_a_change_whose_bound_is_no_finite_number() -> None:
     # Arrange
-    network = _build_gas_cap()
+    network = _build_capped_network()
 
     # Act and assert
     with pytest.raises(InvalidOperandError, match="'gas-cap'"):
         update_constraint(network, name="gas-cap", bound=Scale(1e308))
-    assert network.constraints[0].expression == _GAS_CAP
+    assert network.constraints[0].expression == _GAS_CAP_EXPRESSION
 
 
 def test_remove_constraint_removes_the_named_constraint_and_keeps_the_others() -> None:
     # Arrange
-    network = _build_gas_cap()
+    network = _build_capped_network()
 
     # Act
     changed = remove_constraint(network, name="wind-floor")
 
     # Assert
     assert changed.constraints == (
-        CustomConstraint(name="gas-cap", expression=_GAS_CAP, description="the gas limit"),
+        CustomConstraint(
+            name="gas-cap", expression=_GAS_CAP_EXPRESSION, description="the gas limit"
+        ),
     )
 
 
 def test_remove_constraint_finds_the_name_in_any_case() -> None:
     # Arrange
-    network = _build_gas_cap()
+    network = _build_capped_network()
 
     # Act
     remove_constraint(network, name="Gas-Cap")
@@ -236,7 +258,7 @@ def test_remove_constraint_finds_the_name_in_any_case() -> None:
 )
 def test_a_step_refuses_a_name_that_the_network_does_not_hold(change: object) -> None:
     # Arrange
-    network = _build_gas_cap()
+    network = _build_capped_network()
     assert callable(change)
 
     # Act and assert
