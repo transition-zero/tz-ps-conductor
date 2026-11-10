@@ -65,7 +65,7 @@ test("the top bar switches network and opens a prefilled bug report", async ({
 });
 
 for (const [width, folded] of [
-	[560, true],
+	[720, true],
 	[1024, false],
 ] as const) {
 	test(`at ${width} px the project crumb ${folded ? "folds to its icon" : "shows its name"} and the badge stays whole`, async ({
@@ -83,6 +83,7 @@ for (const [width, folded] of [
 		const projectCrumb = bar(page).getByRole("button", {
 			name: `Project ${project}, switch project`,
 		});
+		await expect(projectCrumb).toBeVisible();
 		await expect(projectCrumb.getByText(project)).toBeVisible({
 			visible: !folded,
 		});
@@ -106,12 +107,13 @@ test("widening the window after a fold shows the project's name again", async ({
 	request,
 }) => {
 	// Arrange
-	await page.setViewportSize({ width: 560, height: 900 });
+	await page.setViewportSize({ width: 720, height: 900 });
 	const { project, path } = await network(request, "High wind 2030");
 	await page.goto(path);
 	const projectCrumb = bar(page).getByRole("button", {
 		name: `Project ${project}, switch project`,
 	});
+	await expect(projectCrumb).toBeVisible();
 	await expect(projectCrumb.getByText(project)).toBeHidden();
 
 	// Act
