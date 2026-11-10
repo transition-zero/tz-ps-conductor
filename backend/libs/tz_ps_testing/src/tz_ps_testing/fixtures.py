@@ -90,9 +90,12 @@ def announce(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., None]]:
     from tz_ps_datawarehouse import WAREHOUSE_ENTRY_POINT_GROUP
     from tz_ps_datawarehouse import backends as backends_module
 
-    def add(*announced: AnnouncedEntryPoint) -> None:
-        installed = list(entry_points(group=WAREHOUSE_ENTRY_POINT_GROUP))
-        monkeypatch.setattr(backends_module, "entry_points", lambda group: [*installed, *announced])
+    installed = list(entry_points(group=WAREHOUSE_ENTRY_POINT_GROUP))
+    announced: list[AnnouncedEntryPoint] = []
+    monkeypatch.setattr(backends_module, "entry_points", lambda group: [*installed, *announced])
+
+    def add(*more: AnnouncedEntryPoint) -> None:
+        announced.extend(more)
         backends_module.discover_backends.cache_clear()
 
     yield add
