@@ -17,6 +17,7 @@ assert_eq "run --no-sync tz-ps-composer serve --no-open" "$(sed -n 2p "$d/called
 assert_eq "$d/root/warehouse GIT $port" "$(sed -n 3p "$d/called" | jq -r '"\(.storage.root_path) \(.storage.warehouse_kind) \(.http_server.port)"')" "serve: a fresh git warehouse on the given port"
 kill "$(cat "$d/root/server.pid")" 2>/dev/null || true
 printf '#!/usr/bin/env bash\necho boom\nexit 3\n' >"$d/bin/uv"
-PATH="$d/bin:$PATH" bash "$skill/serve.sh" "$d/backend" "$d/root2" "$port" >/dev/null 2>"$d/err" && rc=0 || rc=$?
+port2=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+PATH="$d/bin:$PATH" bash "$skill/serve.sh" "$d/backend" "$d/root2" "$port2" >/dev/null 2>"$d/err" && rc=0 || rc=$?
 assert_eq "1 boom" "$rc $(grep -c boom "$d/err" | sed 's/^1$/boom/')" "serve: a server that exits fails at once with its log"
 rm -rf "$d"

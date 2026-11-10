@@ -194,8 +194,8 @@ export async function run(options: {
 		},
 	};
 
-	await page.goto(options.url);
 	try {
+		await page.goto(options.url);
 		await walkthrough(walk);
 	} catch (error) {
 		const shot = "failed.png";

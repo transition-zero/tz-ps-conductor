@@ -206,3 +206,25 @@ test("run drives a script and records steps, shots, findings, results and a fail
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("run records an unreachable URL as a failure before the first step", { skip }, async () => {
+	// Arrange
+	const dir = await mkdtemp(join(tmpdir(), "walkthrough-runner-"));
+	await writeFile(join(dir, "script.ts"), "export default async function () {}");
+
+	try {
+		// Act
+		const walk = await run({
+			script: join(dir, "script.ts"),
+			url: "http://127.0.0.1:1/",
+			out: join(dir, "out"),
+			frontend: FRONTEND,
+		});
+
+		// Assert
+		assert.equal(walk.failed?.step, "(before the first step)");
+		assert.ok(existsSync(join(dir, "out", "walkthrough.json")));
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

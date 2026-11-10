@@ -15,3 +15,6 @@ assert_eq "| Issue | Finding | Kind | State | Hit in |
 printf 'Q1\tBug\t9\n' | bash "$skill/findings-table.sh" "$d/issues.json" >/dev/null 2>&1 && rc=0 || rc=$?
 assert_eq 1 "$([ "$rc" -ne 0 ] && echo 1 || echo 0)" "findings-table: an issue missing from the JSON is an error, not a dropped row"
 rm -rf "$d"
+rows=$(grep 'page-issues.sh' "$skill/SKILL.md" | sed 's/^.*page-issues.sh[^|]*| *//')
+name="Quickstart A/B & C"
+assert_eq "Quickstart A/B & C	a	b" "$(printf 'a\tb\n' | eval "$rows")" "SKILL.md: the rows loop prefixes each row with the name and a tab"

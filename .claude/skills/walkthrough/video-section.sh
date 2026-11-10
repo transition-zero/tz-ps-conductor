@@ -22,6 +22,7 @@ put)
 			close(file)
 			print closing
 		}
+		{ sub(/\r$/, "") }
 		$0 == opening { lines[++n] = "\001"; found = 1; skip = 1; next }
 		skip { if ($0 == closing) skip = 0; next }
 		{ lines[++n] = $0 }
@@ -39,6 +40,7 @@ put)
 	;;
 url)
 	awk -v opening="$open" -v closing="$close" '
+		{ sub(/\r$/, "") }
 		$0 == opening { inside = 1; next }
 		$0 == closing { inside = 0 }
 		inside && match($0, /https:\/\/github\.com\/user-attachments\/assets\/[A-Za-z0-9-]+/) {

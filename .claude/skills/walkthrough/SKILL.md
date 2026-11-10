@@ -56,7 +56,7 @@ plain sentences. Tables and screenshots stay on the page only.
 Each run builds the app from one commit, in its own worktree, and serves it on an empty
 warehouse.
 
-1. **Check the tools.** `node --version` must be 22 or later, `gh --version` 2.99 or
+1. **Check the tools.** `node --version` must be 22.18 or later, `gh --version` 2.99 or
    later, and `ffmpeg -version` must succeed. If FFmpeg is missing, stop before the
    video step and give the person the install command for their system
    (`brew install ffmpeg` on macOS, `sudo apt-get install ffmpeg` on Debian or Ubuntu).
@@ -238,7 +238,7 @@ Create the `walkthrough` label once if `gh label list` lacks it:
   ```bash
   for page in $run/wiki/Walkthrough-*.md; do
     name=<the page's walkthrough name>
-    bash $skill/page-issues.sh "$page" | sed "s/^/$name\t/"
+    bash $skill/page-issues.sh "$page" | awk -v n="$name" '{ print n "\t" $0 }'
   done > $run/rows.tsv
   cut -f3 $run/rows.tsv | sort -u | while read -r n; do
     gh issue view "$n" -R transition-zero/tz-ps-composer --json number,title,state,url
