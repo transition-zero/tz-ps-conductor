@@ -7,6 +7,10 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
+#: src/ui/dialog.tsx
+msgid "Close"
+msgstr "Close"
+
 #: src/ui/toast.tsx
 msgid "Close toast"
 msgstr "Close toast"
