@@ -23,8 +23,12 @@ import { readProblem } from "#/features/forms/problem";
 import { DeleteListedDialog } from "#/features/networks/delete-listed-dialog";
 import { calledMeasures } from "#/features/networks/measures";
 import { writeCsv } from "#/features/runs/cells";
-import { RUN_POLL_MS } from "#/features/runs/run-status";
-import { StillComputing, Unavailable } from "#/features/runs/still-computing";
+import { pollWhile } from "#/features/runs/run-status";
+import {
+	isComputing,
+	StillComputing,
+	Unavailable,
+} from "#/features/runs/still-computing";
 import { seriesHeader } from "#/features/series/csv";
 import { ifMatch } from "#/features/series/series-write";
 import { ExpressionText } from "#/lib/expressions/expression-text";
@@ -44,10 +48,7 @@ export function derivedValuesQueryOptions(
 		...getGetRunDerivedValuesQueryOptions(runId ?? "", {
 			query: {
 				queryKey: [...getGetRunDerivedValuesQueryKey(runId ?? ""), versionId],
-				refetchInterval: ({ state }) =>
-					(state.data?.measures_computing.length ?? 0) > 0
-						? RUN_POLL_MS
-						: false,
+				refetchInterval: pollWhile(isComputing),
 			},
 		}),
 		enabled,

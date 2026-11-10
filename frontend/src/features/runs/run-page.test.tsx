@@ -48,6 +48,8 @@ import { startUserpilot } from "#/test/usage-events";
 
 const ID = "3f2a91c4-5b6d-4e8f-9a0b-1c2d3e4f5a6b";
 const PAGE = `/runs/${ID}`;
+const REFRESH_FAILED =
+	"The status could not be refreshed. It shows the last answer.";
 const SOLVED = {
 	project: "Iberia 2035",
 	name: "iberia-base",
@@ -408,6 +410,56 @@ test("a running run polls every 5 seconds, shows its elapsed time, stops polling
 	expect(reads).toHaveLength(3);
 	expect(await screen.findByText(/^Succeeded · objective/)).toBeInTheDocument();
 	await waitFor(() => expect(versionReads).toHaveLength(2));
+});
+
+test("a failed poll of a running run shows a note until a read succeeds", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeNetwork();
+	let isServerDown = false;
+	server.use(
+		http.get("*/runs/:id", () =>
+			isServerDown ? HttpResponse.error() : HttpResponse.json(RUNNING),
+		),
+	);
+	await renderRun();
+
+	// Act
+	isServerDown = true;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(await screen.findByText(REFRESH_FAILED)).toBeVisible();
+	isServerDown = false;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() =>
+		expect(screen.queryByText(REFRESH_FAILED)).not.toBeInTheDocument(),
+	);
+});
+
+test("the poll of a running run stops after an answer that the next poll cannot change", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeNetwork();
+	let reads = 0;
+	server.use(
+		http.get("*/runs/:id", () => {
+			reads += 1;
+			return reads === 1
+				? HttpResponse.json(RUNNING)
+				: problemResponse(404, "run-not-found", "No run 7.");
+		}),
+	);
+	await renderRun();
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() => expect(reads).toBe(2));
+	await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+	// Assert
+	expect(reads).toBe(2);
+	expect(screen.getByText(REFRESH_FAILED)).toBeVisible();
 });
 
 test("a failed run shows its reason in words and its error verbatim, which Copy puts on the clipboard", async () => {

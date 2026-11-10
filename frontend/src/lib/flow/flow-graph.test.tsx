@@ -259,3 +259,34 @@ test("a box with no lines has nothing to expand", () => {
 	// Assert
 	expect(within(save).queryByRole("button")).not.toBeInTheDocument();
 });
+
+test("a box whose only row is its reason expands to show the reason in full", async () => {
+	// Arrange
+	const reason =
+		"the network holds no Generator 'gas', and the check needs one";
+	renderWithQuery(
+		<ThemeProvider>
+			<FlowGraph
+				label="raise-gas"
+				items={[
+					{
+						kind: "box",
+						id: "check",
+						label: "Check (check-gas)",
+						title: "Check",
+						reason,
+					},
+				]}
+			/>
+		</ThemeProvider>,
+	);
+	const check = screen.getByRole("group", { name: "Check (check-gas)" });
+
+	// Act
+	await userEvent.click(
+		within(check).getByRole("button", { name: "Expand Check (check-gas)" }),
+	);
+
+	// Assert
+	expect(within(check).getByText(reason)).toHaveClass("break-all");
+});

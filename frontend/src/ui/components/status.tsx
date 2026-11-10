@@ -30,6 +30,7 @@ export function StatusDot({
 }: ComponentProps<"span"> & { tone: Tone; pulse?: boolean }) {
 	return (
 		<span
+			data-tone={tone}
 			className={cn(
 				"size-2 shrink-0 rounded-full",
 				TONE[tone],

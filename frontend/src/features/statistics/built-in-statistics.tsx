@@ -23,8 +23,12 @@ import {
 	valueColumn,
 	writeCsv,
 } from "#/features/runs/cells";
-import { RUN_POLL_MS } from "#/features/runs/run-status";
-import { StillComputing, Unavailable } from "#/features/runs/still-computing";
+import { pollWhile } from "#/features/runs/run-status";
+import {
+	isComputing,
+	StillComputing,
+	Unavailable,
+} from "#/features/runs/still-computing";
 import { seriesHeader } from "#/features/series/csv";
 import { formatCount } from "#/lib/format-number";
 import { saveFile } from "#/lib/save-file";
@@ -69,8 +73,7 @@ export function measuresQueryOptions(
 		queryFn: ({ signal }) => queryRunMeasures(id, query, { signal }),
 		placeholderData: keepPreviousData,
 		enabled,
-		refetchInterval: ({ state }) =>
-			(state.data?.measures_computing.length ?? 0) > 0 ? RUN_POLL_MS : false,
+		refetchInterval: pollWhile(isComputing),
 	});
 }
 
