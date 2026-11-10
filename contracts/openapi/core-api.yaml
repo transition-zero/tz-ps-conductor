@@ -2987,6 +2987,11 @@ components:
           description: >-
             The name of the type of the variable: `NetworkRef`, `bool`, `int`, `float`,
             `str`, or the name of an Enum of a step package.
+        framework:
+          type: string
+          description: >-
+            The framework of the network that a network variable names, such as `pypsa`.
+            Absent for every other variable.
         default:
           $ref: '#/components/schemas/WorkflowValue'
           description: Absent when the variable has no default.

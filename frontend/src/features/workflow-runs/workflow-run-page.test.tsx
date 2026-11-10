@@ -430,7 +430,7 @@ test("a step in a branch that reads a node outside its condition has an edge fro
 	).toBeInTheDocument();
 });
 
-test("the variables of the run show above the graph, with the values it started with", async () => {
+test("the variables of the run show above the graph, with the values it started with and the framework of a network", async () => {
 	// Arrange
 	answerRun();
 
@@ -444,7 +444,7 @@ test("the variables of the run show above the graph, with the values it started 
 			.getAllByRole("listitem")
 			.map((item) => item.textContent),
 	).toEqual([
-		"base = Demo / short-of-supply",
+		"base = Demo / short-of-supply (pypsa)",
 		"step_mw = 20",
 		"max_passes = 10",
 	]);
