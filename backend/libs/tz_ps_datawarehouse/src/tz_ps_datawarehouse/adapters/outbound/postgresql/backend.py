@@ -33,15 +33,8 @@ class PostgresqlBackend:
         return _get_settings(storage).libpq_url
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
-        from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
-            build_postgresql_warehouse,
-        )
-
         started = _start_engine(storage)
-        warehouse = build_postgresql_warehouse(
-            started, storage.duckdb_limits, _get_settings(storage).keyframe_interval
-        )
-        return replace(warehouse, stop=started.stop)
+        return replace(_build_warehouse_on(started, storage), stop=started.stop)
 
     def build_async_warehouse(self, storage: StorageConfig) -> AsyncWarehouse:
         from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
@@ -123,9 +116,6 @@ def _build_persistence_on(
     from tz_ps_datawarehouse.adapters.outbound.postgresql.scheduled_jobs import (
         PostgresqlScheduledJobs,
     )
-    from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
-        build_postgresql_warehouse,
-    )
     from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
         build_postgresql_workflow_run_store,
     )
@@ -133,9 +123,7 @@ def _build_persistence_on(
 
     settings = _get_settings(storage)
     return Persistence(
-        warehouse=build_postgresql_warehouse(
-            started, storage.duckdb_limits, settings.keyframe_interval
-        ),
+        warehouse=_build_warehouse_on(started, storage),
         run_store=build_postgresql_run_store(started, log_cap),
         import_store=build_postgresql_import_store(started),
         workflow_run_store=build_postgresql_workflow_run_store(started),
@@ -143,6 +131,15 @@ def _build_persistence_on(
         stop=started.stop,
         scheduled_jobs=PostgresqlScheduledJobs(started, settings.deleted_networks_cron),
     )
+
+
+def _build_warehouse_on(started: LoopBoundEngine, storage: StorageConfig) -> Warehouse:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
+        build_postgresql_warehouse,
+    )
+
+    keyframe_interval = _get_settings(storage).keyframe_interval
+    return build_postgresql_warehouse(started, storage.duckdb_limits, keyframe_interval)
 
 
 def _start_engine(storage: StorageConfig) -> LoopBoundEngine:

@@ -32,7 +32,6 @@ MOVED_KEYS: dict[str, str] = {
     "warehouse_url": "url",
     "keyframe_interval": "keyframe_interval",
     "postgresql_limits": "limits",
-    "deleted_networks_cron": "deleted_networks_cron",
 }
 
 

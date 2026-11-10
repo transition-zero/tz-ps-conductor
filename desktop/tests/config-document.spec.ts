@@ -192,6 +192,44 @@ test("keeps the new git path when the document holds both", () => {
 	});
 });
 
+test("drops a null git path instead of moving it", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { warehouse_kind: "NON_VERSIONED", git_path: null },
+	});
+
+	// Assert
+	expect(moved).toEqual({ storage: { warehouse_kind: "NON_VERSIONED" } });
+});
+
+test("leaves the git path of a kind other than GIT for the backend to report", () => {
+	// Arrange
+	const document = {
+		storage: { warehouse_kind: "POSTGRESQL", git_path: "/opt/git" },
+	};
+
+	// Act
+	const moved = moveRetiredKeys(document);
+
+	// Assert
+	expect(moved).toEqual(document);
+});
+
+test("moves the git path of a GIT warehouse", () => {
+	// Act
+	const moved = moveRetiredKeys({
+		storage: { warehouse_kind: "GIT", git_path: "/opt/git" },
+	});
+
+	// Assert
+	expect(moved).toEqual({
+		storage: {
+			warehouse_kind: "GIT",
+			warehouse_settings: { git_path: "/opt/git" },
+		},
+	});
+});
+
 test("leaves warehouse settings that are not an object as they are", () => {
 	// Arrange
 	const document = {

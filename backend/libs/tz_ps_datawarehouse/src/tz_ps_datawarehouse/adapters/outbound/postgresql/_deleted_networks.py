@@ -36,7 +36,9 @@ async def discard_part_of_a_deleted_network(connection: AsyncConnection) -> bool
     for part in _build_part_deletes(network_id):
         if (await connection.execute(part)).rowcount > 0:
             return True
-    await connection.execute(delete(NETWORK).where(NETWORK.c.network_id == network_id))
+    await connection.execute(
+        delete(NETWORK).where(NETWORK.c.network_id == network_id, NETWORK.c.project_id.is_(None))
+    )
     return True
 
 

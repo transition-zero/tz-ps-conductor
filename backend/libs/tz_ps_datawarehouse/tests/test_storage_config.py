@@ -110,7 +110,6 @@ def test_a_misspelt_setting_is_refused() -> None:
         ("warehouse_url", "url"),
         ("keyframe_interval", "keyframe_interval"),
         ("postgresql_limits", "limits"),
-        ("deleted_networks_cron", "deleted_networks_cron"),
     ],
 )
 def test_a_moved_key_is_refused_naming_its_new_place(old: str, new: str) -> None:

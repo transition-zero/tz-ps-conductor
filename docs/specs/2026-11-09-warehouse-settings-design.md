@@ -97,7 +97,6 @@ The inner names drop the prefix that only told the kinds apart:
 | `warehouse_url` | `url` |
 | `keyframe_interval` | `keyframe_interval` |
 | `postgresql_limits` | `limits` |
-| `deleted_networks_cron` | `deleted_networks_cron` |
 
 ## The backend contract
 

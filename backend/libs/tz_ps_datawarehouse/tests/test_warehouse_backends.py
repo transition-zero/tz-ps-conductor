@@ -141,7 +141,37 @@ def test_a_kind_two_packages_declare_is_refused_naming_both(
 
     # Act / Assert
     with pytest.raises(DuplicateWarehouseKindError, match="tests:FIRST, tests:SECOND"):
-        get_backend(WarehouseKind.GIT)
+        get_backend(ELSEWHERE)
+
+
+def test_a_kind_two_packages_declare_is_a_validation_error_of_a_config_naming_it(
+    announce: Callable[..., None], tmp_path: Path
+) -> None:
+    # Arrange
+    announce(
+        build_announced_entry_point("FIRST", ElsewhereBackend),
+        build_announced_entry_point("SECOND", ElsewhereBackend),
+    )
+
+    # Act / Assert
+    with pytest.raises(ValidationError, match="tests:FIRST, tests:SECOND"):
+        StorageConfig(warehouse_kind=ELSEWHERE, root_path=str(tmp_path))
+
+
+def test_a_kind_two_packages_declare_leaves_a_config_naming_another_kind_alone(
+    announce: Callable[..., None], tmp_path: Path
+) -> None:
+    # Arrange
+    announce(
+        build_announced_entry_point("FIRST", ElsewhereBackend),
+        build_announced_entry_point("SECOND", ElsewhereBackend),
+    )
+
+    # Act
+    storage = StorageConfig(root_path=str(tmp_path))
+
+    # Assert
+    assert storage.warehouse_kind == WarehouseKind.GIT
 
 
 def test_a_kind_that_fails_to_load_is_left_out_and_logged(

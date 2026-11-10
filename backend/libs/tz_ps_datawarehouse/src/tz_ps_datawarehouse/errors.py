@@ -351,7 +351,9 @@ class UnknownWarehouseKindError(ValueError):
         self.installed = tuple(installed)
 
 
-class DuplicateWarehouseKindError(RuntimeError):
+class DuplicateWarehouseKindError(ValueError):
+    """A ``ValueError``, so ``StorageConfig`` reports it as a validation error."""
+
     def __init__(self, kind: str, entry_points: Sequence[str]) -> None:
         super().__init__(
             f"more than one installed warehouse declares the kind {kind!r}: "

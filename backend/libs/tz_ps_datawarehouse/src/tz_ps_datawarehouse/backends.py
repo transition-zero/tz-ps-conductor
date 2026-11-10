@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import logging
+from dataclasses import dataclass
 from importlib.metadata import EntryPoint, entry_points
 from typing import TYPE_CHECKING, Protocol
 
@@ -68,26 +69,38 @@ class WarehouseBackend(Protocol):
 
 
 def get_backend(kind: str) -> WarehouseBackend:
-    backends = discover_backends()
-    if kind not in backends:
-        raise_logged(logger, UnknownWarehouseKindError(kind, sorted(backends)))
-    return backends[kind]
+    discovered = discover_backends()
+    if kind in discovered.duplicates:
+        raise_logged(logger, DuplicateWarehouseKindError(kind, discovered.duplicates[kind]))
+    if kind not in discovered.backends:
+        raise_logged(logger, UnknownWarehouseKindError(kind, sorted(discovered.backends)))
+    return discovered.backends[kind]
 
 
 def list_backends() -> list[WarehouseBackend]:
-    return list(discover_backends().values())
+    return list(discover_backends().backends.values())
+
+
+@dataclass(frozen=True)
+class DiscoveredBackends:
+    backends: dict[str, WarehouseBackend]
+    duplicates: dict[str, list[str]]
 
 
 @functools.cache
-def discover_backends() -> dict[str, WarehouseBackend]:
+def discover_backends() -> DiscoveredBackends:
     """A backend that fails to load is logged and left out, so it stops only a config that
     names its kind."""
-    found: dict[str, tuple[str, WarehouseBackend]] = {}
+    sources: dict[str, list[str]] = {}
+    backends: dict[str, WarehouseBackend] = {}
     for entry_point in entry_points(group=WAREHOUSE_ENTRY_POINT_GROUP):
         backend = _load_backend(entry_point)
         if backend is not None:
-            _add_backend(found, entry_point.value, backend)
-    return {kind: backend for kind, (_, backend) in found.items()}
+            sources.setdefault(backend.kind, []).append(entry_point.value)
+            backends.setdefault(backend.kind, backend)
+    duplicates = {kind: found for kind, found in sources.items() if len(found) > 1}
+    usable = {kind: backend for kind, backend in backends.items() if kind not in duplicates}
+    return DiscoveredBackends(usable, duplicates)
 
 
 def _load_backend(entry_point: EntryPoint) -> WarehouseBackend | None:
@@ -97,12 +110,3 @@ def _load_backend(entry_point: EntryPoint) -> WarehouseBackend | None:
         logger.exception("skipping the warehouse announced as %r", entry_point.name)
         return None
     return backend
-
-
-def _add_backend(
-    found: dict[str, tuple[str, WarehouseBackend]], source: str, backend: WarehouseBackend
-) -> None:
-    if backend.kind in found:
-        first, _ = found[backend.kind]
-        raise_logged(logger, DuplicateWarehouseKindError(backend.kind, [first, source]))
-    found[backend.kind] = (source, backend)

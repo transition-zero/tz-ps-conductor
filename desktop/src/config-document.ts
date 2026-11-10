@@ -151,7 +151,7 @@ function readFile(file: string): ConfigSource {
 }
 
 /** The new place wins when the document holds both. A `warehouse_settings` that is not an
- * object is left for the backend to report. */
+ * object, or a git path beside a kind other than GIT, is left for the backend to report. */
 export function moveRetiredKeys(document: ConfigDocument): ConfigDocument {
 	const moved = structuredClone(document);
 	const storage = moved.storage;
@@ -163,6 +163,16 @@ export function moveRetiredKeys(document: ConfigDocument): ConfigDocument {
 		return moved;
 	}
 	const gitPath = storage.git_path;
+	if (gitPath === null) {
+		delete storage.git_path;
+		return moved;
+	}
+	if (
+		storage.warehouse_kind !== undefined &&
+		storage.warehouse_kind !== "GIT"
+	) {
+		return moved;
+	}
 	delete storage.git_path;
 	storage.warehouse_settings = { git_path: gitPath, ...settings };
 	return moved;
