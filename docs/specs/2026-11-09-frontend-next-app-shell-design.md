@@ -42,11 +42,12 @@ From the design prototype (its `src/shell/`), 1440×900 unless cropped. The page
 ## Design changes
 
 1. **Restore saves at once.** The prototype says "v1 becomes a new draft. v5 stays in History." and toasts "v1 restored / It is now your draft…". Composer's `restore_network_version` writes a new version straight away, as `frontend/src/features/versions/restore-dialog.tsx` does, so the dialog reads "v1 is saved as a new version on top of v5. v5 stays in History.", and success toasts "v1 restored as v6" and opens the network's current Overview. Row K.
-2. **The ⋯ menu.** Export CSV folder and View as Python are removed from the product. Move to project… (#1145 (Move a network to another project, keeping its history and runs)) and Export netCDF (no endpoint) are drawn, disabled, with a "Coming soon" tooltip, as #1672 (Home: see your latest projects, networks and runs) does. Make a copy… works. Row L.
+2. **The ⋯ menu.** Export CSV folder and View as Python are removed from the product. Move to project… (#1145 (Move a network to another project, keeping its history and runs)) and Export netCDF (no endpoint) are drawn, disabled, with a "Coming soon" tooltip, as #1672 (Home: see your latest projects, networks and runs) does. Make a copy… is disabled for now (Design change 7). Row L.
 3. **Documentation** in the help menu is disabled with "Coming soon" until there are docs, rather than a dead link. Row M.
 4. **A server that keeps no history** (`network_history` unavailable) hides the History tab, the version list in the badge menu, and Restore; the badge shows the version number only. The prototype assumes history is always on. Logged in the design drift table. Row Q.
 5. **The theme menu is the one #1562 (frontend-next: tokens and theme) shipped,** `src/components/theme-toggle.tsx`. Its "System" follows the OS; the prototype's falls back to light (the prototype's `src/lib/theme.ts`). The screenshots show its sun button at the top right.
 6. **No draft block in the version menu.** The prototype's menu shows the draft ("Draft · 1 unsaved change · on v5", Show 1 change, Discard) above Current version; Composer leaves it to E3a, which first creates a draft. Row J.
+7. **Make a copy… is disabled until #1679 lands.** The version badge's menu and the ⋯ menu draw it disabled with a "Coming soon" tooltip, as Move to project… is; #1679 (Rename, copy and delete networks and projects from Home) owns the copy dialog and `useMakeCopy`, and turns the item on in both menus. Rows H and L.
 
 ## What makes it hard
 
@@ -75,7 +76,7 @@ From the design prototype (its `src/shell/`), 1440×900 unless cropped. The page
 15. As a modeller, I want the last run's outcome beside Solve, so that I know whether this network solved.
 16. As a modeller, I want a queued solve marked "Queued" and a running one shown with its elapsed time, so that I know it is still going.
 17. As a modeller, I want to cancel a queued or running solve from the network row, after confirming, so that I can stop a solve I started by mistake.
-18. As a modeller, I want Make a copy… in the network's ⋯ menu, and Move to project… and Export netCDF shown disabled as "Coming soon".
+18. As a modeller, I want Make a copy… in the network's ⋯ menu (disabled as "Coming soon" until #1679 (Rename, copy and delete networks and projects from Home) lands), and Move to project… and Export netCDF shown disabled as "Coming soon".
 19. As a modeller, I want help and feedback in the top bar, which opens a prefilled GitHub issue and can mention the page I am on, so that reporting a problem is quick.
 20. As a modeller, I want the theme menu in the top bar, so that I can pick light, dark or system.
 21. As a modeller, I want a URL that is not a network or version to show Not found inside the frame.
@@ -100,11 +101,11 @@ From the design prototype (its `src/shell/`), 1440×900 unless cropped. The page
 - **Top bar:** logo (links to `/`); outside a network, Home (`/`) and Projects (`/projects`) tabs; inside one, crumbs project / network / version badge. Help and feedback, then the theme menu, at the right.
 - **Switchers:** projects from `list_projects`; networks from `list_networks(project)`, filtered client-side by a case-insensitive substring of the name; "All networks in this project" links to `/projects/$project`.
 - **`crumb-fit`:** levels 0, 1 and 4 here, numbered as the prototype's so later epics slot in. 1: the project crumb becomes its folder icon (name in a tooltip). 4: the network name truncates. The version badge never truncates. A `ResizeObserver` and a layout effect step up until the row fits; navigation resets it to 0. #1588 (Search ⌘K) adds levels 3 and 5; the first epic with crumbs after the version adds level 2 and level 1's truncation of them.
-- **Version badge:** "V5" on the current version, "🔒 V1 · Read-only" on an earlier one. Its menu: a "Filter versions" field (client-side, case-insensitive on `v{n} {title}`), Current version, Recent (the 8 newest others from `list_network_versions`, newest first), separator, Open History (to `versions`), Make a copy… (`useMakeCopy` from #1679 (Rename, copy and delete networks and projects from Home)).
+- **Version badge:** "V5" on the current version, "🔒 V1 · Read-only" on an earlier one. Its menu: a "Filter versions" field (client-side, case-insensitive on `v{n} {title}`), Current version, Recent (the 8 newest others from `list_network_versions`, newest first), separator, Open History (to `versions`), Make a copy… (disabled, "Coming soon", until #1679 (Rename, copy and delete networks and projects from Home) wires it to `useMakeCopy`; Design change 7).
 - **Read-only comes from the URL.** The network's own URL is the only address of its current version, which is edited there, so a `versions/$version` URL is always an earlier version: its layout's `beforeLoad` fetches the network fresh (a landed run moves the current version), redirects the current `version_id` to the same tab without the version segment, and throws `notFound()` for an unknown one. `useReadOnlyVersion()` (in `src/features/shell`) reads `useParams({ strict: false }).version` and the `get_network_version` query the layout's `beforeLoad` fetched, and returns `{version_id, version_number}` or `null`. The row then shows ⋯ and a primary "Restore this version…" and no run pills. Why, over a React context set by the layout: the context would copy what the URL already holds, and the redirect is needed either way.
 - **Restore:** a dialog, "Restore v{n}?", body per Design change 1, Cancel and Restore. `restore_network_version` with `If-Match` the current `version_id` and title `Restore v{n}: <its title>` (`Restore v{n}` when untitled), as `frontend/` sends. Success invalidates the network's queries, toasts "v{n} restored as v{new}" and navigates to `/projects/$project/networks/$name`. A 412 or `version-conflict` refreshes the network and versions and keeps the dialog open with the alert "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it." Local state (one opener).
 - **History capability:** read from `GET /api/capabilities` only. When `network_history.is_available` is `false`, the History tab, the version list (the badge menu keeps Make a copy…) and Restore are hidden. Pending or failed counts as available.
-- **⋯ menu:** Make a copy… (`useMakeCopy`), Move to project… (disabled, "Coming soon"), separator, Export netCDF (disabled, "Coming soon").
+- **⋯ menu:** Make a copy… (disabled, "Coming soon", as in the badge's menu), Move to project… (disabled, "Coming soon"), separator, Export netCDF (disabled, "Coming soon").
 - **Help and feedback:** a lifebuoy button opens a menu: Documentation (disabled, "Coming soon"), separator, Report a bug, Suggest an idea, Send feedback. Each swaps the popover for its form: a title with a back arrow, 👍/👎 (Send feedback only), a text area ("What's working, or what isn't?"), "Mention the page you're on · <tab>" ticked by default (sends the route pattern, never names or IDs), Cancel and "Open on GitHub", disabled while empty. It opens a prefilled issue from `frontend/src/features/feedback/feedback-link.ts`, ported, and toasts "Bug report opened on GitHub", "Idea opened on GitHub" or "Feedback opened on GitHub".
 - Every string goes through Lingui.
 
@@ -135,6 +136,7 @@ From the design prototype (its `src/shell/`), 1440×900 unless cropped. The page
 - The Search pill and palette and `crumb-fit` levels 3 and 5: #1588 (Search ⌘K).
 - `crumb-fit` level 2 (crumbs after the version fold to "…") and their truncation: no page here has crumbs after the version, so the first epic that adds them builds it.
 - Home and the project page: #1672 (Home).
+- Turning on Make a copy… in the badge's menu and the ⋯ menu: #1679 (Rename, copy and delete networks and projects from Home), which builds the copy dialog and `useMakeCopy`.
 - Move to project: #1145 (Move a network to another project). Export netCDF: no endpoint yet. Compare versions and Review changes: E8 (comparing versions, not yet filed). Full view: E3a.
 - Export CSV folder and View as Python: removed from the product. The prototype's Design options panel, Quick navigation peek and Ctrl+Alt+D hotkey: prototype tooling.
 - A pre-paint theme script and a new theme menu: #1562 (tokens and theme) shipped both.
@@ -147,7 +149,7 @@ From the design prototype (its `src/shell/`), 1440×900 unless cropped. The page
 | --- | --- | --- | --- |
 | 1 | #1716 Open a network's tabs inside the shell | M | none |
 | 2 | #1718 The top bar shows where you are and moves you elsewhere | M | #1716 |
-| 3 | #1719 Open an earlier version read-only and restore it | M | #1718, #1679 |
+| 3 | #1719 Open an earlier version read-only and restore it | M | #1718 |
 | 4 | #1720 See a network's run live and cancel it | M | #1719 |
 
 ## Further Notes
