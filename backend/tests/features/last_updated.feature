@@ -110,6 +110,14 @@ Feature: Listing networks and projects by when they were last updated
       | versioned   |
       | unversioned |
 
+  Scenario: A renamed project answers its counts under the new name
+    Given a running API against an empty versioned warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And project "acme" is renamed to "zenith"
+    Then the API answers 200
+    And the project counts 1 network and was updated when its network "baseline" was
+
   Scenario: An unreadable network fails the project listing and names the network
     Given a running API against an empty unversioned warehouse
     When project "acme" is created

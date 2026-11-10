@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
+from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally, StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename import RenameIntent
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -93,7 +93,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 raise_logged(logger, ProjectAlreadyExistsError(new_name))
             stored = self._start_rename(old, new_name, description)
         logger.info("renamed project %r to %r", old, new_name)
-        return stored.build_record()
+        return stored.build_record(self._read_tally(new_name))
 
     def _start_rename(self, old: str, new_name: str, description: str | None) -> StoredProject:
         """Call under ``hold_both_projects``. ``renamed_at`` is taken under every network
@@ -144,6 +144,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def list_aliases(self) -> list[ProjectAlias]:
         return _json_rename.read_aliases(self._root)
 
+    def _read_tally(self, name: str) -> ProjectTally | None:
+        return self._networks.read_project_tallies(name).get(name)
+
     def _build_record_path(self, name: str) -> Path:
         return build_project_record_path(self._root, name)
 
@@ -158,7 +161,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
             now = datetime.now(UTC)
             stored = self._write_record(project, created_at=now, updated_at=now)
         logger.info("created project %r", project.name)
-        return stored.build_record()
+        return stored.build_record(None)
 
     @contextmanager
     def _hold_existing_record(self, name: str) -> Iterator[Path]:
@@ -180,7 +183,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 project, created_at=existing.created_at, updated_at=datetime.now(UTC)
             )
         logger.info("updated project %r", project.name)
-        return stored.build_record()
+        return stored.build_record(self._read_tally(project.name))
 
     def _write_record(
         self, project: ProjectModel, *, created_at: datetime, updated_at: datetime
@@ -202,10 +205,10 @@ class JsonProjectWarehouse(ProjectWarehouse):
         with record_lock_if_present(path) as found:
             if found:
                 logger.debug("read project %r", name)
-                return self._read(path).build_record()
+                return self._read(path).build_record(self._read_tally(name))
             if name != RESERVED_PROJECT:
                 raise_logged(logger, ProjectNotFoundError(name))
-        return self._create_unassigned_project(path).build_record()
+        return self._create_unassigned_project(path).build_record(self._read_tally(name))
 
     def _create_unassigned_project(self, path: Path) -> StoredProject:
         # The reserved "unassigned" project always exists, so a first read writes it
@@ -304,6 +307,9 @@ class JsonProjectWarehouse(ProjectWarehouse):
         self._create_the_reserved_project_if_absent()
         stored = [self._read(file) for file in list_project_record_paths(self._root)]
         sorted_stored = sorted(stored, key=lambda project: project.project.name)
-        sorted_records = [project.build_record() for project in sorted_stored]
+        tallies = self._networks.read_project_tallies()
+        sorted_records = [
+            project.build_record(tallies.get(project.project.name)) for project in sorted_stored
+        ]
         logger.debug("listed projects: %d found", len(sorted_records))
         return sorted_records

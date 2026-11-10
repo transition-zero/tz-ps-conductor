@@ -22,7 +22,7 @@ from pathlib import Path
 from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
+from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally, StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     _git_network_rename,
@@ -255,7 +255,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             raise_logged(logger, ProjectAlreadyExistsError(project.name))
         stored = self._commit_project(project, title="Create project", expected=_git.UNBORN)
         logger.info("created project %r", project.name)
-        return stored.build_record()
+        return stored.build_record(None)
 
     def update(self, project: ProjectModel) -> ProjectRecord:
         validate_not_reserved(logger, project.name)
@@ -272,7 +272,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
                 raise_logged(logger, ProjectNotFoundError(project.name))
             stored = self._commit_project(project, title="Update project", expected=None)
         logger.info("updated project %r", project.name)
-        return stored.build_record()
+        return stored.build_record(self._read_tally(project.name))
 
     def _finish_every_pending_rename(self, *names: str) -> None:
         """A write naming a project calls this first: another process may have stopped
@@ -301,9 +301,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
-            record = _git_rename.rename(self._root, self._mirror, intent, moves)
+            stored = _git_rename.rename(self._root, self._mirror, intent, moves)
         logger.info("renamed project %r to %r", old, new_name)
-        return record
+        return stored.build_record(self._read_tally(new_name))
 
     def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
         return find_renamed_project(_git_rename.read_aliases(self._root), name, as_of=as_of)
@@ -314,14 +314,16 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
     def get(self, name: str) -> ProjectRecord:
         segment = encode_project_segment(name)
         if name == RESERVED_PROJECT:
-            return self._commit_the_reserved_project_if_absent(segment).build_record()
+            stored = self._commit_the_reserved_project_if_absent(segment)
+            return stored.build_record(self._read_tally(name))
         current_sha = _git.find_ref_sha(
             self._root, GitJsonProjectWarehouse.build_project_current_ref(segment)
         )
         if current_sha is None:
             raise_logged(logger, ProjectNotFoundError(name))
         logger.debug("read project %r", name)
-        return self._read_stored_project_at_commit(segment, current_sha).build_record()
+        stored = self._read_stored_project_at_commit(segment, current_sha)
+        return stored.build_record(self._read_tally(name))
 
     def _commit_the_reserved_project_if_absent(self, segment: str) -> StoredProject:
         # Looked up under the lock, so a reader waits for a materialize in progress
@@ -340,6 +342,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             )
         logger.info("materialized the reserved unassigned project")
         return stored
+
+    def _read_tally(self, name: str) -> ProjectTally | None:
+        return self._networks.read_project_tallies(name).get(name)
 
     def _read_project_at_commit(self, segment: str, commit_sha: str) -> ProjectModel:
         content = self._reads.read_blob_at_path(commit_sha, f"{segment}.json")
@@ -452,6 +457,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
                 continue
             stored.append(self._read_stored_project_at_commit(ref.split("/")[-2], sha))
         sorted_stored = sorted(stored, key=lambda project: project.project.name)
-        sorted_records = [project.build_record() for project in sorted_stored]
+        tallies = self._networks.read_project_tallies()
+        sorted_records = [
+            project.build_record(tallies.get(project.project.name)) for project in sorted_stored
+        ]
         logger.debug("listed projects: %d found", len(sorted_records))
         return sorted_records

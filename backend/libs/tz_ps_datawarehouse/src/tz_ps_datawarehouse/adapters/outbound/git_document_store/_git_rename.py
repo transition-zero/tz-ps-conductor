@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from pydantic import TypeAdapter, ValidationError
-from tz_ps_models import ProjectAlias, ProjectModel, ProjectRecord
+from tz_ps_models import ProjectAlias, ProjectModel
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
@@ -227,7 +227,7 @@ def rename(
     moves: NetworkMoves | None = None,
     *,
     intent_sha: str | None = None,
-) -> ProjectRecord:
+) -> StoredProject:
     """Call under ``hold_both_projects``, with git holding ``intent.old``. ``intent_sha``
     is an intent ref already written, for a rename being finished; None starts one. Only a
     rename that starts here restamps: one being finished released its locks when it
@@ -256,7 +256,7 @@ def rename(
             _restamp_the_alias(root, *_record_the_restamp(root, intent, written))
         else:
             logger.warning("kept the first stamp of the rename of project %r", intent.old)
-    return project.stored.build_record()
+    return project.stored
 
 
 def _finish_the_restamp(root: Path, intent: RenameIntent, intent_sha: str) -> None:

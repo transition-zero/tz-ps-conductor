@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import itertools
 import math
-from collections import defaultdict
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, Final, TypeVar
@@ -79,6 +78,7 @@ from tz_ps_models import (
     list_negative_capacities,
     validate_storable_text,
 )
+from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
 from tz_ps_runner import Runner
@@ -250,10 +250,6 @@ def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
     return "" if project == UNASSIGNED_PROJECT_TOKEN else project
 
 
-def serialize_project_name(name: str) -> str:
-    return UNASSIGNED_PROJECT_TOKEN if name == "" else name
-
-
 RunnerDep = Annotated[Runner, Depends(get_runner_dependency)]
 WarehouseDep = Annotated[Warehouse, Depends(get_warehouse_dependency)]
 SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging_space_dependency)]
@@ -356,7 +352,7 @@ def create_project(
 ) -> schemas.Project:
     project = projects.create(body.name, body.description)
     response.headers["Location"] = _build_path("projects", serialize_project_name(project.name))
-    return _build_project_resource(project.record, [])
+    return _build_project_resource(project.record)
 
 
 @router.get(
@@ -373,14 +369,8 @@ def list_projects(
     offset: PageOffset = 0,
     sort: schemas.ProjectSort = schemas.ProjectSort.NAME,
 ) -> schemas.ProjectPage:
-    networks_by_project: defaultdict[str, list[NetworkRecord]] = defaultdict(list)
-    for network in projects.list_network_records():
-        networks_by_project[network.key.project].append(network)
     by_name = sorted(
-        (
-            _build_project_resource(record, networks_by_project[record.project.name])
-            for record in projects.list_project_records()
-        ),
+        (_build_project_resource(record) for record in projects.list_project_records()),
         key=lambda project: project.name,
     )
     if sort is schemas.ProjectSort.LAST_UPDATED_FIRST:
@@ -401,9 +391,7 @@ def list_projects(
     tags=["projects"],
 )
 def get_project(project: ProjectSegment, projects: ProjectsDep) -> schemas.Project:
-    return _build_project_resource(
-        projects.get_project_record(project), projects.get(project).list_network_records()
-    )
+    return _build_project_resource(projects.get_project_record(project))
 
 
 @router.patch(
@@ -429,7 +417,7 @@ def update_project(
         response.headers["Content-Location"] = _build_path(
             "projects", serialize_project_name(found.name)
         )
-    return _build_project_resource(found.record, found.list_network_records())
+    return _build_project_resource(found.record)
 
 
 @router.delete(
@@ -447,18 +435,14 @@ def delete_project(project: ProjectSegment, projects: ProjectsDep, cascade: bool
     projects.get(project).delete(cascade=cascade)
 
 
-def _build_project_resource(
-    record: ProjectRecord, networks: Sequence[NetworkRecord]
-) -> schemas.Project:
+def _build_project_resource(record: ProjectRecord) -> schemas.Project:
     return schemas.Project(
         name=serialize_project_name(record.project.name),
         description=record.project.description,
         created_at=record.created_at,
         updated_at=record.updated_at,
-        network_count=len(networks),
-        last_updated_at=max(
-            [record.updated_at, *(network.version.created_at for network in networks)]
-        ),
+        network_count=record.network_count,
+        last_updated_at=record.last_updated_at,
     )
 
 

@@ -99,6 +99,10 @@ from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     build_solved_document,
 )
+from tz_ps_datawarehouse.adapters.outbound._stored_project import (
+    ProjectTally,
+    tally_networks,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
     _json_rename,
@@ -1079,6 +1083,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
+
+    def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
+        return tally_networks(self.list_records(project))
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         name = None if project is None else get_project_name(project)

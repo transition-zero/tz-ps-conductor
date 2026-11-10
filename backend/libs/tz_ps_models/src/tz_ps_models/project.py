@@ -10,6 +10,10 @@ UNASSIGNED_PROJECT_TOKEN = "_unassigned"
 """The name HTTP addresses the reserved project by; refused so only one project answers to it."""
 
 
+def serialize_project_name(name: str) -> str:
+    return UNASSIGNED_PROJECT_TOKEN if name == "" else name
+
+
 class ProjectModel(NamedModel):
     """Metadata for a project: identity (``name``) and a free-text
     description, updated in place — unlike NetworkModel, a project carries
@@ -45,11 +49,17 @@ def validate_project_name(name: str) -> str:
 
 
 class ProjectRecord(BaseModel):
+    """``network_count`` and ``last_updated_at`` are read with the record and do not move
+    after a later network save. ``last_updated_at`` is the later of ``updated_at`` and the
+    newest ``updated_at`` of the project's networks."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: ProjectModel
     created_at: datetime
     updated_at: datetime
+    network_count: int
+    last_updated_at: datetime
 
 
 class ProjectAlias(BaseModel):

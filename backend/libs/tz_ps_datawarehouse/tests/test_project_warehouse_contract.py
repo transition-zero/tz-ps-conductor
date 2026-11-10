@@ -199,10 +199,75 @@ def _read_everything(projects: ProjectWarehouse, networks: NetworkWarehouse) -> 
 
 @pytest.fixture()
 def acme(projects: ProjectWarehouse, networks: NetworkWarehouse) -> ProjectRecord:
-    record = projects.create(ProjectModel(name="acme", description="2030 pathways"))
+    projects.create(ProjectModel(name="acme", description="2030 pathways"))
     networks.add(_network("acme", "baseline"), "create network")
     networks.add(_network("acme", "peak", _long_values(100.0)), "create network")
-    return record
+    return projects.get("acme")
+
+
+def test_a_new_project_counts_no_networks(projects: ProjectWarehouse) -> None:
+    # Act
+    record = projects.create(ProjectModel(name="acme"))
+
+    # Assert
+    assert record.network_count == 0
+    assert record.last_updated_at == record.updated_at
+
+
+def test_get_counts_the_networks_and_dates_the_newest(
+    projects: ProjectWarehouse, networks: NetworkWarehouse
+) -> None:
+    # Arrange
+    projects.create(ProjectModel(name="acme"))
+    networks.add(_network("acme", "first"), "create network")
+    time.sleep(1.1)  # git dates a commit to the whole second
+    networks.add(_network("acme", "second"), "create network")
+
+    # Act
+    found = projects.get("acme")
+
+    # Assert
+    assert found.network_count == 2
+    assert (
+        found.last_updated_at
+        == networks.get_record(NetworkKey(project="acme", name="second")).version.created_at
+    )
+
+
+def test_list_counts_each_project_apart(
+    projects: ProjectWarehouse, networks: NetworkWarehouse
+) -> None:
+    # Arrange
+    for name in ("acme", "quiet", "zenith"):
+        projects.create(ProjectModel(name=name))
+    networks.add(_network("acme", "baseline"), "create network")
+    networks.add(_network("acme", "peak"), "create network")
+    networks.add(_network("zenith", "baseline"), "create network")
+
+    # Act
+    counts = {record.project.name: record.network_count for record in projects.list()}
+
+    # Assert
+    assert counts == {"": 0, "acme": 2, "quiet": 0, "zenith": 1}
+
+
+def test_rename_answers_the_counts_of_the_moved_networks(
+    projects: ProjectWarehouse, acme: ProjectRecord
+) -> None:
+    # Act
+    renamed = projects.rename("acme", "zenith")
+
+    # Assert
+    assert renamed.network_count == 2
+
+
+def test_update_answers_the_counts(projects: ProjectWarehouse, acme: ProjectRecord) -> None:
+    # Act
+    updated = projects.update(ProjectModel(name="acme", description="2035 pathways"))
+
+    # Assert
+    assert updated.network_count == 2
+    assert updated.last_updated_at >= updated.updated_at
 
 
 class TestRename:

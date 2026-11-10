@@ -105,6 +105,10 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
 from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
+from tz_ps_datawarehouse.adapters.outbound._stored_project import (
+    ProjectTally,
+    tally_networks,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     _git_network_rename,
@@ -1837,6 +1841,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
+
+    def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
+        return tally_networks(self.list_records(project))
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         """One blob read per network: a record's creation time and version metadata cost

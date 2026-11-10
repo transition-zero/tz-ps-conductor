@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Row, ScalarSelect, Select, func, select
+from sqlalchemy import Row, ScalarSelect, Select, and_, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -16,11 +16,12 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkStatus,
     ProjectModel,
+    ProjectRecord,
     VersionId,
     VersionInfo,
 )
 
-from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
+from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally, StoredProject
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
     COMPONENT_COUNT,
     COMPONENT_COUNTS,
@@ -59,8 +60,34 @@ def build_stored_project(row: Row[Any]) -> StoredProject:
     )
 
 
+def build_project_record(row: Row[Any]) -> ProjectRecord:
+    """``row`` is a row of ``select_projects``."""
+    tally = None
+    if row.network_count:
+        tally = ProjectTally(row.network_count, row.newest_network_updated_at)
+    return build_stored_project(row).build_record(tally)
+
+
 def select_projects() -> Select[Any]:
-    return select(*PROJECT_COLUMNS)
+    """Each project with its network count and the newest ``created_at`` of its networks'
+    current versions, in the one statement."""
+    current_version = and_(
+        VERSION.c.network_id == NETWORK.c.network_id,
+        VERSION.c.version_number == NETWORK.c.current_version_number,
+    )
+    return (
+        select(
+            *PROJECT_COLUMNS,
+            func.count(NETWORK.c.network_id).label("network_count"),
+            func.max(VERSION.c.created_at).label("newest_network_updated_at"),
+        )
+        .select_from(
+            PROJECT.outerjoin(NETWORK, NETWORK.c.project_id == PROJECT.c.project_id).outerjoin(
+                VERSION, current_version
+            )
+        )
+        .group_by(PROJECT.c.project_id)
+    )
 
 
 async def find_project_id(connection: AsyncConnection, name: str) -> int | None:
