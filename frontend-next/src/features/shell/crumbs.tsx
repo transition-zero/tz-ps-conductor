@@ -2,13 +2,16 @@ import { Menu } from "@base-ui/react/menu";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 	getListNetworksQueryOptions,
+	getListNetworkVersionsQueryOptions,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
+import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -21,71 +24,115 @@ import {
 import {
 	CheckIcon,
 	ChevronDownIcon,
+	CopyIcon,
 	FolderOpenIcon,
 	FoldersIcon,
+	HistoryIcon,
+	LockIcon,
 	type LucideIcon,
 	SearchIcon,
 } from "@/ui/icons";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
+import { useKeepsHistory } from "./keeps-history";
 import { useReadOnlyVersion } from "./read-only-version";
+
+type FooterItem = {
+	label: string;
+	Icon: LucideIcon;
+	// null draws the item disabled, as coming soon.
+	link: ReactElement | null;
+};
 
 function Switcher({
 	trigger,
 	label,
+	className,
 	search,
-	group,
-	items,
+	query,
+	groups,
 	footer,
 }: {
 	trigger: ReactNode;
 	label: string;
-	search: string;
-	group: string;
-	items: ReactNode;
-	footer: { label: string; Icon: LucideIcon; link: ReactElement }[];
+	className?: string;
+	search?: string;
+	// Given, the caller filters its own items and the menu filters none.
+	query?: { value: string; onValueChange: (value: string) => void };
+	groups: { label: string; items: ReactNode }[];
+	footer: FooterItem[];
 }) {
+	const { t } = useLingui();
 	const kept = footer.map(({ label }) => label);
 	return (
 		<Menu.FilterProvider
-			filter={(text, query) =>
-				kept.includes(text) ||
-				text.toLowerCase().includes(query.trim().toLowerCase())
-			}
+			{...(query
+				? { ...query, filter: null }
+				: {
+						filter: (text: string, value: string) =>
+							kept.includes(text) ||
+							text.toLowerCase().includes(value.trim().toLowerCase()),
+					})}
 		>
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					aria-label={label}
-					className="flex h-8 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+					className={cn(
+						"flex h-8 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground",
+						className,
+					)}
 				>
 					{trigger}
 				</DropdownMenuTrigger>
 				<DropdownMenuContent className="w-80 p-2">
-					<div className="flex h-10 items-center gap-2 rounded-md bg-muted px-3">
-						<SearchIcon className="size-4 text-foreground-secondary" />
-						<Menu.Input
-							placeholder={search}
-							aria-label={search}
-							className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-						/>
-					</div>
+					{search !== undefined && (
+						<div className="flex h-10 items-center gap-2 rounded-md bg-muted px-3">
+							<SearchIcon className="size-4 text-foreground-secondary" />
+							<Menu.Input
+								placeholder={search}
+								aria-label={search}
+								className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+							/>
+						</div>
+					)}
 					<Menu.List className="max-h-96 overflow-y-auto">
-						<DropdownMenuGroup>
-							<DropdownMenuLabel className="px-3 pt-3 pb-1">
-								{group}
-							</DropdownMenuLabel>
-							{items}
-						</DropdownMenuGroup>
-						<DropdownMenuSeparator className="-mx-2 my-2" />
-						{footer.map(({ label, Icon, link }) => (
-							<DropdownMenuItem
-								key={label}
-								label={label}
-								className="h-10 px-3"
-								render={link}
-							>
-								<Icon />
-								<span className="truncate">{label}</span>
-							</DropdownMenuItem>
+						{groups.map((group) => (
+							<DropdownMenuGroup key={group.label}>
+								<DropdownMenuLabel className="px-3 pt-3 pb-1">
+									{group.label}
+								</DropdownMenuLabel>
+								{group.items}
+							</DropdownMenuGroup>
 						))}
+						{groups.length > 0 && (
+							<DropdownMenuSeparator className="-mx-2 my-2" />
+						)}
+						{footer.map(({ label, Icon, link }) =>
+							link ? (
+								<DropdownMenuItem
+									key={label}
+									label={label}
+									className="h-10 px-3"
+									render={link}
+								>
+									<Icon />
+									<span className="truncate">{label}</span>
+								</DropdownMenuItem>
+							) : (
+								<Tooltip key={label}>
+									<TooltipTrigger render={<div />}>
+										<DropdownMenuItem
+											label={label}
+											disabled
+											className="h-10 px-3"
+										>
+											<Icon />
+											<span className="truncate">{label}</span>
+										</DropdownMenuItem>
+									</TooltipTrigger>
+									<TooltipContent>{t`Coming soon`}</TooltipContent>
+								</Tooltip>
+							),
+						)}
 					</Menu.List>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -142,8 +189,9 @@ export function ProjectCrumb({
 					</span>
 				}
 				search={t`Search projects`}
-				group={t`Projects`}
-				items={<ProjectItems project={project} />}
+				groups={[
+					{ label: t`Projects`, items: <ProjectItems project={project} /> },
+				]}
 				footer={[
 					...(inNetwork
 						? [
@@ -204,8 +252,12 @@ export function NetworkCrumb({
 					</>
 				}
 				search={t`Search networks`}
-				group={t`Networks in this project`}
-				items={<NetworkItems project={project} name={name} />}
+				groups={[
+					{
+						label: t`Networks in this project`,
+						items: <NetworkItems project={project} name={name} />,
+					},
+				]}
 				footer={[
 					{
 						label: t`All networks in this project`,
@@ -219,6 +271,27 @@ export function NetworkCrumb({
 	);
 }
 
+function VersionItem({
+	version,
+	link,
+	mark,
+}: {
+	version: NetworkVersion;
+	link: ReactElement;
+	mark?: ReactNode;
+}) {
+	const { t, i18n } = useLingui();
+	return (
+		<DropdownMenuItem className="h-10 gap-3 px-3" render={link}>
+			<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
+				{t`v${i18n.number(version.version_number)}`}
+			</span>
+			<span className="min-w-0 flex-1 truncate">{version.title}</span>
+			{mark}
+		</DropdownMenuItem>
+	);
+}
+
 export function VersionBadge({
 	project,
 	name,
@@ -228,19 +301,107 @@ export function VersionBadge({
 }) {
 	const { t, i18n } = useLingui();
 	const readOnly = useReadOnlyVersion();
+	const keepsHistory = useKeepsHistory();
+	const [query, setQuery] = useState("");
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const currentId = network.data?.version_id;
 	const current = useQuery({
-		...getGetNetworkVersionQueryOptions(
-			project,
-			name,
-			network.data?.version_id ?? "",
-		),
-		enabled: readOnly === null && Boolean(network.data?.version_id),
+		...getGetNetworkVersionQueryOptions(project, name, currentId ?? ""),
+		enabled: readOnly === null && currentId !== undefined,
+	});
+	const versions = useQuery({
+		...getListNetworkVersionsQueryOptions(project, name),
+		enabled: keepsHistory,
 	});
 	const number = readOnly?.version_number ?? current.data?.version_number;
+	if (number === undefined) return null;
+
+	const items = keepsHistory ? (versions.data?.items ?? []) : [];
+	const latest = items.find(({ version_id }) => version_id === currentId);
+	const filter = query.trim().toLowerCase();
+	const recent = items
+		.filter(
+			(version) =>
+				version !== latest &&
+				`v${version.version_number} ${version.title}`
+					.toLowerCase()
+					.includes(filter),
+		)
+		.slice(-8)
+		.reverse();
+	const groups = [
+		latest && {
+			label: t`Current version`,
+			items: (
+				<VersionItem
+					version={latest}
+					link={
+						<Link
+							to="/projects/$project/networks/$name"
+							params={{ project, name }}
+						/>
+					}
+					mark={readOnly === null && <CheckIcon />}
+				/>
+			),
+		},
+		recent.length > 0 && {
+			label: t`Recent`,
+			items: recent.map((version) => (
+				<VersionItem
+					key={version.version_id}
+					version={version}
+					link={
+						<Link
+							to="/projects/$project/networks/$name/versions/$version"
+							params={{ project, name, version: version.version_id }}
+						/>
+					}
+					mark={
+						version.version_id === readOnly?.version_id && (
+							<span className="text-xs text-muted-foreground">{t`viewing`}</span>
+						)
+					}
+				/>
+			)),
+		},
+	].filter((group) => group !== undefined && group !== false);
+
 	return (
-		<span className="flex h-8 shrink-0 items-center rounded-md bg-muted px-2.5 text-sm font-medium empty:hidden">
-			{number !== undefined && t`V${i18n.number(number)}`}
-		</span>
+		<Switcher
+			label={t`Version ${i18n.number(number)}, open versions`}
+			className="shrink-0 bg-muted px-2.5 font-medium text-foreground"
+			trigger={
+				<>
+					{readOnly && <LockIcon className="size-3.5 shrink-0" />}
+					<span>
+						{readOnly
+							? t`V${i18n.number(number)} · Read-only`
+							: t`V${i18n.number(number)}`}
+					</span>
+					<ChevronDownIcon className="size-4 shrink-0 text-foreground-secondary" />
+				</>
+			}
+			search={keepsHistory ? t`Filter versions` : undefined}
+			query={{ value: query, onValueChange: setQuery }}
+			groups={groups}
+			footer={[
+				...(keepsHistory
+					? [
+							{
+								label: t`Open History`,
+								Icon: HistoryIcon,
+								link: (
+									<Link
+										to="/projects/$project/networks/$name/versions"
+										params={{ project, name }}
+									/>
+								),
+							},
+						]
+					: []),
+				{ label: t`Make a copy…`, Icon: CopyIcon, link: null },
+			]}
+		/>
 	);
 }

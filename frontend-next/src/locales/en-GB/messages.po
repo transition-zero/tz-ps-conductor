@@ -48,6 +48,7 @@ msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
 
 #: src/features/shell/feedback-form.tsx
+#: src/features/shell/restore-version.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -71,6 +72,7 @@ msgstr "Column filter"
 msgid "Column filtered"
 msgstr "Column filtered"
 
+#: src/features/shell/crumbs.tsx
 #: src/features/shell/help-menu.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
@@ -89,6 +91,14 @@ msgstr "Composer"
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"
 msgstr "Contains"
+
+#: src/features/shell/restore-version.tsx
+msgid "Could not restore the version. Try again."
+msgstr "Could not restore the version. Try again."
+
+#: src/features/shell/crumbs.tsx
+msgid "Current version"
+msgstr "Current version"
 
 #: src/components/theme-toggle.tsx
 msgid "Dark"
@@ -129,6 +139,10 @@ msgstr "Feedback opened on GitHub"
 #: src/components/data-grid/locale-text.ts
 msgid "Filter input"
 msgstr "Filter input"
+
+#: src/features/shell/crumbs.tsx
+msgid "Filter versions"
+msgstr "Filter versions"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Filter…"
@@ -183,6 +197,10 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
+#: src/features/shell/crumbs.tsx
+msgid "Make a copy…"
+msgstr "Make a copy…"
+
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Map"
@@ -220,6 +238,10 @@ msgstr "Not found"
 msgid "Open {project}"
 msgstr "Open {project}"
 
+#: src/features/shell/crumbs.tsx
+msgid "Open History"
+msgstr "Open History"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
@@ -251,10 +273,26 @@ msgstr "Project {project}, switch project"
 msgid "Projects"
 msgstr "Projects"
 
+#: src/features/shell/crumbs.tsx
+msgid "Recent"
+msgstr "Recent"
+
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
 msgid "Report a bug"
 msgstr "Report a bug"
+
+#: src/features/shell/restore-version.tsx
+msgid "Restore"
+msgstr "Restore"
+
+#: src/features/shell/restore-version.tsx
+msgid "Restore this version…"
+msgstr "Restore this version…"
+
+#: src/features/shell/restore-version.tsx
+msgid "Restore v{from}?"
+msgstr "Restore v{from}?"
 
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
@@ -272,6 +310,10 @@ msgstr "Send feedback"
 #: src/features/shell/placeholder.tsx
 msgid "Solve"
 msgstr "Solve"
+
+#: src/features/shell/restore-version.tsx
+msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
+msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
@@ -294,10 +336,38 @@ msgstr "There is no page at this address."
 msgid "To"
 msgstr "To"
 
+#. placeholder {0}: i18n.number(version.version_number)
+#: src/features/shell/crumbs.tsx
+msgid "v{0}"
+msgstr "v{0}"
+
 #. placeholder {0}: i18n.number(number)
 #: src/features/shell/crumbs.tsx
 msgid "V{0}"
 msgstr "V{0}"
+
+#. placeholder {0}: i18n.number(number)
+#: src/features/shell/crumbs.tsx
+msgid "V{0} · Read-only"
+msgstr "V{0} · Read-only"
+
+#: src/features/shell/restore-version.tsx
+msgid "v{from} is saved as a new version on top of v{onto}. v{onto} stays in History."
+msgstr "v{from} is saved as a new version on top of v{onto}. v{onto} stays in History."
+
+#. placeholder {0}: i18n.number(restored.version_number)
+#: src/features/shell/restore-version.tsx
+msgid "v{from} restored as v{0}"
+msgstr "v{from} restored as v{0}"
+
+#. placeholder {0}: i18n.number(number)
+#: src/features/shell/crumbs.tsx
+msgid "Version {0}, open versions"
+msgstr "Version {0}, open versions"
+
+#: src/features/shell/crumbs.tsx
+msgid "viewing"
+msgstr "viewing"
 
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx

@@ -8,7 +8,9 @@ import {
 	CustomTable,
 	History,
 } from "@/ui/icons";
+import { useKeepsHistory } from "./keeps-history";
 import { useReadOnlyVersion } from "./read-only-version";
+import { RestoreVersion } from "./restore-version";
 
 function tabLinks(project: string, name: string, version: string | null) {
 	const params = { project, name };
@@ -64,26 +66,37 @@ export function NetworkTabs() {
 	const { t } = useLingui();
 	const { project = "", name = "" } = useParams({ strict: false });
 	const readOnly = useReadOnlyVersion();
+	const keepsHistory = useKeepsHistory();
 	const links = tabLinks(project, name, readOnly?.version_id ?? null);
 	const tabs = [
 		{ label: t`Overview`, Icon: CustomGauge, link: links.overview },
 		{ label: t`Map`, Icon: CustomMap, link: links.map },
 		{ label: t`Components`, Icon: CustomTable, link: links.components },
 		{ label: t`Visualisation`, Icon: CustomResults, link: links.visualisation },
-		{ label: t`History`, Icon: History, link: links.history },
+		...(keepsHistory
+			? [{ label: t`History`, Icon: History, link: links.history }]
+			: []),
 	];
 
 	return (
-		<nav
-			aria-label={t`Network`}
-			className="flex h-tab-row items-end gap-1 border-b px-3"
-		>
-			{tabs.map(({ label, Icon, link }) => (
-				<TabLink key={label} {...link}>
-					<Icon className="size-4 shrink-0" strokeWidth={1.75} />
-					{label}
-				</TabLink>
-			))}
-		</nav>
+		<div className="flex h-tab-row items-center gap-1 border-b px-3">
+			<nav aria-label={t`Network`} className="flex h-full items-end gap-1">
+				{tabs.map(({ label, Icon, link }) => (
+					<TabLink key={label} {...link}>
+						<Icon className="size-4 shrink-0" strokeWidth={1.75} />
+						{label}
+					</TabLink>
+				))}
+			</nav>
+			{readOnly && keepsHistory && (
+				<div className="ms-auto">
+					<RestoreVersion
+						project={project}
+						name={name}
+						version={readOnly.version_id}
+					/>
+				</div>
+			)}
+		</div>
 	);
 }
