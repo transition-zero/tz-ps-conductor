@@ -43,10 +43,6 @@ msgstr "Between"
 msgid "Blank"
 msgstr "Blank"
 
-#: src/features/shell/shell-not-found.tsx
-msgid "Broken light bulb"
-msgstr "Broken light bulb"
-
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
@@ -297,10 +293,6 @@ msgstr "Theme"
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
-
-#: src/features/shell/shell-not-found.tsx
-msgid "Try the switch"
-msgstr "Try the switch"
 
 #. placeholder {0}: i18n.number(number)
 #: src/features/shell/crumbs.tsx

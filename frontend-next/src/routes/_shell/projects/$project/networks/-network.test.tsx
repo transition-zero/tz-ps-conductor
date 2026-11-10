@@ -278,19 +278,12 @@ test("History on its own page is the one tab selected", async () => {
 	expect(selectedTabs()).toEqual(["History"]);
 });
 
-test("the not-found's bulb lights when clicked, and Go to Home leads home", async () => {
-	// Arrange
-	const user = userEvent.setup();
-	await renderWithRouter({ initialLocation: "/nowhere" });
-	const bulb = await screen.findByRole("button", { name: "Broken light bulb" });
-
+test("the not-found's Go to Home leads home", async () => {
 	// Act
-	await user.click(bulb);
+	await renderWithRouter({ initialLocation: "/nowhere" });
 
 	// Assert
-	expect(bulb).toHaveAttribute("data-lit");
-	expect(screen.getByRole("link", { name: "Go to Home" })).toHaveAttribute(
-		"href",
-		"/",
-	);
+	expect(
+		await screen.findByRole("link", { name: "Go to Home" }),
+	).toHaveAttribute("href", "/");
 });
