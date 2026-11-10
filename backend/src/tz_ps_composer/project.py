@@ -510,6 +510,7 @@ class Project:
             lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
             is_solved=record.version.status is NetworkStatus.SUCCEEDED,
             metadata=model.metadata,
+            snapshot_weightings=model.snapshot_weightings,
         )
 
     def _read_result_series(

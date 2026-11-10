@@ -204,6 +204,18 @@ class RunDriver(Protocol):
         self, measure: str, component_type: str, component: str
     ) -> None: ...
 
+    def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
+        """The derived value of ``expression``, worked out from the run, has one row:
+        ``values`` holds its value at each snapshot, or its one value where it does not vary
+        over time."""
+        ...
+
+    def confirm_derived_value_is_measure_total(
+        self, expression: str, measure: str, component_type: str, component: str
+    ) -> None:
+        """The derived value of ``expression`` is one value, the measure's total."""
+        ...
+
     def confirm_share(
         self,
         supply: Sequence[SeriesKey],

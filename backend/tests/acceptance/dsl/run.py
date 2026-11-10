@@ -24,6 +24,12 @@ _COMPONENT = re.compile(r'(?P<component_type>\w+) "(?P<name>[^"]+)"')
 
 _COMPONENT_TYPES = {"generator": "Generator", "load": "Load"}
 
+_BUILT_INS = frozenset({"capacity_factor", "curtailment"})
+"""Derived values PyPSA reports as statistics, which a scenario can name as it names a
+measure."""
+
+_COLLAPSED_MEASURE = re.compile(r"(?P<function>\w+)\((?P<measure>\w+)\)")
+
 _OUTPUTS: Mapping[str, tuple[SeriesKey, ...]] = {
     "wind": (("Generator", "wind", "p"),),
     "load": (("Load", "demand", "p"),),
@@ -106,6 +112,9 @@ class RunDsl:
     def confirm_measure_matches_reference(
         self, measure: str, component: str, template: str
     ) -> None:
+        if measure in _BUILT_INS:
+            self.confirm_derived_value_matches_reference(measure, component, template)
+            return
         component_type, name = _parse_component(component)
         values = _get_reference(template).measures.get((measure, component_type, name))
         if values is None:
@@ -114,6 +123,32 @@ class RunDsl:
 
     def confirm_measure_sums_to_total(self, measure: str, component: str) -> None:
         self._driver.confirm_measure_sums_to_total(measure, *_parse_component(component))
+
+    def confirm_derived_value_matches_reference(
+        self, built_in: str, component: str, template: str
+    ) -> None:
+        component_type, name = _parse_component(component)
+        values = _get_reference(template).derived_values.get((built_in, component_type, name))
+        if values is None:
+            raise ValueError(f"template {template!r} records no {built_in} of {component}")
+        self._driver.confirm_derived_value_matches(
+            f"{built_in}({_build_selection(component_type, name)})", values
+        )
+
+    def confirm_derived_value_is_measure_total(
+        self, expression: str, component: str, measure: str, measured: str
+    ) -> None:
+        """``expression`` applies a function to a measure, as ``sum(supply)``, and the
+        derived value reads that measure of ``component``."""
+        parsed = _COLLAPSED_MEASURE.fullmatch(expression)
+        if parsed is None:
+            raise ValueError(f"{expression!r} applies no function to a measure")
+        selection = _build_selection(*_parse_component(component))
+        self._driver.confirm_derived_value_is_measure_total(
+            f"{parsed['function']}({parsed['measure']}({selection}))",
+            measure,
+            *_parse_component(measured),
+        )
 
     def confirm_idle_snapshots(self, generator: str, count: int) -> None:
         self._driver.confirm_idle_snapshots(generator, count)
@@ -142,6 +177,10 @@ class RunDsl:
 
 def _get_reference(template: str) -> Reference:
     return TEMPLATES[template].reference
+
+
+def _build_selection(component_type: str, name: str) -> str:
+    return f'{component_type}["{name}"]'
 
 
 def _parse_component(component: str) -> tuple[str, str]:

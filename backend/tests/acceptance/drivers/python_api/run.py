@@ -10,6 +10,7 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     OBJECTIVE,
+    DerivedValue,
     JobStatus,
     RunValuesQuery,
 )
@@ -89,6 +90,15 @@ class PythonRunDriver:
         found, total = self._read_measure(measure, component_type, component)
         confirm_sums_to_total(f"{measure} of {component_type} {component!r}", found, total)
 
+    def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
+        confirm_values(repr(expression), self._calculate_derived_value(expression), values)
+
+    def confirm_derived_value_is_measure_total(
+        self, expression: str, measure: str, component_type: str, component: str
+    ) -> None:
+        _, total = self._read_measure(measure, component_type, component)
+        confirm_values(repr(expression), self._calculate_derived_value(expression), [total])
+
     def confirm_share(
         self,
         supply: Sequence[SeriesKey],
@@ -164,6 +174,23 @@ class PythonRunDriver:
                 f"found {groups}"
             )
         return [value for value in groups[0].values if value is not None], groups[0].total
+
+    def _calculate_derived_value(self, expression: str) -> list[float]:
+        if self._project is None:
+            raise AssertionError("expected a solved network, found none")
+        results = self._project.calculate_derived_values(
+            self._network,
+            version_id=self._get_solved().version,
+            derived_values=[DerivedValue(name="checked", expression=expression)],
+        )
+        (result,) = results.results
+        cells = result.cells
+        if cells is None or len(cells.values) != 1 or not cells.is_held.all():
+            raise AssertionError(
+                f"expected {expression!r} to hold one row of values, found {cells} "
+                f"with the problem {result.problem}"
+            )
+        return [float(value) for value in cells.values[0]]
 
     def _read_outputs(self, keys: Sequence[SeriesKey]) -> list[list[float]]:
         solved = self._get_solved()

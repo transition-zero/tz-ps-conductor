@@ -49,6 +49,7 @@ _CURTAILED_TYPES = (_GENERATOR, "Link", "Store")
 _PER_UNIT_LIMIT = "p_max_pu"
 _SOLVED_CAPACITY = "p_nom_opt"
 _DISPATCH = "p"
+_GENERATORS_WEIGHTING = "generators"
 _CURTAILMENT_ATTRIBUTES = (_PER_UNIT_LIMIT, _SOLVED_CAPACITY, _DISPATCH)
 """``curtailment`` is a PyPSA built-in: with no selection it reads every component of each
 of ``_CURTAILED_TYPES`` that declares all of these attributes, and a selection of a type
@@ -96,13 +97,20 @@ class ValueSource(ConstraintLookup, Protocol):
 
     @property
     def timestep_weights(self) -> FloatGrid:
-        """The weighting of each timestep, which a sum over time multiplies by."""
+        """The hours each timestep stands for, which a sum over time multiplies by. Each
+        measure is already weighted, so a source holding weighted measures must answer 1
+        here, or a sum over time of a measure is weighted twice."""
         ...
 
     @property
     def objective(self) -> float | None:
         """The solve's whole objective, any constant the framework holds apart included;
         None where the version holds none."""
+        ...
+
+    def build_snapshot_weighting(self, name: str) -> FloatGrid:
+        """The named snapshot weighting at each timestep, 1 at every timestep where the
+        version holds none of that name."""
         ...
 
     def read_values(
@@ -217,7 +225,8 @@ class _Calculation:
     def _build_call(self, node: Call) -> Cells:
         match node.function:
             case "total_timestep_weight":
-                return _build_scalar(float(self._source.timestep_weights.sum()), is_held=True)
+                total = float(self._source.build_snapshot_weighting(_GENERATORS_WEIGHTING).sum())
+                return _build_scalar(total, is_held=True)
             case "objective":
                 objective = self._source.objective
                 return _build_scalar(objective or 0.0, is_held=objective is not None)
@@ -337,7 +346,7 @@ class _Calculation:
     def _build_built_in(self, function: str, selection: Selection | None, call: Call) -> Cells:
         match function:
             case "capacity_factor":
-                weight = float(self._source.timestep_weights.sum())
+                weight = float(self._source.build_snapshot_weighting(_GENERATORS_WEIGHTING).sum())
                 capacity = self._read_measure(_OPTIMAL_CAPACITY, selection)
                 return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, weight)
             case "market_value":
@@ -409,7 +418,7 @@ class _Calculation:
         dispatch = build_quantity(_DISPATCH)
         values = (
             available.values * capacity.values - dispatch.values
-        ) * self._source.timestep_weights[np.newaxis, :]
+        ) * self._source.build_snapshot_weighting(_GENERATORS_WEIGHTING)[np.newaxis, :]
         is_held = available.is_held & capacity.is_held & dispatch.is_held
         return _build_with_values(dispatch, values, is_held)
 

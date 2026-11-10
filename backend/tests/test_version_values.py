@@ -24,3 +24,38 @@ def test_read_values_finds_a_series_stored_under_another_casing() -> None:
     # Assert
     assert grid.tolist() == [[3.0, 4.0]]
     assert is_held.tolist() == [[True, True]]
+
+
+def test_a_snapshot_weighting_is_the_version_s_and_1_where_it_holds_none() -> None:
+    # Arrange
+    values = VersionValues(
+        MagicMock(),
+        timestep_count=2,
+        read_series=MagicMock(),
+        read_run_values=MagicMock(),
+        snapshot_weightings={"generators": (3.0, 1.0)},
+    )
+
+    # Act
+    generators = values.build_snapshot_weighting("generators")
+    objective = values.build_snapshot_weighting("objective")
+
+    # Assert
+    assert (generators.tolist(), objective.tolist()) == ([3.0, 1.0], [1.0, 1.0])
+
+
+def test_the_timestep_weights_stay_1_on_a_weighted_version() -> None:
+    # Arrange
+    values = VersionValues(
+        MagicMock(),
+        timestep_count=2,
+        read_series=MagicMock(),
+        read_run_values=MagicMock(),
+        snapshot_weightings={"generators": (3.0, 3.0), "objective": (3.0, 3.0)},
+    )
+
+    # Act
+    weights = values.timestep_weights
+
+    # Assert
+    assert weights.tolist() == [1.0, 1.0]

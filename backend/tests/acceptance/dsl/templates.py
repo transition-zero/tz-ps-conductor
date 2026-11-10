@@ -30,6 +30,9 @@ class Reference:
     type and the component's name."""
     constrained_objectives: Mapping[tuple[str, ...], float] = field(default_factory=dict)
     """The objective with custom constraints added, keyed by the constraints' names."""
+    derived_values: Mapping[tuple[str, str, str], tuple[float, ...]] = field(default_factory=dict)
+    """Each built-in derived value of a component, keyed as ``measures`` is: its value at
+    each snapshot, or its one value where it does not vary over time."""
 
 
 @dataclass(frozen=True)
@@ -128,7 +131,9 @@ def _update(component: TemplateComponent, **attributes: object) -> TemplateCompo
 # the snapshot weighting decision 6 of `docs/specs/2026-11-06-snapshot-weightings-design.md`
 # gives it; `opex` is that for each of its `cost_types`, summed. A constrained objective
 # adds the constraint through `extra_functionality` as linopy rows written by hand, each
-# sum over snapshots weighted by the generators weighting.
+# sum over snapshots weighted by the generators weighting. A derived value is its
+# `n.statistics` call with `round=0`: `capacity_factor()` as it stands, and
+# `curtailment(groupby_time=False)` times the generators weighting.
 
 _THREE_HOURLY_EXPANSION = BuiltTemplate(
     framework="PyPSA",
@@ -136,7 +141,13 @@ _THREE_HOURLY_EXPANSION = BuiltTemplate(
     spacing_hours=3,
     weightings=_THREE_HOURS,
     components=_EXPANSION_COMPONENTS,
-    reference=Reference(objective=78978.37904491925),
+    reference=Reference(
+        objective=78978.37904491925,
+        derived_values={
+            ("capacity_factor", "Generator", "wind"): (0.5125,),
+            ("curtailment", "Generator", "wind"): (0.0,) * 8,
+        },
+    ),
 )
 
 _THREE_HOURLY_CO2_LIMIT = BuiltTemplate(

@@ -71,6 +71,9 @@ class _Source:
     def objective(self) -> float | None:
         return 1234.5
 
+    def build_snapshot_weighting(self, name: str) -> npt.NDArray[np.float64]:
+        return np.ones(2)
+
     def read_values(
         self,
         component_type: str,
@@ -110,6 +113,14 @@ class _WeightedSource(_Source):
     @property
     def timestep_weights(self) -> npt.NDArray[np.float64]:
         return np.full(2, 3.0)
+
+
+class _GeneratorsWeightedSource(_Source):
+    """The generators weighting is 3 and 1; every other weighting is 1, and the measures
+    are already weighted, so a sum over time weights by 1."""
+
+    def build_snapshot_weighting(self, name: str) -> npt.NDArray[np.float64]:
+        return np.array([3.0, 1.0]) if name == "generators" else np.ones(2)
 
 
 def _calculate(
@@ -375,3 +386,45 @@ def test_where_s_two_values_align_by_name_with_each_other() -> None:
 
     # Assert
     assert found == (("wind",), [[0.0, 20.0]])
+
+
+def test_a_capacity_factor_divides_by_the_hours_of_the_generators_weighting() -> None:
+    # Act
+    found = _calculate("capacity_factor(Generator)", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[None], [0.175]])
+
+
+def test_the_total_timestep_weight_sums_the_generators_weighting() -> None:
+    # Act
+    found = _calculate("total_timestep_weight()", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (None, [[4.0]])
+
+
+def test_curtailment_counts_each_snapshot_by_the_generators_weighting() -> None:
+    # Act
+    found = _calculate("curtailment()", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind", "line"), [[90.0, 10.0], [30.0, 0.0], [9.0, 6.0]])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("sum(supply(Generator), over=time)", (("gas", "wind"), [[3.0], [7.0]])),
+        ("mean(supply(Generator), over=time)", (("gas", "wind"), [[1.5], [3.5]])),
+        ("count(supply(Generator), over=time)", (("gas", "wind"), [[2.0], [2.0]])),
+    ],
+)
+def test_a_function_over_time_of_a_measure_does_not_weight_it_again(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == expected
