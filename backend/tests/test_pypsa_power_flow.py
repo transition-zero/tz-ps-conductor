@@ -20,6 +20,7 @@ from tz_ps_models import (
 )
 from tz_ps_pypsa.methods import PF
 from tz_ps_runner import JobStatus, SolveRun
+from tz_ps_testing.paths import BACKEND
 
 from tests.support.solved_values import values_of
 from tests.support.waits import wait_until
@@ -120,6 +121,29 @@ def test_a_power_flow_no_timestep_of_which_converges_fails() -> None:
     assert outcome.failure_reason is FailureReason.SOLVER_ERROR
     assert outcome.detail is not None
     assert "converged at no timestep" in outcome.detail
+
+
+def test_a_power_flow_on_dc_buses_joined_by_lines_fails_naming_them() -> None:
+    # Arrange
+    network = Network.load_network_file(
+        tz_ps_pypsa.FRAMEWORK_NAME,
+        BACKEND / "tests" / "fixtures" / "pypsa_examples" / "ac_dc_meshed.nc",
+        name="meshed",
+    )
+    Project.create("acme").save_network(network, title="v1")
+
+    # Act
+    job = network.solve(method=PF)
+    _finish(job)
+
+    # Assert
+    outcome = job.find_outcome()
+    assert outcome is not None
+    assert job.get_status() is JobStatus.FAILED
+    assert outcome.failure_reason is FailureReason.INVALID
+    assert outcome.detail is not None
+    assert "DC buses joined by lines" in outcome.detail
+    assert "'Norwich DC'" in outcome.detail
 
 
 def test_a_power_flow_takes_its_tolerance_from_the_run() -> None:

@@ -90,6 +90,7 @@ def solve_power_flow(request: SolveRequest, limits: SolveLimits | None) -> None:
 
 def _run_pf(network: pypsa.Network, arguments: Mapping[str, Any]) -> _Convergence:
     """A timestep converged when it converged in every sub-network."""
+    _validate_no_dc_lines(network)
     result = network.pf(**arguments)
     by_sub_network = result["converged"].fillna(False).astype(bool)
     converged = by_sub_network.all(axis=1)
@@ -100,6 +101,25 @@ def _run_pf(network: pypsa.Network, arguments: Mapping[str, Any]) -> _Convergenc
         timestep_count=len(converged),
         max_error=float(largest) if math.isfinite(largest) else None,
     )
+
+
+def _validate_no_dc_lines(network: pypsa.Network) -> None:
+    """PyPSA builds the admittance matrix only for an AC sub-network, yet solves every
+    sub-network of more than one bus with it, so a sub-network of DC buses fails with an
+    `AttributeError`."""
+    network.determine_network_topology()
+    sub_networks = network.c.sub_networks.static
+    joined: list[str] = []
+    for sub_network in sub_networks.loc[sub_networks["carrier"] != "AC", "obj"]:
+        buses = sub_network.buses_i()
+        if len(buses) > 1:
+            joined.extend(str(bus) for bus in buses)
+    if joined:
+        listed = ", ".join(repr(bus) for bus in joined)
+        raise SolveError(
+            FailureReason.INVALID,
+            detail=f"PyPSA's power flow cannot solve DC buses joined by lines: {listed}",
+        )
 
 
 def _build_metadata(convergence: _Convergence) -> dict[str, MetadataValue]:
