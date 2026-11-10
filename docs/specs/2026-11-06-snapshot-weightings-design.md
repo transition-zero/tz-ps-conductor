@@ -320,6 +320,7 @@ A derived value can add up, average or count an output attribute over time. Deci
 - **Money over time.** In the context of `mean` and `count` over time of `opex` and `revenue`, facing PyPSA weighting money by `objective` and charging a start-up or a shut-down once, however many hours its snapshot stands for, we decided for the `objective` weighting for money, with the start-ups and shut-downs in a mean of `opex` divided by the number of snapshots and worked out when the value is read, from the solved `start_up` and `shut_down` and their costs, and neglected the `generators` weighting for every measure (it misses PyPSA on any network whose two weightings differ) and storing that part of `opex` as a measure of its own (it changes the stored measures of sub-issues 5 and 6), to achieve PyPSA's `groupby_time="mean"` exactly, accepting that PyPSA's rule for `opex` is written in two places, the solver and `tz_ps_expressions`.
 - **`hours()`.** In the context of the `hours()` function the expressions design promises, facing that it does not exist yet, we decided for leaving it out of this epic, and neglected adding it now, to achieve a sub-issue that only fixes wrong answers, accepting that `hours()` waits for its own issue.
 - **A row's total.** In the context of the total of each row of a derived value, facing that the API adds power values with no weighting, we decided for working it out in `tz_ps_expressions`, and neglected keeping it in `tz_ps_http`, to achieve the same total from the Python API and from HTTP, accepting that the Python API's result gains a total.
+- **A bus's load-weighted price.** In the context of a bus price averaged over time, facing PyPSA's `prices(weighting="load")` weighting each snapshot by the `objective` weighting and by all that the bus withdraws, which no derived value can write because a sum over time of a power takes the `generators` weighting, we decided for a stored bus measure, `load_weighted_price` in currency/MWh, copied from that statistic when the solve ends, and neglected a weighting keyword in the grammar (the modeller must know the rule and add up every withdrawal at the bus) and recording a known difference (the weightings gap stays open), to achieve PyPSA's load-weighted price exactly, accepting a new measure in the contract and the frontend's list of results, and that a measures query or a sum over components that groups buses adds their prices until a follow-up weights each bus as PyPSA's `prices(groupby=...)` does.
 
 Sub-issue 11 (#1743) builds this. Decided by @jed72 on 2026-11-10.
 
@@ -392,6 +393,7 @@ Each template is a small PyPSA network in `dsl/templates.py`, with its PyPSA ref
 | `three-hourly pipeline` | Link `pipeline` with `delay` 6, 8 snapshots weighted 3 | objective |
 | `varying weightings` | one bus, extendable gas and wind, and a load and wind availability that change at each of 6 snapshots; generators weighting 1, 2, 3, 1, 4, 2 and objective weighting 3, 1, 2, 4, 1, 2, so neither is a multiple of the other | objective with the `wind share` constraint |
 | `unequal weightings` | 8 snapshots with objective 2, generators 3 and stores 4; a committable generator `gas` with start-up, shut-down and stand-by costs; a store; a load that makes `gas` start twice | each measure's total and per-snapshot values, and each bus price |
+| `committable link` | a fuel bus and an electricity bus, a committable Link `turbine` with start-up and shut-down costs, wind, a load and a backup generator; 6 snapshots with the weightings of `varying weightings` | objective, and the mean opex of `turbine` |
 | `national scale` (Calliope) | the committed fixture `backend/tests/fixtures/calliope/national_scale.nc` | none |
 
 Fixtures the support code gains:
@@ -886,7 +888,9 @@ Feature: Reductions over time count the hours each snapshot stands for
   On a network whose snapshots stand for more than 1 hour, the result counts
   those hours, as the solve and the custom constraints do. Money, opex and revenue,
   counts the hours of the objective weighting and every other value the hours of the
-  generators weighting, as PyPSA's statistics do.
+  generators weighting, as PyPSA's statistics do. A bus's load-weighted price is
+  PyPSA's: each snapshot's price weighted by the objective weighting and by all that
+  the bus withdraws.
 
   Scenario: A sum over time of a power is an energy
     Given a project with the "three-hourly expansion" network
@@ -940,6 +944,21 @@ Feature: Reductions over time count the hours each snapshot stands for
     When the modeller solves the network
     Then the derived value "mean(opex)" of generator "gas" is PyPSA's mean opex of generator "gas"
 
+  Scenario: A mean over time of a committable link's opex counts each start-up and shut-down once
+    Given a project with the "committable link" network
+    When the modeller solves the network
+    Then the derived value "mean(opex)" of link "turbine" is PyPSA's mean opex of link "turbine"
+
+  Scenario Outline: A bus's load-weighted price is PyPSA's load-weighted price
+    Given a project with the "<network>" network
+    When the modeller solves the network
+    Then the derived value "load_weighted_price" of bus "electricity" is PyPSA's for the "<network>" network
+
+    Examples:
+      | network            |
+      | varying weightings |
+      | unequal weightings |
+
   Scenario: A count over time of money gives the hours of the objective weighting
     Given a project with the "unequal weightings" network
     When the modeller solves the network
@@ -952,7 +971,7 @@ Feature: Reductions over time count the hours each snapshot stands for
     Then the derived value "supply - p" of generator "wind" is refused, because it adds an energy to a power
 ```
 
-The reference values are PyPSA's own statistics on the templates built and solved as for sub-issue 5, with `round=0`: `supply()`, `revenue()` and `withdrawal()`, `supply(groupby_time="mean")`, `withdrawal(groupby_time="mean")`, `revenue(groupby_time="mean")` and `opex(groupby_time="mean")`, and `prices(weighting="time")`. A count is the summed weighting that PyPSA's mean of the same value divides by, because PyPSA has no count: 13 hours on `varying weightings`, and on `unequal weightings` 16 for money and 24 for a power. "A sum over time of an energy times a price is counted once" passes before this sub-issue; it fails if every sum is weighted.
+The reference values are PyPSA's own statistics on the templates built and solved as for sub-issue 5, with `round=0`: `supply()`, `revenue()` and `withdrawal()`, `supply(groupby_time="mean")`, `withdrawal(groupby_time="mean")`, `revenue(groupby_time="mean")` and `opex(groupby_time="mean")`, on `committable link` `opex(groupby_time="mean")` of the Link, and `prices(weighting="time")` and `prices(weighting="load")`. On `unequal weightings` the load-weighted price is 36.0993, where the load alone gives 37.6246, because the battery's charging counts as withdrawal. A count is the summed weighting that PyPSA's mean of the same value divides by, because PyPSA has no count: 13 hours on `varying weightings`, and on `unequal weightings` 16 for money and 24 for a power. "A sum over time of an energy times a price is counted once" passes before this sub-issue; it fails if every sum is weighted.
 
 ## Sub-issues
 
@@ -968,7 +987,7 @@ The reference values are PyPSA's own statistics on the templates built and solve
 | 8 | #1534 **Show and set snapshot weightings on the time axis** (decisions 2 and 5) | M | 3 |
 | 9 | #1535 **Close coverage gap 1**: remove the hand-scaling workaround from the 13 notebooks, compare with PyPSA, update `COVERAGE.md`, add the CI job for the 7 notebooks of decision 11 | M | 5 |
 | 10 | #1736 **Fix derived values on a network with snapshot weightings**: `capacity_factor`, `curtailment` and sums over time of a measure (decision 6) | M | 6 |
-| 11 | #1743 **Count hours in derived values' reductions over time**: `sum`, `mean` and `count` of output attributes, and each row's total (decision 16) | M | 10 |
+| 11 | #1743 **Count hours in derived values' reductions over time**: `sum`, `mean` and `count` of output attributes, each row's total, and a bus's load-weighted price (decision 16) | M | 10 |
 
 Sub-issues 4 and 5 together close #1025.
 
