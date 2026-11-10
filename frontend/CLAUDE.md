@@ -78,6 +78,8 @@ Change a row there and in this table together.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`; tests
   import `gridTestId` from `#/lib/data-grid/testing`.
 - `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.
+- `@xyflow/*` is imported only under `src/lib/flow/`, and a graph elsewhere is a
+  `FlowGraph`.
 
 ## The SDK
 
@@ -217,6 +219,7 @@ them is a review finding. Paths are under `src/`.
 | An error banner, not a hand-made `role="alert"` box | `Alert variant="destructive"` | `ui/components/alert` |
 | A link inside text | `text-link` | `ui/styles.css` |
 | A page section and its heading | `PageSection`, `SectionLabel`, `PageBody` | `ui/components/page-header` |
+| Previous and Next over pages counted from 1, each off at its end and Next off while the count is unknown; a range text, the page's position, and a step that names the buttons | `Pager` | `ui/components/pager` |
 | A count with its noun | `plural`, `formatCount` | `lib/format-number` |
 | A draft's list of changes | `ChangeList`, `ChangeRow`, `OpBadge` | `features/components/change-list` |
 | A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen` | `features/explorer/tree` |
@@ -237,6 +240,7 @@ them is a review finding. Paths are under `src/`.
 | The measures a run's results still wait on, and those they cannot have, with why | `StillComputing`, `Unavailable` | `features/runs/still-computing` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |
+| A workflow run's status as a pill | `WorkflowRunPill` | `features/workflow-runs/workflow-run-status` |
 | Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
 | A network's runs, every page; the earlier succeeded run of a version's inputs with the same solve options | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
 | A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
@@ -259,6 +263,7 @@ them is a review finding. Paths are under `src/`.
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
 | A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; the series CSV reader both dialogs use, `readSeriesTable`; one series by its own labels, `fitSeries` | `features/series/fit` |
+| A read-only graph of boxes, notes and groups, each placed below the one before it, a group's columns side by side inside it, a link drawn beside the column; a box or group with lines expands to show each value in full | `FlowGraph`, `FlowItem`, `FlowLink` | `lib/flow/flow-graph`, `flow-layout` |
 | A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a `highlight` band over a range of steps, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |

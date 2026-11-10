@@ -292,7 +292,7 @@ components:
 
     Project:
       type: object
-      required: [name, created_at, updated_at]
+      required: [name, created_at, updated_at, network_count, last_updated_at]
       properties:
         name: {type: string, minLength: 1}
         description: {type: string}
@@ -307,6 +307,16 @@ components:
             When the project was last written. Whole seconds on a git-backed
             warehouse, so a project described within a second of its creation
             reports the two times as equal.
+        network_count:
+          type: integer
+          minimum: 0
+          description: How many networks the project holds.
+        last_updated_at:
+          type: string
+          format: date-time
+          description: >-
+            The later of `updated_at` and the `updated_at` of each of the
+            project's networks. A network's save does not move `updated_at`.
 
     ProjectCreate:
       type: object
@@ -347,7 +357,7 @@ components:
 
     Network:
       type: object
-      required: [project, name, framework, created_at]
+      required: [project, name, framework, created_at, updated_at]
       properties:
         project: {type: string}
         name: {type: string}
@@ -356,6 +366,13 @@ components:
           type: string
           format: date-time
           description: When the network's first version was recorded.
+        updated_at:
+          type: string
+          format: date-time
+          description: >-
+            When the version this body reports was recorded, whether a person
+            saved it or a solve wrote it. An unversioned warehouse keeps one
+            version, so there it stays `created_at`.
         version_id:
           type: [string, 'null']
           description: >-
@@ -1604,6 +1621,44 @@ components:
         items:
           type: array
           items: {$ref: '#/components/schemas/Network'}
+
+    NetworkSummary:
+      type: object
+      required:
+        [project, name, framework, created_at, updated_at, version_id,
+         component_counts, snapshot_count]
+      description: >-
+        A network as `Network` reports its current version, without its time axis,
+        metadata, constraints or derived values.
+      properties:
+        project: {type: string}
+        name: {type: string}
+        framework: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        version_id: {type: string}
+        component_counts:
+          type: object
+          additionalProperties: {type: integer, minimum: 1}
+          description: >-
+            How many components the network holds of each type, keyed by the
+            type's url token. A type it holds none of is absent, as is one the
+            framework does not declare.
+        snapshot_count:
+          type: integer
+          minimum: 0
+          description: How many labels the network's time axis holds.
+
+    NetworkSummaryPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/NetworkSummary'}
+        total: {type: integer}
+        limit: {type: integer}
+        offset: {type: integer}
 
     ExtendedFloat:
       description: A numeric field that can also carry an unbounded or unset sentinel. A plain
@@ -2871,6 +2926,279 @@ components:
         limit: {type: integer}
         offset: {type: integer}
 
+    WorkflowRunGraph:
+      type: object
+      description: >-
+        The workflow of a run, read from the code that the run stored. A run that the
+        server held before runs recorded their project and their workflow name answers
+        `null` for `name` and `project`.
+      required: [id, name, project, code, workflow, step_descriptions, values]
+      properties:
+        id: {type: string}
+        name:
+          type: [string, 'null']
+          description: The name of the workflow, as the notebook gave it.
+        project:
+          type: [string, 'null']
+          description: >-
+            The name of the project that the run named when it started; `_unassigned`
+            for the unassigned project.
+        code:
+          type: string
+          description: The Python module that the run stored and runs, as text.
+        workflow: {$ref: '#/components/schemas/WorkflowForm'}
+        step_descriptions:
+          type: object
+          description: >-
+            The description of each step that the workflow calls, by its step name, as
+            this server installs the step.
+          additionalProperties: {$ref: '#/components/schemas/WorkflowStepDescription'}
+        values:
+          type: object
+          description: >-
+            The value of each variable that the run started with, a default included,
+            by variable name, as the run stored it. A `NetworkRef` holds the version
+            that the run pinned.
+          additionalProperties: true
+
+    WorkflowForm:
+      type: object
+      description: >-
+        One workflow as a tree of nodes. Two calls that give the same arguments, by
+        position or by keyword, have one form.
+      required: [name, variables, steps]
+      properties:
+        name: {type: string}
+        variables:
+          type: array
+          items: {$ref: '#/components/schemas/WorkflowVariable'}
+        steps:
+          type: array
+          description: The nodes of the workflow, in the order that they run.
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+
+    WorkflowVariable:
+      type: object
+      required: [name, type]
+      properties:
+        name: {type: string}
+        type:
+          type: string
+          description: >-
+            The name of the type of the variable: `NetworkRef`, `bool`, `int`, `float`,
+            `str`, or the name of an Enum of a step package.
+        default:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: Absent when the variable has no default.
+
+    WorkflowNode:
+      description: >-
+        One node of a workflow. `kind` tells the four kinds apart.
+      oneOf:
+        - $ref: '#/components/schemas/WorkflowStepNode'
+        - $ref: '#/components/schemas/WorkflowConditionNode'
+        - $ref: '#/components/schemas/WorkflowLoopUntilNode'
+        - $ref: '#/components/schemas/WorkflowFinishedWhenNode'
+      discriminator:
+        propertyName: kind
+        mapping:
+          step: '#/components/schemas/WorkflowStepNode'
+          condition: '#/components/schemas/WorkflowConditionNode'
+          loop_until: '#/components/schemas/WorkflowLoopUntilNode'
+          finished_when: '#/components/schemas/WorkflowFinishedWhenNode'
+
+    WorkflowStepNode:
+      type: object
+      description: >-
+        A call of one step. The arguments are bound to the signature of the step, so
+        each argument has the name of its parameter, in the order of the signature,
+        and a parameter that the call does not give is absent.
+      required: [kind, id, step]
+      properties:
+        kind: {type: string, const: step}
+        id: {type: string}
+        step:
+          type: string
+          description: The name of the step, such as `workflow.solve`.
+        input:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            What the step reads through its first parameter. Absent when the step reads
+            what it reads by default: the output of the node before it, the input of
+            the pass for the first step of a loop body, or the input of the condition
+            for the first step of a branch.
+        keywords:
+          type: object
+          description: >-
+            Every other argument of the call, by the name of its parameter. Each entry
+            of a `**` parameter has its own name, and the members of a `*` parameter are
+            one array. Absent when the call gives no other argument.
+          additionalProperties: {$ref: '#/components/schemas/WorkflowValue'}
+
+    WorkflowConditionNode:
+      type: object
+      description: >-
+        A test that runs `then` when it holds, and `otherwise` when it does not. An
+        empty branch gives the input of the condition.
+      required: [kind, id, condition, then, otherwise]
+      properties:
+        kind: {type: string, const: condition}
+        id: {type: string}
+        condition: {$ref: '#/components/schemas/WorkflowValue'}
+        then:
+          type: array
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+        otherwise:
+          type: array
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+
+    WorkflowLoopUntilNode:
+      type: object
+      description: >-
+        A loop that runs its body once for each pass, until its finished-when test
+        holds or the loop reaches its pass limit. Its first pass reads the output of
+        the node before the loop.
+      required: [kind, id, max_passes, on_limit, body]
+      properties:
+        kind: {type: string, const: loop_until}
+        id: {type: string}
+        max_passes:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: The pass limit, an integer or a `$var` reference.
+        on_limit: {$ref: '#/components/schemas/OnLimit'}
+        body:
+          type: array
+          description: The nodes of one pass. One of them is the finished-when test.
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+
+    WorkflowFinishedWhenNode:
+      type: object
+      description: >-
+        The test that ends a loop. When `condition` holds, the pass ends and the loop
+        gives `value`.
+      required: [kind, condition, value]
+      properties:
+        kind: {type: string, const: finished_when}
+        condition: {$ref: '#/components/schemas/WorkflowValue'}
+        value: {$ref: '#/components/schemas/WorkflowValue'}
+
+    OnLimit:
+      type: string
+      description: >-
+        What a loop does at its pass limit. `stop` ends the run as `not_converged`, and
+        `continue` gives the last pass's output to the nodes after the loop.
+      enum: [stop, continue]
+
+    WorkflowValue:
+      type: [object, array, string, number, boolean, 'null']
+      description: |
+        A value of a workflow, as JSON. A plain value is plain JSON: a pydantic model
+        is an object of the fields that do not hold their default, an Enum member is
+        its value, and the key of an object is always a string that does not start
+        with `$`. Every other value is an object with one key that starts with `$`:
+
+          * `{"$var": <name>}`: the value of a variable.
+          * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
+            step, or a field of it.
+          * `{"$loop_input": {}}`: the input of the current pass of a loop.
+          * `{"$set": <value>}`, `{"$add": <value>}`, `{"$scale": <value>}`: a change
+            of one value of a component.
+          * `{"$compare": {"left": <value>, "operator": <one of <, <=, >, >=, ==, !=>,
+            "right": <value>}}`: a comparison.
+          * `{"$all": [<condition>, ...]}`, `{"$any": [<condition>, ...]}` and
+            `{"$not": <condition>}`: conditions joined.
+
+        A reference in a condition, such as `{"$output": "solve", "attributes":
+        ["is_feasible"]}`, holds when its value is true.
+
+    WorkflowStepDescription:
+      type: object
+      required: [version, label, group, description]
+      properties:
+        version:
+          type: integer
+          description: The version of the step that this server installs.
+        label:
+          type: [string, 'null']
+          description: A short name for a node. Null when the step has none.
+        group:
+          type: [string, 'null']
+          description: The group of steps that the step is in, such as `Model`.
+        description:
+          type: [string, 'null']
+          description: One sentence that tells a modeller what the step does.
+
+    WorkflowRunNodes:
+      type: object
+      description: >-
+        The status of the run, of each node of its graph, and of each pass of each
+        loop.
+      required: [status, nodes, passes]
+      properties:
+        status: {$ref: '#/components/schemas/WorkflowRunStatus'}
+        nodes:
+          type: array
+          description: >-
+            One entry for each step, loop and condition, for each pass of the loops
+            around it, in the order of the graph. A finished-when test has no entry. A
+            loop that has not started gives its body for pass 1.
+          items: {$ref: '#/components/schemas/WorkflowRunNode'}
+        passes:
+          type: array
+          description: >-
+            One entry for each pass that `nodes` gives a loop. A pass comes before the
+            passes of a loop inside it.
+          items: {$ref: '#/components/schemas/WorkflowRunPass'}
+
+    WorkflowRunNode:
+      type: object
+      required: [step_key, step_id, passes, status, detail]
+      properties:
+        step_key:
+          type: string
+          description: >-
+            The key of the node in this pass, as `raise-loop/2/solve`. A step or a loop
+            that started has an entry with this key in the steps of the run.
+        step_id: {type: string}
+        passes:
+          type: array
+          description: The pass of each loop around the node, the outer loop first.
+          items: {type: integer}
+        status: {$ref: '#/components/schemas/NodeStatus'}
+        detail:
+          type: [string, 'null']
+          description: >-
+            The reason of a failed or an infeasible node. Null for every other status.
+
+    WorkflowRunPass:
+      type: object
+      required: [loop_key, passes, status, detail]
+      properties:
+        loop_key:
+          type: string
+          description: The step key of the loop.
+        passes:
+          type: array
+          description: >-
+            The pass of each loop around the loop, the outer loop first, and then the
+            number of this pass: the `passes` of each node in the pass.
+          items: {type: integer}
+        status: {$ref: '#/components/schemas/NodeStatus'}
+        detail:
+          type: [string, 'null']
+          description: >-
+            The reason of the first node with the status of the pass, or of the loop.
+            Null unless the status is `failed` or `infeasible`.
+
+    NodeStatus:
+      type: string
+      description: >-
+        Each value of `StepStatus`, and two more. `not_started` is a node that the run
+        did not reach yet, or did not reach before it ended. `skipped` is a node in a
+        branch that the run did not take, or after the finished-when test in the last
+        pass of a loop. A condition is `succeeded` when the run went through it.
+      enum: [not_started, running, succeeded, infeasible, not_converged, failed, cancelled, skipped]
+
     MeasureQuery:
       type: object
       additionalProperties: false
@@ -3288,14 +3616,63 @@ paths:
       parameters:
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageOffset'
+        - name: sort
+          in: query
+          required: false
+          schema: {type: string, enum: [name, -last_updated_at], default: name}
       responses:
         '200':
-          description: One page of projects, by name.
+          description: One page of projects in `sort` order, ties by name.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProjectPage'}
         '422':
-          description: A paging query outside its bounds.
+          description: A paging query outside its bounds, or an unknown `sort`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network cannot be read by this deployment's model. The problem
+            document names the record; the listing reports no projects until it is
+            repaired or removed.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /networks:
+    get:
+      tags: [networks]
+      operationId: list_all_networks
+      summary: List every project's networks.
+      parameters:
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageOffset'
+        - name: sort
+          in: query
+          required: false
+          schema: {type: string, enum: [name, -updated_at], default: name}
+      responses:
+        '200':
+          description: One page of networks in `sort` order, ties by project then name.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSummaryPage'}
+        '422':
+          description: A paging query outside its bounds, or an unknown `sort`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network cannot be read by this deployment's model. The problem
+            document names the record; the listing reports no networks until it is
+            repaired or removed.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3320,6 +3697,13 @@ paths:
               schema: {$ref: '#/components/schemas/Project'}
         '404':
           description: Project not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network in the project cannot be read by this deployment's model.
+            The problem document names the record.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3369,6 +3753,14 @@ paths:
           description: >-
             Validation error (`validation-failed`): an empty body, or a new name that is
             `_unassigned`, blank, padded or not addressable.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network in the project cannot be read by this deployment's model.
+            The problem document names the record. The change was saved; only the
+            answer could not be built.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3652,10 +4044,7 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
-          description: |
-            A stored network cannot be read by this deployment's model. The problem
-            document names the record; the listing reports no networks until it is
-            repaired or removed.
+          description: A stored network cannot be read by this deployment's model.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6897,6 +7286,91 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: A paging query outside its bounds.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /workflow-runs/{id}/graph:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    get:
+      tags: [workflow-runs]
+      operationId: get_workflow_run_graph
+      summary: Read the workflow of a run as a graph, with its code and its values.
+      description: |
+        The workflow of the run in its JSON form, read from the code that the run
+        stored, with that code, the description of each step that the workflow calls,
+        and the value of each variable. The server reads the code with the step packages
+        that it installs, and runs none of it. A run whose code the server cannot read
+        answers 409 with the reason; the statuses of its steps stay readable at
+        `GET /workflow-runs/{id}/steps`.
+      responses:
+        '200':
+          description: The graph of the run.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRunGraph'}
+        '404':
+          description: Workflow run not found (`workflow-run-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            The server cannot read the code of the run (`workflow-run-unreadable`), and
+            `detail` says why. For example, no installed package announces a step module
+            that the code imports, the stored code is gone or changed, or the graph holds
+            a value that the JSON form cannot hold. The body holds no code.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /workflow-runs/{id}/nodes:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    get:
+      tags: [workflow-runs]
+      operationId: list_workflow_run_nodes
+      summary: List the status of each node and each pass of a workflow run.
+      description: |
+        The status of each step, loop and condition of the run's graph, for each pass of
+        the loops around it, and the status of each pass. A finished-when test has no
+        entry. A node that has no step record answers `not_started`, or `skipped` in a
+        branch that the run did not take. The run records the status of a fast step
+        late, so a node can go from `not_started` to `succeeded` between two polls. The
+        ETag is a digest of the body, so poll with `If-None-Match`, which answers 304
+        while nothing changed.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The statuses of the run.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: Changes whenever the body does.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRunNodes'}
+        '304':
+          description: The statuses named by If-None-Match are still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: Workflow run not found (`workflow-run-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            The server cannot read the code of the run (`workflow-run-unreadable`), and
+            `detail` says why. The statuses of its steps stay readable at
+            `GET /workflow-runs/{id}/steps`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

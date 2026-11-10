@@ -23,6 +23,10 @@ import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import type { RunPage } from "@tz-ps-composer/sdk/generated/model/runPage";
 import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
 import type { SolveOptionPage } from "@tz-ps-composer/sdk/generated/model/solveOptionPage";
+import type { Workflow } from "@tz-ps-composer/sdk/generated/model/workflow";
+import type { WorkflowPage } from "@tz-ps-composer/sdk/generated/model/workflowPage";
+import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
+import type { WorkflowRunPage } from "@tz-ps-composer/sdk/generated/model/workflowRunPage";
 
 export function project(
 	name: string,
@@ -33,6 +37,8 @@ export function project(
 		description: "",
 		created_at: "2026-08-11T09:00:00Z",
 		updated_at: "2026-09-26T09:00:00Z",
+		network_count: 0,
+		last_updated_at: "2026-09-26T09:00:00Z",
 		...overrides,
 	};
 }
@@ -57,6 +63,7 @@ export function network(
 		name,
 		framework: "PyPSA",
 		created_at: "2026-08-11T09:00:00Z",
+		updated_at: "2026-08-11T09:00:00Z",
 		version_id: `${name}-v1`,
 		status: "not_run",
 		metadata: {},
@@ -248,6 +255,41 @@ export function runPage(
 	{ total = items.length }: { total?: number } = {},
 ): RunPage {
 	return { items, total, limit: 50, offset: 0 };
+}
+
+export function workflowRun(
+	id: string,
+	overrides: Partial<WorkflowRun> = {},
+): WorkflowRun {
+	return {
+		id,
+		name: "raise-gas",
+		project: "Demo",
+		status: "running",
+		note: null,
+		submitted_at: "2026-11-20T09:00:00Z",
+		started_at: "2026-11-20T09:00:01Z",
+		finished_at: null,
+		...overrides,
+	};
+}
+
+export function workflowRunPage(
+	items: WorkflowRun[],
+	{
+		total = items.length,
+		offset = 0,
+	}: { total?: number; offset?: number } = {},
+): WorkflowRunPage {
+	return { items, total, limit: 10, offset };
+}
+
+export function workflow(name: string, latestRunId: string): Workflow {
+	return { name, latest_run: workflowRun(latestRunId, { name }) };
+}
+
+export function workflowPage(items: Workflow[]): WorkflowPage {
+	return { items };
 }
 
 export function networkImport(

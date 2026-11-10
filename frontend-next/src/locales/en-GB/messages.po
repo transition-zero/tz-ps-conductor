@@ -35,6 +35,10 @@ msgstr "Blank"
 msgid "Choose one"
 msgstr "Choose one"
 
+#: src/ui/dialog.tsx
+msgid "Close"
+msgstr "Close"
+
 #: src/ui/toast.tsx
 msgid "Close toast"
 msgstr "Close toast"

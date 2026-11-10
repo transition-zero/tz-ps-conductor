@@ -75,6 +75,10 @@
 							{
 								"group": ["uplot", "uplot/**"],
 								"message": "uplot is imported only in src/lib/chart."
+							},
+							{
+								"group": ["@xyflow/*", "@xyflow/*/**"],
+								"message": "@xyflow/* is imported only in src/lib/flow."
 							}
 						]
 					}
@@ -160,6 +164,10 @@
 									{
 										"group": ["uplot", "uplot/**"],
 										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
 										"group": [
@@ -257,6 +265,10 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
 										"group": [
 											"#/features",
 											"#/features/**",
@@ -317,6 +329,10 @@
 									{
 										"group": ["uplot", "uplot/**"],
 										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
 										"group": [
@@ -384,6 +400,81 @@
 											"ag-charts-*/**"
 										],
 										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/lib may not import src/routes."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/lib/flow/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
 										"group": [
@@ -457,6 +548,10 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
 										"group": [
 											"#/routes",
 											"#/routes/**",
@@ -524,6 +619,10 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
 										"group": [
 											"@tz-ps-composer/sdk/**/*.msw",
 											"@tz-ps-composer/sdk/**/*.faker"
@@ -587,6 +686,10 @@
 									{
 										"group": ["uplot", "uplot/**"],
 										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
 										"group": [
@@ -696,6 +799,10 @@
 										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
 										"group": [
 											"#/features",
 											"#/features/**",
@@ -768,6 +875,10 @@
 									{
 										"group": ["uplot", "uplot/**"],
 										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
 										"group": [
@@ -847,6 +958,93 @@
 											"ag-charts-*/**"
 										],
 										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
+									},
+									{
+										"group": [
+											"#/features",
+											"#/features/**",
+											"@/features",
+											"@/features/**"
+										],
+										"message": "src/lib may not import src/features."
+									},
+									{
+										"group": [
+											"#/routes",
+											"#/routes/**",
+											"@/routes",
+											"@/routes/**"
+										],
+										"message": "src/lib may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-composer/sdk/**/*.msw",
+											"@tz-ps-composer/sdk/**/*.faker"
+										],
+										"message": "Only tests import the SDK's mocks."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/lib/flow/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@radix-ui/**", "radix-ui", "radix-ui/**"],
+										"message": "Components come from the shadcn CLI on Base UI, never Radix."
+									},
+									{
+										"group": [
+											"lucide-react",
+											"lucide-react/**",
+											"lucide",
+											"lucide/**"
+										],
+										"message": "Icons are Phosphor, never Lucide."
+									},
+									{
+										"group": ["axios", "axios/**", "ky", "ky/**"],
+										"message": "Plain fetch; the SDK's customFetch is the one request path."
+									},
+									{
+										"group": [
+											"@tanstack/react-start",
+											"@tanstack/react-start/**"
+										],
+										"message": "Router-only, not TanStack Start."
+									},
+									{
+										"group": [
+											"ag-grid-*",
+											"ag-grid-*/**",
+											"ag-charts-*",
+											"ag-charts-*/**"
+										],
+										"message": "ag-grid-* and ag-charts-* are imported only in src/lib/data-grid."
+									},
+									{
+										"group": ["uplot", "uplot/**"],
+										"message": "uplot is imported only in src/lib/chart."
 									},
 									{
 										"group": [
@@ -930,6 +1128,10 @@
 									{
 										"group": ["uplot", "uplot/**"],
 										"message": "uplot is imported only in src/lib/chart."
+									},
+									{
+										"group": ["@xyflow/*", "@xyflow/*/**"],
+										"message": "@xyflow/* is imported only in src/lib/flow."
 									},
 									{
 										"group": [
