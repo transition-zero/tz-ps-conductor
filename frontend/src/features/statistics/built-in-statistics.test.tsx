@@ -392,6 +392,34 @@ describe("Built-in statistics", () => {
 		expect(queries).toHaveLength(2);
 	});
 
+	test("the poll of a measure still being computed stops after an answer that the next poll cannot change", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		arrangeRun();
+		const queries = arrangeMeasures(() =>
+			queries.length === 1
+				? measures({ measures_computing: ["supply"] }, [
+						{ ...SUPPLY, rows: [] },
+					])
+				: problemResponse(
+						409,
+						"results-expired",
+						"These results have expired.",
+					),
+		);
+		await renderPage();
+		await screen.findByText("supply is still being computed.");
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+		await waitFor(() => expect(queries).toHaveLength(2));
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(queries).toHaveLength(2);
+		expect(screen.getByText("These results have expired.")).toBeVisible();
+	});
+
 	test("measures the backfill could not work out say they are unavailable and why, and are not asked for again", async () => {
 		// Arrange
 		vi.useFakeTimers({ shouldAdvanceTime: true });

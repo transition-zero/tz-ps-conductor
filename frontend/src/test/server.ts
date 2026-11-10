@@ -30,6 +30,13 @@ import {
 	getListRunsMockHandler,
 	getRunsMock,
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import {
+	getGetWorkflowRunGraphMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getListWorkflowRunsMockHandler,
+	getListWorkflowsMockHandler,
+	getWorkflowRunsMock,
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
 import { http } from "msw";
 import { setupServer } from "msw/node";
 import {
@@ -43,6 +50,10 @@ import {
 	pypsaMeasures,
 	pypsaSolveOptions,
 	runPage,
+	workflowPage,
+	workflowRunGraph,
+	workflowRunNodes,
+	workflowRunPage,
 } from "./fixtures";
 import { problemResponse } from "./problem";
 
@@ -117,6 +128,13 @@ export const server = setupServer(
 	// The generated runs have random statuses, and a network page polls while its
 	// latest run is in progress; the API starts with none.
 	getListRunsMockHandler(runPage([])),
+	// The generated workflow runs are random; the API starts with none.
+	getListWorkflowRunsMockHandler(workflowRunPage([])),
+	// A generated graph nests random nodes whose ids repeat; this is the workflow of milestone 1.
+	getGetWorkflowRunGraphMockHandler(workflowRunGraph("3f2a9c0d5e")),
+	// The generated statuses name random steps; these are the graph's above.
+	getListWorkflowRunNodesMockHandler(workflowRunNodes()),
+	getListWorkflowsMockHandler(workflowPage([])),
 	// The generated log has random lines and cursors, and the Log tab polls it until
 	// it is complete; a run here has written nothing.
 	getGetRunLogMockHandler({
@@ -131,4 +149,5 @@ export const server = setupServer(
 	...getComponentsMock(),
 	...getRegistryMock(),
 	...getRunsMock(),
+	...getWorkflowRunsMock(),
 );

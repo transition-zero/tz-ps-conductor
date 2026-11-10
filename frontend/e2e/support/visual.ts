@@ -6,6 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 export const visualEnabled = process.env.E2E_VISUAL === "1";
 
 const SERVER_TIMESTAMPS = [
+	"time",
 	'[col-id="created_at"]',
 	'[col-id="updated_at"]',
 	'[col-id="created"]',
@@ -47,6 +48,8 @@ export async function expectScreen(page: Page, name: string) {
 			mask: [
 				...SERVER_TIMESTAMPS.map((selector) => page.locator(selector)),
 				page.getByText(REQUEST_DESCRIPTION),
+				// A date the app renders from a server timestamp, such as a version's in the History.
+				page.locator("time"),
 			],
 		});
 	}

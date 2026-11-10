@@ -76,10 +76,11 @@ Change a row there and in this table together.
   not be used somewhere, its ban comes with it.
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
   it,** so a global ban goes in the top level and every override.
-- **Only tests import the SDK's `*.msw` and `*.faker` files.** The last overrides in
-  `biome.json` repeat the top-level list and each layer's list with that ban, for every
-  file but `*.test.ts(x)` and `src/test/**`. A new layer override, and a new global ban,
-  needs its twin there.
+- **Only tests import the SDK's `*.msw` and `*.faker` files, `msw` and `@faker-js/faker`.**
+  The last overrides in `biome.json` repeat the top-level list and each layer's list with
+  that ban, for every file but `*.test.ts(x)` and `src/test/**`. A new layer override, and
+  a new global ban, needs its twin there, and in the `src/ui/icons.tsx` override, which
+  repeats the `src/ui` list without the `lucide-react` ban.
 - **The overrides see only `@/` paths, and the SDK's package name.** Cross a layer
   through `@/`; a relative import that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
@@ -97,11 +98,32 @@ Change a row there and in this table together.
 
 ## Routes
 
-- **A route file is routing and wiring only,** and its loader calls a feature.
+- **A route loads its own data with the SDK's query options,** with no load functions
+  between them:
+  - `beforeLoad` awaits `ensureQueryData` for what the route cannot render without, and
+    maps a 404 in place: `if (isApiNotFound(error)) throw notFound(); throw error;`,
+    with `isApiNotFound` from `@/lib/errors`, not the router's `isNotFound`. A redirect
+    that depends on data goes here too.
+  - `loader` starts what the page will want with `void queryClient.prefetchQuery(...)`.
+  - A component calls `useSuspenseQuery` or `useQuery` with the same options at the call
+    site, so the caller sees whether it suspends.
+- Otherwise a route file is wiring: its components come from `src/features`.
 - **`_shell.tsx` is the pathless layout every page sits under.** A new page goes in
   `src/routes/_shell/`.
 - The root route holds the app-wide providers. No devtools in `__root.tsx`: inside the
   route tree they throw on unmount under jsdom.
+- **A URL is Composer's, one segment per tab:** `/projects/$project/networks/$name` is
+  Overview, then `map`, `components` and `components/$type`, `visualisation`, `versions`
+  (History) and `solve`. An earlier version is `versions/$version/<tab>`, where
+  `$version` is its `version_id`, and mounts the same tab components. Network names are
+  unique only within a project, so no URL names a network without its project.
+- **`VITE_BASE_PATH` is Vite's `base`, which the router reads back as
+  `import.meta.env.BASE_URL`** and strips before a route sees `location`; a build for a
+  project site sets it to `/tz-ps-composer/`, and `VITE_API_BASE_URL` then names the
+  API's origin plus `/api`. A test of a URL under the base reads
+  `router.history.location`, not `router.state.location`, which never carries it.
+- **A not-found shows inside the shell.** A `beforeLoad` throws `notFound()` and `_shell`'s
+  one `notFoundComponent` draws it; an unmatched URL reaches it through `_shell/$`.
 
 ## UI
 
@@ -113,9 +135,23 @@ Change a row there and in this table together.
   rules reject a raw colour or an arbitrary value there, with no
   exemption list; a missing token is added to `styles.css`, not worked around.
 - **A piece used a second time moves to `src/components`.**
+- **Every icon comes from `@/ui/icons`,** the one file that imports `lucide-react`. A
+  hover animation goes in `src/ui/icons.css` under `prefers-reduced-motion: no-preference`.
 - **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR to
   `main` with nothing else in it.** Another epic that needs it waits for that PR or
   merges it in, and never adds its own copy.
+
+## Grids
+
+`DataGrid<TRow>` in `src/components/data-grid/` is the AG Grid wrapper, ported from
+`frontend/src/lib/data-grid/` and kept to its names, so the rest of that wrapper (cell
+ranges, clipboard, editors, export, selection) is ported into it as a page needs it. It
+is the exception to flat directories under `src/components`.
+
+- **AG Grid's modules are registered once,** by `registerGridModules()` from `main.tsx`
+  and `src/test/setup.ts`; no grid takes a `modules` prop. `edition.ts` lists them and is
+  the seam a licensed build replaces. Add a module there when a wrapper option needs it,
+  and its text to `locale-text.ts`.
 
 ## Text and formatting
 
@@ -148,7 +184,8 @@ The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 ## Pull requests
 
 A PR that changes what the app looks like embeds a light and a dark screenshot of each
-affected screen, at 1440x900.
+affected screen, at 1440x900. These stand in for Playwright screenshot baselines, which
+`frontend-next/e2e` does not keep.
 
 ## Style
 
