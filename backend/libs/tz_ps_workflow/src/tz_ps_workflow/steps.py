@@ -35,7 +35,7 @@ from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
-from tz_ps_workflow._solve_handovers import build_solve_handovers
+from tz_ps_workflow._solve_handovers import SolveHandovers, build_solve_handovers
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow.errors import (
@@ -242,10 +242,19 @@ async def solve(
     solve_params = await asyncio.to_thread(
         build_step_solve_params, current.solve_params, net.framework_name, params or {}
     )
+    run_id, outcome = await _run_solve(net, handovers, solve_params)
+    return await asyncio.to_thread(
+        _build_solve_result, run_id, outcome, handovers.target, on_infeasible
+    )
+
+
+async def _run_solve(
+    net: Network, handovers: SolveHandovers, params: dict[str, JsonValue]
+) -> tuple[str, Outcome]:
     submit = functools.partial(
         net.solve_into_handover,
         input=handovers.input,
-        params=solve_params,
+        params=params,
         idempotency_key=handovers.idempotency_key,
     )
     try:
@@ -256,9 +265,7 @@ async def solve(
     outcome = (await run).find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
-    return await asyncio.to_thread(
-        _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
-    )
+    return run.run_id, outcome
 
 
 @step(
