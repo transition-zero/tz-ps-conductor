@@ -4,8 +4,11 @@ import { cn } from "@/lib/utils";
 function ScrollArea({
 	className,
 	children,
+	orientation = "vertical",
 	...props
-}: ScrollAreaPrimitive.Root.Props) {
+}: ScrollAreaPrimitive.Root.Props & {
+	orientation?: ScrollAreaPrimitive.Scrollbar.Props["orientation"];
+}) {
 	return (
 		<ScrollAreaPrimitive.Root
 			data-slot="scroll-area"
@@ -14,11 +17,16 @@ function ScrollArea({
 		>
 			<ScrollAreaPrimitive.Viewport
 				data-slot="scroll-area-viewport"
-				className="size-full scroll-fade rounded-[inherit] [--scroll-fade-reveal:--spacing(6)] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1"
+				className={cn(
+					"size-full rounded-[inherit] [--scroll-fade-reveal:--spacing(6)] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
+					orientation === "horizontal"
+						? "supports-[animation-timeline:scroll()]:scroll-fade-x"
+						: "supports-[animation-timeline:scroll()]:scroll-fade-y",
+				)}
 			>
-				{children}
+				<ScrollAreaPrimitive.Content>{children}</ScrollAreaPrimitive.Content>
 			</ScrollAreaPrimitive.Viewport>
-			<ScrollBar />
+			<ScrollBar orientation={orientation} />
 			<ScrollAreaPrimitive.Corner />
 		</ScrollAreaPrimitive.Root>
 	);
