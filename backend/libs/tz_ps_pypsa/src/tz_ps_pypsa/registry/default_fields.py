@@ -13,6 +13,7 @@ DEFAULT_INPUTS: Final[dict[str, tuple[str, ...]]] = {
         "p_nom_max",
         "capital_cost",
         "marginal_cost",
+        "marginal_cost_quadratic",
         "efficiency",
         "p_max_pu",
         "p_min_pu",
