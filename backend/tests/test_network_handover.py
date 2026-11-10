@@ -6,12 +6,12 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
     OBJECTIVE,
-    HandoverKeys,
     InvalidSolveParamsError,
     NetworkStatus,
     ObjectKey,
 )
 from tz_ps_runner import JobStatus, SolveRun
+from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
 from tz_ps_composer import get_object_store
 from tz_ps_composer.errors import RunValuesNotHeldError
@@ -21,25 +21,13 @@ from tz_ps_composer.project import Project
 _SOLVE_SECONDS = 120.0
 
 
-def _build_keys(prefix: str) -> HandoverKeys:
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
-    )
+_INPUT = build_handover_keys("workflow-run/run-1/solve/input")
 
+_TARGET = build_handover_keys("workflow-run/run-1/solve/output")
 
-def _build_keys_with_run_values(prefix: str) -> HandoverKeys:
-    return _build_keys(prefix).model_copy(
-        update={"run_values": ObjectKey(f"{prefix}/run_values.parquet")}
-    )
+_MEASURED_TARGET = build_handover_keys_with_run_values("workflow-run/run-1/solve/output")
 
-
-_INPUT = _build_keys("workflow-run/run-1/solve/input")
-
-_TARGET = _build_keys("workflow-run/run-1/solve/output")
-
-_MEASURED_TARGET = _build_keys_with_run_values("workflow-run/run-1/solve/output")
-
-_RECORDED = _build_keys_with_run_values("workflow-run/run-1/solve/recorded/value/network")
+_RECORDED = build_handover_keys_with_run_values("workflow-run/run-1/solve/recorded/value/network")
 
 _RECORDED_RUN_VALUES = ObjectKey(
     "workflow-run/run-1/solve/recorded/value/network/run_values.parquet"

@@ -10,7 +10,6 @@ from tz_ps_datawarehouse import RunRequest, StorageConfig
 from tz_ps_models import (
     FailureReason,
     HandoverInput,
-    HandoverKeys,
     HandoverTarget,
     InvalidSolveParamsError,
     LogSource,
@@ -31,6 +30,7 @@ from tz_ps_ports import (
     SolveRequest,
 )
 from tz_ps_runner import SolverRegistry
+from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
@@ -93,18 +93,6 @@ def _read_kept(kept: Path) -> dict[str, Any]:
 
 def _get_step(run: WorkflowRun, step_key: str) -> StepRecord:
     return next(record for record in run.list_step_statuses() if record.step_key == step_key)
-
-
-def _build_keys(prefix: str) -> HandoverKeys:
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
-    )
-
-
-def _build_keys_with_run_values(prefix: str) -> HandoverKeys:
-    return _build_keys(prefix).model_copy(
-        update={"run_values": ObjectKey(f"{prefix}/run_values.parquet")}
-    )
 
 
 def _list_keys_under(prefix: str) -> list[str]:
@@ -290,8 +278,8 @@ def test_a_replayed_submission_of_the_solve_gets_the_same_run(tmp_path: Path) ->
     prefix = f"workflow-run/{run.run_id}/solve"
     framework = Project.get("Demo").get_network("one-bus").framework_name
     request = RunRequest(
-        input=HandoverInput(framework=framework, keys=_build_keys(f"{prefix}/input")),
-        target=HandoverTarget(keys=_build_keys_with_run_values(f"{prefix}/output")),
+        input=HandoverInput(framework=framework, keys=build_handover_keys(f"{prefix}/input")),
+        target=HandoverTarget(keys=build_handover_keys_with_run_values(f"{prefix}/output")),
     )
 
     # Act
@@ -386,10 +374,12 @@ def _submit_the_solve_before_targets_named_run_values(run_id: str) -> str:
     named run values submitted them, solved to their end."""
     prefix = f"workflow-run/{run_id}/solve"
     network = Project.get("Demo").get_network("one-bus")
-    network.write_handover(_build_keys(f"{prefix}/input"))
+    network.write_handover(build_handover_keys(f"{prefix}/input"))
     request = RunRequest(
-        input=HandoverInput(framework=network.framework_name, keys=_build_keys(f"{prefix}/input")),
-        target=HandoverTarget(keys=_build_keys(f"{prefix}/output")),
+        input=HandoverInput(
+            framework=network.framework_name, keys=build_handover_keys(f"{prefix}/input")
+        ),
+        target=HandoverTarget(keys=build_handover_keys(f"{prefix}/output")),
     )
     solve_run_id = get_runner().solve(request, idempotency_key=f"workflow:{run_id}:solve")
     wait_until(lambda: get_runner().find_outcome(solve_run_id) is not None, "the earlier solve")

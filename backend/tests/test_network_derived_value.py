@@ -6,8 +6,9 @@ from typing import Any, Final
 import pytest
 import tz_ps_pypsa
 from tz_ps_expressions import ConstraintCheckError, ConstraintSyntaxError
-from tz_ps_models import DerivedValue, Framework, HandoverKeys, ObjectKey
+from tz_ps_models import DerivedValue, Framework
 from tz_ps_models.expressions import Cells
+from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
 from tests.support.waits import wait_until
 from tz_ps_composer.errors import (
@@ -23,16 +24,7 @@ _NETWORK: Final = "wind"
 _HOURS: Final = 4
 
 
-def _build_handover_keys(name: str) -> HandoverKeys:
-    prefix = f"workflow-run/run-1/solve/{name}"
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
-    )
-
-
-_SOLVED_KEYS: Final = _build_handover_keys("output").model_copy(
-    update={"run_values": ObjectKey("workflow-run/run-1/solve/output/run_values.parquet")}
-)
+_SOLVED_KEYS: Final = build_handover_keys_with_run_values("workflow-run/run-1/solve/output")
 
 
 def _build_wind_network() -> Network:
@@ -73,7 +65,7 @@ def handover_solved_wind_network() -> Network:
     """The wind network solved into a target that names run values, as a workflow solve
     gives it."""
     run = _build_wind_network().solve_into_handover(
-        input=_build_handover_keys("input"), target=_SOLVED_KEYS
+        input=build_handover_keys("workflow-run/run-1/solve/input"), target=_SOLVED_KEYS
     )
     wait_until(lambda: run.find_outcome() is not None, "the solve of the wind network")
     return Network.load_handover(_SOLVED_KEYS)

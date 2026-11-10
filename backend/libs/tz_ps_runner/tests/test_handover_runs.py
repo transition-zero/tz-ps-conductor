@@ -65,6 +65,7 @@ from tz_ps_runner import (
     SolveError,
     SolverRegistry,
 )
+from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
@@ -79,24 +80,16 @@ _GAS_P = SeriesIdentity("Generator", "gas", "p")
 _GAS_P_MAX_PU = SeriesIdentity("Generator", "gas", "p_max_pu")
 
 
-def _build_keys(prefix: str) -> HandoverKeys:
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
-    )
+INPUT_KEYS = build_handover_keys("workflow-run/run-7/load")
 
-
-INPUT_KEYS = _build_keys("workflow-run/run-7/load")
-
-TARGET_KEYS = _build_keys("workflow-run/run-7/solve")
+TARGET_KEYS = build_handover_keys("workflow-run/run-7/solve")
 
 HANDOVER_REQUEST = RunRequest(
     input=HandoverInput(framework=FRAMEWORK, keys=INPUT_KEYS),
     target=HandoverTarget(keys=TARGET_KEYS),
 )
 
-MEASURED_TARGET_KEYS = TARGET_KEYS.model_copy(
-    update={"run_values": ObjectKey("workflow-run/run-7/solve/run_values.parquet")}
-)
+MEASURED_TARGET_KEYS = build_handover_keys_with_run_values("workflow-run/run-7/solve")
 
 MEASURED_REQUEST = HANDOVER_REQUEST.model_copy(
     update={"target": HandoverTarget(keys=MEASURED_TARGET_KEYS)}
@@ -348,7 +341,7 @@ class TestASolveFromAHandoverIntoAHandover:
         self, solving: _Solving, space: HandoverSpace
     ) -> None:
         solving.runner.solve(HANDOVER_REQUEST)
-        later_keys = _build_keys("workflow-run/run-7/solve-again")
+        later_keys = build_handover_keys("workflow-run/run-7/solve-again")
 
         solving.runner.solve(
             RunRequest(
@@ -678,7 +671,7 @@ class TestAKeyTheRunAlreadyNamesIsRefused:
 
 
 def test_a_key_that_only_begins_with_the_word_is_accepted(solving: _Solving) -> None:
-    keys = _build_keys("handovers/run-7/solve")
+    keys = build_handover_keys("handovers/run-7/solve")
 
     run_id = solving.runner.solve(
         HANDOVER_REQUEST.model_copy(update={"target": HandoverTarget(keys=keys)})
