@@ -199,6 +199,7 @@ export * from './networkStatus.ts';
 export * from './networkSummary.ts';
 export * from './networkSummaryComponentCounts.ts';
 export * from './networkSummaryPage.ts';
+export * from './networkSummaryStatus.ts';
 export * from './networkTimesteps.ts';
 export * from './networkUpdate.ts';
 export * from './networkVersion.ts';
