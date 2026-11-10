@@ -6,7 +6,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { captionHtml, composition, scenes } from "../compose.ts";
+import {
+	CAPTION_FLOOR,
+	CAPTION_TEXT_HEIGHT,
+	captionFit,
+	captionHtml,
+	composition,
+	ROWS_PER_CARD,
+	scenes,
+} from "../compose.ts";
 import { matches, readShown, run, VIEWPORT, type WalkRecord } from "../runner.ts";
 
 const FRONTEND =
@@ -111,6 +119,69 @@ test("a caption's text is one block beside its number, however much of it is bol
 		step.html,
 		/<div class="caption"><span class="n">1<\/span><span class="text"><b>Add component → Generator<\/b>: gen_1, and under <b>Show all fields<\/b>, 0\.005\.<\/span><\/div>/,
 	);
+});
+
+function results(count: number) {
+	return Array.from({ length: count }, (_, i) => ({
+		quantity: `Quantity ${i + 1}`,
+		shown: "1",
+		value: 1,
+		expected: 1,
+		matches: true,
+	}));
+}
+
+function resultCards(walk: WalkRecord) {
+	return scenes(walk, "T", "S").filter((s) => /<h2>Results/.test(s.html));
+}
+
+test("40 results split across cards that each fit the frame, covering every row once in order", () => {
+	// Arrange
+	const walk = record({ results: results(40) });
+
+	// Act
+	const cards = resultCards(walk);
+
+	// Assert
+	const counts = cards.map((c) => (c.html.match(/<td>Quantity/g) ?? []).length);
+	assert.ok(cards.length > 1);
+	assert.ok(counts.every((n) => n > 0 && n <= ROWS_PER_CARD), `${counts}`);
+	const order = cards.flatMap((c) => [...c.html.matchAll(/<td>Quantity (\d+)<\/td>/g)].map((m) => Number(m[1])));
+	assert.deepEqual(order, Array.from({ length: 40 }, (_, i) => i + 1));
+	cards.forEach((c, i) => {
+		assert.match(c.html, new RegExp(`<h2>Results \\(${i + 1} of ${cards.length}\\)</h2>`));
+		assert.ok(c.duration > 0);
+	});
+	assert.equal(cards[1].start, cards[0].start + cards[0].duration);
+});
+
+test("5 results make one card titled Results", () => {
+	// Act
+	const cards = resultCards(record({ results: results(5) }));
+
+	// Assert
+	assert.equal(cards.length, 1);
+	assert.match(cards[0].html, /<h2>Results<\/h2>/);
+});
+
+test("a long caption is sized to fit the caption band, and not below the floor", () => {
+	// Arrange
+	const words = "Set the capital cost of every generator in the table and check the total".split(" ");
+	const short = "Click **Run**.";
+	const long = Array.from({ length: 40 }, (_, i) => words[i % words.length]).join(" ");
+
+	// Act
+	const fitShort = captionFit(short);
+	const fitLong = captionFit(long);
+
+	// Assert
+	assert.equal(fitShort.size, 34);
+	assert.ok(fitLong.size < 34 && fitLong.size >= CAPTION_FLOOR);
+	assert.ok(fitLong.lines * fitLong.size * 1.3 <= CAPTION_TEXT_HEIGHT);
+	const walk = record({
+		steps: [{ title: "t", caption: long, clip: false, start: 0, end: 1, shots: [] }],
+	});
+	assert.match(scenes(walk, "T", "S")[1].html, new RegExp(`class="text" style="font-size:${fitLong.size}px"`));
 });
 
 test("a highlight sits over its control once the screenshot is scaled into the frame", () => {

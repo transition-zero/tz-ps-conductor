@@ -11,6 +11,20 @@ import type { Box, Result, WalkRecord } from "./runner.ts";
 const WIDTH = 1920;
 const HEIGHT = 1080;
 const CAPTION = 150;
+const CAPTION_PAD = 20;
+const CAPTION_SIZE = 34;
+export const CAPTION_FLOOR = 24;
+const CAPTION_LINE = 1.3;
+export const CAPTION_TEXT_HEIGHT = CAPTION - 2 * CAPTION_PAD;
+const CAPTION_TEXT_WIDTH = WIDTH - 2 * 80 - 56 - 24;
+// Average glyph width as a fraction of the font size, with room for bold.
+const GLYPH_WIDTH = 0.55;
+const CARD_PAD = 40;
+const HEADING_BLOCK = 80 + 32;
+// A row is its line, its padding and its border, as `th, td` sets them below.
+const ROW = 40 + 2 * 10 + 1;
+export const ROWS_PER_CARD =
+	Math.floor((HEIGHT - 2 * CARD_PAD - HEADING_BLOCK) / ROW) - 1;
 const TITLE_SECONDS = 4;
 const RESULTS_SECONDS = 8;
 const MIN_SHOT_SECONDS = 2;
@@ -38,6 +52,21 @@ export function captionHtml(text: string): string {
 	return escape(text)
 		.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
 		.replaceAll("`", "");
+}
+
+export function captionFit(text: string): { size: number; lines: number } {
+	const chars = text.replaceAll("**", "").replaceAll("`", "").length;
+	let size = CAPTION_SIZE;
+	for (;;) {
+		const lines = Math.max(
+			1,
+			Math.ceil((chars * GLYPH_WIDTH * size) / CAPTION_TEXT_WIDTH),
+		);
+		if (size <= CAPTION_FLOOR || lines * size * CAPTION_LINE <= CAPTION_TEXT_HEIGHT) {
+			return { size, lines };
+		}
+		size -= 2;
+	}
 }
 
 export function readingSeconds(text: string): number {
@@ -83,8 +112,11 @@ export function scenes(
 		},
 	];
 	let at = TITLE_SECONDS;
-	const caption = (n: number, text: string) =>
-		`<div class="caption"><span class="n">${n}</span><span class="text">${captionHtml(text)}</span></div>`;
+	const caption = (n: number, text: string) => {
+		const { size } = captionFit(text);
+		const style = size < CAPTION_SIZE ? ` style="font-size:${size}px"` : "";
+		return `<div class="caption"><span class="n">${n}</span><span class="text"${style}>${captionHtml(text)}</span></div>`;
+	};
 
 	record.steps.forEach((step, index) => {
 		const reading = readingSeconds(step.caption);
@@ -121,11 +153,18 @@ export function scenes(
 		}
 	});
 
-	out.push({
-		start: at,
-		duration: RESULTS_SECONDS,
-		html: `<section class="card"><h2>Results</h2>${resultsTable(record.results)}</section>`,
-	});
+	const cards = Math.max(1, Math.ceil(record.results.length / ROWS_PER_CARD));
+	const each = Math.ceil(record.results.length / cards);
+	for (let i = 0; i < cards; i++) {
+		const heading = cards === 1 ? "Results" : `Results (${i + 1} of ${cards})`;
+		const rows = record.results.slice(i * each, (i + 1) * each);
+		out.push({
+			start: at,
+			duration: RESULTS_SECONDS,
+			html: `<section class="card"><h2>${heading}</h2>${resultsTable(rows)}</section>`,
+		});
+		at += RESULTS_SECONDS;
+	}
 	return out;
 }
 
@@ -153,15 +192,15 @@ body { margin: 0; background: #0f172a; }
 video { z-index: 0; }
 .clip { z-index: 1; }
 .hl { position: absolute; border: 5px solid #f59e0b; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.25); }
-.caption { position: absolute; left: 0; right: 0; bottom: 0; height: ${CAPTION}px; box-sizing: border-box; padding: 20px 80px; font-size: 34px; line-height: 1.3; background: #0f172a; display: flex; align-items: center; gap: 24px; }
+.caption { position: absolute; left: 0; right: 0; bottom: 0; height: ${CAPTION}px; box-sizing: border-box; padding: ${CAPTION_PAD}px 80px; font-size: ${CAPTION_SIZE}px; line-height: ${CAPTION_LINE}; overflow: hidden; background: #0f172a; display: flex; align-items: center; gap: 24px; }
 .caption .text { flex: 1; min-width: 0; }
 .caption .n { flex: none; width: 56px; height: 56px; border-radius: 28px; background: #f59e0b; color: #0f172a; font-weight: 700; display: grid; place-items: center; }
-.card { position: absolute; inset: 0 0 0 0; display: grid; place-content: center; text-align: center; }
+.card { position: absolute; inset: 0; box-sizing: border-box; padding: ${CARD_PAD}px; display: grid; place-content: center; text-align: center; }
 .card h1 { font-size: 80px; margin: 0 0 24px; }
-.card h2 { font-size: 64px; margin: 0 0 32px; }
+.card h2 { font-size: 64px; line-height: 80px; margin: 0 0 32px; }
 .card p { font-size: 40px; color: #cbd5e1; margin: 0; }
 table { font-size: 34px; border-collapse: collapse; margin: 0 auto; }
-th, td { padding: 10px 28px; border-bottom: 1px solid #334155; text-align: left; }
+th, td { padding: 10px 28px; line-height: 40px; border-bottom: 1px solid #334155; text-align: left; }
 </style>
 </head>
 <body>
