@@ -371,7 +371,7 @@ export function VersionBadge({
 	return (
 		<Switcher
 			label={t`Version ${i18n.number(number)}, open versions`}
-			className="shrink-0 bg-muted px-2.5 font-medium text-foreground"
+			className="shrink-0 bg-foreground/[4.5%] px-2.5 font-medium text-foreground hover:bg-foreground/[9%] aria-expanded:bg-foreground/[9%]"
 			trigger={
 				<>
 					{locked && <LockIcon className="size-3.5 shrink-0" />}
