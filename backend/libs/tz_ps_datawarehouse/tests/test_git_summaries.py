@@ -221,6 +221,30 @@ def test_a_lost_index_is_built_again_with_the_same_answers(
     assert NetworkIndex(index_path).read_total() == 5
 
 
+def test_a_first_build_reads_an_in_step_mirror_and_not_each_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _add_networks(_build_warehouses(tmp_path), 3)
+    for path in _build_index_path(tmp_path).parent.glob(f"{INDEX_FILE_NAME}*"):
+        path.unlink()
+    calls: list[tuple[list[str], bytes]] = []
+    run_git = _git._run_git
+
+    def recording(args: list[str], **kwargs: Any) -> bytes:
+        calls.append((args, kwargs.get("input_bytes") or b""))
+        return run_git(args, **kwargs)
+
+    monkeypatch.setattr(_git, "_run_git", recording)
+
+    # Act
+    GitJsonNetworkWarehouse(tmp_path)
+
+    # Assert
+    assert NetworkIndex(_build_index_path(tmp_path)).read_total() == 3
+    assert [args for args, stdin in calls if args[0] == "rev-list" or b".json" in stdin] == []
+
+
 def test_a_network_made_without_git_is_indexed_to_the_whole_second(tmp_path: Path) -> None:
     # Arrange
     json_networks = JsonNetworkWarehouse(tmp_path)
