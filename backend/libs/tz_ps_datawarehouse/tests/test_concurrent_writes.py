@@ -38,6 +38,7 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
     NetworkMirror,
@@ -871,10 +872,10 @@ class TestProjectUpdateRacesADelete:
             *,
             title: str,
             expected: str | None,
-        ) -> None:
+        ) -> StoredProject:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            real_commit_project(self, project, title=title, expected=expected)
+            return real_commit_project(self, project, title=title, expected=expected)
 
         monkeypatch.setattr(GitJsonProjectWarehouse, "_commit_project", blocking_commit_project)
 

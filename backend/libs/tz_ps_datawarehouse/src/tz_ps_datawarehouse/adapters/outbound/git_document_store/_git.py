@@ -44,7 +44,6 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     ProjectModel,
-    ProjectRecord,
     SeriesIdentity,
     VersionId,
 )
@@ -61,6 +60,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
     parse_stored_network,
 )
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_run_values_path,
     encode_project_segment,
@@ -1134,8 +1134,8 @@ class CachedReads:
         return self._identity()
 
 
-def read_project_record(reads: CachedReads, segment: str, commit_sha: str) -> ProjectRecord:
-    return ProjectRecord(
+def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> StoredProject:
+    return StoredProject(
         project=ProjectModel.model_validate_json(
             reads.read_blob_at_path(commit_sha, f"{segment}.json")
         ),
@@ -1650,17 +1650,17 @@ def _migrate_project_file(
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(raw, dict) and "project" in raw:
-                record = ProjectRecord.model_validate(raw)
+                stored = StoredProject.model_validate(raw)
             else:
                 stamped = datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
-                record = ProjectRecord(
+                stored = StoredProject(
                     project=ProjectModel.model_validate(raw),
                     created_at=stamped,
                     updated_at=stamped,
                 )
         except (ValidationError, ValueError, KeyError, TypeError, OSError) as unreadable:
             raise CorruptRecordError(path) from unreadable
-        project = record.project
+        project = stored.project
         segment = encode_project_segment(project.name)
         ref = f"{REF_ROOT}/projects/{segment}/current"
         mirror_ref = build_project_mirror_ref(segment)
@@ -1688,9 +1688,9 @@ def _migrate_project_file(
                 parent_sha=None,
                 title=_GENERIC_PROJECT_TITLE,
                 version_number=_MIGRATED_VERSION_NUMBER,
-                author_date=record.created_at,
+                author_date=stored.created_at,
             )
-            if _whole_second(record.updated_at) != _whole_second(record.created_at):
+            if _whole_second(stored.updated_at) != _whole_second(stored.created_at):
                 commit_sha = _commit_project(
                     root,
                     segment,
@@ -1698,7 +1698,7 @@ def _migrate_project_file(
                     parent_sha=commit_sha,
                     title=_GENERIC_PROJECT_TITLE,
                     version_number=_MIGRATED_VERSION_NUMBER + 1,
-                    author_date=record.updated_at,
+                    author_date=stored.updated_at,
                 )
             logger.info("imported project %r", project.name)
         else:
@@ -1710,7 +1710,7 @@ def _migrate_project_file(
                 parent_sha=current_sha,
                 title=_RECONCILED_TITLE,
                 version_number=version_number,
-                author_date=record.updated_at,
+                author_date=stored.updated_at,
             )
             logger.info(
                 "imported an update made outside git to project %r as version %d",

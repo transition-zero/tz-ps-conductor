@@ -17,6 +17,7 @@ from pydantic import TypeAdapter, ValidationError
 from tz_ps_models import ProjectAlias, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     _git_network_rename,
@@ -68,8 +69,8 @@ class _ProjectMove(NamedTuple):
     tip: str
     mirror: str | None
     commit_sha: str
-    record: ProjectRecord
-    old_record: ProjectRecord
+    stored: StoredProject
+    old_stored: StoredProject
 
 
 def build_intent_ref(old: str) -> str:
@@ -255,7 +256,7 @@ def rename(
             _restamp_the_alias(root, *_record_the_restamp(root, intent, written))
         else:
             logger.warning("kept the first stamp of the rename of project %r", intent.old)
-    return project.record
+    return project.stored.build_record()
 
 
 def _finish_the_restamp(root: Path, intent: RenameIntent, intent_sha: str) -> None:
@@ -342,8 +343,8 @@ def _build_project_move(root: Path, intent: RenameIntent) -> _ProjectMove:
     if tip is None:
         raise_logged(logger, ProjectNotFoundError(intent.old))
     reads = _git.CachedReads(root)
-    old_record = _git.read_project_record(reads, old_segment, tip)
-    kept = old_record.project.description
+    old_stored = _git.read_stored_project(reads, old_segment, tip)
+    kept = old_stored.project.description
     project = ProjectModel(
         name=intent.new, description=kept if intent.description is None else intent.description
     )
@@ -362,8 +363,8 @@ def _build_project_move(root: Path, intent: RenameIntent) -> _ProjectMove:
         tip,
         _git.find_ref_sha(root, _git.build_project_mirror_ref(old_segment)),
         commit_sha,
-        _git.read_project_record(reads, new_segment, commit_sha),
-        old_record,
+        _git.read_stored_project(reads, new_segment, commit_sha),
+        old_stored,
     )
 
 
@@ -390,13 +391,13 @@ def _move_the_mirror(
     mirror lacks both, so the JSON adapter alone can finish the JSON intent."""
     old_path = build_project_record_path(root, intent.old)
     if not old_path.exists() and not build_project_record_path(root, intent.new).exists():
-        mirror.save_project(project.old_record)
+        mirror.save_project(project.old_stored)
     with _json_rename.hold_every_network_and_the_aliases(root, intent.old) as paths:
         payloads = _json_rename.read_network_payloads(paths)
         _json_rename.write_intent(root, intent)
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(root, path, payload, intent.new)
-        mtime_ns = mirror.save_project(project.record)
+        mtime_ns = mirror.save_project(project.stored)
         old_path.unlink(missing_ok=True)
         _json_rename.add_alias(root, intent)
         _json_rename.clear_intent(root, intent)

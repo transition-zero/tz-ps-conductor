@@ -16,11 +16,11 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkStatus,
     ProjectModel,
-    ProjectRecord,
     VersionId,
     VersionInfo,
 )
 
+from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
     COMPONENT_COUNT,
     COMPONENT_COUNTS,
@@ -51,8 +51,8 @@ PROJECT_COLUMNS = (
 )
 
 
-def build_project_record(row: Row[Any]) -> ProjectRecord:
-    return ProjectRecord(
+def build_stored_project(row: Row[Any]) -> StoredProject:
+    return StoredProject(
         project=ProjectModel(name=row.name, description=row.description),
         created_at=row.created_at,
         updated_at=row.updated_at,
