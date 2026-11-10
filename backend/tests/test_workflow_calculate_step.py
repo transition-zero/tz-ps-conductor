@@ -94,8 +94,28 @@ def test_add_step_refuses_an_expression_that_gives_more_than_one_number(
 
 def test_add_step_refuses_an_expression_that_names_an_unknown_attribute() -> None:
     # Act and assert
-    with pytest.raises(InvalidExpressionError, match=r"`Generator\.p_nmo` is not an attribute"):
+    with pytest.raises(
+        InvalidExpressionError, match=r"`Generator\.p_nmo` is not a quantity a constraint can use"
+    ):
         _build_calculation("sum(Generator.p_nmo)")
+
+
+@pytest.mark.parametrize(
+    ("expression", "message"),
+    [
+        ('sum(Generator[carier="gas"].p)', "Generator cannot be filtered by `carier`"),
+        ("sum(Generator[p_max_pu > 0.5].p_nom)", "`p_max_pu` can hold a value per timestep"),
+    ],
+    ids=["unknown-key", "key-held-per-timestep"],
+)
+def test_add_step_refuses_a_filter_that_the_framework_refuses(
+    expression: str, message: str
+) -> None:
+    # Act and assert
+    with pytest.raises(
+        InvalidExpressionError, match=re.escape(f"is refused on pypsa at position 14: {message}")
+    ):
+        _build_calculation(expression)
 
 
 @pytest.mark.parametrize(
@@ -193,14 +213,24 @@ def test_calculate_refuses_a_division_by_zero_as_a_gap_and_names_its_position() 
         calculate(_build_solved_network(), expression)
 
 
+def test_calculate_refuses_names_that_share_no_component_on_its_network() -> None:
+    # Arrange
+    expression = 'sum(Generator[carrier="gas"].p_nom * Generator[carrier="wind"].p_nom)'
+
+    # Act and assert
+    with pytest.raises(InvalidExpressionError, match="share no component"):
+        calculate(_build_solved_network(), expression)
+
+
 @pytest.mark.parametrize(
     ("expression", "error_type"),
     [
         ("sum(Generator.p_nom", InvalidExpressionError),
         ("sum(Generator.p_nmo)", InvalidExpressionError),
+        ('sum(Generator[carier="gas"].p)', InvalidExpressionError),
         ("Generator.p", NotOneNumberError),
     ],
-    ids=["syntax", "unknown-attribute", "more-than-one-number"],
+    ids=["syntax", "unknown-attribute", "unknown-filter-key", "more-than-one-number"],
 )
 def test_calculate_called_with_no_id_checks_its_expression_as_add_step_does(
     expression: str, error_type: type[Exception]
