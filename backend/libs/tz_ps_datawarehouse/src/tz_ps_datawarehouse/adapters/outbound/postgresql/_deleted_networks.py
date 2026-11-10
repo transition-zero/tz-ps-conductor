@@ -15,6 +15,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     NETWORK,
     VALUE,
     VALUE_REMOVAL,
+    VERSION,
 )
 
 PART_ROW_COUNT = 5_000
@@ -49,7 +50,21 @@ def _build_part_deletes(network_id: int) -> list[Delete]:
             _build_part_delete(table, table.c.network_id == network_id)
             for table in (VALUE_REMOVAL, COMPONENT_REMOVAL, VALUE, COMPONENT)
         ),
+        _build_part_of_the_versions_delete(network_id),
     ]
+
+
+def _build_part_of_the_versions_delete(network_id: int) -> Delete:
+    """The highest numbers first: a child has a higher number than its parent, and a version's
+    keyframe belongs to it or to an ancestor, so no version left behind points at one removed."""
+    key = (VERSION.c.network_id, VERSION.c.version_number)
+    part = (
+        select(*key)
+        .where(VERSION.c.network_id == network_id)
+        .order_by(VERSION.c.version_number.desc())
+        .limit(PART_ROW_COUNT)
+    )
+    return delete(VERSION).where(tuple_(*key).in_(part))
 
 
 def _build_part_delete(table: Table, is_of_the_network: ColumnElement[bool]) -> Delete:
