@@ -42,6 +42,7 @@
     "@tanstack/react-router": "latest",
     "@tanstack/react-router-devtools": "latest",
     "@tz-ps-composer/sdk": "file:../frontend-sdk",
+    "@xyflow/react": "12.12.1",
     "ag-grid-community": "36.2.0",
     "ag-grid-react": "36.2.0",
     "antlr4-c3": "3.4.4",
