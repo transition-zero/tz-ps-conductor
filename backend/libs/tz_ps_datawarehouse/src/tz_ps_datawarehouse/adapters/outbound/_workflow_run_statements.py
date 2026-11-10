@@ -14,6 +14,7 @@ from sqlalchemy import (
     Select,
     Table,
     Update,
+    and_,
     delete,
     func,
     or_,
@@ -28,6 +29,7 @@ from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     serialize_steps,
     serialize_values,
 )
+from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter
 
 _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNING.value)
 
@@ -79,6 +81,22 @@ class WorkflowRunStatements:
     def build_steps_query(self, run_id: str) -> Select[Any]:
         steps = self._steps
         return select(steps).where(steps.c.run_id == run_id).order_by(steps.c.sequence)
+
+    def build_run_list_query(
+        self, filter: WorkflowRunFilter | None, offset: int, limit: int | None
+    ) -> Select[Any]:
+        runs = self._runs
+        return (
+            select(runs)
+            .where(*self._build_columns_naming(filter))
+            .order_by(runs.c.created_at.desc(), runs.c.run_id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+
+    def build_run_count_query(self, filter: WorkflowRunFilter | None) -> Select[Any]:
+        runs = self._runs
+        return select(func.count()).select_from(runs).where(*self._build_columns_naming(filter))
 
     def build_unowned_query(self, live_executor_ids: Collection[str]) -> Select[Any]:
         runs = self._runs
@@ -143,6 +161,32 @@ class WorkflowRunStatements:
 
     def build_beats_delete(self, before: float) -> Delete:
         return delete(self._heartbeats).where(self._heartbeats.c.beat_at < before)
+
+    def _build_columns_naming(self, filter: WorkflowRunFilter | None) -> list[ColumnElement[bool]]:
+        if filter is None:
+            return []
+        columns: list[ColumnElement[bool]] = []
+        # A project left None is skipped, not compared: `== None` renders as IS NULL.
+        if filter.project is not None:
+            columns.append(self._runs.c.project == filter.project)
+        if filter.is_latest_of_each_workflow:
+            columns.extend(self._build_latest_of_each_workflow())
+        return columns
+
+    def _build_latest_of_each_workflow(self) -> list[ColumnElement[bool]]:
+        runs = self._runs
+        newer = runs.alias("newer")
+        # The tie on created_at falls to run_id, as the list's order does.
+        is_newer = or_(
+            newer.c.created_at > runs.c.created_at,
+            and_(newer.c.created_at == runs.c.created_at, newer.c.run_id > runs.c.run_id),
+        )
+        newer_run_of_workflow = select(newer.c.run_id).where(
+            newer.c.workflow_name == runs.c.workflow_name,
+            newer.c.project.is_not_distinct_from(runs.c.project),
+            is_newer,
+        )
+        return [runs.c.workflow_name.is_not(None), ~newer_run_of_workflow.exists()]
 
     def _build_held_update(
         self, run_id: str, held_by: str | None, values: dict[str, Any]

@@ -1,16 +1,85 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from typing import Final
 
-from tz_ps_models import StepStatus
-from tz_ps_workflow import WorkflowRun
+from pydantic import JsonValue
+from tz_ps_models import NetworkRef, ObjectKey, StepStatus
+from tz_ps_ports import ObjectStore
+from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
+from tz_ps_workflow.steps import (
+    Add,
+    ComponentId,
+    OnInfeasible,
+    check_predicate,
+    load,
+    save,
+    solve,
+    update_component,
+)
 
 from tz_ps_composer import Project
 
 RUN_SECONDS: Final = 30.0
 
 RUN_PROJECT: Final = "Demo"
+
+# The JSON form of build_raise_gas_workflow(), the sample of GET /workflow-runs/{id}/graph in
+# docs/specs/2026-11-04-watch-a-workflow-run-design.md.
+RAISE_GAS_FORM: Final[dict[str, JsonValue]] = {
+    "name": "raise-gas",
+    "variables": [
+        {"name": "base", "type": "NetworkRef"},
+        {"name": "step_mw", "type": "float", "default": 20.0},
+        {"name": "max_passes", "type": "int", "default": 10},
+    ],
+    "steps": [
+        {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
+        {
+            "kind": "step",
+            "id": "check-gas",
+            "step": "workflow.check",
+            "keywords": {"has_component": {"component_type": "Generator", "name": "gas"}},
+        },
+        {
+            "kind": "loop_until",
+            "id": "raise-loop",
+            "max_passes": {"$var": "max_passes"},
+            "on_limit": "stop",
+            "body": [
+                {
+                    "kind": "step",
+                    "id": "solve",
+                    "step": "workflow.solve",
+                    "keywords": {"on_infeasible": "continue"},
+                },
+                {
+                    "kind": "finished_when",
+                    "condition": {"$output": "solve", "attributes": ["is_feasible"]},
+                    "value": {"$output": "solve", "attributes": ["network"]},
+                },
+                {
+                    "kind": "step",
+                    "id": "raise",
+                    "step": "workflow.change",
+                    "input": {"$loop_input": {}},
+                    "keywords": {
+                        "component_type": "Generator",
+                        "name": "gas",
+                        "p_nom": {"$add": {"$var": "step_mw"}},
+                    },
+                },
+            ],
+        },
+        {
+            "kind": "step",
+            "id": "save",
+            "step": "workflow.save",
+            "keywords": {"as_new_version_of": {"$var": "base"}},
+        },
+    ],
+}
 
 
 def create_run_project() -> Project:
@@ -28,3 +97,37 @@ def get_finished_run(run: WorkflowRun, seconds: float = RUN_SECONDS) -> Workflow
 
 def list_step_keys_and_statuses(run: WorkflowRun) -> list[tuple[str, StepStatus]]:
     return [(record.step_key, record.status) for record in run.list_step_statuses()]
+
+
+def build_raise_gas_workflow() -> Workflow:
+    """The workflow of milestone 1, with its calls in the form of the design's sample."""
+    body = (
+        LoopBody()
+        .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+        .add_step(
+            "raise", update_component, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw"))
+        )
+    )
+    return (
+        Workflow("raise-gas")
+        .add_variable("base", NetworkRef)
+        .add_variable("step_mw", float, default=20.0)
+        .add_variable("max_passes", int, default=10)
+        .add_step("load", load, Var("base"))
+        .add_step(
+            "check-gas",
+            check_predicate,
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
+        .add_loop_until("raise-loop", max_passes=Var("max_passes"), body=body)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def write_run_code(object_store: ObjectStore, text: str) -> str:
+    """Stores ``text`` where a run stores its generated code, and answers its code hash."""
+    code_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    with object_store.open_for_write(ObjectKey(f"workflow-code/{code_hash}.py")) as stream:
+        stream.write(text.encode("utf-8"))
+    return code_hash

@@ -54,6 +54,12 @@ def read_run_graph(record: WorkflowRunRecord, object_store: ObjectStore) -> Work
     return _load_stored_code(record, object_store).graph
 
 
+def read_run_code(record: WorkflowRunRecord, object_store: ObjectStore) -> str:
+    """Parses nothing. Raises ``StoredModuleNotFoundError`` or ``StoredModuleChangedError``, as
+    ``read_run_graph`` does."""
+    return read_module_text(object_store, record.request.code_hash)
+
+
 @dataclass(frozen=True)
 class _StoredCode:
     text: str

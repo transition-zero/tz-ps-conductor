@@ -90,7 +90,11 @@ from tz_ps_datawarehouse.warehouse import (
     Warehouse,
 )
 from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
-from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore, WorkflowRunStore
+from tz_ps_datawarehouse.workflow_run_store import (
+    AsyncWorkflowRunStore,
+    WorkflowRunFilter,
+    WorkflowRunStore,
+)
 
 # No adapter is exported here: build one with build_warehouse/build_run_store, or
 # reach it at its full path (`tz_ps_datawarehouse.adapters.outbound.sqlite.run_store`)
@@ -138,6 +142,7 @@ __all__ = [
     "Persistence",
     "StepSave",
     "Warehouse",
+    "WorkflowRunFilter",
     "WorkflowRunStore",
     # errors
     "CorruptRecordError",

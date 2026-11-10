@@ -4,13 +4,14 @@ import asyncio
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
 from embedded_postgres.postgres_server import PostgresServer
-from sqlalchemy import create_engine, event, insert, text
+from sqlalchemy import Table, create_engine, event, insert, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -45,6 +46,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
+    WORKFLOW_RUNS as POSTGRESQL_WORKFLOW_RUNS,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     WORKFLOW_STEPS as POSTGRESQL_WORKFLOW_STEPS,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
@@ -55,6 +59,9 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import Postgresq
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
     PostgresqlWorkflowRunStore,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
+    WORKFLOW_RUNS as SQLITE_WORKFLOW_RUNS,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_STEPS as SQLITE_WORKFLOW_STEPS,
@@ -238,18 +245,25 @@ class _WorkflowStores(NamedTuple):
     runs: WorkflowRunStore
     heartbeats: ExecutorHeartbeatStore
     write_step_row: Callable[[dict[str, Any]], None]
+    write_run_row: Callable[[dict[str, Any]], None]
 
 
 def _sqlite_workflow_stores(request: pytest.FixtureRequest) -> _WorkflowStores:
     storage = StorageConfig(root_path=str(request.getfixturevalue("tmp_path")))
 
-    def write_step_row(row: dict[str, Any]) -> None:
-        stored = {**row, "started_at": row["started_at"].isoformat()}
+    def write_row(table: Table, row: dict[str, Any]) -> None:
+        stored = {
+            field: value.isoformat() if isinstance(value, datetime) else value
+            for field, value in row.items()
+        }
         with create_engine(storage.jobs_url).begin() as connection:
-            connection.execute(insert(SQLITE_WORKFLOW_STEPS).values(stored))
+            connection.execute(insert(table).values(stored))
 
     return _WorkflowStores(
-        build_workflow_run_store(storage), build_heartbeat_store(storage), write_step_row
+        build_workflow_run_store(storage),
+        build_heartbeat_store(storage),
+        partial(write_row, SQLITE_WORKFLOW_STEPS),
+        partial(write_row, SQLITE_WORKFLOW_RUNS),
     )
 
 
@@ -261,14 +275,18 @@ def _postgresql_workflow_stores(request: pytest.FixtureRequest) -> _WorkflowStor
     engine = build_engine(url, limits)
     request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
 
-    async def insert_step_row(row: dict[str, Any]) -> None:
+    async def insert_row(table: Table, row: dict[str, Any]) -> None:
         async with engine.begin() as connection:
-            await connection.execute(insert(POSTGRESQL_WORKFLOW_STEPS).values(row))
+            await connection.execute(insert(table).values(row))
+
+    def write_row(table: Table, row: dict[str, Any]) -> None:
+        loop_thread.run_until_complete(insert_row(table, row))
 
     return _WorkflowStores(
         SyncWorkflowRunStore(PostgresqlWorkflowRunStore(engine), loop_thread),
         SyncExecutorHeartbeatStore(PostgresqlExecutorHeartbeatStore(engine), loop_thread),
-        lambda row: loop_thread.run_until_complete(insert_step_row(row)),
+        partial(write_row, POSTGRESQL_WORKFLOW_STEPS),
+        partial(write_row, POSTGRESQL_WORKFLOW_RUNS),
     )
 
 
@@ -294,6 +312,13 @@ def heartbeat_store(_workflow_stores: _WorkflowStores) -> ExecutorHeartbeatStore
 def write_workflow_step_row(_workflow_stores: _WorkflowStores) -> Callable[[dict[str, Any]], None]:
     """Inserts a row into ``workflow_steps`` with no check, as a newer process could."""
     return _workflow_stores.write_step_row
+
+
+@pytest.fixture()
+def write_workflow_run_row(_workflow_stores: _WorkflowStores) -> Callable[[dict[str, Any]], None]:
+    """Inserts a row into ``workflow_runs`` with no check, so a test chooses its
+    ``created_at``."""
+    return _workflow_stores.write_run_row
 
 
 _SMALL_LOG_CAP = LogCap(head_lines=2, tail_lines=3)
