@@ -116,7 +116,7 @@ Feature: Listing networks and projects by when they were last updated
     And network "baseline" is created in "acme" on the "pypsa" framework
     And project "acme" is renamed to "zenith"
     Then the API answers 200
-    And the project counts 1 network and was updated when its network "baseline" was
+    And the project counts 1 network and was updated at the later of itself and its network "baseline"
 
   Scenario: An unreadable network fails the project listing and names the network
     Given a running API against an empty unversioned warehouse

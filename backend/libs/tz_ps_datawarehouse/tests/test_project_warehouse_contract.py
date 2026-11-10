@@ -234,6 +234,22 @@ def test_get_counts_the_networks_and_dates_the_newest(
     )
 
 
+def test_a_project_updated_after_its_networks_dates_itself(
+    projects: ProjectWarehouse, networks: NetworkWarehouse
+) -> None:
+    # Arrange
+    projects.create(ProjectModel(name="acme"))
+    networks.add(_network("acme", "baseline"), "create network")
+    time.sleep(1.1)  # git dates a commit to the whole second
+
+    # Act
+    updated = projects.update(ProjectModel(name="acme", description="2035 pathways"))
+
+    # Assert
+    assert updated.last_updated_at == updated.updated_at
+    assert projects.get("acme").last_updated_at == updated.updated_at
+
+
 def test_list_counts_each_project_apart(
     projects: ProjectWarehouse, networks: NetworkWarehouse
 ) -> None:

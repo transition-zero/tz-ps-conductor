@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -128,6 +129,24 @@ def _(lifecycle_context: LifecycleContext, count: str, network: str) -> None:
     assert body["network_count"] == int(count), body
     updated_at = _network_updated_at(lifecycle_context, body["name"], network)
     assert body["last_updated_at"] == updated_at, body
+
+
+@then(
+    parsers.re(
+        r"the project counts (?P<count>\d+) networks? "
+        r'and was updated at the later of itself and its network "(?P<network>[^"]+)"$'
+    )
+)
+def _(lifecycle_context: LifecycleContext, count: str, network: str) -> None:
+    body = _body(lifecycle_context)
+    assert body["network_count"] == int(count), body
+    network_updated_at = _network_updated_at(lifecycle_context, body["name"], network)
+    later = max(_parse_timestamp(body["updated_at"]), _parse_timestamp(network_updated_at))
+    assert _parse_timestamp(body["last_updated_at"]) == later, body
+
+
+def _parse_timestamp(text: str) -> datetime:
+    return datetime.fromisoformat(text)
 
 
 @when(parsers.parse('the stored file of network "{network}" is unreadable'))
