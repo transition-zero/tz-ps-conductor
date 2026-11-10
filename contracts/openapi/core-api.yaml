@@ -292,7 +292,7 @@ components:
 
     Project:
       type: object
-      required: [name, created_at, updated_at]
+      required: [name, created_at, updated_at, network_count, last_updated_at]
       properties:
         name: {type: string, minLength: 1}
         description: {type: string}
@@ -307,6 +307,16 @@ components:
             When the project was last written. Whole seconds on a git-backed
             warehouse, so a project described within a second of its creation
             reports the two times as equal.
+        network_count:
+          type: integer
+          minimum: 0
+          description: How many networks the project holds.
+        last_updated_at:
+          type: string
+          format: date-time
+          description: >-
+            The later of `updated_at` and the `updated_at` of each of the
+            project's networks. A network's save does not move `updated_at`.
 
     ProjectCreate:
       type: object
@@ -347,7 +357,7 @@ components:
 
     Network:
       type: object
-      required: [project, name, framework, created_at]
+      required: [project, name, framework, created_at, updated_at]
       properties:
         project: {type: string}
         name: {type: string}
@@ -356,6 +366,13 @@ components:
           type: string
           format: date-time
           description: When the network's first version was recorded.
+        updated_at:
+          type: string
+          format: date-time
+          description: >-
+            When the version this body reports was recorded, whether a person
+            saved it or a solve wrote it. An unversioned warehouse keeps one
+            version, so there it stays `created_at`.
         version_id:
           type: [string, 'null']
           description: >-
@@ -1604,6 +1621,44 @@ components:
         items:
           type: array
           items: {$ref: '#/components/schemas/Network'}
+
+    NetworkSummary:
+      type: object
+      required:
+        [project, name, framework, created_at, updated_at, version_id,
+         component_counts, snapshot_count]
+      description: >-
+        A network as `Network` reports its current version, without its time axis,
+        metadata, constraints or derived values.
+      properties:
+        project: {type: string}
+        name: {type: string}
+        framework: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        version_id: {type: string}
+        component_counts:
+          type: object
+          additionalProperties: {type: integer, minimum: 1}
+          description: >-
+            How many components the network holds of each type, keyed by the
+            type's url token. A type it holds none of is absent, as is one the
+            framework does not declare.
+        snapshot_count:
+          type: integer
+          minimum: 0
+          description: How many labels the network's time axis holds.
+
+    NetworkSummaryPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/NetworkSummary'}
+        total: {type: integer}
+        limit: {type: integer}
+        offset: {type: integer}
 
     ExtendedFloat:
       description: A numeric field that can also carry an unbounded or unset sentinel. A plain
@@ -3561,14 +3616,63 @@ paths:
       parameters:
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageOffset'
+        - name: sort
+          in: query
+          required: false
+          schema: {type: string, enum: [name, -last_updated_at], default: name}
       responses:
         '200':
-          description: One page of projects, by name.
+          description: One page of projects in `sort` order, ties by name.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ProjectPage'}
         '422':
-          description: A paging query outside its bounds.
+          description: A paging query outside its bounds, or an unknown `sort`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network cannot be read by this deployment's model. The problem
+            document names the record; the listing reports no projects until it is
+            repaired or removed.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /networks:
+    get:
+      tags: [networks]
+      operationId: list_all_networks
+      summary: List every project's networks.
+      parameters:
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageOffset'
+        - name: sort
+          in: query
+          required: false
+          schema: {type: string, enum: [name, -updated_at], default: name}
+      responses:
+        '200':
+          description: One page of networks in `sort` order, ties by project then name.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSummaryPage'}
+        '422':
+          description: A paging query outside its bounds, or an unknown `sort`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network cannot be read by this deployment's model. The problem
+            document names the record; the listing reports no networks until it is
+            repaired or removed.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3593,6 +3697,13 @@ paths:
               schema: {$ref: '#/components/schemas/Project'}
         '404':
           description: Project not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network in the project cannot be read by this deployment's model.
+            The problem document names the record.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3642,6 +3753,14 @@ paths:
           description: >-
             Validation error (`validation-failed`): an empty body, or a new name that is
             `_unassigned`, blank, padded or not addressable.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: |
+            A stored network in the project cannot be read by this deployment's model.
+            The problem document names the record. The change was saved; only the
+            answer could not be built.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3925,10 +4044,7 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
-          description: |
-            A stored network cannot be read by this deployment's model. The problem
-            document names the record; the listing reports no networks until it is
-            repaired or removed.
+          description: A stored network cannot be read by this deployment's model.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

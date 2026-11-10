@@ -1403,3 +1403,6 @@ class ProjectFactory:
 
     def list_project_records(self) -> list[ProjectRecord]:
         return self.warehouse.projects.list()
+
+    def list_network_records(self) -> list[NetworkRecord]:
+        return self.warehouse.networks.list_records(None)

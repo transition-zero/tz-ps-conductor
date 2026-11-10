@@ -1,10 +1,10 @@
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { useLingui } from "@lingui/react/macro";
-import { ContrastIcon, type LucideIcon, MoonIcon, SunIcon } from "lucide-react";
 import { useId } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { ContrastIcon, type LucideIcon, MoonIcon, SunIcon } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { type Theme, useTheme } from "./theme-provider";
 
