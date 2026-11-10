@@ -215,6 +215,8 @@ Bus price is not a measure, and this epic adds none. The solved network's bus pr
 
 This refines the owner's decision recorded on #1025 (2026-10-28), which applied one weighting to every measure. Decided by @jed72 on 2026-11-05.
 
+A derived value reads each per-snapshot measure as already weighted, so a sum over time of a measure multiplies by nothing more. `capacity_factor` divides by capacity times the summed `generators` weighting, and `curtailment` multiplies each snapshot by the `generators` weighting, as PyPSA does. Sub-issue 10 (#1736) makes this so. Without it, `capacity_factor` on a network weighted 3 reads 3 times too high once the measures are weighted. Decided by @jed72 on 2026-11-10.
+
 ### 7. The #1106 import warning - Decided
 
 Removed once the import keeps the weightings. The import still warns of investment period weightings, which it still drops. Decided by @jed72 on 2026-11-05.
@@ -319,6 +321,7 @@ Decided: B. The refusal is a Calliope network rule (`Framework.list_network_prob
 - `tz_ps_reader_pypsa` and `tz_ps_pypsa`: keep the weightings on the file and in-process import, mapping the legacy `snapshots_weightings` to all three.
 - `tz_ps_solver_pypsa`: set `n.snapshot_weightings` in `build_pypsa_network`; refuse a solve whose objective weighting is 0 at any snapshot with `InvalidSnapshotWeightingsError` (decisions 9 and 14).
 - Result measures (#1201): per-snapshot contributions per decision 6, with `opex` summed one cost type at a time.
+- `tz_ps_expressions`: derived values over weighted snapshots per decision 6.
 - `backend/src/tz_ps_composer`: the Python `Network` reads and sets weightings.
 - `frontend/src/features/networks`: the time axis shows and sets weightings.
 - `docs/examples/pypsa`: the notebooks and `COVERAGE.md`.
@@ -338,6 +341,7 @@ The acceptance tests below are the acceptance criteria. Each test that pins a be
 | 7. Custom constraints (#937) | `weighted_custom_constraints.feature` |
 | 8. UI | `time_axis_weightings.feature`, through the frontend tests until a web driver exists |
 | 9. Coverage gap 1 | `make -C backend pypsa-coverage`; the CI job for the 7 notebooks of decision 11 |
+| 10. Derived values | `weighted_derived_values.feature` |
 
 ## Acceptance tests
 
@@ -832,6 +836,31 @@ Scenario: A delayed link delivers its flow after the weighted hours of its delay
   And the pipeline flows are PyPSA's pipeline flows for "transport-delay"
 ```
 
+### Sub-issue 10: derived values over weighted snapshots (#1736)
+
+`backend/tests/acceptance/features/weighted_derived_values.feature`.
+
+```gherkin
+Feature: Derived values over weighted snapshots
+
+  Scenario: A capacity factor counts the hours each snapshot stands for
+    Given a project with the "three-hourly expansion" network
+    When the modeller solves the network
+    Then the capacity factor of generator "wind" is PyPSA's for the "three-hourly expansion" network
+
+  Scenario: Curtailment is in energy, not power
+    Given a project with the "three-hourly expansion" network
+    When the modeller solves the network
+    Then the curtailment of generator "wind" in each snapshot is PyPSA's for the "three-hourly expansion" network
+
+  Scenario: A sum over time of a measure weights it once
+    Given a project with the "three-hourly expansion" network
+    When the modeller solves the network
+    Then the derived value "sum(supply)" of generator "wind" is the total supply of generator "wind"
+```
+
+The reference values are PyPSA's, from the `three-hourly expansion` network built and solved as for sub-issue 5, with `round=0`: `n.statistics.capacity_factor()` and `n.statistics.curtailment(groupby_time=False)` times the generators weighting.
+
 ## Sub-issues
 
 | # | Sub-issue | Size | Depends on |
@@ -845,6 +874,7 @@ Scenario: A delayed link delivers its flow after the weighted hours of its delay
 | 7 | #937 **Revisit custom-constraint weighting when snapshot weightings land** (existing; its PyPSA part needs 5) | M | 5 |
 | 8 | #1534 **Show and set snapshot weightings on the time axis** (decisions 2 and 5) | M | 3 |
 | 9 | #1535 **Close coverage gap 1**: remove the hand-scaling workaround from the 13 notebooks, compare with PyPSA, update `COVERAGE.md`, add the CI job for the 7 notebooks of decision 11 | M | 5 |
+| 10 | #1736 **Fix derived values on a network with snapshot weightings**: `capacity_factor`, `curtailment` and sums over time of a measure (decision 6) | M | 6 |
 
 Sub-issues 4 and 5 together close #1025.
 
