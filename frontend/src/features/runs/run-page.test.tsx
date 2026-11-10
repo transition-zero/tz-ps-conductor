@@ -837,7 +837,11 @@ describe("a run of each method", () => {
 		expect(
 			within(convergence).getByText("2030-01-01T02:00:00"),
 		).toBeInTheDocument();
-		expect(within(convergence).getByText("3.2 × 10⁻⁷")).toBeInTheDocument();
+		const error = within(convergence).getByText("3.2e-7 MW");
+		expect(error).toHaveAttribute("title", "0.00000032 MW");
+		expect(
+			within(convergence).getByText("Largest error where converged"),
+		).toBeInTheDocument();
 	});
 
 	test("a power flow run that converged everywhere shows no convergence section", async () => {

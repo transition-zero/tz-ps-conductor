@@ -8,13 +8,21 @@ import {
 	versionBodyQueryOptions,
 } from "#/features/versions/version-body";
 import { PageSection } from "#/ui/components/page-header";
-import { formatObjective } from "./run-format";
+import { formatObjective, fullObjective } from "./run-format";
 
 const NO_VERSION: VersionRef = { project: "", network: "", version: "" };
 
 // Past this many timesteps a cell stands for a run of them, and shows not converged
 // when any of them did not.
 const MAX_CELLS = 96;
+
+function formatError(value: number): string {
+	if (value === 0 || value >= 1e-3) {
+		return formatObjective(value);
+	}
+	const [mantissa = "", exponent = "0"] = value.toExponential(3).split("e");
+	return `${Number(mantissa)}e${exponent}`;
+}
 
 function notConverged(metadata: NetworkMetadata | undefined): Set<string> {
 	const stored = metadata?.pf_not_converged;
@@ -113,7 +121,9 @@ export function PowerFlowConvergence({
 					<dt className="text-muted-foreground">
 						Largest error where converged
 					</dt>
-					<dd className="tabular-nums">{formatObjective(maxError)}</dd>
+					<dd className="tabular-nums" title={`${fullObjective(maxError)} MW`}>
+						{formatError(maxError)} MW
+					</dd>
 				</dl>
 			)}
 		</PageSection>
