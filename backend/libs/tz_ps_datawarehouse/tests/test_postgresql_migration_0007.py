@@ -78,6 +78,18 @@ _SELECT_COLUMN = (
 )
 
 
+_INDEX_NAMES = (
+    "ix_network_current_created_at",
+    "ix_network_project_current_created_at",
+    "ix_network_project_name_c",
+    "ix_project_sort_name_c",
+)
+
+_SELECT_INDEX_DEFINITIONS = (
+    "SELECT indexname, indexdef FROM pg_indexes WHERE indexname = ANY(:names) ORDER BY indexname"
+)
+
+
 def _run_on_a_connection(url: str, work: Callable[[AsyncConnection], Any]) -> None:
     async def run() -> None:
         engine = create_async_engine(url, poolclass=NullPool)
@@ -220,6 +232,24 @@ def test_a_run_version_that_loses_its_race_leaves_current_created_at(
     assert (stored_after, stored_after == before) == (current, True)
 
 
+def test_0007_creates_the_four_indexes_with_their_collation_and_expression(
+    postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+) -> None:
+    # Arrange
+    build_warehouse(_build_storage(postgresql_url)).stop()
+
+    # Act
+    rows = read_postgresql(postgresql_url, _SELECT_INDEX_DEFINITIONS, {"names": list(_INDEX_NAMES)})
+
+    # Assert
+    definitions = dict(rows)
+    assert sorted(definitions) == sorted(_INDEX_NAMES)
+    assert 'COLLATE "C"' in definitions["ix_network_project_name_c"]
+    assert 'COLLATE "C"' in definitions["ix_project_sort_name_c"]
+    assert "CASE" in definitions["ix_project_sort_name_c"]
+    assert "'_unassigned'" in definitions["ix_project_sort_name_c"]
+
+
 def test_0007_downgrade_drops_the_column(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
@@ -235,4 +265,8 @@ def test_0007_downgrade_drops_the_column(
 
     # Assert
     assert read_postgresql(postgresql_url, _SELECT_COLUMN) == []
+    assert (
+        read_postgresql(postgresql_url, _SELECT_INDEX_DEFINITIONS, {"names": list(_INDEX_NAMES)})
+        == []
+    )
     assert read_postgresql(postgresql_url, "SELECT name FROM network") == [("baseline",)]
