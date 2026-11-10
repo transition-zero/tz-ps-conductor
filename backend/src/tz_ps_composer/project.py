@@ -51,9 +51,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     parse_network_no_series,
-    parse_network_without_series,
 )
-from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -62,6 +60,7 @@ from tz_ps_composer.derived_value_results import (
     VersionValues,
     build_derived_value_results,
     build_reference_preview,
+    build_version_values,
     read_staged_series,
 )
 from tz_ps_composer.errors import (
@@ -502,18 +501,12 @@ class Project:
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
         record = stored.record
-        model = parse_network_without_series(stored.document)
-        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(model)
-        if lookup is None:
-            return None
         read_at = record.version.version_id
-        return VersionValues(
-            lookup,
-            len(record.timesteps),
+        return build_version_values(
+            stored.document,
             lambda selection: self._read_result_series(record, selection),
             lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
             is_solved=record.version.status is NetworkStatus.SUCCEEDED,
-            metadata=model.metadata,
         )
 
     def _read_result_series(

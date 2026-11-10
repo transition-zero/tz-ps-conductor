@@ -76,8 +76,17 @@ def _build_comparable(cells: Cells | None) -> tuple[Any, ...]:
         "sum(Generator.p, over=components)",
         "objective()",
         'Generator["coal"].p_nom',
+        "sum(Generator[p_max_pu > 0.5].p_nom)",
     ],
-    ids=["one-number", "division", "per-component-and-hour", "per-hour", "objective", "gap"],
+    ids=[
+        "one-number",
+        "division",
+        "per-component-and-hour",
+        "per-hour",
+        "objective",
+        "gap",
+        "filter-on-a-series",
+    ],
 )
 def test_calculate_derived_value_gives_the_cells_of_the_saved_network(
     solved_wind_network: Network, expression: str
