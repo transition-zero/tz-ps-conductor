@@ -1087,6 +1087,7 @@ async def _create_network(
         insert_or_ignore(NETWORK)
         .values(project_id=project_id, name=network.name, created_at=created_at)
         .values(current_version_number=FIRST_VERSION, last_version_number=FIRST_VERSION)
+        .values(current_created_at=created_at)
         .on_conflict_do_nothing(index_elements=[NETWORK.c.project_id, NETWORK.c.name])
         .returning(NETWORK.c.network_id)
     )
