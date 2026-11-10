@@ -96,3 +96,46 @@ export const CustomFolder = createLucideIcon("custom-folder", [
 		},
 	],
 ]);
+
+// Drawn on a 64 grid, too fine for Lucide's 24, so it is a plain SVG.
+export function CustomBrokenBulb() {
+	return (
+		<svg
+			className="custom-broken-bulb"
+			viewBox="0 0 64 64"
+			width="56"
+			height="56"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.6"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden
+		>
+			<defs>
+				<radialGradient id="icon-bulb-glow">
+					<stop offset="0" stopColor="#f5c542" stopOpacity="0.55" />
+					<stop offset="1" stopColor="#f5c542" stopOpacity="0" />
+				</radialGradient>
+			</defs>
+			<path d="M24 40c0-5-6-8-6-16a14 14 0 0 1 18.5-13.3" />
+			<path d="M41.5 14.5C44.4 17 46 20.3 46 24c0 8-6 11-6 16" />
+			<path d="m36.5 10.7 1.2 3.1 2.2-1.4 1.6 2.1" />
+			<path d="M28 40v-9l-2.5-3" />
+			<path d="M36 40v-9l2.5-3.5" />
+			<path d="M27 25.5l2.4 1.6M37.4 24.8l-2 1.4" />
+			<path d="M24 44h16M25 48h14M27 52h10M30 56h4" />
+			<path d="m47 58 3-2 1 2.5M53 59.5l2.5-.5" />
+			<g className="icon-bulb-glow">
+				<circle
+					cx="32"
+					cy="25"
+					r="24"
+					fill="url(#icon-bulb-glow)"
+					stroke="none"
+				/>
+				<path d="M27 25.5l2.4 1.6M37.4 24.8l-2 1.4" stroke="#e0a800" />
+			</g>
+		</svg>
+	);
+}
