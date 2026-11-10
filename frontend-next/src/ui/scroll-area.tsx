@@ -14,7 +14,7 @@ function ScrollArea({
 		>
 			<ScrollAreaPrimitive.Viewport
 				data-slot="scroll-area-viewport"
-				className="size-full scroll-fade rounded-[inherit] [--scroll-fade-b-size:12px] [--scroll-fade-e-size:16px] [--scroll-fade-s-size:16px] [--scroll-fade-t-size:12px] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1"
+				className="size-full scroll-fade rounded-[inherit] [--scroll-fade-reveal:--spacing(6)] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1"
 			>
 				{children}
 			</ScrollAreaPrimitive.Viewport>
