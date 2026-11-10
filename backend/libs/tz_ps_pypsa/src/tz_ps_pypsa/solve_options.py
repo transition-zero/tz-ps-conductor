@@ -49,7 +49,7 @@ HIGHS_ALGORITHMS = {
 }
 
 
-def describe_algorithm(offered: Iterable[str]) -> str:
+def build_algorithm_description(offered: Iterable[str]) -> str:
     named = [HIGHS_ALGORITHMS[algorithm] for algorithm in offered]
     listed = " or ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
     return f"The HiGHS algorithm: {listed}. Left unchosen, HiGHS chooses."
@@ -95,7 +95,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         _build_highs_option(
             ALGORITHM,
             SolveOptionType.STRING,
-            describe_algorithm(HIGHS_ALGORITHMS),
+            build_algorithm_description(HIGHS_ALGORITHMS),
             allowed_values=tuple(HIGHS_ALGORITHMS),
         ),
         _build_highs_option(

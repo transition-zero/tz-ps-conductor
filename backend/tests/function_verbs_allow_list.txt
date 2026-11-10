@@ -233,7 +233,6 @@ tz_ps_pypsa.constraint_import:_warn
 tz_ps_pypsa.constraint_import:_warn_of
 tz_ps_pypsa.constraints:_declares
 tz_ps_pypsa.invalid_values:show_value
-tz_ps_pypsa.solve_options:describe_algorithm
 tz_ps_pypsa:PyPSAFramework.check_constraints
 tz_ps_pypsa:PyPSAFramework.count_constraint_matches
 tz_ps_reader_calliope._netcdf:decode_attributes

@@ -16,7 +16,12 @@ from tz_ps_ports import (
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.methods import PF
-from tz_ps_pypsa.solve_options import ALGORITHM, PYPSA_SOLVE_OPTIONS, SOLVER, describe_algorithm
+from tz_ps_pypsa.solve_options import (
+    ALGORITHM,
+    PYPSA_SOLVE_OPTIONS,
+    SOLVER,
+    build_algorithm_description,
+)
 
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
@@ -78,7 +83,9 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
             narrowed = narrowed.build_with_allowed_values(SOLVER, self._licensed_solvers)
         if declared.find_option(ALGORITHM) is not None:
             narrowed = narrowed.build_with_allowed_values(
-                ALGORITHM, self._highs_algorithms, describe_algorithm(self._highs_algorithms)
+                ALGORITHM,
+                self._highs_algorithms,
+                build_algorithm_description(self._highs_algorithms),
             )
         return narrowed
 
