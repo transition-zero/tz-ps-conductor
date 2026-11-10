@@ -195,10 +195,14 @@ def create_repository_if_absent(
 
 _REPOSITORY_SETTINGS = {
     "core.longpaths": "true",
+    "core.packedrefstimeout": "10000",
 }
 """``core.longpaths``: a ref nests two encoded segments and a 40-character commit id,
 which passes Windows' 260-character limit on names well short of the length the models
 allow; git enforces that limit itself unless told not to.
+
+``core.packedrefstimeout``: a ref delete and the scheduled ``pack-refs`` both take
+``packed-refs.lock``, and git gives up on it after 1 s by default.
 
 Each key is in lower case, as git answers it, or it is written again on every start."""
 

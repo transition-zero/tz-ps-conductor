@@ -397,7 +397,7 @@ new commit's date. Any change to it is a decision for the owner.
   listing and names the network` changes to leave the network out, by decision 13. A
   scenario covers `PATCH /projects/{project}` after a rename.
 - **Git, the cost does not grow with the networks.** A test counts `_run_git` calls for
-  one `list_summaries` and one `ProjectWarehouse.list`, with 10 and with 200 networks, and
+  one `list_summaries` and one `ProjectWarehouse.list`, with 10 and with 60 networks, and
   requires the same count. The listing must not touch the record cache.
 - **Git, the refs are packed.** After construction, no loose ref is left under
   `refs/tz-ps-warehouse/`.

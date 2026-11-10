@@ -132,7 +132,7 @@ def _read_answers(warehouses: _Warehouses) -> tuple[object, ...]:
 
 def _list_indexed_summaries(root: Path) -> list[NetworkSummary]:
     index = NetworkIndex(_build_index_path(root))
-    rows = index.list_summaries(NetworkOrder.NAME, limit=1000, offset=0)
+    rows = index.read_summary_page(NetworkOrder.NAME, limit=1000, offset=0)[0]
     return [row.summary for row in rows]
 
 

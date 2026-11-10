@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -144,3 +145,34 @@ def test_the_total_is_the_number_of_networks_that_the_pages_reach(
 
     # Assert
     assert {page.total for page in pages} == {sum(len(page.items) for page in pages)}
+
+
+def test_the_total_agrees_with_the_page_when_a_network_commits_between_them(
+    postgresql_networks: Warehouse, postgresql_url: str
+) -> None:
+    # Arrange
+    is_inserted = False
+
+    def commit_a_network_before_the_total(
+        connection: Any, cursor: Any, statement: str, *args: Any
+    ) -> None:
+        nonlocal is_inserted
+        if statement.startswith("SELECT count(*)") and not is_inserted:
+            is_inserted = True
+            thread = threading.Thread(
+                target=_run_sql,
+                args=(postgresql_url, [_INSERT_BULK_NETWORKS.replace(str(BULK_NETWORKS), "1")]),
+            )
+            thread.start()
+            thread.join()
+
+    event.listen(Engine, "before_cursor_execute", commit_a_network_before_the_total)
+    try:
+        # Act
+        page = postgresql_networks.networks.list_summaries(limit=PAGE_SIZE)
+    finally:
+        event.remove(Engine, "before_cursor_execute", commit_a_network_before_the_total)
+
+    # Assert
+    assert is_inserted
+    assert page.total == len(page.items) == 2

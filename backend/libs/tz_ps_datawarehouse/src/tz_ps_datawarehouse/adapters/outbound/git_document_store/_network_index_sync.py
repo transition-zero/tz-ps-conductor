@@ -92,12 +92,12 @@ class CurrentNetworkIndex:
         """Never answers a version that is not current: a row out of step with its ref is
         read again, and the query runs again."""
         while True:
-            rows = self._index.list_summaries(order, limit=limit, offset=offset)
+            rows, total = self._index.read_summary_page(order, limit=limit, offset=offset)
             refs = self._read_refs_of(rows)
             out_of_step = _list_out_of_step(_build_held_shas(rows), refs)
             if not out_of_step:
                 items = tuple(row.summary for row in rows)
-                return NetworkSummaryPage(items=items, total=self._index.read_total())
+                return NetworkSummaryPage(items=items, total=total)
             self._update_networks(out_of_step, refs)
 
     def read_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:

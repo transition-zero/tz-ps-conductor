@@ -99,13 +99,16 @@ class NetworkIndex:
                 "DELETE FROM network_summary WHERE project_segment = ?", (project_segment,)
             )
 
-    def list_summaries(
+    def read_summary_page(
         self, order: NetworkOrder, *, limit: int, offset: int
-    ) -> list[IndexedNetwork]:
+    ) -> tuple[list[IndexedNetwork], int]:
+        """The rows of a page and the total, read in one transaction so they agree."""
         statement = f"{_SELECT_SUMMARY} {_ORDER_CLAUSES[order]} LIMIT ? OFFSET ?"
         with self._open_connection() as connection:
+            connection.execute("BEGIN")
             rows = connection.execute(statement, (limit, offset)).fetchall()
-        return [_read_row(row) for row in rows]
+            total = int(connection.execute("SELECT COUNT(*) FROM network_summary").fetchone()[0])
+        return [_read_row(row) for row in rows], total
 
     def read_total(self) -> int:
         with self._open_connection() as connection:

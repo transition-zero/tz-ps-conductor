@@ -2,6 +2,7 @@ import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
@@ -39,7 +40,7 @@ def build_indexed(
 
 
 def list_keys(index: NetworkIndex, order: NetworkOrder) -> list[tuple[str, str]]:
-    page = index.list_summaries(order, limit=100, offset=0)
+    page = index.read_summary_page(order, limit=100, offset=0)[0]
     return [(item.summary.key.project, item.summary.key.name) for item in page]
 
 
@@ -59,7 +60,7 @@ def test_a_saved_network_reads_back_equal(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
     saved = build_indexed("acme", "a", minutes=5)
     index.save(saved)
-    assert index.list_summaries(NetworkOrder.NAME, limit=10, offset=0) == [saved]
+    assert index.read_summary_page(NetworkOrder.NAME, limit=10, offset=0)[0] == [saved]
 
 
 def test_a_tie_in_time_lists_by_project_then_name(tmp_path: Path) -> None:
@@ -97,7 +98,7 @@ def test_the_sql_order_equals_the_python_order(tmp_path: Path, order: NetworkOrd
     for network in saved:
         index.save(network)
     # Act
-    listed = index.list_summaries(order, limit=100, offset=0)
+    listed = index.read_summary_page(order, limit=100, offset=0)[0]
     # Assert
     expected = sorted(saved, key=lambda item: build_summary_sort_key(order)(item.summary))
     assert listed == expected
@@ -107,7 +108,7 @@ def test_a_page_holds_the_limit_from_the_offset(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
     for name in "abcde":
         index.save(build_indexed("acme", name))
-    page = index.list_summaries(NetworkOrder.NAME, limit=2, offset=1)
+    page = index.read_summary_page(NetworkOrder.NAME, limit=2, offset=1)[0]
     assert [item.summary.key.name for item in page] == ["b", "c"]
     assert index.read_total() == 5
 
@@ -116,7 +117,7 @@ def test_save_replaces_the_row_of_the_same_segments(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
     index.save(build_indexed("acme", "a", snapshot_count=1))
     index.save(build_indexed("acme", "a", snapshot_count=9))
-    page = index.list_summaries(NetworkOrder.NAME, limit=10, offset=0)
+    page = index.read_summary_page(NetworkOrder.NAME, limit=10, offset=0)[0]
     assert [item.summary.snapshot_count for item in page] == [9]
 
 
@@ -251,3 +252,31 @@ def test_two_connections_upsert_without_a_locked_error(tmp_path: Path) -> None:
     # Assert
     assert errors == []
     assert indexes[0].read_total() == 400
+
+
+def test_a_page_and_its_total_come_from_one_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    index = NetworkIndex(path)
+    index.save(build_indexed("acme", "a"))
+    index.save(build_indexed("acme", "b"))
+    real_connect = sqlite3.connect
+
+    class WritingAfterThePage(sqlite3.Connection):
+        def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
+            cursor = super().execute(sql, *args)
+            if "LIMIT" in sql:
+                NetworkIndex(path).save(build_indexed("acme", "c"))
+            return cursor
+
+    monkeypatch.setattr(
+        sqlite3,
+        "connect",
+        lambda *args, **kwargs: real_connect(*args, factory=WritingAfterThePage, **kwargs),
+    )
+    # Act
+    rows, total = index.read_summary_page(NetworkOrder.NAME, limit=10, offset=0)
+    # Assert
+    assert total == len(rows) == 2
