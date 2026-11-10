@@ -26,7 +26,7 @@ SNAPSHOT_COUNT = "snapshot_count"
 def build_summary_page_query(order: NetworkOrder, *, limit: int, offset: int) -> Select[Any]:
     """The page is picked from ``network`` and ``project`` alone, so only its rows join
     their current version and count their components."""
-    page = _select_page_networks(order, limit=limit, offset=offset).subquery("page")
+    page = _build_page_query(order, limit=limit, offset=offset).subquery("page")
     return (
         select(
             page.c[PROJECT_NAME],
@@ -52,7 +52,7 @@ def build_summary_page_query(order: NetworkOrder, *, limit: int, offset: int) ->
     )
 
 
-def _select_page_networks(order: NetworkOrder, *, limit: int, offset: int) -> Select[Any]:
+def _build_page_query(order: NetworkOrder, *, limit: int, offset: int) -> Select[Any]:
     return (
         select(
             NETWORK.c.network_id,

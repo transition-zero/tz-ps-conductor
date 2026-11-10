@@ -16,8 +16,6 @@ INDEX_FILE_NAME = "warehouse-index.sqlite"
 SCHEMA_VERSION = 1
 BUSY_TIMEOUT_SECONDS = 30.0
 
-_SIDE_FILE_SUFFIXES = ("-wal", "-shm")
-
 _CREATE_STATEMENTS = (
     """
     CREATE TABLE network_summary (
@@ -82,11 +80,11 @@ class NetworkIndex:
         return self._is_new
 
     def save(self, network: IndexedNetwork) -> None:
-        with self._connect() as connection:
+        with self._open_connection() as connection:
             connection.execute(_UPSERT, _build_row(network))
 
     def delete(self, project_segment: str, name_segment: str) -> None:
-        with self._connect() as connection:
+        with self._open_connection() as connection:
             connection.execute(
                 "DELETE FROM network_summary WHERE project_segment = ? AND name_segment = ?",
                 (project_segment, name_segment),
@@ -96,12 +94,12 @@ class NetworkIndex:
         self, order: NetworkOrder, *, limit: int, offset: int
     ) -> list[IndexedNetwork]:
         statement = f"{_SELECT_SUMMARY} {_ORDER_CLAUSES[order]} LIMIT ? OFFSET ?"
-        with self._connect() as connection:
+        with self._open_connection() as connection:
             rows = connection.execute(statement, (limit, offset)).fetchall()
         return [_read_row(row) for row in rows]
 
-    def count(self) -> int:
-        with self._connect() as connection:
+    def read_total(self) -> int:
+        with self._open_connection() as connection:
             return int(connection.execute("SELECT COUNT(*) FROM network_summary").fetchone()[0])
 
     def read_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
@@ -110,48 +108,54 @@ class NetworkIndex:
             f"SELECT project, COUNT(*), MAX(updated_at) FROM network_summary {where} "
             "GROUP BY project"
         )
-        with self._connect() as connection:
+        with self._open_connection() as connection:
             rows = connection.execute(statement, parameters).fetchall()
         return {name: ProjectTally(count, _read_time(newest)) for name, count, newest in rows}
 
     def read_version_shas(self) -> dict[tuple[str, str], str]:
         statement = "SELECT project_segment, name_segment, version_sha FROM network_summary"
-        with self._connect() as connection:
+        with self._open_connection() as connection:
             rows = connection.execute(statement).fetchall()
         return {(project, name): sha for project, name, sha in rows}
 
     def _open_or_create(self) -> bool:
+        """Never unlinks the file: another process can hold it open."""
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        if self._path.exists() and self._read_schema_version() == SCHEMA_VERSION:
-            return False
-        self._delete_files()
-        self._create()
-        return True
-
-    def _read_schema_version(self) -> int:
-        with self._connect() as connection:
-            return int(connection.execute("PRAGMA user_version").fetchone()[0])
-
-    def _delete_files(self) -> None:
-        for suffix in ("", *_SIDE_FILE_SUFFIXES):
-            Path(f"{self._path}{suffix}").unlink(missing_ok=True)
-
-    def _create(self) -> None:
-        with self._connect() as connection:
+        connection = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_SECONDS, isolation_level=None)
+        try:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute("BEGIN IMMEDIATE")
-            for statement in _CREATE_STATEMENTS:
-                connection.execute(statement)
-            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            is_current = _read_schema_version(connection) == SCHEMA_VERSION
+            if not is_current:
+                _replace_schema(connection)
+            connection.execute("COMMIT")
+            return not is_current
+        finally:
+            connection.close()
 
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
+    def _open_connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_SECONDS)
         try:
             with connection:
                 yield connection
         finally:
             connection.close()
+
+
+def _read_schema_version(connection: sqlite3.Connection) -> int:
+    return int(connection.execute("PRAGMA user_version").fetchone()[0])
+
+
+def _replace_schema(connection: sqlite3.Connection) -> None:
+    tables = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+    ).fetchall()
+    for (table,) in tables:
+        connection.execute(f'DROP TABLE "{table}"')
+    for statement in _CREATE_STATEMENTS:
+        connection.execute(statement)
+    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 def _build_row(network: IndexedNetwork) -> tuple[Any, ...]:

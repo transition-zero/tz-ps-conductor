@@ -109,7 +109,7 @@ def test_a_page_holds_the_limit_from_the_offset(tmp_path: Path) -> None:
         index.save(build_indexed("acme", name))
     page = index.list_summaries(NetworkOrder.NAME, limit=2, offset=1)
     assert [item.summary.key.name for item in page] == ["b", "c"]
-    assert index.count() == 5
+    assert index.read_total() == 5
 
 
 def test_save_replaces_the_row_of_the_same_segments(tmp_path: Path) -> None:
@@ -124,7 +124,7 @@ def test_delete_removes_the_row(tmp_path: Path) -> None:
     index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
     index.save(build_indexed("acme", "a"))
     index.delete("p-acme", "n-a")
-    assert index.count() == 0
+    assert index.read_total() == 0
 
 
 def test_read_tallies_counts_and_dates_each_project(tmp_path: Path) -> None:
@@ -154,7 +154,7 @@ def test_a_new_file_is_new_and_a_reopened_one_is_not(tmp_path: Path) -> None:
     assert not NetworkIndex(path).is_new
 
 
-def test_a_file_of_another_schema_version_is_built_again(tmp_path: Path) -> None:
+def test_a_file_of_another_schema_version_is_emptied_and_rebuilt(tmp_path: Path) -> None:
     # Arrange
     path = tmp_path / INDEX_FILE_NAME
     NetworkIndex(path).save(build_indexed("acme", "a"))
@@ -164,7 +164,66 @@ def test_a_file_of_another_schema_version_is_built_again(tmp_path: Path) -> None
     index = NetworkIndex(path)
     # Assert
     assert index.is_new
-    assert index.count() == 0
+    assert index.read_total() == 0
+    index.save(build_indexed("acme", "b"))
+    assert index.read_total() == 1
+
+
+def test_a_rebuild_keeps_the_file_in_place(tmp_path: Path) -> None:
+    path = tmp_path / INDEX_FILE_NAME
+    NetworkIndex(path)
+    inode = path.stat().st_ino
+    with sqlite3.connect(path) as connection:
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+    NetworkIndex(path)
+    assert path.stat().st_ino == inode
+
+
+def test_constructors_on_one_fresh_path_do_not_clash(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    barrier = threading.Barrier(4)
+    built: list[NetworkIndex] = []
+    errors: list[BaseException] = []
+
+    def construct() -> None:
+        try:
+            barrier.wait()
+            built.append(NetworkIndex(path))
+        except BaseException as error:
+            errors.append(error)
+
+    threads = [threading.Thread(target=construct) for _ in range(4)]
+    # Act
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    built[0].save(build_indexed("acme", "a"))
+    # Assert
+    assert errors == []
+    assert built[0].read_total() == 1
+    assert sum(index.is_new for index in built) == 1
+
+
+def test_a_constructor_waits_for_an_open_creation(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("PRAGMA journal_mode=WAL")
+    holder.execute("BEGIN IMMEDIATE")
+    holder.execute("CREATE TABLE network_summary (x)")
+    built: list[NetworkIndex] = []
+    thread = threading.Thread(target=lambda: built.append(NetworkIndex(path)))
+    # Act
+    thread.start()
+    holder.execute("DROP TABLE network_summary")
+    holder.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    holder.execute("COMMIT")
+    holder.close()
+    thread.join()
+    # Assert
+    assert not built[0].is_new
 
 
 def test_two_connections_upsert_without_a_locked_error(tmp_path: Path) -> None:
@@ -191,4 +250,4 @@ def test_two_connections_upsert_without_a_locked_error(tmp_path: Path) -> None:
         thread.join()
     # Assert
     assert errors == []
-    assert indexes[0].count() == 400
+    assert indexes[0].read_total() == 400
