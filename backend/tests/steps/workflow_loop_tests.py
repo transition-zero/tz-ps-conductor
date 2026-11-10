@@ -6,9 +6,13 @@ import numpy as np
 import pytest
 from pytest_bdd import parsers, then, when
 from tz_ps_models import NetworkRef
-from tz_ps_testing.workflow_runs import build_cut_gas_workflow, get_finished_run
-from tz_ps_workflow import LoopBody, LoopInput, Output, PassNumber, Var, Workflow, WorkflowRun
-from tz_ps_workflow.steps import Scale, SolveResult, load, solve, update_constraint
+from tz_ps_testing.workflow_runs import (
+    build_cut_gas_workflow,
+    build_fixed_passes_workflow,
+    get_finished_run,
+)
+from tz_ps_workflow import Workflow, WorkflowRun
+from tz_ps_workflow.steps import SolveResult
 
 from tests.steps.workflow_runs import WorkflowRunContext
 from tests.support.waits import TIMEOUT_SECONDS
@@ -18,22 +22,6 @@ _PROJECT: Final = "Demo"
 _NETWORK: Final = "wind"
 
 _TOLERANCE_MWH: Final = 1e-6
-
-
-def _build_fixed_passes() -> Workflow:
-    body = (
-        LoopBody()
-        .add_step("solve", solve)
-        .set_finished_when(PassNumber() >= Var("passes"), value=Output("solve").network)
-        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(0.5))
-    )
-    return (
-        Workflow("fixed-passes")
-        .add_network_variable("base", framework="pypsa")
-        .add_variable("passes", int)
-        .add_step("load", load, Var("base"))
-        .add_loop_until("fixed-loop", body=body, max_passes=10)
-    )
 
 
 def _run_to_end(context: WorkflowRunContext, workflow: Workflow, **values: Any) -> None:
@@ -69,7 +57,7 @@ def _list_wind_mw(context: WorkflowRunContext, loop_id: str) -> list[float]:
 
 @when(parsers.parse("the fixed-passes workflow runs to its end with {passes:d} passes"))
 def _(workflow_run_context: WorkflowRunContext, passes: int) -> None:
-    _run_to_end(workflow_run_context, _build_fixed_passes(), passes=passes)
+    _run_to_end(workflow_run_context, build_fixed_passes_workflow(), passes=passes)
 
 
 @when(
