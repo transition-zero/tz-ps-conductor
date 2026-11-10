@@ -460,7 +460,7 @@ class GlobalConstraintResult(ConstraintResult):
 class NetworkResults(BaseModel):
     version_id: str | None = None
     authoring_run_id: str | None = None
-    objective: float
+    objective: float | None
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
@@ -1129,7 +1129,7 @@ class RunResults(BaseModel):
     # No defaults: the contract requires all four, and a default would leave them out of
     # the generated schema's required list.
     run_id: str
-    objective: float
+    objective: float | None
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
