@@ -583,7 +583,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   replay. The recorder gets a function that runs the step and writes its output with
   `StepOutputs.write_output`, and records what that answers: the JSON record, never the
   output. When the step ran in this attempt, the engine passes on the output itself; on a
-  replay it reads the record back with `StepOutputs.load_output`, and writes nothing.
+  replay it reads the record back with `StepOutputs.load_output`, and writes nothing. Either
+  way a numpy number of a step that declares `float` or `int` comes as Python's own
+  (`StepOutputs.normalise_output`), so a division by zero in a condition raises.
   `DbosStepRecorder` passes `StepOptions(name=<step key>)`, so a replay that meets another
   step at a recorded place raises. **DBOS pickles a RECORD step's error,** and reads it back
   on a replay, so an error that pickle cannot carry there and back reaches the recorder as a
