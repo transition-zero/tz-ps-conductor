@@ -124,6 +124,9 @@ VERSION = Table(
     ),
     UniqueConstraint("network_id", "authoring_attempt_id"),
     Index(None, "ancestors", postgresql_using="gin"),
+    # Each delete of a version or a keyframe looks up the rows that name it through these.
+    Index(None, "network_id", "parent_version_number"),
+    Index(None, "keyframe_id", "network_id"),
 )
 
 
