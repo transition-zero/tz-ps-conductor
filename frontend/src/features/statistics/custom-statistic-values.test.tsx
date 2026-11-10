@@ -14,6 +14,7 @@ import { captureDownloads } from "#/test/download";
 import { expressionOf } from "#/test/expression";
 import { measureDescription, network, run, runPage } from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
+import { problemResponse } from "#/test/problem";
 import {
 	act,
 	renderWithRouter,
@@ -565,6 +566,43 @@ describe("Custom statistics", () => {
 		expect(
 			await screen.findByText("supply and opex are still being computed."),
 		).toBeVisible();
+	});
+
+	test("the poll of a value still being computed stops after an answer that the next poll cannot change", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		arrangeDerived(
+			[
+				derived({
+					name: "Output",
+					unit: "MW",
+					value: { dimensions: ["components", "time"], rows: [] },
+				}),
+			],
+			["supply"],
+		);
+		await renderPage();
+		await screen.findByText("supply is still being computed.");
+		let reads = 0;
+		server.use(
+			http.get("*/runs/:id/derived-values", () => {
+				reads += 1;
+				return problemResponse(
+					409,
+					"results-expired",
+					"These results have expired.",
+				);
+			}),
+		);
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await waitFor(() => expect(reads).toBe(1));
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(reads).toBe(1);
+		expect(screen.getByText("These results have expired.")).toBeVisible();
 	});
 
 	test("measures the backfill could not work out say they are unavailable and why, and are not read again", async () => {

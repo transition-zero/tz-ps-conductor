@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ListProjectsSort } from './listProjectsSort.ts';
 import type { PageLimitParameter } from './pageLimitParameter.ts';
 import type { PageOffsetParameter } from './pageOffsetParameter.ts';
 
@@ -67,4 +68,5 @@ export type ListProjectsParams = {
    * @minimum 0
    */
   offset?: PageOffsetParameter;
+  sort?: ListProjectsSort;
 };

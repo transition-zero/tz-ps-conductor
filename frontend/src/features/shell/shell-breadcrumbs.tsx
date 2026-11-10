@@ -10,9 +10,11 @@ import {
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { getGetWorkflowRunQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import type { ReactElement, ReactNode } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { projectLabel } from "#/features/projects/reserved-project";
+import { workflowRunName } from "#/features/workflow-runs/workflow-run-status";
 import {
 	Breadcrumb,
 	BreadcrumbItem,
@@ -44,6 +46,8 @@ export function ShellBreadcrumbs() {
 	const seriesSet = matchRoute({
 		to: "/projects/$project/networks/$name/components/$type/series",
 	});
+	const workflowRun = matchRoute({ to: "/workflow-runs/$id" });
+	const isNetworkRun = id !== undefined && workflowRun === false;
 
 	return (
 		<Breadcrumb>
@@ -51,7 +55,7 @@ export function ShellBreadcrumbs() {
 				<BreadcrumbItem>
 					{pathname === "/runs" ? (
 						<CrumbPage>Runs</CrumbPage>
-					) : id !== undefined || comparingRuns ? (
+					) : isNetworkRun || comparingRuns ? (
 						<BreadcrumbLink
 							render={<Link to="/runs" activeOptions={{ exact: true }} />}
 						>
@@ -65,11 +69,12 @@ export function ShellBreadcrumbs() {
 						</BreadcrumbLink>
 					)}
 				</BreadcrumbItem>
-				{id !== undefined && (
+				{isNetworkRun && (
 					<Crumb>
 						<CrumbPage>{id}</CrumbPage>
 					</Crumb>
 				)}
+				{workflowRun !== false && <WorkflowRunCrumbs id={workflowRun.id} />}
 				{comparingRuns && (
 					<Crumb>
 						<CrumbPage>Compare</CrumbPage>
@@ -185,6 +190,31 @@ export function ShellBreadcrumbs() {
 				)}
 			</BreadcrumbList>
 		</Breadcrumb>
+	);
+}
+
+function WorkflowRunCrumbs({ id }: { id: string }) {
+	const { data: run } = useQuery(getGetWorkflowRunQueryOptions(id));
+	if (run === undefined) {
+		return null;
+	}
+	return (
+		<>
+			{run.project !== null && (
+				<Crumb>
+					<BreadcrumbLink
+						render={
+							<Link to="/projects/$project" params={{ project: run.project }} />
+						}
+					>
+						{projectLabel(run.project)}
+					</BreadcrumbLink>
+				</Crumb>
+			)}
+			<Crumb>
+				<CrumbPage>{workflowRunName(run)}</CrumbPage>
+			</Crumb>
+		</>
 	);
 }
 

@@ -61,4 +61,11 @@ export interface Project {
   created_at: string;
   /** When the project was last written. Whole seconds on a git-backed warehouse, so a project described within a second of its creation reports the two times as equal. */
   updated_at: string;
+  /**
+     * How many networks the project holds.
+     * @minimum 0
+     */
+  network_count: number;
+  /** The later of `updated_at` and the `updated_at` of each of the project's networks. A network's save does not move `updated_at`. */
+  last_updated_at: string;
 }
