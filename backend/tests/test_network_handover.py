@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
@@ -13,13 +11,11 @@ from tz_ps_models import (
 from tz_ps_runner import JobStatus, SolveRun
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
+from tests.support.waits import wait_until
 from tz_ps_composer import get_object_store
 from tz_ps_composer.errors import RunValuesNotHeldError
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
-
-_SOLVE_SECONDS = 120.0
-
 
 _INPUT = build_handover_keys("workflow-run/run-1/solve/input")
 
@@ -51,10 +47,8 @@ def _build_network() -> Network:
 
 
 def _wait_for(run: SolveRun) -> SolveRun:
-    async def wait() -> SolveRun:
-        return await run
-
-    return asyncio.run(asyncio.wait_for(wait(), timeout=_SOLVE_SECONDS))
+    wait_until(lambda: run.find_outcome() is not None, "the solve into the handover")
+    return run
 
 
 def test_a_network_written_as_a_handover_loads_back_as_it_was() -> None:
