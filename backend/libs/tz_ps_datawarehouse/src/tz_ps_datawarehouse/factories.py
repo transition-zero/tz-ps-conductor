@@ -17,6 +17,8 @@ from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
 
 if TYPE_CHECKING:
+    from tz_ps_ports import ScheduledJobs
+
     from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import LoopBoundEngine
     from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 
@@ -34,7 +36,21 @@ def build_persistence(storage: StorageConfig, log_cap: LogCap | None = None) -> 
         workflow_run_store=build_workflow_run_store(storage),
         heartbeat_store=build_heartbeat_store(storage),
         stop=warehouse.stop,
+        scheduled_jobs=_build_scheduled_jobs(storage, warehouse),
     )
+
+
+def _build_scheduled_jobs(storage: StorageConfig, warehouse: Warehouse) -> ScheduledJobs | None:
+    if storage.warehouse_kind is not WarehouseKind.GIT:
+        return None
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+        git_json_network_warehouse,
+        scheduled_jobs,
+    )
+
+    networks = warehouse.networks
+    assert isinstance(networks, git_json_network_warehouse.GitJsonNetworkWarehouse)
+    return scheduled_jobs.GitScheduledJobs(networks)
 
 
 def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Persistence:
