@@ -6,9 +6,9 @@ Feature: Derived values over weighted snapshots
     Then the capacity factor of generator "wind" is PyPSA's for the "three-hourly expansion" network
 
   Scenario: Curtailment is in energy, not power
-    Given a project with the "three-hourly expansion" network
+    Given a project with the "three-hourly CO2 limit" network
     When the modeller solves the network
-    Then the curtailment of generator "wind" in each snapshot is PyPSA's for the "three-hourly expansion" network
+    Then the curtailment of generator "wind" in each snapshot is PyPSA's for the "three-hourly CO2 limit" network
 
   Scenario: A sum over time of a measure weights it once
     Given a project with the "three-hourly expansion" network

@@ -145,7 +145,6 @@ _THREE_HOURLY_EXPANSION = BuiltTemplate(
         objective=78978.37904491925,
         derived_values={
             ("capacity_factor", "Generator", "wind"): (0.5125,),
-            ("curtailment", "Generator", "wind"): (0.0,) * 8,
         },
     ),
 )
@@ -173,7 +172,12 @@ _THREE_HOURLY_CO2_LIMIT = BuiltTemplate(
             },
         ),
     ),
-    reference=Reference(objective=81433.35733069916),
+    reference=Reference(
+        objective=81433.35733069916,
+        derived_values={
+            ("curtailment", "Generator", "wind"): (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 51.75, 0.0),
+        },
+    ),
 )
 
 _THREE_HOURLY_MAINTENANCE = BuiltTemplate(
