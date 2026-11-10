@@ -16,8 +16,8 @@ const OPERATORS = [
 // A value with no operator binds more tightly than any operator.
 const ATOM = 3;
 
-// A key that starts with `$` marks a reference, a change or a condition; the server
-// refuses a plain object that has one.
+// A key that starts with `$` marks a reference, a change, arithmetic or a condition; the
+// server refuses a plain object that has one.
 export function formatWorkflowValue(value: Value): string {
 	if (Array.isArray(value)) {
 		return `[${value.map((item) => formatWorkflowValue(item as Value)).join(", ")}]`;
