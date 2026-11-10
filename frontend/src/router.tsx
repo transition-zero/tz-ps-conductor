@@ -5,6 +5,7 @@ import {
 	type RouterHistory,
 	stringifySearchWith,
 } from "@tanstack/react-router";
+import { isClientError } from "#/lib/client-error";
 import { routeTree } from "./routeTree.gen";
 
 export function createQueryClient() {
@@ -12,13 +13,8 @@ export function createQueryClient() {
 		defaultOptions: {
 			queries: {
 				staleTime: 30_000,
-				retry: (failureCount, error) => {
-					const status = (error as { status?: number }).status;
-					if (status !== undefined && status >= 400 && status < 500) {
-						return false;
-					}
-					return failureCount < 2;
-				},
+				retry: (failureCount, error) =>
+					!isClientError(error) && failureCount < 2,
 			},
 		},
 	});

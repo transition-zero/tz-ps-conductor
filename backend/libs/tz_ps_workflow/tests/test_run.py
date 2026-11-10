@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from tz_ps_datawarehouse import ReservedProjectError
 from tz_ps_models import ObjectKey, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import (
     RUN_PROJECT,
@@ -331,6 +332,21 @@ def test_a_project_that_does_not_exist_is_refused_before_anything_runs(
     # Act
     with pytest.raises(ProjectNotFoundError, match="'Dmeo'"):
         workflow.run(project="Dmeo", start=1.0, path="out.txt")
+
+    # Assert
+    assert _list_stored_modules() == []
+    assert get_workflow_run_store().list_unowned_runs(()) == []
+
+
+def test_the_unassigned_project_is_refused_before_anything_runs(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    # Act
+    with pytest.raises(ReservedProjectError, match="''"):
+        workflow.run(project="", start=1.0, path="out.txt")
 
     # Assert
     assert _list_stored_modules() == []

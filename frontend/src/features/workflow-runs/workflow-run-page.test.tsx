@@ -1,16 +1,16 @@
-import { http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import type { NodeStatus } from "#/sdk/generated/model/nodeStatus";
-import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
-import type { WorkflowRunGraph } from "#/sdk/generated/model/workflowRunGraph";
-import type { WorkflowRunNodes } from "#/sdk/generated/model/workflowRunNodes";
-import type { WorkflowRunStepPage } from "#/sdk/generated/model/workflowRunStepPage";
+import type { NodeStatus } from "@tz-ps-composer/sdk/generated/model/nodeStatus";
+import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
+import type { WorkflowRunGraph } from "@tz-ps-composer/sdk/generated/model/workflowRunGraph";
+import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
+import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunStepsMockHandler,
-} from "#/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
 import {
 	INFEASIBLE_REASON,
 	workflowRun,
@@ -35,6 +35,10 @@ import type { Tone } from "#/ui/components/status";
 
 const ID = "3f2a9c0d5e";
 const PAGE = `/workflow-runs/${ID}`;
+const REFRESH_FAILED =
+	"The statuses could not be refreshed. They show the last answer.";
+const RUN_REFRESH_FAILED =
+	"The status could not be refreshed. It shows the last answer.";
 
 function breadcrumbs() {
 	return screen.getByRole("navigation", { name: "breadcrumb" });
@@ -113,9 +117,9 @@ interface Box {
 	bottom: number;
 }
 
-// React Flow places each node by a translate in its style, in graph units.
+// React Flow places each node by a translate in its style, in graph units, and jsdom writes a y of 0 as no y.
 function boxOf(element: HTMLElement): Box {
-	const [left = Number.NaN, top = Number.NaN] = (
+	const [left = Number.NaN, top = 0] = (
 		element.style.transform.match(/-?[\d.]+/g) ?? []
 	).map(Number);
 	return {
@@ -509,6 +513,30 @@ test("a run whose code the server cannot read shows the reason, and the status o
 	).not.toBeInTheDocument();
 });
 
+test("a failed poll of a running run that the server cannot read shows a note", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	answerUnreadableRun(
+		"the code is gone",
+		workflowRunStepPage([workflowRunStep("load")]),
+	);
+	let isServerDown = false;
+	server.use(
+		http.get("*/workflow-runs/:id", () =>
+			isServerDown ? HttpResponse.error() : HttpResponse.json(workflowRun(ID)),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByText("The server cannot read the code of this run");
+
+	// Act
+	isServerDown = true;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(await screen.findByText(RUN_REFRESH_FAILED)).toBeVisible();
+});
+
 test("a run that the server cannot read, with more steps than one page holds, says how many it shows", async () => {
 	// Arrange
 	answerUnreadableRun(
@@ -898,6 +926,60 @@ test("the poll of the statuses stops when the run ends", async () => {
 	expect(
 		await within(node("Save (save)")).findByText("Succeeded"),
 	).toBeVisible();
+});
+
+test("a failed poll of the statuses shows a note until a read succeeds", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	answerRunReads(workflowRun(ID));
+	server.use(getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)));
+	let isServerDown = false;
+	server.use(
+		http.get("*/workflow-runs/:id/nodes", () =>
+			isServerDown
+				? HttpResponse.error()
+				: HttpResponse.json(workflowRunNodes()),
+		),
+	);
+	await openRunPage();
+
+	// Act
+	isServerDown = true;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(await screen.findByText(REFRESH_FAILED)).toBeVisible();
+	isServerDown = false;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() =>
+		expect(screen.queryByText(REFRESH_FAILED)).not.toBeInTheDocument(),
+	);
+});
+
+test("the poll of the statuses stops after an answer that the next poll cannot change", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	answerRunReads(workflowRun(ID));
+	server.use(getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)));
+	let reads = 0;
+	server.use(
+		http.get("*/workflow-runs/:id/nodes", () => {
+			reads += 1;
+			return reads === 1
+				? HttpResponse.json(workflowRunNodes())
+				: problemResponse(409, "workflow-run-unreadable", "No Python 3.14.");
+		}),
+	);
+	await openRunPage();
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() => expect(reads).toBe(2));
+	await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+	// Assert
+	expect(reads).toBe(2);
+	expect(screen.getByText(REFRESH_FAILED)).toBeVisible();
 });
 
 test("the header shows the status of the run and its time, which counts while the run is in flight", async () => {

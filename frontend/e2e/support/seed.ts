@@ -7,13 +7,15 @@ import type {
 	ComponentBatch,
 	ComponentBatchWrite,
 	ComponentOperation,
+	Constraint,
+	DerivedValue,
 	Network,
 	NetworkCreate,
 	NetworkVersion,
 	Project,
 	ProjectCreate,
 	SeriesPatch,
-} from "#/sdk/generated/model";
+} from "@tz-ps-composer/sdk/generated/model";
 
 async function json<T>(response: APIResponse): Promise<T> {
 	if (!response.ok()) {
@@ -79,6 +81,44 @@ export async function patchSeries(
 			data: body,
 		}),
 	);
+}
+
+async function putList(
+	request: APIRequestContext,
+	project: string,
+	network: string,
+	path: "constraints" | "derived-values",
+	body: { constraints: Constraint[] } | { derived_values: DerivedValue[] },
+): Promise<NetworkVersion> {
+	const { version_id: version } = await json<Network>(
+		await request.get(networkPath(project, network)),
+	);
+	return json(
+		await request.put(`${networkPath(project, network)}/${path}`, {
+			data: body,
+			headers: { "If-Match": `"${version}"` },
+		}),
+	);
+}
+
+export function writeConstraints(
+	request: APIRequestContext,
+	project: string,
+	network: string,
+	constraints: Constraint[],
+) {
+	return putList(request, project, network, "constraints", { constraints });
+}
+
+export function writeDerivedValues(
+	request: APIRequestContext,
+	project: string,
+	network: string,
+	derivedValues: DerivedValue[],
+) {
+	return putList(request, project, network, "derived-values", {
+		derived_values: derivedValues,
+	});
 }
 
 export function hourlyTimesteps(start: string, count: number): string[] {

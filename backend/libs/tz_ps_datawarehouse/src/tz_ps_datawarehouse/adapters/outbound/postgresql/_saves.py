@@ -16,6 +16,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
     SeriesInVersion,
     build_series_in_version,
+    get_transaction_driver,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
@@ -62,6 +63,7 @@ class VersionFields:
     metadata: Mapping[str, Any]
     timesteps: tuple[str, ...]
     constraints: tuple[Mapping[str, Any], ...]
+    derived_values: tuple[Mapping[str, Any], ...]
     authoring_run_id: str | None = None
     authoring_attempt_id: str | None = None
     restored_from: VersionId | None = None
@@ -252,6 +254,7 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "metadata": dict(fields.metadata),
         "timesteps": list(fields.timesteps),
         "constraints": [dict(constraint) for constraint in fields.constraints],
+        "derived_values": [dict(held) for held in fields.derived_values],
         "authoring_run_id": fields.authoring_run_id,
         "authoring_attempt_id": fields.authoring_attempt_id,
         "restored_from": fields.restored_from,
@@ -302,8 +305,8 @@ async def write_change(
         {**added, **_serialize_value_row(framework_name, key, value)}
         for key, value in change.added_values.items()
     ]
-    await _insert_rows(connection, COMPONENT, components)
-    await _insert_rows(connection, VALUE, values)
+    await _write_rows(connection, COMPONENT, components)
+    await _write_rows(connection, VALUE, values)
     if change.copied_values is not None:
         await change.copied_values.write(connection, network_id, number)
     for table, row_ids in (
@@ -313,14 +316,20 @@ async def write_change(
         removals = [
             {"network_id": network_id, "row_id": row_id, "removed_in": number} for row_id in row_ids
         ]
-        await _insert_rows(connection, table, removals)
+        await _write_rows(connection, table, removals)
 
 
-async def _insert_rows(
+async def _write_rows(
     connection: AsyncConnection, table: Table, rows: list[dict[str, Any]]
 ) -> None:
-    if rows:
-        await connection.execute(insert(table), rows)
+    """One binary ``COPY``, because an ``INSERT`` of many rows costs the server a statement for
+    each row. Every row names the same columns."""
+    if not rows:
+        return
+    columns = list(rows[0])
+    records = [tuple(row[column] for column in columns) for row in rows]
+    driver = await get_transaction_driver(connection)
+    await driver.copy_records_to_table(table.name, records=records, columns=columns)
 
 
 def _serialize_value_row(framework_name: str, key: ValueKey, value: StoredValue) -> dict[str, Any]:

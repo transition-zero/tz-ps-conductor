@@ -53,3 +53,31 @@ test("falls back to the version's channel when the file cannot be read", () => {
 	// Assert
 	expect(reopened.updateChannel).toBe("stable");
 });
+
+test("turns product tips on, with the notice not yet shown, until chosen", () => {
+	// Arrange
+	const preferences = new Preferences(file, "1.2.0");
+
+	// Act
+	const choices = [preferences.productTips, preferences.productTipsNoticeShown];
+
+	// Assert
+	expect(choices).toEqual([true, false]);
+});
+
+test("keeps every choice when one changes", () => {
+	// Arrange
+	const first = new Preferences(file, "1.2.0");
+	first.updateChannel = "nightly";
+	first.productTipsNoticeShown = true;
+
+	// Act
+	new Preferences(file, "1.2.0").productTips = false;
+
+	// Assert
+	expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+		updateChannel: "nightly",
+		productTips: false,
+		productTipsNoticeShown: true,
+	});
+});

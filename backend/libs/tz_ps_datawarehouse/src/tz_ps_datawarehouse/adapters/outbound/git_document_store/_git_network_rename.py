@@ -197,7 +197,7 @@ def _commit_the_rename(reads: _git.CachedReads, intent: NetworkRenameIntent, tip
     blob_sha = _git.write_object(root, (json.dumps(document, indent=2) + "\n").encode("utf-8"))
     entries = [
         entry
-        for entry in _git.list_tree_entries(root, tip)
+        for entry in _git.list_tree_entries_with_run_values(root, tip)
         if not (entry.kind == "blob" and entry.name.endswith(".json"))
     ]
     entries.append(_git.TreeEntry("100644", "blob", blob_sha, f"{encode_segment(intent.new)}.json"))

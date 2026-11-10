@@ -1,15 +1,15 @@
-import { delay, HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
 import {
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
-import { getListWorkflowsMockHandler } from "#/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListWorkflowsMockHandler } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { delay, HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import { failTheListing, tree } from "#/test/explorer";
 import {
 	network,

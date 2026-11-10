@@ -1,10 +1,10 @@
+import type { RunCreateSolveParams } from "@tz-ps-composer/sdk/generated/model/runCreateSolveParams";
+import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
 import {
 	type ProblemMapping,
 	problemSlug,
 	readProblem,
 } from "#/features/forms/problem";
-import type { RunCreateSolveParams } from "#/sdk/generated/model/runCreateSolveParams";
-import type { SolveOption } from "#/sdk/generated/model/solveOption";
 
 export interface RawRow {
 	key: string;

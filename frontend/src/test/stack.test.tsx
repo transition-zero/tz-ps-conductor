@@ -1,7 +1,7 @@
+import { listNetworks } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { useListFrameworks } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import { listNetworks } from "#/sdk/generated/networks/networks";
-import { useListFrameworks } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import { renderWithQuery, renderWithRouter, screen } from "./render";
 import { server } from "./server";

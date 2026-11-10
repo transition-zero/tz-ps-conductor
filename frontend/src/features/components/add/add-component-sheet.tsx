@@ -1,7 +1,8 @@
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { parseCsv } from "#/features/series/csv";
 import { formatCount } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -39,7 +40,8 @@ import {
 	type Parsed,
 	parseValue,
 } from "../grid/values";
-import { expandColumnar } from "../import/read-components";
+import { isNameKey } from "../import/map-columns";
+import { readComponents } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular, typeLabel } from "../type-label";
 import { MOST_NAMES, type NameEntry, NamesField } from "./names-field";
@@ -311,6 +313,7 @@ function AddComponentForm({
 		),
 	);
 	const [attempted, setAttempted] = useState(false);
+	const [pasteProblem, setPasteProblem] = useState<string>();
 	const [warnings, setWarnings] = useState<Messages>({});
 	const [listedErrors, setListedErrors] = useState<Messages>({});
 
@@ -433,7 +436,88 @@ function AddComponentForm({
 		}
 		setFocusName(kept[Math.max(0, index - 1)]?.id);
 	};
-	const pasteNames = (index: number, lines: readonly string[]) => {
+	const pasteTable = (text: string): boolean => {
+		const read = readComponents(text);
+		if ("problem" in read) {
+			const table = parseCsv(text);
+			const headed =
+				"rows" in table &&
+				(table.rows[0]?.cells ?? []).some((cell) => isNameKey(cell.trim()));
+			if (headed) {
+				setPasteProblem(read.problem);
+			}
+			return headed;
+		}
+		const nameHeader = read.headers.find(isNameKey);
+		if (nameHeader === undefined) {
+			return false;
+		}
+		const matched = new Map<string, FieldDescription>();
+		for (const field of inputs) {
+			const header = read.headers.find(
+				(candidate) =>
+					candidate === field.name || candidate === field.display_name,
+			);
+			if (header !== undefined) {
+				matched.set(header, field);
+			}
+		}
+		const unnamed = read.rows.find(
+			(row) => (row.cells.get(nameHeader) ?? "").trim() === "",
+		);
+		const unmatched = read.headers.find(
+			(header) =>
+				header !== nameHeader &&
+				!matched.has(header) &&
+				read.rows.some((row) => (row.cells.get(header) ?? "").trim() !== ""),
+		);
+		if (unnamed !== undefined) {
+			setPasteProblem(`Row ${unnamed.label} has no name.`);
+			return true;
+		}
+		if (unmatched !== undefined) {
+			setPasteProblem(`${unmatched} matches no field.`);
+			return true;
+		}
+		const rows = read.rows.slice(0, MOST_NAMES);
+		const added = newNames(
+			rows.map((row) => (row.cells.get(nameHeader) ?? "").trim()),
+		);
+		const shared: Record<string, string> = {};
+		const split: Record<string, Record<number, string>> = {};
+		for (const [header, field] of matched) {
+			const values = rows.map((row) => (row.cells.get(header) ?? "").trim());
+			if (values.every((value) => value === "")) {
+				continue;
+			}
+			if (values.every((value) => value === values[0])) {
+				shared[field.name] = values[0] ?? "";
+			} else {
+				split[field.name] = Object.fromEntries(
+					added.map((entry, at) => [entry.id, values[at] ?? ""]),
+				);
+			}
+		}
+		if (others.some((field) => field.name in { ...shared, ...split })) {
+			setShowAll(true);
+		}
+		setPasteProblem(undefined);
+		setNames(added);
+		setTexts((current) => ({ ...current, ...shared }));
+		setSeparate(split);
+		setWarnings({});
+		setListedErrors({});
+		touch(added);
+		return true;
+	};
+	const pasteNames = (
+		index: number,
+		lines: readonly string[],
+		text: string,
+	) => {
+		if (pasteTable(text)) {
+			return;
+		}
 		const replaced = names[index];
 		const added = newNames(lines.slice(0, MOST_NAMES - names.length + 1));
 		setNames(spliced(names, index, 1, added));
@@ -538,31 +622,33 @@ function AddComponentForm({
 		) {
 			return;
 		}
-		const values = inputs.map(
-			(field) =>
-				[
-					field.name,
-					isSeparate(field)
-						? names.map((entry) => parsedValue(parse(field, entry.id)))
-						: parsedValue(parse(field)),
-				] as const,
-		);
+		const parsed = inputs.map((field) => ({
+			name: field.name,
+			separate: isSeparate(field),
+			values: isSeparate(field)
+				? names.map((entry) => parsedValue(parse(field, entry.id)))
+				: [parsedValue(parse(field))],
+		}));
 		if (editing !== undefined) {
-			applyEdit(editing, values);
+			applyEdit(
+				editing,
+				parsed.map(({ name, separate, values }) => [
+					name,
+					separate ? values : values[0],
+				]),
+			);
 			return;
 		}
-		const records = expandColumnar({
-			...Object.fromEntries(values),
-			name: trimmedNames,
-		});
-		if ("problem" in records) {
-			return;
-		}
-		const bodies = records.map((record) => ({
+		const bodies = trimmedNames.map((name, index) => ({
 			...Object.fromEntries(
-				Object.entries(record).filter(([, value]) => value !== null),
+				parsed
+					.map(
+						({ name: field, separate, values }) =>
+							[field, separate ? values[index] : values[0]] as const,
+					)
+					.filter(([, value]) => value !== null),
 			),
-			name: String(record.name),
+			name,
 		}));
 		const add = () =>
 			updateDraft(scope.project, scope.network, baseVersion, (draft) =>
@@ -695,6 +781,11 @@ function AddComponentForm({
 						onRemove={removeName}
 						onPaste={pasteNames}
 					/>
+					{pasteProblem !== undefined && (
+						<p role="alert" className="text-destructive text-sm">
+							{pasteProblem}
+						</p>
+					)}
 					{required.map(renderField)}
 				</FieldGroup>
 				{usual.length > 0 && (

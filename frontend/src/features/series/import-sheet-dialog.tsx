@@ -1,4 +1,9 @@
 import { useStore } from "@tanstack/react-form";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesWrite } from "@tz-ps-composer/sdk/generated/model/networkSeriesWrite";
 import {
 	memo,
 	type RefObject,
@@ -15,11 +20,6 @@ import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl } from "#/features/forms/field-message";
 import { LineChart } from "#/lib/chart/line-chart";
 import { formatCount, plural } from "#/lib/format-number";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesWrite } from "#/sdk/generated/model/networkSeriesWrite";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -37,7 +37,7 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
-import { type CsvRead, parseCsv, readSeriesHeader } from "./csv";
+import { type CsvRead, readSeriesHeader } from "./csv";
 import {
 	type Between,
 	type Fit,
@@ -46,6 +46,7 @@ import {
 	fitSummary,
 	fitTable,
 	readAxis,
+	readSeriesTable,
 	tableHeaders,
 	timeColumnOf,
 	type YearMatch,
@@ -54,6 +55,7 @@ import { FitSection } from "./fit-section";
 import { IMPORT_CAP, listed, matchByName, NOT_IMPORTED } from "./import-sheet";
 import { fileProblem } from "./load-series-dialog";
 import { SaveProblems, SeriesWriteDialog, useSeriesPatch } from "./series-save";
+import { trackSeriesWritten } from "./track-series";
 
 const PREVIEW_DAYS = 7;
 
@@ -178,6 +180,9 @@ function ImportSheet({
 						description: ready.description,
 					},
 				);
+				if (outcome === "saved") {
+					trackSeriesWritten("series_uploaded", [type]);
+				}
 				if (answer !== undefined) {
 					toastImported(attribute, answer, held);
 				}
@@ -227,7 +232,7 @@ function ImportSheet({
 				if (form.getFieldValue("file") !== file) {
 					return;
 				}
-				const table = parseCsv(text);
+				const table = readSeriesTable(text);
 				const time = "rows" in table ? timeColumnOf(table) : 0;
 				form.setFieldValue("time", time);
 				form.setFieldValue("targets", matchColumns(table, time));

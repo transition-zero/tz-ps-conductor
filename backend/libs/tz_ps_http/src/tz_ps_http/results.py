@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
+    NetworkStatus,
     Parameter,
     RunResult,
     UnknownAttributeError,
@@ -22,7 +23,12 @@ from tz_ps_models.parameter import ValueKind
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.errors import UnreportableObjectiveError
-from tz_ps_http.schemas import ConstraintResult, OutputsByType
+from tz_ps_http.schemas import (
+    ComponentOutputs,
+    ConstraintResult,
+    GlobalConstraintResult,
+    OutputsByType,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +56,37 @@ def get_objective(result: RunResult, subject: str) -> float:
 
 def build_constraint_results(result: RunResult) -> list[ConstraintResult]:
     return [ConstraintResult.model_validate(held.model_dump()) for held in result.constraints]
+
+
+def build_global_constraint_results(result: RunResult) -> list[GlobalConstraintResult]:
+    return [
+        GlobalConstraintResult.model_validate(held.model_dump())
+        for held in result.global_constraints
+    ]
+
+
+def build_component_outputs(
+    status: NetworkStatus,
+    held: Mapping[str, Mapping[str, float | list[float]]],
+    single_values: Mapping[str, Mapping[str, float]],
+    longer_lengths: Mapping[str, Mapping[str, int]],
+) -> ComponentOutputs:
+    """Each mapping is keyed attribute, then component name."""
+    values: dict[str, dict[str, float]] = {}
+    series: dict[str, dict[str, int]] = {}
+    for attribute, by_component in held.items():
+        for component, value in by_component.items():
+            if isinstance(value, list):
+                series.setdefault(component, {})[attribute] = len(value)
+            else:
+                values.setdefault(component, {})[attribute] = value
+    for attribute, by_component in single_values.items():
+        for component, value in by_component.items():
+            values.setdefault(component, {})[attribute] = value
+    for attribute, by_component in longer_lengths.items():
+        for component, length in by_component.items():
+            series.setdefault(component, {})[attribute] = length
+    return ComponentOutputs(status=status, values=values, series=series)
 
 
 def build_outputs(result: RunResult) -> OutputsByType:

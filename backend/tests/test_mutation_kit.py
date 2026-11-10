@@ -13,6 +13,8 @@ from typing import Any
 import pytest
 from tz_ps_testing.paths import BACKEND
 
+pytestmark = pytest.mark.mutation_kit
+
 _SETTINGS = BACKEND / "mutation.toml"
 
 _RUNS_MUTMUT = pytest.mark.skipif(

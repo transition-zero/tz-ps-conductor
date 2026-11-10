@@ -30,6 +30,8 @@ from tz_ps_models import (
     Run,
     RunMeasurements,
     RunResult,
+    RunValuesQuery,
+    RunValueTable,
     RunView,
     SolveOptions,
     VersionId,
@@ -225,6 +227,33 @@ class Runner:
         return self.runs.get(self.runs.get_job(job_id).run_id)
 
     def get_result(self, run_id: str) -> RunResult:
+        key, version = self.get_authored_version(run_id)
+        try:
+            authored = self.networks.get_version(key, version_id=version)
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            raise UnknownResultError(run_id) from gone
+        return build_run_result(
+            authored.network,
+            lambda query: self.networks.read_run_values(key, query, version_id=version),
+        )
+
+    def read_run_values(self, run_id: str, query: RunValuesQuery) -> RunValueTable:
+        """The run values the run's version holds, as ``query`` keeps and groups them.
+
+        Raises as ``get_result`` does, and RunValuesNotKeptError where the warehouse keeps
+        none.
+        """
+        key, version = self.get_authored_version(run_id)
+        try:
+            return self.networks.read_run_values(key, query, version_id=version)
+        except (NetworkNotFoundError, VersionNotFoundError) as gone:
+            raise UnknownResultError(run_id) from gone
+
+    def get_authored_version(self, run_id: str) -> tuple[NetworkKey, VersionId]:
+        """The network, under its current name, and the version the run wrote. Raises
+        RunNotFoundError, ResultNotStoredError for a run that writes no version,
+        RunHasNoResultsError for a run not finished or cancelled, and UnknownResultError
+        where its version is gone."""
         run = self.get_run(run_id)
         network = find_versioned_network(run.input, run.target)
         if network is None:
@@ -235,12 +264,11 @@ class Runner:
         key = read_current_key(self.projects, self.networks, run, network)
         try:
             version = run.output_version_id or self._find_authored_version(key, run_id)
-            if version is None:
-                raise UnknownResultError(run_id)
-            authored = self.networks.get_version(key, version_id=version)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run_id) from gone
-        return build_run_result(authored.network)
+        if version is None:
+            raise UnknownResultError(run_id)
+        return key, version
 
     def _build_no_results_error(self, run_id: str) -> RunHasNoResultsError:
         status = self.get_status(run_id)

@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { cn } from "cn";
 import {
 	type ChangeEvent,
@@ -15,7 +16,6 @@ import {
 	editorPortalClass,
 	type PastedCell,
 } from "#/lib/data-grid";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Alert } from "#/ui/components/alert";
 import { Input } from "#/ui/components/input";
 import {
@@ -30,12 +30,13 @@ import {
 	helpersFor,
 } from "../field-helper";
 import { type NetworkScope, ReferenceCommand } from "../reference-command";
-import { componentRowsQueryOptions } from "../rows/component-rows";
+import { componentRowsWithOutputsQueryOptions } from "../rows/component-rows";
 import { useDraft } from "../use-draft";
 import { isNumeric, referenceTargets } from "./grid-fields";
 import { useEditScope } from "./grid-scope";
 import {
 	defaultPlaceholder,
+	hasShownDefault,
 	nameProblem,
 	namesInUse,
 	parseValue,
@@ -68,9 +69,9 @@ function EditorPanel({
 }
 
 function defaultLabel(field: FieldDescription): string {
-	return field.default === null || field.default === ""
-		? "Reset to default"
-		: `Reset to default (${String(field.default)})`;
+	return hasShownDefault(field)
+		? `Reset to default (${String(field.default)})`
+		: "Reset to default";
 }
 
 // Enter or a click elsewhere keeps a valid edit; Escape, or an edit that does not
@@ -294,7 +295,11 @@ export function ReferenceEditor({ row, colId, close }: EditorProps) {
 export function NameEditor({ row, colId, close, cell }: EditorProps) {
 	const { context } = useEditScope(colId);
 	const { data } = useSuspenseQuery(
-		componentRowsQueryOptions(context.project, context.network, context.type),
+		componentRowsWithOutputsQueryOptions(
+			context.project,
+			context.network,
+			context.type,
+		),
 	);
 	const draft = useDraft(context.project, context.network);
 	const rows = overlayRows(

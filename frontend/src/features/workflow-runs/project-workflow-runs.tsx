@@ -6,12 +6,12 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
+import type { WorkflowRunPage } from "@tz-ps-composer/sdk/generated/model/workflowRunPage";
+import { getListWorkflowRunsQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import { useState } from "react";
 import { formatMoment, formatSolveTime } from "#/features/runs/run-format";
 import { formatCount } from "#/lib/format-number";
-import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
-import type { WorkflowRunPage } from "#/sdk/generated/model/workflowRunPage";
-import { getListWorkflowRunsQueryOptions } from "#/sdk/generated/workflow-runs/workflow-runs";
 import { PageSection } from "#/ui/components/page-header";
 import { Pager } from "#/ui/components/pager";
 import { Skeleton } from "#/ui/components/skeleton";

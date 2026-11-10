@@ -29,6 +29,8 @@ from tz_ps_runner.errors import (
 from tz_ps_runner.handover import HandoverSpace, discard_orphan_handovers
 from tz_ps_runner.local_process_solver import (
     LocalProcessSolver,
+    PreparedMeasures,
+    PreparedMeasuresFactory,
     PreparedSolve,
     PreparedSolveFactory,
     SolveProcessLog,
@@ -67,6 +69,8 @@ __all__ = [
     "discard_orphan_handovers",
     "discard_left_solve_directories",
     "LocalProcessSolver",
+    "PreparedMeasures",
+    "PreparedMeasuresFactory",
     "PreparedSolve",
     "PreparedSolveFactory",
     "SolveProcessLog",

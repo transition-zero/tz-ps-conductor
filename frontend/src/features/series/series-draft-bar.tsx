@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import { useState } from "react";
 import { toast } from "sonner";
 import { type TypeNames, typeNameOf } from "#/features/components/type-label";
@@ -8,7 +9,6 @@ import {
 } from "#/features/components/undo-history";
 import { useAppForm } from "#/features/forms/app-form";
 import { plural } from "#/lib/format-number";
-import type { Network } from "#/sdk/generated/model/network";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -40,6 +40,7 @@ import {
 	useSeriesPatch,
 	VersionTextFields,
 } from "./series-save";
+import { trackSeriesWritten } from "./track-series";
 
 const seriesCount = (count: number) => plural(count, "series", "series");
 
@@ -250,6 +251,7 @@ function SaveDraft({
 				if (outcome === "unchanged") {
 					toast("Nothing changed.");
 				} else {
+					trackSeriesWritten("series_edited", Object.keys(built.patch));
 					toast.success(`Saved ${seriesCount(built.count)} to ${name}.`);
 				}
 				onDone();
