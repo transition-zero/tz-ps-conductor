@@ -123,7 +123,7 @@ test("the current version's id redirects to the same tab without the version", a
 	);
 });
 
-test("a version that answers 404 shows Not found inside the shell", async () => {
+test("a version that answers 404 shows Page not found inside the shell", async () => {
 	// Arrange
 	server.use(
 		http.get(
@@ -137,13 +137,13 @@ test("a version that answers 404 shows Not found inside the shell", async () => 
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Not found" }),
+		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 	expect(screen.queryByRole("heading", { name: "Map" })).toBeNull();
 });
 
-test("a network that answers 404 shows Not found inside the shell", async () => {
+test("a network that answers 404 shows Page not found inside the shell", async () => {
 	// Arrange
 	server.use(http.get("*/projects/:project/networks/:name", notFound));
 
@@ -152,18 +152,18 @@ test("a network that answers 404 shows Not found inside the shell", async () => 
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Not found" }),
+		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
 
-test("a URL that is no page shows Not found inside the shell", async () => {
+test("a URL that is no page shows Page not found inside the shell", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: "/nowhere" });
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Not found" }),
+		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
@@ -250,4 +250,21 @@ test("History on its own page is the one tab selected", async () => {
 	// Assert
 	expect(await screen.findByRole("heading", { name: "History" })).toBeVisible();
 	expect(selectedTabs()).toEqual(["History"]);
+});
+
+test("the not-found's bulb lights when clicked, and Go to Home leads home", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: "/nowhere" });
+	const bulb = await screen.findByRole("button", { name: "Broken light bulb" });
+
+	// Act
+	await user.click(bulb);
+
+	// Assert
+	expect(bulb).toHaveAttribute("data-lit");
+	expect(screen.getByRole("link", { name: "Go to Home" })).toHaveAttribute(
+		"href",
+		"/",
+	);
 });

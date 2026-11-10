@@ -51,6 +51,17 @@
 .lucide * {
 	transform-box: view-box;
 }
+.icon-bulb-glow {
+	opacity: 0;
+}
+[data-lit] > svg {
+	.icon-bulb-glow {
+		opacity: 1;
+	}
+	.icon-bulb-spark {
+		stroke: #e0a800;
+	}
+}
 
 @media (prefers-reduced-motion: no-preference) {
 	:is(a, button):hover > svg {
@@ -85,6 +96,36 @@
 	}
 }
 
+@media (prefers-reduced-motion: no-preference) {
+	[data-lit] > svg .icon-bulb-glow {
+		animation: icon-splutter 1.4s linear;
+	}
+}
+
+@keyframes icon-splutter {
+	8% {
+		opacity: 0.2;
+	}
+	14% {
+		opacity: 1;
+	}
+	22% {
+		opacity: 0.35;
+	}
+	30%,
+	78% {
+		opacity: 1;
+	}
+	84% {
+		opacity: 0.3;
+	}
+	90% {
+		opacity: 0.9;
+	}
+	96% {
+		opacity: 0.15;
+	}
+}
 @keyframes icon-needle {
 	35% {
 		rotate: -70deg;

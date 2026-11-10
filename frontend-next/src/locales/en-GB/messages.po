@@ -43,6 +43,10 @@ msgstr "Between"
 msgid "Blank"
 msgstr "Blank"
 
+#: src/features/shell/shell-not-found.tsx
+msgid "Broken light bulb"
+msgstr "Broken light bulb"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
@@ -142,6 +146,10 @@ msgstr "Filtering operator"
 msgid "From"
 msgstr "From"
 
+#: src/features/shell/shell-not-found.tsx
+msgid "Go to Home"
+msgstr "Go to Home"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Greater than"
 msgstr "Greater than"
@@ -212,10 +220,6 @@ msgstr "No rows to show"
 msgid "Not blank"
 msgstr "Not blank"
 
-#: src/features/shell/shell-not-found.tsx
-msgid "Not found"
-msgstr "Not found"
-
 #: src/features/shell/crumbs.tsx
 msgid "Open {project}"
 msgstr "Open {project}"
@@ -232,6 +236,10 @@ msgstr "OR"
 #: src/features/shell/placeholder.tsx
 msgid "Overview"
 msgstr "Overview"
+
+#: src/features/shell/shell-not-found.tsx
+msgid "Page not found"
+msgstr "Page not found"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Press Ctrl+Enter to open filter"
@@ -286,13 +294,13 @@ msgstr "System"
 msgid "Theme"
 msgstr "Theme"
 
-#: src/features/shell/shell-not-found.tsx
-msgid "There is no page at this address."
-msgstr "There is no page at this address."
-
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
+
+#: src/features/shell/shell-not-found.tsx
+msgid "Try the switch"
+msgstr "Try the switch"
 
 #. placeholder {0}: i18n.number(number)
 #: src/features/shell/crumbs.tsx
