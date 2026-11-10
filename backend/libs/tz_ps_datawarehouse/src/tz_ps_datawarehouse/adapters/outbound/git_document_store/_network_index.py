@@ -127,7 +127,7 @@ class NetworkIndex:
             connection.execute("BEGIN IMMEDIATE")
             is_current = _read_schema_version(connection) == SCHEMA_VERSION
             if not is_current:
-                _replace_schema(connection)
+                _write_schema(connection)
             connection.execute("COMMIT")
             return not is_current
         finally:
@@ -147,7 +147,7 @@ def _read_schema_version(connection: sqlite3.Connection) -> int:
     return int(connection.execute("PRAGMA user_version").fetchone()[0])
 
 
-def _replace_schema(connection: sqlite3.Connection) -> None:
+def _write_schema(connection: sqlite3.Connection) -> None:
     tables = connection.execute(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
     ).fetchall()
