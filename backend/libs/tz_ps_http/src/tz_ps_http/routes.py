@@ -1674,6 +1674,7 @@ def _build_network_summary(record: NetworkRecord) -> schemas.NetworkSummary:
         created_at=record.created_at,
         updated_at=record.version.created_at,
         version_id=record.version.version_id,
+        status=record.version.status,
         component_counts=_count_components_by_url_token(record),
         snapshot_count=len(record.timesteps),
     )

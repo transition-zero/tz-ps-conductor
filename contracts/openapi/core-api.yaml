@@ -1625,7 +1625,7 @@ components:
     NetworkSummary:
       type: object
       required:
-        [project, name, framework, created_at, updated_at, version_id,
+        [project, name, framework, created_at, updated_at, version_id, status,
          component_counts, snapshot_count]
       description: >-
         A network as `Network` reports its current version, without its time axis,
@@ -1637,6 +1637,12 @@ components:
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         version_id: {type: string}
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+          description: >-
+            What the last solve made of the current version, as `Network.status`.
+            A network saved after a solve reads `not_run`.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}

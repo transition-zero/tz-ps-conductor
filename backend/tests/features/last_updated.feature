@@ -118,3 +118,25 @@ Feature: Listing networks and projects by when they were last updated
     And the projects are listed
     Then the API answers 500
     And the problem is a "stored-network-unreadable"
+
+  Scenario Outline: A listed network says the last solve of its current version on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When every network is listed
+    Then the API answers 200
+    And listed network "acme"/"baseline" was last solved as "not_run"
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When every network is listed
+    Then the API answers 200
+    And listed network "acme"/"baseline" was last solved as "succeeded"
+    When network "baseline" of "acme" is described as "later"
+    And every network is listed
+    Then the API answers 200
+    And listed network "acme"/"baseline" was last solved as "not_run"
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |

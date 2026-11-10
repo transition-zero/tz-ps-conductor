@@ -374,6 +374,7 @@ class NetworkSummary(BaseModel):
     created_at: datetime
     updated_at: datetime
     version_id: str
+    status: NetworkStatus
     component_counts: dict[str, int]
     snapshot_count: int
 
