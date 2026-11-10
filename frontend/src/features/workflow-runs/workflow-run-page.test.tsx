@@ -117,9 +117,10 @@ interface Box {
 	bottom: number;
 }
 
-// React Flow places each node by a translate in its style, in graph units.
+// React Flow places each node by a translate in its style, in graph units, and jsdom
+// writes `translate(16px, 0px)` as `translate(16px)`, so an absent y is 0.
 function boxOf(element: HTMLElement): Box {
-	const [left = Number.NaN, top = Number.NaN] = (
+	const [left = Number.NaN, top = 0] = (
 		element.style.transform.match(/-?[\d.]+/g) ?? []
 	).map(Number);
 	return {
