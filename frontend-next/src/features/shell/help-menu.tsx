@@ -54,7 +54,7 @@ export function HelpMenu() {
 				align="end"
 				sideOffset={6}
 				className={cn(
-					"box-content overflow-hidden p-0",
+					"box-content overflow-hidden bg-muted p-0",
 					Form ? "w-96" : "w-60",
 				)}
 			>
@@ -77,7 +77,7 @@ export function HelpMenu() {
 							<button
 								key={value}
 								type="button"
-								className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-sm transition-colors hover:bg-accent [&>svg]:size-4 [&>svg]:text-foreground-secondary"
+								className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-start text-sm transition-colors hover:bg-accent [&>svg]:size-4 [&>svg]:text-foreground-secondary"
 								onClick={() => setKind(value)}
 							>
 								<Icon />

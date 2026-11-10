@@ -166,7 +166,7 @@ function ThemeToggle() {
 					strokeWidth={1.75}
 				/>
 			</PopoverTrigger>
-			<PopoverContent align="end" sideOffset={6} className="w-80">
+			<PopoverContent align="end" sideOffset={6} className="w-80 bg-muted">
 				<div className="p-2.5">
 					<RadioGroup
 						value={theme}

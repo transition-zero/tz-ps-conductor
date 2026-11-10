@@ -94,7 +94,7 @@ function Switcher({
 							/>
 						</div>
 					)}
-					<Menu.List className="max-h-96 overflow-y-auto">
+					<Menu.List className="-mx-2 max-h-96 overflow-x-hidden overflow-y-auto px-2">
 						{groups.map((group) => (
 							<DropdownMenuGroup key={group.label}>
 								<DropdownMenuLabel className="px-3 pt-3 pb-1">
