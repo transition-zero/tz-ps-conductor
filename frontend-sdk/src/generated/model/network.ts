@@ -64,6 +64,8 @@ export interface Network {
   framework: string;
   /** When the network's first version was recorded. */
   created_at: string;
+  /** When the version this body reports was recorded, whether a person saved it or a solve wrote it. An unversioned warehouse keeps one version, so there it stays `created_at`. */
+  updated_at: string;
   /**
      * The version this body reports, which is the current one unless a `version` parameter asked for another.
      * @nullable

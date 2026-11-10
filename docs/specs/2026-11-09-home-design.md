@@ -14,7 +14,7 @@ Home shows three things, newest first: the four latest runs and how each went; u
 
 ## Screenshots
 
-From the design prototype (`transition-zero/tz-ps-composer-design`, `src/pages/home/`), 1440×900.
+From the design prototype (`src/pages/home/`), 1440×900.
 
 | Light | Dark |
 | --- | --- |
@@ -169,7 +169,7 @@ A good test drives the public seam and asserts what a user or an API client sees
 
 ## Further Notes
 
-- The design prototype is `transition-zero/tz-ps-composer-design` (tag `handover-2026-11-05`), files `src/pages/home/HomePage.tsx`, `NetworksTable.tsx`, `RowActions.tsx`, `NewNetworkDialogs.tsx` (Start cards, Make a copy, Move), and `src/pages/projects/ProjectsPage.tsx` (`ProjectCards`). Read it for behaviour; nothing is ported from it.
+- The design prototype (tag `handover-2026-11-05`): files `src/pages/home/HomePage.tsx`, `NetworksTable.tsx`, `RowActions.tsx`, `NewNetworkDialogs.tsx` (Start cards, Make a copy, Move), and `src/pages/projects/ProjectsPage.tsx` (`ProjectCards`). Read it for behaviour; nothing is ported from it.
 - Sub-issue 2 is the one block without its own e2e step: it adds a shared `src/ui` primitive alone, as `frontend-next/CLAUDE.md` asks, and has no route; sub-issue 4's journey and baselines cover it.
 - `_unassigned` is expected to go; first-visit detection, the Unassigned card and the "Unassigned" label are the places that know it.
 - The New network, Networks overview and Quick look epics are being shaped in parallel; their links go here once they exist.
