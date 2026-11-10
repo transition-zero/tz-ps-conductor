@@ -1,0 +1,194 @@
+import sqlite3
+import threading
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
+from tz_ps_datawarehouse.adapters.outbound._summaries import build_summary_sort_key
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
+    INDEX_FILE_NAME,
+    SCHEMA_VERSION,
+    IndexedNetwork,
+    NetworkIndex,
+)
+from tz_ps_models import NetworkKey, NetworkOrder, NetworkSummary, VersionId
+
+BASE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def build_indexed(
+    project: str, name: str, *, minutes: int = 0, snapshot_count: int = 1
+) -> IndexedNetwork:
+    moment = BASE_TIME + timedelta(minutes=minutes, microseconds=7)
+    summary = NetworkSummary(
+        key=NetworkKey(project, name),
+        framework_name="pypsa",
+        created_at=BASE_TIME,
+        updated_at=moment,
+        version_id=VersionId("v1"),
+        component_counts={"bus": 2},
+        snapshot_count=snapshot_count,
+    )
+    return IndexedNetwork(
+        project_segment=f"p-{project}",
+        name_segment=f"n-{name}",
+        version_sha="a" * 40,
+        summary=summary,
+    )
+
+
+def list_keys(index: NetworkIndex, order: NetworkOrder) -> list[tuple[str, str]]:
+    page = index.list_summaries(order, limit=100, offset=0)
+    return [(item.summary.key.project, item.summary.key.name) for item in page]
+
+
+def test_a_saved_network_lists_by_name_and_newest_first(tmp_path: Path) -> None:
+    # Arrange
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    index.save(build_indexed("acme", "b", minutes=1))
+    index.save(build_indexed("acme", "a", minutes=2))
+    # Act and Assert
+    assert list_keys(index, NetworkOrder.NAME) == [("acme", "a"), ("acme", "b")]
+    assert list_keys(index, NetworkOrder.LAST_UPDATED_FIRST) == [("acme", "a"), ("acme", "b")]
+    index.save(build_indexed("acme", "b", minutes=3))
+    assert list_keys(index, NetworkOrder.LAST_UPDATED_FIRST) == [("acme", "b"), ("acme", "a")]
+
+
+def test_a_saved_network_reads_back_equal(tmp_path: Path) -> None:
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    saved = build_indexed("acme", "a", minutes=5)
+    index.save(saved)
+    assert index.list_summaries(NetworkOrder.NAME, limit=10, offset=0) == [saved]
+
+
+def test_a_tie_in_time_lists_by_project_then_name(tmp_path: Path) -> None:
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    for project, name in [("b", "a"), ("a", "z"), ("a", "b")]:
+        index.save(build_indexed(project, name))
+    assert list_keys(index, NetworkOrder.LAST_UPDATED_FIRST) == [("a", "b"), ("a", "z"), ("b", "a")]
+
+
+def test_the_unassigned_project_sorts_as_its_token(tmp_path: Path) -> None:
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    index.save(build_indexed("", "n"))
+    index.save(build_indexed("Beta", "n"))
+    index.save(build_indexed("acme", "n"))
+    assert list_keys(index, NetworkOrder.NAME) == [("Beta", "n"), ("", "n"), ("acme", "n")]
+
+
+@pytest.mark.parametrize("order", list(NetworkOrder))
+def test_the_sql_order_equals_the_python_order(tmp_path: Path, order: NetworkOrder) -> None:
+    # Arrange
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    saved = [
+        build_indexed(project, name, minutes=minutes)
+        for project, name, minutes in [
+            ("", "n", 0),
+            ("", "N", 1),
+            ("Beta", "n", 1),
+            ("acme", "n", 1),
+            ("acme", "N", 2),
+            ("acme", "é", 2),
+            ("Acme", "a", 0),
+            ("zeta", "Z", 3),
+        ]
+    ]
+    for network in saved:
+        index.save(network)
+    # Act
+    listed = index.list_summaries(order, limit=100, offset=0)
+    # Assert
+    expected = sorted(saved, key=lambda item: build_summary_sort_key(order)(item.summary))
+    assert listed == expected
+
+
+def test_a_page_holds_the_limit_from_the_offset(tmp_path: Path) -> None:
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    for name in "abcde":
+        index.save(build_indexed("acme", name))
+    page = index.list_summaries(NetworkOrder.NAME, limit=2, offset=1)
+    assert [item.summary.key.name for item in page] == ["b", "c"]
+    assert index.count() == 5
+
+
+def test_save_replaces_the_row_of_the_same_segments(tmp_path: Path) -> None:
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    index.save(build_indexed("acme", "a", snapshot_count=1))
+    index.save(build_indexed("acme", "a", snapshot_count=9))
+    page = index.list_summaries(NetworkOrder.NAME, limit=10, offset=0)
+    assert [item.summary.snapshot_count for item in page] == [9]
+
+
+def test_delete_removes_the_row(tmp_path: Path) -> None:
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    index.save(build_indexed("acme", "a"))
+    index.delete("p-acme", "n-a")
+    assert index.count() == 0
+
+
+def test_read_tallies_counts_and_dates_each_project(tmp_path: Path) -> None:
+    # Arrange
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    index.save(build_indexed("acme", "a", minutes=1))
+    index.save(build_indexed("acme", "b", minutes=5))
+    index.save(build_indexed("", "c", minutes=2))
+    # Act and Assert
+    assert index.read_tallies() == {
+        "acme": ProjectTally(2, BASE_TIME + timedelta(minutes=5, microseconds=7)),
+        "": ProjectTally(1, BASE_TIME + timedelta(minutes=2, microseconds=7)),
+    }
+    assert list(index.read_tallies("acme")) == ["acme"]
+    assert index.read_tallies("absent") == {}
+
+
+def test_read_version_shas_keys_by_segments(tmp_path: Path) -> None:
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    index.save(build_indexed("acme", "a"))
+    assert index.read_version_shas() == {("p-acme", "n-a"): "a" * 40}
+
+
+def test_a_new_file_is_new_and_a_reopened_one_is_not(tmp_path: Path) -> None:
+    path = tmp_path / "state" / INDEX_FILE_NAME
+    assert NetworkIndex(path).is_new
+    assert not NetworkIndex(path).is_new
+
+
+def test_a_file_of_another_schema_version_is_built_again(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    NetworkIndex(path).save(build_indexed("acme", "a"))
+    with sqlite3.connect(path) as connection:
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+    # Act
+    index = NetworkIndex(path)
+    # Assert
+    assert index.is_new
+    assert index.count() == 0
+
+
+def test_two_connections_upsert_without_a_locked_error(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    indexes = [NetworkIndex(path), NetworkIndex(path)]
+    errors: list[BaseException] = []
+
+    def save_many(index: NetworkIndex, project: str) -> None:
+        try:
+            for number in range(200):
+                index.save(build_indexed(project, str(number)))
+        except BaseException as error:
+            errors.append(error)
+
+    threads = [
+        threading.Thread(target=save_many, args=(index, project))
+        for index, project in zip(indexes, ["one", "two"], strict=True)
+    ]
+    # Act
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    # Assert
+    assert errors == []
+    assert indexes[0].count() == 400

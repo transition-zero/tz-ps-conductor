@@ -1,0 +1,195 @@
+import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from tz_ps_models import NetworkKey, NetworkOrder, NetworkSummary, VersionId
+from tz_ps_models.project import serialize_project_name
+
+from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
+
+INDEX_FILE_NAME = "warehouse-index.sqlite"
+SCHEMA_VERSION = 1
+BUSY_TIMEOUT_SECONDS = 30.0
+
+_SIDE_FILE_SUFFIXES = ("-wal", "-shm")
+
+_CREATE_STATEMENTS = (
+    """
+    CREATE TABLE network_summary (
+        project_segment TEXT NOT NULL,
+        name_segment TEXT NOT NULL,
+        project TEXT NOT NULL,
+        project_sort TEXT NOT NULL,
+        name TEXT NOT NULL,
+        version_sha TEXT NOT NULL,
+        version_id TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        framework_name TEXT NOT NULL,
+        component_counts TEXT NOT NULL,
+        snapshot_count INTEGER NOT NULL,
+        PRIMARY KEY (project_segment, name_segment)
+    )
+    """,
+    "CREATE INDEX network_summary_by_update "
+    "ON network_summary (updated_at DESC, project_sort, name)",
+    "CREATE INDEX network_summary_by_name ON network_summary (project_sort, name)",
+    "CREATE INDEX network_summary_by_project ON network_summary (project, updated_at)",
+)
+
+_UPSERT = """
+    INSERT OR REPLACE INTO network_summary (
+        project_segment, name_segment, project, project_sort, name, version_sha, version_id,
+        updated_at, created_at, framework_name, component_counts, snapshot_count
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+_SELECT_SUMMARY = """
+    SELECT project_segment, name_segment, project, name, version_sha, version_id,
+        updated_at, created_at, framework_name, component_counts, snapshot_count
+    FROM network_summary
+"""
+
+_ORDER_CLAUSES = {
+    NetworkOrder.NAME: "ORDER BY project_sort, name",
+    NetworkOrder.LAST_UPDATED_FIRST: "ORDER BY updated_at DESC, project_sort, name",
+}
+
+
+@dataclass(frozen=True)
+class IndexedNetwork:
+    project_segment: str
+    name_segment: str
+    version_sha: str
+    summary: NetworkSummary
+
+
+class NetworkIndex:
+    """One SQLite file of network summaries. Each call opens its own connection,
+    because a connection cannot move between threads."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._is_new = self._open_or_create()
+
+    @property
+    def is_new(self) -> bool:
+        return self._is_new
+
+    def save(self, network: IndexedNetwork) -> None:
+        with self._connect() as connection:
+            connection.execute(_UPSERT, _build_row(network))
+
+    def delete(self, project_segment: str, name_segment: str) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "DELETE FROM network_summary WHERE project_segment = ? AND name_segment = ?",
+                (project_segment, name_segment),
+            )
+
+    def list_summaries(
+        self, order: NetworkOrder, *, limit: int, offset: int
+    ) -> list[IndexedNetwork]:
+        statement = f"{_SELECT_SUMMARY} {_ORDER_CLAUSES[order]} LIMIT ? OFFSET ?"
+        with self._connect() as connection:
+            rows = connection.execute(statement, (limit, offset)).fetchall()
+        return [_read_row(row) for row in rows]
+
+    def count(self) -> int:
+        with self._connect() as connection:
+            return int(connection.execute("SELECT COUNT(*) FROM network_summary").fetchone()[0])
+
+    def read_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
+        where, parameters = ("", ()) if project is None else ("WHERE project = ?", (project,))
+        statement = (
+            f"SELECT project, COUNT(*), MAX(updated_at) FROM network_summary {where} "
+            "GROUP BY project"
+        )
+        with self._connect() as connection:
+            rows = connection.execute(statement, parameters).fetchall()
+        return {name: ProjectTally(count, _read_time(newest)) for name, count, newest in rows}
+
+    def read_version_shas(self) -> dict[tuple[str, str], str]:
+        statement = "SELECT project_segment, name_segment, version_sha FROM network_summary"
+        with self._connect() as connection:
+            rows = connection.execute(statement).fetchall()
+        return {(project, name): sha for project, name, sha in rows}
+
+    def _open_or_create(self) -> bool:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        if self._path.exists() and self._read_schema_version() == SCHEMA_VERSION:
+            return False
+        self._delete_files()
+        self._create()
+        return True
+
+    def _read_schema_version(self) -> int:
+        with self._connect() as connection:
+            return int(connection.execute("PRAGMA user_version").fetchone()[0])
+
+    def _delete_files(self) -> None:
+        for suffix in ("", *_SIDE_FILE_SUFFIXES):
+            Path(f"{self._path}{suffix}").unlink(missing_ok=True)
+
+    def _create(self) -> None:
+        with self._connect() as connection:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("BEGIN IMMEDIATE")
+            for statement in _CREATE_STATEMENTS:
+                connection.execute(statement)
+            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        connection = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_SECONDS)
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
+
+def _build_row(network: IndexedNetwork) -> tuple[Any, ...]:
+    summary = network.summary
+    return (
+        network.project_segment,
+        network.name_segment,
+        summary.key.project,
+        serialize_project_name(summary.key.project),
+        summary.key.name,
+        network.version_sha,
+        str(summary.version_id),
+        _write_time(summary.updated_at),
+        _write_time(summary.created_at),
+        summary.framework_name,
+        json.dumps(summary.component_counts),
+        summary.snapshot_count,
+    )
+
+
+def _read_row(row: tuple[Any, ...]) -> IndexedNetwork:
+    (project_segment, name_segment, project, name, version_sha, version_id) = row[:6]
+    (updated_at, created_at, framework_name, component_counts, snapshot_count) = row[6:]
+    summary = NetworkSummary(
+        key=NetworkKey(project, name),
+        framework_name=framework_name,
+        created_at=_read_time(created_at),
+        updated_at=_read_time(updated_at),
+        version_id=VersionId(version_id),
+        component_counts=json.loads(component_counts),
+        snapshot_count=snapshot_count,
+    )
+    return IndexedNetwork(project_segment, name_segment, version_sha, summary)
+
+
+def _write_time(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _read_time(text: str) -> datetime:
+    return datetime.fromisoformat(text)
