@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -1832,11 +1832,22 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         name = None if project is None else get_project_name(project)
         tips = self._read_current_tips(name)
         records = sorted(
-            (self._read_record_at_commit(segment, sha) for segment, sha in tips),
+            self._iterate_readable_records(tips),
             key=lambda record: record.key,
         )
         logger.debug("listed network records for project %r: %d found", name, len(records))
         return records
+
+    def _iterate_readable_records(self, tips: list[tuple[str, str]]) -> Iterator[NetworkRecord]:
+        """Leaves out a record that does not parse, so one bad network cannot fail a whole
+        listing; reading that network alone still raises."""
+        for segment, sha in tips:
+            try:
+                record = self._read_record_at_commit(segment, sha)
+            except CorruptRecordError:
+                logger.warning("left unreadable network %r at %s out of the listing", segment, sha)
+                continue
+            yield record
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         """One blob read per network: a record's creation time and version metadata cost

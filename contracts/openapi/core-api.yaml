@@ -3232,9 +3232,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: |
-            A stored network cannot be read by this deployment's model. The problem
-            document names the record; the listing reports no projects until it is
-            repaired or removed.
+            A stored record cannot be read by this deployment's model. A network whose
+            stored record does not parse is left out of the listing instead; opening it
+            answers this problem, which names the record.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3269,9 +3269,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: |
-            A stored network cannot be read by this deployment's model. The problem
-            document names the record; the listing reports no networks until it is
-            repaired or removed.
+            A stored record cannot be read by this deployment's model. A network whose
+            stored record does not parse is left out of the listing instead; opening it
+            answers this problem, which names the record.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3301,8 +3301,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: |
-            A stored network in the project cannot be read by this deployment's model.
-            The problem document names the record.
+            A stored record cannot be read by this deployment's model. A network whose
+            stored record does not parse is left out of `network_count` and
+            `last_updated_at` instead.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3358,8 +3359,7 @@ paths:
         '500':
           description: |
             A stored network in the project cannot be read by this deployment's model.
-            The problem document names the record. The change was saved; only the
-            answer could not be built.
+            The problem document names the record.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3435,9 +3435,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: |
-            A stored network cannot be read by this deployment's model. The problem
-            document names the record; the listing reports no networks until it is
-            repaired or removed.
+            A stored record cannot be read by this deployment's model. A network whose
+            stored record does not parse is left out of the listing instead; opening it
+            answers this problem, which names the record.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3643,10 +3643,7 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
-          description: |
-            A stored network cannot be read by this deployment's model. The problem
-            document names the record; the listing reports no networks until it is
-            repaired or removed.
+          description: A stored network cannot be read by this deployment's model.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

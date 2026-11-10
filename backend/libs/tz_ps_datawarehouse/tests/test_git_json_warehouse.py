@@ -178,14 +178,13 @@ class TestAListingSurvivesAnUnreadableRecord:
         with pytest.raises(CorruptRecordError):
             warehouse.get_version(NetworkKey(project="acme", name="baseline"))
 
-    def test_a_listing_of_a_record_with_no_readable_identity_reports_corruption(
+    def test_the_record_listing_leaves_out_a_record_with_no_readable_identity(
         self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
     ) -> None:
         warehouse._create_the_first_version(_network(), title="first")
         self._plant_a_legacy_record(warehouse, tmp_path, drop="framework_name")
 
-        with pytest.raises(CorruptRecordError):
-            warehouse.list_records("acme")
+        assert warehouse.list_records("acme") == []
 
     def test_a_null_framework_name_is_corrupt_to_every_read_of_the_record(
         self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
@@ -196,8 +195,7 @@ class TestAListingSurvivesAnUnreadableRecord:
 
         with pytest.raises(CorruptRecordError):
             warehouse.list("acme")
-        with pytest.raises(CorruptRecordError):
-            warehouse.list_records("acme")
+        assert warehouse.list_records("acme") == []
         with pytest.raises(CorruptRecordError):
             warehouse.get_record(key)
 

@@ -110,11 +110,12 @@ Feature: Listing networks and projects by when they were last updated
       | versioned   |
       | unversioned |
 
-  Scenario: An unreadable network fails the project listing and names the network
+  Scenario: An unreadable network is left out of the project listing
     Given a running API against an empty unversioned warehouse
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
+    And network "central" is created in "acme" on the "pypsa" framework
     And the stored file of network "baseline" is unreadable
     And the projects are listed
-    Then the API answers 500
-    And the problem is a "stored-network-unreadable"
+    Then the API answers 200
+    And listed project "acme" counts 1 network and was updated when its network was

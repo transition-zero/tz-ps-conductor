@@ -387,12 +387,14 @@ def update_project(
     projects: ProjectsDep,
 ) -> schemas.Project:
     found = projects.get(project)
+    # Read before the write: a read that fails after it would answer 500 for a saved rename.
+    networks = found.list_network_records()
     found.rename(body.name or found.name, description=body.description)
     if found.name != project:
         response.headers["Content-Location"] = _build_path(
             "projects", serialize_project_name(found.name)
         )
-    return _build_project_resource(found.record, found.list_network_records())
+    return _build_project_resource(found.record, networks)
 
 
 @router.delete(
