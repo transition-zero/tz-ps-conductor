@@ -34,7 +34,7 @@ class StoredProject(BaseModel):
         )
 
 
-def tally_networks(records: Iterable[NetworkRecord]) -> dict[str, ProjectTally]:
+def build_project_tallies(records: Iterable[NetworkRecord]) -> dict[str, ProjectTally]:
     tallies: dict[str, ProjectTally] = {}
     for record in records:
         held = tallies.get(record.key.project)

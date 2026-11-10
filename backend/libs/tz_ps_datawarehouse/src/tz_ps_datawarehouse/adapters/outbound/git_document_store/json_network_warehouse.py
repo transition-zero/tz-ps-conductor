@@ -103,7 +103,7 @@ from tz_ps_datawarehouse.adapters.outbound._solved_document import (
 )
 from tz_ps_datawarehouse.adapters.outbound._stored_project import (
     ProjectTally,
-    tally_networks,
+    build_project_tallies,
 )
 from tz_ps_datawarehouse.adapters.outbound._summaries import (
     build_network_summary,
@@ -1091,7 +1091,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return self._read_records(project)
 
     def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
-        return tally_networks(self._read_records(project))
+        return build_project_tallies(self._read_records(project))
 
     def _read_records(self, project: str | None) -> list[NetworkRecord]:
         records = sorted(
