@@ -13,6 +13,7 @@ export function getRouter(
 		routeTree,
 		context: { queryClient },
 		history,
+		basepath: import.meta.env.BASE_URL,
 		scrollRestoration: true,
 		defaultPreload: "intent",
 		defaultPreloadStaleTime: 0,

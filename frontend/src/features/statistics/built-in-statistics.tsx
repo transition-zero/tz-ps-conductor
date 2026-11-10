@@ -332,6 +332,7 @@ function MeasuresGrid({ measures }: { measures: Measures }) {
 	}, [measures]);
 	return (
 		<ValuesGrid
+			aria-label="Measures"
 			columns={columns}
 			rows={rows}
 			rowId={groupRowId}

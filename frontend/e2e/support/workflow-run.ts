@@ -1,26 +1,130 @@
-import { execFile } from "node:child_process";
+import { type ChildProcessByStdio, spawn } from "node:child_process";
+import { once } from "node:events";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
+import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
 import type { ComposerServer } from "./server";
 
 const BACKEND = resolve(import.meta.dirname, "../../../backend");
 const SCRIPT = resolve(import.meta.dirname, "start_workflow_run.py");
 
-const execute = promisify(execFile);
+type ScriptProcess = ChildProcessByStdio<Writable, Readable, Readable>;
 
-/** Runs the workflow of milestone 1 on a network as a notebook does, in a second process on the server's storage, and answers the run id once the run ends. */
-export async function runRaiseGas(
-	server: ComposerServer,
-	project: string,
-	network: string,
-): Promise<string> {
-	const { stdout } = await execute(
-		"uv",
-		["run", "--no-sync", "python", SCRIPT, project, network],
-		{
+interface Script {
+	child: ScriptProcess;
+	ended: Promise<void>;
+}
+
+export interface RaiseGasBase {
+	project: string;
+	network: string;
+}
+
+export interface RaiseGasOptions {
+	maxPasses?: number;
+}
+
+export interface StartedRun {
+	id: string;
+	ended: Promise<void>;
+}
+
+export interface HeldRun extends StartedRun {
+	releaseFirstSolve: () => void;
+}
+
+/** Starts the workflow of milestone 1 on a network as a notebook does, in a second process on the server's storage. */
+export class WorkflowRuns {
+	private readonly server: ComposerServer;
+	private readonly scripts: Script[] = [];
+
+	constructor(server: ComposerServer) {
+		this.server = server;
+	}
+
+	/** Answers the run id while the run waits before its first solve. */
+	async startRaiseGas(base: RaiseGasBase): Promise<HeldRun> {
+		const script = this.startScript([
+			base.project,
+			base.network,
+			"--hold-first-solve",
+		]);
+		const id = await readRunId(script);
+		return {
+			id,
+			ended: script.ended,
+			releaseFirstSolve: () => script.child.stdin.end(),
+		};
+	}
+
+	async runRaiseGas(
+		base: RaiseGasBase,
+		options: RaiseGasOptions = {},
+	): Promise<string> {
+		const script = this.startScript([
+			base.project,
+			base.network,
+			...passLimitArguments(options),
+		]);
+		const id = await readRunId(script);
+		await script.ended;
+		return id;
+	}
+
+	async stopScripts(): Promise<void> {
+		await Promise.all(this.scripts.map(stopScript));
+	}
+
+	private startScript(args: string[]): Script {
+		const child = spawn("uv", ["run", "--no-sync", "python", SCRIPT, ...args], {
 			cwd: BACKEND,
-			env: { ...process.env, TZ_PS_COMPOSER_CONFIG: server.config },
-		},
-	);
-	return stdout.trim().split("\n").at(-1) ?? "";
+			env: { ...process.env, TZ_PS_COMPOSER_CONFIG: this.server.config },
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+		const script = { child, ended: waitForEnd(child) };
+		this.scripts.push(script);
+		return script;
+	}
+}
+
+function passLimitArguments({ maxPasses }: RaiseGasOptions): string[] {
+	return maxPasses === undefined ? [] : ["--max-passes", String(maxPasses)];
+}
+
+function readRunId(script: Script): Promise<string> {
+	return Promise.race([
+		readFirstLine(script.child),
+		endedWithNoId(script.ended),
+	]);
+}
+
+async function readFirstLine(child: ScriptProcess): Promise<string> {
+	const lines = createInterface({ input: child.stdout });
+	const [line] = (await once(lines, "line")) as [string];
+	return line.trim();
+}
+
+async function endedWithNoId(ended: Promise<void>): Promise<never> {
+	await ended;
+	throw new Error(`${SCRIPT} ended before it printed a run id.`);
+}
+
+function waitForEnd(child: ScriptProcess): Promise<void> {
+	let log = "";
+	child.stderr.on("data", (chunk: Buffer) => {
+		log = (log + chunk.toString()).slice(-8_000);
+	});
+	return new Promise((done, fail) => {
+		child.once("error", fail);
+		child.once("close", (code) =>
+			code === 0
+				? done()
+				: fail(new Error(`${SCRIPT} exited with ${code}:\n${log}`)),
+		);
+	});
+}
+
+async function stopScript({ child, ended }: Script): Promise<void> {
+	child.kill("SIGTERM");
+	await ended.catch(() => undefined);
 }

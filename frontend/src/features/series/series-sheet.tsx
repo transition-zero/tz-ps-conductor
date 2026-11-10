@@ -672,6 +672,7 @@ function SeriesEditor({
 			<div className="flex min-h-48 flex-1 flex-col">
 				<SeriesEditContext value={editScope}>
 					<DataGrid
+						aria-label="Timesteps"
 						key={`${network.name}/${component}/${field.name}`}
 						columns={columns}
 						rows={rows}

@@ -117,6 +117,11 @@ Change a row there and in this table together.
   (History) and `solve`. An earlier version is `versions/$version/<tab>`, where
   `$version` is its `version_id`, and mounts the same tab components. Network names are
   unique only within a project, so no URL names a network without its project.
+- **`VITE_BASE_PATH` is Vite's `base`, which the router reads back as
+  `import.meta.env.BASE_URL`** and strips before a route sees `location`; a build for a
+  project site sets it to `/tz-ps-composer/`, and `VITE_API_BASE_URL` then names the
+  API's origin plus `/api`. A test of a URL under the base reads
+  `router.history.location`, not `router.state.location`, which never carries it.
 - **A not-found shows inside the shell.** A `beforeLoad` throws `notFound()` and `_shell`'s
   one `notFoundComponent` draws it; an unmatched URL reaches it through `_shell/$`.
 
@@ -135,6 +140,9 @@ Change a row there and in this table together.
   its orientation that hides content. A strip that hides its scrollbar,
   such as a row of tabs, takes `scroll-fade-x` or `scroll-fade-y` itself. A fade never
   goes on an element with a shadow: its mask clips the shadow.
+- **A button takes the nearest of our four sizes, not the design's pixel height:** the
+  design's 24px is `xs`, 26–28px `sm`, 30–32px `default`, 36–40px `lg` (40px), and the
+  `icon-*` sizes follow the same steps. Add no size variant for a height the design uses.
 - **A piece used a second time moves to `src/components`.**
 - **Every icon comes from `@/ui/icons`,** the one file that imports `lucide-react`. A
   hover animation goes in `src/ui/icons.css` under `prefers-reduced-motion: no-preference`.

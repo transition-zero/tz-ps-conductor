@@ -7,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import type {
 	CellFocusedEvent,
+	CellKeyDownEvent,
 	GetRowIdParams,
 	GridApi,
 	IRowNode,
@@ -70,6 +71,7 @@ const COMMAND =
 		: "Ctrl+";
 
 interface DataGridProps<TRow> {
+	"aria-label": string;
 	columns: DataGridColumn<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
@@ -95,7 +97,8 @@ interface DataGridProps<TRow> {
 	selection?: DataGridSelection;
 	// Rows it holds for stay above the rest under any sort, in the sort's order.
 	first?: (row: TRow) => boolean;
-	// A click on a row, other than on a control inside it, opens the row.
+	// A click on a row, or Enter on one of its cells, other than on a control inside
+	// it, opens the row.
 	onRowOpen?: (row: TRow) => void;
 	onCellFocused?: (cell: GridCell | undefined) => void;
 	// The cells of a paste made while a cell has focus and no editor is open, laid out
@@ -191,7 +194,8 @@ function focusOn(
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
 // A click on one of these does its own thing, and does not open the row.
-const OWN_CLICK = "a, button, input, label, [role=menuitem], [role=checkbox]";
+const OWN_CLICK =
+	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem]";
 
 // A processCellCallback replaces the export's own use of a column's valueFormatter.
 function exportCell<TRow>(
@@ -244,6 +248,7 @@ function exportCsv<TRow>(
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
 export function DataGrid<TRow>({
+	"aria-label": label,
 	columns,
 	rows,
 	rowId,
@@ -273,6 +278,13 @@ export function DataGrid<TRow>({
 	onCellRangeChange,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
+
+	// The grid's api does not exist yet at the first effect, so onGridReady names it
+	// at mount and this follows a later label.
+	useEffect(() => {
+		grid.current?.api?.setGridAriaProperty("label", label);
+	}, [label]);
+
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
 		api: gridApi,
@@ -476,6 +488,30 @@ export function DataGrid<TRow>({
 						}
 					})
 				}
+				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
+				// The keyboard's row click: Enter on a cell follows its link or button,
+				// or moves focus into its other control, before it opens the row.
+				onCellKeyDown={({ data, event }: CellKeyDownEvent<TRow>) => {
+					const target = event?.target;
+					if (
+						!(event instanceof KeyboardEvent) ||
+						event.key !== "Enter" ||
+						!(target instanceof Element) ||
+						target.closest(OWN_CLICK)
+					) {
+						return;
+					}
+					const control = target.querySelector(OWN_CLICK);
+					if (control instanceof HTMLElement) {
+						if (control.matches("a, button")) {
+							control.click();
+						} else {
+							control.focus();
+						}
+					} else if (data !== undefined) {
+						onRowOpen?.(data);
+					}
+				}}
 				onModelUpdated={({ api }) => {
 					if (focusAfterFilter.current !== undefined) {
 						focusOn(api, focusAfterFilter.current);
