@@ -758,6 +758,18 @@ class RunMethodPage(BaseModel):
     items: list[RunMethod]
 
 
+class NetworkMethod(BaseModel):
+    name: str
+    is_available: bool
+    reason: MethodPrecondition | None
+    detail: str
+
+
+class NetworkMethodPage(BaseModel):
+    version_id: str
+    items: list[NetworkMethod]
+
+
 class CurveSupport(BaseModel):
     x: str
     scaled_by: str | None

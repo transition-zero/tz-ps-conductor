@@ -3236,6 +3236,43 @@ def _find_imported_network(
 # -- runs --------------------------------------------------------------------
 
 
+@router.get(
+    "/projects/{project}/networks/{name}/methods",
+    operation_id="list_network_methods",
+    response_model=schemas.NetworkMethodPage,
+    responses=schemas.build_problem_responses(404),
+    tags=["runs"],
+    description=(
+        "Whether each method the network's framework declares can run on the network's "
+        "latest version, in the order list_framework_methods lists them. A method that "
+        "cannot names the first of its preconditions the version does not meet as its "
+        "`reason`, the slug a run submitted with it is refused with."
+    ),
+)
+def list_network_methods(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    response: Response,
+    projects: ProjectsDep,
+) -> schemas.NetworkMethodPage:
+    network = _get_network_without_series_values(project, name, projects)
+    version_id = network.version
+    assert version_id is not None
+    _set_etag(response, version_id)
+    return schemas.NetworkMethodPage(
+        version_id=version_id,
+        items=[
+            schemas.NetworkMethod(
+                name=availability.method,
+                is_available=availability.is_available,
+                reason=availability.reason,
+                detail=availability.detail,
+            )
+            for availability in network.list_method_availability()
+        ],
+    )
+
+
 @router.post(
     "/projects/{project}/networks/{name}/runs",
     operation_id="create_run",

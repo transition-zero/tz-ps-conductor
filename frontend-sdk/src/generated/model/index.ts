@@ -188,6 +188,8 @@ export * from './networkCreate.ts';
 export * from './networkDerivedValues.ts';
 export * from './networkImport.ts';
 export * from './networkMetadata.ts';
+export * from './networkMethod.ts';
+export * from './networkMethodPage.ts';
 export * from './networkPage.ts';
 export * from './networkResults.ts';
 export * from './networkResultsOutputs.ts';

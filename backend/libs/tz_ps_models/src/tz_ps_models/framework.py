@@ -25,7 +25,7 @@ from tz_ps_models.errors import (
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
-from tz_ps_models.run_method import RunMethod
+from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value
@@ -194,14 +194,24 @@ class Framework(Protocol):
     def default_method(self) -> str:
         return self.methods[0].name
 
+    def find_method(self, name: str) -> RunMethod | None:
+        return next((method for method in self.methods if method.name == name), None)
+
     def get_method(self, name: str) -> RunMethod:
-        found = next((method for method in self.methods if method.name == name), None)
+        found = self.find_method(name)
         if found is None:
             declared = ", ".join(method.name for method in self.methods)
             raise UnknownMethodError(
                 f"{self.name} declares no method {name!r}; it declares: {declared}"
             )
         return found
+
+    def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
+        """Whether ``model`` meets a precondition its components answer: every kind but
+        ``has_results``, which the version's metadata answers. ``model`` is loaded
+        without its series values, so an implementer must read none. A kind the
+        framework does not check is not met, so a method declaring it is refused."""
+        return False
 
     @property
     def revision(self) -> str:

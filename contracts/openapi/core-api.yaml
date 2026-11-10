@@ -289,6 +289,15 @@ components:
                   Present exactly when `position` is: the offset, in code points,
                   just past the end of what starts at `position`. An operator is
                   marked alone.
+        method:
+          type: string
+          description: On `/problems/method-not-applicable`, the method the run named.
+        reason:
+          allOf:
+            - {$ref: '#/components/schemas/MethodPrecondition'}
+          description: >-
+            On `/problems/method-not-applicable`, the first of the method's
+            preconditions the version does not meet, as list_network_methods names it.
 
     Project:
       type: object
@@ -2280,6 +2289,46 @@ components:
     MethodPrecondition:
       type: string
       enum: [has_results, fixed_capacities, no_cyclic_storage]
+      description: >-
+        What a version must hold for a method to run on it. `has_results`: the
+        version holds the results of a run, or a run against it wrote some.
+        `fixed_capacities`: no capacity is left free. `no_cyclic_storage`: no storage
+        is cyclic.
+
+    NetworkMethodPage:
+      type: object
+      required: [version_id, items]
+      properties:
+        version_id:
+          type: string
+          description: The version the availability was judged on, the network's latest.
+        items:
+          type: array
+          description: In the order list_framework_methods lists them.
+          items: {$ref: '#/components/schemas/NetworkMethod'}
+
+    NetworkMethod:
+      type: object
+      required: [name, is_available, reason, detail]
+      properties:
+        name:
+          type: string
+          description: The name a run's `method` names this method by.
+        is_available:
+          type: boolean
+          description: Whether a run of the method can start from this version.
+        reason:
+          oneOf:
+            - {$ref: '#/components/schemas/MethodPrecondition'}
+            - {type: 'null'}
+          description: >-
+            Null when the method can run. Otherwise the first of its preconditions the
+            version does not meet, a fixed slug to match on.
+        detail:
+          type: string
+          description: >-
+            A sentence a client may show a user, chiefly as the remedy when the method
+            cannot run. It may be reworded, so do not match on it.
 
     MethodWrites:
       type: string
@@ -6846,6 +6895,34 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/methods:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [runs]
+      operationId: list_network_methods
+      summary: Say which methods can run on the network's latest version.
+      description: |
+        Each method the network's framework declares, in the order
+        list_framework_methods lists them, with whether a run of it can start from
+        the network's latest version. A method that cannot names, as its `reason`,
+        the first of its preconditions the version does not meet: the same slug
+        create_run refuses a run of that method with (`method-not-applicable`).
+      responses:
+        '200':
+          description: Every method the framework declares.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkMethodPage'}
+        '404':
+          description: Project or network not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/runs:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -6903,7 +6980,11 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: The Idempotency-Key was already used for a different network.
+          description: |
+            The Idempotency-Key was already used for a different network, or the
+            network's version does not meet a precondition of the `method`
+            (`method-not-applicable`, whose `reason` names the first it does not
+            meet), so no run was queued.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

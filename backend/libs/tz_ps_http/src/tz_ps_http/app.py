@@ -40,6 +40,7 @@ from tz_ps_models import (
     InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     InvalidSolveParamsError,
+    MethodNotApplicableError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnknownMethodError,
@@ -362,6 +363,15 @@ def _build_refused_solve_params(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_method_not_applicable_detail(exc: Exception) -> str:
+    return cast(MethodNotApplicableError, exc).reason.unmet_detail
+
+
+def _build_method_not_applicable(exc: Exception) -> dict[str, Any]:
+    refused = cast(MethodNotApplicableError, exc)
+    return {"method": refused.method, "reason": refused.reason.value}
+
+
 @dataclass(frozen=True)
 class Problem:
     """How one kind of error is reported to the client, as an RFC 9457 problem document.
@@ -491,6 +501,13 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     WorkflowRunUnreadableError: Problem(
         409, "workflow-run-unreadable", "The server cannot read the code of this run"
+    ),
+    MethodNotApplicableError: Problem(
+        409,
+        "method-not-applicable",
+        "Method cannot run on this version",
+        _build_method_not_applicable_detail,
+        _build_method_not_applicable,
     ),
     InvalidComponentAttributesError: Problem(
         422,

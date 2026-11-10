@@ -45,6 +45,7 @@ from tz_ps_models.errors import (
     InvalidObjectKeyError,
     InvalidSolveParamsError,
     MalformedParameterError,
+    MethodNotApplicableError,
     ModelsError,
     NulCharacterError,
     PartialNetworkError,
@@ -143,7 +144,12 @@ from tz_ps_models.run import (
     StoredVersionInput,
 )
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
-from tz_ps_models.run_method import MethodPrecondition, MethodWrites, RunMethod
+from tz_ps_models.run_method import (
+    MethodAvailability,
+    MethodPrecondition,
+    MethodWrites,
+    RunMethod,
+)
 from tz_ps_models.run_result import (
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
@@ -293,6 +299,8 @@ __all__ = [
     "UndeclaredComponentWarning",
     "UnknownFrameworkError",
     "UnknownMethodError",
+    "MethodNotApplicableError",
+    "MethodAvailability",
     "MethodPrecondition",
     "MethodWrites",
     "RunMethod",
