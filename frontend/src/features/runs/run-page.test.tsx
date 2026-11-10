@@ -301,7 +301,7 @@ test("a run's header lists the solve options it was submitted with", async () =>
 	arrangeRun({
 		...QUEUED,
 		solve_params: {
-			method: "hipo",
+			algorithm: "hipo",
 			threads: 8,
 			crossover: true,
 			solver_options: { presolve: "off", random_seed: 7 },
@@ -313,7 +313,7 @@ test("a run's header lists the solve options it was submitted with", async () =>
 
 	// Assert
 	expect(solveOptions()).toEqual([
-		"method hipo",
+		"algorithm hipo",
 		"threads 8",
 		"crossover true",
 		"solver_options presolve=off, random_seed=7",

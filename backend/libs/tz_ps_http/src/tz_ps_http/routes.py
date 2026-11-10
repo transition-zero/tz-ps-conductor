@@ -2726,7 +2726,7 @@ def list_framework_standard_types(
     description=(
         "The options a run of a network on this framework may choose in `solve_params`, "
         "in the order the framework declares them. A choice that depends on the machine, "
-        "such as the solver or the HiGHS method, offers only what this deployment can "
+        "such as the solver or the HiGHS algorithm, offers only what this deployment can "
         "solve with. Each option's description is left out unless `descriptions=true`."
     ),
 )

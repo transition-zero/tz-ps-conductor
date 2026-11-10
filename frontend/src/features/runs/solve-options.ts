@@ -55,8 +55,15 @@ export function optionLabel(name: string): string {
 	return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function isMainOption(option: SolveOption): boolean {
-	return option.value_type === "string";
+// A method with at most this many options shows them all; one with more keeps all but
+// its string options under Advanced.
+const SHOWN_WHOLE = 6;
+
+export function isMainOption(
+	option: SolveOption,
+	options: readonly SolveOption[],
+): boolean {
+	return options.length <= SHOWN_WHOLE || option.value_type === "string";
 }
 
 export function shownValue(

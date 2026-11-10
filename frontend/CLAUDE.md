@@ -245,7 +245,9 @@ them is a review finding. Paths are under `src/`.
 | A workflow run's status as a pill; a node's or a step's, or its tone, word and pulse; its name, or "Unnamed run"; whether it is in flight; the seconds it took | `WorkflowRunPill`, `NodeStatusPill`, `describeNodeStatus`, `workflowRunName`, `isWorkflowRunInFlight`, `secondsTaken` | `features/workflow-runs/workflow-run-status` |
 | A workflow's JSON form as a graph; a value of the form as a modeller writes it | `WorkflowGraph`, `formatWorkflowValue` | `features/workflow-runs/workflow-graph`, `workflow-values` |
 | Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
-| A network's runs, every page; the earlier succeeded run of a version's inputs with the same solve options | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
+| A network's runs, every page; the earlier succeeded run of a version's inputs with the same method and options, back to the version a method that writes inputs wrote | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
+| A field's description behind a help button beside its label | `useHelp` | `features/runs/solve-options-fields` |
+| A run's Method select, and why a method cannot run on a version | `RunMethodField`, `methodRefusal` | `features/runs/run-method-field` |
 | A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |

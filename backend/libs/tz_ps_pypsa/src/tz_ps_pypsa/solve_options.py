@@ -5,7 +5,7 @@ from tz_ps_models import SolveOption, SolveOptionCondition, SolveOptions, SolveO
 HIGHS = "highs"
 
 SOLVER = "solver"
-METHOD = "method"
+ALGORITHM = "algorithm"
 THREADS = "threads"
 CROSSOVER = "crossover"
 TIME_LIMIT = "time_limit"
@@ -41,7 +41,7 @@ HIGHS_SOLVER_OPTIONS = (
 the log, the clock or the process, and none repeats an option declared below. A raw option
 reaches HiGHS unchecked, so an addition must meet the same bar."""
 
-HIGHS_METHODS = {
+HIGHS_ALGORITHMS = {
     "simplex": "simplex",
     "ipm": "interior point (ipm)",
     "hipo": "the HiPO interior point (hipo)",
@@ -49,10 +49,10 @@ HIGHS_METHODS = {
 }
 
 
-def describe_method(offered: Iterable[str]) -> str:
-    named = [HIGHS_METHODS[method] for method in offered]
+def describe_algorithm(offered: Iterable[str]) -> str:
+    named = [HIGHS_ALGORITHMS[algorithm] for algorithm in offered]
     listed = " or ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
-    return f"The HiGHS method: {listed}. Left unchosen, HiGHS chooses."
+    return f"The HiGHS algorithm: {listed}. Left unchosen, HiGHS chooses."
 
 
 _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
@@ -78,7 +78,7 @@ def _build_flag(name: str, description: str, *, default: bool = False) -> SolveO
     )
 
 
-# The solver list is left open, and the methods are the most HiGHS can offer: what the
+# The solver list is left open, and the algorithms are the most HiGHS can offer: what the
 # machine can solve with is a fact about it, so the PyPSA solver narrows both when it is
 # created.
 PYPSA_SOLVE_OPTIONS = SolveOptions(
@@ -93,10 +93,10 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             ),
         ),
         _build_highs_option(
-            METHOD,
+            ALGORITHM,
             SolveOptionType.STRING,
-            describe_method(HIGHS_METHODS),
-            allowed_values=tuple(HIGHS_METHODS),
+            describe_algorithm(HIGHS_ALGORITHMS),
+            allowed_values=tuple(HIGHS_ALGORITHMS),
         ),
         _build_highs_option(
             THREADS,
