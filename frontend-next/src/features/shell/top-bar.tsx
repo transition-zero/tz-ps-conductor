@@ -1,13 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { cn } from "@/lib/utils";
 import { HouseIcon } from "@/ui/icons";
 import { NetworkCrumb, ProjectCrumb, VersionBadge } from "./crumbs";
 import { HelpMenu } from "./help-menu";
-
-const SWAP =
-	"transition-[opacity,scale,filter] duration-base ease-standard motion-reduce:transition-none";
 
 export function TopBar() {
 	const { t } = useLingui();
@@ -25,17 +21,11 @@ export function TopBar() {
 						<img
 							src="/tz-icon.svg"
 							alt=""
-							className={cn(
-								SWAP,
-								"size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0 dark:brightness-0 dark:invert",
-							)}
+							className="transition duration-base ease-standard motion-reduce:transition-none size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0 dark:brightness-0 dark:invert"
 						/>
 						<HouseIcon
 							strokeWidth={1.75}
-							className={cn(
-								SWAP,
-								"absolute size-4.5 scale-60 opacity-0 blur-xs group-hover/home:scale-100 group-hover/home:opacity-100 group-hover/home:blur-none group-focus-visible/home:scale-100 group-focus-visible/home:opacity-100 group-focus-visible/home:blur-none",
-							)}
+							className="transition duration-base ease-standard motion-reduce:transition-none absolute size-4.5 scale-60 opacity-0 blur-xs group-hover/home:scale-100 group-hover/home:opacity-100 group-hover/home:blur-none group-focus-visible/home:scale-100 group-focus-visible/home:opacity-100 group-focus-visible/home:blur-none"
 						/>
 					</span>
 					{project === undefined && (

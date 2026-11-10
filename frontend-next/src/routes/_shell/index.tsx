@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_shell/")({
-	staticData: { page: "home" },
 	component: Home,
 });
 

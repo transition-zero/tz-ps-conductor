@@ -17,9 +17,6 @@ const FORMS = { bug: BugReportForm, idea: IdeaForm, feedback: FeedbackForm };
 
 type Kind = keyof typeof FORMS;
 
-const ITEM =
-	"flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-sm transition-colors hover:bg-accent [&>svg]:size-4 [&>svg]:text-foreground-secondary";
-
 export function HelpMenu() {
 	const { t } = useLingui();
 	const [open, setOpen] = useState(false);
@@ -56,7 +53,6 @@ export function HelpMenu() {
 			<PopoverContent
 				align="end"
 				sideOffset={6}
-				// Each view keeps its final width while the popup grows around it, so nothing rewraps.
 				className={cn(
 					"box-content overflow-hidden p-0",
 					Form ? "w-96" : "w-60",
@@ -69,10 +65,7 @@ export function HelpMenu() {
 						<Tooltip>
 							<TooltipTrigger
 								render={<button type="button" aria-disabled />}
-								className={cn(
-									ITEM,
-									"cursor-default opacity-50 hover:bg-transparent",
-								)}
+								className="flex h-9 w-full cursor-default items-center gap-2.5 rounded-md px-2.5 text-start text-sm opacity-50 [&>svg]:size-4 [&>svg]:text-foreground-secondary"
 							>
 								<BookOpenIcon />
 								{t`Documentation`}
@@ -84,7 +77,7 @@ export function HelpMenu() {
 							<button
 								key={value}
 								type="button"
-								className={ITEM}
+								className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-sm transition-colors hover:bg-accent [&>svg]:size-4 [&>svg]:text-foreground-secondary"
 								onClick={() => setKind(value)}
 							>
 								<Icon />

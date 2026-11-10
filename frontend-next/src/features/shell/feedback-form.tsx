@@ -15,7 +15,6 @@ import {
 	type PageDetails,
 	type Rating,
 } from "./feedback-link";
-import { usePageTitle } from "./placeholder";
 
 interface FormProps {
 	onBack: () => void;
@@ -65,7 +64,6 @@ function FormFrame({
 }) {
 	const { t } = useLingui();
 	const details = usePageDetails();
-	const page = usePageTitle();
 	const [text, setText] = useState("");
 	const [withPage, setWithPage] = useState(true);
 
@@ -111,7 +109,6 @@ function FormFrame({
 						className="size-4 accent-brand"
 					/>
 					{t`Mention the page you're on`}
-					{page && <span className="text-muted-foreground">· {page}</span>}
 				</label>
 			</div>
 			<div className="flex justify-end gap-2 border-t px-3 pt-3 pb-2">

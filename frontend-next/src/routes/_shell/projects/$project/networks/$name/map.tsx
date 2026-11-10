@@ -4,6 +4,5 @@ import { Placeholder } from "@/features/shell/placeholder";
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/map",
 )({
-	staticData: { page: "map" },
-	component: Placeholder,
+	component: () => <Placeholder page="map" />,
 });

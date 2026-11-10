@@ -9,7 +9,6 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import type { ReactElement, ReactNode } from "react";
-import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -29,12 +28,8 @@ import {
 } from "@/ui/icons";
 import { useReadOnlyVersion } from "./read-only-version";
 
-const TRIGGER =
-	"flex h-8 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground";
-
 function Switcher({
 	trigger,
-	className,
 	label,
 	search,
 	group,
@@ -42,7 +37,6 @@ function Switcher({
 	footer,
 }: {
 	trigger: ReactNode;
-	className?: string;
 	label: string;
 	search: string;
 	group: string;
@@ -60,7 +54,7 @@ function Switcher({
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					aria-label={label}
-					className={cn(TRIGGER, className)}
+					className="flex h-8 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-foreground-secondary transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
 				>
 					{trigger}
 				</DropdownMenuTrigger>
@@ -85,7 +79,7 @@ function Switcher({
 							<DropdownMenuItem
 								key={label}
 								label={label}
-								className={ROW}
+								className="h-10 px-3"
 								render={link}
 							>
 								<Icon />
@@ -110,16 +104,13 @@ function Slash() {
 	);
 }
 
-const ROW = "h-10 px-3";
-const FIT = "min-w-0 shrink";
-
 function ProjectItems({ project }: { project: string }) {
 	// shortcut: the first 200 projects only; page through `total` once someone has more.
 	const { data } = useQuery(getListProjectsQueryOptions({ limit: 200 }));
 	return data?.items.map(({ name }) => (
 		<DropdownMenuItem
 			key={name}
-			className={ROW}
+			className="h-10 px-3"
 			render={<Link to="/projects/$project" params={{ project: name }} />}
 		>
 			<span className="min-w-0 flex-1 truncate">{name}</span>
@@ -140,7 +131,6 @@ export function ProjectCrumb({
 		<>
 			<Switcher
 				label={t`Project ${project}, switch project`}
-				className={FIT}
 				trigger={
 					// A narrow bar keeps only the folder icon.
 					<span title={project} className="flex min-w-0 items-center gap-1.5">
@@ -182,7 +172,7 @@ function NetworkItems({ project, name }: { project: string; name: string }) {
 	return data?.items.map((network) => (
 		<DropdownMenuItem
 			key={network.name}
-			className={ROW}
+			className="h-10 px-3"
 			render={
 				<Link
 					to="/projects/$project/networks/$name"
@@ -208,7 +198,6 @@ export function NetworkCrumb({
 		<>
 			<Switcher
 				label={t`Network ${name}, switch network`}
-				className={FIT}
 				trigger={
 					<>
 						<span className="truncate text-foreground">{name}</span>

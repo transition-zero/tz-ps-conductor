@@ -71,7 +71,6 @@ msgstr "Help and feedback"
 msgid "History"
 msgstr "History"
 
-#: src/features/shell/placeholder.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Home"
 msgstr "Home"
