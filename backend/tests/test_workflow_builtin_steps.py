@@ -6,7 +6,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import AuthoringStep, NetworkRef, StepStatus, VersionInfo, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
-from tz_ps_testing.workflow_steps import save_another_version
+from tz_ps_testing.workflow_steps import build_network_ref, save_another_version
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.errors import InvalidOperandError
 from tz_ps_workflow.steps import (
@@ -293,6 +293,29 @@ def test_load_reads_the_version_that_the_default_of_a_network_variable_names() -
     loaded = run.get_step_output("load")
     assert isinstance(loaded, Network)
     assert (run.values["base"], loaded.description) == (pinned, "")
+
+
+def test_load_refuses_a_network_ref_from_a_step_that_names_no_version() -> None:
+    # Arrange
+    _save_short_of_supply()
+    workflow = (
+        Workflow("unpinned")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("name", build_network_ref)
+        .add_step("load-named", load, Output("name"))
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, base=_base()))
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.FAILED
+    assert _read_failure(run, "load-named") == (
+        "UnpinnedNetworkError",
+        "load names 'short-of-supply' with no version; give it a version, or pass it in a "
+        "network variable, which a run pins when it starts",
+    )
 
 
 @pytest.mark.parametrize(
