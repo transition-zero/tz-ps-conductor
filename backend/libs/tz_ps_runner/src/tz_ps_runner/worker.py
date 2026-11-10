@@ -45,9 +45,11 @@ from tz_ps_models import (
     RunMeasurements,
     RunMethod,
     RunTarget,
+    RunWarning,
     StoredVersionInput,
     VersionId,
     VersionInfo,
+    build_run_warnings,
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.values import MetadataValue
@@ -636,12 +638,14 @@ class LocalSolveWorker:
 
     def record_outcome(self, job_id: str, published: Published) -> None:
         with set_log_context(job=job_id, run=self._find_run_id(job_id)):
+            measurements, warnings = self._find_what_job_measured(job_id, published)
+            outcome = published.outcome.model_copy(update={"warnings": warnings})
             try:
                 self._lifecycle.record_outcome(
                     job_id,
-                    published.outcome,
+                    outcome,
                     output_version_id=published.output_version_id,
-                    measurements=self._find_measurements(job_id, published),
+                    measurements=measurements,
                 )
             except Exception:
                 logger.exception("could not record the outcome for job %r", job_id)
@@ -654,19 +658,23 @@ class LocalSolveWorker:
         except Exception:
             return None
 
-    def _find_measurements(self, job_id: str, published: Published) -> RunMeasurements | None:
+    def _find_what_job_measured(
+        self, job_id: str, published: Published
+    ) -> tuple[RunMeasurements | None, tuple[RunWarning, ...]]:
         """Read off a version's record or a target's topology, never a model, so no output
-        number becomes a Python float. A failed read or conversion costs the measurements,
-        not the outcome."""
+        number becomes a Python float. A failed read or conversion costs the measurements
+        and the warnings, not the outcome."""
         if not published.outcome.is_success:
-            return None
+            return None, ()
         try:
             run = self._lifecycle.get_run_of_job(job_id)
             metadata = self._find_solved_metadata(run, published.output_version_id)
-            return None if metadata is None else RunMeasurements.build_from_metadata(metadata)
+            if metadata is None:
+                return None, ()
+            return RunMeasurements.build_from_metadata(metadata), build_run_warnings(metadata)
         except Exception:
             logger.exception("could not read what job %r measured", job_id)
-            return None
+            return None, ()
 
     def _find_solved_metadata(
         self, run: Run, version_id: VersionId | None

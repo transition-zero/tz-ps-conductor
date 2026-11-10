@@ -131,6 +131,29 @@ def _(lifecycle_context: LifecycleContext, name: str, label: str, writes: str) -
 
 @then(
     parsers.parse(
+        'method "{name}" is labelled "{label}", needs "{first}" and "{second}", writes '
+        '"{writes}" and has an objective'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    name: str,
+    label: str,
+    first: str,
+    second: str,
+    writes: str,
+) -> None:
+    method = _find_method(lifecycle_context, name)
+    assert (method["label"], method["preconditions"], method["writes"]) == (
+        label,
+        [first, second],
+        writes,
+    )
+    assert method["has_objective"] is True, method
+
+
+@then(
+    parsers.parse(
         'method "{name}" is labelled "{label}", needs "{precondition}", writes "{writes}", has '
         "no objective and takes no options"
     )
@@ -145,6 +168,25 @@ def _(
         writes,
     )
     assert (method["has_objective"], method["options"]) == (False, []), method
+
+
+@then(
+    parsers.parse(
+        'method "{name}" is labelled "{label}", needs nothing, writes "{writes}" and has no '
+        "objective"
+    )
+)
+def _(lifecycle_context: LifecycleContext, name: str, label: str, writes: str) -> None:
+    method = _find_method(lifecycle_context, name)
+    assert (method["label"], method["preconditions"], method["writes"]) == (label, [], writes)
+    assert method["has_objective"] is False, method
+
+
+@then(parsers.parse('method "{name}" offers the options {first}, {middle} and {last}'))
+def _(lifecycle_context: LifecycleContext, name: str, first: str, middle: str, last: str) -> None:
+    expected = [first, *middle.split(", "), last]
+    options = _find_method(lifecycle_context, name)["options"]
+    assert [option["name"] for option in options] == expected, options
 
 
 @then(parsers.parse('method "{name}" is described as "{description}"'))

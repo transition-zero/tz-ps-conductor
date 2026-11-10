@@ -1,5 +1,6 @@
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import type { RunCreateSolveParams } from "@tz-ps-composer/sdk/generated/model/runCreateSolveParams";
+import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
 import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
 import {
 	getListRunsQueryKey,
@@ -31,12 +32,19 @@ export function networkRunsQueryOptions(project: string, network: string) {
 }
 
 // A run authors a new version holding its input and its results, so the version it
-// solved, and each run back along that chain, solved the same inputs.
+// solved, and each run back along that chain, solved the same inputs. A run whose
+// method writes inputs ends the chain, since its version's inputs are its own.
 function solvedInputs(
+	methods: readonly RunMethod[],
 	runs: readonly Run[],
 	version: string,
 	resultsRunId: string | null | undefined,
 ): Set<string> {
+	const writesInputs = new Set(
+		methods
+			.filter((method) => method.writes === "inputs")
+			.map((method) => method.name),
+	);
 	const inputs = new Set([version]);
 	let grew = true;
 	while (grew) {
@@ -46,7 +54,12 @@ function solvedInputs(
 			const authoredOne =
 				run.id === resultsRunId ||
 				(run.output_version_id != null && inputs.has(run.output_version_id));
-			if (input != null && !inputs.has(input) && authoredOne) {
+			if (
+				input != null &&
+				!inputs.has(input) &&
+				authoredOne &&
+				!writesInputs.has(run.method)
+			) {
 				inputs.add(input);
 				grew = true;
 			}
@@ -87,21 +100,28 @@ function effectiveParams(
 }
 
 export function repeatedRun(
-	options: readonly SolveOption[],
+	methods: readonly RunMethod[],
 	runs: readonly Run[],
 	network: { version_id?: string | null; results_run_id?: string | null },
+	method: RunMethod,
 	params: RunCreateSolveParams | undefined,
 ): Run | undefined {
 	if (network.version_id == null) {
 		return undefined;
 	}
-	const inputs = solvedInputs(runs, network.version_id, network.results_run_id);
-	const chosen = effectiveParams(options, params);
+	const inputs = solvedInputs(
+		methods,
+		runs,
+		network.version_id,
+		network.results_run_id,
+	);
+	const chosen = effectiveParams(method.options, params);
 	return runs.find(
 		(run) =>
 			run.status === "succeeded" &&
+			run.method === method.name &&
 			run.network?.version_id != null &&
 			inputs.has(run.network.version_id) &&
-			effectiveParams(options, run.solve_params) === chosen,
+			effectiveParams(method.options, run.solve_params) === chosen,
 	);
 }

@@ -38,17 +38,19 @@ import {
 } from "#/ui/components/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
 import { CancelRunButton } from "./cancel-run";
+import { PowerFlowConvergence } from "./power-flow-convergence";
 import { RefreshFailed } from "./refresh-failed";
 import { RunCards } from "./run-cards";
 import { formatMoment, formatNetworkAsRead, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
 import { PreviewedRunPill } from "./run-log-preview";
+import { useRunMethod } from "./run-method";
 import { pollWhile } from "./run-status";
 import { formatSolveParam } from "./solve-options";
 import {
 	currentNetworkQueryOptions,
 	isReplacedProblem,
-	solvedFrom,
+	writtenVersion,
 } from "./solved";
 
 const NO_NETWORK: VersionRef = { project: "", network: "", version: "" };
@@ -103,7 +105,7 @@ export async function redirectRemovedTab(
 	} catch {
 		return;
 	}
-	const solved = solvedFrom(run);
+	const solved = writtenVersion(run);
 	if (search.tab === "measures" || search.tab === "derived-values") {
 		throw run.network == null
 			? redirect({
@@ -187,9 +189,9 @@ export async function loadRunPage(
 		throw notFoundFrom(error, { run: id });
 	}
 	const { network_history: history } = await loadCapabilities(queryClient);
-	const solved = solvedFrom(run);
-	if (solved !== undefined && !history.is_available) {
-		await readCurrentVersion(queryClient, solved);
+	const written = writtenVersion(run);
+	if (written !== undefined && !history.is_available) {
+		await readCurrentVersion(queryClient, written);
 	}
 }
 
@@ -221,23 +223,24 @@ export function RunPage({ id }: { id: string }) {
 	}, [run, queryClient]);
 
 	const succeeded = run.status === "succeeded";
-	const solved = solvedFrom(run);
+	const method = useRunMethod(run);
+	const written = writtenVersion(run);
 	const {
 		data: { network_history: history },
 	} = useSuspenseQuery(capabilitiesQueryOptions());
-	const watched = solved !== undefined && !history.is_available;
+	const watched = written !== undefined && !history.is_available;
 	const current = useQuery({
-		...currentNetworkQueryOptions(solved ?? NO_NETWORK),
+		...currentNetworkQueryOptions(written ?? NO_NETWORK),
 		enabled: watched,
 	});
 	const movedOn =
-		current.data !== undefined && current.data.version_id !== solved?.version;
+		current.data !== undefined && current.data.version_id !== written?.version;
 	const output = useQuery({
-		...versionBodyQueryOptions(solved ?? NO_NETWORK),
+		...versionBodyQueryOptions(written ?? NO_NETWORK),
 		enabled: watched && !movedOn,
 	});
 	const replaced = watched && (movedOn || isReplacedProblem(output.error));
-	const offered = replaced ? undefined : solved;
+	const offered = replaced ? undefined : written;
 
 	return (
 		<PageBody>
@@ -274,7 +277,13 @@ export function RunPage({ id }: { id: string }) {
 						<span aria-hidden>·</span>
 						<span>submitted {formatMoment(run.submitted_at)}</span>
 					</PageHeaderSubtitle>
-					<PageHeaderSubtitle>
+					<PageHeaderSubtitle className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-sm">
+						<span className="flex items-center gap-2">
+							Method
+							<span className="text-foreground">
+								{method?.label ?? run.method}
+							</span>
+						</span>
 						<SolveParams params={run.solve_params} />
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
@@ -302,10 +311,14 @@ export function RunPage({ id }: { id: string }) {
 			{succeeded && (
 				<RunCards
 					run={run}
-					solved={solved}
+					method={method}
+					written={written}
 					history={history}
 					replaced={replaced}
 				/>
+			)}
+			{succeeded && !replaced && (
+				<PowerFlowConvergence run={run} written={written} />
 			)}
 			<Tabs value="log" className="min-h-0 flex-1 gap-4">
 				<TabsList variant="line">
