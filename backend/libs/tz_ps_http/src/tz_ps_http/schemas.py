@@ -36,8 +36,10 @@ from tz_ps_models import (
     ReferenceStrength,
     RunLogLine,
     SeriesSupport,
+    StepStatus,
     StorableText,
     ValueType,
+    WorkflowRunStatus,
     validate_addressable_name,
     validate_project_name,
     validate_storable_text,
@@ -820,6 +822,48 @@ class NetworkImport(BaseModel):
     load_failure_reason: LoadFailureReason | None = None
     network: Network | None = None
     warnings: list[WriteWarning]
+
+
+class WorkflowRun(BaseModel):
+    id: str
+    name: str | None
+    project: str | None
+    status: WorkflowRunStatus
+    note: str | None
+    submitted_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class WorkflowRunPage(BaseModel):
+    items: list[WorkflowRun]
+    total: int
+    limit: int
+    offset: int
+
+
+class Workflow(BaseModel):
+    name: str
+    latest_run: WorkflowRun
+
+
+class WorkflowPage(BaseModel):
+    items: list[Workflow]
+
+
+class WorkflowRunStep(BaseModel):
+    step_key: str
+    status: StepStatus
+    started_at: datetime
+    finished_at: datetime | None
+    detail: str | None
+
+
+class WorkflowRunStepPage(BaseModel):
+    items: list[WorkflowRunStep]
+    total: int
+    limit: int
+    offset: int
 
 
 SeriesByComponent = dict[str, float | list[float]]

@@ -63,7 +63,7 @@ from tz_ps_datawarehouse.warehouse import (
     SeriesWriteResult,
     VersionContent,
 )
-from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore
+from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore, WorkflowRunFilter
 
 
 class SyncProjectWarehouse:
@@ -518,6 +518,16 @@ class SyncWorkflowRunStore:
         return self._loop_thread.run_until_complete(
             self._store.record_outcome(run_id, held_by, status, note)
         )
+
+    def list(
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]:
+        return self._loop_thread.run_until_complete(
+            self._store.list(filter, offset=offset, limit=limit)
+        )
+
+    def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
+        return self._loop_thread.run_until_complete(self._store.read_count(filter))
 
 
 class SyncExecutorHeartbeatStore:
