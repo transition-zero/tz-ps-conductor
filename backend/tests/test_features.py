@@ -61,6 +61,8 @@ from tests.steps.output_series_reads import *  # noqa: F401, F403
 from tests.steps.piecewise_curves import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_check import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_solve import *  # noqa: F401, F403
+from tests.steps.pypsa_fix_methods import *  # noqa: F401, F403
+from tests.steps.pypsa_power_flow import *  # noqa: F401, F403
 from tests.steps.pypsa_time_series import *  # noqa: F401, F403
 from tests.steps.response_compression import *  # noqa: F401, F403
 from tests.steps.run_cancellations import *  # noqa: F401, F403

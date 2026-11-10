@@ -184,12 +184,26 @@ def _change(
     return info.version_id
 
 
-def _values_of(network: NetworkModel, component: str) -> dict[str, tuple[float, ...]]:
+def _find_generator(network: NetworkModel, component: str) -> ComponentModel:
     held = network.find_component(
         ComponentModel(name=component, component_type="Generator").component_key
     )
     assert held is not None
-    return {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}
+    return held
+
+
+def _values_of(network: NetworkModel, component: str) -> dict[str, tuple[float, ...]]:
+    """Each parameter, and each number its component holds as a field."""
+    held = _find_generator(network, component)
+    fields = {
+        attribute: (float(value),)
+        for attribute, value in held.metadata.items()
+        if isinstance(value, (int, float))
+    }
+    return {
+        **fields,
+        **{parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters},
+    }
 
 
 @pytest.mark.usefixtures("needs_series")
@@ -204,6 +218,17 @@ class TestAnInputsChange:
         changed = _values_of(warehouse.get_version(KEY, version_id=version_id).network, "gas")
         assert changed["p_max_pu"] == _ramp(count, 0.5)
         assert changed["p_nom"] == (80.0,)
+
+    def test_a_changed_constant_is_a_field_of_its_component(
+        self, warehouse: NetworkWarehouse, build_solved_handover: Callable[..., Any], count: int
+    ) -> None:
+        # Act
+        version_id = _change(warehouse, build_solved_handover, count)
+
+        # Assert
+        gas = _find_generator(warehouse.get_version(KEY, version_id=version_id).network, "gas")
+        assert gas.metadata["p_nom"] == 80.0
+        assert "p_nom" not in {parameter.attribute for parameter in gas.parameters}
 
     def test_an_input_the_solve_did_not_write_is_the_parents(
         self, warehouse: NetworkWarehouse, build_solved_handover: Callable[..., Any], count: int

@@ -14,6 +14,7 @@ from typing import Any
 
 from tz_ps_models import (
     FloatArray,
+    Framework,
     NetworkStatus,
     SeriesIdentity,
     document_without_results,
@@ -21,6 +22,7 @@ from tz_ps_models import (
     list_input_parameters,
     list_output_parameters,
 )
+from tz_ps_models.parameter import ValueKind, ValueType
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -32,6 +34,12 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 _FRAMEWORK_NAME = "framework_name"
 
 _PARAMETERS = "parameters"
+
+_COMPONENTS = "components"
+
+_VALUE_KIND = "value_kind"
+
+_VALUES = "values"
 
 _METADATA = "metadata"
 
@@ -84,9 +92,56 @@ def build_document_with_changed_inputs(
     ]
     replaced = {build_parameter_identity(dict(parameter)) for parameter in changed}
     document = _build_document_without_dropped(document, replaced)
-    document[_PARAMETERS] = [*document[_PARAMETERS], *changed]
+    constants = [parameter for parameter in changed if _is_constant(parameter)]
+    document[_COMPONENTS] = _build_components_with_constants(
+        document.get(_COMPONENTS) or [], constants, _find_framework(parent)
+    )
+    document[_PARAMETERS] = [
+        *document[_PARAMETERS],
+        *(parameter for parameter in changed if not _is_constant(parameter)),
+    ]
     document[_TIMESTEPS] = _build_timesteps(parent, solved)
     return document
+
+
+def _is_constant(parameter: Mapping[str, Any]) -> bool:
+    return parameter.get(_VALUE_KIND) == ValueKind.CONSTANT.value
+
+
+def _find_framework(parent: Mapping[str, Any]) -> Framework | None:
+    name = str(parent.get(_FRAMEWORK_NAME, ""))
+    return Framework.get(name) if Framework.is_registered(name) else None
+
+
+def _build_components_with_constants(
+    components: Sequence[Mapping[str, Any]],
+    constants: Sequence[Mapping[str, Any]],
+    framework: Framework | None,
+) -> list[dict[str, Any]]:
+    """A constant input goes in its component's body, because a component read shows no
+    constant held as a parameter entry."""
+    fields: dict[tuple[str, str], dict[str, Any]] = {}
+    for parameter in constants:
+        component_type = str(parameter.get("component_type", ""))
+        attribute = str(parameter.get("attribute", ""))
+        fields.setdefault((component_type, str(parameter.get("component_name", ""))), {})[
+            attribute
+        ] = _as_field_value(framework, component_type, attribute, parameter[_VALUES][0])
+    return [
+        {**component, **fields.get((component["component_type"], component["name"]), {})}
+        for component in components
+    ]
+
+
+def _as_field_value(
+    framework: Framework | None, component_type: str, attribute: str, value: Any
+) -> Any:
+    """A handover spells every constant as a number, and a flag's field holds a bool."""
+    declared = None if framework is None else framework.find_component_type(component_type)
+    found = None if declared is None else declared.find_parameter_type(attribute)
+    if found is not None and found.value_type is ValueType.BOOL:
+        return bool(value)
+    return value
 
 
 @dataclass(frozen=True)

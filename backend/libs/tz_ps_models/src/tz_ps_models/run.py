@@ -15,6 +15,7 @@ from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.job import Job
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME
+from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.types import ExtendedFloat, StorableText
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_models.version import VersionId
@@ -102,6 +103,8 @@ class Run(BaseModel):
     output_version_id: VersionId | None = None
     objective: ExtendedFloat | None = None
     solve_seconds: float | None = None
+    # A success's outcome's warnings, kept as its measurements are.
+    warnings: tuple[RunWarning, ...] = ()
 
 
 class RunMeasurements(BaseModel):

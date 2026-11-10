@@ -146,6 +146,22 @@ def default_storage(request: pytest.FixtureRequest) -> dict[str, str]:
     return {}
 
 
+@pytest.fixture(
+    params=[WarehouseKind.GIT, WarehouseKind.NON_VERSIONED, WarehouseKind.POSTGRESQL],
+    ids=lambda kind: kind.value,
+)
+def warehouse_kind(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> WarehouseKind:
+    kind: WarehouseKind = request.param
+    storage: dict[str, str] = {"warehouse_kind": kind.value}
+    if kind is WarehouseKind.POSTGRESQL:
+        storage["warehouse_url"] = request.getfixturevalue("postgresql_url")
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
+    clear_dependencies()
+    return kind
+
+
 @pytest.fixture
 def run_store(request: pytest.FixtureRequest, tmp_path: Path) -> DurableRunStore:
     """On PostgreSQL, the warehouse's own run store, because a version a run authors
