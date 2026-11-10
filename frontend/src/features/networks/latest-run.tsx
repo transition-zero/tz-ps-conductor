@@ -1,5 +1,5 @@
 import { ArrowRightIcon } from "@phosphor-icons/react";
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
@@ -152,18 +152,20 @@ export function LatestRunPill({
 
 // A finished run becomes the network's current version, whatever its outcome, so
 // everything read from the network is stale once it lands. A read no page shows is
-// dropped rather than marked stale: a loader serves a stale read at once, so the
-// network page would open, and the Run dialog pin, the version before the run.
+// refetched too: a loader serves a cached read at once, so the network page would open,
+// and the Run dialog pin, the version before the run. Never remove one instead: a page
+// that unmounts while its observers fetch a read with no data fails the loader waiting
+// on that fetch with a CancelledError.
 export function invalidateLanded(
 	queryClient: QueryClient,
 	project: string,
 	network: string,
 ): Promise<unknown> {
-	const readsTheNetwork = ({ queryKey }: { queryKey: QueryKey }) =>
-		isNetworkQuery(queryKey, project, network);
-	queryClient.removeQueries({ type: "inactive", predicate: readsTheNetwork });
 	return Promise.all([
-		queryClient.invalidateQueries({ predicate: readsTheNetwork }),
+		queryClient.invalidateQueries({
+			predicate: ({ queryKey }) => isNetworkQuery(queryKey, project, network),
+			refetchType: "all",
+		}),
 		queryClient.invalidateQueries({
 			queryKey: getListNetworksQueryKey(project),
 		}),
