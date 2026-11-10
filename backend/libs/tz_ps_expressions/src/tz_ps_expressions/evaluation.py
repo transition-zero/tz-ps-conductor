@@ -223,7 +223,7 @@ class _Calculation:
         return replace(
             condition,
             hours=0 if condition.has_time else None,
-            weighting=_combine_weightings(left.weighting, right.weighting),
+            weighting=_build_combined_weighting(left.weighting, right.weighting),
         )
 
     def _build_operation(self, node: Operation) -> Cells:
@@ -249,7 +249,7 @@ class _Calculation:
         return replace(
             _build_from_operands(values, is_held, left, right),
             hours=calculate_hours(node.operator, left.hours, right.hours),
-            weighting=_combine_weightings(left.weighting, right.weighting),
+            weighting=_build_combined_weighting(left.weighting, right.weighting),
         )
 
     def _is_any_taken(self, cells: HeldGrid, *operands: Cells) -> bool:
@@ -305,7 +305,7 @@ class _Calculation:
         return replace(
             _build_from_operands(values, is_held, condition, chosen, otherwise),
             hours=calculate_hours(Operator.ADD, chosen.hours, otherwise.hours),
-            weighting=_combine_weightings(chosen.weighting, otherwise.weighting),
+            weighting=_build_combined_weighting(chosen.weighting, otherwise.weighting),
         )
 
     def _build_narrowed(self, condition: Cells, chosen: HeldGrid) -> _Taken:
@@ -590,7 +590,7 @@ def _build_sum_scale(cells: Cells) -> FloatGrid | None:
     return None
 
 
-def _combine_weightings(left: Weighting | None, right: Weighting | None) -> Weighting | None:
+def _build_combined_weighting(left: Weighting | None, right: Weighting | None) -> Weighting | None:
     """A value that reads a bus's price keeps the price's weighting, as PyPSA's revenue
     does."""
     if left is None or (right is not None and right.name == _OBJECTIVE_WEIGHTING):
