@@ -217,6 +217,7 @@ export function RunsPage() {
 							}}
 						>
 							<ValuesGrid
+								aria-label="Runs"
 								columns={COLUMNS}
 								rows={page.items}
 								rowId={runId}

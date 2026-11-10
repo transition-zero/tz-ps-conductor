@@ -166,11 +166,13 @@ export function keyColumn<TRow>({
 const FIT_ROWS = 10;
 
 export function ValuesGrid<TRow>({
+	"aria-label": label,
 	columns,
 	rows,
 	rowId,
 	height = "h-96",
 }: {
+	"aria-label": string;
 	columns: DataGridColumn<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
@@ -179,6 +181,7 @@ export function ValuesGrid<TRow>({
 	const fit = rows.length <= FIT_ROWS;
 	const grid = (
 		<DataGrid
+			aria-label={label}
 			columns={columns}
 			rows={rows}
 			rowId={rowId}
@@ -276,10 +279,12 @@ const shapedRowId = (row: ShapedGridRow) => row.key;
 // Rows by component, or by timestep; a value over both shows one chosen component's
 // timesteps. Pass `columns` memoised, as DataGrid's own columns are.
 export function ShapedGrid({
+	"aria-label": label,
 	dimensions,
 	timesteps,
 	columns,
 }: {
+	"aria-label": string;
 	dimensions: readonly Dimension[];
 	timesteps: readonly string[];
 	columns: readonly ShapedColumn[];
@@ -339,7 +344,12 @@ export function ShapedGrid({
 		[columns, overTime],
 	);
 	const grid = (
-		<ValuesGrid columns={gridColumns} rows={rows} rowId={shapedRowId} />
+		<ValuesGrid
+			aria-label={label}
+			columns={gridColumns}
+			rows={rows}
+			rowId={shapedRowId}
+		/>
 	);
 	if (!(byComponent && overTime)) {
 		return grid;

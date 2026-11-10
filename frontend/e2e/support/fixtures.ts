@@ -1,9 +1,11 @@
 import { test as base } from "@playwright/test";
 import { type ComposerServer, startServer } from "./server";
+import { WorkflowRuns } from "./workflow-run";
 
 interface TestFixtures {
 	isolatedServer: boolean;
 	server: ComposerServer;
+	workflowRuns: WorkflowRuns;
 }
 
 interface WorkerFixtures {
@@ -33,6 +35,11 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 		},
 		{ timeout: 90_000 },
 	],
+	workflowRuns: async ({ server }, use) => {
+		const workflowRuns = new WorkflowRuns(server);
+		await use(workflowRuns);
+		await workflowRuns.stopScripts();
+	},
 	baseURL: async ({ server }, use) => {
 		await use(server.url);
 	},

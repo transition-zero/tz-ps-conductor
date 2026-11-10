@@ -5,7 +5,7 @@ import {
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	act,
 	renderWithRouter,
@@ -123,7 +123,33 @@ test("the current version's id redirects to the same tab without the version", a
 	);
 });
 
-test("a version that answers 404 shows Not found inside the shell", async () => {
+afterEach(() => {
+	vi.unstubAllEnvs();
+});
+
+test("under a base path, the current version's id redirects to the tab under the base path", async () => {
+	// Arrange
+	vi.stubEnv("BASE_URL", "/tz-ps-composer/");
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `/tz-ps-composer${NETWORK}/versions/v2/components/Bus?x=1#rows`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Components" }),
+	).toBeVisible();
+	expect(router.history.location.href).toBe(
+		`/tz-ps-composer${NETWORK}/components/Bus?x=1#rows`,
+	);
+	expect(tabs().getByRole("link", { name: "Map" })).toHaveAttribute(
+		"href",
+		`/tz-ps-composer${NETWORK}/map`,
+	);
+});
+
+test("a version that answers 404 shows Page not found inside the shell", async () => {
 	// Arrange
 	server.use(
 		http.get(
@@ -137,13 +163,13 @@ test("a version that answers 404 shows Not found inside the shell", async () => 
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Not found" }),
+		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 	expect(screen.queryByRole("heading", { name: "Map" })).toBeNull();
 });
 
-test("a network that answers 404 shows Not found inside the shell", async () => {
+test("a network that answers 404 shows Page not found inside the shell", async () => {
 	// Arrange
 	server.use(http.get("*/projects/:project/networks/:name", notFound));
 
@@ -152,18 +178,18 @@ test("a network that answers 404 shows Not found inside the shell", async () => 
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Not found" }),
+		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
 
-test("a URL that is no page shows Not found inside the shell", async () => {
+test("a URL that is no page shows Page not found inside the shell", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: "/nowhere" });
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Not found" }),
+		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
@@ -250,4 +276,14 @@ test("History on its own page is the one tab selected", async () => {
 	// Assert
 	expect(await screen.findByRole("heading", { name: "History" })).toBeVisible();
 	expect(selectedTabs()).toEqual(["History"]);
+});
+
+test("the not-found's Go to Home leads home", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: "/nowhere" });
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Go to Home" }),
+	).toHaveAttribute("href", "/");
 });

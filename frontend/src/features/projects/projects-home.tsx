@@ -163,6 +163,7 @@ export function ProjectsHome() {
 				</Empty>
 			) : (
 				<DataGrid
+					aria-label="Projects"
 					columns={COLUMNS}
 					rows={projects}
 					rowId={projectId}

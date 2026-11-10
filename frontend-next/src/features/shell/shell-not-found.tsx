@@ -1,13 +1,41 @@
 import { useLingui } from "@lingui/react/macro";
+import { Link } from "@tanstack/react-router";
+import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/ui/button";
+import {
+	Empty,
+	EmptyContent,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from "@/ui/empty";
+import { CustomBrokenBulb } from "@/ui/icons";
 
 export function ShellNotFound() {
 	const { t } = useLingui();
 	return (
-		<section className="flex flex-col gap-2 p-6">
-			<h1 className="font-heading text-2xl font-semibold">{t`Not found`}</h1>
-			<p className="text-foreground-secondary">
-				{t`There is no page at this address.`}
-			</p>
-		</section>
+		<Empty>
+			<EmptyHeader>
+				<EmptyMedia>
+					<span className="p-2 text-foreground-faint transition-colors hover:text-foreground-secondary">
+						<CustomBrokenBulb />
+					</span>
+				</EmptyMedia>
+				<EmptyTitle className="text-3xl font-semibold">
+					<h1>{t`Page not found`}</h1>
+				</EmptyTitle>
+			</EmptyHeader>
+			<EmptyContent>
+				<Link
+					to="/"
+					className={cn(
+						buttonVariants({ variant: "outline", size: "lg" }),
+						"bg-card",
+					)}
+				>
+					{t`Go to Home`}
+				</Link>
+			</EmptyContent>
+		</Empty>
 	);
 }
