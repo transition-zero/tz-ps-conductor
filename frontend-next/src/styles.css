@@ -66,9 +66,8 @@
 	--shadow-menu: var(--menu-shadow);
 }
 
-/* The same in both modes: the easing curves and the sizes Tailwind has no utility for. */
+/* The same in both modes: the easing curves Tailwind has no utility for. */
 @theme {
-	--font-weight-tab: 550;
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
 	--ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 }
