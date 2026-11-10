@@ -4,6 +4,15 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import {
+	getGetNetworkSeriesIndexQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeSuspenseQueryOptions,
+	getListFrameworkComponentTypesSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useCallback, useMemo, useState } from "react";
 import { track } from "#/features/product-tips/track";
 import { versionParams } from "#/features/series/series-read";
@@ -12,15 +21,6 @@ import { ReadOnlyBadge, ShownVersion } from "#/features/series/shown-version";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import {
-	getGetNetworkSeriesIndexQueryOptions,
-	getGetNetworkSuspenseQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeSuspenseQueryOptions,
-	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { buttonVariants } from "#/ui/components/button";
 import {
 	PageBody,

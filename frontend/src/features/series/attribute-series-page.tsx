@@ -10,6 +10,19 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, notFound, useNavigate } from "@tanstack/react-router";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import {
+	getGetNetworkOutputSeriesIndexQueryOptions,
+	getGetNetworkSeriesIndexSuspenseQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeSuspenseQueryOptions,
+	getListFrameworkComponentTypesSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import { displayValue } from "#/features/components/format-value";
@@ -34,19 +47,6 @@ import {
 	type GridCell,
 } from "#/lib/data-grid";
 import { formatCount, plural } from "#/lib/format-number";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
-import {
-	getGetNetworkOutputSeriesIndexQueryOptions,
-	getGetNetworkSeriesIndexSuspenseQueryOptions,
-	getGetNetworkSuspenseQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeSuspenseQueryOptions,
-	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
@@ -260,7 +260,13 @@ export function AttributeSeriesPage({
 		indexQueryOptions(project, network, version),
 	);
 	const inputs = useMemo(() => seriesFields(description), [description]);
-	const output = findOutput(description, search.attribute);
+	const solved = networkRead.results_run_id != null;
+	const chosen =
+		search.attribute ??
+		(solved && inputs.length === 0
+			? description.fields.find(isOutputSeries)?.name
+			: undefined);
+	const output = findOutput(description, chosen);
 	const outputIndex = useQuery({
 		...outputIndexQueryOptions(
 			project,
@@ -282,6 +288,20 @@ export function AttributeSeriesPage({
 				: [...inputs, extra],
 		[inputs, extra],
 	);
+	const pickable = useMemo(
+		() =>
+			solved
+				? [
+						...fields,
+						...description.fields.filter(
+							(item) =>
+								isOutputSeries(item) &&
+								!fields.some((listed) => listed.name === item.name),
+						),
+					]
+				: fields,
+		[solved, fields, description],
+	);
 	const typeHeld = useMemo(
 		() =>
 			output === undefined
@@ -289,8 +309,7 @@ export function AttributeSeriesPage({
 				: { ...index.series[type], [output.name]: outputHeld },
 		[index, type, output, outputHeld],
 	);
-	const attribute =
-		search.attribute ?? defaultAttribute(fields, typeHeld ?? {});
+	const attribute = chosen ?? defaultAttribute(fields, typeHeld ?? {});
 	const field = fields.find((item) => item.name === attribute);
 	const held = (attribute && typeHeld?.[attribute]) || NO_HELD;
 	const noun = typeLabel(type);
@@ -372,7 +391,7 @@ export function AttributeSeriesPage({
 	}
 	const attributePicker = (
 		<AttributePicker
-			fields={fields}
+			fields={pickable}
 			held={typeHeld ?? {}}
 			chosen={field.name}
 			onChoose={(next) => refine({ attribute: next })}
@@ -539,10 +558,17 @@ function AttributePicker({
 	onChoose: (attribute: string) => void;
 }) {
 	const items = fields.map((field) => {
-		const count = Object.keys(held[field.name] ?? {}).length;
+		const read = held[field.name];
+		const count = Object.keys(read ?? {}).length;
 		return {
 			value: field.name,
-			label: `${field.name} · ${count === 0 ? "none" : plural(count, "series", "series")}`,
+			label: `${field.name} · ${
+				read === undefined && field.is_output
+					? "output"
+					: count === 0
+						? "none"
+						: plural(count, "series", "series")
+			}`,
 		};
 	});
 	return (

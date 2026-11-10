@@ -1,22 +1,22 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { CheckedConstraint } from "#/sdk/generated/model/checkedConstraint";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { Constraint } from "#/sdk/generated/model/constraint";
-import type { ConstraintCheckProblem } from "#/sdk/generated/model/constraintCheckProblem";
-import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraints";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { CheckedConstraint } from "@tz-ps-composer/sdk/generated/model/checkedConstraint";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
+import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
+import type { NetworkConstraints } from "@tz-ps-composer/sdk/generated/model/networkConstraints";
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getGetNetworkMockHandler,
 	getPreviewNetworkExpressionMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import { colouredText, expressionOf } from "#/test/expression";
 import {
 	component,

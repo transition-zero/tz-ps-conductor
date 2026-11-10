@@ -4,6 +4,7 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { getGetNetworkSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useEffect } from "react";
 import {
 	capabilitiesQueryOptions,
@@ -11,7 +12,6 @@ import {
 	loadCapabilities,
 } from "#/features/capabilities/capabilities";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
-import { getGetNetworkSuspenseQueryOptions } from "#/sdk/generated/networks/networks";
 import {
 	ComponentTypeGridPage,
 	loadComponentTypeGridPage,

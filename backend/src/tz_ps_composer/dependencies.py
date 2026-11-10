@@ -27,6 +27,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_durable_runner import (
     DbosImportExecutor,
+    DbosWorkflowRunExecutor,
     DurableConfig,
     get_measures_backfill_result,
     submit_measures_backfill,
@@ -42,6 +43,8 @@ from tz_ps_ports import (
     MeasuresWritten,
     ObjectStore,
     SolverDependencies,
+    WorkflowRunExecutor,
+    WorkflowRuns,
 )
 from tz_ps_runner import (
     LocalProcessSolver,
@@ -94,6 +97,7 @@ _root_lock: RootLock | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
+WORKFLOW_RUNS_ENTRY_POINT_GROUP = "tz_ps_composer.workflow_runs"
 _frameworks_discovered = False
 _frameworks_discovering = False
 
@@ -186,6 +190,41 @@ def _register_installed_frameworks() -> None:
             "installs the default one.",
             FRAMEWORK_ENTRY_POINT_GROUP,
         )
+
+
+def discover_workflow_runs(
+    workflow_run_store: WorkflowRunStore, object_store: ObjectStore
+) -> WorkflowRuns | None:
+    """The workflow engine, which ``tz_ps_workflow`` announces because this package may not
+    import it. The entry point names a callable that takes the two stores and answers the
+    engine. ``None`` when no package announces one, or when it fails to load; a run that
+    reaches a runtime with none then fails."""
+    found = sorted(
+        importlib.metadata.entry_points(group=WORKFLOW_RUNS_ENTRY_POINT_GROUP),
+        key=lambda entry_point: entry_point.name,
+    )
+    if len(found) > 1:
+        logger.warning(
+            "%d packages announce a workflow engine under %r; using %r",
+            len(found),
+            WORKFLOW_RUNS_ENTRY_POINT_GROUP,
+            found[0].value,
+        )
+    if not found:
+        return None
+    return _load_workflow_runs(found[0], workflow_run_store, object_store)
+
+
+def _load_workflow_runs(
+    entry_point: importlib.metadata.EntryPoint,
+    workflow_run_store: WorkflowRunStore,
+    object_store: ObjectStore,
+) -> WorkflowRuns | None:
+    try:
+        return cast(WorkflowRuns, entry_point.load()(workflow_run_store, object_store))
+    except Exception:
+        logger.exception("skipping the workflow engine %r", entry_point.value)
+        return None
 
 
 def get_config(config_type: type[ConfigType]) -> ConfigType:
@@ -313,6 +352,12 @@ def get_import_staging_space() -> ImportStagingSpace:
     return ImportStagingSpace(root / IMPORT_STAGING_DIRECTORY)
 
 
+def get_workflow_run_executor() -> WorkflowRunExecutor:
+    # The executor enqueues into the durable runtime, which only get_runner() starts.
+    get_runner()
+    return DbosWorkflowRunExecutor()
+
+
 def get_import_executor() -> ImportExecutor:
     # The executor enqueues into the durable runtime, which only get_runner() starts.
     get_runner()
@@ -420,6 +465,9 @@ def _build_durable_runner_dependencies(
         config=config,
         imports=_build_import_steps(),
         import_store=get_import_store(),
+        workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
+        workflow_run_store=get_workflow_run_store(),
+        heartbeats=get_persistence().heartbeat_store,
     )
 
 

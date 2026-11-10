@@ -1,7 +1,7 @@
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { toast } from "sonner";
 import type { PastedCell } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { DraftRow } from "../draft/draft";
 import type { TypeSeries } from "./grid-fields";
 import { parseValue } from "./values";

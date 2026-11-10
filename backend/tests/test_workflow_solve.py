@@ -22,16 +22,24 @@ from tz_ps_models import (
     UnknownFrameworkError,
     WorkflowRunStatus,
 )
-from tz_ps_ports import NetworkHandover, ObjectStore, SolveError, SolverDependencies, SolveRequest
+from tz_ps_ports import (
+    InProcessStepRecorder,
+    NetworkHandover,
+    ObjectStore,
+    SolveError,
+    SolverDependencies,
+    SolveRequest,
+)
 from tz_ps_runner import SolverRegistry
-from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_testing.workflow_steps import append_solve_result
-from tz_ps_workflow import Var, Workflow, WorkflowRun
+from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
+from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.steps import OnInfeasible, load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import dependencies, get_object_store, get_runner
-from tz_ps_composer.dependencies import get_workflow_run_store
+from tz_ps_composer.dependencies import get_workflow_run_executor, get_workflow_run_store
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -65,7 +73,10 @@ def _build_one_solve(**solve_arguments: object) -> Workflow:
 def _run(workflow: Workflow, kept: Path, **run_arguments: Any) -> WorkflowRun:
     return get_finished_run(
         workflow.run(
-            base=NetworkRef(project="Demo", name="one-bus"), kept=str(kept), **run_arguments
+            project=RUN_PROJECT,
+            base=NetworkRef(project="Demo", name="one-bus"),
+            kept=str(kept),
+            **run_arguments,
         ),
         seconds=TIMEOUT_SECONDS,
     )
@@ -100,7 +111,7 @@ def test_a_feasible_solve_answers_its_objective_and_the_solved_network(tmp_path:
     run = _run(_build_one_solve(), kept)
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert list_step_keys_and_statuses(run) == [
         ("load", StepStatus.SUCCEEDED),
         ("solve", StepStatus.SUCCEEDED),
@@ -120,7 +131,8 @@ def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path:
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
 
     prefix = f"workflow-run/{run.run_id}/solve"
-    assert _list_keys_under(prefix) == [
+    handovers = [key for key in _list_keys_under(prefix) if f"{prefix}/recorded/" not in key]
+    assert handovers == [
         f"{prefix}/input/series.parquet",
         f"{prefix}/input/topology.json",
         f"{prefix}/output/series.parquet",
@@ -139,7 +151,7 @@ def test_an_infeasible_solve_with_continue_is_a_result_that_keeps_its_reason(
     run = _run(_build_one_solve(on_infeasible=OnInfeasible.CONTINUE), kept)
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert list_step_keys_and_statuses(run) == [
         ("load", StepStatus.SUCCEEDED),
         ("solve", StepStatus.INFEASIBLE),
@@ -177,7 +189,7 @@ def test_an_infeasible_solve_fails_the_run_by_default(tmp_path: Path) -> None:
     run = _run(_build_one_solve(), kept)
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     failed = _get_step(run, "solve")
     assert (failed.status, failed.error_type) == (StepStatus.FAILED, "SolveFailedError")
     assert failed.error_message is not None and "infeasible" in failed.error_message
@@ -212,7 +224,7 @@ def test_a_timed_out_solve_with_continue_fails_the_run(
     run = _run(_build_one_solve(on_infeasible=OnInfeasible.CONTINUE), kept)
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     failed = _get_step(run, "solve")
     assert (failed.status, failed.error_type) == (StepStatus.FAILED, "SolveFailedError")
     assert failed.error_message is not None and "timed_out" in failed.error_message
@@ -231,7 +243,7 @@ def test_a_solve_with_params_the_framework_does_not_declare_fails_before_it_writ
     # Assert
     failed = _get_step(run, "solve")
     assert (failed.status, failed.error_type) == (StepStatus.FAILED, "InvalidSolveParamsError")
-    assert _list_keys_under(f"workflow-run/{run.run_id}") == []
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve") == []
 
 
 def test_a_solve_with_declared_params_passes_them_to_its_run(tmp_path: Path) -> None:
@@ -313,6 +325,38 @@ def test_the_store_keeps_a_run_s_solve_params(tmp_path: Path) -> None:
     assert get_workflow_run_store().get(run.run_id).request.solve_params == given
 
 
+def test_a_handle_by_run_id_reads_the_stored_solve_params(tmp_path: Path) -> None:
+    _save_one_bus(gas_mw=200.0)
+    given = {tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}}
+    started = _run(_build_one_solve(), tmp_path / "kept.jsonl", solve_params=given)
+
+    run = get_workflow_run(started.run_id)
+
+    assert run.solve_params == given
+
+
+def test_a_run_that_the_engine_reads_from_the_store_solves_with_its_stored_solve_params(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+    given = {tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 1}}
+    started = _run(_build_one_solve(), kept, solve_params=given)
+    store = get_workflow_run_store()
+    recovered = f"{started.run_id}-recovered"
+    # This process's own executor, so that no take-over runs the copy beside the call below.
+    executor_id = get_workflow_run_executor().executor_id
+    store.create(recovered, store.get(started.run_id).request, executor_id=executor_id)
+
+    # Act
+    WorkflowEngine(store, get_object_store()).run(recovered, InProcessStepRecorder())
+
+    # Assert
+    _, line = kept.read_text(encoding="utf-8").splitlines()
+    assert get_runner().get_run(json.loads(line)["run_id"]).solve_params == {"threads": 1}
+
+
 def test_a_run_refuses_solve_params_its_framework_does_not_offer_before_it_starts(
     tmp_path: Path,
 ) -> None:
@@ -323,6 +367,7 @@ def test_a_run_refuses_solve_params_its_framework_does_not_offer_before_it_start
     # Act
     with pytest.raises(InvalidSolveParamsError) as refused:
         workflow.run(
+            project=RUN_PROJECT,
             base=NetworkRef(project="Demo", name="one-bus"),
             kept=str(tmp_path / "kept.jsonl"),
             solve_params={tz_ps_pypsa.FRAMEWORK_NAME: {"threads": 0}},
@@ -341,6 +386,7 @@ def test_a_run_refuses_solve_params_for_a_framework_nothing_registers(tmp_path: 
 
     with pytest.raises(UnknownFrameworkError):
         workflow.run(
+            project=RUN_PROJECT,
             base=NetworkRef(project="Demo", name="one-bus"),
             kept=str(tmp_path / "kept.jsonl"),
             solve_params={"no-such-framework": {}},
@@ -355,6 +401,7 @@ def test_a_run_refuses_two_solve_params_keys_that_name_one_framework(tmp_path: P
     # Act
     with pytest.raises(InvalidSolveParamsError) as refused:
         workflow.run(
+            project=RUN_PROJECT,
             base=NetworkRef(project="Demo", name="one-bus"),
             kept=str(tmp_path / "kept.jsonl"),
             solve_params={"PyPSA": {"threads": 1}, "pypsa": {"threads": 2}},

@@ -1,23 +1,23 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { delay, HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { gridTestId, stubGridWidth } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
-import { getGetNetworkSeriesIndexQueryKey } from "#/sdk/generated/networks/networks";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
+import { getGetNetworkSeriesIndexQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { delay, HttpResponse, http } from "msw";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { gridTestId, stubGridWidth } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
 import { storeDraft } from "#/test/draft";
 import {
@@ -236,6 +236,38 @@ test("a value the component sets is in full ink, and one it leaves out shows the
 	expect(noDefault).toHaveClass("text-muted-foreground");
 	expect(cell("ES1-solar", "p_nom")).toHaveTextContent("4,200");
 	expect(cell("ES1-solar", "p_nom")).toHaveClass("tabular-nums");
+});
+
+test("a field whose default is NaN shows a dash where a component leaves it out", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators", {
+				fields: [
+					field("bus", {
+						display_name: "Bus",
+						value_type: "string",
+						required: true,
+					}),
+					field("overnight_cost", {
+						display_name: "Overnight Cost",
+						unit: "currency/MW",
+						default: "NaN",
+						default_rank: 1,
+					}),
+				],
+			}),
+		),
+	);
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	await screen.findByTestId(gridTestId.rowNode("ES1-solar"));
+	expect(cell("ES1-solar", "overnight_cost")).toHaveTextContent("—");
+	expect(cell("ES1-solar", "overnight_cost")).not.toHaveTextContent("NaN");
 });
 
 test("a header shows the field's display name with its unit beneath", async () => {

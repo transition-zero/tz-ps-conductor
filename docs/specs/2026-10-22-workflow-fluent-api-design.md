@@ -150,6 +150,13 @@ for status in run.list_step_statuses():
 print(run.get_step_output("raise-loop/3/solve").detail)
 ```
 
+*Superseded by #1492:* the check takes
+`has_component=ComponentId(component_type="Generator", name="gas")`, not a tuple (decision 3 of
+`docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
+
+*Superseded by #1494:* the run also names its project, `wf.run(project="Demo", ...)`
+(decision 24 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
+
 In a loop body, the output of the last step is the input of the next pass. When the
 condition of `set_finished_when` holds, the loop stops, and its output is `value`. A loop
 that reaches `max_passes` ends the run as `not_converged` by default (decision 23).
@@ -196,6 +203,10 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
     raise_output = update_component(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
     return NextPass(raise_output)
 ```
+
+*Superseded by #1492:* the module writes
+`has_component=ComponentId(component_type="Generator", name="gas")`, and imports `ComponentId`
+(decision 3 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
 
 A modeller opens it again with `Workflow.load_module("raise_gas.py")`, changes it through the
 fluent API or by hand inside the grammar (decision 24), and writes it again.
@@ -517,6 +528,10 @@ with no value takes its default from the generated function's signature. The eng
 each value against its type before the first step, and the workflow run record keeps the
 values. This answers open question 1 of #817. By @thomaschristopherking on 2026-10-19.
 
+*Superseded by #1494:* the run also names its project, for example
+`wf.run(project="Demo", base=..., step_mw=25)`, so no variable can take the name `project`
+(decisions 23 and 24 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
+
 ### 15. The built-in steps: **Decided**
 
 **Decided:**
@@ -531,6 +546,9 @@ values. This answers open question 1 of #817. By @thomaschristopherking on 2026-
 | `loop_until(body, start, max_passes)` | (a loop) | Calls `body` once per pass, until it returns `Finished`, or until the limit. |
 
 A plain `if` on a step's result is the condition. By @thomaschristopherking on 2026-10-19.
+
+*Superseded by #1492:* `check_predicate` takes `has_component: ComponentId`, not a tuple
+(decision 3 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
 
 ### 16. How a notebook starts and follows a run: **Decided**
 
@@ -603,6 +621,9 @@ sub-issue's body holds the options that were considered.
   member of an `Enum` that a step module defines, or `Set`, `Add` or `Scale`. A network and
   its time series go from step to step as references, never as plain values. Enso, which
   allows any expression, was read for comparison.
+  *Superseded by #1492:* a plain value holds no tuple, and a Pydantic model that a step module
+  defines is a plain value (decision 3 of
+  `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
 
 ### 22. Conditions: **Decided**
 
@@ -745,6 +766,8 @@ person who starts the run knows the machine, so the run must give them.
   solve params: `wf.run(base=..., solve_params={"PyPSA": {"threads": 8}})`. The names of the
   options are not the same in each framework, and a solve step learns its framework only when
   it runs, so the key is the framework.
+  *Superseded by #1494:* the run also names its project, `wf.run(project="Demo", ...)`
+  (decision 24 of `docs/specs/2026-11-04-watch-a-workflow-run-design.md`).
 - Every option can be a default of the run. A step can set any option, `threads` included, and
   its value wins.
 - An option that a step leaves out, or sets to `None`, takes the run's value. A mapping, such
@@ -768,12 +791,67 @@ person who starts the run knows the machine, so the run must give them.
 Choice by the builder: a step cannot ask for the solver's own default of an option that the
 run sets, because `None` means "take the run's value".
 
+### 33. How the composition root reaches the workflow engine: **Decided**
+
+Raised by #966 on 2026-10-23. The durable workflow `run_workflow_durably` must call the
+engine. The engine implements the `WorkflowRuns` port and lives in `tz_ps_workflow`. The
+layers contract puts `tz_ps_workflow` above `tz_ps_composer`, so the composition root cannot
+import it. Decision 12 and "Changes by package" say that the composition root binds
+`WorkflowRuns`, but not how. Options considered:
+
+- (A) `tz_ps_workflow` announces its engine in a new entry point group, for example
+  `tz_ps_composer.workflow_runs`, and `get_runner()` loads it. Every process that has
+  `tz-ps-workflow` installed binds the engine, so `tz-ps-composer serve` also takes over the
+  runs of a dead process when it has their step packages.
+- (B) `tz_ps_workflow` sets `dependencies.set_workflow_runs(...)` when it is imported. Only a
+  process that imported `tz_ps_workflow` runs a workflow, so the server never does in
+  milestone 1.
+
+The comment of 2026-10-23 on this issue gives the cost of each option.
+
+**Decided:** A, by @thomaschristopherking on 2026-10-26. `tz_ps_workflow` announces its engine
+in the entry point group `tz_ps_composer.workflow_runs`, and `get_runner()` loads it, as the
+composer loads frameworks and solve runtimes. So every process that has `tz-ps-workflow`
+installed binds the engine, and can take over a run when it has the run's step packages.
+
+### 34. How a recovered run reaches only a process that has its step packages: **Decided**
+
+Raised by #966 on 2026-10-23. Decision 1 of #966 recovers the runs of a dead process with
+`DBOS._recover_pending_workflows`. Decision 29 and decision 4 of #966 say that a process
+without a step package leaves the run for a process that has it. In DBOS 3.2.0 the recover
+call only puts each run back on its queue, and every process takes work from every queue,
+so a process without the package can take the run and cannot give it back. So the recover
+call alone cannot meet decision 4. Options considered:
+
+- (A) The recover call alone, for solves, imports and workflow runs. Decision 4 is not met:
+  a process without the package fails the run, or holds it until that process stops.
+- (B) The recover call for solves and imports, as decided. Each process takes workflow runs
+  only from a run queue of its own (`DBOS.listen_queues`). A recovered run goes back to the
+  dead process's run queue, where no process takes it. A process with every package claims
+  the run with a guarded write in the workflow run store, and moves it to its own queue with
+  `DBOS.resume_workflow(id, queue_name=...)`. A process without the package writes the
+  "waiting for a process with step package" note and leaves the run.
+- (C) The recover call alone, and a process without the package puts the run back with a
+  delay (`DBOS.set_workflow_delay`). The run can pass between processes with no end.
+
+The comment of 2026-10-23 on this issue gives the cost of each option.
+
+**Decided:** B, by @thomaschristopherking on 2026-10-26. Two rules settle the details:
+
+- Each take-over cycle checks every live run whose owner is dead, not only the runs of an
+  executor whose heartbeat has just gone stale. So a process that starts later, with the
+  packages, still claims a run that another process left waiting.
+- A process has a run's step package when an entry point announces each step module that the
+  stored code imports, the module imports cleanly, and each step's installed version is the
+  recorded version or newer. A newer version of a step counts as present, not missing.
+
 ## Changes by package
 
 - New `backend/libs/tz_ps_workflow`: the `Workflow` builder, the graph, the code generator,
   the parser, `@step`, `Recovery`, the step registry, the built-in steps, `loop_until`,
   `Finished`, `NextPass`, `LoopResult`, `OnLimit`, the conditions, `WorkflowRun`, and the
-  engine that satisfies `WorkflowRuns`. A row in the layers contract above `tz_ps_composer`,
+  engine that satisfies `WorkflowRuns`, announced in the `tz_ps_composer.workflow_runs` entry
+  point group (decision 33). A row in the layers contract above `tz_ps_composer`,
   a `root_packages` entry and a release manifest entry.
 - `backend/libs/tz_ps_models`: `HandoverKeys`, `RunInput`, `RunTarget`, and `Run` with an
   input and a target; `WorkflowRunStatus` and `StepStatus`; `SolveOptions.build_merged_params`.
@@ -786,16 +864,20 @@ run sets, because `None` means "take the run's value".
   `NetworkWarehouse.update` to write a whole `NetworkModel` under the rule of a run's save,
   with the workflow run id and step key on the version (git: a new trailer); the
   `WorkflowRunStore` port with its SQLite and PostgreSQL adapters and revisions; the
-  heartbeat table on both.
+  heartbeat table on both; the run's executor and the versions of its steps, and the guarded
+  write that takes a run over (decision 34).
 - `backend/libs/tz_ps_runner`: `Runner.solve` takes a `RunRequest` and refuses keys under
   `handover/`; the worker reads a `HandoverInput` in place, merges into a `HandoverTarget`
   and publishes no version for it; `ResultNotStoredError`.
 - `backend/libs/tz_ps_durable_runner`: `solve_durably` with the new request,
   `APPLICATION_VERSION` 11, `DbosStepRecorder`, `run_workflow_durably`, a random executor
-  id for each process, the heartbeat and the take-over of a dead executor's workflows.
+  id for each process, the heartbeat and the take-over of a dead executor's workflows; a run
+  queue for each executor, and the claim of a run with a guarded write in the workflow run
+  store (decision 34).
 - `backend/src/tz_ps_composer`: `Network.solve` builds a `RunRequest`; `Project.save_network_as`;
   the `Network` wrapper of the handover codec; the composition root builds the workflow run
-  store and binds `WorkflowRuns`.
+  store and binds the `WorkflowRuns` that the `tz_ps_composer.workflow_runs` entry point group
+  announces (decision 33).
 - `backend/libs/tz_ps_http`: the run route builds a `RunRequest`; 409 `result-not-stored`.
 - `contracts/openapi/core-api.yaml`: one sentence in the 409 text of `GET /runs/{id}/results`.
 - `backend/CLAUDE.md`: `Var` under "The exceptions to every rule above".

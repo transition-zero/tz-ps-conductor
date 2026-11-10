@@ -16,7 +16,14 @@ def subtract_one(value: float) -> float:
     return value - 1.0
 
 
-@step(name="costs.add_one", version=2, recovery=Recovery.RECOMPUTE, label="Add one", group="Costs")
+@step(
+    name="costs.add_one",
+    version=2,
+    recovery=Recovery.RECOMPUTE,
+    label="Add one",
+    group="Costs",
+    description="Adds one to the cost.",
+)
 def add_one(value: float) -> float:
     return value + 1.0
 """
@@ -62,10 +69,22 @@ def test_a_step_of_an_installed_package_is_listed(
         recovery=Recovery.RECOMPUTE,
         label="Add one",
         group="Costs",
+        description="Adds one to the cost.",
         package="my-cost-steps",
         module="my_cost_steps.steps",
         function_name="add_one",
     )
+
+
+def test_a_step_with_no_label_or_description_is_listed_with_none_for_each(
+    install_step_package: Callable[..., None],
+) -> None:
+    _install_cost_steps(install_step_package)
+
+    listed = {description.name: description for description in list_steps()}
+
+    subtract_one = listed["costs.subtract_one"]
+    assert (subtract_one.label, subtract_one.description) == (None, None)
 
 
 def test_the_steps_are_listed_by_name(install_step_package: Callable[..., None]) -> None:
@@ -161,6 +180,19 @@ def test_the_built_in_steps_are_listed_as_the_steps_of_a_package() -> None:
         ("Save", "Storage", Recovery.RECORD),
     ]
     assert {step.package for step in built_in} == {"tz-ps-workflow"}
+
+
+def test_each_built_in_step_has_a_description() -> None:
+    built_in = [step for step in list_steps() if step.package == "tz-ps-workflow"]
+
+    assert {step.name for step in built_in} == {
+        "workflow.load",
+        "workflow.check",
+        "workflow.solve",
+        "workflow.change",
+        "workflow.save",
+    }
+    assert [step.name for step in built_in if not step.description] == []
 
 
 def test_a_module_that_two_entry_points_announce_is_listed_once(

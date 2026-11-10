@@ -1,14 +1,14 @@
 import { File as NodeFile } from "node:buffer";
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
 import {
 	getGetNetworkMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import {
 	network,
 	networkImport,

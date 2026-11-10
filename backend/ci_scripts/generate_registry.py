@@ -173,14 +173,31 @@ def read_csv_rows(text: str) -> list[dict[str, str]]:
     return [{key: (value or "") for key, value in row.items() if key is not None} for row in reader]
 
 
-UNIT_SPELLINGS = {"Degrees": "degrees"}
+UNIT_SPELLINGS = {"Degrees": "degrees", "snapshots": "timesteps"}
+
+ATTRIBUTE_UNITS = {"marginal_cost_quadratic": "currency/MW²h"}
+"""Upstream gives a quadratic coefficient the unit of the linear one. The cost is c·p² over
+each hour, so c is per MW² per hour, not per (MWh)²."""
+
+
+TIMESTEP_COUNTS = {"min_up_time", "min_down_time", "up_time_before", "down_time_before"}
+
+_SNAPSHOT_WORD = re.compile(r"\b(S?)napshot(s?)\b(?! weightings)", re.IGNORECASE)
+
+
+def _timestep_word(match: re.Match[str]) -> str:
+    return f"{'T' if match.group(1) == 'S' else 't'}imestep{match.group(2)}"
 
 
 def normalise_unit(row: dict[str, str]) -> dict[str, str]:
     unit = row.get("unit")
     if unit is None:
         return row
-    return {**row, "unit": UNIT_SPELLINGS.get(unit, unit)}
+    unit = ATTRIBUTE_UNITS.get(row.get("attribute", ""), UNIT_SPELLINGS.get(unit, unit))
+    row = {**row, "unit": unit}
+    if row.get("attribute") in TIMESTEP_COUNTS:
+        row["description"] = _SNAPSHOT_WORD.sub(_timestep_word, row["description"])
+    return row
 
 
 def content_hash(registry: dict[str, Any]) -> str:

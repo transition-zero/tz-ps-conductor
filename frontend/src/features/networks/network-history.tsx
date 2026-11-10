@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import { getListNetworkVersionsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import {
@@ -12,10 +16,6 @@ import { compareLink } from "#/features/versions/compare-sections";
 import { VersionLink } from "#/features/versions/version-link";
 import { VersionName } from "#/features/versions/version-name";
 import { formatDate } from "#/lib/format-date";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import type { Run } from "#/sdk/generated/model/run";
-import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";

@@ -1,21 +1,21 @@
 import { File as NodeFile } from "node:buffer";
 import { fireEvent } from "@testing-library/react";
-import { HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { drop, fakeFile } from "#/test/drop";
@@ -195,6 +195,27 @@ test("a CSV of three new generators reviews as three new rows, and Apply adds th
 	expect(
 		await screen.findByTestId(gridTestId.rowNode("G2")),
 	).toBeInTheDocument();
+});
+
+test("the review shows the values each new or changed row will write", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	const dialog = await importFile(
+		textFile(
+			"mixed.csv",
+			"name,bus,p_nom,marginal_cost\nG1,ES1,10,2.5\nES1-ccgt,,3500,\n",
+		),
+	);
+
+	// Assert
+	const table = await review(dialog);
+	expect(resultOf(table, "G1")).toHaveTextContent("bus = ES1");
+	expect(resultOf(table, "G1")).toHaveTextContent(/p_nom = 10(?!\d)/);
+	expect(resultOf(table, "G1")).toHaveTextContent("marginal_cost = 2.5");
+	expect(resultOf(table, "ES1-ccgt")).toHaveTextContent("p_nom = 3500");
+	expect(resultOf(table, "ES1-ccgt")).not.toHaveTextContent("bus");
 });
 
 test("a row naming a saved component patches only the file's non-empty columns", async () => {
@@ -1062,4 +1083,18 @@ describe("a drop on the type page", () => {
 			await within(dialog).findByText("Drop one file at a time."),
 		).toBeInTheDocument();
 	});
+});
+
+test("the review shows a number as written, without rounding it", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	const dialog = await importFile(
+		textFile("small.csv", "name,bus,p_nom\nG1,ES1,0.0000012345\n"),
+	);
+
+	// Assert
+	const table = await review(dialog);
+	expect(resultOf(table, "G1")).toHaveTextContent("p_nom = 0.0000012345");
 });

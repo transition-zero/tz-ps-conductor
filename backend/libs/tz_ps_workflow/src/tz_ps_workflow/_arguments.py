@@ -19,6 +19,10 @@ from tz_ps_workflow._values import validate_argument_value, validate_value_type
 from tz_ps_workflow.errors import MissingArgumentError, UnknownArgumentError
 
 _POSITIONAL: Final = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+_KEYWORDLESS_KINDS: Final = {
+    inspect.Parameter.POSITIONAL_ONLY: "a positional-only parameter",
+    inspect.Parameter.VAR_POSITIONAL: "a * parameter",
+}
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,17 @@ def build_step_call(
     _validate_plain_arguments(call)
     # A copy, because the caller can still change a list or dict it passed after the check.
     return copy.deepcopy(call)
+
+
+def bind_arguments(step_call: StepCall) -> dict[str, object]:
+    """Each argument under the name of its parameter, in the order of the signature, whatever
+    form the call gave it in. An entry of a ``**`` parameter comes under its own name, in the
+    order of the call, and the members of a ``*`` parameter come as one tuple under the
+    parameter's name. Raises ``UnknownArgumentError`` for a ``**`` entry with the name of a
+    positional-only or a ``*`` parameter, given or not."""
+    signature = inspect.signature(step_call.function)
+    bound = _build_bound_arguments(signature, step_call)
+    return dict(_iterate_named_values(signature, bound))
 
 
 def iterate_bound_arguments(call: StepCall) -> Iterator[BoundArgument]:
@@ -103,6 +118,7 @@ def _build_bound_arguments(signature: inspect.Signature, call: StepCall) -> insp
         signature.bind_partial(*call.arguments, **keywords)
     except TypeError as error:
         raise UnknownArgumentError(f"step {call.step_id!r}: {error}") from error
+    _validate_entry_names(call, signature)
     try:
         return signature.bind(*call.arguments, **keywords)
     except TypeError as error:
@@ -120,3 +136,25 @@ def _iterate_bound_values(
             yield from ((name, entry) for entry in value.values())
         else:
             yield name, value
+
+
+def _iterate_named_values(
+    signature: inspect.Signature, bound: inspect.BoundArguments
+) -> Iterator[tuple[str, object]]:
+    for name, value in bound.arguments.items():
+        if signature.parameters[name].kind is inspect.Parameter.VAR_KEYWORD:
+            yield from value.items()
+        else:
+            yield name, value
+
+
+def _validate_entry_names(call: StepCall, signature: inspect.Signature) -> None:
+    """After a bind, a keyword with the name of a parameter that takes no keyword is a ``**``
+    entry."""
+    for name, _ in call.keywords:
+        parameter = signature.parameters.get(name)
+        if parameter is not None and parameter.kind in _KEYWORDLESS_KINDS:
+            raise UnknownArgumentError(
+                f"step {call.step_id!r}: the keyword {name!r} is also the name of "
+                f"{_KEYWORDLESS_KINDS[parameter.kind]}, so no one name holds each argument"
+            )

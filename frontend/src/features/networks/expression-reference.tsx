@@ -3,6 +3,17 @@ import {
 	queryOptions,
 	useQuery,
 } from "@tanstack/react-query";
+import type { DerivedValueCells } from "@tz-ps-composer/sdk/generated/model/derivedValueCells";
+import type { ExpressionPreview } from "@tz-ps-composer/sdk/generated/model/expressionPreview";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import {
+	getPreviewNetworkExpressionMutationKey,
+	previewNetworkExpression,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkMeasuresQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { Fragment, useMemo } from "react";
 import { CellsTable, formatCell } from "#/features/runs/cells";
 import { callAt } from "#/lib/expressions/call-at";
@@ -10,17 +21,6 @@ import { signatureOf } from "#/lib/expressions/functions";
 import { readReference, referenceAt } from "#/lib/expressions/reference";
 import type { ExpressionMode } from "#/lib/expressions/syntax";
 import { formatCount, plural } from "#/lib/format-number";
-import type { DerivedValueCells } from "#/sdk/generated/model/derivedValueCells";
-import type { ExpressionPreview } from "#/sdk/generated/model/expressionPreview";
-import type { Network } from "#/sdk/generated/model/network";
-import {
-	getPreviewNetworkExpressionMutationKey,
-	previewNetworkExpression,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetFrameworkMeasuresQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { useDebounced } from "./constraint-check";
 import { targetOf, typeFieldsQueryOptions, wordsOf } from "./expression-fields";
 import type { Located } from "./expression-problems";

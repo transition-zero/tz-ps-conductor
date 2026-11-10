@@ -1,7 +1,7 @@
 import { ColumnsIcon } from "@phosphor-icons/react";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
 import { useMemo, useState } from "react";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import { ParameterGroup } from "#/sdk/generated/model/parameterGroup";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import { Input } from "#/ui/components/input";
@@ -288,7 +288,7 @@ export function ColumnChooser({
 					})}
 				</div>
 				<div className="flex flex-col border-t pt-1.5">
-					<div className="flex gap-1">
+					<div className="flex flex-wrap gap-1">
 						<Button
 							variant="ghost"
 							size="sm"
@@ -316,6 +316,23 @@ export function ColumnChooser({
 						>
 							All
 						</Button>
+						{fields.some((field) => field.is_output) && (
+							<Button
+								variant="ghost"
+								size="sm"
+								onClick={() =>
+									onChange(
+										new Set(
+											fields
+												.filter((field) => isRequired(field) || field.is_output)
+												.map((field) => field.name),
+										),
+									)
+								}
+							>
+								Outputs only
+							</Button>
+						)}
 						<Button
 							variant="ghost"
 							size="sm"

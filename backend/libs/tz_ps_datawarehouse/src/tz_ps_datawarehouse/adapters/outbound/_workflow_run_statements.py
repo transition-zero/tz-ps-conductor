@@ -62,6 +62,8 @@ class WorkflowRunStatements:
     def build_run_insert(self, run: WorkflowRunRecord) -> Insert:
         return self._runs.insert().values(
             run_id=run.run_id,
+            project=run.request.project,
+            workflow_name=run.request.workflow_name,
             code_hash=run.request.code_hash,
             values_json=serialize_values(run.request.values),
             steps_json=serialize_steps(run.request.steps),

@@ -1,8 +1,8 @@
+import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import type { Constraint } from "#/sdk/generated/model/constraint";
-import type { Network } from "#/sdk/generated/model/network";
-import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
 import { colouredText, expressionOf } from "#/test/expression";
 import { network, version } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -101,6 +101,22 @@ test("the Constraints section lists each constraint's name, expression and descr
 	).toBeVisible();
 	expect(section.getByText("Gas cap")).toBeInTheDocument();
 	expect(section.getByText(expressionOf(CAP.expression))).toBeInTheDocument();
+});
+
+test("a constraint's expression has the card's whole width, with its figures and buttons on the line above", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	const card = section.getByRole("listitem");
+	const expression = section.getByText(expressionOf(CHARGE.expression));
+	expect(expression.parentElement).toBe(card);
+	expect(
+		within(card).getByRole("button", { name: "Edit Battery balance" }),
+	).toBeInTheDocument();
 });
 
 test("a network with no constraints says so and offers Add constraint", async () => {

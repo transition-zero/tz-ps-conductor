@@ -1,6 +1,6 @@
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { finiteIn } from "#/features/costs/cost-calculator-helper";
 import type { BulkRow } from "#/features/costs/cost-calculator-panel";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { DraftRow } from "./draft/draft";
 import { editableIn } from "./grid/columns";
 import type { TypeSeries } from "./grid/grid-fields";

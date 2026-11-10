@@ -1,9 +1,11 @@
 import { CalculatorIcon } from "@phosphor-icons/react";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import { cn } from "cn";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { withoutGrouping } from "#/features/components/grid/values";
+import { FieldControl } from "#/features/forms/field-message";
 import { axisStep, stepWords } from "#/features/networks/timesteps";
 import { formatNumber } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import {
@@ -153,21 +155,30 @@ function NumberInput({
 	value,
 	unit,
 	invalid,
+	label,
+	className,
+	"aria-describedby": describedBy,
 	onChange,
 }: {
 	id: string;
 	value: string;
 	unit: string;
 	invalid: boolean;
+	label?: string;
+	className?: string;
+	"aria-invalid"?: boolean | "true" | "false";
+	"aria-describedby"?: string;
 	onChange: (value: string) => void;
 }) {
 	return (
-		<InputGroup className="h-7">
+		<InputGroup className={cn("h-7", className)}>
 			<InputGroupInput
 				id={id}
 				value={value}
 				inputMode="decimal"
 				aria-invalid={invalid}
+				aria-describedby={describedBy}
+				aria-label={label}
 				className="h-full text-end tabular-nums"
 				onChange={(event) => onChange(event.target.value)}
 			/>
@@ -317,7 +328,7 @@ function Calculator({
 			? {
 					overnight: values.overnight,
 					unitFactor,
-					ratePercent: values.rate,
+					rate: values.rate,
 					lifetime: values.lifetime,
 					fom:
 						fomKind === "percent"
@@ -421,13 +432,22 @@ function Calculator({
 				</Row>
 			)}
 			<Row label="Discount rate" htmlFor={`${id}-rate`}>
-				<NumberInput
-					id={`${id}-rate`}
-					value={rate}
-					unit="%"
-					invalid={invalid.rate}
-					onChange={setRate}
-				/>
+				<FieldControl
+					warning={
+						values.rate !== undefined && values.rate > 1
+							? `${formatNumber(values.rate)} is ${formatNumber(values.rate * 100)} %. For 5 %, enter 0.05.`
+							: undefined
+					}
+				>
+					<NumberInput
+						id={`${id}-rate`}
+						value={rate}
+						unit="per unit"
+						label="Discount rate (per unit)"
+						invalid={invalid.rate}
+						onChange={setRate}
+					/>
+				</FieldControl>
 			</Row>
 			<Row label="Lifetime" htmlFor={`${id}-lifetime`}>
 				<NumberInput
@@ -482,7 +502,7 @@ function Calculator({
 						<Line label={unitLine}>× {formatNumber(unitFactor)}</Line>
 					)}
 					<Line
-						label={`Annuity, ${formatNumber(values.rate ?? 0)} % over ${lifetimeWords}`}
+						label={`Annuity, ${formatNumber(values.rate ?? 0)} over ${lifetimeWords}`}
 					>
 						× {shown(usable.annuity)}
 					</Line>

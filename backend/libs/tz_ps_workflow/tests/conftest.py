@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import subprocess
 import sys
 import types
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tz_ps_composer.dependencies import clear_dependencies
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 _NOTEBOOK_CELL = """\
 from enum import Enum
@@ -25,6 +26,26 @@ class Colour(Enum):
 @step(name="notebook.passthrough", version=1)
 def passthrough(net: Network) -> Network:
     return net
+"""
+
+
+_KEYWORDLESS_PARAMETER_STEPS = """\
+from tz_ps_workflow import Recovery, step
+
+
+@step(name="keywordless.add", version=1, recovery=Recovery.RECOMPUTE)
+def add(value: float, /, **amounts: float) -> float:
+    return value + sum(amounts.values())
+
+
+@step(name="keywordless.add_to_one", version=1, recovery=Recovery.RECOMPUTE)
+def add_to_one(value: float = 1.0, /, **amounts: float) -> float:
+    return value + sum(amounts.values())
+
+
+@step(name="keywordless.add_count", version=1, recovery=Recovery.RECOMPUTE)
+def add_count(value: float, *names: str, **amounts: float) -> float:
+    return value + len(names) + sum(amounts.values())
 """
 
 
@@ -51,6 +72,15 @@ def build_step_module(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str], t
         return module
 
     return build
+
+
+@pytest.fixture
+def keywordless_steps(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> types.ModuleType:
+    """Steps whose ``**`` parameter can take a keyword with the name of a parameter that takes
+    no keyword."""
+    return build_step_module("keywordless_steps", _KEYWORDLESS_PARAMETER_STEPS)
 
 
 @pytest.fixture
@@ -134,3 +164,21 @@ def _release_the_ambient_dependencies() -> Iterator[None]:
     clear_dependencies()
     yield
     clear_dependencies()
+
+
+@pytest.fixture(autouse=True)
+def _create_the_run_project(request: pytest.FixtureRequest) -> None:
+    """Only a module that names RUN_PROJECT starts runs, and the storage that the project
+    creates leaks SQLite connections, which warn inside a later test."""
+    if hasattr(request.module, "RUN_PROJECT"):
+        request.getfixturevalue("run_project")
+
+
+@pytest.fixture
+def quick_take_over(monkeypatch: pytest.MonkeyPatch) -> float:
+    """Sets a short beat and take-over limit, and answers the limit in seconds."""
+    takeover_seconds = 1.0
+    durable = {"heartbeat_seconds": 0.1, "takeover_seconds": takeover_seconds}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"durable": durable}))
+    clear_dependencies()
+    return takeover_seconds

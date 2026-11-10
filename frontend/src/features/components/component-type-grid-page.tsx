@@ -11,11 +11,21 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import {
+	getGetNetworkSeriesIndexQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeSuspenseQueryOptions,
+	getListFrameworkComponentTypesSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
 import { NetworkButtons } from "#/features/networks/network-buttons";
+import { ResultsOfRun } from "#/features/runs/results-of-run";
 import { draftedSeries } from "#/features/series/series-draft";
 import { SeriesDraftBar } from "#/features/series/series-draft-bar";
 import { useSeriesDraft } from "#/features/series/series-draft-store";
@@ -30,21 +40,13 @@ import {
 	type PastedCell,
 } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import {
-	getGetNetworkSeriesIndexQueryOptions,
-	getGetNetworkSuspenseQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeSuspenseQueryOptions,
-	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { Button, buttonVariants } from "#/ui/components/button";
 import {
 	PageBody,
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
+	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import type { FileDrop } from "#/ui/hooks/use-file-drop";
@@ -499,6 +501,11 @@ export function ComponentTypeGridPage({
 				<PageHeader>
 					<PageHeaderHeading>
 						<PageHeaderTitle>{description.component_type}</PageHeaderTitle>
+						{runId !== undefined && (
+							<PageHeaderSubtitle>
+								<ResultsOfRun runId={runId} />
+							</PageHeaderSubtitle>
+						)}
 					</PageHeaderHeading>
 					<PageHeaderActions>
 						{seriesPageField !== undefined && (
@@ -674,9 +681,8 @@ export function ComponentTypeGridPage({
 							setSourced(undefined);
 							if (add) {
 								void navigate({
-									to: "/projects/$project/networks/$name/components/$type",
-									params: { project, name: network, type },
-									search: {},
+									to: "/projects/$project/networks/$name",
+									params: { project, name: network },
 									replace: true,
 								});
 							}

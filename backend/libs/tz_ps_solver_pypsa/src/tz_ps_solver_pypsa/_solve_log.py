@@ -25,6 +25,14 @@ logger = logging.getLogger(__name__)
 
 _LOGGER_SOURCES = {"pypsa": LogSource.PYPSA, "linopy": LogSource.LINOPY}
 _SCRATCH_DIRECTORY = "solver-logs"
+_UNACTIONABLE = (
+    "have carriers which are not defined. Run n.sanitize()",
+    "have zero r, which could break the linear load flow",
+    "were not assigned to the network",
+)
+"""Fragments of PyPSA messages that tell a UI user to run a Python call, or that the
+Results show to be untrue. Such a record is dropped, not reworded. Each is specific
+enough to leave PyPSA's undefined-bus and zero-reactance warnings, which a user can act on."""
 
 
 def _now() -> datetime:
@@ -99,8 +107,11 @@ class _RecordRouter(logging.Handler):
         if output is None:
             return
         try:
+            message = record.getMessage()
+            if any(fragment in message for fragment in _UNACTIONABLE):
+                return
             source = _LOGGER_SOURCES[record.name.partition(".")[0]]
-            output.add_record(source, record.getMessage())
+            output.add_record(source, message)
         except Exception:
             self.handleError(record)
 

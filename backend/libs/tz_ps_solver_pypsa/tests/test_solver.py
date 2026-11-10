@@ -1225,6 +1225,97 @@ def test_a_highs_solve_names_the_highs_version_in_the_run_log(tmp_path: Path) ->
     assert log.lines[1].text == f"Solving with HiGHS {version}"
 
 
+def _two_bus_network_with_what_pypsa_complains_of() -> NetworkModel:
+    """An undefined carrier and a line with no resistance, which PyPSA warns of."""
+    return NetworkModel.model_validate(
+        {
+            "name": "complaints",
+            "framework_name": FRAMEWORK_NAME,
+            "components": [
+                {"component_type": "Bus", "name": "a"},
+                {"component_type": "Bus", "name": "b"},
+                {"component_type": "Load", "name": "load", "bus": "b", "p_set": 50},
+                {
+                    "component_type": "Generator",
+                    "name": "gen",
+                    "bus": "a",
+                    "carrier": "gas",
+                    "p_nom": 100,
+                    "marginal_cost": 10,
+                },
+                {
+                    "component_type": "Line",
+                    "name": "line",
+                    "bus0": "a",
+                    "bus1": "b",
+                    "x": 0.1,
+                    "r": 0,
+                    "s_nom": 100,
+                },
+            ],
+        }
+    )
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    "fragment",
+    ["sanitize", "zero r", "not assigned to the network"],
+    ids=["undefined carrier", "zero r", "duals not assigned"],
+)
+def test_the_run_log_omits_pypsa_messages_a_ui_user_cannot_act_on(
+    tmp_path: Path, fragment: str
+) -> None:
+    # Arrange
+    log = _KeptLog()
+    request = replace(
+        _request_for(_two_bus_network_with_what_pypsa_complains_of()),
+        params={"assign_all_duals": False},
+        log=log,
+    )
+
+    # Act
+    _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert log.count(LogSource.PYPSA, fragment) == 0
+    assert log.count(LogSource.LINOPY, fragment) == 0
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    "component",
+    ["orphan_load", "stiff_line"],
+    ids=["undefined bus", "zero reactance"],
+)
+def test_the_run_log_keeps_the_pypsa_warnings_a_ui_user_can_act_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, component: str
+) -> None:
+    # Arrange
+    import pypsa
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    optimize = OptimizationAccessor.__call__
+
+    def complain_then_optimize(self: OptimizationAccessor, **kwargs: Any) -> tuple[str, str]:
+        n = pypsa.Network()
+        n.add("Bus", ["a", "b"])
+        n.add("Load", "orphan_load", bus="nowhere")
+        n.add("Line", "stiff_line", bus0="a", bus1="b", x=0, r=0.1)
+        n.consistency_check()
+        return optimize(self, **kwargs)
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", complain_then_optimize)
+    log = _KeptLog()
+    request = replace(_request_for(_single_bus_network(generator_capacity=2000)), log=log)
+
+    # Act
+    _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert log.count(LogSource.PYPSA, component) > 0
+
+
 @requires_pypsa
 def test_the_solver_offers_exactly_the_solvers_installed_here() -> None:
     # Arrange
@@ -1237,6 +1328,18 @@ def test_the_solver_offers_exactly_the_solvers_installed_here() -> None:
 
     # Assert
     assert offered.get_option("solver").allowed_values == tuple(linopy.licensed_solvers)
+
+
+@requires_pypsa
+def test_no_solve_option_is_described_in_terms_of_linopy() -> None:
+    # Arrange
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    assert [o.name for o in offered.options if "linopy" in o.description.lower()] == []
 
 
 def test_an_installed_solver_without_a_licence_is_not_offered(

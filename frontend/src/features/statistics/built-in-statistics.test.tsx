@@ -1,15 +1,15 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import type { MeasureQuery } from "@tz-ps-composer/sdk/generated/model/measureQuery";
+import type { MeasureValues } from "@tz-ps-composer/sdk/generated/model/measureValues";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { RunMeasures } from "@tz-ps-composer/sdk/generated/model/runMeasures";
+import type { UnavailableMeasure } from "@tz-ps-composer/sdk/generated/model/unavailableMeasure";
+import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { RUN_POLL_MS } from "#/features/runs/run-status";
-import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
-import type { MeasureQuery } from "#/sdk/generated/model/measureQuery";
-import type { MeasureValues } from "#/sdk/generated/model/measureValues";
-import type { Network } from "#/sdk/generated/model/network";
-import type { RunMeasures } from "#/sdk/generated/model/runMeasures";
-import type { UnavailableMeasure } from "#/sdk/generated/model/unavailableMeasure";
-import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
-import { getGetFrameworkConstraintVocabularyMockHandler } from "#/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
 import { captureDownloads } from "#/test/download";
 import { capabilities, network, run, runPage } from "#/test/fixtures";
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
@@ -144,12 +144,43 @@ describe("Built-in statistics", () => {
 		expect(headersOf(table)).toEqual([
 			"Component type",
 			"Component",
-			"optimal_capacityGW",
-			"supplyTWh · total over time",
+			"Optimal CapacityGW",
+			"SupplyTWh · total over time",
 		]);
 		expect(rowsOf(table)).toEqual([
 			["Generator", "ES1-ccgt", "3.6", "1.5"],
 			["Generator", "ES1-solar", "6.912", "2.25"],
+		]);
+	});
+
+	test("a column shows every row in one unit, the one its largest value takes", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures(() =>
+			measures({}, [
+				{
+					...OPTIMAL_CAPACITY,
+					rows: [
+						{ group: CCGT, total: 900, values: null },
+						{ group: SOLAR, total: 6912, values: null },
+					],
+				},
+			]),
+		);
+
+		// Act
+		await renderPage();
+		const table = await findGrid();
+
+		// Assert
+		expect(headersOf(table)).toEqual([
+			"Component type",
+			"Component",
+			"Optimal CapacityGW",
+		]);
+		expect(rowsOf(table)).toEqual([
+			["Generator", "ES1-ccgt", "0.9"],
+			["Generator", "ES1-solar", "6.912"],
 		]);
 	});
 
@@ -172,7 +203,7 @@ describe("Built-in statistics", () => {
 		const table = await findGrid();
 
 		// Assert
-		expect(headersOf(table)).toContain("flow_cappower");
+		expect(headersOf(table)).toContain("Flow Cappower");
 		expect(rowsOf(table)).toEqual([["Generator", "ES1-ccgt", "5,000,000"]]);
 	});
 
@@ -205,7 +236,7 @@ describe("Built-in statistics", () => {
 		await waitFor(() =>
 			expect(headersOf(screen.getByRole("grid"))).toEqual([
 				"Carrier",
-				"optimal_capacityGW",
+				"Optimal CapacityGW",
 			]),
 		);
 		expect(queries.at(-1)).toEqual({ group_by: ["carrier"], filters: {} });

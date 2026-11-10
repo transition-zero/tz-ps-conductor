@@ -1,12 +1,8 @@
+import type { DerivedValueCells } from "@tz-ps-composer/sdk/generated/model/derivedValueCells";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { useMemo } from "react";
-import { formatCell, ShapedGrid, scaleFor } from "#/features/runs/cells";
+import { formatCell, ShapedGrid } from "#/features/runs/cells";
 import { seriesHeader } from "#/features/series/csv";
-import type { DerivedValueCells } from "#/sdk/generated/model/derivedValueCells";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-
-function cellsOf({ rows }: DerivedValueCells) {
-	return rows.flatMap((row) => row.values ?? [row.total]);
-}
 
 export function Shaped({
 	name,
@@ -19,7 +15,7 @@ export function Shaped({
 	value: DerivedValueCells;
 	timesteps: readonly string[];
 }) {
-	const scale = scaleFor(unit, cellsOf(value));
+	const scale = { unit, divisor: 1 };
 	const columns = useMemo(
 		() => [
 			{

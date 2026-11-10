@@ -1,7 +1,14 @@
-import { act, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent } from "@testing-library/react";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { afterEach, expect, test } from "vitest";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import { drawnLine, strokeColours, stubChartBox } from "#/test/canvas";
+import {
+	CHAR_WIDTH,
+	drawnLabels,
+	drawnLine,
+	forgetDrawnPaths,
+	strokeColours,
+	stubChartBox,
+} from "#/test/canvas";
 import { renderWithQuery, screen, userEvent } from "#/test/render";
 import { LineChart } from "./line-chart";
 
@@ -88,7 +95,14 @@ test("a non-date axis draws by position and names the label on hover", async () 
 
 test('"NaN" and the infinities are left out of the line', async () => {
 	// Arrange
-	const values: ExtendedFloat[] = [1, "NaN", 3, "Infinity", 5, "-Infinity"];
+	const values: ExtendedFloat[] = [
+		1.5,
+		"NaN",
+		3.5,
+		"Infinity",
+		5.5,
+		"-Infinity",
+	];
 
 	// Act
 	await chart(hourly(6), values);
@@ -485,4 +499,60 @@ test("the band takes its tint from the theme's muted token and follows a change 
 	expect(light).toBe("rgb(1, 2, 3)");
 	expect(dark).toBe("rgb(4, 5, 6)");
 	expect(opacity).toBe("0.12");
+});
+
+test("the y axis is as wide as its widest label, so a six-figure value keeps its leading digits", async () => {
+	// Arrange
+	const labels = hourly(48);
+	const values: ExtendedFloat[] = labels.map((_, index) => index * 250_000);
+
+	// Act
+	const over = await chart(labels, values);
+
+	// Assert
+	const widest = Math.max(
+		...drawnLabels()
+			.filter((text) => /^[\d,]{6,}$/.test(text))
+			.map((text) => text.length * CHAR_WIDTH),
+	);
+	expect(widest).toBeGreaterThan(0);
+	expect(Number.parseFloat(over.style.left)).toBeGreaterThanOrEqual(widest);
+});
+
+test("an integer series is drawn as steps, where a fractional one is drawn as slopes", async () => {
+	// Arrange
+	const status: ExtendedFloat[] = [0, 0, 1, 1, 0, 1];
+	const level: ExtendedFloat[] = [0, 0.5, 1, 0.5, 0, 1];
+	const slopes = (line: { x: number; y: number }[]) =>
+		line.slice(1).filter((point, index) => {
+			const before = line[index] as { x: number; y: number };
+			return point.x !== before.x && point.y !== before.y;
+		}).length;
+
+	// Act
+	await chart(hourly(6), status);
+	const stepped = slopes(drawnLine());
+	forgetDrawnPaths();
+	cleanup();
+	await chart(hourly(6), level);
+	const sloped = slopes(drawnLine());
+
+	// Assert
+	expect(stepped).toBe(0);
+	expect(sloped).toBeGreaterThan(0);
+});
+
+test("the x ticks fall no closer than the timestep, so hourly data has no 15-minute ticks", async () => {
+	// Arrange
+	const labels = hourly(4);
+
+	// Act
+	await chart(labels, [1, 2, 3, 4]);
+
+	// Assert
+	const hours = drawnLabels().filter((text) => /\d[ap]m$/.test(text));
+	expect(hours.length).toBeGreaterThan(0);
+	for (const text of hours) {
+		expect(text).not.toContain(":");
+	}
 });

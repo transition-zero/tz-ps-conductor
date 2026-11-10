@@ -47,9 +47,10 @@ def test_add_variable_refuses_a_name_that_is_a_python_keyword() -> None:
         Workflow("raise-gas").add_variable("class", int)
 
 
-def test_add_variable_refuses_the_name_of_a_keyword_of_run() -> None:
-    with pytest.raises(ReservedNameError, match="'solve_params'"):
-        Workflow("raise-gas").add_variable("solve_params", int)
+@pytest.mark.parametrize("name", ["solve_params", "project"])
+def test_add_variable_refuses_the_name_of_a_keyword_of_run(name: str) -> None:
+    with pytest.raises(ReservedNameError, match=repr(name)):
+        Workflow("raise-gas").add_variable(name, str)
 
 
 def test_add_variable_refuses_a_name_the_workflow_already_holds() -> None:

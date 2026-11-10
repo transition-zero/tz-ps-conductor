@@ -5,6 +5,14 @@ import {
 	useQuery,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
+import type { MeasureQuery } from "@tz-ps-composer/sdk/generated/model/measureQuery";
+import type { MeasureValues } from "@tz-ps-composer/sdk/generated/model/measureValues";
+import type { RunMeasures as Measures } from "@tz-ps-composer/sdk/generated/model/runMeasures";
+import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import {
+	getQueryRunMeasuresMutationKey,
+	queryRunMeasures,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useMemo, useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { readProblem } from "#/features/forms/problem";
@@ -20,14 +28,6 @@ import { StillComputing, Unavailable } from "#/features/runs/still-computing";
 import { seriesHeader } from "#/features/series/csv";
 import { formatCount } from "#/lib/format-number";
 import { saveFile } from "#/lib/save-file";
-import type { MeasureQuery } from "#/sdk/generated/model/measureQuery";
-import type { MeasureValues } from "#/sdk/generated/model/measureValues";
-import type { RunMeasures as Measures } from "#/sdk/generated/model/runMeasures";
-import { getGetFrameworkConstraintVocabularyQueryOptions } from "#/sdk/generated/registry/registry";
-import {
-	getQueryRunMeasuresMutationKey,
-	queryRunMeasures,
-} from "#/sdk/generated/runs/runs";
 import { Alert, AlertDescription } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -50,6 +50,13 @@ export function keyLabel(key: string): string {
 		return "Component type";
 	}
 	return key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+function measureLabel(name: string): string {
+	return name
+		.split("_")
+		.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+		.join(" ");
 }
 
 export function measuresQueryOptions(
@@ -305,7 +312,7 @@ function MeasuresGrid({ measures }: { measures: Measures }) {
 					const scale = scaleFor(measure.unit, totals[index]?.values() ?? []);
 					return valueColumn<GroupRow>({
 						colId: `measure:${measure.name}`,
-						headerName: measure.name,
+						headerName: measureLabel(measure.name),
 						headerSubtitle: `${scale.unit}${isOverTime(measure) ? " · total over time" : ""}`,
 						exportHeader: seriesHeader(measure.name, scale.unit),
 						divisor: scale.divisor,

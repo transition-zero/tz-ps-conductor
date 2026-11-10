@@ -10,6 +10,12 @@ import sys
 import time
 from pathlib import Path
 
+from tz_ps_datawarehouse.adapters.outbound.sqlite.heartbeat_store import (
+    SqliteExecutorHeartbeatStore,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
+    SqliteWorkflowRunStore,
+)
 from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
@@ -22,6 +28,7 @@ RUNS = ["run-1", "run-2", "run-3"]
 ATTEMPTS = "attempts.log"
 SENTINEL = "blocked.sentinel"
 WORKFLOWS = "dbos.sqlite"
+JOBS = "jobs.sqlite"
 _BLOCK_SECONDS = 600
 
 
@@ -61,11 +68,14 @@ def build_workflows_url(state_dir: Path) -> str:
 
 
 def main(state_dir: Path) -> None:
+    jobs_url = f"sqlite:///{state_dir / JOBS}"
     start_durable_runtime(
         DurableRuntime(
             system_database_url=build_workflows_url(state_dir),
             work=_NoSolves(),
             config=DurableConfig(),
+            heartbeats=SqliteExecutorHeartbeatStore(jobs_url),
+            workflow_run_store=SqliteWorkflowRunStore(jobs_url),
             measures=BlockingMeasures(state_dir),
         )
     )

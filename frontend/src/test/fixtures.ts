@@ -1,28 +1,28 @@
-import type { Capabilities } from "#/sdk/generated/model/capabilities";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentOutputs } from "#/sdk/generated/model/componentOutputs";
-import type { ComponentPage } from "#/sdk/generated/model/componentPage";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
-import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
-import type { ConstraintVocabulary } from "#/sdk/generated/model/constraintVocabulary";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "#/sdk/generated/model/fieldReference";
-import type { Framework } from "#/sdk/generated/model/framework";
-import type { FrameworkMeasures } from "#/sdk/generated/model/frameworkMeasures";
-import type { FrameworkPage } from "#/sdk/generated/model/frameworkPage";
-import type { MeasureDescription } from "#/sdk/generated/model/measureDescription";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkImport } from "#/sdk/generated/model/networkImport";
-import type { NetworkPage } from "#/sdk/generated/model/networkPage";
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
-import type { PortFamily } from "#/sdk/generated/model/portFamily";
-import type { Project } from "#/sdk/generated/model/project";
-import type { ProjectPage } from "#/sdk/generated/model/projectPage";
-import type { Run } from "#/sdk/generated/model/run";
-import type { RunPage } from "#/sdk/generated/model/runPage";
-import type { SolveOption } from "#/sdk/generated/model/solveOption";
-import type { SolveOptionPage } from "#/sdk/generated/model/solveOptionPage";
+import type { Capabilities } from "@tz-ps-composer/sdk/generated/model/capabilities";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentOutputs } from "@tz-ps-composer/sdk/generated/model/componentOutputs";
+import type { ComponentPage } from "@tz-ps-composer/sdk/generated/model/componentPage";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
+import type { ComponentTypeSummaryPage } from "@tz-ps-composer/sdk/generated/model/componentTypeSummaryPage";
+import type { ConstraintVocabulary } from "@tz-ps-composer/sdk/generated/model/constraintVocabulary";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
+import type { Framework } from "@tz-ps-composer/sdk/generated/model/framework";
+import type { FrameworkMeasures } from "@tz-ps-composer/sdk/generated/model/frameworkMeasures";
+import type { FrameworkPage } from "@tz-ps-composer/sdk/generated/model/frameworkPage";
+import type { MeasureDescription } from "@tz-ps-composer/sdk/generated/model/measureDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import type { NetworkPage } from "@tz-ps-composer/sdk/generated/model/networkPage";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
+import type { PortFamily } from "@tz-ps-composer/sdk/generated/model/portFamily";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { ProjectPage } from "@tz-ps-composer/sdk/generated/model/projectPage";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { RunPage } from "@tz-ps-composer/sdk/generated/model/runPage";
+import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
+import type { SolveOptionPage } from "@tz-ps-composer/sdk/generated/model/solveOptionPage";
 
 export function project(
 	name: string,
@@ -430,7 +430,8 @@ export function pypsaSolveOptions(
 		items: [
 			solveOption("solver", "string", {
 				default: "highs",
-				description: "The solver linopy hands the model to.",
+				description:
+					"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
 				allowed_values: solvers,
 			}),
 			solveOption("method", "string", {

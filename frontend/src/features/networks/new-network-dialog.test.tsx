@@ -1,17 +1,17 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
+import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
-import { getListFrameworksMockHandler } from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListFrameworksMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import {
 	framework,
 	frameworkPage,
@@ -1609,4 +1609,23 @@ test("a refused create sends nothing", async () => {
 	// Assert
 	await within(dialog).findByText("scratch exists.");
 	expect(track).not.toHaveBeenCalled();
+});
+
+test("the dialog's fields scroll within it while its buttons stay out of the scrolling part", async () => {
+	// Arrange
+	server.use(getListNetworksMockHandler(networkPage([])));
+
+	// Act
+	const dialog = await openDialog();
+
+	// Assert
+	const body = within(dialog)
+		.getByLabelText("Name")
+		.closest(".overflow-y-auto");
+	expect(body).not.toBeNull();
+	expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
+	for (const name of ["Cancel", "Create network"]) {
+		const button = within(dialog).getByRole("button", { name });
+		expect(body).not.toContainElement(button);
+	}
 });

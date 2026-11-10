@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.4.0
-# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
+# Registry hash: sha256:054b59f59783901f2caf11281c4136effb4044b842b96d144dcff15fa49309af
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generated component models and their discriminated union."""
@@ -743,9 +743,10 @@ component_types = (
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="currency/MWh",
+                unit="currency/MW\u00b2h",
                 default=0.0,
                 required=False,
+                default_rank=8,
                 group=ParameterGroup.COSTS,
             ),
             ParameterType(
@@ -848,7 +849,7 @@ component_types = (
                 unit="per unit",
                 default=0.0,
                 required=False,
-                default_rank=10,
+                default_rank=11,
                 group=ParameterGroup.OPERATION,
             ),
             ParameterType(
@@ -883,7 +884,7 @@ component_types = (
                 unit="per unit",
                 default=1,
                 required=False,
-                default_rank=9,
+                default_rank=10,
                 group=ParameterGroup.OPERATION,
             ),
             ParameterType(
@@ -1010,7 +1011,7 @@ component_types = (
                 default=1,
                 required=False,
                 curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
-                default_rank=8,
+                default_rank=9,
                 group=ParameterGroup.OPERATION,
             ),
             ParameterType(
@@ -1152,12 +1153,12 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Up Time",
                 description=(
-                    "Minimum number of snapshots for status to be 1. Only used if "
+                    "Minimum number of timesteps for status to be 1. Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=0,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -1168,12 +1169,12 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Down Time",
                 description=(
-                    "Minimum number of snapshots for status to be 0. Only used if "
+                    "Minimum number of timesteps for status to be 0. Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=0,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -1184,14 +1185,14 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Up Time Before",
                 description=(
-                    "Number of snapshots that the generator was online before the "
-                    "first optimized snapshot. Replaced by the solved status if "
-                    "earlier snapshots were already optimized. Only used if "
+                    "Number of timesteps that the generator was online before the "
+                    "first optimized timestep. Replaced by the solved status if "
+                    "earlier timesteps were already optimized. Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=1,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -1202,15 +1203,15 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Down Time Before",
                 description=(
-                    "Number of snapshots that the generator was offline before the "
-                    "first optimized snapshot. Replaced by the solved status if "
-                    "earlier snapshots were already optimized. Takes precedence over "
+                    "Number of timesteps that the generator was offline before the "
+                    "first optimized timestep. Replaced by the solved status if "
+                    "earlier timesteps were already optimized. Takes precedence over "
                     "`up_time_before` if positive. Only used if `committable=True`. "
                     "Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=0,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -2725,7 +2726,7 @@ component_types = (
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="currency/MWh",
+                unit="currency/MW\u00b2h",
                 default=0.0,
                 required=False,
                 group=ParameterGroup.COSTS,
@@ -3075,12 +3076,12 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Up Time",
                 description=(
-                    "Minimum number of snapshots for status to be 1.  Only used if "
+                    "Minimum number of timesteps for status to be 1.  Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=0,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -3091,12 +3092,12 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Down Time",
                 description=(
-                    "Minimum number of snapshots for status to be 0.  Only used if "
+                    "Minimum number of timesteps for status to be 0.  Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=0,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -3107,14 +3108,14 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Up Time Before",
                 description=(
-                    "Number of snapshots that the link was online before the first "
-                    "optimized snapshot. Replaced by the solved status if earlier "
-                    "snapshots were already optimized. Only used if "
+                    "Number of timesteps that the link was online before the first "
+                    "optimized timestep. Replaced by the solved status if earlier "
+                    "timesteps were already optimized. Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=1,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -3125,15 +3126,15 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Down Time Before",
                 description=(
-                    "Number of snapshots that the link was offline before the first "
-                    "optimized snapshot. Replaced by the solved status if earlier "
-                    "snapshots were already optimized. Takes precedence over "
+                    "Number of timesteps that the link was offline before the first "
+                    "optimized timestep. Replaced by the solved status if earlier "
+                    "timesteps were already optimized. Takes precedence over "
                     "`up_time_before` if positive. Only used if `committable=True`. "
                     "Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=0,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -3888,7 +3889,7 @@ component_types = (
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="currency/MWh",
+                unit="currency/MW\u00b2h",
                 default=0.0,
                 required=False,
                 group=ParameterGroup.COSTS,
@@ -4297,12 +4298,12 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Up Time",
                 description=(
-                    "Minimum number of snapshots for status to be 1.  Only used if "
+                    "Minimum number of timesteps for status to be 1.  Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=0,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -4313,12 +4314,12 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Min Down Time",
                 description=(
-                    "Minimum number of snapshots for status to be 0.  Only used if "
+                    "Minimum number of timesteps for status to be 0.  Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=0,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -4329,14 +4330,14 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Up Time Before",
                 description=(
-                    "Number of snapshots that the process was online before the first "
-                    "optimized snapshot. Replaced by the solved status if earlier "
-                    "snapshots were already optimized. Only used if "
+                    "Number of timesteps that the process was online before the first "
+                    "optimized timestep. Replaced by the solved status if earlier "
+                    "timesteps were already optimized. Only used if "
                     "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=1,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -4347,15 +4348,15 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Down Time Before",
                 description=(
-                    "Number of snapshots that the process was offline before the "
-                    "first optimized snapshot. Replaced by the solved status if "
-                    "earlier snapshots were already optimized. Takes precedence over "
+                    "Number of timesteps that the process was offline before the "
+                    "first optimized timestep. Replaced by the solved status if "
+                    "earlier timesteps were already optimized. Takes precedence over "
                     "`up_time_before` if positive. Only used if `committable=True`. "
                     "Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="snapshots",
+                unit="timesteps",
                 default=0,
                 required=False,
                 group=ParameterGroup.UNIT_COMMITMENT,
@@ -5086,7 +5087,7 @@ component_types = (
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="currency/MWh",
+                unit="currency/MW\u00b2h",
                 default=0,
                 required=False,
                 group=ParameterGroup.COSTS,
@@ -5848,7 +5849,7 @@ component_types = (
                 series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
-                unit="currency/MWh",
+                unit="currency/MW\u00b2h",
                 default=0,
                 required=False,
                 group=ParameterGroup.COSTS,

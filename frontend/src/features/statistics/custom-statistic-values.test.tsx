@@ -1,15 +1,15 @@
-import { HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import type { DerivedValueResult } from "#/sdk/generated/model/derivedValueResult";
-import type { Network } from "#/sdk/generated/model/network";
-import type { UnavailableMeasure } from "#/sdk/generated/model/unavailableMeasure";
-import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
-import { getGetFrameworkMeasuresMockHandler } from "#/sdk/generated/registry/registry.msw";
+import type { DerivedValueResult } from "@tz-ps-composer/sdk/generated/model/derivedValueResult";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { UnavailableMeasure } from "@tz-ps-composer/sdk/generated/model/unavailableMeasure";
+import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getGetFrameworkMeasuresMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
 	getListRunsMockHandler,
-} from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
 import { expressionOf } from "#/test/expression";
 import { measureDescription, network, run, runPage } from "#/test/fixtures";
@@ -130,7 +130,7 @@ describe("Custom statistics", () => {
 		return within(screen.getByRole("region", { name }));
 	}
 
-	test("a number shows with its unit, scaled", async () => {
+	test("a number shows in the unit it was given", async () => {
 		// Arrange
 		arrangeRun();
 		arrangeDerived([
@@ -161,9 +161,42 @@ describe("Custom statistics", () => {
 		expect(
 			wind.getByText(expressionOf('sum(supply(Generator[carrier="wind"]))')),
 		).toBeVisible();
-		expect(wind.getByText("1.2345")).toBeVisible();
-		expect(wind.getByText("GWh")).toBeVisible();
+		expect(wind.getByText("1,234.5").parentElement).toHaveTextContent(
+			"1,234.5MWh",
+		);
 		expect(wind.queryByRole("grid")).toBeNull();
+	});
+
+	test("a currency amount is not rescaled to thousands", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeDerived([
+			derived({
+				name: "Congestion rent",
+				unit: "currency",
+				value: {
+					dimensions: [],
+					rows: [
+						{
+							component_type: null,
+							component: null,
+							total: 6400.008,
+							values: null,
+						},
+					],
+				},
+			}),
+		]);
+
+		// Act
+		await renderPage();
+		await screen.findByRole("region", { name: "Congestion rent" });
+
+		// Assert
+		const rent = section("Congestion rent");
+		expect(rent.getByText("6,400.008").parentElement).toHaveTextContent(
+			"6,400.008currency",
+		);
 	});
 
 	test("a value per component shows a table by component", async () => {
@@ -298,11 +331,11 @@ describe("Custom statistics", () => {
 		const table = within(
 			screen.getByRole("region", { name: "Output" }),
 		).getByRole("grid");
-		expect(headersOf(table)).toEqual(["Timestep", "GW"]);
+		expect(headersOf(table)).toEqual(["Timestep", "MW"]);
 		expect(rowsOf(table)).toEqual([
-			["t1", "1"],
-			["t2", "2"],
-			["t3", "3"],
+			["t1", "1,000"],
+			["t2", "2,000"],
+			["t3", "3,000"],
 		]);
 	});
 

@@ -2,12 +2,22 @@ import {
 	CopyIcon,
 	DotsThreeIcon,
 	DownloadSimpleIcon,
+	EqualsIcon,
 	TableIcon,
 	TrashIcon,
 	UploadSimpleIcon,
 } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
+import {
+	getGetNetworkQueryOptions,
+	useDeleteNetworkSeriesItem,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -26,15 +36,6 @@ import {
 	type GridCell,
 } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
-import {
-	getGetNetworkQueryOptions,
-	useDeleteNetworkSeriesItem,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
 	AlertDialog,
@@ -81,6 +82,7 @@ import {
 	invalidCells,
 	type SeriesCells,
 	type SeriesDraft,
+	withEdits,
 	withoutSeries,
 } from "./series-draft";
 import { SaveSeriesDraftDialog } from "./series-draft-bar";
@@ -286,6 +288,24 @@ function SeriesBoard({
 	const cellCount = Object.keys(cells).length;
 	const begin = (action: Action) =>
 		cellCount > 0 ? setUnsaved({ action, step: "ask" }) : proceed(action);
+	const base = draft?.baseVersion ?? network.version_id;
+	const startFromStatic = () => {
+		if (base == null || column.fallback === undefined) {
+			return;
+		}
+		const text = String(column.fallback);
+		editing.history.undoable(() =>
+			editSeriesDraft(network.project, network.name, (current) =>
+				withEdits(
+					current,
+					base,
+					type,
+					field.name,
+					labels.map((_, index) => ({ component, index, text })),
+				),
+			),
+		);
+	};
 	const writable =
 		!readOnly &&
 		labels.length > 0 &&
@@ -373,6 +393,16 @@ function SeriesBoard({
 							<CopyIcon data-icon="inline-start" />
 							Copy from another series
 						</Button>
+						{held === undefined && column.fallback !== undefined && (
+							<Button
+								variant="outline"
+								disabled={!writable || base == null}
+								onClick={startFromStatic}
+							>
+								<EqualsIcon data-icon="inline-start" />
+								Start from the static value
+							</Button>
+						)}
 						{draftOnly ? (
 							<Button
 								variant="ghost"

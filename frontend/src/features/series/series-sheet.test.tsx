@@ -1,7 +1,7 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { captureDownloads } from "#/test/download";
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";

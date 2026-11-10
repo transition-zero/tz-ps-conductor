@@ -6,7 +6,7 @@ from collections.abc import Callable
 from enum import Enum
 from typing import Final, TypeIs
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from tz_ps_models import NetworkRef
 
 from tz_ps_workflow._changes import AttributeChange
@@ -119,10 +119,6 @@ def _parse_negative(node: ast.UnaryOp, names: FunctionNames) -> object:
     return -number
 
 
-def _parse_tuple(node: ast.Tuple, names: FunctionNames) -> tuple[object, ...]:
-    return tuple(parse_value(element, names) for element in node.elts)
-
-
 def _parse_list(node: ast.List, names: FunctionNames) -> list[object]:
     return [parse_value(element, names) for element in node.elts]
 
@@ -199,14 +195,14 @@ def _parse_member(node: ast.Attribute, enum: type[Enum], names: FunctionNames) -
 def _parse_call(node: ast.Call, names: FunctionNames) -> object:
     imported = names.find_import(node.func)
     called = None if imported is None else imported.value
-    if called is NetworkRef:
-        return _parse_network_ref(node, names)
+    if isinstance(called, type) and issubclass(called, BaseModel):
+        return _parse_model(node, called, names)
     if isinstance(called, type) and issubclass(called, AttributeChange):
         return _parse_change(node, called, names)
     raise names.build_refusal(
         node,
-        f"{names.build_code_quote(node)} is not a value: a value calls NetworkRef, Set, Add or "
-        "Scale alone",
+        f"{names.build_code_quote(node)} is not a value: a value calls NetworkRef, a model, Set, "
+        "Add or Scale alone",
     )
 
 
@@ -218,25 +214,33 @@ def _parse_change(
     return change(parse_value(node.args[0], names))
 
 
-def _parse_network_ref(node: ast.Call, names: FunctionNames) -> NetworkRef:
-    if node.args:
-        raise names.build_refusal(node, "NetworkRef(...) takes each field by its keyword")
-    fields = {
-        _parse_field_name(keyword, names): _parse_text(keyword.value, names)
-        for keyword in node.keywords
-    }
+def _parse_model(node: ast.Call, model: type[BaseModel], names: FunctionNames) -> BaseModel:
+    fields = _parse_fields(node, model, names)
     try:
-        return NetworkRef.model_validate(fields)
+        return model.model_validate(fields)
     except ValidationError as error:
         problems = "; ".join(problem["msg"] for problem in error.errors())
         raise names.build_refusal(
-            node, f"NetworkRef(...) refuses its fields: {problems}"
+            node, f"{model.__name__}(...) refuses its fields: {problems}"
         ) from error
 
 
-def _parse_field_name(keyword: ast.keyword, names: FunctionNames) -> str:
+def _parse_fields(
+    node: ast.Call, model: type[BaseModel], names: FunctionNames
+) -> dict[str, object]:
+    call = f"{model.__name__}(...)"
+    if node.args:
+        raise names.build_refusal(node, f"{call} takes each field by its keyword")
+    parse_field = _parse_text if model is NetworkRef else parse_value
+    return {
+        _parse_field_name(keyword, call, names): parse_field(keyword.value, names)
+        for keyword in node.keywords
+    }
+
+
+def _parse_field_name(keyword: ast.keyword, call: str, names: FunctionNames) -> str:
     if keyword.arg is None:
-        raise names.build_refusal(keyword, "NetworkRef(...) takes each field by its keyword")
+        raise names.build_refusal(keyword, f"{call} takes each field by its keyword")
     return keyword.arg
 
 
@@ -253,7 +257,6 @@ def _is_enum(value: object) -> TypeIs[type[Enum]]:
 _VALUE_PARSERS: Final[dict[type[ast.expr], Callable[..., object]]] = {
     ast.Constant: _parse_constant,
     ast.UnaryOp: _parse_negative,
-    ast.Tuple: _parse_tuple,
     ast.List: _parse_list,
     ast.Dict: _parse_dict,
     ast.Name: _parse_name,

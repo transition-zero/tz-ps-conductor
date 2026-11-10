@@ -20,8 +20,8 @@ server functions, `db`, auth) do not apply, and adopting Start is a deliberate c
 
 Configure every tool as close to its official quick start as possible: no custom
 wrappers, tuned defaults, global error handlers or clever abstractions unless something
-concrete demands it. Three things did, and are not up for casual removal:
-`src/sdk/client.ts`, `src/test/render.tsx` and `src/lib/data-grid`.
+concrete demands it. Three things did, and are not up for casual removal: the SDK's
+`client.ts`, `src/test/render.tsx` and `src/lib/data-grid`.
 
 ## Dependencies
 
@@ -38,34 +38,39 @@ at their locked versions during the add, so the lockfile changes only by it.
   enforces only the second. The range is where Node strips types by default, which
   `scripts/` needs. There is no `packageManager` pin: pnpm 12 answers one by rewriting
   the lockfile on every run.
-- `vite dev` and `vite build` regenerate the route tree; `pnpm generate-api` has no such
-  hook, so run it after a contract change.
+- `vite dev` and `vite build` regenerate the route tree. The SDK is regenerated in
+  `frontend-sdk/`, with `make -C frontend-sdk api`, after a contract change.
 
 ## Layer rules
 
     routes -> features -> { ui, sdk }
 
+The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
+
 | Layer          | May import                                   |
 | -------------- | -------------------------------------------- |
 | `src/ui`       | only `src/ui`                                |
-| `src/sdk`      | only `src/sdk`                               |
-| `src/lib`      | `src/lib`, `src/ui`, `src/sdk`               |
-| `src/features` | `src/features`, `src/lib`, `src/ui`, `src/sdk` |
+| `src/lib`      | `src/lib`, `src/ui`, the SDK                 |
+| `src/features` | `src/features`, `src/lib`, `src/ui`, the SDK |
 | `src/routes`   | anything but `src/test`                      |
 | `src/*.ts(x)`  | anything but `src/features` and `src/test`   |
 | `src/test`     | anything                                     |
 
-`biome.json` holds the `src/ui`, `src/sdk`, `src/lib` and `src/features` rows as one
-`noRestrictedImports` override each. Change a row there and in this table together.
+`biome.json` holds the `src/ui`, `src/lib` and `src/features` rows as one
+`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-composer/sdk`.
+Change a row there and in this table together.
 
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
   it,** so each override repeats the global bans. A new global ban goes in every one.
-- **The overrides see only `#/` and `@/` paths.** Cross a layer through an alias; a
-  relative import that climbs into another layer is not caught.
+- **Only tests import the SDK's `*.msw` and `*.faker` files.** The last overrides in
+  `biome.json` repeat the top-level list and each layer's list with that ban, for every
+  file but `*.test.ts(x)` and `src/test/**`. A new layer override, and a new global ban, needs its twin there.
+- **The overrides catch only `#/` and `@/` paths, and the SDK's package name.** Cross a
+  layer through an alias; a relative import that climbs into another layer is not caught.
 - Only a test file or `src/test` imports `src/test`. A test file otherwise obeys its
-  own layer's row: a `src/ui` test may not mock `src/sdk`.
-- `src/ui` and `src/sdk` import nothing outside themselves, nor outside `src/`. They are
-  packages in waiting; keep them extractable by `git mv`.
+  own layer's row: a `src/ui` test may not mock the SDK.
+- `src/ui` imports nothing outside itself, nor outside `src/`. It is a package in
+  waiting; keep it extractable by `git mv`.
 - `src/ui` holds no data fetching and no domain types. A component that knows about a
   `Network`, a `Run` or a `Component` belongs in `src/features`.
 - A new directory under `src/` is not a layer until it has a row here and, if it is
@@ -76,14 +81,16 @@ at their locked versions during the add, so the lockfile changes only by it.
 
 ## The SDK
 
-Orval generates `src/sdk/generated` from `../contracts/openapi/core-api.yaml`.
+The SDK is `@tz-ps-composer/sdk`, in `frontend-sdk/`, whose `CLAUDE.md` holds how it is
+generated and refreshed. Import it by the path under its `src/`, without the extension:
+`@tz-ps-composer/sdk/generated/networks/networks`.
 
-- **Never hand-edit `src/sdk/generated/**` or `routeTree.gen.ts`.** To change the
-  client, change the contract and run `pnpm generate-api`.
+- **Never hand-edit `routeTree.gen.ts`.**
 - **Never hand-write a request, or restate a type the contract describes.** Add the
   endpoint to the contract and use the generated hook.
-- **`client.ts` is the one hand-written file in `src/sdk`.** Adding another is a
-  decision, not a fix.
+- **`e2e/` and `scripts/` import the SDK with `import type` only.** Node and Playwright
+  load them without Vite, and neither strips types from a `.ts` file under
+  `node_modules`, so a value import fails at run time.
 - **Calls are same-origin, under `/api`,** and no page lives under `/api`.
   `VITE_BASE_PATH` is Vite's `base`, which the router reads back as
   `import.meta.env.BASE_URL`; a build for a project site sets it to `/tz-ps-composer/`,
@@ -230,6 +237,8 @@ them is a review finding. Paths are under `src/`.
 | The measures a run's results still wait on, and those they cannot have, with why | `StillComputing`, `Unavailable` | `features/runs/still-computing` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |
+| Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
+| A network's runs, every page; the earlier succeeded run of a version's inputs with the same solve options | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
 | A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
@@ -249,7 +258,7 @@ them is a review finding. Paths are under `src/`.
 | Importing a type's components from a file | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
-| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; one series by its own labels, `fitSeries` | `features/series/fit` |
+| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; the series CSV reader both dialogs use, `readSeriesTable`; one series by its own labels, `fitSeries` | `features/series/fit` |
 | A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a `highlight` band over a range of steps, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
@@ -297,7 +306,7 @@ Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrappe
   never holds a copy of it: an editor gets it as `DataGridEditorProps.range`, and a menu
   item is built from it by `menuItems`. Never ag-grid's `cellSelection` or clipboard
   options, so a licensed fork may map the same props onto them.
-- **The wrapper imports nothing from `src/sdk`,** so a licensed fork that replaces
+- **The wrapper imports nothing from the SDK,** so a licensed fork that replaces
   `edition.ts` alone takes its key from a build-time `import.meta.env` value; a key the
   API serves also changes `register.ts` or `main.tsx`.
 - **A component grid's CSV reads back through the import as all unchanged.** Its headers
@@ -332,8 +341,8 @@ inside the route tree they throw on unmount under jsdom, which fails every
 
 ## Testing
 
-- Vitest, Testing Library, and the generated MSW handlers and faker factories. The UI is
-  built and tested with no backend running.
+- Vitest, Testing Library, and the SDK's generated MSW handlers and faker factories.
+  The UI is built and tested with no backend running.
 - Tests sit next to the code as `*.test.ts(x)`. **Test through what the user sees**: a
   screen through `renderWithRouter`, not its internal functions. A test of one function
   is for logic that warrants pinning on its own, like `formatDate`. Use bare

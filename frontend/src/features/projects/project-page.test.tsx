@@ -1,20 +1,20 @@
-import { delay, http } from "msw";
-import { expect, test } from "vitest";
-import { gridEdition } from "#/lib/data-grid";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsQueryKey } from "#/sdk/generated/components/components";
-import { getGetNetworkQueryKey } from "#/sdk/generated/networks/networks";
+import { getListComponentsQueryKey } from "@tz-ps-composer/sdk/generated/components/components";
+import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import {
 	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 	getUpdateProjectMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { delay, http } from "msw";
+import { expect, test } from "vitest";
+import { gridEdition } from "#/lib/data-grid";
+import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	network,
 	networkPage,

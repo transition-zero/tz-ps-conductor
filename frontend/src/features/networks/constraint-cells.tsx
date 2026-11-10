@@ -1,4 +1,8 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
+import type {
+	CellValues,
+	ConstraintResult,
+} from "@tz-ps-composer/sdk/generated/model";
 import { useMemo } from "react";
 import {
 	formatCell,
@@ -8,7 +12,6 @@ import {
 } from "#/features/runs/cells";
 import { formatCount, plural } from "#/lib/format-number";
 import { saveFile } from "#/lib/save-file";
-import type { CellValues, ConstraintResult } from "#/sdk/generated/model";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { SheetHeader, SheetTitle } from "#/ui/components/sheet";

@@ -1,4 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { toast } from "sonner";
 import {
 	problemSlug,
@@ -6,8 +8,6 @@ import {
 	toastProblem,
 } from "#/features/forms/problem";
 import { settle } from "#/features/series/series-write";
-import type { Network } from "#/sdk/generated/model/network";
-import { getGetNetworkQueryKey } from "#/sdk/generated/networks/networks";
 import {
 	AlertDialog,
 	AlertDialogAction,
