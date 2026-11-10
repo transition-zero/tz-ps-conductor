@@ -5,7 +5,7 @@ import {
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	act,
 	renderWithRouter,
@@ -120,6 +120,32 @@ test("the current version's id redirects to the same tab without the version", a
 	expect(tabs().getByRole("link", { name: "Overview" })).toHaveAttribute(
 		"href",
 		NETWORK,
+	);
+});
+
+afterEach(() => {
+	vi.unstubAllEnvs();
+});
+
+test("under a base path, the current version's id redirects to the tab under the base path", async () => {
+	// Arrange
+	vi.stubEnv("BASE_URL", "/tz-ps-composer/");
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `/tz-ps-composer${NETWORK}/versions/v2/components/Bus?x=1#rows`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Components" }),
+	).toBeVisible();
+	expect(router.history.location.href).toBe(
+		`/tz-ps-composer${NETWORK}/components/Bus?x=1#rows`,
+	);
+	expect(tabs().getByRole("link", { name: "Map" })).toHaveAttribute(
+		"href",
+		`/tz-ps-composer${NETWORK}/map`,
 	);
 });
 

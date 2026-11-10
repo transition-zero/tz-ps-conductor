@@ -459,6 +459,7 @@ _NO_COMPARISON = (
     "no cell from the plain PyPSA loop on asserts the objective, the gas p_nom and the "
     "hourly gas dispatch within their tolerances"
 )
+_NO_AWAIT = "no cell awaits the workflow run"
 
 
 def _find_cell(cells: list[str], start: int, *texts: str) -> int | None:
@@ -466,6 +467,10 @@ def _find_cell(cells: list[str], start: int, *texts: str) -> int | None:
         (i for i, source in enumerate(cells) if i >= start and all(t in source for t in texts)),
         None,
     )
+
+
+def _find_awaiting_cell(cells: list[str]) -> int | None:
+    return _find_cell(cells, 0, "await run")
 
 
 def _parse_asserted_names(source: str) -> set[str]:
@@ -505,9 +510,9 @@ def _parse_assigned_tolerances(cells: list[str]) -> dict[str, object]:
 
 
 def _list_plain_pypsa_problems(cells: list[str]) -> list[str]:
-    awaits = _find_cell(cells, 0, "await run")
+    awaits = _find_awaiting_cell(cells)
     if awaits is None:
-        return ["no cell awaits the workflow run"]
+        return [_NO_AWAIT]
     plain_loop = _find_cell(cells, awaits + 1, "import pypsa", ".optimize(")
     if plain_loop is None:
         return ["no cell after the workflow run solves the same loop in plain PyPSA"]
@@ -555,7 +560,7 @@ def test_the_plain_pypsa_check_flags_a_workflow_example_that_drifts() -> None:
         "cell 0 contains 'import pypsa' before the plain PyPSA loop"
     ]
     assert _list_plain_pypsa_problems(looser) == [_WRONG_TOLERANCES]
-    assert _list_plain_pypsa_problems(["print(1)"]) == ["no cell awaits the workflow run"]
+    assert _list_plain_pypsa_problems(["print(1)"]) == [_NO_AWAIT]
 
 
 def test_the_plain_pypsa_check_flags_a_comparison_cell_that_asserts_nothing() -> None:
@@ -586,8 +591,8 @@ def test_the_plain_pypsa_check_flags_tolerances_compared_to_no_saved_result_gap(
 
 def test_every_assertion_after_the_workflow_run_says_what_differs() -> None:
     cells = _read_code_cells(_RAISE_GAS)
-    start = _find_cell(cells, 0, "await run")
-    assert start is not None, "no cell awaits the workflow run"
+    start = _find_awaiting_cell(cells)
+    assert start is not None, _NO_AWAIT
 
     unexplained = {
         i: lines
@@ -595,3 +600,57 @@ def test_every_assertion_after_the_workflow_run_says_what_differs() -> None:
         if (lines := _assert_without_message(source))
     }
     assert unexplained == {}, f"assertions with no message, by cell index and line: {unexplained}"
+
+
+_STATUS_READS = ("list_node_statuses", "list_pass_statuses")
+
+
+def _parse_names_bound_to(source: str, method: str) -> set[str]:
+    return {
+        target.id
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Attribute)
+        and node.value.func.attr == method
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+
+def _list_status_read_problems(cells: list[str]) -> list[str]:
+    awaits = _find_awaiting_cell(cells)
+    if awaits is None:
+        return [_NO_AWAIT]
+    after = cells[awaits + 1 :]
+    asserted = {name for source in after for name in _parse_asserted_names(source)}
+    return [
+        f"no cell after the workflow run asserts what run.{method}() answers"
+        for method in _STATUS_READS
+        if not any(_parse_names_bound_to(source, method) & asserted for source in after)
+    ]
+
+
+def _remove_top_level_asserts(source: str) -> str:
+    module = ast.parse(source)
+    module.body = [node for node in module.body if not isinstance(node, ast.Assert)]
+    return ast.unparse(module)
+
+
+def test_the_workflow_example_asserts_the_node_and_pass_statuses_that_the_browser_shows() -> None:
+    assert _list_status_read_problems(_read_code_cells(_RAISE_GAS)) == []
+
+
+def test_the_status_read_check_flags_a_workflow_example_that_drifts() -> None:
+    cells = _read_code_cells(_RAISE_GAS)
+    without_asserts = [_remove_top_level_asserts(source) for source in cells]
+    without_pass_read = [source.replace("run.list_pass_statuses()", "[]") for source in cells]
+
+    assert _list_status_read_problems(without_asserts) == [
+        "no cell after the workflow run asserts what run.list_node_statuses() answers",
+        "no cell after the workflow run asserts what run.list_pass_statuses() answers",
+    ]
+    assert _list_status_read_problems(without_pass_read) == [
+        "no cell after the workflow run asserts what run.list_pass_statuses() answers"
+    ]
+    assert _list_status_read_problems(["print(1)"]) == [_NO_AWAIT]
