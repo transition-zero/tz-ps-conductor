@@ -16,7 +16,12 @@ from tz_ps_ports import (
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.methods import PF
-from tz_ps_pypsa.solve_options import METHOD, PYPSA_SOLVE_OPTIONS, SOLVER, describe_method
+from tz_ps_pypsa.solve_options import (
+    ALGORITHM,
+    PYPSA_SOLVE_OPTIONS,
+    SOLVER,
+    build_algorithm_description,
+)
 
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
@@ -36,9 +41,9 @@ def _read_licensed_solvers() -> tuple[str, ...]:
     return tuple(linopy.licensed_solvers)
 
 
-def _read_accepted_highs_methods() -> tuple[str, ...]:
-    """A HiGHS built without a method's features refuses it, and linopy ignores the
-    refusal and solves with the default, so only a method a throwaway instance accepts
+def _read_accepted_highs_algorithms() -> tuple[str, ...]:
+    """A HiGHS built without an algorithm's features refuses it, and linopy ignores the
+    refusal and solves with the default, so only an algorithm a throwaway instance accepts
     is offered."""
     if importlib.util.find_spec("highspy") is None:
         return ()
@@ -46,11 +51,11 @@ def _read_accepted_highs_methods() -> tuple[str, ...]:
 
     highs = highspy.Highs()  # type: ignore[no-untyped-call]
     highs.setOptionValue("output_flag", False)
-    declared = PYPSA_SOLVE_OPTIONS.get_option(METHOD).allowed_values or ()
+    declared = PYPSA_SOLVE_OPTIONS.get_option(ALGORITHM).allowed_values or ()
     return tuple(
-        method
-        for method in declared
-        if highs.setOptionValue("solver", method) == highspy.HighsStatus.kOk
+        algorithm
+        for algorithm in declared
+        if highs.setOptionValue("solver", algorithm) == highspy.HighsStatus.kOk
     )
 
 
@@ -68,7 +73,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         if self._limits is not None:
             discard_left_scratch_files(self._limits.spill_directory)
         self._licensed_solvers = _read_licensed_solvers()
-        self._highs_methods = _read_accepted_highs_methods()
+        self._highs_algorithms = _read_accepted_highs_algorithms()
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
         """Narrows only what ``declared`` holds, because a method that solves nothing
@@ -76,9 +81,11 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         narrowed = declared
         if declared.find_option(SOLVER) is not None:
             narrowed = narrowed.build_with_allowed_values(SOLVER, self._licensed_solvers)
-        if declared.find_option(METHOD) is not None:
+        if declared.find_option(ALGORITHM) is not None:
             narrowed = narrowed.build_with_allowed_values(
-                METHOD, self._highs_methods, describe_method(self._highs_methods)
+                ALGORITHM,
+                self._highs_algorithms,
+                build_algorithm_description(self._highs_algorithms),
             )
         return narrowed
 

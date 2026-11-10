@@ -912,7 +912,9 @@ components:
         authoring_run_id:
           type: [string, 'null']
           description: The run that wrote them, or null where a person saved the version.
-        objective: {type: number}
+        objective:
+          type: [number, 'null']
+          description: Null for a method that reports no objective, such as a power flow.
         snapshots:
           type: array
           items: {type: string}
@@ -3665,8 +3667,9 @@ components:
       properties:
         run_id: {type: string}
         objective:
-          type: number
-          description: Objective value of the optimisation.
+          type: [number, 'null']
+          description: Objective value of the optimisation; null for a method that
+            reports no objective, such as a power flow.
         snapshots:
           type: array
           items: {type: string}
@@ -6768,7 +6771,7 @@ paths:
       description: |
         In the order the framework declares them. A run chooses among them in
         `solve_params` (create_run); an option left out takes its `default`. A choice
-        that depends on the machine, such as the PyPSA `solver` or the HiGHS `method`,
+        that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
         offers only what this deployment can solve with.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'

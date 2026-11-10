@@ -44,11 +44,12 @@ class OutputSeries:
     values: float | list[float]
 
 
-def get_objective(result: RunResult, subject: str) -> float:
+def find_objective(result: RunResult, subject: str) -> float | None:
+    """None for a method that reports no objective, such as a power flow."""
     try:
         value = result.attribute(OBJECTIVE)
     except UnknownAttributeError:
-        raise UnreportableObjectiveError(subject, "the run never produced") from None
+        return None
     if not math.isfinite(value):
         raise UnreportableObjectiveError(subject, "no number can hold")
     return value

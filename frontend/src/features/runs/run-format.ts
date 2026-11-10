@@ -3,6 +3,12 @@ import type { FailureReason } from "@tz-ps-composer/sdk/generated/model/failureR
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import { formatDate } from "#/lib/format-date";
 
+export function isPartlyConverged(run: Run): boolean {
+	return run.warnings.some(({ type }) => type === "pf-not-converged");
+}
+
+export const PARTLY_CONVERGED = "partly converged";
+
 export function isInFlight(run: Run | undefined): boolean {
 	return run?.status === "queued" || run?.status === "running";
 }

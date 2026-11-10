@@ -980,7 +980,7 @@ export const getListFrameworkSolveOptionsUrl = (framework: string,
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `method`,
+ * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
  * offers only what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */

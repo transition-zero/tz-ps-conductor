@@ -110,6 +110,12 @@ function label(at: number): string {
 	return `${iso.slice(0, 10)} ${iso.slice(11, 16)}${seconds === "00" ? "" : `:${seconds}`}`;
 }
 
+/** Equal for two labels `isSameTimestep` counts the same, so a set of labels can be matched in one pass. */
+export function timestepKey(value: string): string {
+	const at = parseLabel(value);
+	return at === undefined ? value : `${at}.${fractionOf(value)}`;
+}
+
 /** Whether two axes name the same timesteps: by text, or as the same date and time in any form. */
 export function isSameTimestep(first: string, second: string): boolean {
 	if (first === second) {
