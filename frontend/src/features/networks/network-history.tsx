@@ -242,10 +242,19 @@ function Dot({ row }: { row: HistoryRow }) {
 	);
 }
 
-function dateFrom(createdAt: string, from: string | undefined): string {
-	return from === undefined
-		? formatDate(createdAt)
-		: `${formatDate(createdAt)} · from ${from}`;
+function DateFrom({
+	createdAt,
+	from,
+}: {
+	createdAt: string;
+	from: string | undefined;
+}) {
+	return (
+		<>
+			<time dateTime={createdAt}>{formatDate(createdAt)}</time>
+			{from !== undefined && ` · from ${from}`}
+		</>
+	);
 }
 
 function CurrentEntry({
@@ -282,7 +291,7 @@ function CurrentEntry({
 			</div>
 			{version !== undefined && (
 				<span className="text-muted-foreground">
-					{dateFrom(version.created_at, from)}
+					<DateFrom createdAt={version.created_at} from={from} />
 				</span>
 			)}
 			{run !== undefined && <RunLink run={run} />}
@@ -332,7 +341,7 @@ function VersionEntry({
 				{version.title}
 			</VersionLink>
 			<span className="text-muted-foreground">
-				{dateFrom(version.created_at, from)}
+				<DateFrom createdAt={version.created_at} from={from} />
 			</span>
 		</>
 	);
