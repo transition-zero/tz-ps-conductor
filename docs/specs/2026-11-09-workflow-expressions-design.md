@@ -693,7 +693,13 @@ stack, #1540 (`issue-1503-browser-journey`), as its parent.
   network variables, the `calculate` step, and loop tests that read the pass number and the
   pass before.
 
-No database revision.
+One database revision for each run store: SQLite revision 0017 and PostgreSQL revision
+0007. Each adds two nullable columns to the `runs` table, `target_run_values_key` and
+`input_run_values_key`. The run store keeps each key of a run's handovers in a column of
+its own. Without the target column, the store drops `HandoverKeys.run_values`, so the
+worker writes no run values (decision 5). A replay of a workflow solve's idempotency key
+also raises `IdempotencyConflictError`. The input column keeps the same key of an input,
+which `Network.solve_into_handover` takes from its caller.
 
 ## Test plan
 
