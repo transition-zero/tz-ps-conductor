@@ -12,19 +12,28 @@ import {
 import { ExpressionLexer } from "./generated/ExpressionLexer";
 import {
 	ArgumentsContext,
+	ComparatorContext,
 	ExpressionParser,
 	FactorContext,
 	SenseContext,
 } from "./generated/ExpressionParser";
 import messages from "./generated/messages.json";
 
-/** `position` counts code points, as the API does. */
+/** A constraint compares two sides; a derived value is one expression. */
+export type ExpressionMode = "constraint" | "derived";
+
+/**
+ * `position` and `end` count code points, as the API does. `end` is just past what starts
+ * at `position`; `utf16Range` gives both in the textarea's units.
+ */
 export interface SyntaxRefusal {
 	message: string;
 	position: number;
+	end: number;
 }
 
 interface ExpectedEntry {
+	mode?: ExpressionMode;
 	includes?: string[];
 	tokens?: string[];
 	after?: string;
@@ -32,6 +41,7 @@ interface ExpectedEntry {
 }
 
 const END_TOKEN = "EOF";
+const AFTER_A_VALUE = new Set([END_TOKEN, "PLUS", "MINUS", "STAR", "SLASH"]);
 
 const SENSE_REFUSALS = new Map([
 	[ExpressionParser.GT, "strict_greater"],
@@ -78,7 +88,10 @@ class FirstErrorListener extends BaseErrorListener {
 	}
 }
 
-export function syntaxRefusal(text: string): SyntaxRefusal | undefined {
+export function syntaxRefusal(
+	text: string,
+	mode: ExpressionMode = "constraint",
+): SyntaxRefusal | undefined {
 	const stream = tokenStream(text);
 	const unreadable = lexicalRefusal(stream.getTokens());
 	if (unreadable !== undefined) {
@@ -89,15 +102,35 @@ export function syntaxRefusal(text: string): SyntaxRefusal | undefined {
 	const listener = new FirstErrorListener();
 	parser.addErrorListener(listener);
 	try {
-		const tree = parser.constraint();
-		return first([...refusalsIn(tree)]);
+		if (mode === "constraint") {
+			return first([...refusalsIn(parser.constraint())]);
+		}
+		const tree = parser.expression();
+		const inside = first([...refusalsIn(tree)]);
+		const following = stream.LT(1);
+		if (
+			inside !== undefined ||
+			following === null ||
+			following.type === Token.EOF
+		) {
+			return inside;
+		}
+		return syntaxError(
+			stream,
+			{
+				token: following,
+				expected: AFTER_A_VALUE,
+				tree,
+			},
+			mode,
+		);
 	} catch (error) {
 		if (!(error instanceof StopParse) || listener.error === undefined) {
 			throw error;
 		}
 		return first([
 			...refusalsIn(listener.error.tree),
-			syntaxError(stream, listener.error),
+			syntaxError(stream, listener.error, mode),
 		]);
 	}
 }
@@ -105,16 +138,16 @@ export function syntaxRefusal(text: string): SyntaxRefusal | undefined {
 function lexicalRefusal(tokens: Token[]): SyntaxRefusal | undefined {
 	for (const token of tokens) {
 		if (token.type === ExpressionLexer.UNREADABLE) {
-			return {
-				message: refusal("unreadable", { text: token.text ?? "" }),
-				position: token.start,
-			};
+			return tokenRefusal(
+				refusal("unreadable", { text: token.text ?? "" }),
+				token,
+			);
 		}
 		if (token.type === ExpressionLexer.OPEN_STRING) {
-			return {
-				message: refusal("open_string", { quote: token.text?.[0] ?? "" }),
-				position: token.start,
-			};
+			return tokenRefusal(
+				refusal("open_string", { quote: token.text?.[0] ?? "" }),
+				token,
+			);
 		}
 	}
 	return undefined;
@@ -131,32 +164,34 @@ function first(refusals: SyntaxRefusal[]): SyntaxRefusal | undefined {
 	);
 }
 
-// What the grammar takes but a constraint refuses: a strict or single-`=` sense, a
-// number too large to hold, and a second `over=` in one call.
+// What the grammar takes but an expression refuses: a strict or single-`=` sense, a
+// single-`=` comparison, a number too large to hold, and a second `over=` in one call.
 function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 	if (node instanceof SenseContext) {
 		const key =
 			node.start === null ? undefined : SENSE_REFUSALS.get(node.start.type);
 		if (key !== undefined && node.start !== null) {
-			yield { message: refusal(key), position: node.start.start };
+			yield tokenRefusal(refusal(key), node.start);
 		}
+	} else if (
+		node instanceof ComparatorContext &&
+		node.start?.type === ExpressionParser.ASSIGN
+	) {
+		yield tokenRefusal(refusal("single_equals"), node.start);
 	} else if (node instanceof FactorContext) {
 		const number = node.NUMBER();
 		if (number !== null && !Number.isFinite(Number(number.getText()))) {
-			yield {
-				message: refusal("number_too_large"),
-				position: number.symbol.start,
-			};
+			yield tokenRefusal(refusal("number_too_large"), number.symbol);
 		}
 	} else if (node instanceof ArgumentsContext) {
 		const [, second] = node
 			.argument()
-			.map((argument) => argument.OVER())
-			.filter((over) => over !== null);
+			.filter((argument) => argument.OVER() !== null);
 		if (second !== undefined) {
 			yield {
 				message: refusal("repeated_over"),
-				position: second.symbol.start,
+				position: second.start?.start ?? 0,
+				end: endOf(second),
 			};
 		}
 	}
@@ -173,6 +208,7 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 function syntaxError(
 	stream: CommonTokenStream,
 	error: FirstError,
+	mode: ExpressionMode,
 ): SyntaxRefusal {
 	const found = error.token;
 	const previous =
@@ -182,9 +218,20 @@ function syntaxError(
 			error.expected,
 			previous === undefined ? undefined : tokenName(previous),
 			found.type === Token.EOF ? undefined : (found.text ?? ""),
+			mode,
 		),
 		position: found.start,
+		end: found.stop + 1,
 	};
+}
+
+function tokenRefusal(message: string, token: Token): SyntaxRefusal {
+	return { message, position: token.start, end: token.stop + 1 };
+}
+
+/** Where the text of a parse node ends, in code points, past its last token. */
+export function endOf(node: ParserRuleContext): number {
+	return (node.stop?.stop ?? -1) + 1;
 }
 
 function tokenName(type: number): string {
@@ -198,10 +245,12 @@ function syntaxMessage(
 	expected: Set<string>,
 	previous: string | undefined,
 	found: string | undefined,
+	mode: ExpressionMode,
 ): string {
 	const { syntax } = messages;
 	const entry = (syntax.expected as ExpectedEntry[]).find(
 		(one) =>
+			(one.mode === undefined || one.mode === mode) &&
 			(one.includes === undefined ||
 				one.includes.every((name) => expected.has(name))) &&
 			(one.tokens === undefined ||

@@ -1,5 +1,5 @@
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import { readValue } from "./csv";
 
 // url token -> attribute -> component -> timestep index -> the text typed into it.

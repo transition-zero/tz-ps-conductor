@@ -40,7 +40,9 @@ try {
 		// only declaration files.
 		writeFileSync(join(OUTPUT, name), `// @ts-nocheck\n${source}`);
 	}
-	copyFileSync(join(GRAMMAR, "messages.json"), join(OUTPUT, "messages.json"));
+	for (const table of ["messages.json", "functions.json"]) {
+		copyFileSync(join(GRAMMAR, table), join(OUTPUT, table));
+	}
 } finally {
 	rmSync(scratch, { recursive: true, force: true });
 }

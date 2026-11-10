@@ -1,6 +1,16 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { skipToken, useQuery } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
+import {
+	getGetNetworkSeriesIndexQueryOptions,
+	getListNetworksQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
@@ -8,16 +18,6 @@ import { useAppForm } from "#/features/forms/app-form";
 import { readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { shortId } from "#/lib/short-id";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
-import {
-	getGetNetworkSeriesIndexQueryOptions,
-	getListNetworksQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Checkbox } from "#/ui/components/checkbox";
 import {
@@ -59,6 +59,7 @@ import {
 	VersionTextFields,
 } from "./series-save";
 import { Statistics } from "./series-statistics";
+import { trackSeriesWritten } from "./track-series";
 
 interface CopySeriesDialogProps {
 	network: Network;
@@ -167,6 +168,7 @@ function CopySeries({
 				if (outcome === "unchanged") {
 					toast("Nothing changed.");
 				} else if (outcome === "saved") {
+					trackSeriesWritten("series_edited", [type]);
 					toast.success(
 						`Copied ${source.attribute} of ${source.component} into ${attribute} of ${component}.`,
 					);

@@ -29,6 +29,26 @@ def passthrough(net: Network) -> Network:
 """
 
 
+_KEYWORDLESS_PARAMETER_STEPS = """\
+from tz_ps_workflow import Recovery, step
+
+
+@step(name="keywordless.add", version=1, recovery=Recovery.RECOMPUTE)
+def add(value: float, /, **amounts: float) -> float:
+    return value + sum(amounts.values())
+
+
+@step(name="keywordless.add_to_one", version=1, recovery=Recovery.RECOMPUTE)
+def add_to_one(value: float = 1.0, /, **amounts: float) -> float:
+    return value + sum(amounts.values())
+
+
+@step(name="keywordless.add_count", version=1, recovery=Recovery.RECOMPUTE)
+def add_count(value: float, *names: str, **amounts: float) -> float:
+    return value + len(names) + sum(amounts.values())
+"""
+
+
 @pytest.fixture
 def notebook_cell(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     """What a notebook cell defines, held on ``__main__`` as a notebook holds it."""
@@ -52,6 +72,15 @@ def build_step_module(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str], t
         return module
 
     return build
+
+
+@pytest.fixture
+def keywordless_steps(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> types.ModuleType:
+    """Steps whose ``**`` parameter can take a keyword with the name of a parameter that takes
+    no keyword."""
+    return build_step_module("keywordless_steps", _KEYWORDLESS_PARAMETER_STEPS)
 
 
 @pytest.fixture
@@ -118,6 +147,14 @@ def _write_module(site: Path, module: str, source: str) -> None:
         folder.mkdir(exist_ok=True)
         (folder / "__init__.py").touch()
     site.joinpath(*packages, f"{leaf}.py").write_text(source, encoding="utf-8")
+
+
+@pytest.fixture
+def set_recursion_limit() -> Iterator[Callable[[int], None]]:
+    """The limit is process-wide, so it is put back after the test."""
+    previous = sys.getrecursionlimit()
+    yield sys.setrecursionlimit
+    sys.setrecursionlimit(previous)
 
 
 @pytest.fixture(autouse=True)

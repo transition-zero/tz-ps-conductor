@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
+from tz_ps_datawarehouse import ReservedProjectError
 from tz_ps_models import RequiredStep, WorkflowRunRecord, WorkflowRunRequest, WorkflowRunStatus
 from tz_ps_ports import ObjectStore
 
@@ -74,8 +75,8 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
 def get_workflow_run(run_id: str) -> WorkflowRun:
     """A handle to a run that any process started, read from storage. It starts the durable
     runtime, so this process can continue an unfinished run. Raises
-    WorkflowRunNotFoundError. The values, the outputs and the node and pass statuses raise
-    the error of stored code that this process cannot parse, and the status reads still."""
+    WorkflowRunNotFoundError. The values, the outputs and the node and pass statuses raise the
+    error of stored code that this process cannot parse, and the status reads still."""
     get_runner()
     store = get_workflow_run_store()
     object_store = get_object_store()
@@ -97,7 +98,8 @@ def _load_contents(record: WorkflowRunRecord, object_store: ObjectStore) -> RunC
 def _validate_project(project: object) -> str:
     if not isinstance(project, str):
         raise TypeMismatchError(f"the run names the project {project!r}, which is not a str")
-    Project.get(project)
+    if Project.get(project).is_reserved:
+        raise ReservedProjectError(project)
     return project
 
 

@@ -1,5 +1,19 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
+import type { WorkflowRunGraphValues } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphValues";
+import type { WorkflowRunStatus } from "@tz-ps-composer/sdk/generated/model/workflowRunStatus";
+import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
+import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
+import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import {
+	getGetWorkflowRunGraphQueryKey,
+	getGetWorkflowRunGraphSuspenseQueryOptions,
+	getGetWorkflowRunSuspenseQueryOptions,
+	getListWorkflowRunNodesSuspenseQueryOptions,
+	getListWorkflowRunStepsSuspenseQueryOptions,
+	getWorkflowRunGraph,
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import type { ReactNode } from "react";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -8,20 +22,6 @@ import { Elapsed, RUN_POLL_MS } from "#/features/runs/run-status";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { fetchFresh } from "#/lib/fetch-fresh";
 import { formatCount, plural } from "#/lib/format-number";
-import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
-import type { WorkflowRunGraphValues } from "#/sdk/generated/model/workflowRunGraphValues";
-import type { WorkflowRunStatus } from "#/sdk/generated/model/workflowRunStatus";
-import type { WorkflowRunStepPage } from "#/sdk/generated/model/workflowRunStepPage";
-import type { WorkflowValue } from "#/sdk/generated/model/workflowValue";
-import type { WorkflowVariable } from "#/sdk/generated/model/workflowVariable";
-import {
-	getGetWorkflowRunGraphQueryKey,
-	getGetWorkflowRunGraphSuspenseQueryOptions,
-	getGetWorkflowRunSuspenseQueryOptions,
-	getListWorkflowRunNodesSuspenseQueryOptions,
-	getListWorkflowRunStepsSuspenseQueryOptions,
-	getWorkflowRunGraph,
-} from "#/sdk/generated/workflow-runs/workflow-runs";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
 	PageBody,

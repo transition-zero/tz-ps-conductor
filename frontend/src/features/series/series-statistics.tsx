@@ -1,5 +1,5 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { formatCount, formatNumber } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { seriesStatistics } from "./series-read";
 
 function shownStatistic(value: number | undefined): string {

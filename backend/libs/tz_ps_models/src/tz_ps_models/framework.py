@@ -4,7 +4,7 @@ import hashlib
 import json
 import warnings
 from abc import abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -16,6 +16,7 @@ from tz_ps_models.constraints import (
     QuantityMatchCount,
     list_syntax_problems,
 )
+from tz_ps_models.derived_values import DerivedValue, list_derived_syntax_problems
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
@@ -28,10 +29,13 @@ from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value
 
 if TYPE_CHECKING:
+    from tz_ps_expressions import ValueLookup
+
     from tz_ps_models.network import NetworkModel
 
 
 _frameworks: dict[str, Framework] = {}
+_NAME_KEY = "name"
 _discover: Callable[[], None] | None = None
 
 
@@ -183,6 +187,7 @@ class Framework(Protocol):
             "solve_options": self.solve_options.model_dump(mode="json"),
             "supports_constraints": self.supports_constraints,
             "constraint_vocabulary": self.constraint_vocabulary.model_dump(mode="json"),
+            "measure_keys": self.measure_keys,
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -223,6 +228,14 @@ class Framework(Protocol):
         client offers as completions. Empty for a framework that publishes none."""
         return ConstraintVocabulary()
 
+    @property
+    def measure_keys(self) -> Mapping[str, tuple[str, ...]]:
+        """The keys a run's measures may be grouped and filtered by besides a component's
+        type and name, each with the component fields it reads, the first one a component
+        holds. By default each filter key of ``constraint_vocabulary`` but ``name``, read
+        from the field of its own name."""
+        return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
+
     def check_constraints(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]
     ) -> list[ConstraintProblem]:
@@ -234,6 +247,23 @@ class Framework(Protocol):
         one, which finds what the shared grammar refuses.
         """
         return list_syntax_problems(constraints)
+
+    def list_derived_value_problems(
+        self, network: NetworkModel, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        """Every problem of ``derived_values`` on ``network``, with no refusal raised.
+
+        An override adds the framework's own checks of names, kinds and shapes to this
+        one, which finds what the shared grammar refuses and each measure the framework
+        does not provide.
+        """
+        return list_derived_syntax_problems(derived_values, self.name)
+
+    def find_value_lookup(self, network: NetworkModel) -> ValueLookup | None:
+        """What a derived value's calculation reads of the framework and of ``network``, a
+        model that may hold none of its series. None for a framework whose derived values
+        cannot be calculated yet."""
+        return None
 
     def count_constraint_matches(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]

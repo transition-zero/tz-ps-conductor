@@ -1,7 +1,7 @@
-import type { RunLogAttempt } from "#/sdk/generated/model/runLogAttempt";
-import type { RunLogLine } from "#/sdk/generated/model/runLogLine";
-import type { RunLogLineSource } from "#/sdk/generated/model/runLogLineSource";
-import { getGetRunLogMockHandler } from "#/sdk/generated/runs/runs.msw";
+import type { RunLogAttempt } from "@tz-ps-composer/sdk/generated/model/runLogAttempt";
+import type { RunLogLine } from "@tz-ps-composer/sdk/generated/model/runLogLine";
+import type { RunLogLineSource } from "@tz-ps-composer/sdk/generated/model/runLogLineSource";
+import { getGetRunLogMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { server } from "./server";
 
 // Answers as the API does: no `after` reads the last `limit` lines, and the log is

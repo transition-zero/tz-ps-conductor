@@ -3,6 +3,16 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
+import {
+	getListNetworksSuspenseQueryOptions,
+	getListNetworkVersionsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetProjectQueryKey,
+	getGetProjectSuspenseQueryOptions,
+	getListProjectsQueryKey,
+	useUpdateProject,
+} from "@tz-ps-composer/sdk/generated/projects/projects";
 import { toastProblem } from "#/features/forms/problem";
 import { NetworksGrid } from "#/features/networks/networks-grid";
 import {
@@ -14,16 +24,6 @@ import {
 	ProjectWorkflowRuns,
 	prefetchProjectWorkflowRuns,
 } from "#/features/workflow-runs/project-workflow-runs";
-import {
-	getListNetworksSuspenseQueryOptions,
-	getListNetworkVersionsQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetProjectQueryKey,
-	getGetProjectSuspenseQueryOptions,
-	getListProjectsQueryKey,
-	useUpdateProject,
-} from "#/sdk/generated/projects/projects";
 import { EditableText } from "#/ui/components/editable-text";
 import {
 	PageBody,

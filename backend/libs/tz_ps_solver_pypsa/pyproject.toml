@@ -11,6 +11,7 @@ requires-python = ">=3.13,<3.15"
 # pin: nothing is generated from it, unlike the exact pypsa pin the registry artefact is
 # built against.
 dependencies = [
+    "tz-ps-expressions",
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-pypsa",

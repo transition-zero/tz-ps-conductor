@@ -1,16 +1,16 @@
-import { http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import type { NodeStatus } from "#/sdk/generated/model/nodeStatus";
-import type { WorkflowRun } from "#/sdk/generated/model/workflowRun";
-import type { WorkflowRunGraph } from "#/sdk/generated/model/workflowRunGraph";
-import type { WorkflowRunNodes } from "#/sdk/generated/model/workflowRunNodes";
-import type { WorkflowRunStepPage } from "#/sdk/generated/model/workflowRunStepPage";
+import type { NodeStatus } from "@tz-ps-composer/sdk/generated/model/nodeStatus";
+import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
+import type { WorkflowRunGraph } from "@tz-ps-composer/sdk/generated/model/workflowRunGraph";
+import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
+import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunStepsMockHandler,
-} from "#/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
 import {
 	INFEASIBLE_REASON,
 	workflowRun,

@@ -79,12 +79,15 @@ Out of scope, and the milestone that adds it:
 - previews, and the deletion of step outputs: milestone 7;
 - the editor in the frontend: milestone 8.
 - a transformation language for the hosted GUI, raised in review on 2026-10-19: the grammar of
-  #913 with assignment, for example `Generator.p_nom[carrier="gas"] += 20`, used by a built-in
+  #913 with assignment, for example `Generator[carrier="gas"].p_nom += 20`, used by a built-in
   `transform` step. A person in the browser cannot install a step library, and the HTTP API
   does not accept Python, so this is how such a person would change a network beyond what
   `update_component` can do. The built-in `update_component` step, with `Set`, `Add` and
   `Scale`, is the first
   form of it. Not needed until the GUI is hosted.
+  (Note, 2026-11-08: the example uses the expression language's current spelling, with the
+  filter in a selection before the attribute; it was written as
+  `Generator.p_nom[carrier="gas"] += 20`, the spelling of the time.)
 - two servers on one storage root: milestone 5. Decision 29 makes the take-over of work
   ready for it, but the run store and the DBOS database must first move to PostgreSQL, and
   the object store to S3 or GCS;
