@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Final
 
 import pytest
-from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
+from tz_ps_models import ObjectKey, StepRecord, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, RUN_SECONDS, get_finished_run
 from tz_ps_workflow import (
     Branch,
@@ -15,8 +15,10 @@ from tz_ps_workflow import (
     LoopInput,
     OnLimit,
     Output,
+    StoredModuleNotFoundError,
     Var,
     Workflow,
+    WorkflowRun,
     get_workflow_run,
 )
 from tz_ps_workflow.graph import (
@@ -33,6 +35,8 @@ from tz_ps_workflow.graph import (
     list_pass_statuses,
 )
 from tz_ps_workflow.steps import update_component
+
+from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
 
 _NODE_STEPS = """\
 import threading
@@ -1090,3 +1094,78 @@ def test_a_pass_that_the_finished_when_test_ended_before_its_first_step_answers_
         PassState("count", (1,), NodeStatus.SUCCEEDED),
         PassState("count", (2,), NodeStatus.SUCCEEDED),
     ]
+
+
+def _keep_started_handle(run: WorkflowRun) -> WorkflowRun:
+    return run
+
+
+def _get_handle_by_run_id(run: WorkflowRun) -> WorkflowRun:
+    return get_workflow_run(run.run_id)
+
+
+_EACH_HANDLE = pytest.mark.parametrize(
+    "get_handle", [_keep_started_handle, _get_handle_by_run_id], ids=["started", "by-run-id"]
+)
+
+
+@_EACH_HANDLE
+def test_a_run_answers_the_status_of_each_node_and_each_pass(
+    steps: types.ModuleType, get_handle: Callable[[WorkflowRun], WorkflowRun]
+) -> None:
+    # Arrange
+    workflow = (
+        _start_workflow("raise-supply")
+        .add_step("first", steps.add_one, Var("start"))
+        .add_loop_until("raise-loop", body=_build_supply_body(steps), max_passes=10)
+        .add_condition(
+            "if-large",
+            Output("raise-loop") > 100.0,
+            then=Branch().add_step("halve", steps.add_one),
+            otherwise=Branch(),
+        )
+    )
+    run = get_handle(get_finished_run(workflow.run(project=RUN_PROJECT, start=2.0)))
+    first_pass_reason = "the supply 3.0 is below the load 5.0"
+    second_pass_reason = "the supply 4.0 is below the load 5.0"
+
+    # Act
+    node_states = run.list_node_statuses()
+    pass_states = run.list_pass_statuses()
+
+    # Assert
+    assert node_states == [
+        NodeState("first", "first", (), NodeStatus.SUCCEEDED),
+        NodeState("raise-loop", "raise-loop", (), NodeStatus.SUCCEEDED),
+        NodeState("raise-loop/1/solve", "solve", (1,), NodeStatus.INFEASIBLE, first_pass_reason),
+        NodeState("raise-loop/1/raise", "raise", (1,), NodeStatus.SUCCEEDED),
+        NodeState("raise-loop/2/solve", "solve", (2,), NodeStatus.INFEASIBLE, second_pass_reason),
+        NodeState("raise-loop/2/raise", "raise", (2,), NodeStatus.SUCCEEDED),
+        NodeState("raise-loop/3/solve", "solve", (3,), NodeStatus.SUCCEEDED),
+        NodeState("raise-loop/3/raise", "raise", (3,), NodeStatus.SKIPPED),
+        NodeState("if-large", "if-large", (), NodeStatus.SUCCEEDED),
+        NodeState("halve", "halve", (), NodeStatus.SKIPPED),
+    ]
+    assert pass_states == [
+        PassState("raise-loop", (1,), NodeStatus.INFEASIBLE, first_pass_reason),
+        PassState("raise-loop", (2,), NodeStatus.INFEASIBLE, second_pass_reason),
+        PassState("raise-loop", (3,), NodeStatus.SUCCEEDED),
+    ]
+
+
+def test_a_run_read_by_id_whose_stored_code_is_gone_raises_the_parser_error_for_its_statuses(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = _start_workflow("first").add_step("first", steps.add_one, Var("start"))
+    started = get_finished_run(workflow.run(project=RUN_PROJECT, start=1.0))
+    code_hash = get_workflow_run_store().get(started.run_id).request.code_hash
+    get_object_store().discard(ObjectKey(f"workflow-code/{code_hash}.py"))
+    run = get_workflow_run(started.run_id)
+
+    # Act / Assert
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    with pytest.raises(StoredModuleNotFoundError, match="holds no module under the run's code"):
+        run.list_node_statuses()
+    with pytest.raises(StoredModuleNotFoundError, match="holds no module under the run's code"):
+        run.list_pass_statuses()
