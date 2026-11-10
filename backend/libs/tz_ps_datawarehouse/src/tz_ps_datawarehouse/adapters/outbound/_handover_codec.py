@@ -17,7 +17,7 @@ from typing import Any
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, build_url
 from tz_ps_models import SERIES_COLUMNS, FloatArray, NetworkModel, SeriesIdentity
 from tz_ps_models.values import MetadataValue
-from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
+from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _WANTED_FROM_THE_PREVIOUS_VERSION,
@@ -111,24 +111,18 @@ def write_run_values_into_handover(source: StoredObject | None, target: NetworkH
     if destination is None:
         return
     try:
-        if not _copy_object(source, destination):
+        if source is not None and source.is_stored():
+            _write_copy(source, destination)
+        else:
             destination.discard()
     except Exception:
         target.discard()
         raise
 
 
-def _copy_object(source: StoredObject | None, destination: StoredObject) -> bool:
-    """Whether ``source`` held an object, which ``destination`` then holds too."""
-    if source is None:
-        return False
-    try:
-        stream = source.open_for_read()
-    except ObjectNotFoundError:
-        return False
-    with stream, destination.open_for_write() as written:
+def _write_copy(source: StoredObject, destination: StoredObject) -> None:
+    with source.open_for_read() as stream, destination.open_for_write() as written:
         shutil.copyfileobj(stream, written)
-    return True
 
 
 def _write_merged_series(
