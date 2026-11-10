@@ -317,6 +317,7 @@ A derived value can add up, average or count an output attribute over time. Deci
 - **How a reduction tells an energy from a power.** In the context of derived values over weighted snapshots, facing expressions that mix measures (already energy) with output attributes (power), we decided for an hours mark on each value, worked out by the check from the expression as units are, and neglected storing measures without the weighting (it reverses decision 6, and no one weighting fits `opex` or `revenue`), weighting attributes when they are read (per-snapshot `p` would show 3 times the dispatch) and refusing every mix (it refuses a correct revenue expression), to achieve sums, means and counts that match the solve and the constraints, accepting a new refusal for adding an energy to a power.
 - **Which weighting.** In the context of a reduction over time of an output attribute, facing PyPSA using `generators` for powers and flows and `objective` for prices, we decided for `generators` for every attribute except a bus `marginal_price`, which uses `objective`, and neglected `generators` for every attribute, to achieve PyPSA's own answers, accepting one rule that names a bus price.
 - **The mean of a measure.** In the context of `mean` over time of a measure, facing a measure already counted in hours, we decided for dividing by hours, and neglected dividing by snapshots, to achieve PyPSA's `groupby_time="mean"`, the mean power, accepting a change to a sub-issue 10 unit test.
+- **Money over time.** In the context of `mean` and `count` over time of `opex` and `revenue`, facing PyPSA weighting money by `objective` and charging a start-up or a shut-down once, however many hours its snapshot stands for, we decided for the `objective` weighting for money, with the start-ups and shut-downs in a mean of `opex` divided by the number of snapshots and worked out when the value is read, from the solved `start_up` and `shut_down` and their costs, and neglected the `generators` weighting for every measure (it misses PyPSA on any network whose two weightings differ) and storing that part of `opex` as a measure of its own (it changes the stored measures of sub-issues 5 and 6), to achieve PyPSA's `groupby_time="mean"` exactly, accepting that PyPSA's rule for `opex` is written in two places, the solver and `tz_ps_expressions`.
 - **`hours()`.** In the context of the `hours()` function the expressions design promises, facing that it does not exist yet, we decided for leaving it out of this epic, and neglected adding it now, to achieve a sub-issue that only fixes wrong answers, accepting that `hours()` waits for its own issue.
 - **A row's total.** In the context of the total of each row of a derived value, facing that the API adds power values with no weighting, we decided for working it out in `tz_ps_expressions`, and neglected keeping it in `tz_ps_http`, to achieve the same total from the Python API and from HTTP, accepting that the Python API's result gains a total.
 
@@ -883,7 +884,9 @@ Feature: Reductions over time count the hours each snapshot stands for
 
   A derived value can add up, average or count an output attribute over time.
   On a network whose snapshots stand for more than 1 hour, the result counts
-  those hours, as the solve and the custom constraints do.
+  those hours, as the solve and the custom constraints do. Money, opex and revenue,
+  counts the hours of the objective weighting and every other value the hours of the
+  generators weighting, as PyPSA's statistics do.
 
   Scenario: A sum over time of a power is an energy
     Given a project with the "three-hourly expansion" network
@@ -927,13 +930,29 @@ Feature: Reductions over time count the hours each snapshot stands for
     When the modeller solves the network
     Then the derived value "mean(marginal_price)" of bus "electricity" is PyPSA's for the "varying weightings" network
 
+  Scenario: A mean over time of revenue counts the objective weighting
+    Given a project with the "unequal weightings" network
+    When the modeller solves the network
+    Then the derived value "mean(revenue)" of generator "gas" is PyPSA's mean revenue of generator "gas"
+
+  Scenario: A mean over time of opex counts each start-up and shut-down once
+    Given a project with the "unequal weightings" network
+    When the modeller solves the network
+    Then the derived value "mean(opex)" of generator "gas" is PyPSA's mean opex of generator "gas"
+
+  Scenario: A count over time of money gives the hours of the objective weighting
+    Given a project with the "unequal weightings" network
+    When the modeller solves the network
+    Then the derived value "count(revenue)" of generator "gas" is 16 hours
+    And the derived value "count(p)" of generator "gas" is 24 hours
+
   Scenario: An energy and a power cannot be added
     Given a project with the "three-hourly expansion" network
     When the modeller solves the network
     Then the derived value "supply - p" of generator "wind" is refused, because it adds an energy to a power
 ```
 
-The reference values are PyPSA's own statistics on the templates built and solved as for sub-issue 5, with `round=0`: `supply()`, `revenue()` and `withdrawal()`, `supply(groupby_time="mean")` and `withdrawal(groupby_time="mean")`, and `prices(weighting="time")`. The count is the summed `generators` weighting, 13, because PyPSA has no count. "A sum over time of an energy times a price is counted once" passes before this sub-issue; it fails if every sum is weighted.
+The reference values are PyPSA's own statistics on the templates built and solved as for sub-issue 5, with `round=0`: `supply()`, `revenue()` and `withdrawal()`, `supply(groupby_time="mean")`, `withdrawal(groupby_time="mean")`, `revenue(groupby_time="mean")` and `opex(groupby_time="mean")`, and `prices(weighting="time")`. A count is the summed weighting that PyPSA's mean of the same value divides by, because PyPSA has no count: 13 hours on `varying weightings`, and on `unequal weightings` 16 for money and 24 for a power. "A sum over time of an energy times a price is counted once" passes before this sub-issue; it fails if every sum is weighted.
 
 ## Sub-issues
 
