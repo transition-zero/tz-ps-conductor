@@ -103,7 +103,7 @@ function FeedbackForm({
 	}
 
 	return (
-		<div className="flex flex-col">
+		<div className="flex w-96 flex-col p-1">
 			<div className="flex items-center gap-1.5 px-2 pt-1.5 pb-2.5">
 				<Button
 					variant="ghost"
@@ -146,7 +146,7 @@ function FeedbackForm({
 					onChange={(event) => setText(event.target.value)}
 					className="min-h-32 rounded-md border border-input bg-background px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
 				/>
-				<label className="flex w-fit cursor-pointer items-center gap-2 text-sm whitespace-nowrap text-foreground-secondary">
+				<label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-foreground-secondary">
 					<input
 						type="checkbox"
 						checked={withPage}
@@ -205,10 +205,14 @@ export function HelpMenu() {
 			<PopoverContent
 				align="end"
 				sideOffset={6}
-				className={kind ? "w-96" : "w-60"}
+				// Each view keeps its final width while the popup grows around it, so nothing rewraps.
+				className={cn(
+					"box-content overflow-hidden p-0",
+					kind ? "w-96" : "w-60",
+				)}
 			>
 				{kind === null ? (
-					<div className="flex flex-col">
+					<div className="flex w-60 flex-col p-1">
 						<Tooltip>
 							<TooltipTrigger
 								render={<button type="button" aria-disabled />}
