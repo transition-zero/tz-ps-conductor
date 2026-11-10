@@ -3,16 +3,40 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from tz_ps_workflow._comparisons import ORDER_OPERATORS, Comparison, Condition
+from tz_ps_workflow._comparisons import (
+    ORDER_OPERATORS,
+    Absolute,
+    Comparable,
+    Comparison,
+    Condition,
+    Division,
+    Subtraction,
+)
 from tz_ps_workflow._conditions import All, Any, Not
-from tz_ps_workflow._references import Reference
+from tz_ps_workflow._references import PassNumber, PassRead, Previous, Reference
 from tz_ps_workflow._scopes import Scope
 from tz_ps_workflow._types import build_type_text, is_assignable
 from tz_ps_workflow._values import validate_plain_value, validate_value_type
-from tz_ps_workflow.errors import TypeMismatchError
+from tz_ps_workflow.errors import (
+    PassReadOutsideLoopTestError,
+    PreviousNotRecordedError,
+    TypeMismatchError,
+)
 
 # Exact types, so a bool, which is an int, and an Enum of str have no order.
 _ORDERED_FAMILIES: Final = (frozenset({int, float}), frozenset({str}))
+_NUMBERS: Final = _ORDERED_FAMILIES[0]
+
+
+@dataclass(frozen=True)
+class ConditionScope:
+    """What a condition at ``place`` reads. ``recorded`` is None unless the condition is a
+    loop test, and then holds each RECORD step of its body, whose pass before
+    ``Previous(...)`` reads from its record."""
+
+    scope: Scope
+    place: str
+    recorded: frozenset[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -22,40 +46,89 @@ class _Side:
     is_reference: bool
 
 
-def validate_condition_types(scope: Scope, condition: Condition | Reference, place: str) -> None:
+def validate_condition_types(within: ConditionScope, condition: Condition | Reference) -> None:
     if isinstance(condition, Comparison):
-        _validate_comparison(scope, condition, place)
+        _validate_comparison(within, condition)
     elif isinstance(condition, All | Any):
         for joined in condition.conditions:
-            validate_condition_types(scope, joined, place)
+            validate_condition_types(within, joined)
     elif isinstance(condition, Not):
-        validate_condition_types(scope, condition.condition, place)
+        validate_condition_types(within, condition.condition)
     elif isinstance(condition, Reference):
-        _validate_bool_reference(scope, condition, place)
+        _validate_bool_reference(within, condition)
 
 
-def _validate_bool_reference(scope: Scope, reference: Reference, place: str) -> None:
-    reference_type = scope.get_reference_type(reference, place)
+def _validate_bool_reference(within: ConditionScope, reference: Reference) -> None:
+    reference_type = within.scope.get_reference_type(reference, within.place)
     if not is_assignable(reference_type, bool):
         raise TypeMismatchError(
-            f"{place} reads {build_type_text(reference_type)}, which is not bool"
+            f"{within.place} reads {build_type_text(reference_type)}, which is not bool"
         )
 
 
-def _validate_comparison(scope: Scope, comparison: Comparison, place: str) -> None:
-    left = _build_side(scope, comparison.left, place)
-    right = _build_side(scope, comparison.right, place)
+def _validate_comparison(within: ConditionScope, comparison: Comparison) -> None:
+    left = _build_side(within, comparison.left)
+    right = _build_side(within, comparison.right)
     if comparison.operator in ORDER_OPERATORS:
-        _validate_order(left, right, place)
+        _validate_order(left, right, within.place)
     else:
-        _validate_equality(left, right, place)
+        _validate_equality(left, right, within.place)
 
 
-def _build_side(scope: Scope, value: object, place: str) -> _Side:
-    if isinstance(value, Reference):
-        return _Side(value, scope.get_reference_type(value, place), is_reference=True)
-    validate_plain_value(value, place)
+def _build_side(within: ConditionScope, value: object) -> _Side:
+    if isinstance(value, Comparable):
+        return _Side(value, _get_operand_type(within, value), is_reference=True)
+    validate_plain_value(value, within.place)
     return _Side(value, type(value), is_reference=False)
+
+
+def _get_operand_type(within: ConditionScope, value: object) -> object:
+    if isinstance(value, Reference):
+        return within.scope.get_reference_type(value, within.place)
+    if isinstance(value, PassNumber | Previous):
+        return _get_pass_read_type(within, value)
+    if isinstance(value, Subtraction | Division):
+        left, right = (_get_number_type(within, side) for side in (value.left, value.right))
+        return int if isinstance(value, Subtraction) and left is right is int else float
+    if isinstance(value, Absolute):
+        return _get_number_type(within, value.value)
+    validate_plain_value(value, within.place)
+    return type(value)
+
+
+def _get_number_type(within: ConditionScope, value: object) -> object:
+    value_type = _get_operand_type(within, value)
+    if value_type not in _NUMBERS:
+        raise TypeMismatchError(
+            f"{within.place} does arithmetic on {build_type_text(value_type)}, and -, / and abs "
+            "take an int or a float"
+        )
+    return value_type
+
+
+def _get_pass_read_type(within: ConditionScope, read: PassRead) -> object:
+    if within.recorded is None:
+        raise PassReadOutsideLoopTestError(
+            f"{within.place} reads {build_pass_read_text(read)}, which only the test of a loop, "
+            "set_finished_when, can read"
+        )
+    if isinstance(read, PassNumber):
+        return int
+    read_type = within.scope.get_reference_type(read.reference, within.place)
+    if read.reference.step_id not in within.recorded:
+        raise PreviousNotRecordedError(
+            f"{within.place} reads {build_pass_read_text(read)}, and "
+            f"{read.reference.step_id!r} is not a RECORD step of the loop body, so its pass "
+            "before keeps no record"
+        )
+    return read_type
+
+
+def build_pass_read_text(read: PassRead) -> str:
+    if isinstance(read, PassNumber):
+        return "PassNumber()"
+    fields = "".join(f".{name}" for name in read.reference.attributes)
+    return f"Previous(Output({read.reference.step_id!r}){fields})"
 
 
 def _validate_order(left: _Side, right: _Side, place: str) -> None:

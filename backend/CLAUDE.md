@@ -1215,6 +1215,11 @@ above and stand as they are.
 - **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
   `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
   part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
+- **`LoopPass.previous` keeps its name, and so do `Not`, `All` and `Any` of
+  `tz_ps_workflow.three_valued`.** A generated module calls them in a loop test, as in
+  `previous_wind_mw = current_pass.previous("wind-mw")` and `if Not(change < tolerance):`,
+  so the test reads as the fluent test that it came from.
+  `tests/test_function_verbs.py` names each in `_EXCEPTIONS`.
 - **`bind_arguments` keeps its name.** It gives each argument of a step call under the name
   of its parameter, as `inspect.Signature.bind` does. But each entry of a `**` parameter
   comes under its own name. Decision 21 of

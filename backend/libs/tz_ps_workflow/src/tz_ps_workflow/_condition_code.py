@@ -1,36 +1,91 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from typing import Final
 
-from tz_ps_workflow._comparisons import Comparison, Condition
-from tz_ps_workflow._conditions import All, Any, Not
-from tz_ps_workflow._operation_layout import ConditionCode, Grouped, Operation
-from tz_ps_workflow._references import Reference
+from tz_ps_workflow._comparisons import Absolute, Comparison, Condition, Division, Subtraction
+from tz_ps_workflow._conditions import All, Any, Not, list_previous_reads
+from tz_ps_workflow._names import ABS_NAME, CURRENT_PASS_NAME, build_previous_name
+from tz_ps_workflow._operation_layout import Called, ConditionCode, Grouped, Operation
+from tz_ps_workflow._references import PassNumber, Previous, Reference
 from tz_ps_workflow._value_code import build_value_code
+
+_OPERATORS: Final[dict[type, str]] = {Subtraction: "-", Division: "/"}
+
+# How tightly each operator binds, as Python binds it; a value that is no arithmetic binds most.
+_PRECEDENCES: Final[dict[type, int]] = {Subtraction: 1, Division: 2}
+_ATOM: Final = 3
 
 
 def build_condition_code(condition: Condition | Reference) -> ConditionCode:
-    if isinstance(condition, Comparison):
-        sides = (build_value_code(condition.left), build_value_code(condition.right))
-        return Operation(condition.operator, sides)
-    if isinstance(condition, All | Any):
+    """A test that reads ``Previous(...)`` calls the three-valued ``Not``, ``All`` and ``Any``,
+    because Python's ``not``, ``and`` and ``or`` give no third value."""
+    is_three_valued = bool(list_previous_reads(condition))
+    return _ConditionWriter(is_three_valued).build(condition)
+
+
+@dataclass(frozen=True)
+class _ConditionWriter:
+    is_three_valued: bool
+
+    def build(self, condition: Condition | Reference) -> ConditionCode:
+        if isinstance(condition, Comparison):
+            sides = (_build_operand_code(condition.left), _build_operand_code(condition.right))
+            return Operation(condition.operator, sides)
+        if isinstance(condition, All | Any):
+            return self._build_join_code(condition)
+        if isinstance(condition, Not):
+            return self._build_negation_code(condition)
+        return build_value_code(condition)
+
+    def _build_join_code(self, condition: All | Any) -> ConditionCode:
+        if self.is_three_valued:
+            joined = tuple(self.build(operand) for operand in condition.conditions)
+            return Called(f"{type(condition).__name__}(", joined)
         operator = "and" if isinstance(condition, All) else "or"
-        return Operation(operator, tuple(map(_build_joined_code, condition.conditions)))
-    if isinstance(condition, Not):
-        return _build_negation_code(build_condition_code(condition.condition))
-    return build_value_code(condition)
+        return Operation(operator, tuple(map(self._build_joined_code, condition.conditions)))
+
+    def _build_joined_code(self, condition: Condition | Reference) -> ConditionCode:
+        """A join inside a join keeps its parentheses, so ``All(All(a, b), c)`` reads back as
+        written."""
+        code = self.build(condition)
+        return Grouped("(", code) if isinstance(condition, All | Any) else code
+
+    def _build_negation_code(self, condition: Not) -> ConditionCode:
+        code = self.build(condition.condition)
+        if self.is_three_valued:
+            return Called(f"{Not.__name__}(", (code,))
+        if isinstance(code, str):
+            return f"not {code}"
+        if isinstance(code, Grouped):
+            return replace(code, opening=f"not {code.opening}")
+        return Grouped("not (", code)
 
 
-def _build_joined_code(condition: Condition | Reference) -> ConditionCode:
-    """A join inside a join keeps its parentheses, so ``All(All(a, b), c)`` reads back as
-    written."""
-    code = build_condition_code(condition)
-    return Grouped("(", code) if isinstance(condition, All | Any) else code
+def _build_operand_code(value: object) -> ConditionCode:
+    if isinstance(value, Subtraction | Division):
+        return _build_arithmetic_code(value)
+    if isinstance(value, Absolute):
+        return Called(f"{ABS_NAME}(", (_build_operand_code(value.value),))
+    if isinstance(value, PassNumber):
+        return f"{CURRENT_PASS_NAME}.number"
+    if isinstance(value, Previous):
+        return build_previous_name(value.reference.step_id, value.reference.attributes)
+    return build_value_code(value)
 
 
-def _build_negation_code(code: ConditionCode) -> ConditionCode:
-    if isinstance(code, str):
-        return f"not {code}"
-    if isinstance(code, Grouped):
-        return replace(code, opening=f"not {code.opening}")
-    return Grouped("not (", code)
+def _build_arithmetic_code(value: Subtraction | Division) -> Operation:
+    """A run of one operator is one operation, as ruff splits it."""
+    operator = _OPERATORS[type(value)]
+    precedence = _PRECEDENCES[type(value)]
+    left = _build_bound_code(value.left, precedence)
+    right = _build_bound_code(value.right, precedence + 1)
+    is_run = isinstance(left, Operation) and left.operator == operator
+    leading = left.operands if isinstance(left, Operation) and is_run else (left,)
+    return Operation(operator, (*leading, right))
+
+
+def _build_bound_code(value: object, least_precedence: int) -> ConditionCode:
+    code = _build_operand_code(value)
+    is_looser = _PRECEDENCES.get(type(value), _ATOM) < least_precedence
+    return Grouped("(", code) if is_looser else code

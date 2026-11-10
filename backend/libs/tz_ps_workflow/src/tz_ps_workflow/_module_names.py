@@ -3,12 +3,24 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Final
 
-from tz_ps_workflow._graph import LoopStep, WorkflowGraph, iterate_loops, iterate_steps
+from tz_ps_workflow._comparisons import Absolute
+from tz_ps_workflow._condition_types import build_pass_read_text
+from tz_ps_workflow._conditions import iterate_condition_parts, list_previous_reads
+from tz_ps_workflow._graph import (
+    ConditionStep,
+    LoopStep,
+    WorkflowGraph,
+    iterate_loops,
+    iterate_steps,
+)
 from tz_ps_workflow._imports import iterate_imported_names
 from tz_ps_workflow._names import (
+    ABS_NAME,
+    CURRENT_PASS_NAME,
     LOOP_INPUT_NAME,
     build_output_name,
     build_pass_name,
+    build_previous_name,
     build_python_name,
 )
 from tz_ps_workflow.errors import ReservedNameError
@@ -41,6 +53,26 @@ def _iterate_module_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
         if isinstance(step, LoopStep):
             yield build_pass_name(step.step_id), f"the body of the loop {step.step_id!r}"
             yield LOOP_INPUT_NAME, "the input of a loop body"
+            yield CURRENT_PASS_NAME, "the pass of a loop body"
+            yield from _iterate_loop_test_names(step)
+    if any(isinstance(part, Absolute) for part in _iterate_condition_parts(graph)):
+        yield ABS_NAME, "the built-in abs, which a condition calls"
+
+
+def _iterate_loop_test_names(loop: LoopStep) -> Iterator[tuple[str, str]]:
+    for check in loop.finish_checks:
+        for read in list_previous_reads(check.condition):
+            name = build_previous_name(read.reference.step_id, read.reference.attributes)
+            yield name, f"{build_pass_read_text(read)} in the test of the loop {loop.step_id!r}"
+
+
+def _iterate_condition_parts(graph: WorkflowGraph) -> Iterator[object]:
+    for step in iterate_steps(graph.steps):
+        if isinstance(step, ConditionStep):
+            yield from iterate_condition_parts(step.condition)
+        elif isinstance(step, LoopStep):
+            for check in step.finish_checks:
+                yield from iterate_condition_parts(check.condition)
 
 
 def _validate_loop_keywords(graph: WorkflowGraph, loop: LoopStep) -> None:

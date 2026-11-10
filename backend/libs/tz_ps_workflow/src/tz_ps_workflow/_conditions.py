@@ -4,8 +4,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Final
 
-from tz_ps_workflow._comparisons import Comparison, Condition
-from tz_ps_workflow._references import Reference
+from tz_ps_workflow._comparisons import Arithmetic, Comparison, Condition, iterate_operand_parts
+from tz_ps_workflow._references import PassNumber, Previous, Reference
 from tz_ps_workflow.errors import UnsupportedConditionError
 
 _LEAST_JOINED: Final = 2
@@ -43,16 +43,34 @@ def validate_condition(condition: object, place: str) -> None:
 
 
 def iterate_condition_sides(condition: Condition | Reference) -> Iterator[object]:
-    """Each reference and plain value that the condition reads."""
+    """Each reference, pass read and plain value that the condition reads, also through its
+    arithmetic."""
+    parts = iterate_condition_parts(condition)
+    return (part for part in parts if not isinstance(part, Condition | Arithmetic))
+
+
+def iterate_condition_parts(condition: Condition | Reference) -> Iterator[object]:
+    """``condition``, and each part of it, each before the parts inside it."""
+    yield condition
     if isinstance(condition, Comparison):
-        yield from (condition.left, condition.right)
+        yield from (*iterate_operand_parts(condition.left), *iterate_operand_parts(condition.right))
     elif isinstance(condition, All | Any):
         for joined in condition.conditions:
-            yield from iterate_condition_sides(joined)
+            yield from iterate_condition_parts(joined)
     elif isinstance(condition, Not):
-        yield from iterate_condition_sides(condition.condition)
-    else:
-        yield condition
+        yield from iterate_condition_parts(condition.condition)
+
+
+def list_previous_reads(condition: Condition | Reference) -> list[Previous]:
+    """Each ``Previous(...)`` that the condition reads, once, in the order of its first read."""
+    parts = iterate_condition_parts(condition)
+    return list(dict.fromkeys(part for part in parts if isinstance(part, Previous)))
+
+
+def has_pass_read(condition: Condition | Reference) -> bool:
+    return any(
+        isinstance(part, PassNumber | Previous) for part in iterate_condition_parts(condition)
+    )
 
 
 def _validate_joined(

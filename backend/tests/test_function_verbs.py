@@ -33,6 +33,10 @@ _EXCEPTIONS = frozenset(
         "tz_ps_workflow._step:step",
         "tz_ps_workflow._loop_until:loop_until",
         "tz_ps_workflow._arguments:bind_arguments",
+        "tz_ps_workflow._loop_pass:LoopPass.previous",
+        "tz_ps_workflow.three_valued:All",
+        "tz_ps_workflow.three_valued:Any",
+        "tz_ps_workflow.three_valued:Not",
     }
 )
 # `make grammar` writes the expression parser here, named by the grammar's rules.

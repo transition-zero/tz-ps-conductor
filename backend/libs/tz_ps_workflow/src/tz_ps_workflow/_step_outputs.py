@@ -79,6 +79,12 @@ class StepOutputs:
         node = json.loads(record)[_VALUE]
         return _load_value(node, self._get_output_type(step_key))
 
+    def read_output_field(self, step_key: str, attributes: tuple[str, ...]) -> object:
+        """Loads the field alone, so a field of an output that holds a network reads no
+        handover. Raises StepOutputNotRecordedError when the step kept no output."""
+        node = json.loads(self._read_record(step_key))[_VALUE]
+        return _load_field(node, self._get_output_type(step_key), attributes)
+
     def _get_output_type(self, step_key: str) -> Any:
         # Only a step of this run's workflow keeps an output, and its last key part is its id.
         return self._output_types[step_key.rsplit("/", 1)[-1]]
@@ -203,6 +209,28 @@ def _load_value(node: JsonValue, output_type: Any) -> object:
         return _load_model(held, output_type)
     (plain,) = _build_adapter(output_type).validate_python((held,))
     return plain
+
+
+def _load_field(node: JsonValue, output_type: Any, attributes: tuple[str, ...]) -> object:
+    """Walks the model nodes to the field, and reads the rest of the path from the first node
+    that is not a model."""
+    for index, name in enumerate(attributes):
+        assert isinstance(node, Mapping)
+        ((kind, held),) = node.items()
+        if kind != _MODEL:
+            return _read_attributes(_load_value(node, output_type), attributes[index:])
+        assert isinstance(held, Mapping) and isinstance(held[_CLASS], str)
+        model_class = _get_model_class(held[_CLASS], output_type)
+        fields = held[_FIELDS]
+        assert isinstance(fields, Mapping)
+        node, output_type = fields[name], model_class.model_fields[name].annotation
+    return _load_value(node, output_type)
+
+
+def _read_attributes(value: object, attributes: tuple[str, ...]) -> object:
+    for name in attributes:
+        value = getattr(value, name)
+    return value
 
 
 def _load_model(node: Mapping[str, JsonValue], output_type: Any) -> BaseModel:

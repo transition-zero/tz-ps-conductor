@@ -9,7 +9,9 @@ from typing import Annotated, Final
 from tz_ps_models import NetworkRef
 
 from tz_ps_composer import Network
+from tz_ps_workflow import three_valued
 from tz_ps_workflow._frameworks import OfFramework
+from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._registry import (
     STEP_ENTRY_POINT_GROUP,
@@ -29,6 +31,7 @@ class ImportedName:
 
 FINISHED: Final = ImportedName("tz_ps_workflow", "Finished", Finished)
 NEXT_PASS: Final = ImportedName("tz_ps_workflow", "NextPass", NextPass)
+LOOP_PASS: Final = ImportedName("tz_ps_workflow", "LoopPass", LoopPass)
 # The parser reads a loop_until call by its name alone, so it needs no object.
 LOOP_UNTIL: Final = ImportedName("tz_ps_workflow", "loop_until", None)
 
@@ -39,11 +42,16 @@ _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
     "tz_ps_models": {"NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef)},
     "tz_ps_workflow": {
         "Finished": FINISHED,
+        "LoopPass": LOOP_PASS,
         "LoopResult": ImportedName("tz_ps_workflow", "LoopResult", LoopResult),
         "NextPass": NEXT_PASS,
         "OfFramework": ImportedName("tz_ps_workflow", "OfFramework", OfFramework),
         "OnLimit": ImportedName("tz_ps_workflow", "OnLimit", OnLimit),
         "loop_until": LOOP_UNTIL,
+    },
+    three_valued.__name__: {
+        function.__name__: ImportedName(three_valued.__name__, function.__name__, function)
+        for function in (three_valued.All, three_valued.Any, three_valued.Not)
     },
 }
 

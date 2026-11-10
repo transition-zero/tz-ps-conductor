@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from tz_ps_workflow._arguments import bind_arguments, find_input_name
-from tz_ps_workflow._comparisons import Comparison
+from tz_ps_workflow._comparisons import Absolute, Comparison, Division, Subtraction
 from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
@@ -17,8 +17,10 @@ from tz_ps_workflow._stored_runs import list_step_calls, read_run_code, read_run
 from tz_ps_workflow._values import build_written_fields
 
 __all__ = [
+    "Absolute",
     "Comparison",
     "ConditionStep",
+    "Division",
     "FinishCheck",
     "LoopStep",
     "NodeState",
@@ -26,6 +28,7 @@ __all__ = [
     "PassState",
     "Step",
     "StepCall",
+    "Subtraction",
     "Variable",
     "WorkflowGraph",
     "bind_arguments",

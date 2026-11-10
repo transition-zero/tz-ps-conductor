@@ -137,8 +137,9 @@ class WorkflowRunRequest(BaseModel):
 
 
 class WorkflowRunState(BaseModel):
-    """``note`` says why a run failed before any step could, for example because its stored
-    code is not generated code, or what a live run waits for."""
+    """``note`` says why a run failed where no step's row says it, for example because its
+    stored code is not generated code or a condition divides by zero, or what a live run waits
+    for."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

@@ -7,15 +7,17 @@ from tz_ps_workflow._comparisons import Equal, NotEqual
 from tz_ps_workflow._conditions import All, Any, Not
 from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._launch import get_workflow_run
+from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loop_until import loop_until
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
-from tz_ps_workflow._references import LoopInput, Output, Var
+from tz_ps_workflow._references import LoopInput, Output, PassNumber, Previous, Var
 from tz_ps_workflow._registry import StepDescription, list_steps
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow.errors import (
+    ConditionDivisionByZeroError,
     DuplicateStepError,
     DuplicateStepNameError,
     DuplicateStopConditionError,
@@ -31,6 +33,8 @@ from tz_ps_workflow.errors import (
     NotAStepError,
     NotGeneratedCodeError,
     NotOneNumberError,
+    PassReadOutsideLoopTestError,
+    PreviousNotRecordedError,
     ReservedNameError,
     StepNotFoundError,
     StepOutputNotRecordedError,
@@ -64,6 +68,7 @@ __all__ = [
     "All",
     "Any",
     "Branch",
+    "ConditionDivisionByZeroError",
     "DuplicateStepError",
     "DuplicateStepNameError",
     "DuplicateStopConditionError",
@@ -76,6 +81,7 @@ __all__ = [
     "LoopBody",
     "LoopInput",
     "LoopInputOutsideLoopError",
+    "LoopPass",
     "LoopResult",
     "MalformedNameError",
     "MissingAnnotationError",
@@ -90,6 +96,10 @@ __all__ = [
     "OfFramework",
     "OnLimit",
     "Output",
+    "PassNumber",
+    "PassReadOutsideLoopTestError",
+    "Previous",
+    "PreviousNotRecordedError",
     "Recovery",
     "ReservedNameError",
     "StepDescription",

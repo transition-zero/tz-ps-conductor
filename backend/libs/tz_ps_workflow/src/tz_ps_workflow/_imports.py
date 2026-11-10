@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from enum import Enum
 from typing import Final, TypeAlias
 
 from pydantic import BaseModel
 
+from tz_ps_workflow import three_valued
 from tz_ps_workflow._changes import AttributeChange
+from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._conditions import All, Any, Not, iterate_condition_parts, list_previous_reads
 from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._graph import (
     LoopStep,
@@ -16,11 +19,14 @@ from tz_ps_workflow._graph import (
     StepCall,
     Variable,
     WorkflowGraph,
+    has_loop_pass_read,
     iterate_step_values,
     iterate_steps,
 )
+from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._modules import find_public_module
+from tz_ps_workflow._references import Reference
 from tz_ps_workflow._type_code import iterate_annotation_imports
 from tz_ps_workflow._validation import build_loop_types
 from tz_ps_workflow._values import build_written_fields
@@ -32,6 +38,12 @@ ANNOTATED: Final = "Annotated"
 _TYPING_MODULE: Final = "typing"
 
 _WORKFLOW_MODULE: Final = "tz_ps_workflow"
+
+_THREE_VALUED: Final[dict[type, Callable[..., object]]] = {
+    All: three_valued.All,
+    Any: three_valued.Any,
+    Not: three_valued.Not,
+}
 _LOOP_NAMES: Final = ("Finished", "NextPass", "loop_until")
 
 
@@ -72,10 +84,27 @@ def _is_standard_module(module: str) -> bool:
 def _iterate_step_imports(step: Step) -> Iterator[tuple[str, str]]:
     if isinstance(step, StepCall):
         yield step.function.__module__, step.function.__name__
-    elif isinstance(step, LoopStep) and step.on_limit is not OnLimit.STOP:
-        yield from _iterate_value_imports(step.on_limit)
+    elif isinstance(step, LoopStep):
+        yield from _iterate_loop_step_imports(step)
     for value in iterate_step_values(step):
         yield from _iterate_value_imports(value)
+
+
+def _iterate_loop_step_imports(loop: LoopStep) -> Iterator[tuple[str, str]]:
+    if loop.on_limit is not OnLimit.STOP:
+        yield from _iterate_value_imports(loop.on_limit)
+    if has_loop_pass_read(loop):
+        yield from _iterate_type_import(LoopPass)
+    for check in loop.finish_checks:
+        if list_previous_reads(check.condition):
+            yield from _iterate_three_valued_imports(check.condition)
+
+
+def _iterate_three_valued_imports(condition: Condition | Reference) -> Iterator[tuple[str, str]]:
+    for part in iterate_condition_parts(condition):
+        if isinstance(part, All | Any | Not):
+            function = _THREE_VALUED[type(part)]
+            yield function.__module__, function.__name__
 
 
 def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
