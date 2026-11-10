@@ -3,11 +3,8 @@ through the real solver, on every warehouse kind."""
 
 from __future__ import annotations
 
-import json
-
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_models import (
     RESULTS_RUN_ID,
     ComponentKey,
@@ -21,29 +18,13 @@ from tz_ps_runner import JobStatus, SolveRun
 
 from tests.support.solved_values import values_of
 from tests.support.waits import wait_until
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_runner
+from tz_ps_composer.dependencies import get_runner
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
 FIX_CAPACITIES = "fix_optimal_capacities"
 
 FIX_DISPATCH = "fix_optimal_dispatch"
-
-
-@pytest.fixture(
-    params=[WarehouseKind.GIT, WarehouseKind.NON_VERSIONED, WarehouseKind.POSTGRESQL],
-    ids=lambda kind: kind.value,
-)
-def warehouse_kind(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> WarehouseKind:
-    kind: WarehouseKind = request.param
-    storage: dict[str, str] = {"warehouse_kind": kind.value}
-    if kind is WarehouseKind.POSTGRESQL:
-        storage["warehouse_url"] = request.getfixturevalue("postgresql_url")
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
-    clear_dependencies()
-    return kind
 
 
 @pytest.fixture

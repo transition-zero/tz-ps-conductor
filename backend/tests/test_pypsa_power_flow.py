@@ -8,7 +8,6 @@ import math
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_models import (
     OBJECTIVE,
     PF_MAX_ERROR,
@@ -19,35 +18,18 @@ from tz_ps_models import (
     Run,
     RunWarningType,
 )
+from tz_ps_pypsa.methods import PF
 from tz_ps_runner import JobStatus, SolveRun
 
 from tests.support.solved_values import values_of
 from tests.support.waits import wait_until
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_runner
+from tz_ps_composer.dependencies import get_runner
 from tz_ps_composer.measures_backfill import list_missing_measures
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
-PF = "pf"
-
 _BEYOND_THE_LINE = 5000.0
 """A load the line cannot carry at any voltage, so Newton-Raphson finds no solution."""
-
-
-@pytest.fixture(
-    params=[WarehouseKind.GIT, WarehouseKind.NON_VERSIONED, WarehouseKind.POSTGRESQL],
-    ids=lambda kind: kind.value,
-)
-def warehouse_kind(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> WarehouseKind:
-    kind: WarehouseKind = request.param
-    storage: dict[str, str] = {"warehouse_kind": kind.value}
-    if kind is WarehouseKind.POSTGRESQL:
-        storage["warehouse_url"] = request.getfixturevalue("postgresql_url")
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": storage}))
-    clear_dependencies()
-    return kind
 
 
 def _build_network(demand: list[float]) -> Network:
