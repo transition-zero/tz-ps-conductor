@@ -32,6 +32,7 @@ import {
 	type LucideIcon,
 	SearchIcon,
 } from "@/ui/icons";
+import { ScrollArea } from "@/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 import { useKeepsHistory } from "./keeps-history";
 import { useReadOnlyVersion } from "./read-only-version";
@@ -83,9 +84,9 @@ function Switcher({
 				>
 					{trigger}
 				</DropdownMenuTrigger>
-				<DropdownMenuContent className="w-80 rounded-menu border-0 p-2 shadow-menu">
+				<DropdownMenuContent className="flex w-80 flex-col rounded-menu border-0 p-2 shadow-menu">
 					{search !== undefined && (
-						<div className="flex h-10 items-center gap-2 rounded-md bg-background px-3">
+						<div className="flex h-10 shrink-0 items-center gap-2 rounded-md bg-background px-3">
 							<SearchIcon className="size-4 text-foreground-secondary" />
 							<Menu.Input
 								placeholder={search}
@@ -94,47 +95,58 @@ function Switcher({
 							/>
 						</div>
 					)}
-					<Menu.List className="-mx-2 mt-1.5 max-h-96 overflow-x-hidden overflow-y-auto px-2">
-						{groups.map((group, index) => (
-							<DropdownMenuGroup key={group.label}>
-								<DropdownMenuLabel
-									className={cn("px-3 pb-1.5", index === 0 ? "pt-2" : "pt-4")}
-								>
-									{group.label}
-								</DropdownMenuLabel>
-								{group.items}
-							</DropdownMenuGroup>
-						))}
+					<Menu.List className="mt-1.5 flex min-h-0 flex-col">
 						{groups.length > 0 && (
-							<DropdownMenuSeparator className="-mx-2 my-2" />
+							<>
+								<ScrollArea className="-mx-2 flex max-h-96 min-h-0 flex-col">
+									<div className="px-2">
+										{groups.map((group, index) => (
+											<DropdownMenuGroup key={group.label}>
+												<DropdownMenuLabel
+													className={cn(
+														"px-3 pb-1.5",
+														index === 0 ? "pt-2" : "pt-4",
+													)}
+												>
+													{group.label}
+												</DropdownMenuLabel>
+												{group.items}
+											</DropdownMenuGroup>
+										))}
+									</div>
+								</ScrollArea>
+								<DropdownMenuSeparator className="-mx-2 my-1.5" />
+							</>
 						)}
-						{footer.map(({ label, Icon, link }) =>
-							link ? (
-								<DropdownMenuItem
-									key={label}
-									label={label}
-									className="h-10 gap-3 rounded-menu-row px-3 font-medium"
-									render={link}
-								>
-									<Icon />
-									<span className="truncate">{label}</span>
-								</DropdownMenuItem>
-							) : (
-								<Tooltip key={label}>
-									<TooltipTrigger render={<div />}>
-										<DropdownMenuItem
-											label={label}
-											disabled
-											className="h-10 gap-3 rounded-menu-row px-3 font-medium"
-										>
-											<Icon />
-											<span className="truncate">{label}</span>
-										</DropdownMenuItem>
-									</TooltipTrigger>
-									<TooltipContent>{t`Coming soon`}</TooltipContent>
-								</Tooltip>
-							),
-						)}
+						<div className="shrink-0">
+							{footer.map(({ label, Icon, link }) =>
+								link ? (
+									<DropdownMenuItem
+										key={label}
+										label={label}
+										className="h-10 gap-3 rounded-menu-row px-3 font-medium"
+										render={link}
+									>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
+								) : (
+									<Tooltip key={label}>
+										<TooltipTrigger render={<div />}>
+											<DropdownMenuItem
+												label={label}
+												disabled
+												className="h-10 gap-3 rounded-menu-row px-3 font-medium"
+											>
+												<Icon />
+												<span className="truncate">{label}</span>
+											</DropdownMenuItem>
+										</TooltipTrigger>
+										<TooltipContent>{t`Coming soon`}</TooltipContent>
+									</Tooltip>
+								),
+							)}
+						</div>
 					</Menu.List>
 				</DropdownMenuContent>
 			</DropdownMenu>
