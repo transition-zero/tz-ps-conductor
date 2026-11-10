@@ -240,7 +240,8 @@ memory does not grow with the number of networks.
 The code uses Python's `sqlite3`, with WAL mode and a busy timeout, because a notebook or
 `seed` can write to a root that a server also serves. `PRAGMA user_version` holds the
 schema version of the file. When the number is not the one the code expects, the code
-deletes the file and builds it again. The file has no Alembic revisions.
+rebuilds the schema in the same `BEGIN IMMEDIATE` transaction that opened the file. It never
+deletes the file, because another process can hold it open. The file has no Alembic revisions.
 
 The file is a cache. Git can build each row again.
 
@@ -255,7 +256,7 @@ The file is a cache. Git can build each row again.
    transaction and under the record lock, as the mirror publish does. The write path
    already holds the document, so the counts cost no read. A run's version that loses its
    race does not move `current`, so it writes no row.
-2. **The page check.** Before a page answers, one `git rev-parse` call reads the refs of
+2. **The page check.** Before a page answers, one `for-each-ref` call reads the refs of
    the page's rows. If a row's sha is not the ref's, the code reads that network again
    through `cat-file --batch`, upserts the row, and runs the query again. So a page never
    answers a version that is not current.
