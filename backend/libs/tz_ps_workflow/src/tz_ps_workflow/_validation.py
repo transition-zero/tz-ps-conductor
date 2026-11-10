@@ -95,7 +95,7 @@ class _GraphCheck:
 
 def _validate_reference_arguments(scope: Scope, call: StepCall) -> None:
     for argument in iterate_bound_arguments(call):
-        place = argument.build_place(call)
+        place = call.build_argument_place(argument.name)
         if isinstance(argument.value, Reference):
             source = scope.get_reference_type(argument.value, place)
             _validate_reference_type(source, argument.annotation, f"{place} reads")
