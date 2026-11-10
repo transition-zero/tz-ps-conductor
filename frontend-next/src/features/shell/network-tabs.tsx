@@ -79,7 +79,7 @@ export function NetworkTabs() {
 	];
 
 	return (
-		<div className="flex h-tab-row items-center gap-1 border-b px-3">
+		<div className="flex h-11.5 items-center gap-1 border-b px-3">
 			<nav aria-label={t`Network`} className="flex h-full items-end gap-1">
 				{tabs.map(({ label, Icon, link }) => (
 					<TabLink key={label} {...link}>

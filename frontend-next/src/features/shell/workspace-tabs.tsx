@@ -7,7 +7,7 @@ export function WorkspaceTabs() {
 	return (
 		<nav
 			aria-label={t`Workspace`}
-			className="flex h-tab-row items-end gap-1 border-b px-3"
+			className="flex h-11.5 items-end gap-1 border-b px-3"
 		>
 			<TabLink to="/" activeOptions={{ exact: true }}>
 				<CustomHome className="size-4 shrink-0" strokeWidth={1.75} />

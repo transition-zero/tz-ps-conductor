@@ -46,7 +46,7 @@ export function HelpMenu() {
 				}
 			>
 				<LifeBuoyIcon
-					className="size-4 motion-safe:transition-transform motion-safe:duration-flourish motion-safe:ease-spring motion-safe:group-hover/help:rotate-45"
+					className="size-4 motion-safe:transition-transform motion-safe:duration-450 motion-safe:ease-spring motion-safe:group-hover/help:rotate-45"
 					strokeWidth={1.75}
 				/>
 			</PopoverTrigger>

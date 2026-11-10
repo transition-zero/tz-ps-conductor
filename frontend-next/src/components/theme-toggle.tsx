@@ -15,7 +15,7 @@ const ICONS: Record<Theme, LucideIcon> = {
 };
 
 const MOTION =
-	"motion-safe:transition-transform motion-safe:duration-flourish motion-safe:ease-spring";
+	"motion-safe:transition-transform motion-safe:duration-450 motion-safe:ease-spring";
 const HOVER: Record<Theme, string> = {
 	light:
 		"motion-safe:group-hover/theme:rotate-45 motion-safe:group-hover/theme:scale-106",

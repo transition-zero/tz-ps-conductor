@@ -11,7 +11,7 @@ export function TopBar() {
 	const { project, name } = useParams({ strict: false });
 
 	return (
-		<header className="flex h-shell-top shrink-0 items-center gap-4 border-b bg-card px-3">
+		<header className="sticky top-0 z-40 flex h-12 shrink-0 items-center gap-4 border-b bg-card/90 px-3 backdrop-blur-md">
 			<div className="@container flex min-w-0 flex-1 items-center gap-2">
 				<Link
 					to="/"
@@ -22,11 +22,11 @@ export function TopBar() {
 						<img
 							src={tzIcon}
 							alt=""
-							className="transition duration-base ease-standard motion-reduce:transition-none size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0 dark:brightness-0 dark:invert"
+							className="transition duration-200 ease-standard motion-reduce:transition-none size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0 dark:brightness-0 dark:invert"
 						/>
 						<HouseIcon
 							strokeWidth={1.75}
-							className="transition duration-base ease-standard motion-reduce:transition-none absolute size-4.5 scale-60 opacity-0 blur-xs group-hover/home:scale-100 group-hover/home:opacity-100 group-hover/home:blur-none group-focus-visible/home:scale-100 group-focus-visible/home:opacity-100 group-focus-visible/home:blur-none"
+							className="transition duration-200 ease-standard motion-reduce:transition-none absolute size-4.5 scale-60 opacity-0 blur-xs group-hover/home:scale-100 group-hover/home:opacity-100 group-hover/home:blur-none group-focus-visible/home:scale-100 group-focus-visible/home:opacity-100 group-focus-visible/home:blur-none"
 						/>
 					</span>
 					{project === undefined && (
