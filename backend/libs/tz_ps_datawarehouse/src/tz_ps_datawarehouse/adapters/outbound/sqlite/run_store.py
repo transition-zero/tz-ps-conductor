@@ -231,7 +231,9 @@ class SqliteRunStore(DurableRunStore):
         with self._engine.begin() as connection:
             if not _update_live_job(connection, job_id, values):
                 return report_refused_outcome(self._get_job(connection, job_id), outcome)
-            closing = RunClosing(outcome.is_success, output_version_id, measurements)
+            closing = RunClosing(
+                outcome.is_success, output_version_id, measurements, outcome.warnings
+            )
             connection.execute(_STATEMENTS.build_run_close(job_id, closing))
         logger.info("job %r finished %s", job_id, outcome.status.value)
         return RecordResult.APPLIED

@@ -37,6 +37,7 @@ from tz_ps_models import (
     ReferenceKind,
     ReferenceStrength,
     RunLogLine,
+    RunWarning,
     SeriesSupport,
     StepStatus,
     StorableText,
@@ -848,6 +849,7 @@ class Run(BaseModel):
     solve_seconds: float | None = None
     method: str
     solve_params: dict[str, JsonValue]
+    warnings: list[RunWarning]
 
 
 class RunPage(BaseModel):

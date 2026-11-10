@@ -253,6 +253,7 @@ export function run(id: string, overrides: Partial<Run> = {}): Run {
 		output_version_id: null,
 		method: "optimize",
 		solve_params: {},
+		warnings: [],
 		...overrides,
 	};
 }

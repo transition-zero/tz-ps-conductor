@@ -11,6 +11,7 @@ Feature: The methods a run of a network may take
     And the methods are listed in this order
       | name                   |
       | optimize               |
+      | pf                     |
       | fix_optimal_capacities |
       | fix_optimal_dispatch   |
     And method "optimize" is labelled "Optimize", needs nothing, writes "results" and has an objective
@@ -23,6 +24,14 @@ Feature: The methods a run of a network may take
     And method "fix_optimal_capacities" is described as "Each extendable capacity takes the optimum that run found, and stops being extendable, on a new version with no results."
     And method "fix_optimal_dispatch" is labelled "Fix optimal dispatch", needs "has_results", writes "inputs", has no objective and takes no options
     And method "fix_optimal_dispatch" is described as "Each set-point takes the dispatch that run found, on a new version with no results, ready for a power flow."
+
+  Scenario: PyPSA's power flow needs nothing, writes results, has no objective and takes its own options
+    Given a running API against an empty warehouse
+    When the methods of framework "pypsa" are read asking for descriptions
+    Then the API answers 200
+    And method "pf" is labelled "Power flow", needs nothing, writes "results" and has no objective
+    And method "pf" offers the options x_tol, use_seed, distribute_slack and slack_weights
+    And method "pf" is described as "Finds the voltages and the flows that the set-points give, by a full AC power flow at each timestep, and writes them onto a new version. A timestep that does not converge is named in a warning."
 
   @calliope
   Scenario: Calliope declares plan, its default method, which writes results with an objective

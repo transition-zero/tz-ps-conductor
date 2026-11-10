@@ -176,7 +176,7 @@ def test_the_fix_methods_are_listed_needing_results_and_writing_inputs() -> None
     methods = {method.name: method for method in get_runner().list_methods("pypsa")}
 
     # Assert
-    assert list(methods) == ["optimize", FIX_CAPACITIES, FIX_DISPATCH]
+    assert list(methods) == ["optimize", "pf", FIX_CAPACITIES, FIX_DISPATCH]
     for name in (FIX_CAPACITIES, FIX_DISPATCH):
         method = methods[name]
         assert method.preconditions == (MethodPrecondition.HAS_RESULTS,)

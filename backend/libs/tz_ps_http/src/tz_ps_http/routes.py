@@ -3613,6 +3613,7 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         solve_seconds=run.solve_seconds,
         method=run.method,
         solve_params=dict(run.solve_params),
+        warnings=list(run.warnings),
     )
 
 

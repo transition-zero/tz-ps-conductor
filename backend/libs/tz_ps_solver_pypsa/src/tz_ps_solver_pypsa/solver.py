@@ -15,6 +15,7 @@ from tz_ps_ports import (
     SolveRequest,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_pypsa.methods import PF
 from tz_ps_pypsa.solve_options import METHOD, PYPSA_SOLVE_OPTIONS, SOLVER, describe_method
 
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
@@ -86,10 +87,13 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         from tz_ps_solver_pypsa._fix_methods import is_fix_method, solve_fix
+        from tz_ps_solver_pypsa._power_flow import solve_power_flow
         from tz_ps_solver_pypsa.solve import solve_handover
 
         if is_fix_method(request.method):
             solve_fix(request, self._limits)
+        elif request.method == PF:
+            solve_power_flow(request, self._limits)
         else:
             solve_handover(request, self._limits, self._log_poll_seconds)
         return request.output_handover

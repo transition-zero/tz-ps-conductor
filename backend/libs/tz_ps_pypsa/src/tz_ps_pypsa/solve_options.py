@@ -188,3 +188,48 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
     )
 )
+
+
+X_TOL = "x_tol"
+USE_SEED = "use_seed"
+DISTRIBUTE_SLACK = "distribute_slack"
+SLACK_WEIGHTS = "slack_weights"
+
+PF_SLACK_WEIGHTS = ("p_set", "p_nom")
+"""PyPSA also takes ``p_nom_opt``, which a version a power flow solves need not hold, and
+refuses weights that are all zero."""
+
+PF_SOLVE_OPTIONS = SolveOptions(
+    options=(
+        SolveOption(
+            name=X_TOL,
+            value_type=SolveOptionType.NUMBER,
+            default=1e-6,
+            minimum=0,
+            description=(
+                "The largest power mismatch, in per unit, at which a timestep counts as converged."
+            ),
+        ),
+        _build_flag(
+            USE_SEED,
+            "Whether each timestep starts from the voltages the version holds, such as an "
+            "earlier power flow's, rather than from 1 per unit and 0 degrees.",
+        ),
+        _build_flag(
+            DISTRIBUTE_SLACK,
+            "Whether the slack is shared among the generators, rather than taken by the "
+            "slack generator alone.",
+        ),
+        SolveOption(
+            name=SLACK_WEIGHTS,
+            value_type=SolveOptionType.STRING,
+            default="p_set",
+            allowed_values=PF_SLACK_WEIGHTS,
+            description=(
+                "How the slack is shared: in proportion to each generator's set-point "
+                "(p_set) or its capacity (p_nom)."
+            ),
+            applies_when=(SolveOptionCondition(option=DISTRIBUTE_SLACK, values=(True,)),),
+        ),
+    )
+)
