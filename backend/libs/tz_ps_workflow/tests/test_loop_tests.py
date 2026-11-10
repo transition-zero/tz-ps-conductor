@@ -116,9 +116,23 @@ def _build_rows(passes: int) -> list[tuple[str, StepStatus]]:
         All(_LEVEL > 0.0, Previous(_LEVEL) < 1000.0),
         Any(_LEVEL < 0.0, Previous(_LEVEL) < 1000.0),
         Not(All(_LEVEL > 0.0, Previous(_LEVEL) > 1000.0)),
+        Not(Any(_LEVEL < 0.0, Previous(_LEVEL) > 1000.0)),
+        Not(Any(Previous(_LEVEL) > 1000.0, _LEVEL < 0.0)),
+        Not(Equal(Previous(_LEVEL), -1.0)),
         Previous(Output("reading").level) < Output("reading").level,
     ],
-    ids=["order", "not-equal", "not", "all", "any", "not-all", "field"],
+    ids=[
+        "order",
+        "not-equal",
+        "not",
+        "all",
+        "any",
+        "not-all",
+        "not-any",
+        "not-any-that-reads-the-pass-before-first",
+        "not-of-equal",
+        "field",
+    ],
 )
 def test_a_test_that_reads_the_pass_before_does_not_hold_in_pass_1(
     levels: types.ModuleType, test: object
@@ -137,6 +151,24 @@ def test_any_holds_in_pass_1_when_a_condition_that_reads_this_pass_holds(
     workflow = _build_levels_workflow(
         levels, Any(_LEVEL > 0.0, Previous(_LEVEL) > 1000.0), [10.0, 12.0]
     )
+
+    run = get_finished_run(workflow.run(project=RUN_PROJECT))
+
+    assert _list_loop_rows(run) == _build_rows(1)
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        Not(All(_LEVEL < 0.0, Previous(_LEVEL) > 1000.0)),
+        Not(All(Previous(_LEVEL) > 1000.0, _LEVEL < 0.0)),
+    ],
+    ids=["this-pass-first", "the-pass-before-first"],
+)
+def test_not_all_holds_in_pass_1_when_a_condition_that_reads_this_pass_is_false(
+    levels: types.ModuleType, test: object
+) -> None:
+    workflow = _build_levels_workflow(levels, test, [10.0, 12.0])
 
     run = get_finished_run(workflow.run(project=RUN_PROJECT))
 
