@@ -248,7 +248,9 @@ them is a review finding. Paths are under `src/`.
 | A network's runs, every page; the earlier succeeded run of a version's inputs with the same method and options, back to the version a method that writes inputs wrote | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
 | A field's description behind a help button beside its label | `useHelp` | `features/runs/solve-options-fields` |
 | A run's Method select, and why a method cannot run on a version | `RunMethodField`, `methodRefusal` | `features/runs/run-method-field` |
-| A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
+| A run's link to its results, to itself where its method writes inputs, or to its log; and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
+| A run's method as its network's framework declares it, and whether it writes results; the version a succeeded run wrote | `useRunMethod`, `useRunMethods`, `writesResults`; `writtenVersion` | `features/runs/run-method`, `solved` |
+| Whether a run is a power flow that did not converge at some timesteps, and its words | `isPartlyConverged`, `PARTLY_CONVERGED` | `features/runs/run-format` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
 | The project names to list, `<No Project>` only once its listing holds a network or while it is current | `shownProjectNames` | `features/projects/reserved-project` |

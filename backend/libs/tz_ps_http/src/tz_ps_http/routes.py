@@ -175,7 +175,7 @@ from tz_ps_http.results import (
     build_constraint_results,
     build_global_constraint_results,
     build_outputs,
-    get_objective,
+    find_objective,
 )
 from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
 
@@ -2300,7 +2300,7 @@ def get_network_results(
     return schemas.NetworkResults(
         version_id=info.version_id,
         authoring_run_id=info.authoring_run_id,
-        objective=get_objective(result, f"network {name!r} in project {holder.name!r}"),
+        objective=find_objective(result, f"network {name!r} in project {holder.name!r}"),
         snapshots=list(result.timesteps),
         outputs=outputs,
         constraints=build_constraint_results(result),
@@ -3433,7 +3433,7 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
     result = runner.get_result(run_id)
     return schemas.RunResults(
         run_id=run_id,
-        objective=get_objective(result, f"run {run_id!r}"),
+        objective=find_objective(result, f"run {run_id!r}"),
         snapshots=list(result.timesteps),
         outputs=build_outputs(result),
         constraints=build_constraint_results(result),

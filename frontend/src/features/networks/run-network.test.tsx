@@ -15,7 +15,7 @@ import {
 	getListNetworkMethodsMockHandler,
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { writeDraft } from "#/features/components/draft/store";
 import { writeSeriesDraft } from "#/features/series/series-draft-store";
 import { storeDraft, storedDraft } from "#/test/draft";
@@ -768,6 +768,67 @@ test("a run that finishes refreshes the network's version and toasts with a link
 	).toBeInTheDocument();
 	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
 	expect(screen.getByRole("button", { name: "Open run" })).toBeInTheDocument();
+});
+
+describe("a landing toast for a method with no objective", () => {
+	async function land(landing: Run) {
+		pollEveryTick();
+		let landed = false;
+		arrangeNetwork({ landed: () => landed });
+		const running = { ...RUNNING, method: landing.method };
+		server.use(
+			http.get("*/runs", () =>
+				HttpResponse.json(runPage(landed ? [landing] : [running])),
+			),
+		);
+		await renderWithRouter({ initialLocation: PAGE });
+		expect(await pill()).toHaveTextContent("Running");
+		landed = true;
+		await tick();
+	}
+
+	test("a power flow that did not converge everywhere names its method and warns", async () => {
+		// Arrange
+		const landing: Run = {
+			...SUCCEEDED,
+			method: "pf",
+			objective: null,
+			warnings: [
+				{
+					type: "pf-not-converged",
+					detail: "The power flow did not converge at 1 timestep: t2.",
+				},
+			],
+		};
+
+		// Act
+		await land(landing);
+
+		// Assert
+		expect(
+			await screen.findByText("Power flow finished · partly converged."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Open run" }),
+		).toBeInTheDocument();
+	});
+
+	test("a run that fixed capacities names its method", async () => {
+		// Arrange
+		const landing: Run = {
+			...SUCCEEDED,
+			method: "fix_optimal_capacities",
+			objective: null,
+		};
+
+		// Act
+		await land(landing);
+
+		// Assert
+		expect(
+			await screen.findByText("Fix optimal capacities finished."),
+		).toBeInTheDocument();
+	});
 });
 
 test("a run that lands on the component type page refreshes its components and toasts", async () => {
