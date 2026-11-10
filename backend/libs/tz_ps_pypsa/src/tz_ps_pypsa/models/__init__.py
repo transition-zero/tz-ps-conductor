@@ -746,6 +746,7 @@ component_types = (
                 unit="currency/MW\u00b2h",
                 default=0.0,
                 required=False,
+                default_rank=8,
                 group=ParameterGroup.COSTS,
             ),
             ParameterType(
@@ -848,7 +849,7 @@ component_types = (
                 unit="per unit",
                 default=0.0,
                 required=False,
-                default_rank=10,
+                default_rank=11,
                 group=ParameterGroup.OPERATION,
             ),
             ParameterType(
@@ -883,7 +884,7 @@ component_types = (
                 unit="per unit",
                 default=1,
                 required=False,
-                default_rank=9,
+                default_rank=10,
                 group=ParameterGroup.OPERATION,
             ),
             ParameterType(
@@ -1010,7 +1011,7 @@ component_types = (
                 default=1,
                 required=False,
                 curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
-                default_rank=8,
+                default_rank=9,
                 group=ParameterGroup.OPERATION,
             ),
             ParameterType(
