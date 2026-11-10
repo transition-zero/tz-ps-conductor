@@ -180,10 +180,10 @@ test.describe("the expression editor", () => {
 		test("colours an expression in the editor and in the constraints and statistics lists @visual", async ({
 			page,
 			request,
-		}, testInfo) => {
+		}) => {
 			// Arrange
 			const names = await iberia(request, {
-				project: uniqueName(testInfo, "Iberia"),
+				project: "Iberia",
 				network: "Iberia 2035",
 			});
 			await writeConstraints(request, names.project, names.network, [
