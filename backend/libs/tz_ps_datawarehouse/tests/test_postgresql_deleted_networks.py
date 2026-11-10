@@ -208,8 +208,35 @@ def test_the_job_removes_one_part_of_the_rows_on_each_run(
     # Assert
     after = count_rows(network_ids[DELETED])
     assert is_more_left
-    assert after["value"] == before["value"] - 1
+    assert sum(before.values()) - sum(after.values()) == 1
     assert after["network"] == 1
+
+
+def test_a_part_removes_no_more_than_its_limit_from_any_table(
+    persistence: Persistence,
+    jobs: ScheduledJobs,
+    network_ids: dict[NetworkKey, int],
+    count_rows: Callable[[int], dict[str, int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A row that each keyframe lists would otherwise take one keyframe row per keyframe."""
+    # Arrange
+    monkeypatch.setattr(_deleted_networks, "PART_ROW_COUNT", 1)
+    persistence.warehouse.networks.delete(DELETED)
+
+    # Act
+    removed: list[dict[str, int]] = []
+    before = count_rows(network_ids[DELETED])
+    while before["network"]:
+        jobs.run_scheduled_job(DELETED_NETWORKS_JOB)
+        after = count_rows(network_ids[DELETED])
+        removed.append({table: before[table] - after[table] for table in NETWORK_TABLES})
+        before = after
+
+    # Assert
+    *every_part_but_the_last, _ = removed
+    assert every_part_but_the_last
+    assert all(max(part.values()) == 1 for part in every_part_but_the_last)
 
 
 def test_the_job_answers_false_once_no_deleted_network_is_left(
