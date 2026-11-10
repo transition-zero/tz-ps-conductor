@@ -1,0 +1,126 @@
+/* An icon animates only as the direct child of the hovered link or button. */
+.icon-needle {
+	transform-origin: 12px 14px;
+}
+.icon-col-1,
+.icon-col-2,
+.icon-col-3 {
+	transform-origin: 0 17px;
+}
+.icon-col-1 {
+	--bob: 2.4;
+}
+.icon-col-2 {
+	--bob: 0.6;
+	animation-delay: 0.06s;
+}
+.icon-col-3 {
+	--bob: 1.35;
+	animation-delay: 0.12s;
+}
+.icon-sheet {
+	--flat: path(
+		"M3 4.5 L9 4.5 L15 4.5 L21 4.5 L21 19.5 L15 19.5 L9 19.5 L3 19.5 Z"
+	);
+}
+.icon-fold-a {
+	--flat: path("M9 4.5 L9 19.5");
+}
+.icon-fold-b {
+	--flat: path("M15 4.5 L15 19.5");
+}
+/* Each square ends where the next one starts, so the snap back is invisible. */
+.icon-tl {
+	--to: 11px 0;
+}
+.icon-tr {
+	--to: 0 11px;
+}
+.icon-br {
+	--to: -11px 0;
+}
+.icon-bl {
+	--to: 0 -11px;
+}
+.lucide-custom-folder {
+	transform-origin: 70% 80%;
+}
+.lucide-history path:nth-child(3) {
+	transform-origin: 12px 12px;
+}
+.lucide * {
+	transform-box: view-box;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:is(a, button):hover > svg {
+		.icon-needle {
+			animation: icon-needle 0.9s ease-in-out;
+		}
+		:is(.icon-sheet, .icon-fold-a, .icon-fold-b) {
+			animation: icon-unfold 1s ease-in-out;
+		}
+		.icon-col {
+			animation: icon-slide 0.7s ease-in-out;
+			--by: 3px 0;
+		}
+		.icon-row {
+			animation: icon-slide 0.7s ease-in-out 0.08s;
+			--by: 0 3px;
+		}
+		:is(.icon-col-1, .icon-col-2, .icon-col-3) {
+			animation-name: icon-bob;
+			animation-duration: 0.9s;
+			animation-timing-function: ease-in-out;
+		}
+		:is(.icon-tl, .icon-tr, .icon-br, .icon-bl) {
+			animation: icon-square 0.55s cubic-bezier(0.45, 0, 0.25, 1);
+		}
+		&.lucide-custom-folder {
+			animation: icon-tilt 0.5s ease-in-out;
+		}
+		&.lucide-history path:nth-child(3) {
+			animation: icon-turn-back 1.6s cubic-bezier(0.4, 0, 0.2, 1);
+		}
+	}
+}
+
+@keyframes icon-needle {
+	35% {
+		rotate: -70deg;
+	}
+	75% {
+		rotate: 18deg;
+	}
+}
+@keyframes icon-unfold {
+	40%,
+	60% {
+		d: var(--flat);
+	}
+}
+@keyframes icon-slide {
+	50% {
+		translate: var(--by);
+	}
+}
+@keyframes icon-bob {
+	45% {
+		scale: 1 var(--bob);
+	}
+}
+@keyframes icon-square {
+	to {
+		translate: var(--to);
+	}
+}
+@keyframes icon-tilt {
+	50% {
+		rotate: 8deg;
+	}
+}
+@keyframes icon-turn-back {
+	to {
+		rotate: -360deg;
+	}
+}
