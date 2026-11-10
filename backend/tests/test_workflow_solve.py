@@ -370,8 +370,6 @@ def test_a_run_that_the_engine_reads_from_the_store_solves_with_its_stored_solve
 
 
 def _submit_the_solve_before_targets_named_run_values(run_id: str) -> str:
-    """The input and the run of the step "solve" of ``run_id``, as a process before targets
-    named run values submitted them, solved to their end."""
     prefix = f"workflow-run/{run_id}/solve"
     network = Project.get("Demo").get_network("one-bus")
     network.write_handover(build_handover_keys(f"{prefix}/input"))
@@ -389,7 +387,6 @@ def _submit_the_solve_before_targets_named_run_values(run_id: str) -> str:
 def test_a_solve_step_that_meets_a_run_submitted_before_targets_named_run_values_takes_it(
     tmp_path: Path,
 ) -> None:
-    """After an upgrade, a step that an earlier process started runs again."""
     # Arrange
     _save_one_bus(gas_mw=200.0)
     kept = tmp_path / "kept.jsonl"

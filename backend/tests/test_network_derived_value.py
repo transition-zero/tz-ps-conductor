@@ -62,8 +62,6 @@ def solved_wind_network() -> Network:
 
 @pytest.fixture
 def handover_solved_wind_network() -> Network:
-    """The wind network solved into a target that names run values, as a workflow solve
-    gives it."""
     run = _build_wind_network().solve_into_handover(
         input=build_handover_keys("workflow-run/run-1/solve/input"), target=_SOLVED_KEYS
     )
