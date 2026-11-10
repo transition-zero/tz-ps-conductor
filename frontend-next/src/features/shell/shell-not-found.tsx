@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/ui/button";
 import {
 	Empty,
@@ -44,11 +45,10 @@ export function ShellNotFound() {
 			<EmptyContent>
 				<Link
 					to="/"
-					className={buttonVariants({
-						variant: "outline",
-						size: "lg",
-						className: "bg-card",
-					})}
+					className={cn(
+						buttonVariants({ variant: "outline", size: "lg" }),
+						"bg-card",
+					)}
 				>
 					{t`Go to Home`}
 				</Link>
