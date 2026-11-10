@@ -127,6 +127,7 @@ export function ConstraintCells({
 			</SheetHeader>
 			<div className="min-h-0 overflow-auto px-4 pb-4">
 				<ShapedGrid
+					aria-label={name}
 					dimensions={binding.dimensions}
 					timesteps={timesteps}
 					columns={columns}

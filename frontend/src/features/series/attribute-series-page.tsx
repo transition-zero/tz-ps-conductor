@@ -906,6 +906,7 @@ function SeriesSetBoard({
 						)}
 						<div className="flex min-h-72 flex-1 flex-col">
 							<DataGrid
+								aria-label="Series"
 								key={`${project}/${name}/${type}/${attribute}`}
 								columns={columns}
 								rows={rows}

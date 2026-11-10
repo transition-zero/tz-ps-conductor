@@ -149,7 +149,7 @@ test("under a base path, the current version's id redirects to the tab under the
 	);
 });
 
-test("a version that answers 404 shows Not found inside the shell", async () => {
+test("a version that answers 404 shows Page not found inside the shell", async () => {
 	// Arrange
 	server.use(
 		http.get(
@@ -163,13 +163,13 @@ test("a version that answers 404 shows Not found inside the shell", async () => 
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Not found" }),
+		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 	expect(screen.queryByRole("heading", { name: "Map" })).toBeNull();
 });
 
-test("a network that answers 404 shows Not found inside the shell", async () => {
+test("a network that answers 404 shows Page not found inside the shell", async () => {
 	// Arrange
 	server.use(http.get("*/projects/:project/networks/:name", notFound));
 
@@ -178,18 +178,18 @@ test("a network that answers 404 shows Not found inside the shell", async () => 
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Not found" }),
+		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
 
-test("a URL that is no page shows Not found inside the shell", async () => {
+test("a URL that is no page shows Page not found inside the shell", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: "/nowhere" });
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", { name: "Not found" }),
+		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
@@ -276,4 +276,14 @@ test("History on its own page is the one tab selected", async () => {
 	// Assert
 	expect(await screen.findByRole("heading", { name: "History" })).toBeVisible();
 	expect(selectedTabs()).toEqual(["History"]);
+});
+
+test("the not-found's Go to Home leads home", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: "/nowhere" });
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Go to Home" }),
+	).toHaveAttribute("href", "/");
 });
