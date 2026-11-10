@@ -409,6 +409,7 @@ function MeasuresTable({ comparison }: { comparison: RunComparison }) {
 	}
 	return (
 		<ValuesGrid
+			aria-label="Measures"
 			columns={columns}
 			rows={rows}
 			rowId={comparedRowId}
@@ -517,6 +518,7 @@ function DerivedValues({ comparison }: { comparison: RunComparison }) {
 	return (
 		<div className="flex flex-col gap-4">
 			<ValuesGrid
+				aria-label="Derived values"
 				columns={columns}
 				rows={rows}
 				rowId={comparedRowId}
@@ -597,6 +599,7 @@ function OverTime({
 				</span>
 			</h3>
 			<ShapedGrid
+				aria-label={value.name}
 				dimensions={dimensions}
 				timesteps={timesteps}
 				columns={columns}
