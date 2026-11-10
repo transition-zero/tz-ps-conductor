@@ -25,6 +25,7 @@ from tz_ps_workflow import (
 )
 
 _LEVEL_STEPS = """\
+import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from tz_ps_workflow import Recovery, step
@@ -60,6 +61,16 @@ def read(level: float) -> Reading:
 @step(name="levels.divide", version=1, recovery=Recovery.RECOMPUTE)
 def divide(level: float, by: float) -> float:
     return level / by
+
+
+@step(name="levels.zero-level", version=1)
+def zero_level(passed: int) -> float:
+    return np.float64(passed) * 0.0
+
+
+@step(name="levels.zero-count", version=1, recovery=Recovery.RECOMPUTE)
+def zero_count(passed: int) -> int:
+    return np.int64(passed) * 0
 """
 
 _LEVEL = Output("level")
@@ -264,6 +275,28 @@ def test_a_division_by_zero_in_a_condition_fails_the_run_naming_the_condition(
             Output("first") / Var("zero") > 1.0,
             then=Branch().add_step("higher", levels.count, Output("first")),
             otherwise=Branch(),
+        )
+    )
+
+    run = get_finished_run(workflow.run(project=RUN_PROJECT))
+
+    assert str(run.get_status()) == "failed, the condition 'if-high' divides by zero"
+    assert list_step_keys_and_statuses(run) == [("first", StepStatus.SUCCEEDED)]
+
+
+@pytest.mark.parametrize("step_name", ["zero_level", "zero_count"])
+def test_a_division_by_a_numpy_zero_that_a_step_gives_fails_the_run_naming_the_condition(
+    levels: types.ModuleType, step_name: str
+) -> None:
+    workflow = (
+        Workflow("levels")
+        .add_variable("start", int, default=1)
+        .add_step("first", getattr(levels, step_name), Var("start"))
+        .add_condition(
+            "if-high",
+            Var("start") / Output("first") > 1.0,
+            then=Branch().add_step("higher", levels.count, Var("start")),
+            otherwise=Branch().add_step("lower", levels.keep, Var("start")),
         )
     )
 

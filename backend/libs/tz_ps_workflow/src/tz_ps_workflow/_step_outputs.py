@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import numbers
 import pkgutil
 import types
 from collections.abc import Iterator, Mapping
@@ -85,6 +86,11 @@ class StepOutputs:
         node = json.loads(self._read_record(step_key))[_VALUE]
         return _load_field(node, self._get_output_type(step_key), attributes)
 
+    def normalise_output(self, step_key: str, output: object) -> object:
+        """A number of another type, such as numpy's, becomes the ``float`` or ``int`` that the
+        step declares, as a replay reads it, so that a division by it in a condition raises."""
+        return _normalise_number(output, self._get_output_type(step_key))
+
     def _get_output_type(self, step_key: str) -> Any:
         # Only a step of this run's workflow keeps an output, and its last key part is its id.
         return self._output_types[step_key.rsplit("/", 1)[-1]]
@@ -100,6 +106,16 @@ class StepOutputs:
 
     def _build_prefix(self, step_key: str) -> str:
         return f"{build_step_prefix(self._run_id, step_key)}/{_RECORDED}"
+
+
+def _normalise_number(value: object, output_type: object) -> object:
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return value
+    if output_type is float:
+        return float(value)
+    if output_type is int and isinstance(value, numbers.Integral):
+        return int(value)
+    return value
 
 
 def _build_adapter(output_type: Any) -> TypeAdapter[tuple[Any]]:

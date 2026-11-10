@@ -118,7 +118,7 @@ class _ActiveRun:
             raise StepExitedError(message) from error
         self._record_step_ended(step_key, output)
         await write_steps()
-        return output
+        return self.outputs.normalise_output(step_key, output)
 
     async def _validate_not_cancelled(self, step_key: str) -> None:
         """A step that runs when the cancel comes, such as a solve, runs to its end and keeps
