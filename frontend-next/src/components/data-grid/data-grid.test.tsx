@@ -564,8 +564,12 @@ test("a column filter speaks the active locale, not AG Grid's English", async ()
 	);
 
 	// Assert
+	// AG Grid builds the filter popup asynchronously; on a loaded CI runner it outlasts
+	// findBy's 1s default.
 	const popup = await screen.findByTestId(
 		gridTestId.textFilterInstanceInput({ source: "column-filter" }),
+		{},
+		{ timeout: 5000 },
 	);
 	expect(popup).toHaveAttribute("placeholder", "Traduit");
 	expect(document.body).not.toHaveTextContent("Contains");
