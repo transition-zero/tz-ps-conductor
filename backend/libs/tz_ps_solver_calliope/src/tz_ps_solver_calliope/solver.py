@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 
 from tz_ps_calliope import FRAMEWORK_NAME
+from tz_ps_calliope.methods import FIX_OPTIMAL_CAPACITIES
 from tz_ps_ports import (
     MeasuresRequest,
     MeasuresWriter,
@@ -31,9 +32,13 @@ class CalliopeSolver(Solver, MeasuresWriter):
     def solve(self, request: SolveRequest) -> NetworkHandover:
         # Imported here so that discovering the entry point and asking whether the solver
         # is provisioned import neither Calliope nor DuckDB.
+        from tz_ps_solver_calliope._fix_capacities import solve_fix
         from tz_ps_solver_calliope.solve import solve_handover
 
-        solve_handover(request, self._limits)
+        if request.method == FIX_OPTIMAL_CAPACITIES:
+            solve_fix(request, self._limits)
+        else:
+            solve_handover(request, self._limits)
         return request.output_handover
 
     def write_measures(self, request: MeasuresRequest) -> None:

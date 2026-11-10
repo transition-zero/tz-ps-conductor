@@ -13,6 +13,7 @@ from tz_ps_models import (
     DerivedValue,
     NetworkModel,
     QuantityMatchCount,
+    RunMethod,
     SolveOptions,
     StandardType,
 )
@@ -27,6 +28,7 @@ from tz_ps_pypsa.constraint_check import (
 )
 from tz_ps_pypsa.constraint_forms import NetworkLookup
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
+from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.parameters import list_parameter_types
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
@@ -51,6 +53,10 @@ class PyPSAFramework(Framework):
     @property
     def solve_options(self) -> SolveOptions:
         return PYPSA_SOLVE_OPTIONS
+
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return PYPSA_METHODS
 
     @property
     def supports_constraints(self) -> bool:
