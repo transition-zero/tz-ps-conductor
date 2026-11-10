@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -1529,7 +1529,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
         """The commit's stored network document, with no partition extracted."""
         content = self._reads.read_blob_at_path(commit_sha, f"{name_segment}.json")
-        document: dict[str, Any] = json.loads(content)
+        try:
+            document: dict[str, Any] = json.loads(content)
+        except json.JSONDecodeError as unreadable:
+            raise_logged(
+                logger,
+                CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
+                unreadable,
+            )
         return document
 
     def list_run_value_names(
@@ -1841,14 +1848,15 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def list_summaries(
         self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
     ) -> NetworkSummaryPage:
-        summaries = (build_network_summary(record) for record in self._read_records(None))
+        records = self._read_readable_records(None)
+        summaries = (build_network_summary(record) for record in records)
         return build_summary_page(summaries, order, limit=limit, offset=offset)
 
     def read_records_in_project(self, project: str) -> list[NetworkRecord]:
         return self._read_records(project)
 
     def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
-        return build_project_tallies(self._read_records(project))
+        return build_project_tallies(self._read_readable_records(project))
 
     def _read_records(self, project: str | None) -> list[NetworkRecord]:
         tips = self._read_current_tips(project)
@@ -1858,6 +1866,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
         logger.debug("listed network records for project %r: %d found", project, len(records))
         return records
+
+    def _read_readable_records(self, project: str | None) -> list[NetworkRecord]:
+        return sorted(self._iterate_readable_records(project), key=lambda record: record.key)
+
+    def _iterate_readable_records(self, project: str | None) -> Iterator[NetworkRecord]:
+        for segment, sha in self._read_current_tips(project):
+            try:
+                yield self._read_record_at_commit(segment, sha)
+            except CorruptRecordError as unreadable:
+                logger.warning("left network %s out of the listing: %s", unreadable.at, unreadable)
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         """One blob read per network: a record's creation time and version metadata cost

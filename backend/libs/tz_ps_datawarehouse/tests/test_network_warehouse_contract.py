@@ -8,6 +8,7 @@ on, so neither drifts.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import time
@@ -2624,3 +2625,28 @@ def test_list_summaries_answers_the_summary_fields(
 
 def test_list_summaries_of_an_empty_warehouse(networks: NetworkWarehouse) -> None:
     assert networks.list_summaries(limit=50) == NetworkSummaryPage(items=(), total=0)
+
+
+def test_list_summaries_leaves_out_an_unreadable_network(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    corrupt_a_network: Callable[[NetworkKey], None],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    tools = _Tools(networks, projects, lambda run_id: None, lambda **_: None, False)
+    _add_network(tools, "acme", "baseline")
+    _add_network(tools, "acme", "central")
+    corrupt_a_network(NetworkKey("acme", "baseline"))
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        page = networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey("acme", "central")]
+    assert page.total == 1
+    assert any(
+        record.levelno == logging.WARNING and "left network" in record.getMessage()
+        for record in caplog.records
+    )

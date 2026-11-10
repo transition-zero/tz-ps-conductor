@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
@@ -961,3 +961,21 @@ def test_a_network_added_during_a_rename_waits_then_finds_the_project_gone(
         with pytest.raises(ProjectNotFoundError):
             adding.result(timeout=_HELD_SECONDS)
     assert networks.list("zenith") == [RENAMED_BASELINE, RENAMED_PEAK]
+
+
+def test_project_count_leaves_out_an_unreadable_network(
+    projects: ProjectWarehouse,
+    networks: NetworkWarehouse,
+    corrupt_a_network: Callable[[NetworkKey], None],
+) -> None:
+    # Arrange
+    projects.create(ProjectModel(name="acme"))
+    networks.add(_network("acme", "baseline"), "create network")
+    networks.add(_network("acme", "central"), "create network")
+    corrupt_a_network(NetworkKey("acme", "baseline"))
+
+    # Act
+    found = projects.get("acme")
+
+    # Assert
+    assert found.network_count == 1

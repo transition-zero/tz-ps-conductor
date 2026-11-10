@@ -1084,14 +1084,15 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def list_summaries(
         self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
     ) -> NetworkSummaryPage:
-        summaries = (build_network_summary(record) for record in self._read_records(None))
+        records = self._read_readable_records(None)
+        summaries = (build_network_summary(record) for record in records)
         return build_summary_page(summaries, order, limit=limit, offset=offset)
 
     def read_records_in_project(self, project: str) -> list[NetworkRecord]:
         return self._read_records(project)
 
     def read_project_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
-        return build_project_tallies(self._read_records(project))
+        return build_project_tallies(self._read_readable_records(project))
 
     def _read_records(self, project: str | None) -> list[NetworkRecord]:
         records = sorted(
@@ -1100,6 +1101,19 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
         logger.debug("listed network records for project %r: %d found", project, len(records))
         return records
+
+    def _read_readable_records(self, project: str | None) -> list[NetworkRecord]:
+        return sorted(self._iterate_readable_records(project), key=lambda record: record.key)
+
+    def _iterate_readable_records(self, project: str | None) -> Iterator[NetworkRecord]:
+        """Leaves out a record deleted since the scan, and one that cannot be read."""
+        for path in self._list_record_paths(project):
+            try:
+                yield self._read_record(path)
+            except FileNotFoundError:
+                continue
+            except CorruptRecordError as unreadable:
+                logger.warning("left network %s out of the listing: %s", unreadable.at, unreadable)
 
     def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         name = None if project is None else get_project_name(project)

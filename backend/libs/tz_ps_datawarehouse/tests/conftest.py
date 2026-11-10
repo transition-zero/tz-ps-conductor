@@ -32,6 +32,12 @@ from tz_ps_datawarehouse import (
     build_workflow_run_store,
 )
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_network_record_path,
+    encode_project_segment,
+    encode_segment,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
@@ -80,7 +86,7 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
 )
-from tz_ps_models import RUN_VALUES_COLUMNS, NetworkStatus, ObjectKey
+from tz_ps_models import RUN_VALUES_COLUMNS, NetworkKey, NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
@@ -384,6 +390,10 @@ class _Warehouses(NamedTuple):
     keeps_run_values: bool = True
     """False for a backend that keeps no run values, which the run values tests assert."""
 
+    corrupt_a_network: Callable[[NetworkKey], None] | None = None
+    """Leaves the stored document of a network unreadable. None for a backend that stores
+    rows, not documents."""
+
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
@@ -392,7 +402,22 @@ def _json_warehouses(root: Path) -> _Warehouses:
         JsonProjectWarehouse(root, networks),
         keeps_every_version=False,
         records_a_rename_version=False,
+        corrupt_a_network=partial(_corrupt_a_json_network, root),
     )
+
+
+def _corrupt_a_json_network(root: Path, key: NetworkKey) -> None:
+    build_network_record_path(root, key.project, key.name).write_text("{")
+
+
+def _corrupt_a_git_network(root: Path, key: NetworkKey) -> None:
+    project_segment, name_segment = encode_project_segment(key.project), encode_segment(key.name)
+    ref = GitJsonNetworkWarehouse.build_network_current_ref(project_segment, name_segment)
+    parent = _git.find_ref_sha(root, ref)
+    assert parent is not None
+    tree = _git.write_tree(root, {f"{name_segment}.json": _git.write_object(root, b"{")})
+    commit = _git.commit_tree(root, tree, parent, "corrupt", "", 2)
+    _git.update_refs(root, [_git.RefUpdate(ref, commit, parent)])
 
 
 def _git_warehouses(root: Path) -> _Warehouses:
@@ -402,6 +427,7 @@ def _git_warehouses(root: Path) -> _Warehouses:
         GitJsonProjectWarehouse(root, networks),
         keeps_every_version=True,
         records_a_rename_version=True,
+        corrupt_a_network=partial(_corrupt_a_git_network, root),
     )
 
 
@@ -506,6 +532,13 @@ def writes_series_inline(_both_warehouses: _Warehouses) -> bool:
 @pytest.fixture()
 def keeps_run_values(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.keeps_run_values
+
+
+@pytest.fixture()
+def corrupt_a_network(_both_warehouses: _Warehouses) -> Callable[[NetworkKey], None]:
+    if _both_warehouses.corrupt_a_network is None:
+        pytest.skip("this backend stores rows, not documents")
+    return _both_warehouses.corrupt_a_network
 
 
 @pytest.fixture()

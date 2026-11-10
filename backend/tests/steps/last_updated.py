@@ -106,6 +106,12 @@ def _(lifecycle_context: LifecycleContext, project: str, count: str) -> None:
     assert listed["last_updated_at"] == _network_updated_at(lifecycle_context, project), listed
 
 
+@then(parsers.re(r'listed project "(?P<project>[^"]+)" counts (?P<count>\d+) networks?$'))
+def _(lifecycle_context: LifecycleContext, project: str, count: str) -> None:
+    listed = _listed(lifecycle_context, project)
+    assert listed["network_count"] == int(count), listed
+
+
 @then(
     parsers.re(
         r'listed project "(?P<project>[^"]+)" counts (?P<count>\d+) networks? '
