@@ -19,6 +19,7 @@ from tz_ps_workflow import (
     LoopInput,
     MalformedNameError,
     OfFramework,
+    OnLimit,
     Output,
     StepNotFoundError,
     TypeMismatchError,
@@ -44,11 +45,65 @@ def count_both(net: Network, other: Network) -> int:
     return 2
 """
 
+_UNDECLARED_FRAMEWORK_STEPS = """\
+from tz_ps_models import NetworkRef
+from tz_ps_workflow import Recovery, step
+
+
+@step(name="undeclared.build_network_ref", version=1, recovery=Recovery.RECOMPUTE)
+def build_network_ref(name: str) -> NetworkRef:
+    return NetworkRef(project="Demo", name=name)
+"""
+
+
+_OPTIONAL_NETWORK_STEPS = """\
+from tz_ps_composer import Network
+from tz_ps_workflow import Recovery, step
+
+
+@step(name="optional.find_network", version=1, recovery=Recovery.RECOMPUTE)
+def find_network(net: Network) -> Network | None:
+    return net
+
+
+@step(name="optional.keep_network", version=1, recovery=Recovery.RECOMPUTE)
+def keep_network(net: Network | None) -> Network | None:
+    return net
+
+
+@step(name="optional.build_none", version=1, recovery=Recovery.RECOMPUTE)
+def build_none(net: Network | None) -> None:
+    return None
+"""
+
 
 @pytest.fixture
 def paired_steps(build_step_module: Callable[[str, str], types.ModuleType]) -> types.ModuleType:
-    """Steps that read two networks."""
     return build_step_module("paired_steps", _PAIRED_STEPS)
+
+
+@pytest.fixture
+def undeclared_framework_steps(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> types.ModuleType:
+    return build_step_module("undeclared_framework_steps", _UNDECLARED_FRAMEWORK_STEPS)
+
+
+@pytest.fixture
+def optional_network_steps(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> types.ModuleType:
+    return build_step_module("optional_network_steps", _OPTIONAL_NETWORK_STEPS)
+
+
+def _start_saved_network() -> Workflow:
+    return (
+        Workflow("pick")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_done", bool)
+        .add_step("load", load, Var("base"))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
 
 
 @pytest.mark.parametrize(
@@ -134,6 +189,28 @@ def test_the_builder_gives_the_framework_of_each_network_that_a_step_receives() 
         "load-other": [("version", "calliope")],
         "save": [("net", "pypsa"), ("as_new_version_of", "pypsa")],
     }
+
+
+def test_the_builder_gives_the_framework_of_the_value_of_a_loop_that_continues_at_its_limit() -> (
+    None
+):
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+        .add_step("cost", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=1.0)
+    )
+    workflow = (
+        Workflow("cut-gas")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("cut-loop", max_passes=3, body=body, on_limit=OnLimit.CONTINUE)
+        .add_step(
+            "cost-after", set_marginal_cost, Output("cut-loop").value, "gas", cost_per_mwh=2.0
+        )
+    )
+
+    assert workflow.list_network_frameworks("cost-after") == [("net", "pypsa")]
 
 
 def test_the_builder_gives_the_framework_of_a_network_that_a_step_reads_from_a_field() -> None:
@@ -281,6 +358,96 @@ def test_a_loop_refuses_a_stop_value_that_is_a_network_of_another_framework() ->
         workflow.add_loop_until("cut-loop", max_passes=3, body=body)
 
 
+def test_a_loop_refuses_a_body_that_gives_a_network_of_no_declared_framework(
+    undeclared_framework_steps: types.ModuleType,
+) -> None:
+    body = (
+        LoopBody()
+        .set_finished_when(Var("is_done"), value=LoopInput())
+        .add_step("named", undeclared_framework_steps.build_network_ref, "calliope-net")
+    )
+
+    with pytest.raises(
+        FrameworkMismatchError,
+        match=(
+            "the loop 'pick-loop' starts with a pypsa network, and the last step of its body "
+            "gives a network of no declared framework"
+        ),
+    ):
+        _start_saved_network().add_loop_until("pick-loop", max_passes=3, body=body)
+
+
+def test_a_loop_refuses_a_body_that_gives_a_framework_to_a_start_of_no_declared_framework(
+    undeclared_framework_steps: types.ModuleType,
+) -> None:
+    body = (
+        LoopBody()
+        .set_finished_when(Var("is_done"), value=LoopInput())
+        .add_step("load-base", load, Var("base"))
+        .add_step("save-base", save, as_new_version_of=Var("base"))
+    )
+    workflow = (
+        Workflow("pick")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_done", bool)
+        .add_step("named", undeclared_framework_steps.build_network_ref, "calliope-net")
+    )
+
+    with pytest.raises(
+        FrameworkMismatchError,
+        match=(
+            "the loop 'pick-loop' starts with a network of no declared framework, and the last "
+            "step of its body gives a pypsa network"
+        ),
+    ):
+        workflow.add_loop_until("pick-loop", max_passes=3, body=body)
+
+
+@pytest.mark.parametrize("given", ["stop-value", "last-step"])
+def test_a_loop_over_a_network_or_none_takes_none_from_its_stop_value_and_its_last_step(
+    optional_network_steps: types.ModuleType, given: str
+) -> None:
+    keep = optional_network_steps.keep_network
+    bodies = {
+        "stop-value": LoopBody()
+        .set_finished_when(Var("is_done"), value=None)
+        .add_step("keep", keep, LoopInput()),
+        "last-step": LoopBody()
+        .set_finished_when(Var("is_done"), value=LoopInput())
+        .add_step("keep", keep, LoopInput())
+        .add_step("drop", optional_network_steps.build_none, LoopInput()),
+    }
+    workflow = (
+        Workflow("maybe")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_done", bool)
+        .add_step("load", load, Var("base"))
+        .add_step("find", optional_network_steps.find_network)
+        .add_loop_until("maybe-loop", max_passes=3, body=bodies[given])
+    )
+
+    assert workflow.list_network_frameworks("keep") == [("net", "pypsa")]
+
+
+def test_a_loop_refuses_a_stop_value_that_is_a_network_ref_written_inline() -> None:
+    inline = NetworkRef(project="Demo", name="calliope-net", version_id=VersionId("v9"))
+    body = (
+        LoopBody()
+        .set_finished_when(Var("is_done"), value=inline)
+        .add_step("load-input", load, LoopInput())
+        .add_step("save-input", save, as_new_version_of=Var("base"))
+    )
+
+    with pytest.raises(
+        FrameworkMismatchError,
+        match=(
+            "the loop 'pick-loop' starts with a pypsa network, and its stop value gives a "
+            "network of no declared framework"
+        ),
+    ):
+        _start_saved_network().add_loop_until("pick-loop", max_passes=3, body=body)
+
+
 def test_a_condition_refuses_branches_that_give_networks_of_two_frameworks() -> None:
     workflow = (
         Workflow("pick")
@@ -295,4 +462,34 @@ def test_a_condition_refuses_branches_that_give_networks_of_two_frameworks() -> 
             Var("is_other"),
             then=Branch().add_step("load-other", load, Var("other")),
             otherwise=Branch().add_step("load", load, Var("base")),
+        )
+
+
+@pytest.mark.parametrize(
+    ("then", "otherwise", "message"),
+    [
+        ("saved", "named", "a pypsa network from then and a network of no declared framework"),
+        ("named", "saved", "a network of no declared framework from then and a pypsa network"),
+    ],
+    ids=["otherwise-undeclared", "then-undeclared"],
+)
+def test_a_condition_refuses_a_branch_that_gives_a_network_of_no_declared_framework(
+    undeclared_framework_steps: types.ModuleType, then: str, otherwise: str, message: str
+) -> None:
+    branches = {
+        "saved": Branch().add_step("save", save, Output("load"), as_new_version_of=Var("base")),
+        "named": Branch().add_step(
+            "named", undeclared_framework_steps.build_network_ref, "calliope-net"
+        ),
+    }
+    workflow = (
+        Workflow("pick")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_other", bool)
+        .add_step("load", load, Var("base"))
+    )
+
+    with pytest.raises(FrameworkMismatchError, match=f"the condition 'pick-net' gives {message}"):
+        workflow.add_condition(
+            "pick-net", Var("is_other"), then=branches[then], otherwise=branches[otherwise]
         )

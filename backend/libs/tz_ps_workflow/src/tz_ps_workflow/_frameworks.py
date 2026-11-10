@@ -31,17 +31,17 @@ def validate_framework(variable_name: str, framework: object) -> str:
     return framework
 
 
-def is_same_framework(first: str, second: str) -> bool:
+def is_other_framework(first: str | None, second: str | None) -> bool:
+    """None, no declared framework, is other than every declared framework."""
+    if first is None or second is None:
+        return first is not second
+    return not _is_same_framework(first, second)
+
+
+def _is_same_framework(first: str, second: str) -> bool:
     """A framework's name ignores case and the spaces around it, as the registry reads it."""
     label = "framework name"
     return NamedModel.normalise_name(first, label) == NamedModel.normalise_name(second, label)
-
-
-def is_other_framework(first: str | None, second: str | None) -> bool:
-    """None, the framework of a value that holds no network, is no other framework."""
-    if first is None or second is None:
-        return False
-    return not is_same_framework(first, second)
 
 
 def holds_network(annotation: object) -> bool:

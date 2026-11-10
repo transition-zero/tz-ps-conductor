@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TypeAlias
 
 from tz_ps_workflow._arguments import iterate_bound_arguments
@@ -102,21 +103,64 @@ class _GraphCheck:
         validate_writable_type(start.value_type, place)
         _validate_max_passes(scope, step)
         self.loop_types[step.step_id] = start.value_type
-        last = self._validate_body(scope.build_body_scope(start), step, start)
-        _validate_loop_value(last.value_type, start.value_type, f"the last step of {place} gives")
-        _validate_loop_framework(step.step_id, last, start, "the last step of its body gives")
+        loop_check = _LoopCheck(step.step_id, start)
+        last = self._validate_body(scope.build_body_scope(start), step, loop_check)
+        loop_check.validate_last(last)
         return _build_loop_output(step, start)
 
-    def _validate_body(self, scope: Scope, loop: LoopStep, start: TypedValue) -> TypedValue:
+    def _validate_body(self, scope: Scope, loop: LoopStep, loop_check: _LoopCheck) -> TypedValue:
         """What the next pass reads: the last step's output, or the loop's own input."""
-        last = start
+        last = loop_check.start
         for item in loop.body:
             if isinstance(item, FinishCheck):
-                _validate_finish_check(scope, item, loop.step_id, start)
+                loop_check.validate_finish_check(scope, item)
             else:
                 last = self._validate_step(scope, item)
                 scope = scope.build_with_output(item.step_id, last)
         return last
+
+
+@dataclass(frozen=True)
+class _LoopCheck:
+    loop_id: str
+    start: TypedValue
+
+    def validate_last(self, last: TypedValue) -> None:
+        place = f"the last step of the loop {self.loop_id!r} gives"
+        _validate_loop_value(last.value_type, self.start.value_type, place)
+        self._validate_framework(last, "the last step of its body gives")
+
+    def validate_finish_check(self, scope: Scope, check: FinishCheck) -> None:
+        place = f"the stop condition of the loop {self.loop_id!r}"
+        validate_condition_types(scope, check.condition, place)
+        if isinstance(check.value, Reference):
+            self._validate_stop_reference(scope, check.value)
+        else:
+            self._validate_stop_literal(check.value)
+
+    @property
+    def _stop_value_place(self) -> str:
+        return f"the stop value of the loop {self.loop_id!r}"
+
+    def _validate_stop_reference(self, scope: Scope, reference: Reference) -> None:
+        given = scope.get_reference_value(reference, self._stop_value_place)
+        _validate_loop_value(
+            given.value_type, self.start.value_type, f"{self._stop_value_place} reads"
+        )
+        self._validate_framework(given, "its stop value reads")
+
+    def _validate_stop_literal(self, value: object) -> None:
+        validate_value_type(value, self.start.value_type, self._stop_value_place)
+        self._validate_framework(TypedValue(type(value)), "its stop value gives")
+
+    def _validate_framework(self, given: TypedValue, part: str) -> None:
+        if not holds_network_or_network_ref(given.value_type):
+            return
+        if is_other_framework(given.framework, self.start.framework):
+            raise FrameworkMismatchError(
+                f"the loop {self.loop_id!r} starts with {_build_network_text(self.start)}, and "
+                f"{part} {_build_network_text(given)}; a loop keeps the framework of its start"
+            )
 
 
 def _build_loop_output(loop: LoopStep, start: TypedValue) -> TypedValue:
@@ -163,34 +207,35 @@ def _build_call_output(call: StepCall, received: ReceivedFrameworks) -> TypedVal
 
 def _find_one_framework(step_id: str, received: ReceivedFrameworks) -> str | None:
     frameworks = [framework for _, framework in received]
-    first = next(iter(frameworks), None)
-    other = next(
-        (framework for framework in frameworks if is_other_framework(framework, first)), None
+    for framework in frameworks[1:]:
+        if is_other_framework(framework, frameworks[0]):
+            raise _build_step_framework_mismatch(step_id, (frameworks[0], framework))
+    return next(iter(frameworks), None)
+
+
+def _build_step_framework_mismatch(
+    step_id: str, frameworks: tuple[str, str]
+) -> FrameworkMismatchError:
+    first, second = sorted(frameworks)
+    return FrameworkMismatchError(
+        f"the step {step_id!r} reads networks of the frameworks {first!r} and {second!r}, so "
+        "the network that it gives has no one framework"
     )
-    if first is not None and other is not None:
-        names = sorted((first, other))
-        raise FrameworkMismatchError(
-            f"the step {step_id!r} reads networks of the frameworks {names[0]!r} and "
-            f"{names[1]!r}, so the network that it gives has no one framework"
-        )
-    return first
 
 
 def _validate_branch_frameworks(step_id: str, then: TypedValue, otherwise: TypedValue) -> None:
     if is_other_framework(then.framework, otherwise.framework):
         raise FrameworkMismatchError(
-            f"the condition {step_id!r} gives a {then.framework} network from then and a "
-            f"{otherwise.framework} network from otherwise, and both branches must give one "
+            f"the condition {step_id!r} gives {_build_network_text(then)} from then and "
+            f"{_build_network_text(otherwise)} from otherwise, and both branches must give one "
             "framework"
         )
 
 
-def _validate_loop_framework(loop_id: str, given: TypedValue, start: TypedValue, part: str) -> None:
-    if is_other_framework(given.framework, start.framework):
-        raise FrameworkMismatchError(
-            f"the loop {loop_id!r} starts with a {start.framework} network, and {part} a "
-            f"{given.framework} network; a loop keeps the framework of its start"
-        )
+def _build_network_text(value: TypedValue) -> str:
+    if value.framework is None:
+        return "a network of no declared framework"
+    return f"a {value.framework} network"
 
 
 def _validate_change_reference(scope: Scope, change: AttributeChange, place: str) -> None:
@@ -217,19 +262,6 @@ def _validate_max_passes(scope: Scope, step: LoopStep) -> None:
         place = f"the max_passes of the loop {step.step_id!r}"
         source = scope.get_reference_type(step.max_passes, place)
         _validate_reference_type(source, int, f"{place} reads")
-
-
-def _validate_finish_check(
-    scope: Scope, check: FinishCheck, loop_id: str, start: TypedValue
-) -> None:
-    validate_condition_types(scope, check.condition, f"the stop condition of the loop {loop_id!r}")
-    place = f"the stop value of the loop {loop_id!r}"
-    if isinstance(check.value, Reference):
-        given = scope.get_reference_value(check.value, place)
-        _validate_loop_value(given.value_type, start.value_type, f"{place} reads")
-        _validate_loop_framework(loop_id, given, start, "its stop value reads")
-    else:
-        validate_value_type(check.value, start.value_type, place)
 
 
 def _validate_loop_value(source: object, loop_type: object, place: str) -> None:
