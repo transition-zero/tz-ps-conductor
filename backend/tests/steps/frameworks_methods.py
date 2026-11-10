@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,7 +9,7 @@ from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, RunMethod
 
-from tests.steps.api_client import get, network_url, post
+from tests.steps.api_client import get
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.solve_options import SolveOptionsContext
 
@@ -162,26 +161,3 @@ def _(lifecycle_context: LifecycleContext, methods_context: MethodsContext) -> N
     assert methods_context.first is not None, "nothing was read first"
     assert lifecycle_context.response is not None
     assert lifecycle_context.response.headers["ETag"] != methods_context.first.headers["ETag"]
-
-
-@when(parsers.parse('a run is submitted for "{project}"/"{network}" with method "{method}"'))
-def _(lifecycle_context: LifecycleContext, project: str, network: str, method: str) -> None:
-    response = post(
-        _client(lifecycle_context), f"{network_url(project, network)}/runs", {"method": method}
-    )
-    lifecycle_context.response = response
-    if response.status_code == 202:
-        lifecycle_context.run_id = response.json()["id"]
-        lifecycle_context.run_ids.append(lifecycle_context.run_id)
-
-
-@then(parsers.parse('the run reads method "{method}"'))
-def _(lifecycle_context: LifecycleContext, method: str) -> None:
-    assert _body(lifecycle_context)["method"] == method, _body(lifecycle_context)
-
-
-@then(parsers.parse('the run is listed with method "{method}"'))
-def _(lifecycle_context: LifecycleContext, method: str) -> None:
-    listed = get(_client(lifecycle_context), "/api/runs").json()["items"]
-    [run] = [run for run in listed if run["id"] == lifecycle_context.run_id]
-    assert run["method"] == method, json.dumps(run)

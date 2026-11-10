@@ -18,10 +18,9 @@ and help, and each run writes a new version of the network.
 | Calliope | `operate` (rolling horizon) | fixed capacities, no cyclic storage | dispatch results | yes (operating cost) |
 
 The Run dialog is modelled on the composer-designs prototype's Solve dialog: one column,
-440 px, **Method** on top with a help button, then that method's options. Mockups:
-https://claude.ai/artifact/9ANbiAJLrR8emCsfvp8wBu (optimize with the Method help open, pf,
-fix capacities, a fix method refused on an unsolved version, Calliope operate refused, and
-the run page of a method with no objective).
+440 px, **Method** on top with a help button, then that method's options. Mockups covered:
+optimize with the Method help open, pf, fix capacities, a fix method refused on an unsolved
+version, Calliope operate refused, and the run page of a method with no objective.
 
 ### Settled with the owner on 2026-11-09
 
@@ -111,7 +110,8 @@ default (SQLite revision 0017, PostgreSQL 0007), joins the idempotency compariso
 `APPLICATION_VERSION` (`"13"`, `runtime.py:77`) needs no bump.
 
 
-**Decided:** B with (i): a new `GET …/frameworks/{f}/methods`, and `method` as its own field on the run, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+**Decided:** B with (i): a new `GET …/frameworks/{f}/methods`, and `method` as its own field on the run, by the owner (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+
 ### 2. How preconditions are declared and checked — **Decided**
 
 - **Option A: data only,** a `MethodPrecondition` StrEnum (`has_results`, `fixed_capacities`,
@@ -130,7 +130,8 @@ change after submit. `has_results` reads `Network.has_results()` (`network.py:36
 Time clustering is already refused at import (`_representable.py:30,38-44`).
 
 
-**Decided:** C: data, a server check (409 `method-not-applicable`) and the solver's re-check, with a per-network read, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+**Decided:** C: data, a server check (409 `method-not-applicable`) and the solver's re-check, with a per-network read, by the owner (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+
 ### 3. A run with no objective — **Decided**
 
 - **Option A: the method declares `has_objective`.** pf and the fix methods write no
@@ -148,7 +149,8 @@ runs listing gains a Method column (`runs-page.tsx:115-118`), and status, card a
 become method-aware (`run-status.tsx:44-47`, `run-cards.tsx:73-86`, `latest-run.tsx:174-179`).
 
 
-**Decided:** A, with backfill (i) and comparison (a), by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+**Decided:** A, with backfill (i) and comparison (a), by the owner (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+
 ### 4. How a fix method writes changed inputs — **Decided**
 
 - **Option A: a new `VersionContent` form, `InputsChange(authored_by, handover)`,** written in
@@ -167,7 +169,8 @@ PyPSA input handover already carries the stored outputs (`solve.py:121-128`), so
 and `p` reach `fix_optimal_*`.
 
 
-**Decided:** A: a new `InputsChange` write in the publish step, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+**Decided:** A: a new `InputsChange` write in the publish step, by the owner (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+
 ### 5. Where pf's non-convergence is recorded, and how the warning reaches a run — **Decided**
 
 The warning itself is decided. Where its detail lives:
@@ -186,7 +189,8 @@ the run record gain `warnings: [{type, detail}]`, as imports already do
 `pf-not-converged` warning; every timestep failing is `SolveError(SOLVER_ERROR)`.
 
 
-**Decided:** A with (i): metadata keys, and `warnings` on a succeeded run, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+**Decided:** A with (i): metadata keys, and `warnings` on a succeeded run, by the owner (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+
 ### 6. Calliope's mode as the run's method — **Decided**
 
 - **Option A: the method overrides at export.** The run's mode goes to `build_math_export`
@@ -204,7 +208,8 @@ The builder confirms where Calliope 0.7.0 reads operate's settings and what
 `results[objective]` holds in operate.
 
 
-**Decided:** A, and one non-optimal operate window fails the run, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+**Decided:** A, and one non-optimal operate window fails the run, by the owner (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+
 ### 7. The repeated-run check with methods — **Decided**
 
 - **Option A: compare `(method, that method's effective params)`,** stop the chain of runs at
@@ -216,7 +221,8 @@ The builder confirms where Calliope 0.7.0 reads operate's settings and what
 (`repeated-run.ts:74-87`, `run-network.tsx:133-136,267-286`).
 
 
-**Decided:** A: compare the method and its options; fix methods guarded too, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+**Decided:** A: compare the method and its options; fix methods guarded too, by the owner (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+
 ### 8. HiGHS's `method` on the wire, now labelled "Algorithm" — **Decided**
 
 The label is decided. The wire key:
@@ -233,7 +239,8 @@ The label is decided. The wire key:
 (`run-page.tsx:277,318`, `results-of-run.tsx:9`).
 
 
-**Decided:** **B: rename the key to `algorithm`**, migrating every stored run's `solve_params` (SQLite and PostgreSQL), with the repeated-run check, contract and SDK following. Needs decision for the builder: whether the API accepts the old key for a time, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+**Decided:** **B: rename the key to `algorithm`**, migrating every stored run's `solve_params` (SQLite and PostgreSQL), with the repeated-run check, contract and SDK following. Needs decision for the builder: whether the API accepts the old key for a time, by the owner (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+
 ### 9. The Python API and the workflow step — **Decided**
 
 - **Option A: `Network.solve(*, method=None, params=…)`** (`network.py:1147-1175`). `solve` is
@@ -248,7 +255,7 @@ on the default method, with a follow-up issue.
 **Recommendation:** A with (ii).
 
 
-**Decided:** A with (ii): `Network.solve(method=…)`; the workflow step later, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
+**Decided:** A with (ii): `Network.solve(method=…)`; the workflow step later, by the owner (https://github.com/transition-zero/tz-ps-composer/issues/1694#issuecomment-6750490455).
 ## Changes by package
 
 - `tz_ps_models`: `RunMethod` (name, label, description, preconditions, writes,
