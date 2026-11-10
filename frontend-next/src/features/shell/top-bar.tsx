@@ -19,7 +19,6 @@ export function TopBar() {
 				<Link
 					to="/"
 					aria-label={t`Composer`}
-					title={t`Home`}
 					className="flex shrink-0 items-center gap-2 rounded-md pe-1"
 				>
 					<img

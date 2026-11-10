@@ -115,14 +115,13 @@ function FeedbackForm({
 				</Button>
 				<h2 className="flex-1 font-medium">{copy.title}</h2>
 				{kind === "feedback" && (
-					<div role="radiogroup" aria-label={t`Rating`} className="flex gap-1">
+					<div className="flex gap-1">
 						{ratings.map(([value, Icon, label]) => (
 							<Button
 								key={value}
 								variant="ghost"
 								size="icon"
-								role="radio"
-								aria-checked={rating === value}
+								aria-pressed={rating === value}
 								aria-label={label}
 								title={label}
 								onClick={() => setRating(rating === value ? null : value)}

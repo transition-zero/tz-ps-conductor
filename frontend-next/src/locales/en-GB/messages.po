@@ -72,7 +72,6 @@ msgid "History"
 msgstr "History"
 
 #: src/features/shell/placeholder.tsx
-#: src/features/shell/top-bar.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Home"
 msgstr "Home"
@@ -138,10 +137,6 @@ msgid "Projects"
 msgstr "Projects"
 
 #: src/features/shell/help-menu.tsx
-msgid "Rating"
-msgstr "Rating"
-
-#: src/features/shell/help-menu.tsx
 msgid "Report a bug"
 msgstr "Report a bug"
 
@@ -177,9 +172,10 @@ msgstr "Theme"
 msgid "There is no page at this address."
 msgstr "There is no page at this address."
 
+#. placeholder {0}: i18n.number(number)
 #: src/features/shell/crumbs.tsx
-msgid "V{number}"
-msgstr "V{number}"
+msgid "V{0}"
+msgstr "V{0}"
 
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx

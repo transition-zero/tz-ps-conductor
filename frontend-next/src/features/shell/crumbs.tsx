@@ -113,7 +113,8 @@ function Slash() {
 const ROW = "h-10 px-3";
 
 function ProjectItems({ project }: { project: string }) {
-	const { data } = useQuery(getListProjectsQueryOptions());
+	// shortcut: the first 200 projects only; page through `total` once someone has more.
+	const { data } = useQuery(getListProjectsQueryOptions({ limit: 200 }));
 	return data?.items.map(({ name }) => (
 		<DropdownMenuItem
 			key={name}
@@ -242,7 +243,7 @@ export function VersionBadge({
 	project: string;
 	name: string;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const readOnly = useReadOnlyVersion();
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const current = useQuery({
@@ -256,7 +257,7 @@ export function VersionBadge({
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	return (
 		<span className="flex h-8 shrink-0 items-center rounded-md bg-muted px-2.5 text-sm font-medium empty:hidden">
-			{number !== undefined && t`V${number}`}
+			{number !== undefined && t`V${i18n.number(number)}`}
 		</span>
 	);
 }
