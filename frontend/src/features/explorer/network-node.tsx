@@ -1,14 +1,23 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { ComponentTypeSummary } from "@tz-ps-composer/sdk/generated/model/componentTypeSummary";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useEffect, useRef, useState } from "react";
-import { typeCounts } from "#/features/components/draft/draft";
+import { countsWithDraft, typeCounts } from "#/features/components/draft/draft";
+import { DraftDot } from "#/features/components/draft-dot";
+import {
+	useShownOlderVersion,
+	versionSearch,
+} from "#/features/components/older-version";
 import { useDraft } from "#/features/components/use-draft";
 import {
 	TreeCount,
 	TreeMessage,
 	TreeToggle,
 	useOpenWhen,
+	useScrollIntoViewWhenCurrent,
 } from "#/features/explorer/tree";
 import {
 	invalidateLanded,
@@ -20,9 +29,6 @@ import { NetworkStatusDot } from "#/features/networks/network-status";
 import { RunNetworkButton } from "#/features/networks/run-network";
 import { isInFlight } from "#/features/runs/run-format";
 import { plural } from "#/lib/format-number";
-import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -52,11 +58,12 @@ export function NetworkNode({
 }: NetworkNodeProps) {
 	const { name } = network;
 	const draft = useDraft(project, name);
-	const total = Object.values(network.component_counts ?? {}).reduce(
-		(sum, count) => sum + count,
-		0,
-	);
+	const total = Object.values(
+		countsWithDraft(network.component_counts ?? {}, draft, network.version_id),
+	).reduce((sum, count) => sum + count, 0);
 	const [open, setOpen] = useOpenWhen(current ? currentType : undefined);
+	const row = useRef<HTMLDivElement>(null);
+	useScrollIntoViewWhenCurrent(row, current && currentType === undefined);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
 		enabled: open,
@@ -64,11 +71,11 @@ export function NetworkNode({
 
 	return (
 		<SidebarMenuSubItem>
-			<div className="flex items-center gap-0.5 pe-7">
+			<div ref={row} className="flex items-center gap-0.5 pe-7">
 				<TreeToggle open={open} onOpenChange={setOpen} label={name} />
 				<SidebarMenuSubButton
 					isActive={current && currentType === undefined}
-					className="min-w-0 flex-1"
+					className="h-auto min-h-7 min-w-0 flex-1 py-1 [&>span:last-child]:whitespace-normal!"
 					render={
 						<Link
 							to="/projects/$project/networks/$name"
@@ -77,7 +84,7 @@ export function NetworkNode({
 						/>
 					}
 				>
-					<span className="truncate">{name}</span>
+					<span className="min-w-0 break-words">{name}</span>
 					{draft !== undefined && <DraftDot />}
 				</SidebarMenuSubButton>
 				<TreeCount count={total} one="component" className="shrink-0 ps-1" />
@@ -111,6 +118,11 @@ export function NetworkNode({
 							network={network}
 							types={types.data.items}
 							currentType={current ? currentType : undefined}
+							counts={countsWithDraft(
+								network.component_counts ?? {},
+								draft,
+								network.version_id,
+							)}
 							changed={draft === undefined ? NO_CHANGES : typeCounts(draft)}
 						/>
 					)}
@@ -168,15 +180,6 @@ function NetworkRunState({
 	);
 }
 
-function DraftDot() {
-	return (
-		<>
-			<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
-			<span className="sr-only">, unsaved changes</span>
-		</>
-	);
-}
-
 function AddComponentItem({
 	project,
 	network,
@@ -227,16 +230,18 @@ function TypeItems({
 	network,
 	types,
 	currentType,
+	counts,
 	changed,
 }: {
 	project: string;
 	network: Network;
 	types: ComponentTypeSummary[];
 	currentType: string | undefined;
+	counts: Readonly<Record<string, number>>;
 	changed: ReadonlyMap<string, number>;
 }) {
 	const [unfolded, setUnfolded] = useState(false);
-	const counts = network.component_counts ?? {};
+	const older = useShownOlderVersion(project, network.name, network.version_id);
 	const countOf = (type: ComponentTypeSummary) => counts[type.url_token] ?? 0;
 	const unused = types.filter(
 		(type) =>
@@ -253,28 +258,16 @@ function TypeItems({
 				<AddComponentItem project={project} network={network} types={types} />
 			)}
 			{listed.map((type) => (
-				<SidebarMenuSubItem key={type.url_token}>
-					<SidebarMenuSubButton
-						isActive={type.url_token === currentType}
-						className="justify-between"
-						render={
-							<Link
-								to="/projects/$project/networks/$name/components/$type"
-								params={{
-									project,
-									name: network.name,
-									type: type.url_token,
-								}}
-							/>
-						}
-					>
-						<span className="flex min-w-0 items-center gap-1.5">
-							<span className="truncate">{type.component_type}</span>
-							{changed.has(type.url_token) && <DraftDot />}
-						</span>
-						<TreeCount count={countOf(type)} one="component" />
-					</SidebarMenuSubButton>
-				</SidebarMenuSubItem>
+				<TypeItem
+					key={type.url_token}
+					project={project}
+					network={network}
+					type={type}
+					active={type.url_token === currentType}
+					older={older}
+					changed={changed.has(type.url_token)}
+					count={countOf(type)}
+				/>
 			))}
 			{listed.length > 0 && folded.length > 0 && (
 				<SidebarMenuSubItem>
@@ -299,5 +292,47 @@ function TypeItems({
 				</SidebarMenuSubItem>
 			)}
 		</>
+	);
+}
+
+function TypeItem({
+	project,
+	network,
+	type,
+	active,
+	older,
+	changed,
+	count,
+}: {
+	project: string;
+	network: Network;
+	type: ComponentTypeSummary;
+	active: boolean;
+	older: ReturnType<typeof useShownOlderVersion>;
+	changed: boolean;
+	count: number;
+}) {
+	const item = useRef<HTMLLIElement>(null);
+	useScrollIntoViewWhenCurrent(item, active);
+	return (
+		<SidebarMenuSubItem ref={item}>
+			<SidebarMenuSubButton
+				isActive={active}
+				className="justify-between"
+				render={
+					<Link
+						to="/projects/$project/networks/$name/components/$type"
+						params={{ project, name: network.name, type: type.url_token }}
+						search={versionSearch(older)}
+					/>
+				}
+			>
+				<span className="flex min-w-0 items-center gap-1.5">
+					<span className="truncate">{type.component_type}</span>
+					{changed && <DraftDot />}
+				</span>
+				<TreeCount count={count} one="component" />
+			</SidebarMenuSubButton>
+		</SidebarMenuSubItem>
 	);
 }

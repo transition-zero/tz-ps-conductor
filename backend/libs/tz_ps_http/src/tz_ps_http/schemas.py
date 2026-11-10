@@ -30,13 +30,16 @@ from tz_ps_models import (
     ImportStatus,
     NetworkRef,
     NetworkStatus,
+    ParameterGroup,
     ProblemSeverity,
     ReferenceKind,
     ReferenceStrength,
     RunLogLine,
     SeriesSupport,
+    StepStatus,
     StorableText,
     ValueType,
+    WorkflowRunStatus,
     validate_addressable_name,
     validate_project_name,
     validate_storable_text,
@@ -46,9 +49,12 @@ from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
+from tz_ps_workflow.graph import NodeStatus
 
 from tz_ps_composer.capabilities import CapabilityReason
+from tz_ps_composer.measures_backfill import UnavailableMeasureReason
 from tz_ps_composer.release import ReleaseChannel
+from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -72,6 +78,8 @@ class PositionedError(LocatedError):
     position: int
     """The 0-based offset, in code points, of the character at fault in the text the
     location names."""
+    end: int
+    """Just past what starts at ``position``, in code points."""
 
 
 class Error(BaseModel):
@@ -177,6 +185,18 @@ class Project(BaseModel):
     description: str = ""
     created_at: datetime
     updated_at: datetime
+    network_count: int
+    last_updated_at: datetime
+
+
+class ProjectSort(StrEnum):
+    NAME = "name"
+    LAST_UPDATED_FIRST = "-last_updated_at"
+
+
+class NetworkSort(StrEnum):
+    NAME = "name"
+    LAST_UPDATED_FIRST = "-updated_at"
 
 
 class ProjectPage(BaseModel):
@@ -282,6 +302,9 @@ class ConstraintCheckProblem(BaseModel):
     message: str
     position: int | None
     """The 0-based offset, in code points, of the character at fault in the expression."""
+    end: int | None
+    """Just past what starts at ``position``, in code points; null exactly when
+    ``position`` is."""
 
 
 class QuantityMatchCount(BaseModel):
@@ -307,6 +330,16 @@ class ConstraintCheck(BaseModel):
     """One per constraint sent, in the order sent."""
 
 
+class CheckedDerivedValue(BaseModel):
+    name: str
+    problems: list[ConstraintCheckProblem]
+
+
+class DerivedValueCheck(BaseModel):
+    derived_values: list[CheckedDerivedValue]
+    """One per derived value sent, in the order sent."""
+
+
 class TimestepsSlice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -318,9 +351,11 @@ class Network(BaseModel):
     name: str
     framework: str
     created_at: datetime
+    updated_at: datetime
     version_id: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
     metadata: dict[str, MetadataValue] = {}
+    results_run_id: str | None = None
     timesteps: list[str] = []
     description: str = ""
     constraints: list[Constraint] = []
@@ -330,6 +365,24 @@ class Network(BaseModel):
 
 class NetworkPage(BaseModel):
     items: list[Network]
+
+
+class NetworkSummary(BaseModel):
+    project: str
+    name: str
+    framework: str
+    created_at: datetime
+    updated_at: datetime
+    version_id: str
+    component_counts: dict[str, int]
+    snapshot_count: int
+
+
+class NetworkSummaryPage(BaseModel):
+    items: list[NetworkSummary]
+    total: int
+    limit: int
+    offset: int
 
 
 class CopiedFrom(BaseModel):
@@ -390,8 +443,15 @@ class CellValues(BaseModel):
 
 class ConstraintResult(BaseModel):
     name: str
+    value: float | CellValues | None
+    slack: float | CellValues | None
     dual: float | CellValues | None
     binding: bool | CellValues
+
+
+class GlobalConstraintResult(ConstraintResult):
+    is_applied: bool
+    detail: str | None
 
 
 class NetworkResults(BaseModel):
@@ -401,6 +461,7 @@ class NetworkResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+    global_constraints: list[GlobalConstraintResult] = []
 
 
 class _ComponentAttributes(BaseModel):
@@ -525,12 +586,21 @@ class NetworkCopy(BaseModel):
     description: StorableText | None = None
 
 
+class ComponentOutputs(BaseModel):
+    status: NetworkStatus
+    values: dict[str, dict[str, float]]
+    series: dict[str, dict[str, int]]
+
+
 class ComponentPage(BaseModel):
     version_id: str
     items: list[ComponentBody]
     total: int
     limit: int | None
     offset: int
+    outputs: Annotated[
+        ComponentOutputs | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
+    ] = None
 
 
 class WriteWarning(BaseModel):
@@ -601,6 +671,20 @@ class ConstraintQuantity(BaseModel):
 class ConstraintVocabulary(BaseModel):
     quantities: list[ConstraintQuantity]
     filter_keys: list[str]
+    measure_keys: list[str]
+
+
+class MeasureDescription(BaseModel):
+    name: str
+    arguments: list[str]
+    description: str
+    unit: str
+    dimensions: list[Dimension]
+
+
+class FrameworkMeasures(BaseModel):
+    measures: list[MeasureDescription]
+    built_ins: list[MeasureDescription]
 
 
 class FrameworkPage(BaseModel):
@@ -687,6 +771,8 @@ class FieldDescription(BaseModel):
     curve: CurveSupport | None
     references: FieldReference | None
     default_rank: int | None
+    group: ParameterGroup | None
+    paired_input: str | None
 
 
 class PortFamily(BaseModel):
@@ -769,6 +855,79 @@ class NetworkImport(BaseModel):
     load_failure_reason: LoadFailureReason | None = None
     network: Network | None = None
     warnings: list[WriteWarning]
+
+
+class WorkflowRun(BaseModel):
+    id: str
+    name: str | None
+    project: str | None
+    status: WorkflowRunStatus
+    note: str | None
+    submitted_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class WorkflowRunPage(BaseModel):
+    items: list[WorkflowRun]
+    total: int
+    limit: int
+    offset: int
+
+
+class Workflow(BaseModel):
+    name: str
+    latest_run: WorkflowRun
+
+
+class WorkflowPage(BaseModel):
+    items: list[Workflow]
+
+
+class WorkflowRunStep(BaseModel):
+    step_key: str
+    status: StepStatus
+    started_at: datetime
+    finished_at: datetime | None
+    detail: str | None
+
+
+class WorkflowRunStepPage(BaseModel):
+    items: list[WorkflowRunStep]
+    total: int
+    limit: int
+    offset: int
+
+
+class WorkflowRunGraph(BaseModel):
+    id: str
+    name: str | None
+    project: str | None
+    code: str
+    workflow: WorkflowForm
+    step_descriptions: dict[str, WorkflowStepDescription]
+    values: dict[str, JsonValue]
+
+
+class WorkflowRunNode(BaseModel):
+    step_key: str
+    step_id: str
+    passes: list[int]
+    status: NodeStatus
+    detail: str | None
+
+
+class WorkflowRunPass(BaseModel):
+    loop_key: str
+    passes: list[int]
+    status: NodeStatus
+    detail: str | None
+
+
+class WorkflowRunNodes(BaseModel):
+    status: WorkflowRunStatus
+    nodes: list[WorkflowRunNode]
+    passes: list[WorkflowRunPass]
 
 
 SeriesByComponent = dict[str, float | list[float]]
@@ -942,6 +1101,7 @@ class RunResults(BaseModel):
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
+    global_constraints: list[GlobalConstraintResult] = []
 
 
 class DerivedValueCellRow(BaseModel):
@@ -975,6 +1135,15 @@ class DerivedValueResults(BaseModel):
     authoring_run_id: str | None
     timesteps: list[str]
     derived_values: list[DerivedValueResult]
+    measures_computing: list[str]
+    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    measures_unavailable: list[UnavailableMeasure]
+    """As ``RunMeasures`` says, read for a run; empty when read for a network's version."""
+    is_live: bool
+    """Whether the version's components times its timesteps is within
+    ``http_server.live_evaluation_max_values`` and its components within
+    ``http_server.live_evaluation_max_components``, so a client may work out a draft on each
+    pause in typing."""
 
 
 class ExpressionPreviewRequest(BaseModel):
@@ -1033,8 +1202,71 @@ class MeasureValues(BaseModel):
     rows: list[MeasureRow]
 
 
+class UnavailableMeasure(BaseModel):
+    name: str
+    reason: UnavailableMeasureReason
+    detail: str
+
+
 class RunMeasures(BaseModel):
     run_id: str
     timesteps: list[str]
     group_by: list[str]
     measures: list[MeasureValues]
+    measures_computing: list[str]
+    """The measures the run's framework declares that its version does not hold yet. The
+    measures backfill adds them; until then each answers no rows."""
+    measures_unavailable: list[UnavailableMeasure]
+    """The measures the run's version does not hold that the backfill could not work out,
+    and will not try again until the application changes how measures are worked out."""
+
+
+class RunComparisonQuery(MeasureQuery):
+    runs: Annotated[list[str], Field(min_length=2, max_length=10)]
+
+    @field_validator("runs")
+    @classmethod
+    def _validate_distinct_runs(cls, runs: list[str]) -> list[str]:
+        repeated = [run for run, count in Counter(runs).items() if count > 1]
+        if repeated:
+            raise ValueError(f"each run is compared once: {', '.join(map(repr, repeated))}")
+        return runs
+
+
+class ComparedRun(BaseModel):
+    run: Run
+    framework: str
+    version_id: str
+    measures_computing: list[str]
+    measures_unavailable: list[UnavailableMeasure]
+
+
+class ComparedMeasureCell(BaseModel):
+    total: float
+    values: list[float] | None
+
+
+class ComparedMeasureRow(BaseModel):
+    group: dict[str, str | None]
+    cells: list[ComparedMeasureCell | None]
+
+
+class ComparedMeasure(BaseModel):
+    name: str
+    units: list[str]
+    dimensions: list[str]
+    absent_from: list[str]
+    rows: list[ComparedMeasureRow]
+
+
+class ComparedDerivedValue(BaseModel):
+    name: str
+    results: list[DerivedValueResult | None]
+
+
+class RunComparison(BaseModel):
+    runs: list[ComparedRun]
+    timesteps: list[str] | None
+    group_by: list[str]
+    measures: list[ComparedMeasure]
+    derived_values: list[ComparedDerivedValue]

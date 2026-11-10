@@ -313,12 +313,16 @@ todos.json
 frontend/playwright-report/
 frontend/test-results/
 frontend/e2e/.cache/
+frontend-next/playwright-report/
+frontend-next/test-results/
+frontend-next/e2e/.cache/
 .vercel
 .env*
 
 # `lib/` in the Python block above also matches frontend source directories,
 # wherever they sit under src/
 !frontend/src/**/lib/
+!frontend-next/src/**/lib/
 
 # Terraform (keep committed template vars)
 !*.tfvars.template

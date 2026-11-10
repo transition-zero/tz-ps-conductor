@@ -29,6 +29,31 @@ test_a_static_measure_has_no_values_per_timestep
 test_a_unit_that_did_not_run_supplied_nothing_and_its_group_answers_zero
 test_a_branch_supplies_the_bus_it_delivers_into_and_withdraws_from_the_one_it_draws_on
 test_a_versioned_warehouse_keeps_the_measures_a_run_computes
+test_a_run_solved_before_its_measures_says_they_are_still_being_computed
+test_a_run_that_holds_its_measures_says_none_is_still_being_computed
+test_the_derived_values_of_a_run_solved_before_its_measures_say_which_are_still_being_computed
+test_a_run_whose_measures_could_not_be_worked_out_says_they_are_unavailable_and_why
+test_the_derived_values_of_a_run_whose_measures_could_not_be_worked_out_say_they_are_unavailable
+test_a_measure_a_backfill_adds_while_the_derived_values_are_calculated_is_not_reported_as_done
+test_a_measure_a_backfill_adds_while_the_results_are_read_is_not_reported_as_done_without_its_rows
+test_a_measure_whose_failure_is_recorded_while_the_status_is_read_is_in_one_list_only
+test_a_calliope_run_lists_a_constraint_it_kept_no_percell_values_of_with_no_dual
+test_a_calliope_constraint_with_a_row_per_timestep_keeps_its_written_left_side_at_each_timestep
+test_a_constraints_value_is_its_left_side_as_written_case[a row per component, a constant beside a variable-Generator.p_nom + 5 >= 45-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 45.0, "values": null}]}-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 0.0, "values": null}]}]
+test_a_constraints_value_is_its_left_side_as_written_case[a row per component, a constant alone on the left-45 <= Generator.p_nom + 5-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 45.0, "values": null}]}-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 0.0, "values": null}]}]
+test_a_calliope_run_reports_where_a_pertimestep_constraint_binds_with_a_value_slack_and_dual_at_each_timestep
+test_a_calliope_runs_measures_and_capacity_factor_come_from_its_own_solve
+test_a_calliope_runs_measures_are_in_calliopes_own_units_unscaled
+test_a_calliope_runs_measures_group_and_filter_by_each_technodes_tech_and_node
+test_a_pypsa_runs_measures_are_in_mw_mwh_and_currency
+test_a_measure_a_runs_framework_does_not_provide_is_a_gap
+test_across_different_time_axes_a_derived_value_without_time_compares_and_one_over_time_does_not
+test_derived_values_whose_names_differ_only_in_case_compare_as_one_under_the_first_runs_spelling
+test_each_runs_measure_is_in_its_own_frameworks_unit
+test_measures_compare_by_group
+test_runs_on_one_time_axis_keep_their_values_per_timestep
+test_runs_whose_labels_name_the_same_times_share_their_time_axis
+test_two_runs_on_different_networks_compare_with_a_missing_derived_value_shown_as_a_gap
 
 ## PostgreSQL gives a network created again the version ids of the deleted one (#1412)
 test_a_list_revalidated_after_its_network_was_deleted_and_created_again_answers_the_new_networks_components_on_a_backend_warehouse[versioned]

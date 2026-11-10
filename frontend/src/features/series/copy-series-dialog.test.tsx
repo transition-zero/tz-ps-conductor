@@ -1,11 +1,11 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
 import {
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import { network, networkPage } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import { screen, userEvent, waitFor, within } from "#/test/render";
@@ -39,6 +39,9 @@ const HALF_HOURLY_2040 = [
 const LATER = network(PROJECT, "iberia-2040", {
 	timesteps: HALF_HOURLY_2040,
 });
+const OTHER_FORM = network(PROJECT, "iberia-other-form", {
+	timesteps: LABELS.map((label) => `${label.replace("T", " ")}:00`),
+});
 const REORDERED = network(PROJECT, "iberia-reordered", {
 	timesteps: ["2030-01-01T00:00", "2030-01-01T02:00", "2030-01-01T01:00"],
 });
@@ -51,7 +54,7 @@ function arrange(
 	serveSeries([0.5, 0.6, 0.7], timesteps);
 	server.use(
 		getListNetworksMockHandler(
-			networkPage([HIGH_RE, LATER, BASE, ONE_STEP, REORDERED]),
+			networkPage([HIGH_RE, LATER, BASE, ONE_STEP, OTHER_FORM, REORDERED]),
 		),
 		getGetNetworkSeriesIndexMockHandler(({ params }) => ({
 			version_id: `${String(params.name)}-v1`,
@@ -145,7 +148,7 @@ async function choose(
 const save = (dialog: ReturnType<typeof within>) =>
 	dialog.getByRole("button", { name: "Save as a new version" });
 
-test("every network can be picked, and one on another axis says how it differs", async () => {
+test("every network can be picked, and one on another axis says how it differs, but not one whose labels name the same times", async () => {
 	// Arrange
 	arrange({ "iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } } });
 	const dialog = await openCopy();
@@ -160,11 +163,12 @@ test("every network can be picked, and one on another axis says how it differs",
 		"iberia-high-re",
 		"iberia-20406 timesteps, not 3",
 		"iberia-one-step1 timestep, not 3",
+		"iberia-other-form",
 		"iberia-reorderedSame length, label 2 is 2030-01-01T02:00",
 	]);
 	expect(
 		options.map((option) => option.getAttribute("aria-disabled") === "true"),
-	).toEqual([false, false, false, false, false]);
+	).toEqual([false, false, false, false, false, false]);
 });
 
 test("a series from another network is previewed and saved as one version with If-Match, a title and the source named", async () => {

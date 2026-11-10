@@ -12,6 +12,9 @@ from tz_ps_expressions import (
     Quantity,
     Selection,
     build_constraint_shape,
+    build_derived_shape,
+    list_framework_built_ins,
+    list_framework_measures,
     parse_constraint,
     parse_derived_value,
 )
@@ -32,6 +35,11 @@ def _load_derived_cases() -> list[Any]:
 
 def _load_check_cases() -> list[Any]:
     cases = json.loads(CASES.read_text(encoding="utf-8"))["checks"]["cases"]
+    return [pytest.param(case, id=case["text"]) for case in cases]
+
+
+def _load_derived_check_cases() -> list[Any]:
+    cases = json.loads(CASES.read_text(encoding="utf-8"))["checks"]["derived"]
     return [pytest.param(case, id=case["text"]) for case in cases]
 
 
@@ -56,20 +64,20 @@ class _CaseLookup:
 
 
 @pytest.mark.parametrize("case", _load_constraint_cases())
-def test_each_shared_case_gets_its_verdict_position_and_message(case: dict[str, Any]) -> None:
+def test_each_shared_case_gets_its_verdict_range_and_message(case: dict[str, Any]) -> None:
     # Act
     try:
         parse_constraint(case["text"])
         refusal = None
     except ConstraintSyntaxError as raised:
-        refusal = {"position": raised.position, "message": raised.message}
+        refusal = {"position": raised.position, "end": raised.end, "message": raised.message}
 
     # Assert
     assert refusal == (None if case.get("valid") else case["refusal"])
 
 
 @pytest.mark.parametrize("case", _load_derived_cases())
-def test_each_shared_derived_case_gets_its_verdict_position_and_message(
+def test_each_shared_derived_case_gets_its_verdict_range_and_message(
     case: dict[str, Any],
 ) -> None:
     # Act
@@ -77,7 +85,7 @@ def test_each_shared_derived_case_gets_its_verdict_position_and_message(
         parse_derived_value(case["text"])
         refusal = None
     except ConstraintSyntaxError as raised:
-        refusal = {"position": raised.position, "message": raised.message}
+        refusal = {"position": raised.position, "end": raised.end, "message": raised.message}
 
     # Assert
     assert refusal == (None if case.get("valid") else case["refusal"])
@@ -108,7 +116,9 @@ def test_each_shared_check_case_gets_its_shape_or_its_refusal(case: dict[str, An
         shape = build_constraint_shape(parsed, _CaseLookup())
         outcome = {"shape": {"components": shape.has_components, "time": shape.has_time}}
     except ConstraintCheckError as raised:
-        outcome = {"refusal": {"position": raised.position, "message": raised.message}}
+        outcome = {
+            "refusal": {"position": raised.position, "end": raised.end, "message": raised.message}
+        }
 
     # Assert
     assert outcome == {key: case[key] for key in ("shape", "refusal") if key in case}
@@ -134,3 +144,39 @@ def test_a_lookup_without_a_network_skips_the_alignment_check() -> None:
     # Assert
     assert shape.has_components
     assert raised.value.message.startswith("The two sides share no component.")
+
+
+@pytest.mark.parametrize("case", _load_derived_check_cases())
+def test_each_shared_derived_check_case_gets_its_shape_or_its_refusal(
+    case: dict[str, Any],
+) -> None:
+    # Arrange
+    parsed = parse_derived_value(case["text"])
+
+    # Act
+    outcome: dict[str, dict[str, Any]]
+    try:
+        shape = build_derived_shape(parsed, _CaseLookup(), "pypsa")
+        outcome = {"shape": {"components": shape.has_components, "time": shape.has_time}}
+    except ConstraintCheckError as raised:
+        outcome = {
+            "refusal": {"position": raised.position, "end": raised.end, "message": raised.message}
+        }
+
+    # Assert
+    assert outcome == {key: case[key] for key in ("shape", "refusal") if key in case}
+
+
+def test_the_shared_measure_table_says_which_measures_vary_over_time() -> None:
+    # Arrange
+    held = json.loads(CASES.read_text(encoding="utf-8"))["checks"]["measures"]
+
+    # Act
+    provided = {
+        measure.name: {"over_time": measure.is_over_time}
+        for measure in list_framework_measures("pypsa") + list_framework_built_ins("pypsa")
+        if measure.is_per_component
+    }
+
+    # Assert
+    assert held == provided

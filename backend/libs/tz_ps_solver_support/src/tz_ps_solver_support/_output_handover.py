@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import Any
 
 import duckdb
 import numpy as np
 from pandas import DataFrame
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, RUN_VALUES_URL, SERIES_URL
-from tz_ps_models import RUN_VALUES_COLUMNS, SERIES_COLUMNS
+from tz_ps_models import COMPUTED_MEASURES_KEY, RUN_VALUES_COLUMNS, SERIES_COLUMNS
 from tz_ps_ports import NetworkHandover, SolveLimits
 
 from tz_ps_solver_support._duckdb import (
@@ -50,7 +51,7 @@ def write_output_handover(
         with open_connection(handover, limits) as connection:
             _write_series(connection, solved.frames)
             if handover.run_values is not None:
-                _write_run_values(connection, solved.run_values)
+                _write_run_values(connection, solved.run_values, solved.measures)
     except Exception as error:
         # A write through a handover commits when its stream closes, so a half
         # written object outlives the failure unless this takes it back out.
@@ -77,7 +78,29 @@ def _write_series(connection: duckdb.DuckDBPyConnection, frames: tuple[SolvedFra
     )
 
 
-def _write_run_values(connection: duckdb.DuckDBPyConnection, run_values: DataFrame | None) -> None:
+def write_run_values(
+    handover: NetworkHandover,
+    run_values: DataFrame,
+    measures: Sequence[str],
+    limits: SolveLimits | None,
+) -> None:
+    """Writes the handover's run values object alone, for work that reads a solved
+    network rather than solving one. ``measures`` names every measure computed, as
+    ``SolvedNetwork.measures`` does."""
+    try:
+        with open_connection(handover, limits) as connection:
+            _write_run_values(connection, run_values, measures)
+    except Exception as error:
+        if handover.run_values is not None:
+            handover.run_values.discard()
+        if isinstance(error, duckdb.OutOfMemoryException):
+            raise build_out_of_memory_error(error) from error
+        raise
+
+
+def _write_run_values(
+    connection: duckdb.DuckDBPyConnection, run_values: DataFrame | None, measures: Sequence[str]
+) -> None:
     """Written whether or not the solve computed any, so that a version's empty set of run
     values reads apart from one written before they existed."""
     if run_values is None:
@@ -91,8 +114,10 @@ def _write_run_values(connection: duckdb.DuckDBPyConnection, run_values: DataFra
             f"{name}::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
         )
         query = f"SELECT {projection} FROM {_REGISTERED_RUN_VALUES}"
+    metadata = f"KV_METADATA {{{COMPUTED_MEASURES_KEY}: {encode_sql_literal(','.join(measures))}}}"
     connection.execute(
-        f"COPY ({query}) TO {encode_sql_literal(RUN_VALUES_URL)} ({PARQUET_COPY_OPTIONS})"
+        f"COPY ({query}) TO {encode_sql_literal(RUN_VALUES_URL)} "
+        f"({PARQUET_COPY_OPTIONS}, {metadata})"
     )
 
 

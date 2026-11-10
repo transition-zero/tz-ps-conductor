@@ -18,9 +18,9 @@ dependencies = [
     # which changed twice within 1.x (emit -> on_emit by 1.36; its argument became
     # ReadWriteLogRecord by 1.39). A wider range would claim compatibility with a
     # release that has moved the interface again.
-    "opentelemetry-api>=1.44,<1.45",
-    "opentelemetry-sdk>=1.44,<1.45",
-    "opentelemetry-exporter-otlp-proto-http>=1.44,<1.45",
+    "opentelemetry-api>=1.45.1,<1.46",
+    "opentelemetry-sdk>=1.45.1,<1.46",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.1,<1.46",
     "numpy>=2",
     "pandas>=3.0.5",
 ]
@@ -86,7 +86,7 @@ dev = [
     "tz-ps-app",
     # Decodes the OTLP export requests the test receiver in tests/support/otlp_receiver.py
     # accepts; nothing shipped talks protobuf directly, so this is dev-only.
-    "opentelemetry-proto>=1.44,<1.45",
+    "opentelemetry-proto>=1.45.1,<1.46",
 ]
 
 [build-system]

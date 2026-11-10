@@ -45,6 +45,8 @@ def serialize_solve_params(solve_params: Mapping[str, Mapping[str, JsonValue]]) 
 
 def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
     request = WorkflowRunRequest(
+        project=row.project,
+        workflow_name=row.workflow_name,
         code_hash=row.code_hash,
         values=_VALUES.validate_json(row.values_json),
         steps=_STEPS.validate_json(row.steps_json),
@@ -61,6 +63,14 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         executor_id=row.executor_id,
         is_cancel_requested=row.is_cancel_requested,
     )
+
+
+def parse_workflow_run_or_none(row: Row[Any]) -> WorkflowRunRecord | None:
+    try:
+        return build_workflow_run(row)
+    except ValueError as unreadable:
+        logger.error("workflow run %r is unreadable: %s", row.run_id, unreadable)
+        return None
 
 
 def parse_step_or_none(row: Row[Any]) -> StepRecord | None:

@@ -30,6 +30,7 @@ from tz_ps_datawarehouse import (
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
@@ -98,6 +99,7 @@ from tz_ps_http.errors import (
     PreconditionFailedError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
+    WorkflowRunUnreadableError,
 )
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
@@ -336,9 +338,11 @@ def _build_constraint_error(
     problem: ConstraintProblem, listed: str = "constraints"
 ) -> LocatedError:
     location = _build_location(("body", listed, problem.index, "expression"))
-    if problem.position is None:
+    if problem.position is None or problem.end is None:
         return LocatedError(location=location, message=problem.message)
-    return PositionedError(location=location, message=problem.message, position=problem.position)
+    return PositionedError(
+        location=location, message=problem.message, position=problem.position, end=problem.end
+    )
 
 
 def _build_refused_solve_params_detail(exc: Exception) -> str:
@@ -413,6 +417,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
+    WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
         404, "component-type-not-found", "Component type not found"
@@ -482,6 +487,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     UnreportableObjectiveError: Problem(
         409, "objective-unreportable", "Run objective cannot be reported"
+    ),
+    WorkflowRunUnreadableError: Problem(
+        409, "workflow-run-unreadable", "The server cannot read the code of this run"
     ),
     InvalidComponentAttributesError: Problem(
         422,

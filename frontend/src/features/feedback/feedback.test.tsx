@@ -1,14 +1,14 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { getGetVersionMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
+import { getGetVersionMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
 import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
 import { server } from "#/test/server";

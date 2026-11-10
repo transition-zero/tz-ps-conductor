@@ -1,16 +1,16 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import {
+	getListNetworksQueryKey,
+	useCopyNetwork,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { toast } from "sonner";
 import { useDraft } from "#/features/components/use-draft";
 import { nameInUse, nextNewName } from "#/features/forms/names";
 import { track } from "#/features/product-tips/track";
 import { projectLabel } from "#/features/projects/reserved-project";
-import type { Network } from "#/sdk/generated/model/network";
-import {
-	getListNetworksQueryKey,
-	useCopyNetwork,
-} from "#/sdk/generated/networks/networks";
 
 export type CopyField = "project" | "name" | "description";
 

@@ -52,6 +52,12 @@ class StepRecord(BaseModel):
     error_message: StorableText | None = None
     detail: StorableText | None = None
 
+    @property
+    def reason(self) -> str | None:
+        if self.status is StepStatus.FAILED:
+            return self.error_message
+        return self.detail
+
 
 def _validate_storable_values(values: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     _validate_storable_json(dict(values))
@@ -115,10 +121,13 @@ class WorkflowRunRequest(BaseModel):
     """``code_hash`` is the SHA-256 of the generated module's text, in hex, and ``values``
     holds the value of each variable as JSON. ``steps`` holds the version of each step, which
     the stored module does not. ``solve_params`` holds the run's solve params under the name
-    that each framework registers."""
+    that each framework registers. ``project`` and ``workflow_name`` are ``None`` on a run
+    that the store held before it recorded them."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    project: StorableText | None = None
+    workflow_name: StorableText | None = None
     code_hash: StorableText
     values: Annotated[Mapping[str, JsonValue], AfterValidator(_validate_storable_values)]
     steps: tuple[RequiredStep, ...] = ()

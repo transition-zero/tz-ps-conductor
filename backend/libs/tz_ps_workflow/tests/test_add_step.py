@@ -209,6 +209,38 @@ def test_add_step_refuses_too_many_positional_arguments() -> None:
         _start_workflow().add_step("cost", set_marginal_cost, Output("load"), "gas", 35.0, 1.0)
 
 
+@pytest.mark.parametrize(
+    ("function_name", "arguments", "keyword", "clash"),
+    [
+        ("add", (Var("start"),), "value", "a positional-only parameter"),
+        ("add_to_one", (), "value", "a positional-only parameter"),
+        ("add_count", (Var("start"), "gas"), "names", "a * parameter"),
+        ("add_count", (Var("start"),), "names", "a * parameter"),
+    ],
+    ids=[
+        "a positional-only parameter",
+        "a positional-only parameter that keeps its default",
+        "a * parameter with members",
+        "a * parameter with no members",
+    ],
+)
+def test_add_step_refuses_a_keyword_with_the_name_of_a_parameter_that_takes_no_keyword(
+    keywordless_steps: types.ModuleType,
+    function_name: str,
+    arguments: tuple[object, ...],
+    keyword: str,
+    clash: str,
+) -> None:
+    # Arrange
+    workflow = Workflow("keywordless").add_variable("start", float)
+    function = getattr(keywordless_steps, function_name)
+    message = f"the keyword {keyword!r} is also the name of {clash}, so no one name holds"
+
+    # Act and assert
+    with pytest.raises(UnknownArgumentError, match=re.escape(message)):
+        workflow.add_step("first", function, *arguments, **{keyword: 2.0})
+
+
 def test_add_step_refuses_a_plain_value_of_the_wrong_type() -> None:
     with pytest.raises(TypeMismatchError, match="'cost'.*'cost_per_mwh'"):
         _start_workflow().add_step("cost", set_marginal_cost, generator="gas", cost_per_mwh="35")

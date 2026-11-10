@@ -1,5 +1,10 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
+import {
+	getDeleteNetworkMutationKey,
+	getListNetworksQueryKey,
+	useDeleteNetwork,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
 import { toast } from "sonner";
 import {
 	problemSlug,
@@ -7,11 +12,6 @@ import {
 	toastProblem,
 } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
-import {
-	getDeleteNetworkMutationKey,
-	getListNetworksQueryKey,
-	useDeleteNetwork,
-} from "#/sdk/generated/networks/networks";
 import {
 	AlertDialog,
 	AlertDialogAction,

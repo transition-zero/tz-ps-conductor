@@ -1,33 +1,44 @@
-import { setupServer } from "msw/node";
 import {
 	getCapabilitiesMock,
 	getGetCapabilitiesMockHandler,
 	getGetVersionMockHandler,
-} from "#/sdk/generated/capabilities/capabilities.msw";
-import { getComponentsMock } from "#/sdk/generated/components/components.msw";
-import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraints";
+} from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+import { getComponentsMock } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { NetworkConstraints } from "@tz-ps-composer/sdk/generated/model/networkConstraints";
+import type { NetworkDerivedValues } from "@tz-ps-composer/sdk/generated/model/networkDerivedValues";
 import {
 	getCheckNetworkConstraintsMockHandler,
+	getCheckNetworkDerivedValuesMockHandler,
 	getNetworksMock,
 	getPreviewNetworkExpressionMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getListProjectsMockHandler,
 	getProjectsMock,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworksMockHandler,
 	getRegistryMock,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
 	getListRunsMockHandler,
 	getRunsMock,
-} from "#/sdk/generated/runs/runs.msw";
+} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import {
+	getGetWorkflowRunGraphMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getListWorkflowRunsMockHandler,
+	getListWorkflowsMockHandler,
+	getWorkflowRunsMock,
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { http } from "msw";
+import { setupServer } from "msw/node";
 import {
 	capabilities,
 	componentTypeDescription,
@@ -36,9 +47,15 @@ import {
 	project,
 	projectPage,
 	pypsaConstraintVocabulary,
+	pypsaMeasures,
 	pypsaSolveOptions,
 	runPage,
+	workflowPage,
+	workflowRunGraph,
+	workflowRunNodes,
+	workflowRunPage,
 } from "./fixtures";
+import { problemResponse } from "./problem";
 
 export const server = setupServer(
 	// The generated answer is random; the API starts on a git warehouse.
@@ -75,6 +92,18 @@ export const server = setupServer(
 			})),
 		};
 	}),
+	// The generated check holds random problems; this one finds none.
+	getCheckNetworkDerivedValuesMockHandler(async ({ request }) => {
+		const { derived_values } = (await request.json()) as NetworkDerivedValues;
+		return {
+			derived_values: derived_values.map(({ name }) => ({
+				name,
+				problems: [],
+			})),
+		};
+	}),
+	// The generated measures have random names and units, which completion offers.
+	getGetFrameworkMeasuresMockHandler(pypsaMeasures()),
 	// The generated preview holds random values or a random problem; this one matches
 	// nothing.
 	getPreviewNetworkExpressionMockHandler({
@@ -87,9 +116,25 @@ export const server = setupServer(
 	}),
 	// The generated options have random names and types; these are PyPSA's.
 	getListFrameworkSolveOptionsMockHandler(pypsaSolveOptions()),
+	// The generated results hold random constraints, and the Constraints list shows
+	// them; a network with no solve answers this.
+	http.get("*/projects/:project/networks/:name/results", () =>
+		problemResponse(
+			409,
+			"network-not-solved",
+			"The network has not been solved.",
+		),
+	),
 	// The generated runs have random statuses, and a network page polls while its
 	// latest run is in progress; the API starts with none.
 	getListRunsMockHandler(runPage([])),
+	// The generated workflow runs are random; the API starts with none.
+	getListWorkflowRunsMockHandler(workflowRunPage([])),
+	// A generated graph nests random nodes whose ids repeat; this is the workflow of milestone 1.
+	getGetWorkflowRunGraphMockHandler(workflowRunGraph("3f2a9c0d5e")),
+	// The generated statuses name random steps; these are the graph's above.
+	getListWorkflowRunNodesMockHandler(workflowRunNodes()),
+	getListWorkflowsMockHandler(workflowPage([])),
 	// The generated log has random lines and cursors, and the Log tab polls it until
 	// it is complete; a run here has written nothing.
 	getGetRunLogMockHandler({
@@ -104,4 +149,5 @@ export const server = setupServer(
 	...getComponentsMock(),
 	...getRegistryMock(),
 	...getRunsMock(),
+	...getWorkflowRunsMock(),
 );

@@ -13,9 +13,18 @@ export interface DesktopProductTips {
 	stop(): Promise<void>;
 }
 
+export const NO_USERPILOT_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_NO_USERPILOT";
+
 /** The desktop release workflow stamps the token into the packaged `package.json`, so a
- * local or pull request build has none. */
-export function readUserpilotToken(appPath: string): string | undefined {
+ * local or pull request build has none. A non-empty `NO_USERPILOT_VARIABLE` withholds
+ * the token from a build that has one; nothing can supply one. */
+export function readUserpilotToken(
+	appPath: string,
+	env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+	if (env[NO_USERPILOT_VARIABLE]) {
+		return undefined;
+	}
 	try {
 		const { userpilotToken } = JSON.parse(
 			readFileSync(path.join(appPath, "package.json"), "utf8"),

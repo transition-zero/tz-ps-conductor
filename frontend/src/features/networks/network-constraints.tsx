@@ -5,28 +5,53 @@ import {
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import type { CheckedConstraint } from "@tz-ps-composer/sdk/generated/model/checkedConstraint";
+import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
+import type { ConstraintResult } from "@tz-ps-composer/sdk/generated/model/constraintResult";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import { useWriteNetworkConstraints } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetFrameworkQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useState } from "react";
+import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
+import { ResultsOfRun } from "#/features/runs/results-of-run";
 import { ifMatch } from "#/features/series/series-write";
+import { ExpressionText } from "#/lib/expressions/expression-text";
 import { plural } from "#/lib/format-number";
-import type { CheckedConstraint } from "#/sdk/generated/model/checkedConstraint";
-import type { Constraint } from "#/sdk/generated/model/constraint";
-import type { Network } from "#/sdk/generated/model/network";
-import { useWriteNetworkConstraints } from "#/sdk/generated/networks/networks";
-import { getGetFrameworkQueryOptions } from "#/sdk/generated/registry/registry";
+import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
+import { Sheet, SheetContent } from "#/ui/components/sheet";
+import { ConstraintCells } from "./constraint-cells";
 import {
 	constraintCheckQueryOptions,
 	errorsOf,
 	warningsOf,
 } from "./constraint-check";
+import { ConstraintFigures, useConstraintResults } from "./constraint-results";
 import { DeleteListedDialog } from "./delete-listed-dialog";
 import { ConstraintDialog } from "./edit-constraint-dialog";
 
-export function NetworkConstraints({ network }: { network: Network }) {
+export function NetworkConstraints({
+	network,
+	version,
+}: {
+	network: Network;
+	// Read-only, with the results of this version.
+	version?: string;
+}) {
+	const readOnly = version !== undefined;
 	const constraints = network.constraints ?? [];
+	const { results, globals, globalUnit, failure } = useConstraintResults(
+		network,
+		version,
+	);
+	const { data: capability } = useQuery(capabilitiesQueryOptions());
+	const runValues = capability?.run_measures;
+	const [opened, setOpened] = useState<ConstraintResult | undefined>(undefined);
+	const resultOf = (name: string) =>
+		results?.constraints?.find((result) => result.name === name);
 	const [adding, setAdding] = useState(false);
 	const [editing, setEditing] = useState<Constraint | undefined>(undefined);
 	const [deleting, setDeleting] = useState<Constraint | undefined>(undefined);
@@ -37,10 +62,22 @@ export function NetworkConstraints({ network }: { network: Network }) {
 	const supported = framework.data?.supports_constraints === true;
 	const check = useQuery({
 		...constraintCheckQueryOptions(network, constraints),
-		enabled: supported && constraints.length > 0,
+		enabled: supported && !readOnly && constraints.length > 0,
 	});
 
-	if (!supported) {
+	const missingNote = (name: string) =>
+		results !== undefined &&
+		resultOf(name) === undefined &&
+		runValues?.is_available === false ? (
+			<span className="max-w-64 text-muted-foreground text-xs">
+				{runValues.detail}
+			</span>
+		) : undefined;
+
+	if (
+		!supported ||
+		(readOnly && constraints.length === 0 && globals.length === 0)
+	) {
 		return null;
 	}
 
@@ -48,13 +85,25 @@ export function NetworkConstraints({ network }: { network: Network }) {
 		<PageSection
 			title="Constraints"
 			actions={
-				<Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-					<PlusIcon data-icon="inline-start" />
-					Add constraint
-				</Button>
+				!readOnly && (
+					<Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+						<PlusIcon data-icon="inline-start" />
+						Add constraint
+					</Button>
+				)
 			}
 		>
-			{constraints.length === 0 ? (
+			{failure !== undefined && (
+				<p className="text-destructive text-sm">{failure}</p>
+			)}
+			{results !== undefined &&
+				network.results_run_id != null &&
+				constraints.length + globals.length > 0 && (
+					<p className="text-muted-foreground text-sm">
+						<ResultsOfRun runId={network.results_run_id} />
+					</p>
+				)}
+			{constraints.length === 0 && globals.length === 0 ? (
 				<p className="text-muted-foreground text-sm">
 					No constraints. A constraint is a linear expression a solve holds,
 					such as a cap on gas output.
@@ -64,10 +113,10 @@ export function NetworkConstraints({ network }: { network: Network }) {
 					{constraints.map((constraint, index) => (
 						<li
 							key={constraint.name}
-							className="flex items-start gap-3 px-3 py-2 text-sm"
+							className="flex flex-col gap-1 px-3 py-2 text-sm"
 						>
-							<div className="flex min-w-0 grow flex-col gap-1">
-								<span className="flex items-center gap-2">
+							<div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+								<span className="flex min-w-0 grow items-center gap-2">
 									<span className="font-medium">{constraint.name}</span>
 									<CheckState
 										checked={
@@ -80,36 +129,83 @@ export function NetworkConstraints({ network }: { network: Network }) {
 										}
 									/>
 								</span>
-								<code className="whitespace-pre-wrap break-words font-mono text-xs">
-									{constraint.expression}
-								</code>
-								{constraint.description !== undefined &&
-									constraint.description !== "" && (
-										<span className="text-muted-foreground">
-											{constraint.description}
-										</span>
-									)}
+								{missingNote(constraint.name) ?? (
+									<ConstraintFigures
+										result={resultOf(constraint.name)}
+										onOpenCells={() => setOpened(resultOf(constraint.name))}
+									/>
+								)}
+								{!readOnly && (
+									<div className="flex">
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											aria-label={`Edit ${constraint.name}`}
+											onClick={() => setEditing(constraint)}
+										>
+											<PencilSimpleIcon />
+										</Button>
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											aria-label={`Delete ${constraint.name}`}
+											onClick={() => setDeleting(constraint)}
+										>
+											<TrashIcon />
+										</Button>
+									</div>
+								)}
 							</div>
-							<Button
-								variant="ghost"
-								size="icon-sm"
-								aria-label={`Edit ${constraint.name}`}
-								onClick={() => setEditing(constraint)}
-							>
-								<PencilSimpleIcon />
-							</Button>
-							<Button
-								variant="ghost"
-								size="icon-sm"
-								aria-label={`Delete ${constraint.name}`}
-								onClick={() => setDeleting(constraint)}
-							>
-								<TrashIcon />
-							</Button>
+							<code className="whitespace-pre-wrap break-words font-mono text-xs">
+								<ExpressionText text={constraint.expression} />
+							</code>
+							{constraint.description !== undefined &&
+								constraint.description !== "" && (
+									<span className="text-muted-foreground">
+										{constraint.description}
+									</span>
+								)}
+						</li>
+					))}
+					{globals.map((result) => (
+						<li
+							key={`global:${result.name}`}
+							className="flex items-start gap-3 px-3 py-2 text-sm"
+						>
+							<div className="flex min-w-0 grow flex-col gap-1">
+								<span className="flex items-center gap-2">
+									<span className="font-medium">{result.name}</span>
+									<Badge variant="outline">Global</Badge>
+									{!result.is_applied && (
+										<Badge variant="secondary">Not applied</Badge>
+									)}
+								</span>
+								{!result.is_applied && result.detail !== null && (
+									<span className="text-muted-foreground">{result.detail}</span>
+								)}
+							</div>
+							<ConstraintFigures
+								result={result.is_applied ? result : undefined}
+								dualUnit={globalUnit}
+							/>
 						</li>
 					))}
 				</ul>
 			)}
+			<Sheet
+				open={opened !== undefined}
+				onOpenChange={(open) => !open && setOpened(undefined)}
+			>
+				<SheetContent className="gap-3 data-[side=right]:sm:max-w-xl">
+					{opened !== undefined && results !== undefined && (
+						<ConstraintCells
+							fileName={`${network.name}-${opened.name}.csv`}
+							constraint={opened}
+							timesteps={results.snapshots}
+						/>
+					)}
+				</SheetContent>
+			</Sheet>
 			<ConstraintDialog
 				network={network}
 				open={adding}

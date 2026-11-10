@@ -194,16 +194,18 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tz-ps-composer-${{ needs.plan.outputs.version }}
-          path: dist
+          path: ${{ runner.temp }}/release/dist
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: desktop-app-*
           merge-multiple: true
-          path: desktop
+          path: ${{ runner.temp }}/release/desktop
 
       # With assets, gh creates a draft, uploads, then publishes, so the tag appears only
       # once every asset is attached. It deletes the draft on a failed upload; --draft
@@ -215,8 +217,12 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
           PREVIOUS: ${{ needs.plan.outputs.previous }}
         run: |
-          gh release create "$TAG" dist/* desktop/* --prerelease --target "$GITHUB_SHA" --title "$TAG" \
-            --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
+          gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+            ${PREVIOUS:+-f previous_tag_name="$PREVIOUS"} --jq .body > "$RUNNER_TEMP/generated.md"
+          python3 backend/ci_scripts/release_notes.py --repo "$GH_REPO" --tag "$TAG" \
+            --notes "$RUNNER_TEMP/generated.md" "$RUNNER_TEMP/release"/desktop/* > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/* --prerelease --target "$GITHUB_SHA" --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md"
 
   announce:
     needs: [plan, publish]
@@ -235,6 +241,8 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
         run: |
+          SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL#"${SLACK_WEBHOOK_URL%%[![:space:]]*}"}
+          SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL%"${SLACK_WEBHOOK_URL##*[![:space:]]}"}
           if [ -z "$SLACK_WEBHOOK_URL" ]; then
             echo "::notice::SLACK_NIGHTLY_WEBHOOK_URL is not set, so $TAG was not posted to Slack."
             exit 0

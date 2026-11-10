@@ -141,7 +141,7 @@ Line references are on `main` (d9766c992).
 - **Timesteps are weighted 1 today.** The network sets snapshots and no weightings
   (`statics.py:36-39`). Sums use the `generators` weighting (`_custom_constraints.py:33`) and
   Calliope `timestep_weights` (`tz_ps_solver_calliope/_custom_constraints.py:31`). Until
-  #1025, `hours()` is the count of timesteps whatever their spacing.
+  #1025, `total_timestep_weight()` is the count of timesteps whatever their spacing.
 - **Calliope has no `statistics` and no price.** It has global expressions for costs
   (`cost_investment_annualised`, `cost_operation_variable` in `calliope.gen.json`), but no
   `marginal_price` output, and `shadow_prices` is not an accepted solve option
@@ -239,14 +239,19 @@ decision 24.
 
 ### 6. Run-level values — **Decided**
 
-- **Option A: `objective()` and `hours()`.** `objective()` is the total including PyPSA's
-  objective constant, in derived values only. `hours()` is the horizon in hours, in both modes.
+- **Option A: `objective()` and `total_timestep_weight()`.** `objective()` is the total including PyPSA's
+  objective constant, in derived values only. `total_timestep_weight()` is the sum of the timestep weightings, in both modes.
 - **Option B: none.**
 
-**Decided:** A, by @jdunkerley in chat (2026-10-27). `hours()` sums the snapshot weightings
+**Decided:** A, by @jdunkerley in chat (2026-10-27). `total_timestep_weight()` sums the snapshot weightings
 once they are stored (#1025); until then it is the count of timesteps. The solve stores the
 constant beside the objective, so `objective()` is the total however the run calls
 `optimize` (`_optimize_call.py:35`).
+
+(2026-11-08): `hours()` was renamed `total_timestep_weight()`. It sums the timestep
+weightings, which may be unit weights on daily steps, so "hours" was wrong, and so is the unit `h`: its unit is `unitless`. `hours()` stays as an
+alias of `total_timestep_weight()`, in `aliases` in `functions.json`, so saved expressions
+still check; completion offers only the new name.
 
 ### 7. Name shorthand — **Decided**
 
@@ -464,6 +469,10 @@ pairing (`tz_ps_pypsa/constraints.py:112-114`), Calliope from its input and vari
 **Decided:** A, by @jdunkerley in chat (2026-10-27). The evaluator carries left-out cells as a
 mask (decision 31).
 
+A division by zero in a cell that `where` leaves out is not an error: only a cell that a
+branch takes can raise, so `where(Generator.p > 0, Generator.p_nom_opt / Generator.p, 0)`
+works (@jdunkerley, 2026-11-06).
+
 ### 25. Calliope's spelling — **Decided**
 
 - **Option A: Calliope's components, as PyPSA's.** Calliope quantities are attributes of the
@@ -670,6 +679,14 @@ Minor choices, recorded for the owner to review:
 - **A derived-values-only update counts as "no change to the inputs"** (decision 27), so
   `GET …/results` without `version` keeps answering the last solve (`core-api.yaml:4053-4058`).
   The update variant sits beside `ConstraintsChange` (`tz_ps_datawarehouse/warehouse.py:119-130`).
+- **Conditions** (decisions 5, 24):
+  - The grammar takes a condition wherever a value may stand, and the check refuses one
+    outside `count`, `mean` and `where`, so the refusal says where a condition belongs.
+  - `and` and `or` are keywords that stay usable as names, as `in` and `like` are. `not`
+    cannot start a reference, since `not (a > b)` would also read as a call of `not`.
+  - A comparison with a gap on either side is a gap, as is `and` or `or` over one.
+    `count(condition)` counts the cells it holds for, and `mean(condition)` is the share
+    of its cells it holds for, both weighted by step hours.
 
 ## Changes by package
 

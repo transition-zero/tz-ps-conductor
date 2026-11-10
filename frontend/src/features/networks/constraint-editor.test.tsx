@@ -1,21 +1,23 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { CheckedConstraint } from "#/sdk/generated/model/checkedConstraint";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { Constraint } from "#/sdk/generated/model/constraint";
-import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraints";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { CheckedConstraint } from "@tz-ps-composer/sdk/generated/model/checkedConstraint";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint";
+import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
+import type { NetworkConstraints } from "@tz-ps-composer/sdk/generated/model/networkConstraints";
 import {
 	getCheckNetworkConstraintsMockHandler,
 	getGetNetworkMockHandler,
 	getPreviewNetworkExpressionMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { colouredText, expressionOf } from "#/test/expression";
 import {
 	component,
 	componentPage,
@@ -146,6 +148,7 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 				unit: "MW",
 				display_name: "Nominal power",
 			}),
+			field("capital_cost", { unit: "currency/MW" }),
 			field("p", {
 				is_output: true,
 				kind: "variable",
@@ -191,7 +194,7 @@ test("typing sum(Li offers the component types, and the arrow keys and Enter wri
 	// Assert
 	expect(optionTexts()).toEqual(["Line", "Link"]);
 	await userEvent.keyboard("{ArrowDown}{Enter}");
-	expect(box).toHaveValue("sum(Link");
+	expect(box).toHaveValue("sum(Link)");
 	expect(
 		screen.queryByRole("listbox", { name: "Completions" }),
 	).not.toBeInTheDocument();
@@ -200,20 +203,25 @@ test("typing sum(Li offers the component types, and the arrow keys and Enter wri
 test("after a type's dot its attributes are offered, each with its kind", async () => {
 	// Arrange
 	serveNetwork();
+	serveTypes();
 	const { box } = await openAddDialog();
 
 	// Act
 	await userEvent.type(box, "sum(Link.");
 
 	// Assert
-	expect(optionTexts()).toEqual(["p_nom", "p0", "p1", "efficiency"]);
-	expect(
-		within(screen.getByRole("listbox", { name: "Completions" }))
-			.getAllByRole("option")
-			.map((option) => option.textContent),
-	).toEqual(["p_nomvariable", "p0variable", "p1variable", "efficiencyinput"]);
+	await waitFor(() =>
+		expect(optionLabels()).toEqual([
+			"p_nomvariable · MW",
+			"p0variable",
+			"p1variable",
+			"efficiencyinput",
+			"bus0→ Bus",
+			"bus1→ Bus",
+		]),
+	);
 	await userEvent.keyboard("{Enter}");
-	expect(box).toHaveValue("sum(Link.p_nom");
+	expect(box).toHaveValue("sum(Link.p_nom)");
 });
 
 test("after a type's filters, a dot offers the type's attributes", async () => {
@@ -268,7 +276,7 @@ test("inside [carrier= the carriers the type's components hold are offered", asy
 	// Assert
 	await waitFor(() => expect(optionTexts()).toEqual(["solar", "wind"]));
 	await userEvent.keyboard("{ArrowDown}{Tab}");
-	expect(box).toHaveValue('sum(Generator[carrier="wind"');
+	expect(box).toHaveValue('sum(Generator[carrier="wind"])');
 });
 
 test("a reference written bare, with no function around it, completes its type and attribute", async () => {
@@ -296,7 +304,7 @@ test("after over= the dimensions a function collapses are offered", async () => 
 	// Assert
 	expect(optionTexts()).toEqual(["components", "time"]);
 	await userEvent.keyboard("{ArrowDown}{Enter}");
-	expect(box).toHaveValue("sum(Generator.p, over=time");
+	expect(box).toHaveValue("sum(Generator.p, over=time)");
 });
 
 test("after each filter operator the type's values are offered, and after a comma its keys", async () => {
@@ -345,8 +353,8 @@ test("after a type's dot, an attribute naming a component is offered as bus → 
 	// Assert
 	await waitFor(() =>
 		expect(optionLabels()).toEqual([
-			"p_nomvariable",
-			"pvariable",
+			"p_nomvariable · MW",
+			"pvariable · MW",
 			"p_max_puinput",
 			"bus→ Bus",
 		]),
@@ -390,7 +398,7 @@ test("in a filter, a key naming a component is offered as bus → Bus, and after
 	await waitFor(() =>
 		expect(optionLabels()).toEqual(["name", "carrier", "bus→ Bus"]),
 	);
-	await userEvent.type(box, "bus.");
+	await userEvent.keyboard("bus.");
 	await waitFor(() => expect(optionTexts()).toEqual(["carrier", "v_nom"]));
 });
 
@@ -413,7 +421,7 @@ test("in a link's filter, bus is offered as bus → Bus, and after its dot the f
 			"bus1→ Bus",
 		]),
 	);
-	await userEvent.type(box, "bus.");
+	await userEvent.keyboard("bus.");
 	await waitFor(() => expect(optionTexts()).toEqual(["carrier", "v_nom"]));
 });
 
@@ -526,6 +534,20 @@ test("a valid constraint previews the input at the cursor", async () => {
 			.getAllByRole("row")
 			.map((row) => row.textContent),
 	).toEqual(["ComponentValue", "hvdc0.95"]);
+});
+
+test("a constraint offers no measure or built-in, which are results", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "capacity_f");
+
+	// Assert
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
 });
 
 test("Ctrl+Space opens the completions for the word at the cursor", async () => {
@@ -642,7 +664,7 @@ test("a completed value escapes its backslashes and quotes", async () => {
 
 	// Assert
 	expect(box).toHaveValue(
-		String.raw`sum(Generator[carrier="say \"hi\" \\ bye"`,
+		String.raw`sum(Generator[carrier="say \"hi\" \\ bye"])`,
 	);
 });
 
@@ -712,11 +734,9 @@ test("a syntax error is underlined at its position, with its message, and no che
 	await enter(box, "sum(Link.p_nom) <= 5 5");
 
 	// Assert
-	expect(
-		await within(dialog).findByText(
-			"Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `5`.",
-		),
-	).toBeInTheDocument();
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `5`.",
+	);
 	const underline = within(dialog).getByTestId("expression-underline");
 	expect(underline).toHaveTextContent("5");
 	expect(underline.previousSibling?.textContent).toBe("sum(Link.p_nom) <= 5 ");
@@ -734,9 +754,9 @@ test("an unclosed quote is refused at the quote, before the syntax error after i
 	await enter(box, 'sum(Link[bus="a].p_nom) <= ');
 
 	// Assert
-	expect(
-		await within(dialog).findByText('This value has no closing ".'),
-	).toBeInTheDocument();
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		'This value has no closing ".',
+	);
 	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
 		'"a].p_nom) <=',
 	);
@@ -765,7 +785,9 @@ test("an error at a quoted value underlines the whole value, escaped quotes and 
 	serveNetwork();
 	const expression = String.raw`sum(Generator[carrier="a\"b"].p) <= 5`;
 	serveCheck(expression, {
-		problems: [{ severity: "error", message: "Not a carrier.", position: 22 }],
+		problems: [
+			{ severity: "error", message: "Not a carrier.", position: 22, end: 28 },
+		],
 	});
 	const { dialog, box } = await openAddDialog();
 
@@ -798,7 +820,12 @@ test("a position the API names past a character outside the Basic Multilingual P
 	const expression = 'sum(Generator[carrier="🌞"].pp) <= 5';
 	serveCheck(expression, {
 		problems: [
-			{ severity: "error", message: "Not an attribute.", position: 27 },
+			{
+				severity: "error",
+				message: "Not an attribute.",
+				position: 27,
+				end: 29,
+			},
 		],
 	});
 	const { dialog, box } = await openAddDialog();
@@ -850,6 +877,7 @@ test("warnings show under the expression, and Save still writes it", async () =>
 				severity: "warning",
 				message: "No Generator has carrier `gas`.",
 				position: 16,
+				end: 27,
 			},
 		],
 		quantities: [],
@@ -883,6 +911,7 @@ test("a refused save underlines the position the API names", async () => {
 						location: "body.constraints.0.expression",
 						message: "There is no quantity `Link.p_max`.",
 						position: 9,
+						end: 14,
 					},
 				],
 			}),
@@ -896,9 +925,9 @@ test("a refused save underlines the position the API names", async () => {
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
 	// Assert
-	expect(
-		await within(dialog).findByText("There is no quantity `Link.p_max`."),
-	).toBeInTheDocument();
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"There is no quantity `Link.p_max`.",
+	);
 	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
 		"p_max",
 	);
@@ -913,11 +942,13 @@ test("each listed constraint shows its check: a tick, or how many warnings it ha
 				severity: "warning",
 				message: "No Generator has carrier `gas`.",
 				position: 16,
+				end: 27,
 			},
 			{
 				severity: "warning",
 				message: "No Generator matches all of these filters.",
 				position: 0,
+				end: 31,
 			},
 		],
 	});
@@ -1016,6 +1047,7 @@ test("a listed constraint shows no check state while its new expression is check
 										severity: "warning" as const,
 										message: "No Generator has carrier `gas`.",
 										position: 16,
+										end: 27,
 									},
 								]
 							: [],
@@ -1036,7 +1068,7 @@ test("a listed constraint shows no check state while its new expression is check
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 	await screen.findByText("Saved constraint Gas cap.");
 	const row = await section.findByRole("listitem");
-	await within(row).findByText(edited);
+	await within(row).findByText(expressionOf(edited));
 
 	// Assert
 	expect(within(row).queryByText("1 warning")).not.toBeInTheDocument();
@@ -1096,4 +1128,731 @@ test("Escape closes the completions first, and only then the dialog", async () =
 			screen.queryByRole("dialog", { name: "Add constraint" }),
 		).not.toBeInTheDocument(),
 	);
+});
+
+test("the expression is coloured by class as it is typed", async () => {
+	// Arrange
+	serveNetwork();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, 'sum(Generator[carrier="gas"].p) <= 4000');
+
+	// Assert
+	const overlay = box.parentElement?.querySelector("[aria-hidden]");
+	expect(colouredText(overlay as Element)).toEqual([
+		["function", "sum"],
+		["type", "Generator"],
+		["attribute", "carrier"],
+		["value", '"gas"'],
+		["attribute", "p"],
+		["value", "4000"],
+	]);
+	expect(overlay).toHaveTextContent('sum(Generator[carrier="gas"].p) <= 4000');
+	expect(dialog).toContainElement(box);
+});
+
+const TWO_PROBLEMS = "sum(Link.p_max) <= sum(Generator.pp)";
+
+test("two problems are underlined, each over its own range", async () => {
+	// Arrange
+	serveNetwork();
+	serveCheck(TWO_PROBLEMS, {
+		problems: [
+			{
+				severity: "error",
+				message: "There is no quantity `Link.p_max`.",
+				position: 9,
+				end: 14,
+			},
+			{
+				severity: "error",
+				message: "There is no quantity `Generator.pp`.",
+				position: 33,
+				end: 35,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, TWO_PROBLEMS);
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getAllByTestId("expression-underline")).toHaveLength(
+			2,
+		),
+	);
+	expect(
+		within(dialog)
+			.getAllByTestId("expression-underline")
+			.map((mark) => mark.textContent),
+	).toEqual(["p_max", "pp"]);
+});
+
+test("a problem in a condition underlines the whole condition", async () => {
+	// Arrange
+	serveNetwork();
+	const expression = "count(Generator.p_nom > 1) >= 1";
+	serveCheck(expression, {
+		problems: [
+			{
+				severity: "error",
+				message: "A condition needs a number on each side.",
+				position: 6,
+				end: 25,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, expression);
+
+	// Assert
+	expect(
+		(await within(dialog).findByTestId("expression-underline")).textContent,
+	).toBe("Generator.p_nom > 1");
+});
+
+test("a problem with a position and no end is underlined over the token at the position", async () => {
+	// Arrange
+	serveNetwork();
+	serveCheck(TWO_PROBLEMS, {
+		problems: [
+			{
+				severity: "error",
+				message: "There is no quantity `Link.p_max`.",
+				position: 9,
+				end: null,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, TWO_PROBLEMS);
+
+	// Assert
+	expect(
+		(await within(dialog).findByTestId("expression-underline")).textContent,
+	).toBe("p_max");
+});
+
+test("a refused save with a position and no end is underlined over the token at the position", async () => {
+	// Arrange
+	serveNetwork();
+	server.use(
+		http.put(CONSTRAINTS, () =>
+			problemResponse(422, "invalid-constraints", "A constraint is invalid.", {
+				errors: [
+					{
+						location: "body.constraints.0.expression",
+						message: "There is no quantity `Link.p_max`.",
+						position: 9,
+					},
+				],
+			}),
+		),
+	);
+	const { dialog, box } = await openAddDialog();
+	await userEvent.type(within(dialog).getByLabelText("Name"), "Cap");
+	await enter(box, "sum(Link.p_max) <= 5");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		(await within(dialog).findByTestId("expression-underline")).textContent,
+	).toBe("p_max");
+});
+
+test("a warning is underlined apart from an error", async () => {
+	// Arrange
+	serveNetwork();
+	serveCheck(TWO_PROBLEMS, {
+		problems: [
+			{
+				severity: "error",
+				message: "There is no quantity `Link.p_max`.",
+				position: 9,
+				end: 14,
+			},
+			{
+				severity: "warning",
+				message: "No Generator has carrier `gas`.",
+				position: 33,
+				end: 35,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, TWO_PROBLEMS);
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getAllByTestId("expression-underline")).toHaveLength(
+			2,
+		),
+	);
+	expect(
+		within(dialog)
+			.getAllByTestId("expression-underline")
+			.map((mark) => [mark.textContent, mark.getAttribute("data-severity")]),
+	).toEqual([
+		["p_max", "error"],
+		["pp", "warning"],
+	]);
+});
+
+test("the message of the problem at the caret shows in a live region, and follows the caret", async () => {
+	// Arrange
+	serveNetwork();
+	serveCheck(TWO_PROBLEMS, {
+		problems: [
+			{
+				severity: "error",
+				message: "There is no quantity `Link.p_max`.",
+				position: 9,
+				end: 14,
+			},
+			{
+				severity: "warning",
+				message: "No Generator has carrier `gas`.",
+				position: 33,
+				end: 35,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+	await enter(box, TWO_PROBLEMS);
+	await waitFor(() =>
+		expect(within(dialog).getAllByTestId("expression-underline")).toHaveLength(
+			2,
+		),
+	);
+	const panel = () =>
+		within(dialog).getByRole("region", { name: "At the cursor" });
+
+	// Act
+	await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+
+	// Assert
+	expect(
+		within(panel()).getByText("No Generator has carrier `gas`."),
+	).toBeInTheDocument();
+	expect(panel().closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
+	await userEvent.keyboard("{Home}");
+	await userEvent.keyboard("{ArrowRight>10/}");
+	expect(
+		within(panel()).getByText("There is no quantity `Link.p_max`."),
+	).toBeInTheDocument();
+	expect(
+		within(panel()).queryByText("No Generator has carrier `gas`."),
+	).not.toBeInTheDocument();
+});
+
+test("a problem that ends where the text ends is underlined as a blank", async () => {
+	// Arrange
+	serveNetwork();
+	const expression = "sum(Link.p_nom) <=";
+	serveCheck(expression, {
+		problems: [
+			{
+				severity: "error",
+				message: "Expected a value.",
+				position: 18,
+				end: 18,
+			},
+		],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, expression);
+
+	// Assert
+	const underline = await within(dialog).findByTestId("expression-underline");
+	expect(underline.textContent).toBe(" ");
+	expect(underline.previousSibling?.textContent).toBe(expression);
+});
+
+test("the caret inside sum( shows its signature and description", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, "sum(");
+
+	// Assert
+	const reading = within(dialog).getByRole("region", { name: "At the cursor" });
+	expect(reading).toHaveTextContent("sum(value)");
+	expect(reading).toHaveTextContent(
+		"The total of the values, over components and time or over one of them.",
+	);
+	expect(reading.querySelector("[aria-current=true]")?.textContent).toBe(
+		"value",
+	);
+});
+
+test("a constraint offers the functions it may use where a name starts, and no others", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.click(box);
+	await userEvent.keyboard("{Control>}[Space]{/Control}");
+
+	// Assert
+	const functions = within(screen.getByRole("listbox", { name: "Completions" }))
+		.getAllByRole("option")
+		.filter((option) => option.textContent?.endsWith("function"))
+		.map((option) => option.firstChild?.textContent);
+	expect(functions).toEqual(["sum", "mean", "min", "max", "abs"]);
+	expect(optionTexts()).not.toContain("where");
+	expect(optionTexts()).not.toContain("optimal_capacity");
+	await userEvent.keyboard("{Escape}");
+	await userEvent.type(box, "sum(m");
+	expect(optionTexts()).toContain("max");
+});
+
+test("Alt+Space opens the completions, and the field's tooltip names both shortcuts", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const { box } = await openAddDialog();
+	await enter(box, "sum(Li");
+	await userEvent.keyboard("{Escape}");
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.keyboard("{Alt>}[Space]{/Alt}");
+
+	// Assert
+	expect(optionTexts()).toEqual(["Line", "Link"]);
+	expect(box).toHaveValue("sum(Li");
+	expect(box).toHaveAttribute("title", "Completions: Ctrl+Space or Alt+Space");
+});
+
+function matchedBrackets(box: HTMLElement) {
+	return [
+		...(box.parentElement?.querySelectorAll("[data-bracket-match]") ?? []),
+	].map((mark) => mark.textContent);
+}
+
+test("the caret beside a bracket marks it and its pair, and moving away unmarks them", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await enter(box, "sum(Link.p_nom) <= 10");
+	expect(matchedBrackets(box)).toEqual([]);
+
+	// Act
+	await userEvent.keyboard("{ArrowLeft>6/}");
+
+	// Assert
+	expect(matchedBrackets(box)).toEqual(["(", ")"]);
+	await userEvent.keyboard("{Home}{ArrowRight>3/}");
+	expect(matchedBrackets(box)).toEqual(["(", ")"]);
+	await userEvent.keyboard("{ArrowRight>2/}");
+	expect(matchedBrackets(box)).toEqual([]);
+});
+
+test("a bracket inside a quoted value is not paired", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await enter(box, 'sum(Generator[name="a)"].p)');
+
+	// Act
+	await userEvent.keyboard("{ArrowLeft>5/}");
+
+	// Assert
+	expect(matchedBrackets(box)).toEqual([]);
+});
+
+test("an unmatched bracket is not marked", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(box, "sum(Link.p_nom");
+	await userEvent.keyboard("{Home}{ArrowRight>3/}");
+
+	// Assert
+	expect(matchedBrackets(box)).toEqual([]);
+	await userEvent.keyboard("{End}]");
+	expect(matchedBrackets(box)).toEqual([]);
+});
+
+test("typing ( gives () with the caret inside, and [ and a quote pair the same way", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(");
+
+	// Assert
+	expect(box).toHaveValue("sum()");
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(4);
+	await userEvent.keyboard("Generator[[");
+	expect(box).toHaveValue("sum(Generator[])");
+	await userEvent.keyboard('carrier="');
+	expect(box).toHaveValue('sum(Generator[carrier=""])');
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(23);
+});
+
+test("typing a closing bracket or quote steps over the one auto-inserted", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, 'sum(Generator[[carrier="gas"])');
+
+	// Assert
+	expect(box).toHaveValue('sum(Generator[carrier="gas"])');
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(29);
+});
+
+test("a quote typed after a word, or a bracket before one, is left alone, and a replaced selection is not paired", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await enter(box, "abc");
+
+	// Act
+	await userEvent.type(box, '"');
+
+	// Assert
+	expect(box).toHaveValue('abc"');
+	await userEvent.keyboard("{Control>}a{/Control}(");
+	expect(box).toHaveValue("(");
+	await userEvent.keyboard("{Backspace}Link{Home}(");
+	expect(box).toHaveValue("(Link");
+});
+
+test("accepting a completion inside an auto-closed pair writes the word, leaves the pair and puts the caret after the word", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await userEvent.type(box, "sum(Li");
+	expect(box).toHaveValue("sum(Li)");
+
+	// Act
+	await userEvent.keyboard("{ArrowDown}{Enter}");
+
+	// Assert
+	expect(box).toHaveValue("sum(Link)");
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(8);
+	await userEvent.keyboard(".p");
+	expect(box).toHaveValue("sum(Link.p)");
+});
+
+test("where the browser has execCommand, a completion and an auto-closed bracket are written through insertText", async () => {
+	// Arrange
+	serveNetwork();
+	const written: unknown[][] = [];
+	Object.assign(document, {
+		execCommand: (...args: unknown[]) => {
+			written.push(args);
+			return false;
+		},
+	});
+	try {
+		const { box } = await openAddDialog();
+
+		// Act
+		await userEvent.type(box, "sum(Li");
+		await userEvent.keyboard("{ArrowDown}{Enter}");
+
+		// Assert
+		expect(written).toEqual([
+			["insertText", false, "()"],
+			["insertText", false, "nk"],
+		]);
+		expect(box).toHaveValue("sum(Link)");
+	} finally {
+		Reflect.deleteProperty(document, "execCommand");
+	}
+});
+
+test("accepting a function writes its brackets with the caret between them, and a typed ) steps over the closing one", async () => {
+	// Arrange
+	serveNetwork();
+	const { dialog, box } = await openAddDialog();
+	await userEvent.type(box, "su");
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue("sum()");
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(4);
+	expect(
+		within(dialog).getByRole("region", { name: "At the cursor" }),
+	).toHaveTextContent("sum(value)");
+	await userEvent.keyboard(")");
+	expect(box).toHaveValue("sum()");
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(5);
+});
+
+test("accepting a function before a bracket already there adds no second pair and puts the caret inside it", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await enter(box, "su(Link.p_nom)");
+	await userEvent.keyboard("{ArrowLeft>12/}");
+
+	// Act
+	await userEvent.keyboard("{Control>}[Space]{/Control}{Enter}");
+
+	// Assert
+	expect(box).toHaveValue("sum(Link.p_nom)");
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(4);
+});
+
+test("accepting a function is one insertText, so one Undo takes back the name and its brackets", async () => {
+	// Arrange
+	serveNetwork();
+	const written: unknown[][] = [];
+	Object.assign(document, {
+		execCommand: (...args: unknown[]) => {
+			written.push(args);
+			return false;
+		},
+	});
+	try {
+		const { box } = await openAddDialog();
+		await userEvent.type(box, "su");
+		written.length = 0;
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(written).toEqual([["insertText", false, "m()"]]);
+	} finally {
+		Reflect.deleteProperty(document, "execCommand");
+	}
+});
+
+test("accepting a function while insertText fires input at once leaves the cursor inside its brackets", async () => {
+	// Arrange
+	serveNetwork();
+	const setValue = Object.getOwnPropertyDescriptor(
+		HTMLTextAreaElement.prototype,
+		"value",
+	)?.set;
+	const { dialog, box } = await openAddDialog();
+	await userEvent.type(box, "max(su");
+	Object.assign(document, {
+		execCommand: (_command: string, _ui: boolean, text: string) => {
+			const area = document.activeElement as HTMLTextAreaElement;
+			const { selectionStart, selectionEnd, value } = area;
+			setValue?.call(
+				area,
+				value.slice(0, selectionStart) + text + value.slice(selectionEnd),
+			);
+			area.setSelectionRange(
+				selectionStart + text.length,
+				selectionStart + text.length,
+			);
+			area.dispatchEvent(new Event("input", { bubbles: true }));
+			return true;
+		},
+	});
+	try {
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(box).toHaveValue("max(sum())");
+		expect((box as HTMLTextAreaElement).selectionStart).toBe(8);
+		expect(
+			within(dialog).getByRole("region", { name: "At the cursor" }),
+		).toHaveTextContent("sum(value)");
+	} finally {
+		Reflect.deleteProperty(document, "execCommand");
+	}
+});
+
+// Holds every check until the test answers it, with the same problems for each
+// constraint sent.
+function holdChecks() {
+	const held: {
+		expressions: string[];
+		answer: (problems: ConstraintCheckProblem[]) => void;
+	}[] = [];
+	server.use(
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const { constraints } = (await request.json()) as NetworkConstraints;
+			const problems = await new Promise<ConstraintCheckProblem[]>((answer) =>
+				held.push({
+					expressions: constraints.map(({ expression }) => expression),
+					answer,
+				}),
+			);
+			return {
+				constraints: constraints.map(({ name }) => ({
+					name,
+					problems,
+					quantities: [],
+				})),
+			};
+		}),
+	);
+	return held;
+}
+
+function unknownNames(box: HTMLElement) {
+	const overlay = box.parentElement?.querySelector("[aria-hidden]");
+	return [...(overlay?.querySelectorAll("[data-unknown]") ?? [])].map(
+		(span) => span.textContent,
+	);
+}
+
+const PRODUCT =
+	"Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number.";
+
+test("a product of two variables is refused at its operator while the check is held", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, "Generator.p * Generator.p_nom <= 5");
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(expect.stringContaining(PRODUCT)),
+	);
+	expect(within(dialog).getByTestId("expression-underline")).toHaveTextContent(
+		"*",
+	);
+	await waitFor(() => expect(held).toHaveLength(1));
+	held[0]?.answer([]);
+});
+
+test("once the check answers the text typed, its problems replace the browser's", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+	await enter(box, "Generator.p * Generator.p_nom <= 5");
+	await within(dialog).findByTestId("expression-underline");
+	await waitFor(() => expect(held).toHaveLength(1));
+
+	// Act
+	held[0]?.answer([
+		{ severity: "error", message: "The server says no.", position: 0, end: 9 },
+	]);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(dialog).getByTestId("expression-underline"),
+		).toHaveTextContent("Generator"),
+	);
+	expect(box).toHaveAccessibleDescription(
+		expect.stringContaining("The server says no."),
+	);
+	expect(box).not.toHaveAccessibleDescription(expect.stringContaining(PRODUCT));
+});
+
+test("a check that finds nothing clears the browser's refusal", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const held = holdChecks();
+	const { dialog, box } = await openAddDialog();
+	await enter(box, "Generator.p * Generator.p_nom <= 5");
+	await within(dialog).findByTestId("expression-underline");
+	await waitFor(() => expect(held).toHaveLength(1));
+
+	// Act
+	held[0]?.answer([]);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(dialog).queryByTestId("expression-underline"),
+		).not.toBeInTheDocument(),
+	);
+	expect(box).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("a type or an attribute the vocabulary does not hold is coloured as an error as it is typed", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	holdChecks();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(
+		box,
+		"sum(Generatr.p) + sum(Generator.pp) + sum(Link.p_nom) <= 5",
+	);
+
+	// Assert
+	await waitFor(() => expect(unknownNames(box)).toEqual(["Generatr", "pp"]));
+});
+
+test("an input the type holds that the vocabulary does not, as it does not vary over time, is not coloured as an error", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const held = holdChecks();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(box, "Generator.capital_cost <= 5");
+	await waitFor(() => expect(held).toHaveLength(1));
+	held[0]?.answer([]);
+
+	// Assert
+	await waitFor(() => expect(unknownNames(box)).toEqual([]));
+	expect(box).not.toHaveAttribute("aria-invalid");
+});
+
+test("typing fast sends one check and reads each named type's fields once", async () => {
+	// Arrange
+	serveNetwork();
+	serveTypes();
+	const sent = countChecks();
+	const read: string[] = [];
+	server.events.on("request:start", ({ request }) => {
+		const path = new URL(request.url).pathname;
+		if (path.includes("/component-types/")) {
+			read.push(path.split("/").at(-1) ?? "");
+		}
+	});
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(Generator.p) + sum(Link.p_nom) <= 4000", {
+		delay: 10,
+	});
+	await new Promise((resolve) => setTimeout(resolve, CHECK_DELAY_MS + 300));
+
+	// Assert
+	server.events.removeAllListeners("request:start");
+	expect(sent).toEqual(["sum(Generator.p) + sum(Link.p_nom) <= 4000"]);
+	expect([...read].sort()).toEqual(["generators", "links"]);
 });

@@ -83,3 +83,14 @@ def test_a_postgresql_warehouse_keeps_the_workflows_in_its_own_database(
     storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=warehouse_url)
 
     assert build_workflows_url(storage) == workflows_url
+
+
+def test_a_process_beats_every_10_seconds_and_is_taken_over_after_5_minutes() -> None:
+    config = DurableConfig()
+
+    assert (config.heartbeat_seconds, config.takeover_seconds) == (10.0, 300.0)
+
+
+def test_a_take_over_limit_no_longer_than_the_heartbeat_is_refused() -> None:
+    with pytest.raises(ValidationError, match="takeover_seconds must be longer"):
+        DurableConfig(heartbeat_seconds=10.0, takeover_seconds=10.0)

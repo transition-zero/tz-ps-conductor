@@ -35,6 +35,8 @@ from tz_ps_expressions import (
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     ConstraintProblem,
     DerivedValue,
     DerivedValueResult,
@@ -67,9 +69,11 @@ class VersionValues:
         read_run_values: RunValuesReader,
         *,
         is_solved: bool = True,
+        metadata: Mapping[str, object] | None = None,
     ) -> None:
         self.is_solved = is_solved
         """Whether the version holds a successful solve's results."""
+        self._metadata = metadata or {}
         self._lookup = lookup
         self._timestep_count = timestep_count
         self._read_series = read_series
@@ -88,6 +92,15 @@ class VersionValues:
     def timestep_weights(self) -> npt.NDArray[np.float64]:
         """Every timestep stands for one hour until a network stores its weightings."""
         return np.ones(self._timestep_count)
+
+    @property
+    def objective(self) -> float | None:
+        """The stored objective plus the constant a run that sets
+        ``include_objective_constant`` holds apart, so the whole objective either way."""
+        objective = _as_number(self._metadata.get(OBJECTIVE))
+        if objective is None:
+            return None
+        return objective + (_as_number(self._metadata.get(OBJECTIVE_CONSTANT)) or 0.0)
 
     def read_values(
         self,
@@ -195,7 +208,9 @@ def _build_result(
         expression = parse_derived_value(held.expression)
         return DerivedValueResult(held, calculate_derived_value(expression, values, framework_name))
     except (ConstraintSyntaxError, ConstraintCheckError, DivisionByZeroError) as refusal:
-        problem = ConstraintProblem(index, held.name, refusal.message, refusal.position)
+        problem = ConstraintProblem(
+            index, held.name, refusal.message, refusal.position, refusal.end
+        )
     except RunValuesNotKeptError:
         problem = ConstraintProblem(index, held.name, _NO_MEASURES)
     return DerivedValueResult(held, None, problem)
@@ -257,10 +272,11 @@ def build_reference_preview(
             build_derived_shape(expression, values, framework_name)
         else:
             build_constraint_shape(
-                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0), 0), values
+                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0, end=0), 0), values
             )
     except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
-        return 0, (), None, ConstraintProblem(0, "", refusal.message, refusal.position)
+        problem = ConstraintProblem(0, "", refusal.message, refusal.position, refusal.end)
+        return 0, (), None, problem
     first = next(iterate_references(expression), None)
     if first is None:
         return 0, (), None, None
@@ -292,7 +308,15 @@ def _build_first_cells(
     if not is_one_name(quantity.filters):
         quantity = replace(
             quantity,
-            filters=(Filter("name", tuple(names), quantity.position, FilterOperator.IN),),
+            filters=(
+                Filter(
+                    "name",
+                    tuple(names),
+                    quantity.position,
+                    FilterOperator.IN,
+                    end=quantity.end,
+                ),
+            ),
         )
     cells = calculate_derived_value(quantity, values, framework_name)
     return Cells(

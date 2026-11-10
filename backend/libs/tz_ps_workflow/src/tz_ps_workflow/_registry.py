@@ -9,6 +9,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Final
 
+from tz_ps_models import RequiredStep
+
 from tz_ps_workflow._step_definition import Recovery, find_step_definition, is_step_defined_in
 from tz_ps_workflow.errors import DuplicateStepNameError, StepPackageBrokenError, UnknownStepError
 
@@ -26,6 +28,7 @@ class StepDescription:
     recovery: Recovery
     label: str | None
     group: str | None
+    description: str | None
     package: str
     module: str
     function_name: str
@@ -60,6 +63,27 @@ class StepRegistry:
     def has_step(self, module: str, function_name: str) -> bool:
         return any(
             step.module == module and step.function_name == function_name for step in self.steps
+        )
+
+    def build_required_step(self, function: Callable[..., object]) -> RequiredStep:
+        """For a step that ``validate_usable_step`` accepts."""
+        module, function_name = function.__module__, function.__name__
+        found = next(
+            step
+            for step in self.steps
+            if step.module == module and step.function_name == function_name
+        )
+        return RequiredStep(
+            name=found.name, version=found.version, module=module, package=found.package
+        )
+
+    def can_run(self, required: RequiredStep) -> bool:
+        """A newer version of the step can run it, an older one cannot."""
+        return self._find_broken(required.module) is None and any(
+            step.module == required.module
+            and step.name == required.name
+            and step.version >= required.version
+            for step in self.steps
         )
 
     def validate_imported_module(self, module: str) -> None:
@@ -182,6 +206,7 @@ def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDe
                 recovery=definition.recovery,
                 label=definition.label,
                 group=definition.group,
+                description=definition.description,
                 package=package,
                 module=module.__name__,
                 function_name=function_name,

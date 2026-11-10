@@ -43,6 +43,7 @@ function grid(series: TypeSeries) {
 	return (
 		<GridScopeContext value={{ fields: FIELDS, context }}>
 			<DataGrid
+				aria-label="Components"
 				columns={componentColumns(FIELDS, new Set(["p_nom"]), context)}
 				rows={ROWS}
 				rowId={(row) => row.key}

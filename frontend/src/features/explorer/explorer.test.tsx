@@ -1,16 +1,24 @@
-import { delay, HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
 import {
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getDeleteProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { getListWorkflowsMockHandler } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { delay, HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
 import { failTheListing, tree } from "#/test/explorer";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import {
+	network,
+	networkPage,
+	project,
+	projectPage,
+	workflow,
+	workflowPage,
+} from "#/test/fixtures";
 import { serveIberiaWithBase } from "#/test/networks";
 import {
 	fireEvent,
@@ -374,6 +382,89 @@ test("expanding a project loads its networks once and shows the count", async ()
 	);
 	expect(item.getByText("1")).toBeInTheDocument();
 	expect(requests).toBe(1);
+});
+
+function arrangeDemoWithWorkflows() {
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Demo")]),
+		),
+		getListNetworksMockHandler(networkPage([network("Demo", "base")])),
+		getListWorkflowsMockHandler(({ params }) =>
+			workflowPage(
+				params.project === "Demo"
+					? [workflow("raise-gas", "run-2"), workflow("price-check", "run-1")]
+					: [],
+			),
+		),
+	);
+}
+
+function treeLinkNames(): string[] {
+	return tree()
+		.getAllByRole("link")
+		.map((link) => link.textContent ?? "");
+}
+
+test("expanding a project lists its workflows after its networks, each a link to its latest run", async () => {
+	// Arrange
+	arrangeDemoWithWorkflows();
+	await renderWithRouter({ initialLocation: "/projects" });
+	await projectItem("Demo");
+
+	// Act
+	await userEvent.click(tree().getByRole("button", { name: "Expand Demo" }));
+
+	// Assert
+	expect(
+		await tree().findByRole("link", { name: "raise-gas" }),
+	).toHaveAttribute("href", "/workflow-runs/run-2");
+	expect(tree().getByRole("link", { name: "price-check" })).toHaveAttribute(
+		"href",
+		"/workflow-runs/run-1",
+	);
+	expect(treeLinkNames().slice(-3)).toEqual([
+		"base",
+		"raise-gas",
+		"price-check",
+	]);
+});
+
+test("on the page of a workflow's latest run, the workflow is selected", async () => {
+	// Arrange
+	arrangeDemoWithWorkflows();
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+	await tree().findByRole("link", { name: "raise-gas" });
+
+	// Act
+	await userEvent.click(tree().getByRole("link", { name: "raise-gas" }));
+
+	// Assert
+	const selected = tree().getByRole("link", { name: "raise-gas" });
+	await waitFor(() => expect(selected).toHaveAttribute("aria-current", "page"));
+	expect(selected).toHaveAttribute("data-active");
+	expect(tree().getByRole("link", { name: "price-check" })).not.toHaveAttribute(
+		"aria-current",
+	);
+});
+
+test("a project whose workflows cannot be listed says so", async () => {
+	// Arrange
+	arrangeDemoWithWorkflows();
+	server.use(
+		http.get("*/projects/:project/workflows", () =>
+			HttpResponse.json({}, { status: 500 }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Demo" });
+
+	// Assert
+	expect(
+		await tree().findByText("Workflows could not be loaded."),
+	).toBeInTheDocument();
+	expect(tree().getByRole("link", { name: "base" })).toBeInTheDocument();
 });
 
 test("expanding a project with no networks offers New network, which opens its dialog", async () => {
