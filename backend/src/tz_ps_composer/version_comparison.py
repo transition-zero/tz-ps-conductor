@@ -7,6 +7,7 @@ from typing import Any
 
 from tz_ps_models import (
     CustomConstraint,
+    DerivedValue,
     HeldSeries,
     NetworkDocument,
     NetworkRecord,
@@ -84,6 +85,19 @@ class ConstraintComparison:
 
 
 @dataclass(frozen=True)
+class ChangedDerivedValue:
+    name: str
+    fields: tuple[FieldChange, ...]
+
+
+@dataclass(frozen=True)
+class DerivedValueComparison:
+    added: tuple[DerivedValue, ...]
+    removed: tuple[DerivedValue, ...]
+    changed: tuple[ChangedDerivedValue, ...]
+
+
+@dataclass(frozen=True)
 class VersionComparison:
     from_record: NetworkRecord
     to_record: NetworkRecord
@@ -95,6 +109,9 @@ class VersionComparison:
     constraints: ConstraintComparison
     """Matched by name, so a renamed constraint is one removed and one added, and a
     change of order alone is no difference."""
+
+    derived_values: DerivedValueComparison
+    """Matched by name, as the constraints are."""
 
     @property
     def has_changed_timesteps(self) -> bool:
@@ -127,6 +144,9 @@ def build_version_comparison(before: NetworkDocument, after: NetworkDocument) ->
             _build_series_lengths(after.series, after_spellings),
         ),
         constraints=_compare_constraints(before.record.constraints, after.record.constraints),
+        derived_values=_build_derived_value_comparison(
+            before.record.derived_values, after.record.derived_values
+        ),
     )
 
 
@@ -256,28 +276,40 @@ def _compare_series(
 def _compare_constraints(
     before: Iterable[CustomConstraint], after: Iterable[CustomConstraint]
 ) -> ConstraintComparison:
-    before_by_name = {constraint.name: constraint for constraint in before}
-    after_by_name = {constraint.name: constraint for constraint in after}
-    changed = (
-        ChangedConstraint(
+    added, removed, changed = _build_comparison_by_name(before, after)
+    return ConstraintComparison(
+        added, removed, tuple(ChangedConstraint(name, fields) for name, fields in changed)
+    )
+
+
+def _build_derived_value_comparison(
+    before: Iterable[DerivedValue], after: Iterable[DerivedValue]
+) -> DerivedValueComparison:
+    added, removed, changed = _build_comparison_by_name(before, after)
+    return DerivedValueComparison(
+        added, removed, tuple(ChangedDerivedValue(name, fields) for name, fields in changed)
+    )
+
+
+def _build_comparison_by_name[Named: CustomConstraint | DerivedValue](
+    before: Iterable[Named], after: Iterable[Named]
+) -> tuple[tuple[Named, ...], tuple[Named, ...], list[tuple[str, tuple[FieldChange, ...]]]]:
+    before_by_name = {held.name: held for held in before}
+    after_by_name = {held.name: held for held in after}
+    changed = [
+        (
             name,
             _compare_fields(
-                _build_constraint_fields(before_by_name[name]),
-                _build_constraint_fields(after_by_name[name]),
+                before_by_name[name].model_dump(exclude={"name"}),
+                after_by_name[name].model_dump(exclude={"name"}),
             ),
         )
         for name in sorted(before_by_name.keys() & after_by_name.keys())
-    )
-    return ConstraintComparison(
-        added=tuple(
-            after_by_name[name] for name in sorted(after_by_name.keys() - before_by_name.keys())
-        ),
-        removed=tuple(
+    ]
+    return (
+        tuple(after_by_name[name] for name in sorted(after_by_name.keys() - before_by_name.keys())),
+        tuple(
             before_by_name[name] for name in sorted(before_by_name.keys() - after_by_name.keys())
         ),
-        changed=tuple(constraint for constraint in changed if constraint.fields),
+        [(name, fields) for name, fields in changed if fields],
     )
-
-
-def _build_constraint_fields(constraint: CustomConstraint) -> dict[str, Any]:
-    return constraint.model_dump(exclude={"name"})

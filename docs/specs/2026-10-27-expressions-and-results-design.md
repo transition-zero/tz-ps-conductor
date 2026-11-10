@@ -141,7 +141,7 @@ Line references are on `main` (d9766c992).
 - **Timesteps are weighted 1 today.** The network sets snapshots and no weightings
   (`statics.py:36-39`). Sums use the `generators` weighting (`_custom_constraints.py:33`) and
   Calliope `timestep_weights` (`tz_ps_solver_calliope/_custom_constraints.py:31`). Until
-  #1025, `hours()` is the count of timesteps whatever their spacing.
+  #1025, `total_timestep_weight()` is the count of timesteps whatever their spacing.
 - **Calliope has no `statistics` and no price.** It has global expressions for costs
   (`cost_investment_annualised`, `cost_operation_variable` in `calliope.gen.json`), but no
   `marginal_price` output, and `shadow_prices` is not an accepted solve option
@@ -239,14 +239,19 @@ decision 24.
 
 ### 6. Run-level values — **Decided**
 
-- **Option A: `objective()` and `hours()`.** `objective()` is the total including PyPSA's
-  objective constant, in derived values only. `hours()` is the horizon in hours, in both modes.
+- **Option A: `objective()` and `total_timestep_weight()`.** `objective()` is the total including PyPSA's
+  objective constant, in derived values only. `total_timestep_weight()` is the sum of the timestep weightings, in both modes.
 - **Option B: none.**
 
-**Decided:** A, by @jdunkerley in chat (2026-10-27). `hours()` sums the snapshot weightings
+**Decided:** A, by @jdunkerley in chat (2026-10-27). `total_timestep_weight()` sums the snapshot weightings
 once they are stored (#1025); until then it is the count of timesteps. The solve stores the
 constant beside the objective, so `objective()` is the total however the run calls
 `optimize` (`_optimize_call.py:35`).
+
+(2026-11-08): `hours()` was renamed `total_timestep_weight()`. It sums the timestep
+weightings, which may be unit weights on daily steps, so "hours" was wrong, and so is the unit `h`: its unit is `unitless`. `hours()` stays as an
+alias of `total_timestep_weight()`, in `aliases` in `functions.json`, so saved expressions
+still check; completion offers only the new name.
 
 ### 7. Name shorthand — **Decided**
 
@@ -314,6 +319,15 @@ generic refusal (decision 34).
 from stored outputs and measures by the grammar's evaluator (decision 31), so the API server
 needs no solver library. The storage is `run_values` (decisions 29, 30). The backfill is a
 durable job (decision 35).
+
+**Amended** by @jdunkerley on #1228 (2026-11-05): the rows are per measure, component,
+**bus** and timestep. A branch's flow is at a different bus at each port, so its `supply`,
+`withdrawal` and `revenue` have one row per port, with the bus PyPSA's
+`statistics(groupby=["bus"])` gives it. A grouping or filter by `bus` then matches PyPSA's
+own by-bus figures, and a component's rows still sum to its per-component figure. A
+component whose value is zero keeps its rows (`drop_zero=False`), so a unit that did not run
+supplied 0. `optimal_capacity` and `installed_capacity` leave out `Store`, whose capacity is
+`e_nom` in MWh; a storage energy capacity measure in MWh is #1539.
 
 ### 13. The first measures — **Decided**
 
@@ -415,7 +429,9 @@ time axes, what compares is whatever is not per timestep.
 - **Option A: functions over a selection.** `supply(Generator[carrier="wind"])`; `capex()` for
   all components. The result has the measure's stored dimensions, and `over=` collapses it.
   The built-ins `capacity_factor()`, `curtailment()` and `market_value()` are functions too,
-  defined in code and the same on every network; they never clash with derived-value names
+  defined in code and the same on every network; `curtailment()` with no selection reads
+  every generator, link and store whose type declares the attributes it needs (a store
+  declares none of them, so it adds no row); they never clash with derived-value names
   and are not compared or restored. No references between derived values in the first cut,
   so no name lookup or cycle detection.
 - **Option B: pseudo-attributes** (`Generator.supply`), which share the field namespace.
@@ -452,6 +468,10 @@ pairing (`tz_ps_pypsa/constraints.py:112-114`), Calliope from its input and vari
 
 **Decided:** A, by @jdunkerley in chat (2026-10-27). The evaluator carries left-out cells as a
 mask (decision 31).
+
+A division by zero in a cell that `where` leaves out is not an error: only a cell that a
+branch takes can raise, so `where(Generator.p > 0, Generator.p_nom_opt / Generator.p, 0)`
+works (@jdunkerley, 2026-11-06).
 
 ### 25. Calliope's spelling — **Decided**
 
@@ -515,8 +535,8 @@ in network metadata (`run_result.py:26-39`).
 ### 29. Where measures are stored — **Decided**
 
 - **Option A: a per-run values file in the git warehouse; PostgreSQL later.** One store for
-  measures and per-cell duals, which share a shape (name, kind, component or none, values over
-  time, total), named `run_values`. The git warehouse keeps `run_values.parquet` beside the
+  measures and per-cell duals, which share a shape (name, kind, component or none, bus or
+  none, values over time, total), named `run_values`. The git warehouse keeps `run_values.parquet` beside the
   version's `series.parquet`, carried by reference under decision 27. PostgreSQL's table is
   left to the PostgreSQL warehouse's own work.
 - **Option B: reserved-attribute rows in today's value storage.** Breaks "the framework
@@ -526,6 +546,12 @@ in network metadata (`run_result.py:26-39`).
 **Decided:** A, by @jdunkerley in chat (2026-10-27). The file applies to both file-backed
 warehouses, JSON and git. Claude's calls say how PostgreSQL reports measures and per-cell
 duals meanwhile.
+
+**Amended** by @jdunkerley on #1228 (2026-11-05): the shape gains a nullable `bus` column
+(`RUN_VALUES_COLUMNS`), the bus a row's value is at (decision 12). A query by `bus` reads the
+row's own bus, and the component's `bus` only for a row that has none, so a branch is no
+longer read as its `bus0`. A file written before the column, such as every solve on `main`
+before #1228, reads as if each row's bus were NULL.
 
 ### 30. The handover — **Decided**
 
@@ -653,6 +679,14 @@ Minor choices, recorded for the owner to review:
 - **A derived-values-only update counts as "no change to the inputs"** (decision 27), so
   `GET …/results` without `version` keeps answering the last solve (`core-api.yaml:4053-4058`).
   The update variant sits beside `ConstraintsChange` (`tz_ps_datawarehouse/warehouse.py:119-130`).
+- **Conditions** (decisions 5, 24):
+  - The grammar takes a condition wherever a value may stand, and the check refuses one
+    outside `count`, `mean` and `where`, so the refusal says where a condition belongs.
+  - `and` and `or` are keywords that stay usable as names, as `in` and `like` are. `not`
+    cannot start a reference, since `not (a > b)` would also read as a call of `not`.
+  - A comparison with a gap on either side is a gap, as is `and` or `or` over one.
+    `count(condition)` counts the cells it holds for, and `mean(condition)` is the share
+    of its cells it holds for, both weighted by step hours.
 
 ## Changes by package
 

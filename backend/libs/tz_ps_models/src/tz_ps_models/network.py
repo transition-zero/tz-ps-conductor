@@ -49,10 +49,17 @@ from tz_ps_models.constraints import (
     list_syntax_problems,
     normalise_constraints,
 )
+from tz_ps_models.derived_values import (
+    DerivedValue,
+    list_derived_syntax_problems,
+    normalise_derived_values,
+    serialize_derived_values,
+)
 from tz_ps_models.errors import (
     ConstraintsNotSupportedError,
     Inconsistency,
     InvalidConstraintsError,
+    InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     MalformedParameterError,
     SeriesLengthMismatchError,
@@ -235,13 +242,14 @@ class NetworkModel(NamedModel):
     (never sorted); each timestep is canonicalised to a string by type and must
     be unique after canonicalisation. See ``normalise_timesteps``.
 
-    Canonicalisation is by *representation*, not deep value: datetime-like labels
-    must expose ``isoformat()`` (a pandas ``Timestamp`` does; a bare
-    ``numpy.datetime64`` does not and would fall through to ``str()``), so the
-    caller is responsible for handing a consistent representation. The PyPSA
-    adapter satisfies this by passing a pandas ``DatetimeIndex`` of ``Timestamp``.
-    Integer-valued numbers are normalised (``1`` and ``1.0`` both become ``"1"``)
-    so a series built from either representation aligns."""
+    Canonicalisation is by *representation*, not deep value: a ``datetime`` (a
+    pandas ``Timestamp`` is one) is written ``2013-01-01 00:00:00``, while a bare
+    ``numpy.datetime64`` falls through to ``str()``, so the caller is responsible for
+    handing a consistent representation. The PyPSA adapter satisfies this by passing
+    a pandas ``DatetimeIndex`` of ``Timestamp``. Integer-valued numbers are normalised
+    (``1`` and ``1.0`` both become ``"1"``) so a series built from either
+    representation aligns. A series still matches labels written in another date and
+    time form, by ``find_unmatched_timestep``."""
 
     @field_validator("timesteps", mode="before")
     @classmethod
@@ -266,6 +274,20 @@ class NetworkModel(NamedModel):
     def _serialize_constraints(self, data: tuple[CustomConstraint, ...]) -> list[dict[str, Any]]:
         return _serialize_constraint_list(data)
 
+    derived_values: tuple[DerivedValue, ...] = Field(
+        default=(),
+        description="Formulas over a solved run's results, in the modeller's order.",
+    )
+
+    @field_validator("derived_values", mode="before")
+    @classmethod
+    def _normalise_derived_values(cls, value: Any) -> tuple[DerivedValue, ...]:
+        return normalise_derived_values(value)
+
+    @field_serializer("derived_values")
+    def _serialize_derived_values(self, data: tuple[DerivedValue, ...]) -> list[dict[str, Any]]:
+        return serialize_derived_values(data)
+
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
     def __eq__(self, other: object) -> bool:
@@ -281,6 +303,8 @@ class NetworkModel(NamedModel):
             if self.timesteps != other.timesteps:
                 return False
             if self.constraints != other.constraints:
+                return False
+            if self.derived_values != other.derived_values:
                 return False
             if len(self._components) != len(other._components):
                 return False
@@ -309,6 +333,11 @@ class NetworkModel(NamedModel):
             update = {**update, "timesteps": normalise_timesteps(update["timesteps"])}
         if update is not None and "constraints" in update:
             update = {**update, "constraints": normalise_constraints(update["constraints"])}
+        if update is not None and "derived_values" in update:
+            update = {
+                **update,
+                "derived_values": normalise_derived_values(update["derived_values"]),
+            }
         return super().model_copy(update=update, deep=deep)
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
@@ -710,6 +739,29 @@ class NetworkModel(NamedModel):
         ]
         if errors:
             raise InvalidConstraintsError(errors)
+
+    def validate_derived_values(self) -> None:
+        """Raise InvalidDerivedValuesError listing every error the framework's
+        ``list_derived_value_problems`` finds, warnings left out. A network whose framework is not
+        registered is checked against the shared grammar alone."""
+        errors = [
+            problem
+            for problem in self.list_derived_value_problems(self.derived_values)
+            if problem.severity is ProblemSeverity.ERROR
+        ]
+        if errors:
+            raise InvalidDerivedValuesError(errors)
+
+    def list_derived_value_problems(
+        self, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        """Every problem of ``derived_values`` on this network, warnings included, raising
+        nothing for a problem."""
+        if not derived_values:
+            return []
+        if Framework.is_registered(self.framework_name):
+            return self.framework.list_derived_value_problems(self, derived_values)
+        return list_derived_syntax_problems(derived_values, self.framework_name)
 
     def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
         """Every problem of ``constraints`` on this network, warnings included, and how
@@ -1452,6 +1504,8 @@ class NetworkRecord(BaseModel):
     description: str = ""
 
     constraints: tuple[CustomConstraint, ...] = ()
+
+    derived_values: tuple[DerivedValue, ...] = ()
 
     component_counts: dict[str, int] = Field(default_factory=dict)
     """Keyed by ``component_type`` as stored, whose casing an importer chooses, so two

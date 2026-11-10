@@ -1,22 +1,22 @@
 import { readFileSync } from "node:fs";
-import { HttpResponse, http } from "msw";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
-import type { NetworkSeriesWrite } from "#/sdk/generated/model/networkSeriesWrite";
-import type { SeriesCsvSelection } from "#/sdk/generated/model/seriesCsvSelection";
-import type { SeriesPatch } from "#/sdk/generated/model/seriesPatch";
-import type { SeriesRef } from "#/sdk/generated/model/seriesRef";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
+import type { NetworkSeriesWrite } from "@tz-ps-composer/sdk/generated/model/networkSeriesWrite";
+import type { SeriesCsvSelection } from "@tz-ps-composer/sdk/generated/model/seriesCsvSelection";
+import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
+import type { SeriesRef } from "@tz-ps-composer/sdk/generated/model/seriesRef";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	component,
 	componentPage,
@@ -74,7 +74,7 @@ export function arrangeSeries({
 }: {
 	series?: NetworkSeriesIndexSeries;
 	timesteps?: string[];
-	version?: string;
+	version?: string | null;
 } = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: version,

@@ -1,13 +1,13 @@
-import { delay, http } from "msw";
 import {
 	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import { delay, http } from "msw";
 import { network, networkPage, project, projectPage } from "./fixtures";
 import { problemResponse } from "./problem";
 import { renderWithRouter, screen } from "./render";

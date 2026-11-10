@@ -20,7 +20,7 @@ from tz_ps_testing.rss_growth import (
 from tests.support.import_memory_child import TIMESTEP_COUNT
 from tz_ps_composer.dependencies import ENV_VAR
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.memory]
 
 _CHILD = Path(__file__).parent / "support" / "import_memory_child.py"
 

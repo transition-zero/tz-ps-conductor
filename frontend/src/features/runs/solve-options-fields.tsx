@@ -1,9 +1,9 @@
 import { CaretRightIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import type { SolveOption } from "@tz-ps-composer/sdk/generated/model/solveOption";
 import { cn } from "cn";
 import { type ReactNode, useId } from "react";
 import { withFieldGroup } from "#/features/forms/app-form";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
-import type { SolveOption } from "#/sdk/generated/model/solveOption";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
 import {

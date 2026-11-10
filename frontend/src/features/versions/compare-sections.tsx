@@ -1,10 +1,10 @@
 import { Link, linkOptions } from "@tanstack/react-router";
+import type { ComponentTypeComparison } from "@tz-ps-composer/sdk/generated/model/componentTypeComparison";
+import type { NetworkVersionComparison } from "@tz-ps-composer/sdk/generated/model/networkVersionComparison";
+import type { TimestepsSummary } from "@tz-ps-composer/sdk/generated/model/timestepsSummary";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { displayValue } from "#/features/components/format-value";
-import type { ComponentTypeComparison } from "#/sdk/generated/model/componentTypeComparison";
-import type { NetworkVersionComparison } from "#/sdk/generated/model/networkVersionComparison";
-import type { TimestepsSummary } from "#/sdk/generated/model/timestepsSummary";
 import { SectionLabel } from "#/ui/components/page-header";
 
 export function compareLink(

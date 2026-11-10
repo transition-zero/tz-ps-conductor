@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { getGetVersionQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { FIRST_PROJECTS_PAGE } from "#/features/projects/project-pages";
 import { ShellError } from "#/features/shell/shell-error";
 import { ShellLayout } from "#/features/shell/shell-layout";
-import { getGetVersionQueryOptions } from "#/sdk/generated/capabilities/capabilities";
-import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 
 export const Route = createFileRoute("/_shell")({
 	loader: ({ context }) => {

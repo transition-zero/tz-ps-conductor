@@ -2,11 +2,11 @@ import type {
 	UseQueryResult,
 	UseSuspenseQueryResult,
 } from "@tanstack/react-query";
-import type { ProjectPage } from "#/sdk/generated/model/projectPage";
+import type { ProjectPage } from "@tz-ps-composer/sdk/generated/model/projectPage";
 import {
 	getListProjectsQueryOptions,
 	getListProjectsSuspenseQueryOptions,
-} from "#/sdk/generated/projects/projects";
+} from "@tz-ps-composer/sdk/generated/projects/projects";
 
 // The API's maximum page size; step by this, not the echoed `limit`.
 const PAGE_SIZE = 200;

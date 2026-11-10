@@ -13,6 +13,7 @@ Positioned: TypeAlias = ast.stmt | ast.expr | ast.alias | ast.keyword | ast.arg 
 POSITIONED_NODES: Final = (ast.stmt, ast.expr, ast.alias, ast.keyword, ast.arg, ast.type_param)
 _LONGEST_QUOTE: Final = 60
 NESTED_TOO_DEEP: Final = "the module nests deeper than tz_ps_workflow can read"
+MAX_EXPRESSION_DEPTH: Final = 100
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,25 @@ class Source:
     def _build_column(self, node: Positioned) -> int:
         """``ast`` counts a column in bytes of UTF-8, and an editor counts characters."""
         return len(_build_text_between_bytes(self._lines[node.lineno - 1], 0, node.col_offset)) + 1
+
+
+def is_nested_too_deep(statement: ast.stmt) -> bool:
+    """Whether an expression of the statement, not counting its nested statements, nests deeper
+    than ``MAX_EXPRESSION_DEPTH``. Walks in a loop, so the answer does not depend on Python's
+    recursion limit."""
+    pending = [
+        (child, 1) for child in ast.iter_child_nodes(statement) if not isinstance(child, ast.stmt)
+    ]
+    while pending:
+        node, depth = pending.pop()
+        if depth > MAX_EXPRESSION_DEPTH:
+            return True
+        pending.extend(
+            (child, depth + 1)
+            for child in ast.iter_child_nodes(node)
+            if not isinstance(child, ast.stmt)
+        )
+    return False
 
 
 def _build_text_between_bytes(line: str, start: int, end: int | None) -> str:

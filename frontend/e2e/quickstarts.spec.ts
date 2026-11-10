@@ -1,5 +1,6 @@
 import type { Page, TestInfo } from "@playwright/test";
 import {
+	type AxisSpec,
 	addComponent,
 	newNetwork,
 	newProject,
@@ -9,7 +10,7 @@ import {
 	saveVersion,
 } from "./support/build";
 import { expect, test } from "./support/fixtures";
-import { revealCell } from "./support/grid";
+import { cell, revealCell } from "./support/grid";
 import { uniqueName } from "./support/seed";
 import { sevilleSolar } from "./support/solar";
 
@@ -37,27 +38,59 @@ async function objective(page: Page) {
 	return Number(numbers?.at(-1));
 }
 
-async function solved(page: Page, type: string) {
+async function solved(page: Page, network: string, type: string) {
+	const fromRun = page
+		.getByRole("banner")
+		.getByRole("link", { name: new RegExp(` / ${network}$`) });
+	if ((await fromRun.count()) > 0) {
+		await fromRun.click();
+	}
+	await openNetworkPage(page, network);
 	await page
-		.getByRole("main")
-		.getByRole("navigation", { name: "Solved components" })
-		.getByRole("link", { name: new RegExp(`^${type} \\d+$`) })
+		.getByRole("region", { name: "Components" })
+		.getByRole("link", { name: new RegExp(`^${type} \\d+`) })
 		.click();
 }
 
+// "marginal_price" is the picker's "Show Marginal Price".
+async function showOutput(page: Page, column: string) {
+	const label = column
+		.split("_")
+		.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+		.join(" ");
+	const main = page.getByRole("main");
+	await main.getByRole("button", { name: /^Columns/ }).click();
+	const box = page.getByRole("checkbox", {
+		name: `Show ${label}`,
+		exact: true,
+	});
+	if (!(await box.isChecked())) {
+		await box.click();
+	}
+	await page.keyboard.press("Escape");
+}
+
 async function output(page: Page, row: string, column: string) {
+	if ((await cell(page, row, column).count()) === 0) {
+		await showOutput(page, column);
+	}
 	const found = await revealCell(page, row, column);
 	await expect(found).toContainText(/\d/);
 	return numberIn(await found.innerText());
 }
 
-const ONE_HOUR = { start: "2026-01-01T00:00", end: "2026-01-01T00:00" };
+const ONE_HOUR: AxisSpec = {
+	start: "2026-01-01T00:00",
+	step: "Hourly",
+	length: "1",
+	lengthUnit: "hours",
+};
 
 async function buildQuickstart1(
 	page: Page,
 	testInfo: TestInfo,
 	network: string,
-	axis?: { start: string; end: string },
+	axis?: AxisSpec,
 ) {
 	await newProject(page, uniqueName(testInfo, "Quickstart 1"));
 	await newNetwork(page, network, axis);
@@ -126,7 +159,9 @@ async function buildQuickstart3(
 	await newProject(page, uniqueName(testInfo, "Quickstart 3"));
 	await newNetwork(page, network, {
 		start: "2011-01-01T00:00",
-		end: "2011-12-31T23:00",
+		step: "Hourly",
+		length: "1",
+		lengthUnit: "years",
 	});
 	await expect(
 		page
@@ -220,12 +255,13 @@ test("Quickstart 1, markets: built and solved in the UI, with the docs' dispatch
 			.first(),
 	).toBeVisible();
 	expectWithin(await objective(page), 39_450, 39_450 * OBJECTIVE);
+	await solved(page, network, "Bus");
 	expectWithin(await output(page, "zone_1", "marginal_price"), 19, 0.01);
 	expectWithin(await output(page, "zone_2", "marginal_price"), 35, 0.01);
-	await solved(page, "Generator");
+	await solved(page, network, "Generator");
 	expectWithin(await output(page, "gen_1", "p"), 900, MW);
 	expectWithin(await output(page, "gen_2", "p"), 1_100, MW);
-	await solved(page, "Line");
+	await solved(page, network, "Line");
 	expectWithin(await output(page, "line_1", "p0"), 400, MW);
 });
 
@@ -303,10 +339,11 @@ test("Quickstart 2, power flow: the optimisation built and solved in the UI, wit
 
 	// Assert
 	expectWithin(await objective(page), 2_835, 2_835 * OBJECTIVE);
+	await solved(page, network, "Bus");
 	expectWithin(await output(page, "zone_1", "marginal_price"), 7.5, 0.01);
 	expectWithin(await output(page, "zone_2", "marginal_price"), 11.25, 0.01);
 	expectWithin(await output(page, "zone_3", "marginal_price"), 10, 0.01);
-	await solved(page, "Generator");
+	await solved(page, network, "Generator");
 	for (const [generator, dispatch] of [
 		["gen_A", 50],
 		["gen_B", 285],
@@ -315,7 +352,7 @@ test("Quickstart 2, power flow: the optimisation built and solved in the UI, wit
 	] as const) {
 		expectWithin(await output(page, generator, "p"), dispatch, MW);
 	}
-	await solved(page, "Line");
+	await solved(page, network, "Line");
 	for (const [line, flow] of [
 		["line_1", 126],
 		["line_2", 159],
@@ -338,13 +375,13 @@ test("Quickstart 3, investment and storage: a year of hourly solar built and sol
 
 	// Assert
 	expectWithin(await objective(page), 5.1746e7, 5.1746e7 * OBJECTIVE);
-	await solved(page, "Generator");
+	await solved(page, network, "Generator");
 	expectWithin(
 		await output(page, "solar", "p_nom_opt"),
 		656.63,
 		656.63 * CAPACITY,
 	);
-	await solved(page, "StorageUnit");
+	await solved(page, network, "StorageUnit");
 	expectWithin(
 		await output(page, "battery", "p_nom_opt"),
 		345.05,

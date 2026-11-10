@@ -136,10 +136,12 @@ def iterate_loops(steps: Iterable[Step]) -> Iterator[LoopStep]:
 def iterate_steps_in_pass(steps: Iterable[Step]) -> Iterator[Step]:
     """Every step of one pass, also in the paths of a condition, each before the steps inside
     it. Not a step inside a loop, which runs in a pass of its own."""
-    for step in steps:
+    pending = list(reversed(tuple(steps)))
+    while pending:
+        step = pending.pop()
         yield step
         if isinstance(step, ConditionStep):
-            yield from iterate_steps_in_pass((*step.then, *step.otherwise))
+            pending.extend(reversed((*step.then, *step.otherwise)))
 
 
 def iterate_loops_in_pass(steps: Iterable[Step]) -> Iterator[LoopStep]:

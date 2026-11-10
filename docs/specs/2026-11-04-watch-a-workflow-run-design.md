@@ -75,8 +75,9 @@ In scope:
   (decision 4); a run records its project and its workflow name (decisions 9, 23 and 24);
 - the public graph types of `tz_ps_workflow`, and the reads `read_run_graph` and
   `bind_arguments` (decision 21);
-- a function in `tz_ps_workflow` that answers a status for each node and each pass of a run
-  (decision 10);
+- a function in `tz_ps_workflow` that answers a status for each node and each pass of a run,
+  and the methods `WorkflowRun.list_node_statuses` and `list_pass_statuses` that call it with
+  the graph that the run stored (decision 10);
 - a module in `tz_ps_http` that turns a workflow graph into its JSON form, in the read
   direction only (decisions 2, 3 and 6);
 - the HTTP reads of workflow runs: the runs of a project, one run, the paged list of its steps
@@ -960,6 +961,21 @@ Decisions 3, 4, 9, 23 and 24 change code that milestone 1 wrote. #958 to #960 ar
 **Decided:** three new sub-issues at the start of this epic, stacked on #967: sub-issues 1, 2
 and 3. Milestone 1 merges as it is. By @thomaschristopherking on 2026-11-04.
 
+### 26. How the sidebar shows the workflows of a project: **Decided**
+
+The owner asked on 2026-11-09 for the workflows of a project under the project in the
+sidebar, each with a workflow icon. A click on a workflow opens its latest run. The server
+stores no workflow until milestone 4, so a workflow is the name that its runs give it.
+
+- **Option A: a new route, `GET /projects/{project}/workflows`.** It answers each workflow
+  name of the runs of the project, with its newest run, newest first. `WorkflowRunFilter`
+  gains `is_latest_of_each_workflow`, so the store finds the newest run of each name in its
+  query. A run that names no workflow is in no workflow.
+- **Option B: no backend change.** The sidebar reads the newest page of runs and groups it by
+  name. A workflow whose runs are all older than that page does not show.
+
+**Decided:** A. By @thomaschristopherking on 2026-11-09.
+
 ## Changes by package
 
 - `backend/libs/tz_ps_workflow`:
@@ -971,14 +987,18 @@ and 3. Milestone 1 merges as it is. By @thomaschristopherking on 2026-11-04.
     the workflow name (decisions 9, 23 and 24);
   - the public module `tz_ps_workflow.graph`, with the graph types, `read_run_graph` and
     `bind_arguments` (decision 21);
-  - a function that answers a status for each node and each pass of a run (decision 10).
+  - a function that answers a status for each node and each pass of a run, and the methods
+    `WorkflowRun.list_node_statuses` and `list_pass_statuses` (decision 10).
 - `backend/libs/tz_ps_models`: `WorkflowRunRequest` gains the project and the workflow name.
 - `backend/libs/tz_ps_datawarehouse`: the columns `project` and `workflow_name`, in the next
   SQLite revision and the next PostgreSQL revision; `WorkflowRunStore` gains a paged list of
-  the runs of a project, newest first, in each adapter and its async form (decisions 7 and 9).
+  the runs of a project, newest first, in each adapter and its async form (decisions 7 and 9);
+  `WorkflowRunFilter.is_latest_of_each_workflow` keeps the newest run of each workflow
+  (decision 26).
 - `backend/libs/tz_ps_http`:
   - `tz-ps-workflow` as a runtime dependency (decision 6);
   - a module that turns a `WorkflowGraph` into the JSON form (decisions 2, 3 and 6);
+  - `GET /projects/{project}/workflows` (decision 26);
   - `GET /projects/{project}/workflow-runs`, `GET /workflow-runs/{id}`,
     `GET /workflow-runs/{id}/steps`, `GET /workflow-runs/{id}/graph` and
     `GET /workflow-runs/{id}/nodes`; 404 `workflow-run-not-found`; 409
