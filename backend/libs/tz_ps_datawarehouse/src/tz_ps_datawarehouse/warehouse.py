@@ -489,7 +489,7 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of eight
+        ``content`` says where the new version's content comes from, in one of nine
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
         document. A ``StepSave`` is stored as it stands too, under the rule of a run's
         save below. A ``SolveResult`` is a run's version: its handover names two objects in
@@ -504,11 +504,10 @@ class NetworkWarehouse(Protocol):
         holds written in place of the parent's value. It takes no output, no metadata and
         no run values from the handover, and reports ``NetworkStatus.NOT_RUN``, because the
         run wrote no results; its parquet is copied parquet to parquet. A
-        ``TimestepsChange`` is
-        the parent cut to the timesteps it keeps, every series with it, again with the
-        outputs dropped; parquet is filtered and renumbered parquet to parquet, and
-        indexes that are empty, not strictly increasing or past the parent's axis raise
-        ValueError before anything is written. A ``DerivedValuesChange`` is the parent's
+        ``TimestepsChange`` is the parent cut to the timesteps it keeps, every series with it,
+        again with the outputs dropped; parquet is filtered and renumbered parquet to
+        parquet, and indexes that are empty, not strictly increasing or past the parent's
+        axis raise ValueError before anything is written. A ``DerivedValuesChange`` is the parent's
         document with its derived values replaced and everything else kept, its outputs,
         its run values, its metadata and its status included, so the parent's results stay
         the results of the new version; nothing a series holds is read or written, and a
@@ -548,9 +547,9 @@ class NetworkWarehouse(Protocol):
         only while that version is still the current one, and raises
         VersionConflictError otherwise, whatever ``parent_version_id`` names. Both
         adapters honour it, ``NON_VERSIONED`` included, and make the comparison and the
-        write one step. A ``SolveResult`` or a ``StepSave`` takes none, because a run's
-        save never conflicts, and ``VersionId.LATEST`` is refused, because no stored
-        version has it.
+        write one step. A ``SolveResult``, an ``InputsChange`` or a ``StepSave`` takes none,
+        because a run's save never conflicts, and ``VersionId.LATEST`` is refused, because
+        no stored version has it.
 
         For a backend that keeps version genealogy, the write is guarded on what the
         record held when this call read it, so a caller never overwrites a version
