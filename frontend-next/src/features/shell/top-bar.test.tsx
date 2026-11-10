@@ -6,6 +6,7 @@ import {
 	getListNetworksMockHandler,
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
+	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 	getListProjectsResponseMock,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
@@ -36,11 +37,9 @@ beforeEach(() => {
 		}),
 		getListProjectsMockHandler(
 			getListProjectsResponseMock({
-				items: ["gb", "Aurelia · small demo networks"].map((name) => ({
-					name,
-					created_at: "2026-11-01T00:00:00Z",
-					updated_at: "2026-11-01T00:00:00Z",
-				})),
+				items: ["gb", "Aurelia · small demo networks"].map((name) =>
+					getGetProjectResponseMock({ name }),
+				),
 			}),
 		),
 	);

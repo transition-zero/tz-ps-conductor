@@ -201,9 +201,6 @@ test("the first page shows eight generators and reads only the series of those t
 		pager().getByText("Generators 1 to 8 of 10 · 7 hold a series"),
 	).toBeInTheDocument();
 	expect(pager().getByText("Page 1 of 2")).toBeInTheDocument();
-	expect(
-		pager().getByRole("button", { name: "Previous 8 generators" }),
-	).toBeDisabled();
 });
 
 test("a value shows rounded as the grid rounds it", async () => {

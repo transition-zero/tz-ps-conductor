@@ -20,6 +20,10 @@ import {
 	NewNetworkButton,
 } from "#/features/networks/new-network-dialog";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import {
+	ProjectWorkflowRuns,
+	prefetchProjectWorkflowRuns,
+} from "#/features/workflow-runs/project-workflow-runs";
 import { EditableText } from "#/ui/components/editable-text";
 import {
 	PageBody,
@@ -36,6 +40,7 @@ export async function loadProjectPage(
 	queryClient: QueryClient,
 	project: string,
 ): Promise<void> {
+	prefetchProjectWorkflowRuns(queryClient, project);
 	try {
 		const [, networks] = await Promise.all([
 			queryClient.ensureQueryData(getGetProjectSuspenseQueryOptions(project)),
@@ -106,6 +111,7 @@ export function ProjectPage({ project }: { project: string }) {
 				</PageHeaderActions>
 			</PageHeader>
 			<NetworksGrid project={project} networks={networks.items} />
+			<ProjectWorkflowRuns key={project} project={project} />
 		</PageBody>
 	);
 }
