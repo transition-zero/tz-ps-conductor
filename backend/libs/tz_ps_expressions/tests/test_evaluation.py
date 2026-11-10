@@ -118,6 +118,53 @@ class _GeneratorsWeightedSource(_Source):
         return np.array([3.0, 1.0] if name == "generators" else [1.0, 3.0])
 
 
+class _MoneySource(_GeneratorsWeightedSource):
+    """The generators weighting is 3 and 3, the objective weighting 1 and 3, so the two add
+    up to 6 and 4 hours. Gas starts at the first timestep and stops at the second, so 0.5
+    and 0.25 of its opex fall once, unweighted."""
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return _ONCE_FACTS.get(f"{component_type}.{attribute}") or super().find_attribute(
+            component_type, attribute
+        )
+
+    def build_snapshot_weighting(self, name: str) -> npt.NDArray[np.float64]:
+        return np.array([3.0, 3.0] if name == "generators" else [1.0, 3.0])
+
+    def read_values(
+        self,
+        component_type: str,
+        attribute: str,
+        names: Sequence[str | None],
+        is_over_time: bool,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+        width = 2 if is_over_time else 1
+        values = np.zeros((len(names), width))
+        is_held = np.zeros((len(names), width), dtype=np.bool_)
+        for row, name in enumerate(names):
+            found = _ONCE_VALUES.get((component_type, name or "", attribute))
+            if found is not None:
+                values[row], is_held[row] = found, True
+        if is_held.any():
+            return values, is_held
+        return super().read_values(component_type, attribute, names, is_over_time)
+
+
+_ONCE_FACTS = {
+    "Generator.start_up": AttributeFacts(AttributeKind.RESULT, True),
+    "Generator.shut_down": AttributeFacts(AttributeKind.RESULT, True),
+    "Generator.start_up_cost": AttributeFacts(AttributeKind.INPUT, False),
+    "Generator.shut_down_cost": AttributeFacts(AttributeKind.INPUT, False),
+}
+
+_ONCE_VALUES: dict[tuple[str, str, str], list[float]] = {
+    ("Generator", "gas", "start_up"): [1.0, 0.0],
+    ("Generator", "gas", "shut_down"): [0.0, 1.0],
+    ("Generator", "gas", "start_up_cost"): [0.5],
+    ("Generator", "gas", "shut_down_cost"): [0.25],
+}
+
+
 def _calculate(
     text: str, source: _Source | None = None
 ) -> tuple[tuple[str, ...] | None, list[list[float | None]]]:
@@ -500,6 +547,70 @@ def test_a_mean_bus_price_over_time_counts_the_objective_weighting() -> None:
 
     # Assert
     assert found == (None, [[8.5]])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("mean(revenue(Generator), over=time)", (("gas", "wind"), [[0.75], [1.75]])),
+        ("count(revenue(Generator), over=time)", (("gas", "wind"), [[4.0], [4.0]])),
+        ("count(opex(Generator), over=time)", (("gas", "wind"), [[4.0], [4.0]])),
+        ("mean(supply(Generator), over=time)", (("gas", "wind"), [[0.5], [7 / 6]])),
+        ("count(supply(Generator), over=time)", (("gas", "wind"), [[6.0], [6.0]])),
+    ],
+)
+def test_a_function_over_time_of_money_counts_the_objective_weighting(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _MoneySource())
+
+    # Assert
+    assert found == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # gas: (2.25 weighted / 4 hours) + (0.75 once / 2 timesteps)
+        ("mean(opex(Generator), over=time)", (("gas", "wind"), [[0.9375], [1.75]])),
+        ("mean(2 * opex(Generator), over=time)", (("gas", "wind"), [[1.875], [3.5]])),
+        ("mean(-opex(Generator), over=time)", (("gas", "wind"), [[-0.9375], [-1.75]])),
+        (
+            "mean(opex(Generator) - revenue(Generator), over=time)",
+            (("gas", "wind"), [[0.1875], [0.0]]),
+        ),
+        (
+            "mean(revenue(Generator) - opex(Generator), over=time)",
+            (("gas", "wind"), [[-0.1875], [0.0]]),
+        ),
+        (
+            "mean(opex(Generator) * Generator[carrier=gas].p_max_pu, over=time)",
+            (("gas",), [[0.9375]]),
+        ),
+        (
+            "mean(revenue(Generator) + opex(Generator), over=time)",
+            (("gas", "wind"), [[1.6875], [3.5]]),
+        ),
+        ("mean(opex(Generator) / 2, over=time)", (("gas", "wind"), [[0.46875], [0.875]])),
+        ("mean(abs(-opex(Generator)), over=time)", (("gas", "wind"), [[0.9375], [1.75]])),
+        ("mean(sum(opex(Generator), over=components))", (None, [[2.6875]])),
+        ("mean(mean(opex(Generator), over=components))", (None, [[1.34375]])),
+        ("sum(opex(Generator), over=time)", (("gas", "wind"), [[3.0], [7.0]])),
+        (
+            "mean(where(Generator.p >= 0, opex(Generator)), over=time)",
+            (("gas", "wind"), [[0.9375], [1.75]]),
+        ),
+    ],
+)
+def test_a_mean_over_time_of_opex_divides_a_start_up_or_shut_down_by_the_timesteps(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _MoneySource())
+
+    # Assert
+    assert found == expected
 
 
 def test_a_product_with_a_bus_price_keeps_the_price_s_weighting() -> None:

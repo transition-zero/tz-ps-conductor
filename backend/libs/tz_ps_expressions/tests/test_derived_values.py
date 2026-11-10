@@ -78,8 +78,9 @@ def test_an_energy_and_a_power_cannot_be_added(text: str, position: int) -> None
 
     # Assert
     assert found == (
-        f"{position}-{position + 1}: This adds an energy to a power. A measure over time, such as `supply`, "
-        "counts the hours each snapshot stands for, and an attribute over time does not."
+        f"{position}-{position + 1}: This adds an energy to a power. A measure over time, "
+        "such as `supply`, counts the hours each snapshot stands for, and an attribute over "
+        "time does not."
     )
 
 
@@ -100,8 +101,8 @@ def test_a_reduction_over_time_refuses_what_is_neither_a_power_nor_an_energy(
 
     # Assert
     assert found == (
-        f"0-{len(text)}: `{function}` over time takes a power or an energy. This value counts the hours "
-        "of each snapshot more than once, or divides by them."
+        f"0-{len(text)}: `{function}` over time takes a power or an energy. This value counts "
+        "the hours of each snapshot more than once, or divides by them."
     )
 
 

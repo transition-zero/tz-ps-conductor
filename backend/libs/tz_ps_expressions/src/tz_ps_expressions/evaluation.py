@@ -38,7 +38,7 @@ from tz_ps_expressions._tree import (
 )
 from tz_ps_expressions.errors import DivisionByZeroError
 from tz_ps_expressions.kinds import AttributeKind
-from tz_ps_expressions.measures import Measure, find_measure
+from tz_ps_expressions.measures import CURRENCY, Measure, find_measure
 
 FloatGrid = npt.NDArray[np.float64]
 HeldGrid = npt.NDArray[np.bool_]
@@ -57,8 +57,13 @@ _DISPATCH = "p"
 _GENERATORS_WEIGHTING = "generators"
 _OBJECTIVE_WEIGHTING = "objective"
 _PRICE = ("Bus", "marginal_price")
-"""PyPSA averages a bus's price over time by the objective weighting, and every other value
-by the generators weighting."""
+"""PyPSA averages a bus's price and money over time by the objective weighting, and every
+other value by the generators weighting."""
+_OPEX = "opex"
+_ONCE_COSTS = (("start_up", "start_up_cost"), ("shut_down", "shut_down_cost"))
+"""Each event and its cost. PyPSA charges a start-up or a shut-down once, however many hours
+its snapshot stands for, so the solve stores that part of ``opex`` unweighted, and PyPSA's
+mean of ``opex`` divides it by the number of snapshots."""
 _CURTAILMENT_ATTRIBUTES = (_PER_UNIT_LIMIT, _SOLVED_CAPACITY, _DISPATCH)
 """``curtailment`` is a PyPSA built-in: with no selection it reads every component of each
 of ``_CURTAILED_TYPES`` that declares all of these attributes, and a selection of a type
@@ -92,6 +97,10 @@ class Cells:
     weighting: Weighting | None = None
     """What a sum over time multiplies a value of ``hours`` 0 by, and what a mean or a count
     over time counts. None where there is no time dimension."""
+    once: FloatGrid | None = None
+    """The part of each value of ``hours`` 1 that is not multiplied by ``weighting``, which a
+    mean over time divides by the number of timesteps, not by the weighting. None where
+    there is none."""
 
     def calculate_totals(self) -> list[float | None]:
         """Each row's sum over time, as ``sum`` adds it up, or its one cell where there is no
@@ -193,7 +202,8 @@ class _Calculation:
                 return _build_scalar(value, is_held=True)
             case Negation(operand=operand):
                 built = self.build(operand)
-                return _build_with_values(built, -built.values, built.is_held)
+                once = None if built.once is None else -built.once
+                return replace(_build_with_values(built, -built.values, built.is_held), once=once)
             case Operation():
                 return self._build_operation(node)
             case Call():
@@ -246,10 +256,13 @@ class _Calculation:
                     out=np.zeros(np.broadcast_shapes(left.values.shape, right.values.shape)),
                     where=~is_zero,
                 )
+        hours = calculate_hours(node.operator, left.hours, right.hours)
+        once = _build_combined_once(node.operator, left, right) if hours == 1 else None
         return replace(
             _build_from_operands(values, is_held, left, right),
-            hours=calculate_hours(node.operator, left.hours, right.hours),
+            hours=hours,
             weighting=_build_combined_weighting(left.weighting, right.weighting),
+            once=None if once is None else np.broadcast_to(once, values.shape),
         )
 
     def _is_any_taken(self, cells: HeldGrid, *operands: Cells) -> bool:
@@ -282,7 +295,10 @@ class _Calculation:
                 argument, argument.values, argument.is_held & (argument.values != 0)
             )
         if node.function == "abs":
-            return _build_with_values(argument, np.abs(argument.values), argument.is_held)
+            built = _build_with_values(argument, np.abs(argument.values), argument.is_held)
+            if argument.once is None:
+                return built
+            return replace(built, once=np.sign(argument.values) * argument.once)
         return self._build_collapsed(node.function, argument, node.over)
 
     def _build_where(self, arguments: tuple[Expression, ...]) -> Cells:
@@ -302,10 +318,16 @@ class _Calculation:
         holds = condition.values != 0
         values = np.where(holds, chosen.values, otherwise.values)
         is_held = condition.is_held & np.where(holds, chosen.is_held, otherwise.is_held)
+        once = (
+            None
+            if chosen.once is None and otherwise.once is None
+            else np.where(holds, _find_once(chosen), _find_once(otherwise))
+        )
         return replace(
             _build_from_operands(values, is_held, condition, chosen, otherwise),
             hours=calculate_hours(Operator.ADD, chosen.hours, otherwise.hours),
             weighting=_build_combined_weighting(chosen.weighting, otherwise.weighting),
+            once=None if once is None else np.broadcast_to(once, values.shape),
         )
 
     def _build_narrowed(self, condition: Cells, chosen: HeldGrid) -> _Taken:
@@ -325,6 +347,8 @@ class _Calculation:
         weights = ones if keeps_time else _find_weights(cells)
         scale = ones if keeps_time else _build_sum_scale(cells)
         count = np.where(cells.is_held, weights, 0.0).sum(axis=axes, keepdims=True)
+        once = None if cells.once is None else np.where(cells.is_held, cells.once, 0.0)
+        summed_once = None if once is None else once.sum(axis=axes, keepdims=True)
 
         def build_sum() -> FloatGrid:
             assert scale is not None, "the check refuses a sum of neither a power nor an energy"
@@ -336,12 +360,21 @@ class _Calculation:
                 is_held = np.ones_like(values, dtype=np.bool_)
             case "count":
                 values, is_held = count, np.ones_like(count, dtype=np.bool_)
+                summed_once = None
             case "mean":
                 is_held = count > 0
                 summed = build_sum()
-                values = np.divide(summed, count, out=np.zeros_like(summed), where=is_held)
+                if summed_once is not None and not keeps_time:
+                    steps = cells.is_held.sum(axis=axes, keepdims=True).astype(np.float64)
+                    values = _calculate_held_ratio(summed - summed_once, count, is_held)
+                    values = values + _calculate_held_ratio(summed_once, steps, is_held)
+                else:
+                    values = _calculate_held_ratio(summed, count, is_held)
+                    if summed_once is not None:
+                        summed_once = _calculate_held_ratio(summed_once, count, is_held)
             case _:
                 values, is_held = _build_extreme(function, cells, axes)
+                summed_once = None
         keeps_components = 0 not in axes
         return Cells(
             values,
@@ -351,6 +384,7 @@ class _Calculation:
             keeps_time,
             cells.hours if keeps_time else None,
             cells.weighting if keeps_time else None,
+            summed_once if keeps_time else None,
         )
 
     def _build_quantity(self, node: Quantity) -> Cells:
@@ -430,12 +464,36 @@ class _Calculation:
         measure = find_measure(name)
         assert measure is not None
         cells = self._source.read_measure(measure, selection)
-        return self._build_energy(cells) if cells.has_time else cells
+        if not cells.has_time:
+            return cells
+        weighting = _OBJECTIVE_WEIGHTING if measure.unit == CURRENCY else _GENERATORS_WEIGHTING
+        energy = self._build_energy(cells, weighting)
+        return replace(energy, once=self._read_once_costs(cells)) if name == _OPEX else energy
 
-    def _build_energy(self, cells: Cells) -> Cells:
+    def _build_energy(self, cells: Cells, weighting: str = _GENERATORS_WEIGHTING) -> Cells:
         """A measure over time is stored already multiplied by its snapshot weighting, so
         it is an energy, or money, in each timestep."""
-        return replace(cells, hours=1, weighting=self._build_weighting(_GENERATORS_WEIGHTING))
+        return replace(cells, hours=1, weighting=self._build_weighting(weighting))
+
+    def _read_once_costs(self, cells: Cells) -> FloatGrid | None:
+        """Each row's start-up and shut-down costs at each timestep, None where no row has
+        any."""
+        assert cells.components is not None
+        source = self._source
+        once = np.zeros(cells.values.shape)
+        for component_type in dict.fromkeys(cells.component_types):
+            rows = [row for row, kind in enumerate(cells.component_types) if kind == component_type]
+            names = [cells.components[row] for row in rows]
+            for event, cost in _ONCE_COSTS:
+                if source.find_attribute(component_type, event) is None:
+                    continue
+                if source.find_attribute(component_type, cost) is None:
+                    continue
+                events, has_events = source.read_values(component_type, event, names, True)
+                costs, has_costs = source.read_values(component_type, cost, names, True)
+                with np.errstate(all="ignore"):
+                    once[rows] += np.where(has_events & has_costs, events * costs, 0.0)
+        return once if once.any() else None
 
     def _build_weighting(self, name: str) -> Weighting:
         return Weighting(name, self._source.build_snapshot_weighting(name))
@@ -551,6 +609,7 @@ def _build_rows(cells: Cells, rows: list[int]) -> Cells:
         cells,
         values=cells.values[rows],
         is_held=cells.is_held[rows],
+        once=None if cells.once is None else cells.once[rows],
         components=tuple(cells.components[row] for row in rows),
         component_types=(
             tuple(cells.component_types[row] for row in rows) if cells.component_types else ()
@@ -570,6 +629,7 @@ def _build_one_name(cells: Cells) -> Cells:
         is_held=np.zeros((1, width), dtype=np.bool_),
         components=None,
         component_types=(),
+        once=None,
     )
 
 
@@ -596,6 +656,39 @@ def _build_combined_weighting(left: Weighting | None, right: Weighting | None) -
     if left is None or (right is not None and right.name == _OBJECTIVE_WEIGHTING):
         return right
     return left
+
+
+def _build_combined_once(operator: Operator, left: Cells, right: Cells) -> FloatGrid | None:
+    """``once`` of an operation whose result counts hours once. It follows ``values``, so a
+    sum keeps it and a product or a quotient scales it by the other side."""
+    if left.once is None and right.once is None:
+        return None
+    match operator:
+        case Operator.ADD:
+            return _find_once(left) + _find_once(right)
+        case Operator.SUBTRACT:
+            return _find_once(left) - _find_once(right)
+        case Operator.MULTIPLY if right.once is None:
+            return _find_once(left) * right.values
+        case Operator.MULTIPLY if left.once is None:
+            return left.values * _find_once(right)
+        case Operator.DIVIDE if right.once is None:
+            is_zero = right.values == 0
+            return np.divide(
+                _find_once(left),
+                right.values,
+                out=np.zeros(np.broadcast_shapes(left.values.shape, right.values.shape)),
+                where=~is_zero,
+            )
+    return None
+
+
+def _find_once(cells: Cells) -> FloatGrid:
+    return np.zeros(cells.values.shape) if cells.once is None else cells.once
+
+
+def _calculate_held_ratio(dividend: FloatGrid, divisor: FloatGrid, is_held: HeldGrid) -> FloatGrid:
+    return np.divide(dividend, divisor, out=np.zeros_like(dividend), where=is_held)
 
 
 def _build_extreme(
@@ -650,4 +743,5 @@ def _build_scalar(value: float, *, is_held: bool) -> Cells:
 
 
 def _build_with_values(cells: Cells, values: FloatGrid, is_held: HeldGrid) -> Cells:
-    return replace(cells, values=values, is_held=is_held)
+    """``once`` belongs to the old values, so it goes."""
+    return replace(cells, values=values, is_held=is_held, once=None)

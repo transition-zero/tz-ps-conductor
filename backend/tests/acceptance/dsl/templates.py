@@ -285,6 +285,10 @@ _UNEQUAL_WEIGHTINGS = BuiltTemplate(
             ("opex", "Generator", "gas"): (200.0, 5523.0, 105.0, 0.0, 6706.5, 6387.75, 127.5, 0.0),
             ("revenue", "Generator", "gas"): (0.0, 5628.0, 0.0, 0.0, 6483.375, 6738.375, 0.0, 0.0),
         },
+        measure_means={
+            ((), "revenue", "Generator", "gas"): 1178.109375,
+            ((), "opex", "Generator", "gas"): 1253.96875,
+        },
     ),
 )
 

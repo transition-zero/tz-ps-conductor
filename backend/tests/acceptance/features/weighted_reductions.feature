@@ -2,7 +2,9 @@ Feature: Reductions over time count the hours each snapshot stands for
 
   A derived value can add up, average or count an output attribute over time.
   On a network whose snapshots stand for more than 1 hour, the result counts
-  those hours, as the solve and the custom constraints do.
+  those hours, as the solve and the custom constraints do. Money, opex and revenue,
+  counts the hours of the objective weighting and every other value the hours of the
+  generators weighting, as PyPSA's statistics do.
 
   Scenario: A sum over time of a power is an energy
     Given a project with the "three-hourly expansion" network
@@ -45,6 +47,22 @@ Feature: Reductions over time count the hours each snapshot stands for
     Given a project with the "varying weightings" network
     When the modeller solves the network
     Then the derived value "mean(marginal_price)" of bus "electricity" is PyPSA's for the "varying weightings" network
+
+  Scenario: A mean over time of revenue counts the objective weighting
+    Given a project with the "unequal weightings" network
+    When the modeller solves the network
+    Then the derived value "mean(revenue)" of generator "gas" is PyPSA's mean revenue of generator "gas"
+
+  Scenario: A mean over time of opex counts each start-up and shut-down once
+    Given a project with the "unequal weightings" network
+    When the modeller solves the network
+    Then the derived value "mean(opex)" of generator "gas" is PyPSA's mean opex of generator "gas"
+
+  Scenario: A count over time of money gives the hours of the objective weighting
+    Given a project with the "unequal weightings" network
+    When the modeller solves the network
+    Then the derived value "count(revenue)" of generator "gas" is 16 hours
+    And the derived value "count(p)" of generator "gas" is 24 hours
 
   Scenario: An energy and a power cannot be added
     Given a project with the "three-hourly expansion" network
