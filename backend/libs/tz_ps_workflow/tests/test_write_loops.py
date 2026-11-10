@@ -885,3 +885,49 @@ def test_a_long_loop_test_with_arithmetic_is_laid_out_as_ruff_lays_it_out(
 
     formatted = run_ruff(tmp_path, "format", "--check", "--diff")
     assert (formatted.returncode, formatted.stdout) == (0, "")
+
+
+_WIND = Output("wind-mw")
+_TOLERANCE = Var("tolerance")
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        (_TOLERANCE - (_WIND - _TOLERANCE) < 1.0, "tolerance - (wind_mw_output - tolerance) < 1.0"),
+        (_WIND / (_TOLERANCE / _WIND) > 1.0, "wind_mw_output / (tolerance / wind_mw_output) > 1.0"),
+        (_WIND / (_TOLERANCE - _WIND) > 1.0, "wind_mw_output / (tolerance - wind_mw_output) > 1.0"),
+        (_WIND - _TOLERANCE / _WIND < 1.0, "wind_mw_output - tolerance / wind_mw_output < 1.0"),
+        (_WIND - _TOLERANCE - _WIND < 1.0, "wind_mw_output - tolerance - wind_mw_output < 1.0"),
+        (_WIND / _TOLERANCE / _WIND > 1.0, "wind_mw_output / tolerance / wind_mw_output > 1.0"),
+    ],
+    ids=[
+        "a-subtraction-right-of-a-subtraction",
+        "a-division-right-of-a-division",
+        "a-subtraction-right-of-a-division",
+        "a-division-right-of-a-subtraction",
+        "a-run-of-subtractions",
+        "a-run-of-divisions",
+    ],
+)
+def test_arithmetic_in_a_loop_test_has_the_brackets_that_python_needs_and_no_more(
+    tmp_path: Path, condition: object, expected: str
+) -> None:
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .add_step(_WIND.step_id, calculate, Output("solve").network, expression=WIND_MW)
+        .set_finished_when(condition, value=Output("solve").network)  # type: ignore[arg-type]
+        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(0.5))
+    )
+
+    (
+        Workflow("brackets")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable(_TOLERANCE.name, float)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("cut-loop", body=body, max_passes=3)
+        .write(tmp_path / "brackets.py")
+    )
+
+    assert f"    if {expected}:\n" in (tmp_path / "brackets.py").read_text(encoding="utf-8")
