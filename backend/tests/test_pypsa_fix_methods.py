@@ -94,18 +94,15 @@ def _fix(network: Network, method: str) -> tuple[Run, Network]:
     return run, written
 
 
-def _values(network: Network, name: str, attribute: str) -> list[float]:
+def _read_values(network: Network, name: str, attribute: str) -> list[float]:
     """A constant set when the component was added is held as one of its attributes, and
     one a fix wrote as a parameter."""
-    component = network.model.find_component(ComponentKey(name=name, component_type=_type(name)))
+    component_type = "Load" if name == "demand" else "Generator"
+    component = network.model.find_component(ComponentKey(name=name, component_type=component_type))
     assert component is not None
     if attribute in component.metadata:
         return [float(component.metadata[attribute])]
     return values_of(component.parameters, attribute)
-
-
-def _type(name: str) -> str:
-    return "Load" if name == "demand" else "Generator"
 
 
 @pytest.mark.usefixtures("warehouse_kind")
@@ -116,9 +113,9 @@ def test_fixing_capacities_makes_each_extendable_capacity_the_optimum_and_not_ex
     _, written = _fix(solved_from, FIX_CAPACITIES)
 
     # Assert
-    assert _values(written, "wind", "p_nom") == _values(solved, "wind", "p_nom_opt")
-    assert _values(written, "wind", "p_nom_extendable") == [0.0]
-    assert _values(written, "gas", "p_nom") == [50.0]
+    assert _read_values(written, "wind", "p_nom") == _read_values(solved, "wind", "p_nom_opt")
+    assert _read_values(written, "wind", "p_nom_extendable") == [0.0]
+    assert _read_values(written, "gas", "p_nom") == [50.0]
 
 
 @pytest.mark.usefixtures("warehouse_kind")
@@ -144,7 +141,7 @@ def test_fixing_capacities_reads_the_optimum_of_the_results_version_itself(
     _, written = _fix(solved, FIX_CAPACITIES)
 
     # Assert
-    assert _values(written, "wind", "p_nom") == _values(solved, "wind", "p_nom_opt")
+    assert _read_values(written, "wind", "p_nom") == _read_values(solved, "wind", "p_nom_opt")
 
 
 @pytest.mark.usefixtures("warehouse_kind")
@@ -155,10 +152,10 @@ def test_fixing_dispatch_sets_each_set_point_to_the_dispatch_the_solve_found(
     _, written = _fix(solved_from, FIX_DISPATCH)
 
     # Assert
-    assert _values(written, "gas", "p_set") == _values(solved, "gas", "p")
-    assert _values(written, "wind", "p_set") == _values(solved, "wind", "p")
-    assert _values(written, "demand", "p_set") == [60.0, 60.0]
-    assert _values(written, "wind", "p_nom_extendable") == [1.0]
+    assert _read_values(written, "gas", "p_set") == _read_values(solved, "gas", "p")
+    assert _read_values(written, "wind", "p_set") == _read_values(solved, "wind", "p")
+    assert _read_values(written, "demand", "p_set") == [60.0, 60.0]
+    assert _read_values(written, "wind", "p_nom_extendable") == [1.0]
 
 
 @pytest.mark.parametrize("method", [FIX_CAPACITIES, FIX_DISPATCH])
