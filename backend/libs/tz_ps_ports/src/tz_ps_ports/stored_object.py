@@ -21,7 +21,7 @@ class StoredObject:
     def open_for_write(self) -> AbstractContextManager[WritableBinaryStream]:
         return self._object_store.open_for_write(self._key)
 
-    def exists(self) -> bool:
+    def is_stored(self) -> bool:
         return self._object_store.exists(self._key)
 
     def discard(self) -> None:

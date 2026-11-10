@@ -53,18 +53,18 @@ def test_a_stored_object_gives_out_no_key() -> None:
 
     public = {name for name in dir(stored) if not name.startswith("_")}
 
-    assert public == {"open_for_read", "open_for_write", "exists", "discard"}
+    assert public == {"open_for_read", "open_for_write", "is_stored", "discard"}
 
 
-def test_a_stored_object_exists_once_it_is_written() -> None:
+def test_a_stored_object_is_stored_once_it_is_written() -> None:
     # Arrange
     store = _Store()
     stored = _build_stored_object(store)
-    before = stored.exists()
+    before = stored.is_stored()
 
     # Act
     with stored.open_for_write() as stream:
         stream.write(b"rows")
 
     # Assert
-    assert (before, stored.exists()) == (False, True)
+    assert (before, stored.is_stored()) == (False, True)

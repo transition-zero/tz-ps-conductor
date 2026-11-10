@@ -111,7 +111,7 @@ def find_handover_run_values(
     handover: NetworkHandover, limits: DuckdbLimits
 ) -> HandoverRunValues | None:
     stored = handover.run_values
-    if stored is None or not stored.exists():
+    if stored is None or not stored.is_stored():
         return None
     return HandoverRunValues(stored, limits)
 
