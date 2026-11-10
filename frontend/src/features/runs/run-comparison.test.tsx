@@ -10,7 +10,7 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
 	capabilities,
 	componentTypeSummary,
@@ -22,6 +22,7 @@ import {
 import { findGrid, headersOf, rowsOf } from "#/test/grid-text";
 import { problemResponse } from "#/test/problem";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -148,6 +149,10 @@ async function firstGrid(region: string) {
 		return grid as HTMLElement;
 	});
 }
+
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 describe("Run comparison page", () => {
 	test("two runs on different networks compare side by side, with a missing custom statistic as a gap", async () => {
@@ -480,6 +485,35 @@ describe("Run comparison page", () => {
 				"The runs are on different time axes, so values per timestep are left out.",
 			),
 		).toBeNull();
+	});
+
+	test("the poll of a run whose measures are still being computed stops after an answer that the next poll cannot change", async () => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const computing = {
+			...compared(FIRST, "iberia-base"),
+			measures_computing: ["supply"],
+		};
+		const asked = answer(() =>
+			asked.length === 1
+				? comparison({ runs: [computing, compared(SECOND, "iberia-high")] })
+				: problemResponse(
+						409,
+						"results-expired",
+						"These results have expired.",
+					),
+		);
+		await renderWithRouter({ initialLocation: PAGE });
+		await waitFor(() => expect(asked).toHaveLength(1));
+
+		// Act
+		await act(() => vi.advanceTimersByTimeAsync(5_000));
+		await waitFor(() => expect(asked).toHaveLength(2));
+		await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+		// Assert
+		expect(asked).toHaveLength(2);
+		expect(screen.getByText("These results have expired.")).toBeVisible();
 	});
 
 	test("a run that cannot be compared says why", async () => {

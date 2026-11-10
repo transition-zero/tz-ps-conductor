@@ -1,11 +1,11 @@
-import type { FlowItem } from "./flow-layout";
+import { type FlowItem, listShownLines } from "./flow-layout";
 
 export interface ExpandedIds {
 	ids: ReadonlySet<string>;
 	onToggle: (id: string) => void;
 }
 
-// Gives each box and group that has lines its expansion, so it can show them in full.
+// Gives each box and group that has lines or a reason its expansion, so it can show them in full.
 export function withExpansion(
 	items: readonly FlowItem[],
 	expanded: ExpandedIds,
@@ -28,7 +28,7 @@ function expandItem(item: FlowItem, expanded: ExpandedIds): FlowItem {
 	if (item.kind === "note") {
 		return item;
 	}
-	const expansion = (item.lines ?? []).length > 0 && {
+	const expansion = listShownLines(item).length > 0 && {
 		expansion: {
 			isExpanded: expanded.ids.has(item.id),
 			onToggle: () => expanded.onToggle(item.id),

@@ -5,10 +5,34 @@ import {
 	type NodeHandle,
 	Position,
 } from "@xyflow/react";
+import type { Tone } from "#/ui/components/status";
 
 export interface FlowLine {
 	name: string;
 	value: string;
+}
+
+// A pill at the end of a header.
+export interface FlowStatus {
+	tone: Tone;
+	text: string;
+	isPulsing: boolean;
+}
+
+export interface FlowDot {
+	id: string;
+	// The accessible name of the dot, and its tooltip.
+	label: string;
+	tone: Tone;
+	isPulsing: boolean;
+	isSelected: boolean;
+}
+
+// A row of dots below a group's lines, of which one is selected.
+export interface FlowStrip {
+	label: string;
+	dots: readonly FlowDot[];
+	onSelect: (id: string) => void;
 }
 
 // Whether a box or a group shows each value in full, wrapped, or cut to one row.
@@ -26,7 +50,9 @@ export interface FlowBox {
 	// Shown while the pointer is on the title, and the node's accessible description.
 	description?: string;
 	aside?: string;
+	status?: FlowStatus;
 	lines?: readonly FlowLine[];
+	reason?: string;
 	expansion?: FlowExpansion;
 }
 
@@ -44,7 +70,10 @@ export interface FlowGroup {
 	label: string;
 	title: string;
 	aside?: string;
+	status?: FlowStatus;
 	lines?: readonly FlowLine[];
+	reason?: string;
+	strip?: FlowStrip;
 	expansion?: FlowExpansion;
 	columns: readonly (readonly FlowItem[])[];
 }
@@ -78,6 +107,7 @@ const BOX_WIDTH = 288;
 const HEADER_HEIGHT = 40;
 const LINE_HEIGHT = 20;
 const LINES_PADDING = 8;
+const STRIP_HEIGHT = 32;
 const LINES_INSET = 12;
 // At least the width of one character of the font of a value; a row holds whole `ch`, so a
 // wider guess wraps sooner but never overflows.
@@ -195,21 +225,32 @@ function measureColumn(items: readonly FlowItem[]): Size {
 }
 
 function headerHeight(item: FlowBox | FlowGroup, width: number): number {
-	return HEADER_HEIGHT + linesHeight(item, width);
+	const hasStrip = item.kind === "group" && item.strip !== undefined;
+	return (
+		HEADER_HEIGHT + linesHeight(item, width) + (hasStrip ? STRIP_HEIGHT : 0)
+	);
 }
 
-function linesHeight(
-	{ lines = [], expansion }: FlowBox | FlowGroup,
-	width: number,
-): number {
+function linesHeight(item: FlowBox | FlowGroup, width: number): number {
+	const lines = listShownLines(item);
 	if (lines.length === 0) {
 		return 0;
 	}
 	const perLine = charsPerLine(width);
-	const rows = expansion?.isExpanded
+	const rows = item.expansion?.isExpanded
 		? sum(lines.map(({ value }) => 1 + countWrappedRows(value, perLine)))
 		: lines.length;
 	return rows * LINE_HEIGHT + LINES_PADDING;
+}
+
+// The rows a node draws below its header: its lines, then its reason.
+export function listShownLines({
+	lines = [],
+	reason,
+}: Pick<FlowBox, "lines" | "reason">): FlowLine[] {
+	return reason === undefined
+		? [...lines]
+		: [...lines, { name: "reason", value: reason }];
 }
 
 function charsPerLine(width: number): number {

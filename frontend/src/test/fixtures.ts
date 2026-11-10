@@ -27,7 +27,10 @@ import type { Workflow } from "@tz-ps-composer/sdk/generated/model/workflow";
 import type { WorkflowPage } from "@tz-ps-composer/sdk/generated/model/workflowPage";
 import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowRunGraph } from "@tz-ps-composer/sdk/generated/model/workflowRunGraph";
+import type { WorkflowRunNode } from "@tz-ps-composer/sdk/generated/model/workflowRunNode";
+import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
 import type { WorkflowRunPage } from "@tz-ps-composer/sdk/generated/model/workflowRunPage";
+import type { WorkflowRunPass } from "@tz-ps-composer/sdk/generated/model/workflowRunPass";
 import type { WorkflowRunStep } from "@tz-ps-composer/sdk/generated/model/workflowRunStep";
 import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
 
@@ -417,6 +420,77 @@ export function workflowRunStepPage(
 	{ total = items.length }: { total?: number } = {},
 ): WorkflowRunStepPage {
 	return { items, total, limit: 200, offset: 0 };
+}
+
+export function workflowRunNode(
+	stepId: string,
+	overrides: Partial<WorkflowRunNode> = {},
+): WorkflowRunNode {
+	return {
+		step_key: stepId,
+		step_id: stepId,
+		passes: [],
+		status: "succeeded",
+		detail: null,
+		...overrides,
+	};
+}
+
+export function workflowRunPass(
+	loopKey: string,
+	passes: number[],
+	overrides: Partial<WorkflowRunPass> = {},
+): WorkflowRunPass {
+	return {
+		loop_key: loopKey,
+		passes,
+		status: "succeeded",
+		detail: null,
+		...overrides,
+	};
+}
+
+export const INFEASIBLE_REASON = "the load exceeds the supply";
+
+// The design's sample of GET /workflow-runs/{id}/nodes for the workflow of milestone 1:
+// pass 1 of the loop was infeasible, and pass 2 runs.
+export function workflowRunNodes(
+	overrides: Partial<WorkflowRunNodes> = {},
+): WorkflowRunNodes {
+	return {
+		status: "running",
+		nodes: [
+			workflowRunNode("load"),
+			workflowRunNode("check-gas"),
+			workflowRunNode("raise-loop", { status: "running" }),
+			workflowRunNode("solve", {
+				step_key: "raise-loop/1/solve",
+				passes: [1],
+				status: "infeasible",
+				detail: INFEASIBLE_REASON,
+			}),
+			workflowRunNode("raise", { step_key: "raise-loop/1/raise", passes: [1] }),
+			workflowRunNode("solve", {
+				step_key: "raise-loop/2/solve",
+				passes: [2],
+				status: "running",
+			}),
+			workflowRunNode("raise", {
+				step_key: "raise-loop/2/raise",
+				passes: [2],
+				status: "not_started",
+			}),
+			workflowRunNode("save", { status: "not_started" }),
+		],
+		passes: [
+			workflowRunPass("raise-loop", [1], {
+				status: "infeasible",
+				detail: INFEASIBLE_REASON,
+			}),
+			workflowRunPass("raise-loop", [2], { status: "running" }),
+		],
+		...overrides,
+	};
 }
 
 export function workflow(name: string, latestRunId: string): Workflow {

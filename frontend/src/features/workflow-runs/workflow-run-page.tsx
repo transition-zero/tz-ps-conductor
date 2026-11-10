@@ -1,5 +1,6 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
 import type { WorkflowRunGraphValues } from "@tz-ps-composer/sdk/generated/model/workflowRunGraphValues";
 import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
 import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
@@ -8,11 +9,16 @@ import {
 	getGetWorkflowRunGraphQueryKey,
 	getGetWorkflowRunGraphSuspenseQueryOptions,
 	getGetWorkflowRunSuspenseQueryOptions,
+	getListWorkflowRunNodesSuspenseQueryOptions,
 	getListWorkflowRunStepsSuspenseQueryOptions,
 	getWorkflowRunGraph,
 } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import type { ReactNode } from "react";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { projectLabel } from "#/features/projects/reserved-project";
+import { RefreshFailed } from "#/features/runs/refresh-failed";
+import { formatElapsed } from "#/features/runs/run-format";
+import { Elapsed, pollWhile } from "#/features/runs/run-status";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { fetchFresh } from "#/lib/fetch-fresh";
 import { formatCount, plural } from "#/lib/format-number";
@@ -28,7 +34,9 @@ import {
 import { WorkflowGraph } from "./workflow-graph";
 import { WorkflowRunCode } from "./workflow-run-code";
 import {
+	isWorkflowRunInFlight,
 	NodeStatusPill,
+	secondsTaken,
 	WorkflowRunPill,
 	workflowRunName,
 } from "./workflow-run-status";
@@ -44,6 +52,18 @@ export interface WorkflowRunLoad {
 // The most steps one page of GET /workflow-runs/{id}/steps holds.
 const STEPS_LIMIT = 200;
 
+function workflowRunQueryOptions(id: string) {
+	return getGetWorkflowRunSuspenseQueryOptions(id, {
+		query: { refetchInterval: pollWhile(isWorkflowRunInFlight) },
+	});
+}
+
+function nodeStatusesQueryOptions(id: string) {
+	return getListWorkflowRunNodesSuspenseQueryOptions(id, {
+		query: { refetchInterval: pollWhile(isWorkflowRunInFlight) },
+	});
+}
+
 function stepsQueryOptions(id: string) {
 	return getListWorkflowRunStepsSuspenseQueryOptions(id, {
 		limit: STEPS_LIMIT,
@@ -55,12 +75,11 @@ export async function loadWorkflowRunPage(
 	id: string,
 ): Promise<WorkflowRunLoad> {
 	try {
-		await queryClient.ensureQueryData(
-			getGetWorkflowRunSuspenseQueryOptions(id),
-		);
+		await queryClient.ensureQueryData(workflowRunQueryOptions(id));
 		await fetchFresh(queryClient, getGetWorkflowRunGraphQueryKey(id), () =>
 			getWorkflowRunGraph(id),
 		);
+		await queryClient.ensureQueryData(nodeStatusesQueryOptions(id));
 		return {};
 	} catch (error) {
 		return loadUnreadableRun(queryClient, id, error);
@@ -87,9 +106,7 @@ export function WorkflowRunPage({
 	id: string;
 	load: WorkflowRunLoad;
 }) {
-	const { data: run } = useSuspenseQuery(
-		getGetWorkflowRunSuspenseQueryOptions(id),
-	);
+	const { data: run } = useSuspenseQuery(workflowRunQueryOptions(id));
 	return (
 		<PageBody>
 			<PageHeader>
@@ -98,6 +115,7 @@ export function WorkflowRunPage({
 				</PageHeaderHeading>
 				<PageHeaderActions>
 					<WorkflowRunPill run={run} />
+					<RunTime run={run} />
 				</PageHeaderActions>
 			</PageHeader>
 			{load.unreadable === undefined ? (
@@ -109,12 +127,36 @@ export function WorkflowRunPage({
 	);
 }
 
+// The visual journeys mask each `time` element, because its text changes on each run.
+function RunTime({ run }: { run: WorkflowRun }) {
+	const time = describeRunTime(run);
+	return time === null ? null : (
+		<time className="text-muted-foreground text-sm tabular-nums">{time}</time>
+	);
+}
+
+function describeRunTime(run: WorkflowRun): ReactNode {
+	if (run.started_at === null) {
+		return null;
+	}
+	if (isWorkflowRunInFlight(run)) {
+		return <Elapsed since={run.started_at} />;
+	}
+	const seconds = secondsTaken(run);
+	return seconds === undefined ? null : formatElapsed(seconds);
+}
+
 function RunGraph({ id }: { id: string }) {
 	const { data: graph } = useSuspenseQuery(
 		getGetWorkflowRunGraphSuspenseQueryOptions(id),
 	);
+	const runRead = useSuspenseQuery(workflowRunQueryOptions(id));
+	const nodesRead = useSuspenseQuery(nodeStatusesQueryOptions(id));
 	return (
 		<>
+			<RefreshFailed reads={[runRead, nodesRead]}>
+				The statuses could not be refreshed. They show the last answer.
+			</RefreshFailed>
 			<RunVariables
 				variables={graph.workflow.variables}
 				values={graph.values}
@@ -127,6 +169,7 @@ function RunGraph({ id }: { id: string }) {
 					<WorkflowGraph
 						form={graph.workflow}
 						descriptions={graph.step_descriptions}
+						nodes={nodesRead.data}
 					/>
 				</section>
 				<WorkflowRunCode code={graph.code} />
@@ -136,9 +179,13 @@ function RunGraph({ id }: { id: string }) {
 }
 
 function UnreadableRun({ id, reason }: { id: string; reason: string }) {
+	const runRead = useSuspenseQuery(workflowRunQueryOptions(id));
 	const { data: steps } = useSuspenseQuery(stepsQueryOptions(id));
 	return (
 		<>
+			<RefreshFailed reads={[runRead]}>
+				The status could not be refreshed. It shows the last answer.
+			</RefreshFailed>
 			<Alert variant="destructive">
 				<WarningIcon />
 				<AlertTitle>The server cannot read the code of this run</AlertTitle>

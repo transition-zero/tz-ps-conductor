@@ -64,8 +64,8 @@ import {
 	ValuesGrid,
 	valueColumn,
 } from "./cells";
-import { RUN_POLL_MS } from "./run-status";
-import { StillComputing, Unavailable } from "./still-computing";
+import { pollWhile } from "./run-status";
+import { isComputing, StillComputing, Unavailable } from "./still-computing";
 
 const WHOLE_RUN = "";
 
@@ -101,12 +101,9 @@ function comparisonQueryOptions(query: RunComparisonQuery) {
 		queryFn: ({ signal }) => compareRuns(query, { signal }),
 		placeholderData: keepPreviousData,
 		retry: false,
-		refetchInterval: ({ state }) =>
-			state.data?.runs.some(
-				({ measures_computing }) => measures_computing.length > 0,
-			)
-				? RUN_POLL_MS
-				: false,
+		refetchInterval: pollWhile((data: RunComparison | undefined) =>
+			(data?.runs ?? []).some(isComputing),
+		),
 	});
 }
 

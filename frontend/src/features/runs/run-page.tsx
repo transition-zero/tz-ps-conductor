@@ -38,11 +38,12 @@ import {
 } from "#/ui/components/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
 import { CancelRunButton } from "./cancel-run";
+import { RefreshFailed } from "./refresh-failed";
 import { RunCards } from "./run-cards";
 import { formatMoment, formatNetworkAsRead, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
 import { PreviewedRunPill } from "./run-log-preview";
-import { RUN_POLL_MS } from "./run-status";
+import { pollWhile } from "./run-status";
 import { formatSolveParam } from "./solve-options";
 import {
 	currentNetworkQueryOptions,
@@ -83,8 +84,7 @@ export function readRunPageSearch(
 function runQueryOptions(id: string) {
 	return getGetRunSuspenseQueryOptions(id, {
 		query: {
-			refetchInterval: ({ state }) =>
-				isInFlight(state.data) ? RUN_POLL_MS : false,
+			refetchInterval: pollWhile(isInFlight),
 		},
 	});
 }
@@ -206,7 +206,8 @@ async function readCurrentVersion(
 }
 
 export function RunPage({ id }: { id: string }) {
-	const { data: run } = useSuspenseQuery(runQueryOptions(id));
+	const runRead = useSuspenseQuery(runQueryOptions(id));
+	const run = runRead.data;
 	const queryClient = useQueryClient();
 	const seen = useRef<Run>(run);
 	useEffect(() => {
@@ -295,6 +296,9 @@ export function RunPage({ id }: { id: string }) {
 					)
 				)}
 			</PageHeader>
+			<RefreshFailed reads={[runRead]}>
+				The status could not be refreshed. It shows the last answer.
+			</RefreshFailed>
 			{succeeded && (
 				<RunCards
 					run={run}
