@@ -136,6 +136,18 @@ Change a row there and in this table together.
   `main` with nothing else in it.** Another epic that needs it waits for that PR or
   merges it in, and never adds its own copy.
 
+## Grids
+
+`DataGrid<TRow>` in `src/components/data-grid/` is the AG Grid wrapper, ported from
+`frontend/src/lib/data-grid/` and kept to its names, so the rest of that wrapper (cell
+ranges, clipboard, editors, export, selection) is ported into it as a page needs it. It
+is the exception to flat directories under `src/components`.
+
+- **AG Grid's modules are registered once,** by `registerGridModules()` from `main.tsx`
+  and `src/test/setup.ts`; no grid takes a `modules` prop. `edition.ts` lists them and is
+  the seam a licensed build replaces. Add a module there when a wrapper option needs it,
+  and its text to `locale-text.ts`.
+
 ## Text and formatting
 
 The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.

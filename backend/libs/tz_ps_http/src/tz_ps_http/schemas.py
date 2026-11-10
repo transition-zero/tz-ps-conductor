@@ -49,10 +49,12 @@ from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
+from tz_ps_workflow.graph import NodeStatus
 
 from tz_ps_composer.capabilities import CapabilityReason
 from tz_ps_composer.measures_backfill import UnavailableMeasureReason
 from tz_ps_composer.release import ReleaseChannel
+from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -183,6 +185,18 @@ class Project(BaseModel):
     description: str = ""
     created_at: datetime
     updated_at: datetime
+    network_count: int
+    last_updated_at: datetime
+
+
+class ProjectSort(StrEnum):
+    NAME = "name"
+    LAST_UPDATED_FIRST = "-last_updated_at"
+
+
+class NetworkSort(StrEnum):
+    NAME = "name"
+    LAST_UPDATED_FIRST = "-updated_at"
 
 
 class ProjectPage(BaseModel):
@@ -337,6 +351,7 @@ class Network(BaseModel):
     name: str
     framework: str
     created_at: datetime
+    updated_at: datetime
     version_id: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
     metadata: dict[str, MetadataValue] = {}
@@ -350,6 +365,24 @@ class Network(BaseModel):
 
 class NetworkPage(BaseModel):
     items: list[Network]
+
+
+class NetworkSummary(BaseModel):
+    project: str
+    name: str
+    framework: str
+    created_at: datetime
+    updated_at: datetime
+    version_id: str
+    component_counts: dict[str, int]
+    snapshot_count: int
+
+
+class NetworkSummaryPage(BaseModel):
+    items: list[NetworkSummary]
+    total: int
+    limit: int
+    offset: int
 
 
 class CopiedFrom(BaseModel):
@@ -864,6 +897,37 @@ class WorkflowRunStepPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class WorkflowRunGraph(BaseModel):
+    id: str
+    name: str | None
+    project: str | None
+    code: str
+    workflow: WorkflowForm
+    step_descriptions: dict[str, WorkflowStepDescription]
+    values: dict[str, JsonValue]
+
+
+class WorkflowRunNode(BaseModel):
+    step_key: str
+    step_id: str
+    passes: list[int]
+    status: NodeStatus
+    detail: str | None
+
+
+class WorkflowRunPass(BaseModel):
+    loop_key: str
+    passes: list[int]
+    status: NodeStatus
+    detail: str | None
+
+
+class WorkflowRunNodes(BaseModel):
+    status: WorkflowRunStatus
+    nodes: list[WorkflowRunNode]
+    passes: list[WorkflowRunPass]
 
 
 SeriesByComponent = dict[str, float | list[float]]
