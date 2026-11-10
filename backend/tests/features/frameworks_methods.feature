@@ -39,9 +39,22 @@ Feature: The methods a run of a network may take
     When the methods of framework "calliope" are read
     Then the API answers 200
     And the methods are listed in this order
-      | name |
-      | plan |
+      | name                   |
+      | plan                   |
+      | fix_optimal_capacities |
+      | operate                |
     And method "plan" is labelled "Plan", needs nothing, writes "results" and has an objective
+
+  @calliope
+  Scenario: Calliope's fix needs results and writes inputs, and operate needs fixed capacities and no cyclic storage
+    Given a running API against an empty warehouse
+    When the methods of framework "calliope" are read asking for descriptions
+    Then the API answers 200
+    And method "fix_optimal_capacities" is labelled "Fix optimal capacities", needs "has_results", writes "inputs", has no objective and takes no options
+    And method "fix_optimal_capacities" is described as "Each capacity takes the optimum that run found as both its minimum and its maximum, on a new version with no results, ready to operate."
+    And method "operate" is labelled "Operate", needs "fixed_capacities" and "no_cyclic_storage", writes "results" and has an objective
+    And method "operate" offers the options backend, solver_options, zero_threshold, postprocessing_active, window and horizon
+    And method "operate" is described as "Finds the dispatch that meets demand at the least operating cost with the capacities as they are fixed, one rolling window at a time, and writes the results onto a new version."
 
   Scenario: The default method offers the solve options this deployment can honour
     Given a running API against an empty warehouse
