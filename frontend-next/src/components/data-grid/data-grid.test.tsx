@@ -62,6 +62,31 @@ test("shows each row's cells and hands a clicked row to the handler", async () =
 	expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[1]);
 });
 
+test("every column renders, however far right it starts", async () => {
+	// Arrange
+	const columns: DataGridColumn<Plant>[] = [
+		{ field: "id", headerName: "Id" },
+		{ field: "name", headerName: "Name" },
+		{ field: "technology", headerName: "Technology" },
+		{ field: "capacity", headerName: "Capacity" },
+	];
+
+	// Act
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={columns}
+			rows={PLANTS}
+		/>,
+	);
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+	).toHaveTextContent("90");
+});
+
 test.each([
 	{
 		name: "select",
