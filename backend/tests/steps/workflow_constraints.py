@@ -99,7 +99,7 @@ def _build_gas_cap(bound: float) -> CustomConstraint:
 def _build_one_solve() -> Workflow:
     return (
         Workflow("one-solve")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
     )
@@ -108,7 +108,7 @@ def _build_one_solve() -> Workflow:
 def _build_cap_gas(bound: float) -> Workflow:
     return (
         Workflow("cap-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("cut", float, default=0.5)
         .add_step("load", load, Var("base"))
         .add_step(
@@ -123,7 +123,7 @@ def _build_cap_gas(bound: float) -> Workflow:
 def _build_uncap() -> Workflow:
     return (
         Workflow("uncap")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("constraint", str)
         .add_step("load", load, Var("base"))
         .add_step("uncap", remove_constraint, name=Var("constraint"))

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Iterator
 from enum import Enum
 from typing import Final, TypeAlias
@@ -8,10 +9,12 @@ from typing import Final, TypeAlias
 from pydantic import BaseModel
 
 from tz_ps_workflow._changes import AttributeChange
+from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._graph import (
     LoopStep,
     Step,
     StepCall,
+    Variable,
     WorkflowGraph,
     iterate_step_values,
     iterate_steps,
@@ -23,29 +26,47 @@ from tz_ps_workflow._validation import build_loop_types
 from tz_ps_workflow._values import build_written_fields
 
 _NaturalKey: TypeAlias = tuple[tuple[int, int], ...]
+_Section: TypeAlias = list[tuple[str, list[str]]]
+
+ANNOTATED: Final = "Annotated"
+_TYPING_MODULE: Final = "typing"
 
 _WORKFLOW_MODULE: Final = "tz_ps_workflow"
 _LOOP_NAMES: Final = ("Finished", "NextPass", "loop_until")
 
 
-def list_imports(graph: WorkflowGraph) -> list[tuple[str, list[str]]]:
-    """Each module and the names it gives, in the order ruff's isort writes them."""
+def list_import_sections(graph: WorkflowGraph) -> tuple[_Section, _Section]:
+    """The standard library's modules, then every other module, each with the names it gives,
+    in the order ruff's isort writes them."""
     names_by_module: dict[str, set[str]] = {}
     for module, name in iterate_imported_names(graph):
         names_by_module.setdefault(module, set()).add(name)
-    return [
+    imports = [
         (module, sorted(names_by_module[module], key=_build_member_sort_key))
         for module in sorted(names_by_module, key=_build_module_sort_key)
     ]
+    standard = [entry for entry in imports if _is_standard_module(entry[0])]
+    return standard, [entry for entry in imports if not _is_standard_module(entry[0])]
 
 
 def iterate_imported_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     for variable in graph.variables:
-        yield from _iterate_type_import(variable.value_type)
-        yield from _iterate_value_imports(variable.default)
+        yield from _iterate_variable_imports(variable)
     for step in iterate_steps(graph.steps):
         yield from _iterate_step_imports(step)
     yield from _iterate_loop_imports(graph)
+
+
+def _iterate_variable_imports(variable: Variable) -> Iterator[tuple[str, str]]:
+    yield from _iterate_type_import(variable.value_type)
+    if variable.framework is not None:
+        yield _TYPING_MODULE, ANNOTATED
+        yield from _iterate_type_import(OfFramework)
+    yield from _iterate_value_imports(variable.default)
+
+
+def _is_standard_module(module: str) -> bool:
+    return module.split(".", 1)[0] in sys.stdlib_module_names
 
 
 def _iterate_step_imports(step: Step) -> Iterator[tuple[str, str]]:

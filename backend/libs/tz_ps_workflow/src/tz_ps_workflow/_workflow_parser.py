@@ -4,8 +4,11 @@ import ast
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from inspect import Parameter
-from typing import Final
+from typing import Annotated, Final
 
+from tz_ps_models import NetworkRef
+
+from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._function_names import FunctionNames
 from tz_ps_workflow._import_parser import FINISHED, NEXT_PASS, ImportedName
 from tz_ps_workflow._module_parts import ModuleParts, build_read_names
@@ -22,6 +25,8 @@ from tz_ps_workflow._value_parser import parse_value
 from tz_ps_workflow.errors import NotGeneratedCodeError
 
 _BUILT_IN_TYPES: Final[Mapping[str, type]] = {"bool": bool, "int": int, "float": float, "str": str}
+# NetworkRef, then OfFramework(...).
+_ANNOTATED_PART_COUNT: Final = 2
 
 
 @dataclass(frozen=True)
@@ -176,26 +181,62 @@ def _list_pass_variables(source: Source, function: ast.FunctionDef) -> list[str]
 
 
 def _parse_variable(parameter: _Parameter, names: FunctionNames) -> ParsedVariable:
-    value_type = _parse_variable_type(parameter.node, names)
+    node = parameter.node
+    if node.annotation is None:
+        raise names.build_refusal(node, f"the variable {node.arg} has no type")
+    framework = _find_network_framework(node.arg, node.annotation, names)
+    value_type = NetworkRef if framework is not None else _parse_variable_type(node, names)
     default = parameter.default
     value = Parameter.empty if default is None else parse_value(default, names)
-    return ParsedVariable(parameter.node, value_type, value)
+    return ParsedVariable(node, value_type, value, framework)
 
 
 def _parse_variable_type(parameter: ast.arg, names: FunctionNames) -> type:
     annotation = parameter.annotation
-    if annotation is None:
-        raise names.build_refusal(parameter, f"the variable {parameter.arg} has no type")
-    imported = names.find_import(annotation)
+    imported = None if annotation is None else names.find_import(annotation)
     if imported is not None and isinstance(imported.value, type):
         return imported.value
     if isinstance(annotation, ast.Name) and annotation.id in _BUILT_IN_TYPES:
         return _BUILT_IN_TYPES[annotation.id]
     raise names.build_refusal(
-        annotation,
+        annotation or parameter,
         f"the type of the variable {parameter.arg} is neither a class that the module imports "
         "nor bool, int, float or str",
     )
+
+
+def _find_network_framework(name: str, annotation: ast.expr, names: FunctionNames) -> str | None:
+    """The framework of ``Annotated[NetworkRef, OfFramework("<framework>")]``, or None for a
+    type that is not ``Annotated``."""
+    if not (
+        isinstance(annotation, ast.Subscript) and _is_import_of(annotation.value, Annotated, names)
+    ):
+        return None
+    framework = _find_framework_text(annotation.slice, names)
+    if framework is None:
+        raise names.build_refusal(
+            annotation,
+            f"the type of the network variable {name} is "
+            'Annotated[NetworkRef, OfFramework("<framework>")]',
+        )
+    return framework
+
+
+def _find_framework_text(parts: ast.expr, names: FunctionNames) -> str | None:
+    if not (isinstance(parts, ast.Tuple) and len(parts.elts) == _ANNOTATED_PART_COUNT):
+        return None
+    value_type, marker = parts.elts
+    if not (_is_import_of(value_type, NetworkRef, names) and isinstance(marker, ast.Call)):
+        return None
+    if not _is_import_of(marker.func, OfFramework, names) or marker.keywords:
+        return None
+    text = marker.args[0] if len(marker.args) == 1 else None
+    return text.value if isinstance(text, ast.Constant) and isinstance(text.value, str) else None
+
+
+def _is_import_of(node: ast.expr, value: object, names: FunctionNames) -> bool:
+    imported = names.find_import(node)
+    return imported is not None and imported.value is value
 
 
 def _validate_returns_none(source: Source, function: ast.FunctionDef) -> None:

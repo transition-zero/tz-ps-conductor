@@ -7,10 +7,12 @@ from pydantic import JsonValue, TypeAdapter
 from tz_ps_models import NetworkRef
 
 from tz_ps_composer import Network, Project
+from tz_ps_workflow._frameworks import is_same_framework
 from tz_ps_workflow._graph import Variable, WorkflowGraph
 from tz_ps_workflow._types import build_type_text
 from tz_ps_workflow._values import validate_plain_value, validate_value_type
 from tz_ps_workflow.errors import (
+    FrameworkMismatchError,
     MissingArgumentError,
     TypeMismatchError,
     UnsavedNetworkError,
@@ -18,8 +20,9 @@ from tz_ps_workflow.errors import (
 
 
 def build_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -> dict[str, object]:
-    """A value for every variable, a default included, with each ``NetworkRef`` pinned to a
-    version, so a run reads what was current when it started."""
+    """A value for every variable, a default included, with each network variable pinned to a
+    version, so a run reads what was current when it started. Refuses a network of another
+    framework than its variable's."""
     for name in given:
         graph.get_variable(name)
     return {variable.name: _build_value(variable, given) for variable in graph.variables}
@@ -55,8 +58,8 @@ def _serialize_value(variable: Variable, value: object) -> JsonValue:
 
 def _build_value(variable: Variable, given: Mapping[str, object]) -> object:
     value = _get_given_value(variable, given)
-    if variable.value_type is NetworkRef:
-        return _get_pinned_network(_build_network_ref(variable, value))
+    if variable.framework is not None:
+        return _get_pinned_network(variable.name, variable.framework, value)
     place = f"the variable {variable.name!r}"
     validate_plain_value(value, place)
     validate_value_type(value, variable.value_type, place)
@@ -73,24 +76,30 @@ def _get_given_value(variable: Variable, given: Mapping[str, object]) -> object:
     )
 
 
-def _build_network_ref(variable: Variable, value: object) -> NetworkRef:
+def _get_pinned_network(name: str, framework: str, value: object) -> NetworkRef:
+    network = _build_network_ref(name, value)
+    record = Project.get(network.project).get_network_record(
+        network.name, version_id=network.version_id
+    )
+    if not is_same_framework(record.framework_name, framework):
+        raise FrameworkMismatchError(
+            f"the variable {name!r} must be a {framework} network; {network.name!r} is "
+            f"{record.framework_name}"
+        )
+    return network.model_copy(update={"version_id": record.version.version_id})
+
+
+def _build_network_ref(name: str, value: object) -> NetworkRef:
     if isinstance(value, NetworkRef):
         return value
     if not isinstance(value, Network):
         raise TypeMismatchError(
-            f"the variable {variable.name!r} holds {value!r}, which is not "
+            f"the variable {name!r} holds {value!r}, which is not "
             f"{build_type_text(NetworkRef)} or a saved Network"
         )
     if value.has_unsaved_changes:
         raise UnsavedNetworkError(
-            f"the variable {variable.name!r} holds the network {value.name!r}, which has "
+            f"the variable {name!r} holds the network {value.name!r}, which has "
             "changes that are not saved; save it, or give a NetworkRef"
         )
     return NetworkRef(project=value.project_name, name=value.name, version_id=value.version)
-
-
-def _get_pinned_network(network: NetworkRef) -> NetworkRef:
-    if network.version_id is not None:
-        return network
-    record = Project.get(network.project).get_network_record(network.name)
-    return network.model_copy(update={"version_id": record.version.version_id})

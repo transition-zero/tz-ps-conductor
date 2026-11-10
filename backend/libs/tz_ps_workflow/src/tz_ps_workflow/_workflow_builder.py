@@ -4,13 +4,17 @@ from dataclasses import replace
 from inspect import Parameter
 from typing import ClassVar, Self
 
+from tz_ps_models import NetworkRef
+
 from tz_ps_workflow._blocks import StepBlock, validate_new_ids
+from tz_ps_workflow._frameworks import validate_framework
 from tz_ps_workflow._graph import Step, Variable, WorkflowGraph
 from tz_ps_workflow._module_names import validate_module_names
 from tz_ps_workflow._names import validate_workflow_name
 from tz_ps_workflow._references import Reference
-from tz_ps_workflow._validation import validate_graph
+from tz_ps_workflow._validation import build_received_frameworks, validate_graph
 from tz_ps_workflow._variables import build_variable
+from tz_ps_workflow.errors import StepNotFoundError
 
 
 class WorkflowBuilder(StepBlock):
@@ -27,6 +31,26 @@ class WorkflowBuilder(StepBlock):
         variable = build_variable(self._graph, Variable(name, value_type, default))
         self._set_graph(replace(self._graph, variables=(*self._graph.variables, variable)))
         return self
+
+    def add_network_variable(
+        self, name: str, *, framework: str, default: object = Parameter.empty
+    ) -> Self:
+        """A run refuses a network of another framework. ``default`` can name a fixed
+        version."""
+        network = Variable(name, NetworkRef, default, validate_framework(name, framework))
+        variable = build_variable(self._graph, network)
+        self._set_graph(replace(self._graph, variables=(*self._graph.variables, variable)))
+        return self
+
+    def list_network_frameworks(self, step_id: str) -> list[tuple[str, str]]:
+        """Each argument of the step call that holds a network of a declared framework, as
+        the name of its parameter and the framework, in the order of the signature."""
+        frameworks = build_received_frameworks(self._graph)
+        if step_id not in frameworks:
+            raise StepNotFoundError(
+                f"the workflow {self._graph.name!r} calls no step with the id {step_id!r}"
+            )
+        return list(frameworks[step_id])
 
     @classmethod
     def _build_around(cls, graph: WorkflowGraph) -> Self:

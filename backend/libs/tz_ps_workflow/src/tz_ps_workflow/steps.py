@@ -101,12 +101,12 @@ class SolveResult(FeasibilityReport):
     description="Reads one saved version of a network from its project.",
 )
 def load(version: NetworkRef) -> Network:
-    """A run pins a ``NetworkRef`` variable when it starts, so a reference with no version is
-    one written inline, which would read whatever is current when this step runs."""
+    """A run pins a network variable when it starts, so a reference with no version comes
+    from a step, and would read whatever is current when this step runs."""
     if version.version_id is None:
         raise UnpinnedNetworkError(
             f"load names {version.name!r} with no version; give it a version, or pass it in a "
-            "NetworkRef variable, which a run pins when it starts"
+            "network variable, which a run pins when it starts"
         )
     return Project.get(version.project).get_network(version.name, version_id=version.version_id)
 
