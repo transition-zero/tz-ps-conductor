@@ -4,6 +4,9 @@ held in memory, written into a handover and read back."""
 
 from __future__ import annotations
 
+import io
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -20,8 +23,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 )
 from tz_ps_datawarehouse.solved_network import (
     SolvedNetworkWriter,
+    find_handover_run_values,
     read_handover_metadata,
     read_network_handover,
+    write_handover_run_values,
     write_network_handover,
 )
 from tz_ps_models import (
@@ -44,7 +49,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.expressions import AttributeKind
-from tz_ps_ports import NetworkHandover
+from tz_ps_ports import NetworkHandover, SeekableBinaryStream, WritableBinaryStream
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
@@ -433,3 +438,54 @@ def test_a_solved_target_reads_back_with_its_status_metadata_and_results(
     assert (solved.status, solved.metadata) == (NetworkStatus.SUCCEEDED, {OBJECTIVE: 1500.0})
     gas = ComponentKey(component_type="generator", name="gas")
     np.testing.assert_array_equal(solved.find_value(gas, "p"), (30.0, 40.0))
+
+
+class _WindowsLikeObjectStore(InMemoryObjectStore):
+    """Refuses to replace an object that a stream still reads, as ``os.replace`` does on
+    Windows."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._reads: list[tuple[ObjectKey, io.BytesIO]] = []
+
+    def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream:
+        with super().open_for_read_seekable(key) as held:
+            stream = io.BytesIO(held.read())
+        self._reads.append((key, stream))
+        return stream
+
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        with super().open_for_write(key) as stream:
+            yield stream
+            if self._is_open_for_read(key):
+                raise PermissionError(5, "Access is denied")
+
+    def _is_open_for_read(self, key: ObjectKey) -> bool:
+        return any(read == key and not stream.closed for read, stream in self._reads)
+
+
+_RUN_VALUES = ObjectKey("workflow-run/run-7/solve/run_values.parquet")
+
+
+def test_run_values_written_back_to_the_handover_they_were_read_from_are_kept(
+    limits: DuckdbLimits,
+) -> None:
+    # Arrange
+    store = _WindowsLikeObjectStore()
+    handover = NetworkHandover(
+        store,
+        topology=ObjectKey("workflow-run/run-7/solve/topology.json"),
+        series=ObjectKey("workflow-run/run-7/solve/series.parquet"),
+        run_values=_RUN_VALUES,
+    )
+    with store.open_for_write(_RUN_VALUES) as written:
+        written.write(b"run values")
+    run_values = find_handover_run_values(handover, limits)
+
+    # Act
+    write_handover_run_values(run_values, handover)
+
+    # Assert
+    with store.open_for_read_seekable(_RUN_VALUES) as stream:
+        assert stream.read() == b"run values"

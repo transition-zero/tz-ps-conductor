@@ -121,7 +121,9 @@ def write_run_values_into_handover(source: StoredObject | None, target: NetworkH
 
 
 def _write_copy(source: StoredObject, destination: StoredObject) -> None:
-    with source.open_for_read() as stream, destination.open_for_write() as written:
+    # The read closes before the write commits, because the source can be the destination
+    # and Windows cannot replace an open file.
+    with destination.open_for_write() as written, source.open_for_read() as stream:
         shutil.copyfileobj(stream, written)
 
 
