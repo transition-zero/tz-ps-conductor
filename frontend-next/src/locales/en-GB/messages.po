@@ -351,9 +351,11 @@ msgstr "V{0}"
 msgid "V{0} · Read-only"
 msgstr "V{0} · Read-only"
 
+#. placeholder {0}: i18n.number(current.data.version_number)
+#. placeholder {1}: i18n.number(current.data.version_number)
 #: src/features/shell/restore-version.tsx
-msgid "v{from} is saved as a new version on top of v{onto}. v{onto} stays in History."
-msgstr "v{from} is saved as a new version on top of v{onto}. v{onto} stays in History."
+msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
+msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/shell/restore-version.tsx

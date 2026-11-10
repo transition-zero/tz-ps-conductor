@@ -57,8 +57,6 @@ export function RestoreVersion({
 	});
 	const n = restoring.data?.version_number;
 	const from = n === undefined ? "" : i18n.number(n);
-	const onto =
-		current.data === undefined ? "" : i18n.number(current.data.version_number);
 
 	const close = () => {
 		setOpen(false);
@@ -144,7 +142,8 @@ export function RestoreVersion({
 				<DialogHeader>
 					<DialogTitle>{t`Restore v${from}?`}</DialogTitle>
 					<DialogDescription>
-						{t`v${from} is saved as a new version on top of v${onto}. v${onto} stays in History.`}
+						{current.data &&
+							t`v${from} is saved as a new version on top of v${i18n.number(current.data.version_number)}. v${i18n.number(current.data.version_number)} stays in History.`}
 					</DialogDescription>
 				</DialogHeader>
 				{problem !== undefined && (

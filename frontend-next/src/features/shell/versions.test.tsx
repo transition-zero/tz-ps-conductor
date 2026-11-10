@@ -298,6 +298,27 @@ test("Cancel after a refusal reopens the dialog without the alert", async () => 
 	).toBeNull();
 });
 
+test("Restore waits for the current version before it can be pressed", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name/versions/id5", async () => {
+			await delay("infinite");
+			return HttpResponse.json(versions[4]);
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id1` });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	);
+
+	// Assert
+	const dialog = within(await screen.findByRole("dialog"));
+	expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+	expect(dialog.queryByText(/on top of/)).toBeNull();
+});
+
 test("a second click on Restore while the first is refreshing sends nothing", async () => {
 	// Arrange
 	let restores = 0;
