@@ -1,4 +1,4 @@
-"""Reading and writing the two objects one handover holds.
+"""Reading and writing the objects one handover holds.
 
 The handover's format is fixed: the topology is JSON and the series are parquet, whatever
 the size of the network. That is the wire between the warehouse and the solver, and it is
@@ -9,6 +9,7 @@ series in a stored version.
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -16,7 +17,7 @@ from typing import Any
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, build_url
 from tz_ps_models import SERIES_COLUMNS, FloatArray, NetworkModel, SeriesIdentity
 from tz_ps_models.values import MetadataValue
-from tz_ps_ports import NetworkHandover, StoredObject
+from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _WANTED_FROM_THE_PREVIOUS_VERSION,
@@ -101,6 +102,33 @@ def write_version_into_handover(
         # whole object.
         target.discard()
         raise
+
+
+def write_run_values_into_handover(source: StoredObject | None, target: NetworkHandover) -> None:
+    """A copy of ``source`` where ``target`` names run values, or no run values where
+    ``source`` holds none. A copy that fails discards every object of ``target``."""
+    destination = target.run_values
+    if destination is None:
+        return
+    try:
+        if not _copy_object(source, destination):
+            destination.discard()
+    except Exception:
+        target.discard()
+        raise
+
+
+def _copy_object(source: StoredObject | None, destination: StoredObject) -> bool:
+    """Whether ``source`` held an object, which ``destination`` then holds too."""
+    if source is None:
+        return False
+    try:
+        stream = source.open_for_read()
+    except ObjectNotFoundError:
+        return False
+    with stream, destination.open_for_write() as written:
+        shutil.copyfileobj(stream, written)
+    return True
 
 
 def _write_merged_series(

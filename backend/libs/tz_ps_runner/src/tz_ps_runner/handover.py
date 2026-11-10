@@ -152,7 +152,10 @@ def validate_distinct_keys(input: RunInput, target: RunTarget) -> None:
 
 def _list_object_keys(input: RunInput, target: RunTarget) -> list[ObjectKey]:
     return [
-        key for keys in _list_handover_keys(input, target) for key in (keys.topology, keys.series)
+        key
+        for keys in _list_handover_keys(input, target)
+        for key in (keys.topology, keys.series, keys.run_values)
+        if key is not None
     ]
 
 

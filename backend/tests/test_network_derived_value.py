@@ -6,7 +6,7 @@ from typing import Any, Final
 import pytest
 import tz_ps_pypsa
 from tz_ps_expressions import ConstraintCheckError, ConstraintSyntaxError
-from tz_ps_models import DerivedValue, Framework
+from tz_ps_models import DerivedValue, Framework, HandoverKeys, ObjectKey
 from tz_ps_models.expressions import Cells
 
 from tests.support.waits import wait_until
@@ -21,6 +21,18 @@ from tz_ps_composer.project import Project
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "wind"
 _HOURS: Final = 4
+
+
+def _build_handover_keys(name: str) -> HandoverKeys:
+    prefix = f"workflow-run/run-1/solve/{name}"
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
+
+
+_SOLVED_KEYS: Final = _build_handover_keys("output").model_copy(
+    update={"run_values": ObjectKey("workflow-run/run-1/solve/output/run_values.parquet")}
+)
 
 
 def _build_wind_network() -> Network:
@@ -54,6 +66,17 @@ def solved_wind_network() -> Network:
     run = network.solve()
     wait_until(lambda: run.find_outcome() is not None, "the solve of the wind network")
     return network.get_results()
+
+
+@pytest.fixture
+def handover_solved_wind_network() -> Network:
+    """The wind network solved into a target that names run values, as a workflow solve
+    gives it."""
+    run = _build_wind_network().solve_into_handover(
+        input=_build_handover_keys("input"), target=_SOLVED_KEYS
+    )
+    wait_until(lambda: run.find_outcome() is not None, "the solve of the wind network")
+    return Network.load_handover(_SOLVED_KEYS)
 
 
 def _build_comparable(cells: Cells | None) -> tuple[Any, ...]:
@@ -102,9 +125,37 @@ def test_calculate_derived_value_gives_the_cells_of_the_saved_network(
     assert _build_comparable(cells) == _build_comparable(saved.results[0].cells)
 
 
-def test_calculate_derived_value_refuses_a_measure_and_names_it(
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "sum(supply(Generator))",
+        "supply(Generator)",
+        'sum(supply(Generator[carrier="wind"]))',
+        "sum(capex(Generator))",
+    ],
+    ids=["one-sum", "per-component-and-hour", "filtered", "not-over-time"],
+)
+def test_calculate_derived_value_gives_the_measure_of_the_version_that_a_run_wrote(
+    solved_wind_network: Network, handover_solved_wind_network: Network, expression: str
+) -> None:
+    # Arrange
+    derived_value = DerivedValue(name="checked", expression=expression)
+
+    # Act
+    cells = handover_solved_wind_network.calculate_derived_value(expression)
+
+    # Assert
+    saved = Project.get(_PROJECT).calculate_derived_values(
+        _NETWORK, version_id=solved_wind_network.version, derived_values=[derived_value]
+    )
+    assert _build_comparable(cells) == _build_comparable(saved.results[0].cells)
+
+
+def test_calculate_derived_value_refuses_a_measure_on_a_network_read_from_the_warehouse(
     solved_wind_network: Network,
 ) -> None:
+    """``Network.calculate_derived_value`` reads no warehouse, and a warehouse read keeps the
+    version's run values in the warehouse."""
     # Act and assert
     with pytest.raises(RunValuesNotHeldError, match="'supply'"):
         solved_wind_network.calculate_derived_value("sum(supply(Generator))")

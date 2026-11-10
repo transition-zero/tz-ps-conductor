@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import math
 import operator
 from collections.abc import Callable
@@ -9,6 +10,7 @@ from enum import StrEnum
 from typing import Annotated, ClassVar, Final
 
 from pydantic import BaseModel, ConfigDict, JsonValue
+from tz_ps_datawarehouse import IdempotencyConflictError
 from tz_ps_models import (
     AuthoringStep,
     ComponentModel,
@@ -240,13 +242,17 @@ async def solve(
     solve_params = await asyncio.to_thread(
         build_step_solve_params, current.solve_params, net.framework_name, params or {}
     )
-    run = await asyncio.to_thread(
+    submit = functools.partial(
         net.solve_into_handover,
         input=handovers.input,
-        target=handovers.target,
         params=solve_params,
         idempotency_key=handovers.idempotency_key,
     )
+    try:
+        run = await asyncio.to_thread(submit, target=handovers.target)
+    except IdempotencyConflictError:
+        # A process from before a solve's target named run values submitted this step's run.
+        run = await asyncio.to_thread(submit, target=handovers.target_without_run_values)
     outcome = (await run).find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None

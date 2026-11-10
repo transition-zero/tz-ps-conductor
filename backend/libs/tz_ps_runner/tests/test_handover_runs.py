@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
@@ -45,6 +46,7 @@ from tz_ps_ports import (
     SolverDependencies,
     SolveRequest,
     SolveTask,
+    WritableBinaryStream,
 )
 from tz_ps_runner import (
     FailureReason,
@@ -59,6 +61,7 @@ from tz_ps_runner import (
     SolveError,
     SolverRegistry,
 )
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
 FRAMEWORK = "faux"
@@ -87,15 +90,30 @@ HANDOVER_REQUEST = RunRequest(
     target=HandoverTarget(keys=TARGET_KEYS),
 )
 
+MEASURED_TARGET_KEYS = TARGET_KEYS.model_copy(
+    update={"run_values": ObjectKey("workflow-run/run-7/solve/run_values.parquet")}
+)
+
+MEASURED_REQUEST = HANDOVER_REQUEST.model_copy(
+    update={"target": HandoverTarget(keys=MEASURED_TARGET_KEYS)}
+)
+
+# The worker copies the object and does not read it, so any bytes stand for the parquet.
+_RUN_VALUES = b"the run values of the solve"
+
 
 class _DispatchingSolver:
-    """Dispatches gas at 30 and 40 on its first solve, and 10 more on each solve after."""
+    """Dispatches gas at 30 and 40 on its first solve, and 10 more on each solve after, and
+    writes run values as a solver does."""
 
     framework = FRAMEWORK
 
-    def __init__(self, failure: FailureReason | None = None) -> None:
+    def __init__(
+        self, failure: FailureReason | None = None, run_values: bytes | None = _RUN_VALUES
+    ) -> None:
         self.requests: list[SolveRequest] = []
         self._failure = failure
+        self._run_values = run_values
 
     def is_provisioned(self) -> bool:
         return True
@@ -105,6 +123,10 @@ class _DispatchingSolver:
         if self._failure is not None:
             raise SolveError(self._failure, detail="no feasible dispatch")
         extra = 10.0 * (len(self.requests) - 1)
+        run_values = request.output_handover.run_values
+        if run_values is not None and self._run_values is not None:
+            with run_values.open_for_write() as stream:
+                stream.write(self._run_values)
         return write_solved_handover(
             request.output_handover,
             metadata={OBJECTIVE: 1500.0, SOLVE_TIME: 2.5},
@@ -329,7 +351,101 @@ class TestASolveFromAHandoverIntoAHandover:
         assert _read_rows(later) == {_GAS_P: [40.0, 50.0], _GAS_P_MAX_PU: [0.1, 0.2]}
 
 
+def _read_object(store: ObjectStore, key: ObjectKey | None) -> bytes:
+    assert key is not None
+    with store.open_for_read_seekable(key) as stream:
+        return stream.read()
+
+
+def _write_earlier_run_values(store: ObjectStore) -> ObjectKey:
+    key = MEASURED_TARGET_KEYS.run_values
+    assert key is not None
+    with store.open_for_write(key) as stream:
+        stream.write(b"the run values of an earlier write")
+    return key
+
+
+class TestASolveIntoATargetThatNamesRunValues:
+    def test_the_target_holds_the_run_values_that_the_solve_wrote(
+        self, solving: _Solving, handover_store: ObjectStore
+    ) -> None:
+        solving.runner.solve(MEASURED_REQUEST)
+
+        assert _read_object(handover_store, MEASURED_TARGET_KEYS.run_values) == _RUN_VALUES
+
+    def test_a_solve_that_wrote_no_run_values_leaves_the_target_with_none(
+        self,
+        run_store: RunStore,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        space: HandoverSpace,
+        input_handover: NetworkHandover,
+        handover_store: ObjectStore,
+    ) -> None:
+        # Arrange
+        key = _write_earlier_run_values(handover_store)
+        solver = _DispatchingSolver(run_values=None)
+        runner = _solving(run_store, networks, projects, space, solver).runner
+
+        # Act
+        run_id = runner.solve(MEASURED_REQUEST)
+
+        # Assert
+        assert runner.get_status(run_id) is JobStatus.SUCCEEDED
+        assert not handover_store.exists(key)
+
+
+class _RunValuesRefusingStore(InMemoryObjectStore):
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        if key == MEASURED_TARGET_KEYS.run_values:
+            raise OSError("disk full")
+        with super().open_for_write(key) as stream:
+            yield stream
+
+
+class TestATargetWhoseRunValuesAreNotWritten:
+    @pytest.fixture
+    def handover_store(self) -> ObjectStore:
+        return _RunValuesRefusingStore()
+
+    def test_the_target_is_discarded(self, solving: _Solving, handover_store: ObjectStore) -> None:
+        solving.runner.solve(MEASURED_REQUEST)
+
+        assert not handover_store.exists(MEASURED_TARGET_KEYS.topology)
+
+    def test_the_run_fails_as_a_storage_error(self, solving: _Solving) -> None:
+        run_id = solving.runner.solve(MEASURED_REQUEST)
+
+        outcome = solving.runner.find_outcome(run_id)
+        assert outcome is not None
+        assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+
+
+class TestARunRecordedBeforeATargetNamedRunValues:
+    """A run's target is an argument of its durable workflow, so a run recorded before a
+    workflow solve's target named run values continues with a target that names none."""
+
+    def test_the_run_succeeds_and_its_target_holds_the_solved_network(
+        self, solving: _Solving, space: HandoverSpace
+    ) -> None:
+        run_id = solving.runner.solve(HANDOVER_REQUEST)
+
+        assert solving.runner.get_status(run_id) is JobStatus.SUCCEEDED
+        target = space.build_handover_from_record(TARGET_KEYS)
+        assert _read_rows(target) == {_GAS_P: [30.0, 40.0], _GAS_P_MAX_PU: [0.1, 0.2]}
+
+
 class TestAFailedSolveFromAHandover:
+    def test_the_target_keeps_no_run_values_of_an_earlier_write(
+        self, failing: _Solving, handover_store: ObjectStore
+    ) -> None:
+        key = _write_earlier_run_values(handover_store)
+
+        failing.runner.solve(MEASURED_REQUEST)
+
+        assert not handover_store.exists(key)
+
     def test_the_target_holds_the_input_network_alone(
         self, failing: _Solving, space: HandoverSpace
     ) -> None:
@@ -442,8 +558,18 @@ _RESERVED = "handover/job-1/1/input/topology.json"
         HANDOVER_REQUEST.model_copy(
             update={"target": HandoverTarget(keys=_with_key(TARGET_KEYS, "series", "Handover/x"))}
         ),
+        HANDOVER_REQUEST.model_copy(
+            update={"target": HandoverTarget(keys=_with_key(TARGET_KEYS, "run_values", _RESERVED))}
+        ),
     ],
-    ids=["input topology", "input series", "target topology", "target series", "another case"],
+    ids=[
+        "input topology",
+        "input series",
+        "target topology",
+        "target series",
+        "another case",
+        "target run values",
+    ],
 )
 class TestAKeyUnderTheRunnersHandoversIsRefused:
     def test_the_solve_is_refused(
@@ -470,6 +596,8 @@ class TestAKeyUnderTheRunnersHandoversIsRefused:
         _with_key(TARGET_KEYS, "series", TARGET_KEYS.topology),
         _with_key(TARGET_KEYS, "series", INPUT_KEYS.series.upper()),
         _with_key(_with_key(TARGET_KEYS, "topology", "caf\u00e9/a"), "series", "cafe\u0301/a"),
+        _with_key(TARGET_KEYS, "run_values", INPUT_KEYS.topology),
+        _with_key(TARGET_KEYS, "run_values", TARGET_KEYS.series),
     ],
     ids=[
         "the input's keys",
@@ -478,6 +606,8 @@ class TestAKeyUnderTheRunnersHandoversIsRefused:
         "one key for both target objects",
         "another case",
         "another normalisation",
+        "input topology as target run values",
+        "one key for target series and run values",
     ],
 )
 class TestAKeyTheRunAlreadyNamesIsRefused:

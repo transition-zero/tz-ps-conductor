@@ -42,9 +42,11 @@ RUNS = Table(
     Column("input_framework", String, nullable=True),
     Column("input_topology_key", String, nullable=True),
     Column("input_series_key", String, nullable=True),
+    Column("input_run_values_key", String, nullable=True),
     Column("target_kind", String, nullable=False),
     Column("target_topology_key", String, nullable=True),
     Column("target_series_key", String, nullable=True),
+    Column("target_run_values_key", String, nullable=True),
     Column("solve_params_json", Text, nullable=False),
     Column("created_at", String, nullable=False),
     # Set once the results are readable, so this being present is what says a run

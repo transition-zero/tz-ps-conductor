@@ -3,7 +3,8 @@
 #
 # The wind network of workflow_custom_constraints.feature. With the custom constraint
 # "gas-cap" at 1800 MWh of gas, its solve builds 50 MW of wind, and the gas gives 1800 MWh of
-# the 2400 MWh that the load takes.
+# the 2400 MWh that the load takes. The run page reads a run's measures from the version that
+# the run wrote.
 
 Feature: The calculate step of a workflow
 
@@ -26,9 +27,16 @@ Feature: The calculate step of a workflow
     And the step "calculate" failed with "ExpressionGapError", with a message that names "coal"
     And the step "save" did not run
 
-  Scenario: A calculate step that reads a measure fails the run, as a workflow solve keeps no run values yet
+  Scenario: A calculate step reads a measure of the solve before it
     Given the wind network with no custom constraint
     When the calculation workflow runs to its end, which solves the wind network, calculates 'sum(supply(Generator))' and saves the solved network
-    Then the workflow run ends "failed"
-    And the step "calculate" failed with "RunValuesNotHeldError", with a message that names "supply"
-    And the step "save" did not run
+    Then the workflow run ends "succeeded"
+    And the step "calculate" gives 2400
+
+  Scenario: A calculate step gives the number that the run page gives for a measure of the same network solved as a run
+    Given the wind network, which holds the custom constraint "gas-cap" with a bound of 1800
+    When the calculation workflow runs to its end, which solves the wind network, calculates 'sum(supply(Generator[carrier="wind"]))' and saves the solved network
+    And the wind network is solved outside a workflow
+    Then the workflow run ends "succeeded"
+    And the step "calculate" gives 600
+    And the step "calculate" gives what the derived value 'sum(supply(Generator[carrier="wind"]))' gives on the version that the solve outside a workflow wrote

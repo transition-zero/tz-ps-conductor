@@ -13,7 +13,11 @@ from tz_ps_models import HandoverKeys, ObjectKey
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_composer import Network
-from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
+from tz_ps_workflow._step_objects import (
+    build_handover_keys,
+    build_handover_keys_with_run_values,
+    build_step_prefix,
+)
 from tz_ps_workflow.errors import (
     StepOutputNotRecordedError,
     UnreadableOutputError,
@@ -114,7 +118,10 @@ def _write_value(value: object, declared_type: Any, prefix: str) -> JsonValue:
 
 
 def _write_network(network: Network, prefix: str) -> JsonValue:
-    keys = build_handover_keys(prefix)
+    if network.has_run_values:
+        keys = build_handover_keys_with_run_values(prefix)
+    else:
+        keys = build_handover_keys(prefix)
     network.write_handover(keys)
     dumped: JsonValue = keys.model_dump(mode="json")
     return dumped

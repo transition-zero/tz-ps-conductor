@@ -53,6 +53,12 @@ def _build_keys(prefix: str) -> HandoverKeys:
     )
 
 
+def _build_keys_with_run_values(prefix: str) -> HandoverKeys:
+    return _build_keys(prefix).model_copy(
+        update={"run_values": ObjectKey(f"{prefix}/run_values.parquet")}
+    )
+
+
 HANDOVER_INPUT = HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/run-7/load"))
 HANDOVER_TARGET = HandoverTarget(keys=_build_keys("workflow-run/run-7/solve"))
 
@@ -76,6 +82,12 @@ EVERY_KIND = {
     ),
     "handover into a new version": RunRequest(input=HANDOVER_INPUT, target=NewVersionTarget()),
     "handover into a handover": RunRequest(input=HANDOVER_INPUT, target=HANDOVER_TARGET),
+    "handovers that name run values": RunRequest(
+        input=HandoverInput(
+            framework="pypsa", keys=_build_keys_with_run_values("workflow-run/run-7/solve")
+        ),
+        target=HandoverTarget(keys=_build_keys_with_run_values("workflow-run/run-7/again")),
+    ),
 }
 
 # A job names the run it is an attempt at; no adapter checks that the run exists,

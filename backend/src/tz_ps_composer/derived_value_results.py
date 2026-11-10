@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from tz_ps_datawarehouse import RunValuesNotKeptError
+from tz_ps_datawarehouse.solved_network import HandoverRunValues
 from tz_ps_expressions import (
     ConstraintCheckError,
     ConstraintSyntaxError,
@@ -216,13 +217,25 @@ def build_version_values(
     )
 
 
-def build_network_values(model: NetworkModel) -> VersionValues | None:
-    """What a calculation reads of a network in memory, with no run values."""
+def build_network_values(
+    model: NetworkModel, run_values: HandoverRunValues | None
+) -> VersionValues | None:
+    """What a calculation reads of a network in memory. Without ``run_values`` a measure
+    raises RunValuesNotHeldError."""
+    document = model.serialize_with_series_lengths()
     return build_version_values(
-        model.serialize_with_series_lengths(),
+        document,
         lambda selection: _build_held_series(model, selection),
-        lambda query: _read_held_run_values(model, query),
+        _build_run_values_reader(model, document, run_values),
     )
+
+
+def _build_run_values_reader(
+    model: NetworkModel, document: Mapping[str, Any], run_values: HandoverRunValues | None
+) -> RunValuesReader:
+    if run_values is None:
+        return lambda query: _read_held_run_values(model, query)
+    return lambda query: run_values.read_table(document, query)
 
 
 def _build_held_series(
@@ -244,8 +257,8 @@ def _build_held_series(
 def _read_held_run_values(model: NetworkModel, query: RunValuesQuery) -> RunValueTable:
     measures = ", ".join(repr(name) for name in sorted(query.names))
     raise RunValuesNotHeldError(
-        f"the network {model.name!r} holds no run values in memory, so the measure {measures} "
-        "cannot be read from it"
+        f"the network {model.name!r} holds no run values, so the measure {measures} cannot be "
+        "read from it"
     )
 
 
