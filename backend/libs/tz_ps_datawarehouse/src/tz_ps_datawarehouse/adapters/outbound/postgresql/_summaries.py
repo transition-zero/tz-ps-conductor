@@ -1,0 +1,103 @@
+"""The page of network summaries, answered by one statement."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import ColumnElement, Row, Select, func, select
+from tz_ps_models import NetworkKey, NetworkOrder, NetworkSummary, VersionId
+
+from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
+    COMPONENT_COUNTS,
+    NETWORK_CREATED_AT,
+    PROJECT_NAME,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
+    BYTE_ORDER,
+    build_component_counts_query,
+    build_project_sort_name,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import NETWORK, PROJECT, VERSION
+
+PROJECT_SORT_NAME = "project_sort_name"
+SNAPSHOT_COUNT = "snapshot_count"
+
+
+def build_summary_page_query(order: NetworkOrder, *, limit: int, offset: int) -> Select[Any]:
+    """The page is picked from ``network`` and ``project`` alone, so only its rows join
+    their current version and count their components."""
+    page = _select_page_networks(order, limit=limit, offset=offset).subquery("page")
+    return (
+        select(
+            page.c[PROJECT_NAME],
+            page.c.name,
+            page.c[NETWORK_CREATED_AT],
+            VERSION.c.framework_name,
+            VERSION.c.version_number,
+            VERSION.c.created_at,
+            func.cardinality(VERSION.c.timesteps).label(SNAPSHOT_COUNT),
+            build_component_counts_query().label(COMPONENT_COUNTS),
+        )
+        .select_from(page)
+        .join(
+            VERSION,
+            (VERSION.c.network_id == page.c.network_id)
+            & (VERSION.c.version_number == page.c.current_version_number),
+        )
+        .order_by(
+            *_build_sort_keys(
+                order, page.c[PROJECT_SORT_NAME], page.c.name, page.c.current_created_at
+            )
+        )
+    )
+
+
+def _select_page_networks(order: NetworkOrder, *, limit: int, offset: int) -> Select[Any]:
+    return (
+        select(
+            NETWORK.c.network_id,
+            NETWORK.c.current_version_number,
+            NETWORK.c.current_created_at,
+            PROJECT.c.name.label(PROJECT_NAME),
+            build_project_sort_name().label(PROJECT_SORT_NAME),
+            NETWORK.c.name,
+            NETWORK.c.created_at.label(NETWORK_CREATED_AT),
+        )
+        .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
+        .order_by(
+            *_build_sort_keys(
+                order, build_project_sort_name(), NETWORK.c.name, NETWORK.c.current_created_at
+            )
+        )
+        .limit(limit)
+        .offset(offset)
+    )
+
+
+def _build_sort_keys(
+    order: NetworkOrder,
+    project_sort_name: ColumnElement[str],
+    network_name: ColumnElement[str],
+    current_created_at: ColumnElement[Any],
+) -> tuple[ColumnElement[Any], ...]:
+    names = (project_sort_name.collate(BYTE_ORDER), network_name.collate(BYTE_ORDER))
+    if order is NetworkOrder.LAST_UPDATED_FIRST:
+        return (current_created_at.desc(), *names)
+    return names
+
+
+def build_summary_total_query() -> Select[Any]:
+    return select(func.count()).select_from(NETWORK)
+
+
+def build_network_summary(row: Row[Any]) -> NetworkSummary:
+    """``row`` is a row of ``build_summary_page_query``."""
+    return NetworkSummary(
+        key=NetworkKey(row._mapping[PROJECT_NAME], row.name),
+        framework_name=row.framework_name,
+        created_at=row._mapping[NETWORK_CREATED_AT],
+        updated_at=row.created_at,
+        version_id=VersionId(str(row.version_number)),
+        component_counts=row._mapping[COMPONENT_COUNTS] or {},
+        snapshot_count=row._mapping[SNAPSHOT_COUNT],
+    )

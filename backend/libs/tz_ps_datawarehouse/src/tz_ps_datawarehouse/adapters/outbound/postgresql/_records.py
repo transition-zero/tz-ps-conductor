@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Row, ScalarSelect, Select, and_, func, select
+from sqlalchemy import ColumnElement, Row, ScalarSelect, Select, case, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -38,6 +38,14 @@ UNIQUE_VIOLATION = "23505"
 FOREIGN_KEY_VIOLATION = "23503"
 BYTE_ORDER = "C"
 """The collation that sorts names as Python sorts them, whatever the database's locale."""
+UNASSIGNED_SORT_NAME = "_unassigned"
+
+
+def build_project_sort_name() -> ColumnElement[str]:
+    """The project's name in byte order, with the reserved project under its token."""
+    return case((PROJECT.c.name == "", UNASSIGNED_SORT_NAME), else_=PROJECT.c.name).collate(
+        BYTE_ORDER
+    )
 
 
 def is_violation(error: IntegrityError, code: str) -> bool:
@@ -69,23 +77,15 @@ def build_project_record(row: Row[Any]) -> ProjectRecord:
 
 
 def select_projects() -> Select[Any]:
-    """Each project with its network count and the newest ``created_at`` of its networks'
-    current versions, in the one statement."""
-    current_version = and_(
-        VERSION.c.network_id == NETWORK.c.network_id,
-        VERSION.c.version_number == NETWORK.c.current_version_number,
-    )
+    """Each project with its network count and the newest ``current_created_at`` of its
+    networks, in the one statement."""
     return (
         select(
             *PROJECT_COLUMNS,
             func.count(NETWORK.c.network_id).label("network_count"),
-            func.max(VERSION.c.created_at).label("newest_network_updated_at"),
+            func.max(NETWORK.c.current_created_at).label("newest_network_updated_at"),
         )
-        .select_from(
-            PROJECT.outerjoin(NETWORK, NETWORK.c.project_id == PROJECT.c.project_id).outerjoin(
-                VERSION, current_version
-            )
-        )
+        .select_from(PROJECT.outerjoin(NETWORK, NETWORK.c.project_id == PROJECT.c.project_id))
         .group_by(PROJECT.c.project_id)
     )
 
@@ -139,7 +139,7 @@ def _select_network_records() -> Select[Any]:
             PROJECT.c.name.label(PROJECT_NAME),
             NETWORK.c.name,
             NETWORK.c.created_at.label(NETWORK_CREATED_AT),
-            _build_component_counts_query().label(COMPONENT_COUNTS),
+            build_component_counts_query().label(COMPONENT_COUNTS),
             *VERSION.c,
         )
         .join(VERSION, VERSION.c.network_id == NETWORK.c.network_id)
@@ -148,7 +148,7 @@ def _select_network_records() -> Select[Any]:
     )
 
 
-def _build_component_counts_query() -> ScalarSelect[Any]:
+def build_component_counts_query() -> ScalarSelect[Any]:
     """The counts of the enclosing statement's ``version`` row, as one JSON object."""
     counted = build_component_count_query(VERSION_ROW_LINEAGE).subquery("counted")
     aggregated = func.jsonb_object_agg(

@@ -52,10 +52,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     parse_stored_network_awaiting_series,
 )
-from tz_ps_datawarehouse.adapters.outbound._summaries import (
-    build_network_summary,
-    build_summary_page,
-)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
     SeriesBytes,
@@ -111,7 +107,6 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
     build_network_record,
     build_network_record_query,
-    build_network_records_query,
     build_version_info,
     share_project_row,
 )
@@ -135,6 +130,11 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._statistics import (
     list_tables_to_analyze,
     read_inserted_row_counts,
     update_statistics,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import (
+    build_network_summary,
+    build_summary_page_query,
+    build_summary_total_query,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
@@ -765,15 +765,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def list_summaries(
         self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
     ) -> NetworkSummaryPage:
+        page_query = build_summary_page_query(order, limit=limit, offset=offset)
         async with self._engine.connect() as connection:
-            rows = (await connection.execute(build_network_records_query())).all()
-        summaries = (
-            build_network_summary(
-                build_network_record(NetworkKey(row._mapping[PROJECT_NAME], row.name), row)
-            )
-            for row in rows
-        )
-        return build_summary_page(summaries, order, limit=limit, offset=offset)
+            rows = (await connection.execute(page_query)).all()
+            total = (await connection.execute(build_summary_total_query())).scalar_one()
+        return NetworkSummaryPage(items=tuple(map(build_network_summary, rows)), total=total)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         statement = _select_keys()

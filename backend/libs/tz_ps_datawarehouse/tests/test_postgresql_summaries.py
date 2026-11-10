@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import event, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
+from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import build_summary_page_query
+from tz_ps_models import NetworkModel, NetworkOrder, ProjectModel
+
+PAGE_SIZE = 6
+BULK_NETWORKS = 3000
+
+_INSERT_BULK_NETWORKS = f"""
+INSERT INTO network (
+    project_id, name, created_at, current_version_number, last_version_number,
+    current_created_at
+)
+SELECT project.project_id, 'bulk-' || series.number, now(), 1, 1,
+    now() - series.number * interval '1 minute'
+FROM project, generate_series(1, {BULK_NETWORKS}) AS series (number)
+WHERE project.name = 'acme'
+"""
+
+
+@pytest.fixture()
+def postgresql_networks(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
+    built = build_warehouse(
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_url=postgresql_url,
+            root_path=str(tmp_path),
+        )
+    )
+    try:
+        built.projects.create(ProjectModel(name="acme"))
+        for name in ("first", "second"):
+            built.networks.add(
+                NetworkModel(project_name="acme", name=name, framework_name="pypsa"), "create"
+            )
+        yield built
+    finally:
+        built.stop()
+
+
+def _run_sql(url: str, statements: list[str]) -> list[Any]:
+    async def run() -> list[Any]:
+        engine = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                found = [await connection.execute(text(statement)) for statement in statements]
+                return [row[0] for row in found[-1].all()] if found[-1].returns_rows else []
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
+
+
+def test_the_newest_first_page_uses_the_current_created_at_index(
+    postgresql_networks: Warehouse, postgresql_url: str
+) -> None:
+    # Arrange
+    query = build_summary_page_query(NetworkOrder.LAST_UPDATED_FIRST, limit=PAGE_SIZE, offset=0)
+    compiled = query.compile(
+        dialect=create_async_engine(postgresql_url).dialect, compile_kwargs={"literal_binds": True}
+    )
+
+    # Act
+    plan = _run_sql(
+        postgresql_url,
+        [_INSERT_BULK_NETWORKS, "ANALYZE network", f"EXPLAIN {compiled}"],
+    )
+
+    # Assert
+    assert "ix_network_current_created_at" in "\n".join(plan)
+
+
+def test_a_page_selects_no_values(
+    postgresql_networks: Warehouse, answered_numbers: list[str]
+) -> None:
+    # Act
+    page = postgresql_networks.networks.list_summaries(limit=PAGE_SIZE)
+
+    # Assert
+    assert len(page.items) == 2
+    assert answered_numbers == []
+
+
+@pytest.fixture()
+def counted_statements() -> Iterator[Callable[[], tuple[list[str], int]]]:
+    statements: list[str] = []
+    begins: list[None] = []
+
+    def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
+        statements.append(statement)
+
+    def begin(connection: Any) -> None:
+        begins.append(None)
+
+    event.listen(Engine, "before_cursor_execute", record)
+    event.listen(Engine, "begin", begin)
+    try:
+        yield lambda: (statements, len(begins))
+    finally:
+        event.remove(Engine, "before_cursor_execute", record)
+        event.remove(Engine, "begin", begin)
+
+
+def test_a_page_reads_in_at_most_two_statements_in_one_transaction(
+    postgresql_networks: Warehouse, counted_statements: Callable[[], tuple[list[str], int]]
+) -> None:
+    # Arrange
+    statements, begins = counted_statements()
+    statements.clear()
+    start = begins
+
+    # Act
+    postgresql_networks.networks.list_summaries(limit=PAGE_SIZE)
+
+    # Assert
+    assert len(statements) <= 2
+    assert counted_statements()[1] - start == 1
