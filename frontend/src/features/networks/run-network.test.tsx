@@ -18,6 +18,7 @@ import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { writeDraft } from "#/features/components/draft/store";
 import { writeSeriesDraft } from "#/features/series/series-draft-store";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
@@ -866,6 +867,137 @@ test("a run that lands on the component type page refreshes its components and t
 	).toBeInTheDocument();
 	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
 	await waitFor(() => expect(componentReads).toBeGreaterThan(readsBefore));
+});
+
+function pNom() {
+	return screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
+}
+
+test("a fix run that lands while its run page is open moves the network page, the Run dialog and the grid to the version it wrote", async () => {
+	// Arrange
+	pollEveryTick();
+	let landed = false;
+	const solved = network("Iberia 2035", "iberia-base", {
+		version_id: "v-10",
+		status: "succeeded",
+		results_run_id: "r-1",
+	});
+	const fixed = network("Iberia 2035", "iberia-base", {
+		version_id: "v-11",
+		results_run_id: null,
+	});
+	const fixing = run("r-2", {
+		status: "running",
+		started_at: "2026-10-07T09:00:00Z",
+		method: "fix_optimal_dispatch",
+		network: {
+			project: "Iberia 2035",
+			name: "iberia-base",
+			version_id: "v-10",
+		},
+	});
+	const fix: Run = {
+		...fixing,
+		status: "succeeded",
+		finished_at: "2026-10-07T09:03:00Z",
+		output_version_id: "v-11",
+	};
+	// A read after the landing is slower than a click, so a page that serves its cached
+	// read while it reads again shows the version before the run.
+	const answer = async <T,>(before: T, after: T) => {
+		if (!landed) {
+			return before;
+		}
+		await delay(500);
+		return after;
+	};
+	arrangeNetwork();
+	arrangeGenerators();
+	const posted = arrangeCreate();
+	server.use(
+		getGetNetworkMockHandler(() => answer(solved, fixed)),
+		getListNetworkVersionsMockHandler(() => ({
+			items: [
+				...(landed
+					? [
+							version(11, "Fix optimal dispatch by run r-2", {
+								version_id: "v-11",
+							}),
+						]
+					: []),
+				version(10, "Results of run r-1", { version_id: "v-10" }),
+			],
+		})),
+		getListNetworkMethodsMockHandler(() =>
+			networkMethods({}, pypsaMethods(), landed ? "v-11" : "v-10"),
+		),
+		http.get("*/runs", () =>
+			HttpResponse.json(runPage([landed ? fix : fixing])),
+		),
+		getGetRunMockHandler(() => (landed ? fix : fixing)),
+		http.get("*/projects/:project/networks/:name/components/:type", async () =>
+			HttpResponse.json(
+				await answer(
+					componentPage([component("Generator", "ES1-ccgt", { p_nom: 3300 })], {
+						versionId: "v-10",
+					}),
+					componentPage([component("Generator", "ES1-ccgt", { p_nom: 4400 })], {
+						versionId: "v-11",
+					}),
+				),
+			),
+		),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/components/generators`,
+	});
+	expect(await pNom()).toHaveTextContent("3,300");
+	await userEvent.click(await pill());
+	expect(
+		await screen.findByRole("heading", { name: "Run r-2" }),
+	).toBeInTheDocument();
+
+	// Act
+	landed = true;
+	await tick(30_000);
+	await userEvent.click(
+		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	const dialog = within(
+		await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+	);
+
+	// Assert
+	expect(
+		dialog.getByText(/^This runs v11 Fix optimal dispatch by run r-2/),
+	).toBeInTheDocument();
+
+	// Act
+	await choose(dialog, "Method", "Power flow");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	await waitFor(() => expect(posted).toHaveLength(1));
+	expect(posted[0]?.ifMatch).toBe('"v-11"');
+	expect(
+		screen.queryByText(/changed since this dialog was opened/),
+	).not.toBeInTheDocument();
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components/$type",
+			params: {
+				project: "Iberia 2035",
+				name: "iberia-base",
+				type: "generators",
+			},
+		}),
+	);
+
+	// Assert
+	expect(await pNom()).toHaveTextContent("4,400");
 });
 
 test("a started run joins the history, and its landing updates it", async () => {
