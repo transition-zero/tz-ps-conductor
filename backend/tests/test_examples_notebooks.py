@@ -462,10 +462,7 @@ class _PlainPypsaRule:
 
     @property
     def no_comparison(self) -> str:
-        return (
-            f"no cell from the plain PyPSA loop on asserts {self.quantities} within their "
-            "tolerances"
-        )
+        return f"no cell from the plain PyPSA loop on asserts {self.quantities}"
 
     @property
     def no_plain_loop(self) -> str:
@@ -487,17 +484,27 @@ _RAISE_GAS_RULE = _PlainPypsaRule(
         frozenset({"capacity_gaps", "CAPACITY_TOLERANCE_MW"}),
         frozenset({"dispatch_gap", "DISPATCH_TOLERANCE_MW"}),
     ),
-    quantities="the objective, the gas p_nom and the hourly gas dispatch",
+    quantities="the objective, the gas p_nom and the hourly gas dispatch within their tolerances",
     loop_texts=("import pypsa", ".optimize("),
 )
-# The "Done when" of milestone 1c in docs/specs/2026-11-09-workflow-expressions-design.md.
+# The "Done when" of milestone 1c in docs/specs/2026-11-09-workflow-expressions-design.md, with
+# the tolerances of decision 30.
 _CUT_GAS_RULE = _PlainPypsaRule(
-    tolerances={"OBJECTIVE_TOLERANCE_EUR": 0.01, "CAPACITY_TOLERANCE_MW": 1e-6},
+    tolerances={
+        name: _PYPSA_TOLERANCES[name]
+        for name in ("OBJECTIVE_TOLERANCE_EUR", "CAPACITY_TOLERANCE_MW")
+    },
     comparisons=(
+        frozenset({"reference_passes", "workflow_passes"}),
+        frozenset({"bounds", "reference_bounds", "halved_bounds"}),
         frozenset({"objective_gaps", "OBJECTIVE_TOLERANCE_EUR"}),
         frozenset({"wind_gaps", "CAPACITY_TOLERANCE_MW"}),
+        frozenset({"list_saving_steps", "reference_step"}),
     ),
-    quantities="the objective and the wind capacity of each pass",
+    quantities=(
+        "the stop pass, the bound of each pass, the objective and the wind capacity of each pass "
+        "within their tolerances, and the path of the condition"
+    ),
     loop_texts=("import pypsa", ".optimize(", "extra_functionality", ".model.add_constraints("),
 )
 _WRONG_TOLERANCES = _RAISE_GAS_RULE.wrong_tolerances
@@ -536,9 +543,35 @@ def _parse_asserted_comparisons(source: str) -> list[set[str]]:
     ]
 
 
-def _is_each_gap_compared_to_its_tolerance(cells: list[str], rule: _PlainPypsaRule) -> bool:
-    comparisons = [names for source in cells for names in _parse_asserted_comparisons(source)]
-    return all(any(pair <= names for names in comparisons) for pair in rule.comparisons)
+def _list_plain_pypsa_problems(cells: list[str], rule: _PlainPypsaRule) -> list[str]:
+    awaits = _find_awaiting_cell(cells)
+    if awaits is None:
+        return [_NO_AWAIT]
+    plain_loop = _find_cell(cells, awaits + 1, *rule.loop_texts)
+    if plain_loop is None:
+        return [rule.no_plain_loop]
+    problems = _list_framework_problems(cells[:plain_loop])
+    problems += _list_tolerance_problems(cells, rule)
+    problems += _list_comparison_problems(cells[plain_loop:], rule)
+    return problems
+
+
+def _list_framework_problems(cells_before_plain_loop: list[str]) -> list[str]:
+    return [
+        f"cell {index} contains {name!r} before the plain PyPSA loop"
+        for index, source in enumerate(cells_before_plain_loop)
+        for name in (*_FRAMEWORK_IMPORTS, "tz_ps_pypsa", "# type: ignore")
+        if name in source
+    ]
+
+
+def _list_tolerance_problems(cells: list[str], rule: _PlainPypsaRule) -> list[str]:
+    is_each_tolerance_set = _parse_assigned_tolerances(cells, rule) == rule.tolerances
+    return [] if is_each_tolerance_set else [rule.wrong_tolerances]
+
+
+def _list_comparison_problems(cells: list[str], rule: _PlainPypsaRule) -> list[str]:
+    return [] if _is_each_comparison_asserted(cells, rule) else [rule.no_comparison]
 
 
 def _parse_assigned_tolerances(cells: list[str], rule: _PlainPypsaRule) -> dict[str, object]:
@@ -552,24 +585,9 @@ def _parse_assigned_tolerances(cells: list[str], rule: _PlainPypsaRule) -> dict[
     }
 
 
-def _list_plain_pypsa_problems(cells: list[str], rule: _PlainPypsaRule) -> list[str]:
-    awaits = _find_awaiting_cell(cells)
-    if awaits is None:
-        return [_NO_AWAIT]
-    plain_loop = _find_cell(cells, awaits + 1, *rule.loop_texts)
-    if plain_loop is None:
-        return [rule.no_plain_loop]
-    problems = [
-        f"cell {index} contains {name!r} before the plain PyPSA loop"
-        for index, source in enumerate(cells[:plain_loop])
-        for name in (*_FRAMEWORK_IMPORTS, "tz_ps_pypsa", "# type: ignore")
-        if name in source
-    ]
-    if _parse_assigned_tolerances(cells, rule) != rule.tolerances:
-        problems.append(rule.wrong_tolerances)
-    if not _is_each_gap_compared_to_its_tolerance(cells[plain_loop:], rule):
-        problems.append(rule.no_comparison)
-    return problems
+def _is_each_comparison_asserted(cells: list[str], rule: _PlainPypsaRule) -> bool:
+    comparisons = [names for source in cells for names in _parse_asserted_comparisons(source)]
+    return all(any(pair <= names for names in comparisons) for pair in rule.comparisons)
 
 
 @pytest.mark.parametrize(
@@ -586,23 +604,72 @@ def test_a_workflow_example_checks_its_answer_against_plain_pypsa(
     assert notebook.name in _PRE_COMMIT_CONFIG.read_text(encoding="utf-8")
 
 
-def test_the_plain_pypsa_check_flags_a_cut_gas_loop_that_adds_no_custom_constraint() -> None:
+@pytest.mark.parametrize(
+    ("loop_text", "replacement"),
+    [
+        pytest.param(".model.add_constraints(", ".model.add_variables(", id="add-constraints"),
+        pytest.param("extra_functionality", "constraint_hook", id="extra-functionality"),
+    ],
+)
+def test_the_plain_pypsa_check_flags_a_cut_gas_loop_that_adds_no_custom_constraint(
+    loop_text: str, replacement: str
+) -> None:
     cells = _read_code_cells(_CUT_GAS)
-    without_constraint = [
-        source.replace(".model.add_constraints(", ".model.add_variables(") for source in cells
-    ]
+    without_constraint = [source.replace(loop_text, replacement) for source in cells]
 
+    assert any(loop_text in source for source in cells), f"no cell holds {loop_text!r}"
     assert _list_plain_pypsa_problems(without_constraint, _CUT_GAS_RULE) == [
         _CUT_GAS_RULE.no_plain_loop
     ]
 
 
-def _find_comparison_cell(cells: list[str]) -> int:
+def _find_comparison_cell(cells: list[str], rule: _PlainPypsaRule) -> int:
     return next(
-        i
-        for i, source in enumerate(cells)
-        if set(_PYPSA_TOLERANCES) <= _parse_asserted_names(source)
+        i for i, source in enumerate(cells) if set(rule.tolerances) <= _parse_asserted_names(source)
     )
+
+
+def test_the_plain_pypsa_check_flags_a_cut_gas_example_that_drifts() -> None:
+    cells = _read_code_cells(_CUT_GAS)
+    comparison = _find_comparison_cell(cells, _CUT_GAS_RULE)
+    without_comparison = [source for i, source in enumerate(cells) if i != comparison]
+    looser = [
+        source.replace("CAPACITY_TOLERANCE_MW = 1e-6", "CAPACITY_TOLERANCE_MW = 1e-3")
+        for source in cells
+    ]
+
+    assert looser != cells
+    assert _list_plain_pypsa_problems(without_comparison, _CUT_GAS_RULE) == [
+        _CUT_GAS_RULE.wrong_tolerances,
+        _CUT_GAS_RULE.no_comparison,
+    ]
+    assert _list_plain_pypsa_problems(looser, _CUT_GAS_RULE) == [_CUT_GAS_RULE.wrong_tolerances]
+
+
+def _replace_assertion(source: str, opening: str) -> str:
+    return "\n".join(
+        "assert True" if line.startswith(opening) else line for line in source.splitlines()
+    )
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        pytest.param("assert len(reference_passes) == len(workflow_passes)", id="stop-pass"),
+        pytest.param("assert bounds == reference_bounds == halved_bounds", id="bound"),
+        pytest.param("assert max(objective_gaps) <=", id="objective"),
+        pytest.param("assert max(wind_gaps) <=", id="wind"),
+        pytest.param("assert list_saving_steps(run) == [reference_step]", id="path"),
+    ],
+)
+def test_the_plain_pypsa_check_flags_a_cut_gas_example_that_drops_a_comparison(
+    opening: str,
+) -> None:
+    cells = _read_code_cells(_CUT_GAS)
+    dropped = [_replace_assertion(source, opening) for source in cells]
+
+    assert any(opening in source for source in cells), f"no line opens with {opening!r}"
+    assert _list_plain_pypsa_problems(dropped, _CUT_GAS_RULE) == [_CUT_GAS_RULE.no_comparison]
 
 
 def _keep_tolerance_lines(source: str) -> str:
@@ -613,7 +680,7 @@ def _keep_tolerance_lines(source: str) -> str:
 
 def test_the_plain_pypsa_check_flags_a_workflow_example_that_drifts() -> None:
     cells = _read_code_cells(_RAISE_GAS)
-    comparison = _find_comparison_cell(cells)
+    comparison = _find_comparison_cell(cells, _RAISE_GAS_RULE)
     without_comparison = [source for i, source in enumerate(cells) if i != comparison]
     with_import = ["import pypsa", *cells]
     looser = [source.replace("= 1e-6", "= 1e-3") for source in cells]
@@ -631,7 +698,7 @@ def test_the_plain_pypsa_check_flags_a_workflow_example_that_drifts() -> None:
 
 def test_the_plain_pypsa_check_flags_a_comparison_cell_that_asserts_nothing() -> None:
     cells = _read_code_cells(_RAISE_GAS)
-    comparison = _find_comparison_cell(cells)
+    comparison = _find_comparison_cell(cells, _RAISE_GAS_RULE)
     without_asserts = [
         _keep_tolerance_lines(source) if i == comparison else source
         for i, source in enumerate(cells)
@@ -642,7 +709,7 @@ def test_the_plain_pypsa_check_flags_a_comparison_cell_that_asserts_nothing() ->
 
 def test_the_plain_pypsa_check_flags_tolerances_compared_to_no_saved_result_gap() -> None:
     cells = _read_code_cells(_RAISE_GAS)
-    comparison = _find_comparison_cell(cells)
+    comparison = _find_comparison_cell(cells, _RAISE_GAS_RULE)
     unrelated = (
         "assert OBJECTIVE_TOLERANCE_EUR <= 1 and CAPACITY_TOLERANCE_MW <= 1 "
         "and DISPATCH_TOLERANCE_MW <= 1, 'the tolerances are small'"
