@@ -7,6 +7,34 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
+#: src/components/data-grid/locale-text.ts
+msgid "After"
+msgstr "After"
+
+#: src/components/data-grid/locale-text.ts
+msgid "AND"
+msgstr "AND"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Before"
+msgstr "Before"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Begins with"
+msgstr "Begins with"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Between"
+msgstr "Between"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Blank"
+msgstr "Blank"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Choose one"
+msgstr "Choose one"
+
 #: src/ui/dialog.tsx
 msgid "Close"
 msgstr "Close"
@@ -15,17 +43,101 @@ msgstr "Close"
 msgid "Close toast"
 msgstr "Close toast"
 
+#: src/components/data-grid/locale-text.ts
+msgid "Column filter"
+msgstr "Column filter"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Column filtered"
+msgstr "Column filtered"
+
 #: src/routes/_shell/index.tsx
 msgid "Composer"
 msgstr "Composer"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Contains"
+msgstr "Contains"
 
 #: src/components/theme-toggle.tsx
 msgid "Dark"
 msgstr "Dark"
 
+#: src/components/data-grid/locale-text.ts
+msgid "Date filter input"
+msgstr "Date filter input"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Does not contain"
+msgstr "Does not contain"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Does not equal"
+msgstr "Does not equal"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Ends with"
+msgstr "Ends with"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Equals"
+msgstr "Equals"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Filter input"
+msgstr "Filter input"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Filter…"
+msgstr "Filter…"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Filtering operator"
+msgstr "Filtering operator"
+
+#: src/components/data-grid/locale-text.ts
+msgid "From"
+msgstr "From"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Greater than"
+msgstr "Greater than"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Greater than or equal to"
+msgstr "Greater than or equal to"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Less than"
+msgstr "Less than"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Less than or equal to"
+msgstr "Less than or equal to"
+
 #: src/components/theme-toggle.tsx
 msgid "Light"
 msgstr "Light"
+
+#: src/components/data-grid/locale-text.ts
+msgid "No rows to show"
+msgstr "No rows to show"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Not blank"
+msgstr "Not blank"
+
+#: src/components/data-grid/locale-text.ts
+msgid "OR"
+msgstr "OR"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Press Ctrl+Enter to open filter"
+msgstr "Press Ctrl+Enter to open filter"
+
+#: src/components/data-grid/locale-text.ts
+msgid "Press Enter to sort"
+msgstr "Press Enter to sort"
 
 #: src/components/theme-toggle.tsx
 msgid "System"
@@ -34,3 +146,11 @@ msgstr "System"
 #: src/components/theme-toggle.tsx
 msgid "Theme"
 msgstr "Theme"
+
+#: src/components/data-grid/locale-text.ts
+msgid "To"
+msgstr "To"
+
+#: src/components/data-grid/locale-text.ts
+msgid "yyyy-mm-dd"
+msgstr "yyyy-mm-dd"
