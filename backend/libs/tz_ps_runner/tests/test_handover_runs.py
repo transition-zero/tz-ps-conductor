@@ -10,6 +10,8 @@ from typing import NamedTuple
 
 import duckdb
 import pytest
+from alembic import command
+from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse import (
     DuckdbLimits,
     NetworkWarehouse,
@@ -17,6 +19,8 @@ from tz_ps_datawarehouse import (
     RunRequest,
     RunStore,
 )
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
@@ -100,6 +104,12 @@ MEASURED_REQUEST = HANDOVER_REQUEST.model_copy(
 
 # The worker copies the object and does not read it, so any bytes stand for the parquet.
 _RUN_VALUES = b"the run values of the solve"
+
+_REVISION_BEFORE_THE_RUN_VALUES = "0016"
+
+_RUN_BEFORE = "run-before"
+
+_JOB_BEFORE = "job-before"
 
 
 class _DispatchingSolver:
@@ -422,16 +432,57 @@ class TestATargetWhoseRunValuesAreNotWritten:
         assert outcome.failure_reason is FailureReason.STORAGE_ERROR
 
 
+def _insert_handover_run_at_0016(database_url: str) -> None:
+    configuration = build_migration_config()
+    configuration.set_main_option("sqlalchemy.url", database_url)
+    command.upgrade(configuration, _REVISION_BEFORE_THE_RUN_VALUES)
+    with create_engine(database_url).begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
+                "input_series_key, target_kind, target_topology_key, target_series_key, "
+                "solve_params_json, created_at) VALUES (:run_id, 'handover', :framework, "
+                ":input_topology, :input_series, 'handover', :target_topology, :target_series, "
+                "'{}', '2020-01-01T00:00:00+00:00')"
+            ),
+            {
+                "run_id": _RUN_BEFORE,
+                "framework": FRAMEWORK,
+                "input_topology": INPUT_KEYS.topology,
+                "input_series": INPUT_KEYS.series,
+                "target_topology": TARGET_KEYS.topology,
+                "target_series": TARGET_KEYS.series,
+            },
+        )
+        connection.execute(
+            text(
+                "INSERT INTO jobs (job_id, run_id, status, created_at) "
+                "VALUES (:job_id, :run_id, 'submitted', '2020-01-01T00:00:00+00:00')"
+            ),
+            {"job_id": _JOB_BEFORE, "run_id": _RUN_BEFORE},
+        )
+
+
 class TestARunRecordedBeforeATargetNamedRunValues:
-    """A run's target is an argument of its durable workflow, so a run recorded before a
-    workflow solve's target named run values continues with a target that names none."""
-
-    def test_the_run_succeeds_and_its_target_holds_the_solved_network(
-        self, solving: _Solving, space: HandoverSpace
+    def test_its_job_succeeds_after_an_upgrade_and_its_target_holds_the_solved_network(
+        self,
+        database_url: str,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        space: HandoverSpace,
+        input_handover: NetworkHandover,
     ) -> None:
-        run_id = solving.runner.solve(HANDOVER_REQUEST)
+        # Arrange
+        _insert_handover_run_at_0016(database_url)
+        store = SqliteRunStore(database_url)
+        worker = _build_runner(store, networks, projects, space, _DispatchingSolver()).worker
+        task = SolveTask(_JOB_BEFORE, HANDOVER_REQUEST.input, HANDOVER_REQUEST.target, {}, 1)
 
-        assert solving.runner.get_status(run_id) is JobStatus.SUCCEEDED
+        # Act
+        worker.record_outcome(_JOB_BEFORE, worker.publish(_JOB_BEFORE, worker.solve(task)))
+
+        # Assert
+        assert store.get_job(_JOB_BEFORE).status is JobStatus.SUCCEEDED
         target = space.build_handover_from_record(TARGET_KEYS)
         assert _read_rows(target) == {_GAS_P: [30.0, 40.0], _GAS_P_MAX_PU: [0.1, 0.2]}
 
