@@ -8,15 +8,28 @@ Python.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models import (
+    FloatArray,
     NetworkStatus,
+    SeriesIdentity,
     document_without_results,
     list_component_keys,
+    list_input_parameters,
     list_output_parameters,
 )
+from tz_ps_ports import StoredObject
+
+from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    SeriesReader,
+    _build_document_without_dropped,
+    build_parameter_identity,
+)
+
+_FRAMEWORK_NAME = "framework_name"
 
 _PARAMETERS = "parameters"
 
@@ -47,6 +60,71 @@ def build_solved_document(parent: Mapping[str, Any], solved: Mapping[str, Any]) 
     document[_STATUS] = NetworkStatus(solved[_STATUS]).value
     document[_TIMESTEPS] = _build_timesteps(parent, solved)
     return document
+
+
+def build_document_with_changed_inputs(
+    parent: Mapping[str, Any], solved: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The parent version's document without its results, each input the solved document
+    names for a component the parent holds written in place of the parent's value.
+
+    Only the solved document's *input* parameters are taken, and none of its metadata or
+    status: a run that changes inputs writes no results. What is an input is asked of the
+    parent's framework, which a solved document need not name. A series in the solve's
+    parquet replaces the parent's afterwards, through a ``ChangedInputsReader``.
+    """
+    document = document_without_results(parent)
+    held = list_component_keys(document)
+    framed = {**solved, _FRAMEWORK_NAME: parent[_FRAMEWORK_NAME]}
+    changed = [
+        parameter
+        for parameter in list_input_parameters(framed)
+        if (str(parameter.get("component_type", "")), str(parameter.get("component_name", "")))
+        in held
+    ]
+    replaced = {build_parameter_identity(dict(parameter)) for parameter in changed}
+    document = _build_document_without_dropped(document, replaced)
+    document[_PARAMETERS] = [*document[_PARAMETERS], *changed]
+    document[_TIMESTEPS] = _build_timesteps(parent, solved)
+    return document
+
+
+@dataclass(frozen=True)
+class ChangedInputsReader:
+    """The input series of a solve's parquet. An output series there stays in the parquet,
+    and no write copies it, because a run that changes inputs writes no results."""
+
+    reader: SeriesReader
+    framework_name: str
+
+    @property
+    def parquet(self) -> StoredObject:
+        return self.reader.parquet
+
+    @property
+    def max_inline_length(self) -> int | None:
+        return self.reader.max_inline_length
+
+    def read_lengths(self) -> dict[SeriesIdentity, int]:
+        lengths = self.reader.read_lengths()
+        inputs = list_input_parameters(
+            {
+                "framework_name": self.framework_name,
+                "parameters": [
+                    {
+                        "component_type": component_type,
+                        "component_name": name,
+                        "attribute": attribute,
+                    }
+                    for component_type, name, attribute in lengths
+                ],
+            }
+        )
+        kept = {build_parameter_identity(dict(parameter)) for parameter in inputs}
+        return {identity: length for identity, length in lengths.items() if identity in kept}
+
+    def read_values(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, FloatArray]:
+        return self.reader.read_values(identities)
 
 
 def _list_outputs_the_parent_can_hold(

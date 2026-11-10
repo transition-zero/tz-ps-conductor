@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
 from tz_ps_datawarehouse import (
+    InputsChange,
     NetworkNotFoundError,
     NetworkWarehouse,
     ProjectWarehouse,
@@ -29,6 +30,7 @@ from tz_ps_models import (
     JobStatus,
     LogLine,
     MethodPrecondition,
+    MethodWrites,
     NetworkKey,
     NetworkRecord,
     NetworkRef,
@@ -41,6 +43,7 @@ from tz_ps_models import (
     RunAttempt,
     RunInput,
     RunMeasurements,
+    RunMethod,
     RunTarget,
     StoredVersionInput,
     VersionId,
@@ -115,6 +118,20 @@ def read_current_key(
     return found or key
 
 
+def find_run_method(run: Run, framework_name: str) -> RunMethod | None:
+    return get_framework_or_fallback(framework_name).find_method(run.method)
+
+
+def is_writing_inputs(method: RunMethod | None) -> bool:
+    return method is not None and method.writes is MethodWrites.INPUTS
+
+
+def _build_title(run: Run, method: RunMethod | None) -> str:
+    if method is not None and is_writing_inputs(method):
+        return f"{method.label} by run {run.run_id}"
+    return f"results of run {run.run_id}"
+
+
 def _build_storage_failure(error: Exception) -> Outcome:
     return Outcome.build_failure(FailureReason.STORAGE_ERROR, f"{type(error).__name__}: {error}")
 
@@ -176,16 +193,19 @@ class _AuthoredVersion:
     parent_version_id: VersionId
     author: RunAttempt
     title: str
+    is_writing_inputs: bool
 
     @classmethod
     def build_for_attempt(
-        cls, job_id: str, run: Run, network: NetworkRef, key: NetworkKey
+        cls, job_id: str, run: Run, network: NetworkRef, key: NetworkKey, framework_name: str
     ) -> _AuthoredVersion:
+        method = find_run_method(run, framework_name)
         return cls(
             key=key,
             parent_version_id=network.version_id or VersionId.LATEST,
             author=RunAttempt(run_id=run.run_id, attempt_id=job_id),
-            title=f"results of run {run.run_id}",
+            title=_build_title(run, method),
+            is_writing_inputs=is_writing_inputs(method),
         )
 
 
@@ -524,6 +544,11 @@ class LocalSolveWorker:
                 handovers.input.keys, handovers.target.keys, as_network_status(attempt.outcome)
             )
             return
+        if is_writing_inputs(find_run_method(run, handovers.input.framework)):
+            self._handover.write_changed_inputs(
+                handovers.input.keys, attempt.handover, handovers.target.keys
+            )
+            return
         self._handover.write_results_run_id(attempt.handover, run.run_id)
         self._handover.write_solved_network(
             handovers.input.keys, attempt.handover, handovers.target.keys
@@ -552,7 +577,7 @@ class LocalSolveWorker:
         key = read_current_key(self._projects, self._networks, run, network)
         try:
             return self._update_the_network(
-                _AuthoredVersion.build_for_attempt(job_id, run, network, key), attempt
+                self._build_authored(job_id, run, network, key), attempt
             )
         except NetworkNotFoundError:
             reread = self._lifecycle.get_run_of_job(job_id)
@@ -560,8 +585,17 @@ class LocalSolveWorker:
             if moved == key:
                 raise
             return self._update_the_network(
-                _AuthoredVersion.build_for_attempt(job_id, reread, network, moved), attempt
+                self._build_authored(job_id, reread, network, moved), attempt
             )
+
+    def _build_authored(
+        self, job_id: str, run: Run, network: NetworkRef, key: NetworkKey
+    ) -> _AuthoredVersion:
+        """The method is looked up on the framework of the version the run read, or of the
+        stored version where only one is kept, since an edit may have replaced it."""
+        version_id = network.version_id if self._networks.keeps_history else None
+        record = self._networks.get_record(key, version_id=version_id)
+        return _AuthoredVersion.build_for_attempt(job_id, run, network, key, record.framework_name)
 
     def _update_the_network(self, asked: _AuthoredVersion, attempt: SolveAttempt) -> VersionInfo:
         if attempt.handover is None:
@@ -575,13 +609,21 @@ class LocalSolveWorker:
                 status=as_network_status(attempt.outcome),
                 parent_version_id=asked.parent_version_id,
             )
+        handover = self._handover.build_handover_from_record(attempt.handover)
+        if asked.is_writing_inputs:
+            return self._networks.update(
+                asked.key,
+                InputsChange(asked.author, handover),
+                asked.title,
+                parent_version_id=asked.parent_version_id,
+            )
         self._handover.write_results_run_id(attempt.handover, asked.author.run_id)
         # No status: the solver wrote one into the handover's topology document, and the
         # warehouse copies it. The runner names a status only where there is no handover
         # to read one from.
         return self._networks.update(
             asked.key,
-            SolveResult(asked.author, self._handover.build_handover_from_record(attempt.handover)),
+            SolveResult(asked.author, handover),
             asked.title,
             parent_version_id=asked.parent_version_id,
         )

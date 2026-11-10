@@ -54,6 +54,7 @@ from tz_ps_runner import (
     RunFinishedError,
     RunNotFinishedError,
     RunWritingResultsError,
+    RunWroteNoResultsError,
 )
 
 from tz_ps_composer import (
@@ -171,6 +172,10 @@ def _build_run_has_no_results_detail(exc: Exception) -> str:
 
 def _build_run_was_cancelled_detail(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} was cancelled, so it has no results"
+
+
+def _build_run_wrote_no_results_detail(exc: Exception) -> str:
+    return str(exc)
 
 
 def _build_run_has_finished_detail(exc: Exception) -> str:
@@ -477,6 +482,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     RunCancelledError: Problem(
         409, "run-cancelled", "Run was cancelled", _build_run_was_cancelled_detail
+    ),
+    RunWroteNoResultsError: Problem(
+        409, "run-wrote-no-results", "Run wrote no results", _build_run_wrote_no_results_detail
     ),
     RunFinishedError: Problem(
         409, "run-finished", "Run has finished", _build_run_has_finished_detail

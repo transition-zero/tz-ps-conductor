@@ -7084,9 +7084,9 @@ paths:
         '409':
           description: |
             A run has no results to read, as `GET /runs/{id}/results` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`; or its version holds no successful solve
-            (`/problems/network-not-solved`).
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
+            version holds no successful solve (`/problems/network-not-solved`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7218,9 +7218,11 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            One of five. The run is not in a terminal state yet, so retry after
+            One of six. The run is not in a terminal state yet, so retry after
             polling (`/problems/run-unfinished`). It was cancelled, so it has no
-            results and no retry finds any (`/problems/run-cancelled`). It
+            results and no retry finds any (`/problems/run-cancelled`). Its method
+            changes inputs and writes no results, so no retry finds any
+            (`/problems/run-wrote-no-results`). It
             succeeded and the results it produced cannot be read
             (`/problems/results-expired`), which no retry
             recovers. It succeeded and its objective is not a number this response
@@ -7258,9 +7260,9 @@ paths:
         '409':
           description: |
             The run has no results to read, as `GET /runs/{id}/results` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`; or its version holds no successful solve
-            (`/problems/network-not-solved`).
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
+            version holds no successful solve (`/problems/network-not-solved`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7298,9 +7300,9 @@ paths:
         '409':
           description: |
             The run has no results to read, as `GET /runs/{id}/derived-values` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`; or its version holds no successful solve
-            (`/problems/network-not-solved`).
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
+            version holds no successful solve (`/problems/network-not-solved`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7346,8 +7348,8 @@ paths:
         '409':
           description: |
             The run has no results to read, as `GET /runs/{id}/results` answers:
-            `/problems/run-unfinished`, `/problems/run-cancelled` or
-            `/problems/results-expired`.
+            `/problems/run-unfinished`, `/problems/run-cancelled`,
+            `/problems/run-wrote-no-results` or `/problems/results-expired`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
