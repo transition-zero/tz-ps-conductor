@@ -5,10 +5,10 @@
 # 50 MW of wind. Each halving of the cap builds more wind, and each change of the wind capacity
 # is smaller than the one before it.
 #
-# The fixed-passes workflow solves the network and halves the bound of "gas-cap" in each pass,
-# and stops after the pass whose number is the variable passes. The cut-gas workflow is the
-# loop of the design's proving workflow: it adds "gas-cap" at 1800, and its loop test reads the
-# relative change of the wind capacity from the pass before.
+# The fixed-passes workflow is the design's sample: it solves the network, lowers the bound of
+# "gas-cap" by 100 in each pass, and stops after the pass whose number is the variable passes.
+# The cut-gas workflow is the loop of the design's proving workflow: it adds "gas-cap" at 1800,
+# and its loop test reads the relative change of the wind capacity from the pass before.
 
 Feature: Loop tests that read the pass number and the pass before
 
@@ -17,7 +17,7 @@ Feature: Loop tests that read the pass number and the pass before
     When the fixed-passes workflow runs to its end with 3 passes
     Then the workflow run ends "succeeded"
     And the step "fixed-loop" reads "succeeded"
-    And the solves of the passes of "fixed-loop" give 1800, 900 and 450 MWh of gas
+    And the solves of the passes of "fixed-loop" give 1800, 1700 and 1600 MWh of gas
 
   Scenario Outline: A loop whose test reads the pass before stops at the first pass that changes the wind capacity by less than the tolerance
     Given the wind network with no custom constraint
