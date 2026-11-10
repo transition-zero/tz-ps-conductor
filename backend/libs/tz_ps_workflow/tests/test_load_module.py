@@ -11,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_models import NetworkRef, VersionId
 from tz_ps_testing.workflow_runs import (
+    WIND_MW,
     build_cut_gas_workflow,
     build_fixed_passes_workflow,
     build_three_valued_workflow,
@@ -41,6 +42,7 @@ from tz_ps_workflow import (
     NotGeneratedCodeError,
     OnLimit,
     Output,
+    Previous,
     StepPackageBrokenError,
     TypeMismatchError,
     UnknownArgumentError,
@@ -50,6 +52,7 @@ from tz_ps_workflow import (
     Workflow,
 )
 from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._module_parser import parse_module_text
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow.steps import (
@@ -58,11 +61,13 @@ from tz_ps_workflow.steps import (
     OnInfeasible,
     Scale,
     Set,
+    calculate,
     check_predicate,
     load,
     save,
     solve,
     update_component,
+    update_constraint,
 )
 
 _InstallStepPackage = Callable[..., None]
@@ -420,6 +425,31 @@ def _build_retire_coal() -> Workflow:
     )
 
 
+def _build_right_brackets() -> Workflow:
+    """A subtraction right of a subtraction and a division right of a division, each of which
+    keeps its brackets."""
+    wind = Output("wind-mw")
+    tolerance = Var("tolerance")
+    test = All(
+        tolerance - (wind - Previous(wind)) < tolerance,
+        wind / (tolerance / Previous(wind)) > 1.0,
+    )
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .add_step("wind-mw", calculate, Output("solve").network, expression=WIND_MW)
+        .set_finished_when(test, value=Output("solve").network)
+        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(0.5))
+    )
+    return (
+        Workflow("right-brackets")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("tolerance", float, default=0.01)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("cut-loop", body=body, max_passes=3)
+    )
+
+
 _LONG_NAME = (
     "a-workflow-with-a-name-so-long-that-its-entry-function-cannot-fit-on-one-line-of-the-module"
 )
@@ -440,6 +470,7 @@ _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "cut_gas.py": build_cut_gas_workflow,
     "fixed_passes.py": build_fixed_passes_workflow,
     "three_valued.py": build_three_valued_workflow,
+    "right_brackets.py": _build_right_brackets,
     "network_variables.py": _build_network_variables,
     "empty.py": lambda: Workflow("empty"),
     "long_name.py": lambda: Workflow(_LONG_NAME).add_network_variable("base", framework="pypsa"),
@@ -471,6 +502,19 @@ def test_every_construct_of_the_grammar_reads_back_to_an_equal_file(
     first, second = _write_twice(tmp_path, _SAMPLES[file_name](), file_name)
 
     assert second == first
+
+
+@pytest.mark.parametrize("file_name", sorted(_SAMPLES))
+def test_every_construct_of_the_grammar_reads_back_to_the_graph_that_it_was_written_from(
+    file_name: str,
+) -> None:
+    """Two graphs can generate the same file, such as ``a - (b - c)`` and ``a - b - c`` when
+    the brackets are lost."""
+    graph = _SAMPLES[file_name]()._graph
+
+    parsed = parse_module_text(build_module_text(graph, file_name))
+
+    assert parsed.graph == graph
 
 
 _FLAGS = (Var("is_strict"), Var("is_late"), Output("estimate").is_feasible)
