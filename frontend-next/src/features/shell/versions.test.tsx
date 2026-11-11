@@ -197,6 +197,29 @@ test("a filter no recent version matches keeps the current version and says so",
 	]);
 });
 
+test("a filter only the current version matches lists it and no message", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openMenu();
+	await menu.findByRole("menuitem", { name: /Initial version/ });
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter versions" }),
+		"v5",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(itemTexts(menu)).toEqual([
+			"v5CO₂ cap 10,000 t",
+			"Open History",
+			"Make a copy…",
+		]),
+	);
+	expect(menu.queryByText(/No versions match/)).toBeNull();
+});
+
 test.each([
 	["/map", "/versions/id1/map"],
 	["/versions", "/versions/id1"],
@@ -351,6 +374,7 @@ async function openRestore() {
 test.each([
 	["/problems/precondition-failed", 412],
 	["/problems/version-conflict", 409],
+	["about:blank", 412],
 ])(
 	"a %s refusal keeps the dialog open with the alert and refetches the network",
 	async (type, status) => {

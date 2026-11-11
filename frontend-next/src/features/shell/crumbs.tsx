@@ -386,9 +386,10 @@ function VersionList({
 					))}
 				</SwitcherGroup>
 			) : (
-				query.trim() !== "" && (
-					<NoMatch>{t`No versions match “${query.trim()}”`}</NoMatch>
-				)
+				query.trim() !== "" &&
+				!(
+					latest && matches(`v${latest.version_number} ${latest.title}`, query)
+				) && <NoMatch>{t`No versions match “${query.trim()}”`}</NoMatch>
 			)}
 		</>
 	);

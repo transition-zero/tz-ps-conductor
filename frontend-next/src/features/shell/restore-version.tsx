@@ -102,6 +102,7 @@ export function RestoreVersion({
 		} catch (error) {
 			const refusal = problemOf(error);
 			const stale =
+				(error instanceof ApiError && error.status === 412) ||
 				refusal?.type === "/problems/precondition-failed" ||
 				refusal?.type === "/problems/version-conflict";
 			if (!stale) {
