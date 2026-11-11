@@ -320,42 +320,21 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _build_version_info(
         self, path: Path, created_at: datetime, status: NetworkStatus
     ) -> VersionInfo:
-        """There is no version genealogy for this adapter: version_number, title,
-        description and parent_version_id are always the same fixed values."""
-        payload = StoredNetwork.payload_in(path)
-        return VersionInfo(
-            version_id=_read_version_id_in(payload, path),
-            version_number=1,
-            title="",
-            description="",
-            created_at=created_at,
-            parent_version_id=None,
-            status=status,
-            authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
-            authoring_step=parse_authoring_step(payload, path),
-        )
+        return _build_version_info_in(StoredNetwork.payload_in(path), path, created_at, status)
 
     def _read_version_id(self, path: Path) -> VersionId:
         return _read_version_id_in(StoredNetwork.payload_in(path), path)
 
     def _read_record(self, path: Path) -> NetworkRecord:
-        # version_id is read from the file apart from the document, so it is read under
-        # the same lock - otherwise a write racing in between pairs this document with
-        # the next write's version_id.
+        # The lock also covers the mtime that stands in for an old record's version id.
         with record_lock(path):
             payload = StoredNetwork.payload_in(path)
             try:
                 document = read_network_document(payload)
                 created_at = datetime.fromisoformat(payload["created_at"])
-                return build_record(
-                    document,
-                    created_at=created_at,
-                    version=self._build_version_info(
-                        path,
-                        created_at,
-                        NetworkStatus(document.get("status", NetworkStatus.NOT_RUN)),
-                    ),
-                )
+                status = NetworkStatus(document.get("status", NetworkStatus.NOT_RUN))
+                version = _build_version_info_in(payload, path, created_at, status)
+                return build_record(document, created_at=created_at, version=version)
             except (KeyError, TypeError, ValueError) as unreadable:
                 raise CorruptRecordError(path) from unreadable
 
@@ -1141,6 +1120,24 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             except FileNotFoundError:
                 continue
             yield key
+
+
+def _build_version_info_in(
+    payload: dict[str, Any], path: Path, created_at: datetime, status: NetworkStatus
+) -> VersionInfo:
+    """There is no version genealogy for this adapter: version_number, title,
+    description and parent_version_id are always the same fixed values."""
+    return VersionInfo(
+        version_id=_read_version_id_in(payload, path),
+        version_number=1,
+        title="",
+        description="",
+        created_at=created_at,
+        parent_version_id=None,
+        status=status,
+        authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
+        authoring_step=parse_authoring_step(payload, path),
+    )
 
 
 def _read_version_id_in(payload: dict[str, Any], path: Path) -> VersionId:

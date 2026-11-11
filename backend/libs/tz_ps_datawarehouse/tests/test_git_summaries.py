@@ -40,6 +40,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    StoredNetwork,
+)
 from tz_ps_datawarehouse.config import STATE_DIRECTORY
 from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
@@ -269,6 +272,37 @@ def test_a_network_made_without_git_is_indexed_to_the_whole_second(tmp_path: Pat
 
     # Assert
     assert _list_indexed_summaries(tmp_path) == _build_expected_summaries(networks)
+
+
+def _count_file_reads(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    reads: list[Path] = []
+    read_payload = StoredNetwork.payload_in
+
+    def count_then_read(path: Path) -> dict[str, Any]:
+        reads.append(path)
+        return read_payload(path)
+
+    monkeypatch.setattr(StoredNetwork, "payload_in", staticmethod(count_then_read))
+    return reads
+
+
+def test_a_non_versioned_project_read_parses_each_network_file_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    networks = JsonNetworkWarehouse(tmp_path)
+    projects = JsonProjectWarehouse(tmp_path, networks)
+    projects.create(ProjectModel(name="acme"))
+    for name in ("a", "b", "c"):
+        networks.add(NetworkModel(project_name="acme", name=name, framework_name="pypsa"), "x")
+    reads = _count_file_reads(monkeypatch)
+
+    # Act
+    record = projects.get("acme")
+
+    # Assert
+    assert record.network_count == 3
+    assert len(reads) == 3
 
 
 def test_a_ref_moved_without_its_row_answers_the_new_version(tmp_path: Path) -> None:
