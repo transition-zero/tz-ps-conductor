@@ -230,7 +230,7 @@ function Crumb({ children }: { children: ReactNode }) {
 
 function CrumbPage({ children }: { children: ReactNode }) {
 	return (
-		<BreadcrumbPage className="min-w-0 px-2 py-1 font-semibold">
+		<BreadcrumbPage className="min-w-0 truncate px-2 py-1 font-semibold">
 			<CrumbText>{children}</CrumbText>
 		</BreadcrumbPage>
 	);
@@ -250,7 +250,7 @@ function PickerCrumb({
 	}
 	return (
 		<>
-			<BreadcrumbLink render={link} className="min-w-0">
+			<BreadcrumbLink render={link} className="min-w-0 truncate">
 				<CrumbText>{label}</CrumbText>
 			</BreadcrumbLink>
 			{picker()}

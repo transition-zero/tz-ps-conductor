@@ -60,7 +60,7 @@ export function CrumbPicker({
 						className={
 							label === undefined
 								? undefined
-								: "h-auto min-w-0 px-2 py-1 font-semibold text-base"
+								: "h-auto min-w-0 shrink px-2 py-1 font-semibold text-base"
 						}
 					/>
 				}
