@@ -705,10 +705,11 @@ def _build_extreme(
 def _build_ratio(dividend: Cells, divisor: Cells, scale: float) -> Cells:
     """Both read with one selection, so aligned by name; a zero divisor is a gap."""
     dividend, divisor = _build_aligned(dividend, divisor)
-    is_zero = divisor.values == 0
+    scaled = divisor.values * scale
+    is_zero = scaled == 0
     values = np.divide(
         dividend.values,
-        divisor.values * scale,
+        scaled,
         out=np.zeros(dividend.values.shape),
         where=~is_zero,
     )
