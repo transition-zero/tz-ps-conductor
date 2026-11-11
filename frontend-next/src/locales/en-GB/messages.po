@@ -21,6 +21,10 @@ msgid "{name} <0>· v{0}</0>"
 msgstr "{name} <0>· v{0}</0>"
 
 #: src/features/runs/solve-dialog.tsx
+msgid "{name} changed since you opened this, and could not be read again."
+msgstr "{name} changed since you opened this, and could not be read again."
+
+#: src/features/runs/solve-dialog.tsx
 msgid "{name} changed since you opened this, so nothing was solved."
 msgstr "{name} changed since you opened this, so nothing was solved."
 

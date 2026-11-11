@@ -209,7 +209,7 @@ function SolveForm({
 			chosen === undefined && solve_params === undefined
 				? undefined
 				: { method: chosen, solve_params };
-		const body = JSON.stringify(data ?? null);
+		const body = JSON.stringify({ data, versionId });
 		if (post.body !== undefined && post.body !== body) {
 			post.key = crypto.randomUUID();
 		}
@@ -227,8 +227,6 @@ function SolveForm({
 				limit: 1,
 				offset: 0,
 			});
-			post.key = crypto.randomUUID();
-			post.body = undefined;
 			onDone();
 		} catch (error) {
 			void queryClient.invalidateQueries({
@@ -240,14 +238,21 @@ function SolveForm({
 				post.body = undefined;
 			}
 			if (problem?.type === "/problems/precondition-failed") {
-				const fresh = await queryClient.fetchQuery({
-					...getGetNetworkQueryOptions(project, name),
-					staleTime: 0,
-				});
-				setPinned(fresh.version_id ?? undefined);
-				setAlert(
-					t`${name} changed since you opened this, so nothing was solved.`,
-				);
+				try {
+					const fresh = await queryClient.fetchQuery({
+						...getGetNetworkQueryOptions(project, name),
+						staleTime: 0,
+					});
+					setPinned(fresh.version_id ?? undefined);
+					setAlert(
+						t`${name} changed since you opened this, so nothing was solved.`,
+					);
+				} catch (reading) {
+					setAlert(
+						problemOf(reading)?.detail ??
+							t`${name} changed since you opened this, and could not be read again.`,
+					);
+				}
 				return;
 			}
 			if (problem?.type === "/problems/method-not-applicable") {
@@ -310,14 +315,6 @@ function SolveForm({
 						t`This solves v${i18n.number(n)}, the current version of ${name}.`}
 				</DialogDescription>
 			</DialogHeader>
-			{alert !== undefined && (
-				<p
-					role="alert"
-					className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
-				>
-					{alert}
-				</p>
-			)}
 			{declared === undefined || method === undefined ? (
 				<p className="text-muted-foreground">
 					{methods.isError
@@ -327,6 +324,14 @@ function SolveForm({
 			) : (
 				<ScrollArea className="flex max-h-dialog-body min-h-0 flex-col">
 					<div className="flex flex-col gap-4">
+						{alert !== undefined && (
+							<p
+								role="alert"
+								className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+							>
+								{alert}
+							</p>
+						)}
 						<Labelled
 							label={t`Method`}
 							help={method.description}

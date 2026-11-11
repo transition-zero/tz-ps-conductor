@@ -463,6 +463,8 @@ test("Escape does not close the dialog while its run is being sent", async () =>
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	await userEvent.keyboard("{Escape}");
+	// Outlasts the dialog's close animation, which would keep it on screen a moment.
+	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
 
 	// Assert
 	expect(screen.getByRole("dialog", { name: "Solve zonal?" })).toBeVisible();
@@ -488,4 +490,72 @@ test("a solver option is named from the server's list and sent with its value", 
 	expect(sent[0]?.body).toEqual({
 		solve_params: { solver_options: { presolve: "off" } },
 	});
+});
+
+test("a retry with changed options after no answer goes under a new key", async () => {
+	// Arrange
+	runsAnswer(() => HttpResponse.error(), queued);
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await dialog.findByText("Could not start the solve. Try again.");
+
+	// Act
+	await pick(dialog, "Algorithm", "ipm");
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
+	expect(sent[1]?.key).not.toBe(sent[0]?.key);
+});
+
+test("a network that cannot be read again after it changed says so", async () => {
+	// Arrange
+	runsAnswer(() => {
+		server.use(
+			http.get("*/projects/:project/networks/:name", () =>
+				HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Gone",
+						status: 404,
+						detail: "No network zonal.",
+					},
+					{ status: 404 },
+				),
+			),
+		);
+		return refused("/problems/precondition-failed", 412)();
+	});
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"No network zonal.",
+	);
+});
+
+test("a retry after no answer, reopened once the network has a newer version, goes under a new key", async () => {
+	// Arrange
+	runsAnswer(() => HttpResponse.error(), queued);
+	let dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await dialog.findByText("Could not start the solve. Try again.");
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+	// Act
+	versionId = "id6";
+	await act(() => opened.refetchQueries());
+	await userEvent.click(screen.getByRole("button", { name: "Solve" }));
+	dialog = within(await screen.findByRole("dialog", { name: "Solve zonal?" }));
+	await dialog.findByText("This solves v6, the current version of zonal.");
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
+	expect(sent.map(({ ifMatch }) => ifMatch)).toEqual(['"id5"', '"id6"']);
+	expect(sent[1]?.key).not.toBe(sent[0]?.key);
 });
