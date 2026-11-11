@@ -1,7 +1,9 @@
 import {
+	type ChangedSeries,
 	changedSeries,
 	isSeriesChanges,
 	isSeriesValues,
+	type SeriesCells,
 	type SeriesChanges,
 	type SeriesDraft,
 	type SeriesValues,
@@ -299,6 +301,81 @@ export function seriesAfterBatch(
 				changes,
 				...(values === undefined ? {} : { values }),
 			};
+}
+
+function sameCells(a: SeriesCells, b: SeriesCells = {}): boolean {
+	const keys = Object.keys(a);
+	return (
+		keys.length === Object.keys(b).length &&
+		keys.every((key) => a[key] === b[key])
+	);
+}
+
+function sameArray(
+	a: Float64Array | undefined,
+	b: Float64Array | undefined,
+): boolean {
+	return (
+		a === b ||
+		(a !== undefined &&
+			b !== undefined &&
+			a.length === b.length &&
+			a.every((value, index) => Object.is(value, b[index])))
+	);
+}
+
+function put<T>(byType: ByComponent<T>, at: ChangedSeries, value: T) {
+	const attributes = byType[at.type] ?? {};
+	attributes[at.attribute] = {
+		...attributes[at.attribute],
+		[at.component]: value,
+	};
+	byType[at.type] = attributes;
+}
+
+// What the draft holds that the save of `saved` did not send: an entry or a series
+// another tab changed while the save was in flight, still on the base it was drafted
+// on. Compared by value, since a record another tab wrote is read back as new objects.
+export function withoutSaved(
+	current: DraftRecord | undefined,
+	saved: DraftRecord,
+): DraftRecord | undefined {
+	if (current === undefined || current === saved) {
+		return undefined;
+	}
+	const sentEntries = new Set(
+		saved.entries.map((entry) => JSON.stringify(entry)),
+	);
+	const entries = current.entries.filter(
+		(entry) => !sentEntries.has(JSON.stringify(entry)),
+	);
+	const series = seriesPart(current);
+	const changes: SeriesChanges = {};
+	const values: SeriesValues = {};
+	for (const item of changedSeries(series)) {
+		const at = (byType: ByComponent<unknown> | undefined) =>
+			byType?.[item.type]?.[item.attribute]?.[item.component];
+		if (
+			sameCells(item.cells, at(saved.series) as SeriesCells | undefined) &&
+			sameArray(item.values, at(saved.values) as Float64Array | undefined)
+		) {
+			continue;
+		}
+		if (Object.keys(item.cells).length > 0) {
+			put(changes, item, item.cells);
+		}
+		if (item.values !== undefined) {
+			put(values, item, item.values);
+		}
+	}
+	return recordOf(
+		{ baseVersion: current.baseVersion, entries },
+		series && {
+			baseVersion: series.baseVersion,
+			changes,
+			...(Object.keys(values).length > 0 ? { values } : {}),
+		},
+	);
 }
 
 // Whether both parts of the draft rest on `version`.

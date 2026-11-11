@@ -79,7 +79,7 @@ import {
 	seriesAfterBatch,
 	seriesPart,
 } from "../draft/record";
-import { updateDraft, writeDraftRecord } from "../draft/store";
+import { clearSaved, updateDraft } from "../draft/store";
 import type { RunOptions } from "../draft-dialogs";
 import { useComponentsEditor } from "../editor-context";
 import { readIncomingFields } from "../incoming";
@@ -356,7 +356,7 @@ export function SaveVersionDialog({
 		if (andRun && run !== undefined) {
 			await run(version);
 		}
-		writeDraftRecord(project, network, undefined);
+		clearSaved(project, network, draft);
 		if (written === undefined || written.created === false) {
 			toast("Nothing changed.");
 		} else {

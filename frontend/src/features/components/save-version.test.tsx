@@ -16,7 +16,11 @@ import {
 	writeSeriesDraft,
 } from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { storeDraft, storedDraft } from "#/test/draft";
+import {
+	storeDraft,
+	storeDraftFromAnotherTab,
+	storedDraft,
+} from "#/test/draft";
 import {
 	capabilities,
 	component,
@@ -234,6 +238,32 @@ test("save posts the operations in order with If-Match and the title, then clear
 	expect(
 		screen.getByTestId(gridTestId.cell("ES1-ccgt", "bus")),
 	).toHaveTextContent("ES3-north");
+});
+
+test("what another tab drafts while a save is in flight stays in the draft after it, on the version it was drafted on", async () => {
+	// Arrange
+	const series = { generators: { p_max_pu: { "ES1-ccgt": { "0": "0.5" } } } };
+	arrange(() => {
+		storeDraftFromAnotherTab([updateCcgt(3450), RENAME], { series });
+		return written();
+	});
+	storeDraft([updateCcgt(3450)]);
+	await renderComponentGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+	await waitFor(() =>
+		expect(storedDraft()).toEqual({ baseVersion: "v-8", entries: [RENAME] }),
+	);
+	expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.changes).toEqual(
+		series,
+	);
+	const bar = within(await screen.findByRole("region", { name: "Draft" }));
+	expect(await bar.findByText("STALE")).toBeInTheDocument();
 });
 
 test("the title is the suggested one or the person's, and a description goes only when written", async () => {

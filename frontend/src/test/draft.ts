@@ -6,6 +6,7 @@ import {
 import { storeInIndexedDb } from "./indexed-db";
 
 type Place = { project?: string; network?: string };
+type Stored = Place & { baseVersion?: string; series?: unknown };
 
 // As a page that was open before would have left it.
 export function storeDraft(
@@ -14,13 +15,14 @@ export function storeDraft(
 		project = "Iberia 2035",
 		network = "iberia-base",
 		baseVersion = "v-8",
+		series = {},
 		stamp,
-	}: Place & { baseVersion?: string; stamp?: string } = {},
+	}: Stored & { stamp?: string } = {},
 ) {
 	storeInIndexedDb("composer", DRAFT_STORE, draftKey(project, network), {
 		baseVersion,
 		entries,
-		series: {},
+		series,
 		...(stamp === undefined ? {} : { stamp }),
 	});
 }
@@ -28,7 +30,7 @@ export function storeDraft(
 // As another tab writes it, and tells this one.
 export function storeDraftFromAnotherTab(
 	entries: unknown[],
-	place: Place & { baseVersion?: string } = {},
+	place: Stored = {},
 ) {
 	storeDraft(entries, { ...place, stamp: crypto.randomUUID() });
 	const channel = new BroadcastChannel("composer.drafts");

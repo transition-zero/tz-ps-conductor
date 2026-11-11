@@ -16,6 +16,7 @@ import {
 	rememberParts,
 	seriesPart,
 	valueCount,
+	withoutSaved,
 } from "./record";
 
 // IndexedDB rather than localStorage: a draft can hold a year of edits per column,
@@ -501,6 +502,18 @@ export function writeDraftRecord(
 	record: DraftRecord | undefined,
 ): void {
 	change(draftKey(project, network), () => record, true);
+}
+
+export function clearSaved(
+	project: string,
+	network: string,
+	saved: DraftRecord,
+): void {
+	change(
+		draftKey(project, network),
+		(current) => withoutSaved(current, saved),
+		true,
+	);
 }
 
 export interface LoadedDraft {
