@@ -77,20 +77,28 @@ async function readSeriesAt(
 		group.names.push(component);
 		groups.set(id, group);
 	}
+	const baseName = (type: string, component: string) =>
+		draft.seriesBaseNames?.[type]?.[component] ?? component;
 	await Promise.all(
 		[...groups.values()].map(async ({ type, attribute, names }) => {
 			const [before, after] = await Promise.all(
-				[base, target].map((version) =>
+				[
+					{
+						version: base,
+						components: names.map((name) => baseName(type, name)),
+					},
+					{ version: target, components: names },
+				].map(({ version, components }) =>
 					queryClient.fetchQuery(
 						attributeSeriesQueryOptions(
-							{ project, network, type, attribute, version, components: names },
+							{ project, network, type, attribute, version, components },
 							{ steps: targetAxis.length },
 						),
 					),
 				),
 			);
 			for (const component of names) {
-				const was = before?.series[component];
+				const was = before?.series[baseName(type, component)];
 				const now = after?.series[component];
 				changed.set(
 					seriesId({ type, attribute, component }),

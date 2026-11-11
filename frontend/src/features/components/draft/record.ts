@@ -1,6 +1,8 @@
 import {
+	type BaseNames,
 	type ChangedSeries,
 	changedSeries,
+	isBaseNames,
 	isSeriesChanges,
 	isSeriesValues,
 	type SeriesCells,
@@ -27,6 +29,7 @@ export interface DraftRecord {
 	values?: SeriesValues;
 	// Set only while the series part rests on another version than the components.
 	seriesBaseVersion?: string;
+	seriesBaseNames?: BaseNames;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -77,7 +80,8 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
 		isSeriesChanges(value.series) &&
 		(value.values === undefined || isSeriesValues(value.values)) &&
 		(value.seriesBaseVersion === undefined ||
-			typeof value.seriesBaseVersion === "string")
+			typeof value.seriesBaseVersion === "string") &&
+		(value.seriesBaseNames === undefined || isBaseNames(value.seriesBaseNames))
 	);
 }
 
@@ -108,6 +112,9 @@ export function recordOf(
 			: {}),
 		...(seriesBase !== undefined && seriesBase !== baseVersion
 			? { seriesBaseVersion: seriesBase }
+			: {}),
+		...(seriesBase !== undefined && series?.baseNames !== undefined
+			? { seriesBaseNames: series.baseNames }
 			: {}),
 	};
 }
@@ -140,13 +147,20 @@ export function seriesPart(
 	}
 	const baseVersion = record.seriesBaseVersion ?? record.baseVersion;
 	const view = seriesViews.get(record.series);
-	if (view?.baseVersion === baseVersion && view.values === record.values) {
+	if (
+		view?.baseVersion === baseVersion &&
+		view.values === record.values &&
+		view.baseNames === record.seriesBaseNames
+	) {
 		return view;
 	}
 	const fresh: SeriesDraft = {
 		baseVersion,
 		changes: record.series,
 		...(record.values === undefined ? {} : { values: record.values }),
+		...(record.seriesBaseNames === undefined
+			? {}
+			: { baseNames: record.seriesBaseNames }),
 	};
 	if (changedSeries(fresh).length === 0) {
 		return undefined;
@@ -175,6 +189,7 @@ export function rememberParts(
 		series !== undefined &&
 		series.changes === record.series &&
 		series.values === record.values &&
+		series.baseNames === record.seriesBaseNames &&
 		series.baseVersion === (record.seriesBaseVersion ?? record.baseVersion)
 	) {
 		seriesViews.set(series.changes, series);
@@ -311,6 +326,28 @@ export function seriesAfterBatch(
 			};
 }
 
+// A series left on its base under the name a save gave its component keeps the name
+// it has at that base, where Re-apply reads it.
+function afterSentRenames(series: SeriesDraft, sent: Draft): SeriesDraft {
+	const names: BaseNames = {};
+	const held: ByComponent<unknown>[] = [series.changes, series.values ?? {}];
+	for (const byType of held) {
+		for (const [type, attributes] of Object.entries(byType)) {
+			for (const key of Object.values(attributes).flatMap(Object.keys)) {
+				const to = savedName(sent, { type, name: key });
+				const was = series.baseNames?.[type]?.[key] ?? key;
+				if (to !== undefined && to !== was) {
+					names[type] = { ...names[type], [to]: was };
+				}
+			}
+		}
+	}
+	const { baseNames: _, ...moved } = seriesAfterBatch(series, sent);
+	return Object.keys(names).length === 0
+		? moved
+		: { ...moved, baseNames: names };
+}
+
 function unsentCells(cells: SeriesCells, sent: SeriesCells = {}): SeriesCells {
 	return Object.fromEntries(
 		Object.entries(cells).filter(([index, text]) => sent[index] !== text),
@@ -387,11 +424,14 @@ export function withoutSaved(
 	return recordOf(
 		{ baseVersion: current.baseVersion, entries },
 		series &&
-			seriesAfterBatch(
+			afterSentRenames(
 				{
 					baseVersion: series.baseVersion,
 					changes,
 					...(Object.keys(values).length > 0 ? { values } : {}),
+					...(series.baseNames === undefined
+						? {}
+						: { baseNames: series.baseNames }),
 				},
 				sentUpdates,
 			),

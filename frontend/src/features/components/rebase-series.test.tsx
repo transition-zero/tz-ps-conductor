@@ -8,13 +8,17 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
 	readSeriesDraft,
 	writeSeriesDraft,
 } from "#/features/components/draft/store";
 import type { SeriesDraft } from "#/features/series/series-draft";
-import { storeDraft, storedDraft } from "#/test/draft";
+import {
+	storeDraft,
+	storeDraftFromAnotherTab,
+	storedDraft,
+} from "#/test/draft";
 import {
 	capabilities,
 	component,
@@ -72,13 +76,19 @@ function arrange({
 	atTarget = atBase,
 	targetLabels = LABELS,
 	components = [CCGT, SOLAR],
+	from = "v-9",
+	afterSave = components,
+	whileSaving,
 }: {
 	atBase?: Held;
 	atTarget?: Held;
 	targetLabels?: string[];
 	components?: ComponentBody[];
+	from?: string;
+	afterSave?: ComponentBody[];
+	whileSaving?: () => void;
 } = {}) {
-	let current = "v-9";
+	let current = from;
 	const iberia = (at: string) =>
 		network("Iberia 2035", "iberia-base", {
 			version_id: at,
@@ -91,7 +101,7 @@ function arrange({
 		http.get("*/projects/:project/networks/:name", ({ request }) =>
 			HttpResponse.json(iberia(versionOf(request))),
 		),
-		getListNetworksMockHandler(networkPage([iberia("v-9")])),
+		getListNetworksMockHandler(networkPage([iberia(from)])),
 		getListNetworkVersionsMockHandler({
 			items: [
 				version(10, "Edit 1 generator", { version_id: "v-10" }),
@@ -108,7 +118,11 @@ function arrange({
 			HttpResponse.json(GENERATORS),
 		),
 		http.get("*/projects/:project/networks/:name/components/:type", () =>
-			HttpResponse.json(componentPage(components, { versionId: current })),
+			HttpResponse.json(
+				componentPage(current === "v-10" ? afterSave : components, {
+					versionId: current,
+				}),
+			),
 		),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-9", series: {} }),
 		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
@@ -129,6 +143,7 @@ function arrange({
 		}),
 	);
 	return captureBatches(() => {
+		whileSaving?.();
 		current = "v-10";
 		return HttpResponse.json({
 			version_id: "v-10",
@@ -150,12 +165,14 @@ const SOLAR_CELL = {
 	changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
 };
 
-async function openRebase() {
+async function openRebase(on = "v9") {
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Re-apply on v9…" }),
+		await screen.findByRole("button", { name: `Re-apply on ${on}…` }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v9" }),
+		await screen.findByRole("dialog", {
+			name: `Re-apply your changes on ${on}`,
+		}),
 	);
 	await dialog.findByRole("list", { name: "Series" });
 	return dialog;
@@ -458,4 +475,70 @@ test("where the draft's base can no longer be read, each edited series asks to k
 	expect(
 		within(row).getByRole("button", { name: "Keep my edits" }),
 	).toBeInTheDocument();
+});
+
+describe("a series kept after a save that renamed its component", () => {
+	const RENAME_CCGT = {
+		op: "update",
+		type: "generators",
+		name: "ES1-ccgt",
+		patch: { name: "ES1-gas" },
+		before: { name: "ES1-ccgt" },
+	};
+	const GAS = component("Generator", "ES1-gas", { p_nom: 3300 });
+
+	// This tab saves the rename alone from v-8 as v-10, while another tab adds a cell
+	// to the component's series, which the save leaves in the draft on v-8.
+	async function saveTheRename(atTarget: Held) {
+		arrange({
+			from: "v-8",
+			atBase: { "ES1-ccgt": [0.1, 0.2, 0.3] },
+			atTarget,
+			afterSave: [GAS, SOLAR],
+			whileSaving: () =>
+				storeDraftFromAnotherTab([RENAME_CCGT], {
+					series: { generators: { p_max_pu: { "ES1-ccgt": { 1: "0.5" } } } },
+				}),
+		});
+		storeDraft([RENAME_CCGT]);
+		await renderComponentGrid();
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Save version…" }),
+		);
+		const save = within(
+			await screen.findByRole("dialog", { name: "Save a new version" }),
+		);
+		await userEvent.click(save.getByRole("button", { name: "Save version" }));
+		await screen.findByText("Saved v10.");
+	}
+
+	test("carries over on Re-apply when the series is as it was under the old name", async () => {
+		// Arrange
+		await saveTheRename({ "ES1-gas": [0.1, 0.2, 0.3] });
+
+		// Act
+		const dialog = await openRebase("v10");
+
+		// Assert
+		expect(
+			await dialog.findByRole("listitem", {
+				name: "Generator ES1-gas p_max_pu",
+			}),
+		).toHaveTextContent("carries over");
+	});
+
+	test("is flagged on Re-apply when the series changed since it was drafted under the old name", async () => {
+		// Arrange
+		await saveTheRename({ "ES1-gas": [0.4, 0.2, 0.6] });
+
+		// Act
+		const dialog = await openRebase("v10");
+
+		// Assert
+		expect(
+			await dialog.findByRole("listitem", {
+				name: "Generator ES1-gas p_max_pu",
+			}),
+		).toHaveTextContent("Changed in v10 since you started.");
+	});
 });

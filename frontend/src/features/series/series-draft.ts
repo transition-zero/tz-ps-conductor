@@ -18,10 +18,15 @@ export type SeriesValues = Record<
 	Record<string, Record<string, Float64Array>>
 >;
 
+// url token -> the draft's key -> the component's name at the draft's base, for a
+// component a save renamed while the series stayed on that base.
+export type BaseNames = Record<string, Record<string, string>>;
+
 export interface SeriesDraft {
 	baseVersion: string;
 	changes: SeriesChanges;
 	values?: SeriesValues;
+	baseNames?: BaseNames;
 }
 
 export interface CellEdit {
@@ -126,6 +131,7 @@ export function withValues(
 	const kept = withoutSeries(draft, type, attribute, component);
 	const held = kept?.values ?? {};
 	return {
+		...kept,
 		baseVersion: kept?.baseVersion ?? baseVersion,
 		changes: kept?.changes ?? {},
 		values: {
@@ -275,6 +281,9 @@ function nested(
 export const isSeriesChanges = (value: unknown): value is SeriesChanges =>
 	nested(value, 4, (cell) => typeof cell === "string");
 
+export const isBaseNames = (value: unknown): value is BaseNames =>
+	nested(value, 2, (name) => typeof name === "string");
+
 export const isSeriesValues = (value: unknown): value is SeriesValues =>
 	nested(
 		value,
@@ -289,6 +298,7 @@ export function isSeriesDraft(value: unknown): value is SeriesDraft {
 		isRecord(value) &&
 		typeof value.baseVersion === "string" &&
 		isSeriesChanges(value.changes) &&
-		(value.values === undefined || isSeriesValues(value.values))
+		(value.values === undefined || isSeriesValues(value.values)) &&
+		(value.baseNames === undefined || isBaseNames(value.baseNames))
 	);
 }
