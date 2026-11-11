@@ -15,7 +15,6 @@ from sqlalchemy import (
     Table,
     Update,
     and_,
-    exists,
     false,
     func,
     or_,
@@ -143,7 +142,9 @@ class RunStatements:
             # The correlated subquery names the jobs table as well, so the left side is
             # stated rather than inferred.
             .select_from(runs)
-            .join(latest_job, latest_job.c.job_id == self._build_latest_job_id_query())
+            .join(
+                latest_job, latest_job.c.job_id == self._build_latest_job_query(self._jobs.c.job_id)
+            )
             .where(*self._build_columns_naming(filter))
             .order_by(runs.c.sequence.desc())
         )
@@ -221,11 +222,11 @@ class RunStatements:
             .values(**values)
         )
 
-    def _build_latest_job_id_query(self) -> ScalarSelect[Any]:
-        """The id of the highest-sequence job of whichever runs row encloses this."""
+    def _build_latest_job_query(self, column: ColumnElement[Any]) -> ScalarSelect[Any]:
+        """``column`` of the highest-sequence job of whichever runs row encloses this."""
         jobs = self._jobs
         return (
-            select(jobs.c.job_id)
+            select(column)
             .where(jobs.c.run_id == self._runs.c.run_id)
             .order_by(jobs.c.sequence.desc())
             .limit(1)
@@ -248,10 +249,9 @@ class RunStatements:
             inside = (self._build_columns_inside(span) for span in filter.spans)
             columns.append(or_(false(), *inside))
         if filter.is_in_flight:
-            jobs = self._jobs
-            columns.append(
-                exists().where(jobs.c.run_id == runs.c.run_id, jobs.c.status.in_(LIVE_STATUSES))
-            )
+            # A subquery, not the latest_job join: the count query has no such join.
+            latest_status = self._build_latest_job_query(self._jobs.c.status)
+            columns.append(latest_status.in_(LIVE_STATUSES))
         return columns
 
     def _build_columns_inside(self, span: RunNameSpan) -> ColumnElement[bool]:

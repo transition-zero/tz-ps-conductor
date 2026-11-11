@@ -60,7 +60,7 @@ class RunFilter(BaseModel):
     """Each field given narrows the runs to those whose network matches it; a field left
     None narrows nothing, so a filter naming a network but no project matches that name in
     every project. ``spans`` keeps the runs inside any one of them, so an empty tuple
-    keeps none. ``is_in_flight`` keeps the runs with a job not yet ended."""
+    keeps none. ``is_in_flight`` keeps the runs whose latest job has not ended."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

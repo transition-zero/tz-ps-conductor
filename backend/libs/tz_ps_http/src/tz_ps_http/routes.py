@@ -29,7 +29,6 @@ from tz_ps_datawarehouse import (
     WorkflowRunFilter,
     WorkflowRunStore,
 )
-from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
 from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
 from tz_ps_models import (
     RESULTS_RUN_ID,
@@ -54,7 +53,6 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     NetworkImport,
-    NetworkKey,
     NetworkNoSeries,
     NetworkRecord,
     NetworkRef,
@@ -543,12 +541,13 @@ def list_all_networks(
     )
     if sort is schemas.NetworkSort.LAST_UPDATED_FIRST:
         by_key.sort(key=lambda record: record.version.created_at, reverse=True)
-    unfinished = _read_unfinished_run_statuses(runner)
+    page = by_key[offset : offset + limit]
+    unfinished = {
+        key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
+        for key, status in runner.read_unfinished_run_statuses(page).items()
+    }
     return schemas.NetworkSummaryPage(
-        items=[
-            _build_network_summary(record, unfinished.get(record.key))
-            for record in by_key[offset : offset + limit]
-        ],
+        items=[_build_network_summary(record, unfinished.get(record.key)) for record in page],
         total=len(by_key),
         limit=limit,
         offset=offset,
@@ -1672,35 +1671,6 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         derived_values=[_build_derived_value_resource(held) for held in record.derived_values],
         component_counts=_count_components_by_url_token(record),
     )
-
-
-def _read_unfinished_run_statuses(
-    runner: Runner,
-) -> dict[NetworkKey, schemas.UnfinishedRunStatus]:
-    """Only a network whose latest run is unfinished, the run ``list_runs`` with
-    ``limit=1`` answers for it, so the two never disagree."""
-    unfinished = runner.list_runs(RunFilter(is_in_flight=True))
-    if not unfinished:
-        return {}
-    project_aliases = runner.projects.list_aliases()
-    network_aliases = runner.networks.list_aliases()
-    keys: set[NetworkKey] = set()
-    for view in unfinished:
-        if isinstance(view.run.input, StoredVersionInput):
-            network = view.run.input.network
-            key = NetworkKey(project=network.project, name=network.name)
-            moved = find_current_key(
-                project_aliases, network_aliases, key, as_of=view.run.created_at
-            )
-            keys.add(moved or key)
-    statuses: dict[NetworkKey, schemas.UnfinishedRunStatus] = {}
-    for key in keys:
-        spans = list_name_spans(project_aliases, network_aliases, key.project, key.name)
-        [latest] = runner.list_runs(RunFilter(spans=tuple(spans)), limit=1)
-        status = _UNFINISHED_RUN_STATUS_BY_JOB_STATUS.get(latest.latest_attempt.status)
-        if status is not None:
-            statuses[key] = status
-    return statuses
 
 
 _UNFINISHED_RUN_STATUS_BY_JOB_STATUS = {

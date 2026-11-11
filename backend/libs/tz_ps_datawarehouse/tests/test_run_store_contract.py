@@ -315,6 +315,23 @@ def test_in_flight_keeps_the_queued_and_running_runs_and_the_count_agrees(
     assert counted == 2
 
 
+def test_in_flight_leaves_out_a_run_whose_older_job_is_live_and_latest_has_ended(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    submitted = run_store.submit(_request_for(BASELINE))
+    retry = run_store.create_job(submitted.run_id)
+    run_store.record_outcome(retry, Outcome.build_failure(FailureReason.SOLVER_ERROR))
+
+    # Act
+    listed = run_store.list(RunFilter(is_in_flight=True))
+    counted = run_store.read_count(RunFilter(is_in_flight=True))
+
+    # Assert
+    assert listed == []
+    assert counted == 0
+
+
 def test_no_spans_keep_no_runs(run_store: RunStore) -> None:
     # Arrange
     run_store.submit(_request_for(BASELINE))

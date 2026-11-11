@@ -141,8 +141,8 @@ Feature: Listing networks and projects by when they were last updated
       | versioned   |
       | unversioned |
 
-  Scenario: A listed network says its latest run is unfinished, under the name it has now
-    Given a running API whose runs wait in the queue
+  Scenario Outline: A listed network says its latest run is unfinished, under the name it has now, on a <backend> warehouse
+    Given a running API whose runs wait in the queue against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components
     And project "acme" holds network "expansion"
     When a run is submitted for "acme"/"baseline"
@@ -153,8 +153,27 @@ Feature: Listing networks and projects by when they were last updated
     And listed network "zenith"/"baseline" was last solved as "not_run"
     And listed network "zenith"/"expansion" has no unfinished run
 
-  Scenario: A listed network whose latest run has ended has no unfinished run, though an earlier one waits
-    Given a running API whose runs wait in the queue
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario Outline: A listed network says its latest run is running once it starts solving on a <backend> warehouse
+    Given a running API whose runs wait in the queue against an empty <backend> warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run starts solving
+    And every network is listed
+    Then the API answers 200
+    And listed network "acme"/"baseline" has an unfinished run that is "running"
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario Outline: A listed network whose latest run has ended has no unfinished run, though an earlier one waits, on a <backend> warehouse
+    Given a running API whose runs wait in the queue against an empty <backend> warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And a second run is submitted for "acme"/"baseline"
@@ -162,3 +181,24 @@ Feature: Listing networks and projects by when they were last updated
     And every network is listed
     Then the API answers 200
     And listed network "acme"/"baseline" has no unfinished run
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario Outline: A network made under the name of a deleted one has no unfinished run of the deleted one's on a <backend> warehouse
+    Given a running API whose runs wait in the queue against an empty <backend> warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And network "baseline" of "acme" is deleted
+    And the clock passes a whole second
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And every network is listed
+    Then the API answers 200
+    And listed network "acme"/"baseline" has no unfinished run
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |

@@ -33,7 +33,7 @@ from tz_ps_runner import HandoverSpace, Runner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tests.steps.api_client import SNAPSHOT, build_client, get, network_url, post
+from tests.steps.api_client import SNAPSHOT, build_client, get, network_url, post, use_storage
 from tests.steps.api_lifecycle import (
     LifecycleContext,
     _body,
@@ -133,6 +133,26 @@ def _(
     run_store: DurableRunStore,
 ) -> None:
     _start_with_runner(lifecycle_context, run_submission_context, _build_queueing_runner(run_store))
+
+
+@given(
+    parsers.parse("a running API whose runs wait in the queue against an empty {backend} warehouse")
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    run_submission_context: RunSubmissionContext,
+    run_store: DurableRunStore,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+    backend: str,
+) -> None:
+    use_storage(monkeypatch, storage_by_backend[backend])
+    _start_with_runner(lifecycle_context, run_submission_context, _build_queueing_runner(run_store))
+
+
+@when("the run starts solving")
+def _(lifecycle_context: LifecycleContext, run_store: DurableRunStore) -> None:
+    run_store.mark_running(run_store.get_latest_job(lifecycle_context.run_id).job_id)
 
 
 @given("a running API whose runs wait in the queue, on a store that can complete one")
