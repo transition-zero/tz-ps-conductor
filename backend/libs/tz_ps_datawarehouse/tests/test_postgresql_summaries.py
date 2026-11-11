@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
 from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import build_summary_page_query
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import NetworkModel, NetworkOrder, ProjectModel
 
 PAGE_SIZE = 6
@@ -35,7 +36,7 @@ def postgresql_networks(postgresql_url: str, tmp_path: Path) -> Iterator[Warehou
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=postgresql_url,
+            warehouse_settings=PostgresqlSettings(url=postgresql_url),
             root_path=str(tmp_path),
         )
     )

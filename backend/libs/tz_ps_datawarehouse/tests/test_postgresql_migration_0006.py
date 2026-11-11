@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_workflow_run_store
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import WorkflowRunRequest
 
 _REVISION_BEFORE_THE_PROJECT = "0005"
@@ -65,7 +66,9 @@ def _insert_workflow_run_at_0005(url: str) -> None:
 
 
 def _build_storage(url: str) -> StorageConfig:
-    return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+    return StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_settings=PostgresqlSettings(url=url)
+    )
 
 
 def test_a_run_from_before_the_project_names_no_project_and_no_workflow(

@@ -342,8 +342,7 @@ port.
 
 ### PostgreSQL
 
-One migration, `0010`, after `main`'s `0009`. #1513 also adds 0007 and 0008, so the branch
-that merges second renumbers.
+One migration, `0012`, after the `0010` and `0011` that #1513 added.
 
 - **`network.current_created_at timestamptz NOT NULL`.** It is the current version's
   `created_at`. Each statement that sets `current_version_number` sets it too, such as

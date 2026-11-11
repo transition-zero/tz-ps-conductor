@@ -67,19 +67,12 @@ class TakeOver:
     def _submit_unowned_runs(self, since: float) -> None:
         if self.workflow_runs is None:
             return
-        for run in self._list_unowned_runs(since):
+        for run in self.workflow_run_store.list_unowned_runs(since):
             try:
                 self._submit_unowned_run(self.workflow_runs, run)
             except Exception:
                 # One run must not stop this process from taking over the others.
                 logger.exception("could not take over workflow run %r", run.run_id)
-
-    def _list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
-        """The store filters by a read of the beats made before the runs are read, so the
-        beats are read again after it."""
-        runs = self.workflow_run_store.list_unowned_runs(self._list_live_executor_ids(since))
-        live = self._list_live_executor_ids(since)
-        return [run for run in runs if run.executor_id not in live]
 
     def _submit_unowned_run(self, workflow_runs: WorkflowRuns, run: WorkflowRunRecord) -> None:
         missing = workflow_runs.find_missing_step_package(run.run_id)

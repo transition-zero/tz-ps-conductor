@@ -481,9 +481,14 @@ test("a folder chosen back to the default removes it from the document", async (
 	expect(readConfig()).toEqual({});
 });
 
-test("turning version history off removes the git path", async () => {
+test("turning version history off removes the warehouse settings", async () => {
 	// Arrange
-	writeConfig({ storage: { git_path: "/opt/git/bin/git", other: 1 } });
+	writeConfig({
+		storage: {
+			warehouse_settings: { git_path: "/opt/git/bin/git" },
+			other: 1,
+		},
+	});
 	const { controller } = control();
 
 	// Act
@@ -800,20 +805,26 @@ test("refuses a git program path that is not a program, before saving", async ()
 	const { controller, calls } = control();
 
 	// Act
-	const found = controller.check({ "storage.git_path": program });
-	const missing = await controller.saveNow({
-		"storage.git_path": path.join(scratch, "gti"),
+	const found = controller.check({
+		"storage.warehouse_settings.git_path": program,
 	});
-	const plain = controller.check({ "storage.git_path": notProgram });
+	const missing = await controller.saveNow({
+		"storage.warehouse_settings.git_path": path.join(scratch, "gti"),
+	});
+	const plain = controller.check({
+		"storage.warehouse_settings.git_path": notProgram,
+	});
 
 	// Assert
 	expect(found.errors).toEqual({});
 	expect(missing).toEqual({
 		outcome: "invalid",
-		errors: { "storage.git_path": "No program at this path" },
+		errors: {
+			"storage.warehouse_settings.git_path": "No program at this path",
+		},
 	});
 	expect(plain.errors).toEqual({
-		"storage.git_path": "No program at this path",
+		"storage.warehouse_settings.git_path": "No program at this path",
 	});
 	expect(calls).toEqual([]);
 });
@@ -831,7 +842,7 @@ test("refuses version history turned on with no git, and leaves the backend's ow
 
 	// Assert
 	expect(turnedOn.errors).toEqual({
-		"storage.git_path":
+		"storage.warehouse_settings.git_path":
 			"Git is not installed. Install git, or choose the program.",
 	});
 	expect(untouched.errors).toEqual({});

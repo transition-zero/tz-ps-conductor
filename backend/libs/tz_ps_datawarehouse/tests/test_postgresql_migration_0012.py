@@ -1,4 +1,4 @@
-"""Revision 0010 gives a network the time of its current version, and each save keeps it."""
+"""Revision 0012 gives a network the time of its current version, and each save keeps it."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
@@ -31,7 +32,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.types import NetworkStatus
 
-_REVISION_BEFORE_THE_COLUMN = "0009"
+_REVISION_BEFORE_THE_COLUMN = "0011"
 
 _PROJECT = "acme"
 _NETWORK = "baseline"
@@ -42,17 +43,17 @@ _THIRD_OF_JANUARY = "2026-01-03T00:00:00+00:00"
 _FIRST_OF_JANUARY = "2026-01-01T00:00:00+00:00"
 _SECOND_OF_JANUARY = "2026-01-02T00:00:00+00:00"
 
-_INSERT_NETWORK_AT_0009 = """
+_INSERT_NETWORK_AT_0011 = """
 INSERT INTO network (project_id, name, created_at, current_version_number, last_version_number)
 SELECT project_id, 'baseline', '2026-01-01T00:00:00+00:00', 2, 3 FROM project WHERE name = ''
 """
 
-_INSERT_KEYFRAME_AT_0009 = (
+_INSERT_KEYFRAME_AT_0011 = (
     "INSERT INTO keyframe (network_id, version_number) "
     "SELECT network_id, 1 FROM network WHERE name = 'baseline'"
 )
 
-_INSERT_VERSION_AT_0009 = """
+_INSERT_VERSION_AT_0011 = """
 INSERT INTO version (
     network_id, version_number, ancestors, title, created_at, last_accessed_at, status,
     framework_name, network_description, metadata, timesteps, constraints, derived_values,
@@ -117,13 +118,13 @@ def _downgrade_to_the_revision_before_the_column(connection: Connection) -> None
 def _insert_a_network_whose_current_version_is_the_second_of_three(url: str) -> None:
     async def insert(connection: AsyncConnection) -> None:
         await connection.run_sync(_upgrade_to_the_revision_before_the_column)
-        await connection.execute(text(_INSERT_NETWORK_AT_0009))
-        await connection.execute(text(_INSERT_KEYFRAME_AT_0009))
+        await connection.execute(text(_INSERT_NETWORK_AT_0011))
+        await connection.execute(text(_INSERT_KEYFRAME_AT_0011))
         for number, created_at in enumerate(
             (_FIRST_OF_JANUARY, _SECOND_OF_JANUARY, _THIRD_OF_JANUARY), start=1
         ):
             await connection.execute(
-                text(_INSERT_VERSION_AT_0009),
+                text(_INSERT_VERSION_AT_0011),
                 {"number": number, "created_at": datetime.fromisoformat(created_at)},
             )
 
@@ -131,7 +132,9 @@ def _insert_a_network_whose_current_version_is_the_second_of_three(url: str) -> 
 
 
 def _build_storage(url: str) -> StorageConfig:
-    return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+    return StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_settings=PostgresqlSettings(url=url)
+    )
 
 
 def _build_network() -> NetworkModel:
@@ -155,7 +158,7 @@ def _read_the_current_pair(url: str, read_postgresql: Callable[..., list[Any]]) 
     return stored, version
 
 
-def test_0010_backfills_each_network_from_its_current_version(
+def test_0012_backfills_each_network_from_its_current_version(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
     # Arrange
@@ -232,7 +235,7 @@ def test_a_run_version_that_loses_its_race_leaves_current_created_at(
     assert (stored_after, stored_after == before) == (current, True)
 
 
-def test_0010_creates_the_four_indexes_with_their_collation_and_expression(
+def test_0012_creates_the_four_indexes_with_their_collation_and_expression(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
     # Arrange
@@ -250,7 +253,7 @@ def test_0010_creates_the_four_indexes_with_their_collation_and_expression(
     assert "'_unassigned'" in definitions["ix_project_sort_name_c"]
 
 
-def test_0010_downgrade_drops_the_column(
+def test_0012_downgrade_drops_the_column(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
     # Arrange

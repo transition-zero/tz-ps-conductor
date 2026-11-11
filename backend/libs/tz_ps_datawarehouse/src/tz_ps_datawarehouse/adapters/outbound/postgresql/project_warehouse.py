@@ -12,6 +12,9 @@ from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecor
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
+from tz_ps_datawarehouse.adapters.outbound.postgresql._deleted_networks import (
+    build_hide_statement,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
     UNIQUE_VIOLATION,
@@ -117,7 +120,8 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
         async with self._engine.begin() as connection:
             project_id = await _lock_project(connection, name)
             if cascade:
-                await connection.execute(delete(NETWORK).where(NETWORK.c.project_id == project_id))
+                hide = build_hide_statement().where(NETWORK.c.project_id == project_id)
+                await connection.execute(hide)
             await _validate_holds_no_networks(connection, name, project_id)
             await connection.execute(delete(PROJECT).where(PROJECT.c.project_id == project_id))
         logger.info("deleted project %r", name)

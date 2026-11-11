@@ -21,6 +21,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     build_engine,
     build_migration_config,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 
 _REVISION_BEFORE_THE_ALGORITHM = "0008"
 
@@ -79,7 +80,9 @@ def _insert_runs_at_0008(url: str) -> None:
 
 
 def _build_storage(url: str) -> StorageConfig:
-    return StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+    return StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_settings=PostgresqlSettings(url=url)
+    )
 
 
 def test_a_run_from_before_reads_its_method_as_algorithm(postgresql_url: str) -> None:
