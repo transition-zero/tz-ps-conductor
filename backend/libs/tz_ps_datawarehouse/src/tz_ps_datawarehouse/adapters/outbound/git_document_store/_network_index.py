@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import time
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
 INDEX_FILE_NAME = "warehouse-index.sqlite"
 SCHEMA_VERSION = 1
 BUSY_TIMEOUT_SECONDS = 30.0
+_BUSY_RETRY_SECONDS = 0.01
 
 _CREATE_STATEMENTS = (
     """
@@ -135,7 +137,7 @@ class NetworkIndex:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_SECONDS, isolation_level=None)
         try:
-            connection.execute("PRAGMA journal_mode=WAL")
+            _write_wal_mode(connection)
             connection.execute("BEGIN IMMEDIATE")
             is_current = _read_schema_version(connection) == SCHEMA_VERSION
             if not is_current:
@@ -153,6 +155,18 @@ class NetworkIndex:
                 yield connection
         finally:
             connection.close()
+
+
+def _write_wal_mode(connection: sqlite3.Connection) -> None:
+    """SQLite answers a busy journal-mode change at once, without the busy timeout."""
+    deadline = time.monotonic() + BUSY_TIMEOUT_SECONDS
+    while connection.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.OperationalError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(_BUSY_RETRY_SECONDS)
 
 
 def _read_schema_version(connection: sqlite3.Connection) -> int:
