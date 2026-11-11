@@ -130,7 +130,7 @@ def _read_stored_opex(model: NetworkModel, component_type: str) -> list[float]:
         run_values=ObjectKey("out/run_values.parquet"),
     )
     solved = PyPSASolver(SolverDependencies(object_store=store)).solve(
-        SolveRequest("run-1", {}, source, output)
+        SolveRequest("run-1", {}, source, output, method="optimize")
     )
     with open_connection(solved, None) as connection:
         rows = connection.execute(
