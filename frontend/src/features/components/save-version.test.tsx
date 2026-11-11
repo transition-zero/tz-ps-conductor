@@ -916,6 +916,7 @@ describe("the series in the one draft", () => {
 		expect(
 			dialog.getByText("Nothing was saved. Your draft is kept."),
 		).toBeInTheDocument();
+		expect(dialog.queryByRole("alert")).toBeNull();
 		expect(storedDraft()).toEqual({
 			baseVersion: "v-8",
 			entries: [RENAME_CCGT],

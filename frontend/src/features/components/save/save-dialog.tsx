@@ -479,28 +479,29 @@ export function SaveVersionDialog({
 						<p>{outcome.message}</p>
 					</Alert>
 				)}
-				{outcome?.kind === "refused" && (
-					<Alert variant="destructive" className="gap-1">
-						{outcome.refusals.map((refusal) => (
-							<div
-								key={`${entryId(refusal.entry)}-${refusal.field}-${refusal.message}`}
-							>
-								<p className="font-medium">
-									{refusal.operation !== undefined &&
-										`operations[${refusal.operation}] · `}
-									{typeNameOf(typeNames, refusal.entry.type)}{" "}
-									{refusal.entry.name}
-								</p>
-								<p className="font-mono text-xs">
-									{refusal.field === undefined
-										? refusal.message
-										: `${refusal.field}: ${refusal.message}`}
-								</p>
-							</div>
-						))}
-						{outcome.form !== undefined && <p>{outcome.form}</p>}
-					</Alert>
-				)}
+				{outcome?.kind === "refused" &&
+					(outcome.refusals.length > 0 || outcome.form !== undefined) && (
+						<Alert variant="destructive" className="gap-1">
+							{outcome.refusals.map((refusal) => (
+								<div
+									key={`${entryId(refusal.entry)}-${refusal.field}-${refusal.message}`}
+								>
+									<p className="font-medium">
+										{refusal.operation !== undefined &&
+											`operations[${refusal.operation}] · `}
+										{typeNameOf(typeNames, refusal.entry.type)}{" "}
+										{refusal.entry.name}
+									</p>
+									<p className="font-mono text-xs">
+										{refusal.field === undefined
+											? refusal.message
+											: `${refusal.field}: ${refusal.message}`}
+									</p>
+								</div>
+							))}
+							{outcome.form !== undefined && <p>{outcome.form}</p>}
+						</Alert>
+					)}
 				<div className="flex flex-col gap-1.5">
 					<Label htmlFor="version-title">Title</Label>
 					<FieldControl error={titleProblem}>
