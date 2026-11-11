@@ -69,7 +69,7 @@ function DialogContent({
 							/>
 						}
 					>
-						<XIcon />
+						<XIcon className="size-3.5" strokeWidth={1.75} />
 						<span className="sr-only">{t`Close`}</span>
 					</DialogPrimitive.Close>
 				)}

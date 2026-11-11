@@ -358,9 +358,10 @@ function SolveForm({
 						: t`Reading the solve options…`}
 				</p>
 			) : (
-				// The first field's label sits above its border, inside the scroll area.
-				<ScrollArea className="-mt-2 flex max-h-dialog-body min-h-0 flex-col">
-					<div className="flex flex-col gap-5 pt-2">
+				// The first field's label sits above its border, and the scrollbar beside the
+				// fields, both inside the scroll area.
+				<ScrollArea className="-mt-2 -me-4 flex max-h-dialog-body min-h-0 flex-col">
+					<div className="flex flex-col gap-5 pe-4 pt-2">
 						{alert !== undefined && (
 							<p
 								role="alert"
