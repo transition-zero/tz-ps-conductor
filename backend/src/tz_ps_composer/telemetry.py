@@ -241,9 +241,9 @@ _SEVERITY_BY_LEVEL = (
 
 
 class _LogExportHandler(logging.Handler):
-    """Emits each record through ``provider``, with the ids of ``set_log_context`` as
-    ``request.id``, ``run.id`` and ``job.id``. A record forwarded from a solve process
-    brings the ids it was made under as ``log_context``, and keeps them."""
+    """Emits each record through ``provider``, with each id of ``set_log_context`` as
+    ``<name>.id``, such as ``run.id``. A record forwarded from a solve process brings the ids
+    it was made under as ``log_context``, and keeps them."""
 
     def __init__(self, provider: LoggerProvider) -> None:
         super().__init__()
