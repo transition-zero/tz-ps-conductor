@@ -394,6 +394,10 @@ class _Warehouses(NamedTuple):
     """Leaves the stored document of a network unreadable. None for a backend that stores
     rows, not documents."""
 
+    overwrite_a_network_document: Callable[[NetworkKey, Any], None] | None = None
+    """Stores the given JSON value as a network's document. None for a backend that stores
+    rows, not documents."""
+
     update_index: Callable[[], None] = lambda: None
     """Brings git's index file in step with a ref moved outside the warehouse, which its
     project counts read as they stand."""
@@ -407,6 +411,7 @@ def _json_warehouses(root: Path) -> _Warehouses:
         keeps_every_version=False,
         records_a_rename_version=False,
         corrupt_a_network=partial(_corrupt_a_json_network, root),
+        overwrite_a_network_document=partial(_overwrite_a_json_network_document, root),
     )
 
 
@@ -414,12 +419,25 @@ def _corrupt_a_json_network(root: Path, key: NetworkKey) -> None:
     build_network_record_path(root, key.project, key.name).write_text("{")
 
 
+def _overwrite_a_json_network_document(root: Path, key: NetworkKey, document: Any) -> None:
+    path = build_network_record_path(root, key.project, key.name)
+    path.write_text(json.dumps({**json.loads(path.read_text()), "network": document}))
+
+
 def _corrupt_a_git_network(root: Path, key: NetworkKey) -> None:
+    _commit_a_git_network_blob(root, key, b"{")
+
+
+def _overwrite_a_git_network_document(root: Path, key: NetworkKey, document: Any) -> None:
+    _commit_a_git_network_blob(root, key, json.dumps(document).encode())
+
+
+def _commit_a_git_network_blob(root: Path, key: NetworkKey, blob: bytes) -> None:
     project_segment, name_segment = encode_project_segment(key.project), encode_segment(key.name)
     ref = GitJsonNetworkWarehouse.build_network_current_ref(project_segment, name_segment)
     parent = _git.find_ref_sha(root, ref)
     assert parent is not None
-    tree = _git.write_tree(root, {f"{name_segment}.json": _git.write_object(root, b"{")})
+    tree = _git.write_tree(root, {f"{name_segment}.json": _git.write_object(root, blob)})
     commit = _git.commit_tree(root, tree, parent, "corrupt", "", 2)
     _git.update_refs(root, [_git.RefUpdate(ref, commit, parent)])
 
@@ -432,6 +450,7 @@ def _git_warehouses(root: Path) -> _Warehouses:
         keeps_every_version=True,
         records_a_rename_version=True,
         corrupt_a_network=partial(_corrupt_a_git_network, root),
+        overwrite_a_network_document=partial(_overwrite_a_git_network_document, root),
         update_index=networks.update_index,
     )
 
@@ -544,6 +563,15 @@ def corrupt_a_network(_both_warehouses: _Warehouses) -> Callable[[NetworkKey], N
     if _both_warehouses.corrupt_a_network is None:
         pytest.skip("this backend stores rows, not documents")
     return _both_warehouses.corrupt_a_network
+
+
+@pytest.fixture()
+def overwrite_a_network_document(
+    _both_warehouses: _Warehouses,
+) -> Callable[[NetworkKey, Any], None]:
+    if _both_warehouses.overwrite_a_network_document is None:
+        pytest.skip("this backend stores rows, not documents")
+    return _both_warehouses.overwrite_a_network_document
 
 
 @pytest.fixture()

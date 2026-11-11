@@ -161,6 +161,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     build_unsplit_record,
     find_run_values_name,
     parse_authoring_step,
+    read_network_document,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -344,7 +345,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with record_lock(path):
             payload = StoredNetwork.payload_in(path)
             try:
-                document = payload["network"]
+                document = read_network_document(payload)
                 created_at = datetime.fromisoformat(payload["created_at"])
                 return build_record(
                     document,

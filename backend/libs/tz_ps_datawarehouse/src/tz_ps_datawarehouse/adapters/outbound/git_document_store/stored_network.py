@@ -237,14 +237,28 @@ def build_summary(
     )
 
 
+def read_network_document(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Raises KeyError/TypeError as ``build_record`` does."""
+    return _require_mapping(payload["network"], "network")
+
+
 def _count_components_by_type(document: Mapping[str, Any]) -> dict[str, int]:
+    components = (
+        _require_mapping(entry, "component") for entry in document.get("components") or ()
+    )
     return dict(
         Counter(
             str(component["component_type"])
-            for component in document.get("components") or ()
+            for component in components
             if component.get("component_type")
         )
     )
+
+
+def _require_mapping(value: Any, subject: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise TypeError(f"a stored {subject} must be a JSON object, not {type(value).__name__}")
+    return value
 
 
 def find_run_values_name(payload: dict[str, Any]) -> str | None:

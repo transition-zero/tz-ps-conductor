@@ -2650,3 +2650,41 @@ def test_list_summaries_leaves_out_an_unreadable_network(
         record.levelno == logging.WARNING and "left network" in record.getMessage()
         for record in caplog.records
     )
+
+
+MALFORMED_BASELINE_DOCUMENTS = [
+    pytest.param(None, id="null-network"),
+    pytest.param(
+        {"project_name": "acme", "name": "baseline", "framework_name": "pypsa", "components": [1]},
+        id="number-component",
+    ),
+    pytest.param(
+        {
+            "project_name": "acme",
+            "name": "baseline",
+            "framework_name": "pypsa",
+            "components": ["x"],
+        },
+        id="string-component",
+    ),
+]
+
+
+@pytest.mark.parametrize("document", MALFORMED_BASELINE_DOCUMENTS)
+def test_list_summaries_leaves_out_a_malformed_network(
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    overwrite_a_network_document: Callable[[NetworkKey, Any], None],
+    document: Any,
+) -> None:
+    # Arrange
+    tools = _Tools(networks, projects, lambda run_id: None, lambda **_: None, False)
+    _add_network(tools, "acme", "baseline")
+    _add_network(tools, "acme", "central")
+    overwrite_a_network_document(NetworkKey("acme", "baseline"), document)
+
+    # Act
+    page = networks.list_summaries(limit=100)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey("acme", "central")]

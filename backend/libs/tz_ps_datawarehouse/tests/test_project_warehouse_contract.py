@@ -981,3 +981,39 @@ def test_project_count_leaves_out_an_unreadable_network(
 
     # Assert
     assert found.network_count == 1
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        pytest.param(None, id="null-network"),
+        pytest.param(
+            {
+                "project_name": "acme",
+                "name": "baseline",
+                "framework_name": "pypsa",
+                "components": [1],
+            },
+            id="number-component",
+        ),
+    ],
+)
+def test_project_count_leaves_out_a_malformed_network(
+    projects: ProjectWarehouse,
+    networks: NetworkWarehouse,
+    overwrite_a_network_document: Callable[[NetworkKey, Any], None],
+    update_index: Callable[[], None],
+    document: Any,
+) -> None:
+    # Arrange
+    projects.create(ProjectModel(name="acme"))
+    networks.add(_network("acme", "baseline"), "create network")
+    networks.add(_network("acme", "central"), "create network")
+    overwrite_a_network_document(NetworkKey("acme", "baseline"), document)
+    update_index()
+
+    # Act
+    found = projects.get("acme")
+
+    # Assert
+    assert found.network_count == 1
