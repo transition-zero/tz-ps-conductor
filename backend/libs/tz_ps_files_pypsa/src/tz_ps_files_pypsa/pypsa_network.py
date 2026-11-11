@@ -7,6 +7,11 @@ from tz_ps_models import ComponentModel, NetworkModel, Parameter
 from tz_ps_models.parameter import ValueKind
 
 
+class UnexportableValueKindError(ValueError):
+    def __init__(self, value_kind: object) -> None:
+        super().__init__(f"no export for value kind {value_kind!r}")
+
+
 def build_pypsa_network(model: NetworkModel) -> pypsa.Network:
     """Build a pypsa.Network from the canonical NetworkModel (the inverse of import)."""
     network = pypsa.Network()
@@ -46,4 +51,4 @@ def _build_pypsa_value(parameter: Parameter) -> Any:
         case _:
             # Matched on the kind rather than defaulting to a series, so a kind
             # added later fails here instead of being silently mis-read.
-            raise ValueError(f"no export for value kind {parameter.value_kind!r}")
+            raise UnexportableValueKindError(parameter.value_kind)

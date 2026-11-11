@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
-from tz_ps_files_pypsa.pypsa_network import build_pypsa_network
+from tz_ps_files_pypsa.pypsa_network import UnexportableValueKindError, build_pypsa_network
 from tz_ps_models import ComponentKey, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 
@@ -143,7 +143,7 @@ class TestExportingACurve:
         # here rather than being sent as a list and read as a series.
         from tz_ps_files_pypsa.pypsa_network import _build_pypsa_arguments
 
-        with pytest.raises(ValueError, match="no export for value kind"):
+        with pytest.raises(UnexportableValueKindError, match="no export for value kind"):
             # Deliberately not a ComponentModel: the point is a kind no model
             # can hold yet, which only a stand-in can carry.
             _build_pypsa_arguments(_HoldingAnUnknownKind())  # type: ignore[arg-type]
