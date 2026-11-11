@@ -42,7 +42,7 @@ from tests.steps.api_lifecycle import (
     _stub_runner,
     _with_output,
 )
-from tz_ps_composer.dependencies import get_config, get_warehouse
+from tz_ps_composer.dependencies import get_config, get_persistence, get_warehouse
 
 
 @dataclass
@@ -141,18 +141,20 @@ def _(
 def _(
     lifecycle_context: LifecycleContext,
     run_submission_context: RunSubmissionContext,
-    run_store: DurableRunStore,
     monkeypatch: pytest.MonkeyPatch,
     storage_by_backend: dict[str, dict[str, str]],
     backend: str,
 ) -> None:
     use_storage(monkeypatch, storage_by_backend[backend])
-    _start_with_runner(lifecycle_context, run_submission_context, _build_queueing_runner(run_store))
+    runner = _build_queueing_runner(get_persistence().run_store)
+    _start_with_runner(lifecycle_context, run_submission_context, runner)
 
 
 @when("the run starts solving")
-def _(lifecycle_context: LifecycleContext, run_store: DurableRunStore) -> None:
-    run_store.mark_running(run_store.get_latest_job(lifecycle_context.run_id).job_id)
+def _(lifecycle_context: LifecycleContext, run_submission_context: RunSubmissionContext) -> None:
+    assert run_submission_context.runner is not None
+    runs = run_submission_context.runner.runs
+    runs.mark_running(runs.get_latest_job(lifecycle_context.run_id).job_id)
 
 
 @given("a running API whose runs wait in the queue, on a store that can complete one")
