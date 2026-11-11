@@ -49,6 +49,10 @@ concrete demands it.
   are stale.
 - `vite dev` and `vite build` regenerate the route tree; `make routes` is for when
   neither has run.
+- **The TanStack devtools are opt-in:** `VITE_TANSTACK_DEVTOOLS=true` in `.env.local`
+  shows them in `dev`, so a fork's `dev` shows none, and no build carries them. No
+  `@tanstack/devtools-vite`: its dev server takes unauthenticated install commands on a
+  local port.
 
 ## Layer rules
 
