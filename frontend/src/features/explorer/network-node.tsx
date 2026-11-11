@@ -84,8 +84,12 @@ export function NetworkNode({
 						/>
 					}
 				>
-					<span className="min-w-0 break-words">{name}</span>
-					{draft !== undefined && <DraftDot />}
+					<span className="min-w-0 break-words">
+						{name}
+						{draft !== undefined && (
+							<DraftDot className="ms-1.5 inline-block align-middle" />
+						)}
+					</span>
 				</SidebarMenuSubButton>
 				<TreeCount count={total} one="component" className="shrink-0 ps-1" />
 				<span className="grid size-6 shrink-0 place-items-center">
