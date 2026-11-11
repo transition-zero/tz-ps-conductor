@@ -33,8 +33,8 @@ export const recentRunsQueryOptions = () =>
 	);
 
 const DOT: Record<RunStatus, string> = {
-	queued: "bg-foreground-faint animate-pulse",
-	running: "bg-info animate-pulse",
+	queued: "bg-foreground-faint motion-safe:animate-pulse",
+	running: "bg-info motion-safe:animate-pulse",
 	succeeded: "bg-success",
 	failed: "bg-destructive",
 	cancelled: "bg-foreground-faint",

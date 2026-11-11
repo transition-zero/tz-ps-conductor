@@ -1,7 +1,6 @@
 import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import {
-	getGetProjectMockHandler,
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
@@ -9,7 +8,7 @@ import {
 	getGetRunResponseMock,
 	getListRunsMockHandler,
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	act,
@@ -229,7 +228,6 @@ test("an empty Unassigned project gets no card, and six projects are shown at mo
 
 test("clicking a project card opens the project's page", async () => {
 	// Arrange
-	server.use(getGetProjectMockHandler(project("gb")));
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 
 	// Act
@@ -244,9 +242,6 @@ test("clicking a project card opens the project's page", async () => {
 });
 
 test("the Unassigned project's page names it Unassigned", async () => {
-	// Arrange
-	server.use(getGetProjectMockHandler(project("_unassigned")));
-
 	// Act
 	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
 
@@ -254,6 +249,25 @@ test("the Unassigned project's page names it Unassigned", async () => {
 	expect(
 		await screen.findByRole("heading", { name: "Unassigned" }),
 	).toBeVisible();
+});
+
+test("while loading, Recent runs shows four placeholder cards and Projects three", async () => {
+	// Arrange
+	server.use(
+		http.get("*/runs", () => delay("infinite")),
+		http.get("*/projects", () => delay("infinite")),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const placeholders = async (name: string) =>
+		(await screen.findByRole("region", { name })).querySelectorAll(
+			"div[aria-hidden]",
+		).length;
+	expect(await placeholders("Recent runs")).toBe(4);
+	expect(await placeholders("Projects")).toBe(3);
 });
 
 test("a failed project read shows its detail in Projects alone", async () => {

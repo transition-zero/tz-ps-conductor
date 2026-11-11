@@ -44,7 +44,7 @@ export function HomeSection<TData>({
 								// biome-ignore lint/suspicious/noArrayIndexKey: placeholders have no identity
 								key={index}
 								aria-hidden
-								className="min-h-24 animate-pulse rounded-panel border bg-card"
+								className="min-h-24 motion-safe:animate-pulse rounded-panel border bg-card"
 							/>
 						))}
 				</div>
