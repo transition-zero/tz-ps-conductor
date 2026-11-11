@@ -13,6 +13,7 @@ import { useWriteNetworkConstraints } from "@tz-ps-composer/sdk/generated/networ
 import { getGetFrameworkQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useState } from "react";
 import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
+import { followVersion } from "#/features/components/draft/store";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
 import { ResultsOfRun } from "#/features/runs/results-of-run";
@@ -228,11 +229,12 @@ export function NetworkConstraints({
 				write={async (name) => {
 					const remaining = constraints.filter((one) => one.name !== name);
 					try {
-						await write.mutateAsync({
+						const written = await write.mutateAsync({
 							project: network.project,
 							name: network.name,
 							data: { constraints: remaining },
 						});
+						await followVersion(network.project, network.name, written);
 					} catch (error) {
 						const problem = readProblem(error);
 						if (problem?.status === 422 || problem?.status === 409) {

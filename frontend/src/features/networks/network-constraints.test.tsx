@@ -2,7 +2,9 @@ import type { Constraint } from "@tz-ps-composer/sdk/generated/model/constraint"
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
+import { act } from "react";
 import { expect, test } from "vitest";
+import { readDraft, writeDraft } from "#/features/components/draft/store";
 import { colouredText, expressionOf } from "#/test/expression";
 import { network, version } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -34,7 +36,10 @@ interface Sent {
 	body: unknown;
 }
 
-function serveConstraints(constraints: Constraint[] | undefined) {
+function serveConstraints(
+	constraints: Constraint[] | undefined,
+	parent = "v-7",
+) {
 	const state = {
 		network: network("Iberia 2035", "iberia-base", {
 			version_id: "v-7",
@@ -52,7 +57,9 @@ function serveConstraints(constraints: Constraint[] | undefined) {
 				version_id: "v-8",
 				constraints: body.constraints,
 			};
-			return HttpResponse.json(version(8, "Saved constraints"));
+			return HttpResponse.json(
+				version(8, "Saved constraints", { parent_version_id: parent }),
+			);
 		}),
 	);
 	return state;
@@ -526,4 +533,95 @@ test("each constraint's expression is coloured by class", async () => {
 		["attribute", "p"],
 		["value", "4000"],
 	]);
+});
+
+const EDIT = {
+	op: "update",
+	type: "generators",
+	name: "ES1-ccgt",
+	patch: { p_nom: 3600 },
+	before: { p_nom: 3300 },
+} as const;
+
+async function saveCap() {
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+	await fillDialog(dialog, { name: "Gas cap", expression: CAP.expression });
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved constraint Gas cap.");
+}
+
+test("a constraint save leaves a pending draft not stale, based on the new version", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+		}),
+	);
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
+	expect(within(bar).queryByText("STALE")).not.toBeInTheDocument();
+});
+
+test("a constraint save whose version has another parent than the draft's base leaves the draft stale", async () => {
+	// Arrange
+	serveConstraints([CHARGE], "v-6");
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+		}),
+	);
+
+	// Act
+	await saveCap();
+
+	// Assert
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(await within(bar).findByText("STALE")).toBeInTheDocument();
+	expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-7");
+});
+
+test("a constraint delete leaves a pending draft not stale, based on the new version", async () => {
+	// Arrange
+	serveConstraints([CHARGE, CAP]);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+		}),
+	);
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Gas cap" }),
+	);
+	const confirm = await screen.findByRole("alertdialog", {
+		name: "Delete Gas cap?",
+	});
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Delete constraint" }),
+	);
+	await screen.findByText("Deleted constraint Gas cap.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(within(bar).queryByText("STALE")).not.toBeInTheDocument();
 });

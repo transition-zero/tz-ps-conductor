@@ -471,6 +471,41 @@ export async function moveDraft(
 	);
 }
 
+// Moves each part of the draft that rests on the version's parent onto the version,
+// for a write that cannot clash with the draft's entries. Awaits the read, so the
+// move lands before the caller refetches the network.
+export async function followVersion(
+	project: string,
+	network: string,
+	version: { version_id: string; parent_version_id?: string | null },
+): Promise<void> {
+	const key = draftKey(project, network);
+	await load(key);
+	const { version_id: to, parent_version_id: parent } = version;
+	const record = loaded.get(key)?.record;
+	if (record === undefined || parent == null) {
+		return;
+	}
+	const component = componentPart(record);
+	const series = seriesPart(record);
+	if (component?.baseVersion !== parent && series?.baseVersion !== parent) {
+		return;
+	}
+	const follow = (base: string) => (base === parent ? to : base);
+	change(
+		key,
+		() =>
+			recordOf(
+				component && {
+					...component,
+					baseVersion: follow(component.baseVersion),
+				},
+				series && { ...series, baseVersion: follow(series.baseVersion) },
+			),
+		true,
+	);
+}
+
 // The whole draft, both parts, or undefined while it is read and when it is empty.
 export function readDraftRecord(
 	project: string,
