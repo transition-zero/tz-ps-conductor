@@ -39,7 +39,10 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    json_network_warehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
     NetworkMirror,
     ProjectMirror,
@@ -1336,29 +1339,28 @@ class TestVersionIdMatchesTheModelItWasReadWith:
 
 @contextmanager
 def _every_version_info_held(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ABlockedWrite]:
-    """Stop the first reader inside _version_info, which reads a version_id from
-    the record file - separately from the content read it must be paired with.
-    Only the first call blocks, so the racing writer's own reads and writes proceed
-    normally; released on the way out, so a failing assertion does not leave the
-    reader waiting.
+    """Stop the first reader where it builds the version info, after its content read,
+    since the version_id must come from that same read. Only the first call blocks, so
+    the racing writer's own reads and writes proceed normally; released on the way out,
+    so a failing assertion does not leave the reader waiting.
 
-    Patches the method rather than Path.stat directly: Path.exists() (used by the
+    Patches the function rather than Path.stat directly: Path.exists() (used by the
     lock acquisition every read and write starts with) calls Path.stat() too, so
     blocking there stops a caller before it ever takes the lock this is meant to
     check the scope of.
     """
     blocked = _ABlockedWrite(threading.Event(), threading.Event())
-    real_version_info = JsonNetworkWarehouse._build_version_info
+    real_version_info = json_network_warehouse._build_version_info_in
 
     def blocking_version_info(
-        self: JsonNetworkWarehouse, path: Path, created_at: datetime, status: NetworkStatus
+        payload: dict[str, Any], path: Path, created_at: datetime, status: NetworkStatus
     ) -> VersionInfo:
         if not blocked.entered.is_set():
             blocked.entered.set()
             blocked.release.wait(timeout=_HELD_WRITE_SECONDS)
-        return real_version_info(self, path, created_at, status)
+        return real_version_info(payload, path, created_at, status)
 
-    monkeypatch.setattr(JsonNetworkWarehouse, "_build_version_info", blocking_version_info)
+    monkeypatch.setattr(json_network_warehouse, "_build_version_info_in", blocking_version_info)
     try:
         yield blocked
     finally:
