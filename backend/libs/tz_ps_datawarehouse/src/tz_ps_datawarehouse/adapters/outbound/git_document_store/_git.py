@@ -1736,7 +1736,7 @@ def _migrate_project_file(
             logger.debug("project %r is already imported", project.name)
             return False
 
-        if current_sha is not None and _is_project_at_git_tip(root, segment, current_sha, project):
+        if current_sha is not None and _is_project_at_git_tip(root, segment, current_sha, stored):
             # See _migrate_network_file: only the marker publish failed on an
             # otherwise-successful write. Refresh it rather than committing a
             # duplicate of what git already holds.
@@ -1789,11 +1789,14 @@ def _migrate_project_file(
 
 
 def _is_project_at_git_tip(
-    root: Path, segment: str, commit_sha: str, project: ProjectModel
+    root: Path, segment: str, commit_sha: str, stored: StoredProject
 ) -> bool:
-    """See `_network_matches_git_tip`."""
+    """See `_is_network_at_git_tip`. The tip's author date is the project's ``updated_at``,
+    so a stamp the tip does not hold is an edit too."""
     content = read_blob_at_path(root, commit_sha, f"{segment}.json")
-    return ProjectModel.model_validate_json(content) == project
+    committed_at = read_commit_metadata(root, commit_sha).created_at
+    is_same_project = ProjectModel.model_validate_json(content) == stored.project
+    return is_same_project and _whole_second(committed_at) == _whole_second(stored.updated_at)
 
 
 def _commit_project(
