@@ -220,7 +220,7 @@ def _(github_rest: GitHubRest) -> None:
 
 
 @given(parsers.parse('the config sets "updates.check_releases" to {value}'))
-def _(monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str], value: str) -> None:
+def _(monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object], value: str) -> None:
     config = build_config(default_storage, {"updates": {"check_releases": json.loads(value)}})
     monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()

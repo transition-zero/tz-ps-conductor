@@ -46,7 +46,7 @@ class TakeOver:
         since = now - self.takeover_seconds
         live = {*self.heartbeats.list_live_executor_ids(since), self.executor_id}
         self._submit_workflows_of_stopped_executors(live)
-        self._submit_unowned_runs(live)
+        self._submit_unowned_runs(since)
         self._submit_stranded_runs()
         self.heartbeats.discard_beats_before(since)
 
@@ -59,10 +59,10 @@ class TakeOver:
             # Private in DBOS 3.2.0; tests/test_durable_recovery.py holds a DBOS upgrade to it.
             DBOS._recover_pending_workflows(stopped)
 
-    def _submit_unowned_runs(self, live: set[str]) -> None:
+    def _submit_unowned_runs(self, since: float) -> None:
         if self.workflow_runs is None:
             return
-        for run in self.workflow_run_store.list_unowned_runs(live):
+        for run in self.workflow_run_store.list_unowned_runs(since):
             try:
                 self._submit_unowned_run(self.workflow_runs, run)
             except Exception:
