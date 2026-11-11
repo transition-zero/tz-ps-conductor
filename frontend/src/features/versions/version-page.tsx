@@ -27,7 +27,7 @@ import { compareLink } from "./compare-sections";
 import { RestoreVersionDialog } from "./restore-dialog";
 import { versionBodySuspenseQueryOptions } from "./version-body";
 import { VersionComponentsLink } from "./version-components";
-import { findVersion, versionLabel } from "./version-label";
+import { findVersion, versionDescription, versionLabel } from "./version-label";
 import { VersionLink } from "./version-link";
 import { VersionSummary } from "./version-summary";
 
@@ -201,8 +201,10 @@ export function VersionPage({
 					)}
 				</PageHeaderActions>
 			</PageHeader>
-			{version.description != null && version.description.trim() !== "" && (
-				<p className="whitespace-pre-line text-sm">{version.description}</p>
+			{versionDescription(version) !== undefined && (
+				<p className="whitespace-pre-line text-sm">
+					{versionDescription(version)}
+				</p>
 			)}
 			<PageSection title="Summary">
 				<VersionSummary network={body} runId={runId} />
