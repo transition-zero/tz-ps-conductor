@@ -829,7 +829,7 @@ DuckDB binds that solver alone.
   `SolveOptions.validate_params` refuses an unknown key at submission (`Network.solve`,
   which `POST …/runs` calls). A solver guards again for params that skipped that check:
   PyPSA's `_optimize_call.py` reads only declared names, and Calliope fails the run naming
-  the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
+  a key its method does not declare (`tz_ps_calliope.methods`). A new solver does one or
   the other.
 - **Add no memory bound for the whole results response:** a results route answers JSON, so
   it makes a Python object per number by design. `GET …/results?series=false` leaves out

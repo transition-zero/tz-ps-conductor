@@ -56,7 +56,7 @@ def _solve(model: NetworkModel) -> NetworkHandover:
         run_values=ObjectKey("out/run_values.parquet"),
     )
     return PyPSASolver(SolverDependencies(object_store=store)).solve(
-        SolveRequest("run-1", {}, source, output)
+        SolveRequest("run-1", {}, source, output, method="optimize")
     )
 
 

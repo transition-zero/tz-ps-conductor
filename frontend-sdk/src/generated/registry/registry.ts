@@ -81,7 +81,9 @@ import type {
   FrameworkPage,
   GetFrameworkComponentTypeParams,
   ListFrameworkComponentTypesParams,
+  ListFrameworkMethodsParams,
   ListFrameworkSolveOptionsParams,
+  RunMethodPage,
   SolveOptionPage,
   StandardTypePage
 } from '../model';
@@ -978,7 +980,7 @@ export const getListFrameworkSolveOptionsUrl = (framework: string,
 /**
  * In the order the framework declares them. A run chooses among them in
  * `solve_params` (create_run); an option left out takes its `default`. A choice
- * that depends on the machine, such as the PyPSA `solver` or the HiGHS `method`,
+ * that depends on the machine, such as the PyPSA `solver` or the HiGHS `algorithm`,
  * offers only what this deployment can solve with.
  * @summary List the options a run of a network on this framework may choose.
  */
@@ -1127,6 +1129,187 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListFrameworkSolveOptionsSuspenseQueryOptions(framework,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListFrameworkMethodsUrl = (framework: string,
+    params?: ListFrameworkMethodsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/frameworks/${encodeURIComponent(String(framework))}/methods?${stringifiedParams}` : `/frameworks/${encodeURIComponent(String(framework))}/methods`
+}
+
+/**
+ * The default method first, which a run that names no `method` takes, then the
+ * others in the order the framework declares them. Each says what the version a
+ * run solves must hold, what the version it writes holds, whether it reports an
+ * objective, and the options it takes in `solve_params`. A choice that depends on
+ * the machine offers only what this deployment can solve with, as
+ * list_framework_solve_options does, which lists the default method's options.
+ * @summary List the methods a run of a network on this framework may take.
+ */
+export const listFrameworkMethods = async (framework: string,
+    params?: ListFrameworkMethodsParams, options?: Parameters<typeof customFetch>[1]): Promise<RunMethodPage> => {
+
+  return customFetch<RunMethodPage>(getListFrameworkMethodsUrl(framework,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFrameworkMethodsQueryKey = (framework: string,
+    params?: ListFrameworkMethodsParams,) => {
+    return [
+    `/frameworks/${framework}/methods`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListFrameworkMethodsQueryOptions = <TData = Awaited<ReturnType<typeof listFrameworkMethods>>, TError = ErrorType<void | Error>>(framework: string,
+    params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFrameworkMethodsQueryKey(framework,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFrameworkMethods>>> = ({ signal }) => listFrameworkMethods(framework,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListFrameworkMethodsQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkMethods>>>
+export type ListFrameworkMethodsQueryError = ErrorType<void | Error>
+
+
+export function useListFrameworkMethods<TData = Awaited<ReturnType<typeof listFrameworkMethods>>, TError = ErrorType<void | Error>>(
+ framework: string,
+    params: undefined |  ListFrameworkMethodsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFrameworkMethods>>,
+          TError,
+          Awaited<ReturnType<typeof listFrameworkMethods>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListFrameworkMethods<TData = Awaited<ReturnType<typeof listFrameworkMethods>>, TError = ErrorType<void | Error>>(
+ framework: string,
+    params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFrameworkMethods>>,
+          TError,
+          Awaited<ReturnType<typeof listFrameworkMethods>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListFrameworkMethods<TData = Awaited<ReturnType<typeof listFrameworkMethods>>, TError = ErrorType<void | Error>>(
+ framework: string,
+    params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List the methods a run of a network on this framework may take.
+ */
+
+export function useListFrameworkMethods<TData = Awaited<ReturnType<typeof listFrameworkMethods>>, TError = ErrorType<void | Error>>(
+ framework: string,
+    params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFrameworkMethodsQueryOptions(framework,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListFrameworkMethodsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listFrameworkMethods>>, TError = ErrorType<void | Error>>(framework: string,
+    params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFrameworkMethodsQueryKey(framework,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFrameworkMethods>>> = ({ signal }) => listFrameworkMethods(framework,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListFrameworkMethodsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkMethods>>>
+export type ListFrameworkMethodsSuspenseQueryError = ErrorType<void | Error>
+
+
+export function useListFrameworkMethodsSuspense<TData = Awaited<ReturnType<typeof listFrameworkMethods>>, TError = ErrorType<void | Error>>(
+ framework: string,
+    params: undefined |  ListFrameworkMethodsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListFrameworkMethodsSuspense<TData = Awaited<ReturnType<typeof listFrameworkMethods>>, TError = ErrorType<void | Error>>(
+ framework: string,
+    params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListFrameworkMethodsSuspense<TData = Awaited<ReturnType<typeof listFrameworkMethods>>, TError = ErrorType<void | Error>>(
+ framework: string,
+    params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List the methods a run of a network on this framework may take.
+ */
+
+export function useListFrameworkMethodsSuspense<TData = Awaited<ReturnType<typeof listFrameworkMethods>>, TError = ErrorType<void | Error>>(
+ framework: string,
+    params?: ListFrameworkMethodsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkMethods>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFrameworkMethodsSuspenseQueryOptions(framework,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

@@ -113,11 +113,16 @@ class SolveRequest:
     True, the solver stops, writes no output handover and raises
     ``SolveCancelledError``. A solver may ignore it."""
 
+    method: str = field(kw_only=True)
+    """The name of one of the methods the framework declares, which ``params`` are the
+    options of."""
+
     def build_record(self, framework: str) -> SolveRequestRecord:
         return SolveRequestRecord(
             framework=framework,
             solve_id=self.solve_id,
             params=dict(self.params),
+            method=self.method,
             input_handover=self.input_handover.as_record(),
             output_handover=self.output_handover.as_record(),
             log_context=dict(self.log_context),
@@ -130,6 +135,7 @@ class SolveRequest:
         return cls(
             solve_id=record.solve_id,
             params=record.params,
+            method=record.method,
             input_handover=NetworkHandover.build_from_record(record.input_handover, object_store),
             output_handover=NetworkHandover.build_from_record(record.output_handover, object_store),
             log=log,
@@ -146,6 +152,7 @@ class SolveRequestRecord:
     framework: str
     solve_id: str
     params: dict[str, object]
+    method: str
     input_handover: HandoverKeys
     output_handover: HandoverKeys
     log_context: dict[str, str] = field(default_factory=dict)

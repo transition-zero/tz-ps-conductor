@@ -46,6 +46,9 @@ RUNS = Table(
     Column("target_topology_key", String, nullable=True),
     Column("target_series_key", String, nullable=True),
     Column("solve_params_json", Text, nullable=False),
+    # A run stored before methods ran its framework's default method; revision 0017 says
+    # which.
+    Column("method", String, nullable=False, server_default="optimize"),
     Column("created_at", String, nullable=False),
     # Set once the results are readable, so this being present is what says a run
     # produced results.
@@ -57,6 +60,8 @@ RUNS = Table(
     # and SQLite stores a NaN REAL as NULL.
     Column("objective", String, nullable=True),
     Column("solve_seconds", Float, nullable=True),
+    # A JSON array of a success's warnings; null for none.
+    Column("warnings", Text, nullable=True),
     # Unique, so two concurrent claims on one key are settled by the database rather
     # than by a lock only one process holds.
     Column("idempotency_key", String, nullable=True, unique=True),

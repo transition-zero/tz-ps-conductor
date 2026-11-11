@@ -241,7 +241,11 @@ def run_against_an_unwritable_warehouse(
     return (
         runner,
         run_store.submit(
-            RunRequest(input=StoredVersionInput(network=reference), target=NewVersionTarget())
+            RunRequest(
+                method="optimize",
+                input=StoredVersionInput(network=reference),
+                target=NewVersionTarget(),
+            )
         ).run_id,
         reference,
     )
@@ -277,7 +281,11 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
         handover=HandoverSpace(handover_store, handover_writer),
     )
     run_id = unreachable_run_store.submit(
-        RunRequest(input=StoredVersionInput(network=stored_network), target=NewVersionTarget())
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=stored_network),
+            target=NewVersionTarget(),
+        )
     ).run_id
     runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
@@ -453,7 +461,9 @@ def test_a_publish_for_a_stored_version_into_a_handover_logs_why_it_writes_no_ve
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Arrange
-    request = RunRequest(input=StoredVersionInput(network=stored_network), target=_HANDOVER_TARGET)
+    request = RunRequest(
+        method="optimize", input=StoredVersionInput(network=stored_network), target=_HANDOVER_TARGET
+    )
     job_id = run_store.submit(request).job_id
 
     # Act
@@ -648,7 +658,11 @@ class TestTheRunAuthorsAVersion:
         reference = NetworkRef(project="acme", name="ghost", version_id=VersionId("v1"))
 
         run_id = runner.solve(
-            RunRequest(input=StoredVersionInput(network=reference), target=NewVersionTarget())
+            RunRequest(
+                method="optimize",
+                input=StoredVersionInput(network=reference),
+                target=NewVersionTarget(),
+            )
         )
 
         assert runner.get_run(run_id).output_version_id is None
@@ -668,8 +682,12 @@ _HANDOVER_TARGET = HandoverTarget(keys=_build_keys("workflow-run/run-7/solve"))
 def _build_mismatched_request(kinds: str, stored: NetworkRef) -> RunRequest:
     stored_input = StoredVersionInput(network=stored)
     return {
-        "handover into a new version": RunRequest(input=_HANDOVER_INPUT, target=NewVersionTarget()),
-        "stored version into a handover": RunRequest(input=stored_input, target=_HANDOVER_TARGET),
+        "handover into a new version": RunRequest(
+            method="optimize", input=_HANDOVER_INPUT, target=NewVersionTarget()
+        ),
+        "stored version into a handover": RunRequest(
+            method="optimize", input=stored_input, target=_HANDOVER_TARGET
+        ),
     }[kinds]
 
 
@@ -764,7 +782,11 @@ class TestARecordedAttemptDoesNotGrowWithTheNetwork:
 
     def _attempt_at(self, runner: Runner, network: NetworkRef) -> SolveAttempt:
         run_id = runner.runs.submit(
-            RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+            RunRequest(
+                method="optimize",
+                input=StoredVersionInput(network=network),
+                target=NewVersionTarget(),
+            )
         ).run_id
         job_id = runner.runs.create_job(run_id)
         return runner.worker.solve(
