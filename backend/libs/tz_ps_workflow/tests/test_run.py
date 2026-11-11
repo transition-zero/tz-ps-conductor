@@ -509,6 +509,7 @@ def test_a_loop_runs_its_passes_from_1_until_its_stop_condition_holds(
         ("count/3/add", StepStatus.SUCCEEDED),
         ("write", StepStatus.SUCCEEDED),
     ]
+    assert all(record.item is None for record in run.list_step_statuses())
     assert written.read_text(encoding="utf-8") == "5.0"
 
 
