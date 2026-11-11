@@ -83,7 +83,7 @@ def solved(store: InMemoryObjectStore) -> NetworkHandover:
         run_values=ObjectKey("out/run_values.parquet"),
     )
     solver = CalliopeSolver(SolverDependencies(object_store=store))
-    return solver.solve(SolveRequest("run-1", {}, source, output))
+    return solver.solve(SolveRequest("run-1", {}, source, output, method="plan"))
 
 
 def _read_document(written: NetworkHandover) -> dict[str, Any]:

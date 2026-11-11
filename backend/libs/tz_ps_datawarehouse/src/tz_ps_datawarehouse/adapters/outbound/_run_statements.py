@@ -20,12 +20,13 @@ from sqlalchemy import (
     or_,
     select,
 )
-from tz_ps_models import JobStatus, Outcome, RunMeasurements, VersionId
+from tz_ps_models import JobStatus, Outcome, RunMeasurements, RunWarning, VersionId
 
 from tz_ps_datawarehouse.adapters.outbound._run_kinds import (
     serialize_run_input,
     serialize_run_target,
 )
+from tz_ps_datawarehouse.adapters.outbound._run_records import serialize_run_warnings
 from tz_ps_datawarehouse.run_store import RunFilter, RunNameSpan, RunRequest
 
 LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
@@ -41,6 +42,7 @@ class RunClosing(NamedTuple):
     is_finished: bool
     output_version_id: VersionId | None
     measurements: RunMeasurements | None
+    warnings: tuple[RunWarning, ...] = ()
 
 
 class RunStatements:
@@ -65,6 +67,7 @@ class RunStatements:
             **serialize_run_input(run.request.input),
             **serialize_run_target(run.request.target),
             solve_params_json=json.dumps(dict(run.request.solve_params)),
+            method=run.request.method,
             created_at=self._build_now(),
             finished_at=None,
             idempotency_key=run.idempotency_key,
@@ -199,13 +202,14 @@ class RunStatements:
         authored, because a failed run writes one too to carry its status. An attempt that
         authored none writes NULL rather than skipping the column: leaving it would report
         a later attempt's results as the version an earlier, failed one wrote. The
-        measurements are written the same way, but only a success's are kept.
+        measurements and warnings are written the same way, but only a success's are kept.
         """
         runs, jobs = self._runs, self._jobs
         is_finished, output_version_id = closing.is_finished, closing.output_version_id
         values: dict[str, Any] = {
             "output_version_id": None if output_version_id is None else str(output_version_id),
             **_serialize_measurements(closing.measurements if is_finished else None),
+            "warnings": serialize_run_warnings(closing.warnings if is_finished else ()),
         }
         if is_finished:
             values["finished_at"] = self._build_now()

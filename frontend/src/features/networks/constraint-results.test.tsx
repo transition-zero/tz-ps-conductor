@@ -709,7 +709,9 @@ describe("the run page", () => {
 						version_id: "v-9",
 					},
 					output_version_id: "v-10",
+					method: "optimize",
 					solve_params: {},
+					warnings: [],
 				}),
 			),
 			getGetNetworkMockHandler(

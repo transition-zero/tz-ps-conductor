@@ -55,6 +55,11 @@
 import type { RunCreateSolveParams } from './runCreateSolveParams.ts';
 
 export interface RunCreate {
+  /**
+     * One of the methods list_framework_methods lists for the network's framework. Null or left out, the run takes the framework's default method; a name the framework does not declare is refused with 422 `unknown-method`.
+     * @nullable
+     */
+  method?: string | null;
   /** Keyed by solve option name. A null value leaves the option unchosen; a key the framework does not offer is refused. */
   solve_params?: RunCreateSolveParams;
 }

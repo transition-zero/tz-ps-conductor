@@ -123,6 +123,7 @@ def _solve_in_a_solve_process(work_directory: Path) -> None:
         _build_handover(store, "input"),
         _build_handover(store, "output"),
         log_context=_FORWARDED_CONTEXT,
+        method="optimize",
     )
     LocalProcessSolver(_UnsolvedSolver(), settings).solve(request)
 
