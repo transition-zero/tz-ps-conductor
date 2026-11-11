@@ -6,7 +6,11 @@ import {
 import { storeInIndexedDb } from "./indexed-db";
 
 type Place = { project?: string; network?: string };
-type Stored = Place & { baseVersion?: string; series?: unknown };
+type Stored = Place & {
+	baseVersion?: string;
+	series?: unknown;
+	seriesBaseVersion?: string;
+};
 
 // As a page that was open before would have left it.
 export function storeDraft(
@@ -16,6 +20,7 @@ export function storeDraft(
 		network = "iberia-base",
 		baseVersion = "v-8",
 		series = {},
+		seriesBaseVersion,
 		stamp,
 	}: Stored & { stamp?: string } = {},
 ) {
@@ -23,6 +28,7 @@ export function storeDraft(
 		baseVersion,
 		entries,
 		series,
+		...(seriesBaseVersion === undefined ? {} : { seriesBaseVersion }),
 		...(stamp === undefined ? {} : { stamp }),
 	});
 }

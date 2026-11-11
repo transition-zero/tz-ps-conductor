@@ -482,27 +482,33 @@ export async function followVersion(
 	const key = draftKey(project, network);
 	await load(key);
 	const { version_id: to, parent_version_id: parent } = version;
-	const record = loaded.get(key)?.record;
-	if (record === undefined || parent == null) {
+	if (parent == null || !restsOnParent(loaded.get(key)?.record, parent)) {
 		return;
+	}
+	change(key, (current) => followed(current, parent, to), true);
+}
+
+function restsOnParent(record: DraftRecord | undefined, parent: string) {
+	return (
+		componentPart(record)?.baseVersion === parent ||
+		seriesPart(record)?.baseVersion === parent
+	);
+}
+
+function followed(
+	record: DraftRecord | undefined,
+	parent: string,
+	to: string,
+): DraftRecord | undefined {
+	if (!restsOnParent(record, parent)) {
+		return record;
 	}
 	const component = componentPart(record);
 	const series = seriesPart(record);
-	if (component?.baseVersion !== parent && series?.baseVersion !== parent) {
-		return;
-	}
 	const follow = (base: string) => (base === parent ? to : base);
-	change(
-		key,
-		() =>
-			recordOf(
-				component && {
-					...component,
-					baseVersion: follow(component.baseVersion),
-				},
-				series && { ...series, baseVersion: follow(series.baseVersion) },
-			),
-		true,
+	return recordOf(
+		component && { ...component, baseVersion: follow(component.baseVersion) },
+		series && { ...series, baseVersion: follow(series.baseVersion) },
 	);
 }
 

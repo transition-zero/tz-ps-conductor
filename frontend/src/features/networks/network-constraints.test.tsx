@@ -10,6 +10,7 @@ import {
 	writeDraft,
 	writeDraftRecord,
 } from "#/features/components/draft/store";
+import { storeDraft } from "#/test/draft";
 import { colouredText, expressionOf } from "#/test/expression";
 import { network, version } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -657,4 +658,47 @@ test("a constraint save moves a draft's series part resting on the parent and le
 	);
 	const bar = await screen.findByRole("region", { name: "Draft" });
 	expect(await within(bar).findByText("STALE")).toBeInTheDocument();
+});
+
+test("what another tab drafts before a constraint save lands is kept, its parts moved or left by their bases", async () => {
+	// Arrange
+	const series = { generators: { p_max_pu: { "ES1-ccgt": { "0": "0.5" } } } };
+	const wind = {
+		op: "update",
+		type: "generators",
+		name: "ES2-wind",
+		patch: { p_nom: 900 },
+		before: { p_nom: 800 },
+	} as const;
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () => {
+			storeDraft([EDIT, wind], {
+				baseVersion: "v-7",
+				series,
+				seriesBaseVersion: "v-6",
+				stamp: crypto.randomUUID(),
+			});
+		}),
+	);
+	act(() =>
+		writeDraftRecord("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+			series: {},
+		}),
+	);
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraftRecord("Iberia 2035", "iberia-base")).toEqual({
+			baseVersion: "v-8",
+			entries: [EDIT, wind],
+			series,
+			seriesBaseVersion: "v-6",
+		}),
+	);
 });
