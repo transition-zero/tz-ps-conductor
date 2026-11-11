@@ -89,7 +89,7 @@ test("the grid shows a column per generator by timestep, with the fallback where
 	expect(await cell(1, "ES1-ccgt")).toHaveTextContent("1");
 	expect(
 		screen.getByTestId(gridTestId.cell("2", "timestep")),
-	).toHaveTextContent("2030-01-01T02:00");
+	).toHaveTextContent("2030-01-01 02:00");
 	expect(
 		await within(
 			screen.getByTestId(gridTestId.headerCell("ES1-ccgt")),
@@ -868,7 +868,7 @@ describe("the selected range", () => {
 		]);
 		expect(
 			screen.getByTestId(gridTestId.cell("1", "timestep")),
-		).toHaveTextContent("2030-01-01T01:00");
+		).toHaveTextContent("2030-01-01 01:00");
 	});
 
 	test("Set selected cells keeps a value that is not a number, and marks it", async () => {

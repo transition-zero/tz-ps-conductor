@@ -110,6 +110,12 @@ function label(at: number): string {
 	return `${iso.slice(0, 10)} ${iso.slice(11, 16)}${seconds === "00" ? "" : `:${seconds}`}`;
 }
 
+/** A label in the app's form, `YYYY-MM-DD HH:MM`, with seconds only when not zero; text that is not a plain label is returned as it is. */
+export function timestepLabel(value: string): string {
+	const at = parseLabel(value);
+	return at === undefined || fractionOf(value) !== "" ? value : label(at);
+}
+
 /** Equal for two labels `isSameTimestep` counts the same, so a set of labels can be matched in one pass. */
 export function timestepKey(value: string): string {
 	const at = parseLabel(value);

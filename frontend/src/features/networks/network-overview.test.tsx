@@ -654,6 +654,36 @@ test("the time axis card names an hourly step for labels that include seconds", 
 	expect(step.nextElementSibling).toHaveTextContent("Hourly");
 });
 
+test("the time axis card shows the first and last timesteps without zero seconds", async () => {
+	// Arrange
+	arrange([]);
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-2",
+				timesteps: [
+					"2011-01-01 00:00:00",
+					"2011-01-01 01:00:00",
+					"2011-01-01 02:00:00",
+				],
+			}),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Time axis" });
+	const card = region("Time axis");
+	expect(card.getByText("First").nextElementSibling).toHaveTextContent(
+		/^2011-01-01 00:00$/,
+	);
+	expect(card.getByText("Last").nextElementSibling).toHaveTextContent(
+		/^2011-01-01 02:00$/,
+	);
+});
+
 test.each([
 	["a space", ["2011-01-01 00:00", "2011-01-01 01:00", "2011-01-01 02:00"]],
 	[
