@@ -42,6 +42,7 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkStatus,
     NetworkVersion,
+    PartYearInvestment,
     PartYearInvestmentWarning,
     ProjectModel,
     ProjectRecord,
@@ -57,6 +58,11 @@ from tz_ps_models import (
     parse_network_without_series,
 )
 from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.snapshot_weightings import (
+    OBJECTIVE_WEIGHTING,
+    build_kept_snapshot_weightings,
+    list_declared_weighting_names,
+)
 from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -1198,8 +1204,9 @@ class Project:
 
         Raises TimestepsSliceRefusedError, before anything is written, for a label not on
         the axis, a repeated or out-of-order label, or an empty ``keep``. Warns
-        PartYearInvestmentWarning after the write when
-        ``NetworkModel.find_part_year_investment`` finds one, reading no series.
+        PartYearInvestmentWarning when ``NetworkModel.find_part_year_investment`` finds one
+        in the sliced network, worked out from the parent before the write and reading no
+        series.
         """
         record = self.get_network_record(name)
         current = record.version.version_id
@@ -1208,18 +1215,36 @@ class Project:
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(record.key, expected_version_id, current)
         kept = build_kept_indices(record.timesteps, keep)
-        key = NetworkKey(project=self.name, name=name)
+        found = self._find_sliced_part_year_investment(record, kept)
         sliced = self._warehouse.networks.update(
-            key,
+            NetworkKey(project=self.name, name=name),
             TimestepsChange(kept),
             title,
             description=description,
             expected_version_id=current,
         )
-        stored = self._warehouse.networks.get_document(key, version_id=sliced.version_id)
-        if found := _build_model_for_check(stored).find_part_year_investment():
+        if found is not None:
             warnings.warn(found.message, PartYearInvestmentWarning, stacklevel=2)
         return sliced
+
+    def _find_sliced_part_year_investment(
+        self, record: NetworkRecord, kept: Sequence[int]
+    ) -> PartYearInvestment | None:
+        if OBJECTIVE_WEIGHTING not in list_declared_weighting_names(record.framework_name, ()):
+            return None
+        stored = self._warehouse.networks.get_document(
+            record.key, version_id=record.version.version_id
+        )
+        parent = _build_model_for_check(stored)
+        sliced: NetworkModel = parent.model_copy(
+            update={
+                "timesteps": [record.timesteps[index] for index in kept],
+                "snapshot_weightings": build_kept_snapshot_weightings(
+                    parent.snapshot_weightings, kept
+                ),
+            }
+        )
+        return sliced.find_part_year_investment()
 
     def _build_staging(self, framework_name: str, staging_id: str | None) -> SeriesChangeStaging:
         return self._projects.staging_space.build_staging(
