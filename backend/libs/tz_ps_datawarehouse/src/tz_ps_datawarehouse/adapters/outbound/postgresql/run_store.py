@@ -255,7 +255,7 @@ class PostgresqlRunStore(AsyncDurableRunStore):
             "outcome_json": serialize_model(outcome),
             "finished_at": datetime.now(UTC),
         }
-        closing = RunClosing(outcome.is_success, output_version_id, measurements)
+        closing = RunClosing(outcome.is_success, output_version_id, measurements, outcome.warnings)
         close = _STATEMENTS.build_run_close(job_id, closing)
         async with self._engine.begin() as connection:
             if not await _update_live_job(connection, job_id, values):

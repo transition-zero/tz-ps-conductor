@@ -361,3 +361,36 @@ test("a long network name wraps in the rail and every line of it is visible", as
 	expect(lines.rects.length).toBeGreaterThan(1);
 	expect(lines.rects.every(({ inside, seen }) => inside && seen)).toBe(true);
 });
+
+test("a deep link scrolls its network's row into view in a long rail", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const prefix = uniqueName(testInfo, "Above");
+	await Promise.all(
+		Array.from({ length: 40 }, (_, index) =>
+			createProject(request, {
+				name: `${prefix} ${String(index).padStart(2, "0")}`,
+			}),
+		),
+	);
+	const project = `zz ${uniqueName(testInfo, "Last")}`;
+	await createProject(request, { name: project });
+	await createNetwork(request, project, {
+		name: "Iberia 2030",
+		framework: "PyPSA",
+		timesteps: hourlyTimesteps("2030-01-01T00:00", 24),
+	});
+
+	// Act
+	await page.goto(
+		`/projects/${encodeURIComponent(project)}/networks/Iberia%202030`,
+	);
+
+	// Assert
+	const rail = page.getByRole("navigation", { name: "Projects" });
+	await expect(
+		rail.getByRole("link", { name: "Iberia 2030" }),
+	).toBeInViewport();
+});

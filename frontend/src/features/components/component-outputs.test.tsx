@@ -210,7 +210,10 @@ describe("output columns in the editable grid", () => {
 		arrange({ resultsRunId: "run-2" });
 		server.use(
 			getGetRunMockHandler(
-				run("run-2", { status: "succeeded", solve_params: { method: "ipm" } }),
+				run("run-2", {
+					status: "succeeded",
+					solve_params: { algorithm: "ipm" },
+				}),
 			),
 		);
 
@@ -220,7 +223,7 @@ describe("output columns in the editable grid", () => {
 		// Assert
 		const named = await screen.findByText(/^Results of run/);
 		await waitFor(() =>
-			expect(named).toHaveTextContent("Results of run run-2 · method ipm"),
+			expect(named).toHaveTextContent("Results of run run-2 · algorithm ipm"),
 		);
 		expect(within(named).getByRole("link", { name: "run-2" })).toHaveAttribute(
 			"href",

@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { createContext, use, useState } from "react";
 import { RunLink, runFacts } from "#/features/networks/latest-run";
@@ -24,20 +25,27 @@ import {
 import { ValuesGrid, valueColumn } from "./cells";
 import { runComparisonSearch } from "./run-comparison";
 import { formatObjective } from "./run-format";
+import { useRunMethods, writesResults } from "./run-method";
 import { RunPill } from "./run-status";
 
 const PAGE_SIZE = 50;
 const MAX_COMPARED = 10;
 
-const ChosenContext = createContext<{
+const RunsContext = createContext<{
 	isChosen: (run: Run) => boolean;
 	toggle: (run: Run, checked: boolean) => void;
 	full: boolean;
-}>({ isChosen: () => false, toggle: () => {}, full: false });
+	methodOf: (run: Run) => RunMethod | undefined;
+}>({
+	isChosen: () => false,
+	toggle: () => {},
+	full: false,
+	methodOf: () => undefined,
+});
 
 function ChooseCell({ data: run }: DataGridCellProps<Run>) {
-	const { isChosen, toggle, full } = use(ChosenContext);
-	return run?.status === "succeeded" ? (
+	const { isChosen, toggle, full, methodOf } = use(RunsContext);
+	return run?.status === "succeeded" && writesResults(methodOf(run)) ? (
 		<span className="flex h-full items-center">
 			<Checkbox
 				aria-label={`Choose run ${shortId(run.id)}`}
@@ -47,6 +55,11 @@ function ChooseCell({ data: run }: DataGridCellProps<Run>) {
 			/>
 		</span>
 	) : null;
+}
+
+function MethodCell({ data: run }: DataGridCellProps<Run>) {
+	const { methodOf } = use(RunsContext);
+	return run === undefined ? null : (methodOf(run)?.label ?? run.method);
 }
 
 function NetworkCell({ data: run }: DataGridCellProps<Run>) {
@@ -82,6 +95,13 @@ const COLUMNS: DataGridColumn<Run>[] = [
 		cellRenderer: ({ data }: DataGridCellProps<Run>) =>
 			data ? <RunPill run={data} /> : null,
 		width: 270,
+	},
+	{
+		colId: "method",
+		headerName: "Method",
+		valueGetter: ({ data }) => data?.method,
+		cellRenderer: MethodCell,
+		width: 190,
 	},
 	{
 		colId: "network",
@@ -149,6 +169,7 @@ export function RunsPage() {
 	const [chosen, setChosen] = useState<readonly Run[]>([]);
 	const runs = useQuery(runsQueryOptions(offset));
 	const page = runs.data;
+	const methodOf = useRunMethods(page?.items ?? []);
 	const isChosen = (run: Run) => chosen.some(({ id }) => id === run.id);
 	const toggle = (run: Run, checked: boolean) =>
 		setChosen((held) =>
@@ -187,11 +208,12 @@ export function RunsPage() {
 			) : (
 				page !== undefined && (
 					<>
-						<ChosenContext
+						<RunsContext
 							value={{
 								isChosen,
 								toggle,
 								full: chosen.length >= MAX_COMPARED,
+								methodOf,
 							}}
 						>
 							<ValuesGrid
@@ -201,7 +223,7 @@ export function RunsPage() {
 								rowId={runId}
 								height="h-[32rem]"
 							/>
-						</ChosenContext>
+						</RunsContext>
 						{page.total > PAGE_SIZE && (
 							<div className="flex items-center justify-end gap-2 text-sm">
 								<span className="text-muted-foreground">

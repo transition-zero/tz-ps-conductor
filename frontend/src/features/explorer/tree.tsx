@@ -4,6 +4,7 @@ import {
 	type ComponentProps,
 	type Dispatch,
 	type ReactNode,
+	type RefObject,
 	type SetStateAction,
 	useEffect,
 	useState,
@@ -23,6 +24,19 @@ export function useOpenWhen(
 		}
 	}, [current]);
 	return [open, setOpen];
+}
+
+// Fires when the row becomes current, not on every render, so a reader who scrolls
+// the rail is not pulled back.
+export function useScrollIntoViewWhenCurrent(
+	ref: RefObject<HTMLElement | null>,
+	current: boolean,
+) {
+	useEffect(() => {
+		if (current) {
+			ref.current?.scrollIntoView({ block: "nearest" });
+		}
+	}, [ref, current]);
 }
 
 export function TreeToggle({
