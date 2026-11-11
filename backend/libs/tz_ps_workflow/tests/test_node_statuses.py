@@ -728,6 +728,34 @@ def test_a_continue_loop_passes_on_the_stop_of_a_loop_inside_it() -> None:
     ]
 
 
+def test_a_loop_over_a_list_passes_on_the_stop_of_a_loop_inside_it() -> None:
+    # Arrange
+    deep = _build_loop("deep", _build_step("add"), FinishCheck(Output("add") > 3.0, Output("add")))
+    middle = ForEachStep("middle", LoopInput(), Output("first"), (deep,))
+    condition = _build_condition("if-large", (_build_step("halve"),), ())
+    outer = ForEachStep("outer", LoopInput(), Output("first"), (middle, condition))
+    records = [
+        _build_record("outer", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/middle", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/middle/1", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/middle/1/deep", StepStatus.NOT_CONVERGED),
+        _build_record("outer/1/middle/1/deep/1", StepStatus.SUCCEEDED),
+        _build_record("outer/1/middle/1/deep/1/add", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    states = list_node_statuses(
+        WorkflowGraph("nested", steps=(outer,)), records, WorkflowRunStatus.NOT_CONVERGED
+    )
+
+    # Assert
+    assert _list_keys_and_statuses(states)[-2:] == [
+        ("outer/1/if-large", NodeStatus.NOT_STARTED),
+        ("outer/1/halve", NodeStatus.NOT_STARTED),
+    ]
+
+
 def test_a_condition_in_either_path_answers_succeeded_when_the_records_cannot_show_the_path() -> (
     None
 ):
