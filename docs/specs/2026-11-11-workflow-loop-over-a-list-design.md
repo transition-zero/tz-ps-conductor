@@ -268,22 +268,25 @@ The run ends after pass 7. The loop row and the run show `stopped` (decision 11)
 
 ### Change the load of year 8, and run from year 8
 
-The modeller adds a condition at the start of the pass. It raises the load of 2032 alone.
-The hand edit stays inside the grammar, so `Workflow.load_module` reads it (#956 decision 24).
+The modeller adds a condition after the cut. It raises the load of the 2032 solve alone.
+`update_component` changes the network that it gets, so the raise changes the cut network,
+and not `loop_input`, which `carry` reads. The hand edit stays inside the grammar, so
+`Workflow.load_module` reads it (#956 decision 24).
 
 ```python
 def years_pass(loop_input: Network, loop_item: int, load_growth: float) -> Network:
+    cut_year_output = slice_year(loop_input, year=loop_item, id="cut-year")
     if loop_item == 2032:
-        raise_2032_output = update_component(
-            loop_input,
+        if_2032_output = update_component(
+            cut_year_output,
             "Load",
             "demand",
             p_set=Scale(1.2),
             id="raise-2032",
         )
     else:
-        raise_2032_output = loop_input
-    cut_year_output = slice_year(raise_2032_output, year=loop_item, id="cut-year")
+        if_2032_output = cut_year_output
+    solve_output = solve(if_2032_output, id="solve")
     ...
 ```
 
@@ -300,8 +303,8 @@ for status in again.list_step_statuses():
 # ...
 # years/7 reused
 # years/8 succeeded
-# years/8/raise-2032 succeeded
 # years/8/cut-year succeeded
+# years/8/raise-2032 succeeded
 # years/8/solve succeeded
 # ...
 # years/10 succeeded
@@ -669,14 +672,17 @@ plug-in contract, and C stays open for a second framework.
     It parses each label as an ISO 8601 date. It raises a typed error for a label that is
     not a date, and for a year with no timestep. It cuts through `Network.slice_timesteps`
     (`network.py:1084-1106`).
+  - It answers a new network, and leaves `net` as it is. `Network.slice_timesteps` changes
+    the network that it cuts, and the carry reads the uncut `net` of the pass.
   - It removes each non-extendable asset that is not available in `year`, by the rule of
     #817. An unset `build_year` reads as 0, and an unset `lifetime` as infinity.
   - It sets `build_year = year` on each extendable asset, so the rule never removes one.
   - `carry_built_assets(net, solved, year)` reads, from `solved`, each extendable asset
     with `p_nom_opt` above zero (`e_nom_opt` for a `Store`).
   - For each, it adds to `net` a copy of the same asset of `net`, named `<name>-<year>`.
-    The copy has `p_nom = p_nom_opt`, `p_nom_extendable = False`, `build_year = year` and
-    the asset's own `lifetime`.
+    For a `Store`, the copy has `e_nom = e_nom_opt` and `e_nom_extendable = False`. For
+    each other asset, it has `p_nom = p_nom_opt` and `p_nom_extendable = False`. Each copy
+    has `build_year = year` and the asset's own `lifetime`.
   - The copy takes its series, for example `p_max_pu`, from `net`, so each series has one
     value for each timestep of the ten-year axis.
 - **Option B: the carry also retires assets.** `carry_built_assets` removes each asset
@@ -1008,9 +1014,9 @@ step before the loop is `years-of-base`, whose output is the list of years, not 
 | A loop over a list refuses an empty list with a typed error when it starts | engine tests |
 | A pass whose solve is infeasible under `OnInfeasible.CONTINUE` has the row `infeasible`, and `list_pass_statuses` answers the same | engine tests |
 | `list_years` answers the years of the time axis in order, and refuses a label that is not a date | step tests through the plain call of the step |
-| `slice_year` keeps the 8,784 timesteps of 2028, and refuses a label that is not a date | the same |
+| `slice_year` keeps the 8,784 timesteps of 2028 in a new network, leaves its input as it is, and refuses a label that is not a date | the same |
 | `slice_year` removes a non-extendable asset outside its life, and keeps each extendable asset | the same |
-| `add_built_assets` adds `<name>-<year>` with `p_nom_opt`, the year and the lifetime, skips an asset with no capacity, and raises when the name exists | the same |
+| `add_built_assets` adds `<name>-<year>` with `p_nom_opt` (`e_nom_opt` for a `Store`), the year and the lifetime, skips an asset with no capacity, and raises when the name exists | the same |
 | Each of the three steps refuses a network whose framework does not support build years, with a typed error | the same, with a Calliope network |
 | A battery built in year 1 is available in years 1 to 5, and is gone in year 6 | BDD: a loop over a list; and the notebook |
 | Each year is equal to the same loop written by hand in PyPSA (decision 13) | the notebook, run in CI by `backend/tests/test_examples_notebooks.py` |
