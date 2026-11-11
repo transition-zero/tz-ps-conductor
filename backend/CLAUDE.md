@@ -188,7 +188,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   arrives as its own `tz_ps_s3_objectstore` or `tz_ps_gcs_objectstore`, never as an extra
   of `tz_ps_local_objectstore`.
 - **A framework package advertises itself under the `tz_ps_composer.frameworks` entry
-  point,** and nothing imports it by name.
+  point,** and nothing imports it by name. A kind of warehouse does the same under
+  `tz_ps_datawarehouse.warehouses`.
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_composer.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
   library's records never reach the file, even at `WARNING`.
@@ -246,7 +247,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
   `get_warehouse()`, `get_import_store()`, `get_workflow_run_store()` and the runner's run
   store read their part of it. For a `POSTGRESQL` warehouse every part shares one engine, so
-  `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
+  `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
   lifespan take it; `seed` and a notebook do not.
@@ -479,8 +480,9 @@ section keeps only what none of them states.
 - **Choosing a backend:** `StorageConfig.warehouse_kind` defaults to `GIT`. The library
   never infers it from the machine: without git, construction fails with
   `GitNotInstalledError`. Only the composition root falls back to `NON_VERSIONED`, when
-  the document names no kind and no `git_path` and `is_git_installed()` is False; that is
-  the predicate the git adapter's own check uses, so the two cannot disagree.
+  the document names no `warehouse_kind`, its `warehouse_settings` set nothing but their
+  defaults, and `is_git_installed()` is False; that is the predicate the git adapter's own check uses, so the two cannot
+  disagree.
 - **`GIT` keeps the current version of every record in the layout `NON_VERSIONED`
   reads,** so switching back is a setting, not a conversion.
 
@@ -514,8 +516,9 @@ The run and job contracts are the `RunStore` docstrings
   do.
 - **On a `POSTGRESQL` warehouse, DBOS keeps its checkpoints in the warehouse's database,**
   in its own `dbos` schema, so a deployment has one database and no `state` directory.
-  `build_workflows_url` answers `StorageConfig.warehouse_libpq_url`, the warehouse URL
-  without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
+  `build_workflows_url`, which the durable runner calls, takes `find_workflows_url`
+  and falls back to SQLite. `find_workflows_url` answers `PostgresqlSettings.libpq_url`,
+  the warehouse URL without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
   that schema itself at launch, so the database role needs `CREATE` on the database.
 - **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in

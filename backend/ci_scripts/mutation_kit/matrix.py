@@ -13,10 +13,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .coverage_map import CoverageMap
-from .coverage_run import PLUGIN
+from .coverage_run import PLUGIN, build_root_arguments
 from .mutant_source import MutantSource
 from .mutmut_runner import MutantResult
-from .processes import build_environment, run_until
+from .processes import Finished, build_environment, run_until
 from .pytest_plugin import RECORD_PATH_VARIABLE
 from .records import KillRow, RunRecord, iterate_jsonl, read_run_records
 from .settings import Package, Settings
@@ -24,6 +24,9 @@ from .settings import Package, Settings
 CACHE_FILE = Path("mutation_kit") / "kill-matrix.jsonl"
 MUTANT_VARIABLE = "MUTANT_UNDER_TEST"
 FORCED_FAILURE = "fail"
+# pytest's exit codes when the session ran its tests: every test passed, or some failed.
+SESSION_RAN = {0, 1}
+_NO_MUTANT = ""
 _MATRIX_STATUSES = {"killed", "survived"}
 _FAILED = {"failed", "error"}
 
@@ -132,7 +135,8 @@ def _run_stale(
 def _validate_mutants_are_imported(plan: PlannedMutant, run: MatrixRun) -> None:
     """mutmut's wrappers raise for the mutant ``fail``, so some test must fail with it; none
     does when an earlier path entry, such as pytest's ``pythonpath``, hides the copy."""
-    result_by_test, _ = _run_tests(run, FORCED_FAILURE, plan)
+    _validate_tests_pass(plan, run)
+    result_by_test = _run_tests(run, FORCED_FAILURE, plan)
     if not _FAILED & set(result_by_test.values()):
         raise MatrixSetupError(
             f"no test failed with {MUTANT_VARIABLE}={FORCED_FAILURE}, so the tests do not import "
@@ -141,17 +145,39 @@ def _validate_mutants_are_imported(plan: PlannedMutant, run: MatrixRun) -> None:
         )
 
 
+def _validate_tests_pass(plan: PlannedMutant, run: MatrixRun) -> None:
+    """A test that does not pass with no mutant would count as a kill of every mutant, and a
+    test pytest does not reach counts as killed when pytest stops early."""
+    recorded, finished = _run_session(run, _NO_MUTANT, plan)
+    passed = [test for test in plan.tests if recorded.get(test) == "passed"]
+    if finished.exit_code != 0 or len(passed) < len(plan.tests):
+        raise MatrixSetupError(
+            f"with no mutant, pytest ended with exit code {finished.exit_code} and "
+            f"{len(passed)} of the {len(plan.tests)} tests of {plan.mutant} passed, so the "
+            "kit cannot tell which test kills a mutant"
+        )
+
+
 def _run_mutant(plan: PlannedMutant, run: MatrixRun) -> list[KillRow] | None:
     """``None`` when the deadline leaves too little time to finish it."""
     if time.monotonic() + plan.timeout_s > run.deadline:
         return None
-    result_by_test, is_stopped = _run_tests(run, plan.mutant, plan)
-    missing = "timeout" if is_stopped else "not_run"
-    rows = [KillRow(plan.mutant, test, result_by_test.get(test, missing)) for test in plan.tests]
+    result_by_test = _run_tests(run, plan.mutant, plan)
+    rows = [KillRow(plan.mutant, test, result) for test, result in result_by_test.items()]
     return [row for row in rows if row.result != "not_run"]
 
 
-def _run_tests(run: MatrixRun, mutant: str, plan: PlannedMutant) -> tuple[dict[str, str], bool]:
+def _run_tests(run: MatrixRun, mutant: str, plan: PlannedMutant) -> dict[str, str]:
+    """By planned test. pytest stops before every test when the mutant breaks an import in a
+    ``conftest.py``, and each test it did not run then has the result ``error``."""
+    recorded, finished = _run_session(run, mutant, plan)
+    missing = _decide_missing_result(finished)
+    return {test: recorded.get(test, missing) for test in plan.tests}
+
+
+def _run_session(
+    run: MatrixRun, mutant: str, plan: PlannedMutant
+) -> tuple[dict[str, str], Finished]:
     with TemporaryDirectory() as folder:
         arguments, records = Path(folder) / "tests.txt", Path(folder) / "runs.jsonl"
         arguments.write_text("\n".join(plan.tests) + "\n", encoding="utf-8")
@@ -162,8 +188,14 @@ def _run_tests(run: MatrixRun, mutant: str, plan: PlannedMutant) -> tuple[dict[s
             deadline=time.monotonic() + plan.timeout_s,
             stdout=subprocess.DEVNULL,
         )
-        result_by_test = {record.test: record.result for record in read_run_records(records)}
-    return result_by_test, finished.is_stopped
+        recorded = {record.test: record.result for record in read_run_records(records)}
+    return recorded, finished
+
+
+def _decide_missing_result(finished: Finished) -> str:
+    if finished.is_stopped:
+        return "timeout"
+    return "not_run" if finished.exit_code in SESSION_RAN else "error"
 
 
 def _build_pytest_command(settings: Settings, arguments: Path) -> list[str]:
@@ -173,6 +205,7 @@ def _build_pytest_command(settings: Settings, arguments: Path) -> list[str]:
         "-m",
         "pytest",
         *settings.pytest_args,
+        *build_root_arguments(settings),
         "-p",
         PLUGIN,
         f"@{arguments}",

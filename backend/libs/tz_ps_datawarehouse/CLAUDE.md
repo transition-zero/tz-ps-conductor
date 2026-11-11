@@ -6,10 +6,17 @@ storage rules other packages can break.
 ## Layout
 
 - **The root `tz_ps_datawarehouse` exports contracts, config, errors a caller can act on
-  and the factories, never an adapter or a wrapper.** The factories import their adapters
-  inside the function body; that is the one late import, with no lazy attribute
-  machinery. A test whose subject is a backend imports it at its full path; shipped code
-  does not.
+  and the factories, never an adapter or a wrapper.** A backend imports its adapters
+  inside each method body; that is the one late import, with no lazy attribute
+  machinery. The exception is the module of its `settings_type`, which the class needs at
+  import, so that module must import no driver. A test whose subject is a backend imports
+  it at its full path; shipped code does not.
+- **A kind of warehouse is a `WarehouseBackend` announced under the
+  `tz_ps_datawarehouse.warehouses` entry point, and its class declares the `kind`.**
+  `factories.py` and `config.py` name no kind and no adapter: each asks
+  `backends.get_backend(storage.warehouse_kind)`. A key that only one kind reads goes in
+  its backend's `settings_type`, which parses `storage.warehouse_settings` and refuses a
+  key it does not declare.
 - **`adapters/outbound/` has one folder for each database kind:** `git_document_store/`,
   `postgresql/` and `sqlite/`. A SQL kind keeps its Alembic revisions in its own
   `_migrations/`. A module that more than one kind imports stays in `adapters/outbound/`.
@@ -96,12 +103,12 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   The session connects with the warehouse URL less its driver (`PostgresqlAttachment`), so
   a query option only asyncpg reads would fail the attach.
 - **A version takes a keyframe when its save brings `changes_since_keyframe` to
-  `StorageConfig.keyframe_interval` (N, 50 by default) or more,** whether or not it
+  `PostgresqlSettings.keyframe_interval` (N, 50 by default) or more,** whether or not it
   becomes current, so a run's version that lost its race gets one too. The count is the
   rows added and removed since the nearest keyframe on its ancestor list, so a read of
   any version applies at most N changes past its keyframe. The keyframe is the version's
   lineage read (`postgresql._keyframes.write_keyframe`), written in the save's
-  transaction. `keyframe_interval` is refused for every other kind, as `warehouse_url` is.
+  transaction.
 - **`delete_version` locks the network row,** so no save adds a child while it checks. It
   refuses, in this order, an unknown version, the last version, the current version and a
   version that either parent column names. Deleting the version row removes, through the

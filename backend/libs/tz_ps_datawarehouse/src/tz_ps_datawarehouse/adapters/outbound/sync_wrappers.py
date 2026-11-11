@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 
 from tz_ps_models import (
@@ -496,10 +496,8 @@ class SyncWorkflowRunStore:
     def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
         self._loop_thread.run_until_complete(self._store.record_steps(run_id, steps))
 
-    def list_unowned_runs(self, live_executor_ids: Collection[str]) -> list[WorkflowRunRecord]:
-        return self._loop_thread.run_until_complete(
-            self._store.list_unowned_runs(live_executor_ids)
-        )
+    def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
+        return self._loop_thread.run_until_complete(self._store.list_unowned_runs(since))
 
     def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:
         return self._loop_thread.run_until_complete(
