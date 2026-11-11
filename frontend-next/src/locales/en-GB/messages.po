@@ -8,21 +8,17 @@ msgstr ""
 "Language: en-GB\n"
 
 #: src/features/runs/run-controls.tsx
-msgid "· {clock}"
-msgstr "· {clock}"
-
-#. placeholder {0}: i18n.number(number)
-#: src/features/runs/run-controls.tsx
-msgid "· v{0}"
-msgstr "· v{0}"
-
-#: src/features/runs/run-controls.tsx
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
 #: src/features/runs/run-controls.tsx
 msgid "{m}m {s}s"
 msgstr "{m}m {s}s"
+
+#. placeholder {0}: i18n.number(number)
+#: src/features/runs/run-controls.tsx
+msgid "{name} <0>· v{0}</0>"
+msgstr "{name} <0>· v{0}</0>"
 
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
@@ -378,6 +374,10 @@ msgstr "Restore v{from}?"
 #: src/features/runs/run-controls.tsx
 msgid "Running"
 msgstr "Running"
+
+#: src/features/runs/run-controls.tsx
+msgid "Running <0>· {clock}</0>"
+msgstr "Running <0>· {clock}</0>"
 
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/shell/restore-version.tsx

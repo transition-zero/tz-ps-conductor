@@ -56,7 +56,11 @@ export function NetworkTabs() {
 					<span aria-hidden className="mx-1 h-5 w-px bg-border" />
 				)}
 				{!readOnly ? (
-					<RunControls project={project} name={name} />
+					<RunControls
+						key={`${project}/${name}`}
+						project={project}
+						name={name}
+					/>
 				) : (
 					keepsHistory && (
 						<RestoreVersion

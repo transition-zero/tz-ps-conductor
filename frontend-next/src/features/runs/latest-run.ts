@@ -9,9 +9,9 @@ import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs
 import { useEffect, useRef } from "react";
 import { isNetworkQuery } from "@/features/shell/network-query";
 
-export const RUN_POLL_MS = 5000;
+const RUN_POLL_MS = 5000;
 
-export function isInFlight(run: Run | undefined) {
+export function isInFlight(run: Run | undefined): run is Run {
 	return run?.status === "queued" || run?.status === "running";
 }
 
@@ -27,7 +27,7 @@ export function latestRunQueryOptions(project: string, network: string) {
 }
 
 // A finished run becomes the network's current version, whatever its outcome, so every
-// read of the network is stale once it lands, including ones no page shows.
+// read of the network is stale once it lands.
 export function invalidateLanded(
 	queryClient: QueryClient,
 	project: string,
@@ -36,7 +36,6 @@ export function invalidateLanded(
 	return Promise.all([
 		queryClient.invalidateQueries({
 			predicate: ({ queryKey }) => isNetworkQuery(queryKey, project, network),
-			refetchType: "all",
 		}),
 		queryClient.invalidateQueries({
 			queryKey: getListNetworksQueryKey(project),

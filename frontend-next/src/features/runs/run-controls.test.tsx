@@ -31,6 +31,7 @@ let runs: Run[];
 let currentVersion: number;
 let runReads: number;
 let networkReads: number;
+let cancelled: string[];
 
 function run(status: RunStatus, startedSecondsAgo = 0): Run {
 	return getGetRunResponseMock({
@@ -47,6 +48,7 @@ beforeEach(() => {
 	currentVersion = 5;
 	runReads = 0;
 	networkReads = 0;
+	cancelled = [];
 	server.use(
 		getGetNetworkMockHandler(({ params }) => {
 			networkReads += 1;
@@ -215,10 +217,9 @@ test("Cancel solve asks first, naming the network, its version and the run's sta
 
 test("Keep solving closes the dialog and cancels nothing", async () => {
 	// Arrange
-	let cancels = 0;
 	server.use(
-		getCancelRunMockHandler(() => {
-			cancels += 1;
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
 			return run("cancelled");
 		}),
 	);
@@ -229,19 +230,24 @@ test("Keep solving closes the dialog and cancels nothing", async () => {
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(cancels).toBe(0);
+	expect(cancelled).toEqual([]);
 });
 
 function refuse(type: string, status: number, detail?: string) {
-	return http.post("*/runs/:id/cancel", () =>
-		HttpResponse.json({ type, title: "Refused", status, detail }, { status }),
-	);
+	return http.post("*/runs/:id/cancel", ({ params }) => {
+		cancelled.push(String(params.id));
+		return HttpResponse.json(
+			{ type, title: "Refused", status, detail },
+			{ status },
+		);
+	});
 }
 
 test.each([
 	[
 		"accepted",
-		getCancelRunMockHandler(() => {
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
 			runs = [run("cancelled")];
 			return runs[0] as Run;
 		}),
@@ -276,6 +282,7 @@ test.each([
 		// Assert
 		expect(await screen.findByText(words)).toBeVisible();
 		await waitFor(() => expect(runReads).toBeGreaterThan(before));
+		expect(cancelled).toEqual(["r1"]);
 	},
 );
 

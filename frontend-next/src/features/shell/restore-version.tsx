@@ -10,6 +10,7 @@ import {
 	useRestoreNetworkVersion,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
+import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -22,12 +23,6 @@ import {
 import { RotateCcwIcon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
 import { isNetworkQuery } from "./network-query";
-
-function problemOf(error: unknown) {
-	return error instanceof ApiError
-		? (error.body as { type?: string; detail?: string } | null)
-		: null;
-}
 
 export function RestoreVersion({
 	project,

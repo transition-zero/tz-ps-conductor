@@ -1,11 +1,11 @@
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
 import type { Run } from "@tz-ps-composer/sdk/generated/model";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useCancelRun } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef, useState } from "react";
+import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
@@ -30,7 +30,7 @@ function useSecondsSince(startedAt: string | null | undefined) {
 	return startedAt ? Math.max(0, (now - Date.parse(startedAt)) / 1000) : 0;
 }
 
-function useRunWords(run: Run): [string, string | null] {
+function RunWords({ run }: { run: Run }) {
 	const { t, i18n } = useLingui();
 	const running = run.status === "running" ? run.started_at : null;
 	const whole = Math.floor(useSecondsSince(running));
@@ -41,31 +41,23 @@ function useRunWords(run: Run): [string, string | null] {
 		whole >= 3600 ? t`${h}h ${m}m` : whole >= 60 ? t`${m}m ${s}s` : t`${s}s`;
 	switch (run.status) {
 		case "queued":
-			return [t`Queued`, null];
+			return t`Queued`;
 		case "running":
-			return [t`Running`, running ? t`· ${clock}` : null];
+			return running ? (
+				<Trans>
+					Running{" "}
+					<span className="text-muted-foreground tabular-nums">· {clock}</span>
+				</Trans>
+			) : (
+				t`Running`
+			);
 		case "succeeded":
-			return [t`Succeeded`, null];
+			return t`Succeeded`;
 		case "failed":
-			return [t`Failed`, null];
+			return t`Failed`;
 		case "cancelled":
-			return [t`Cancelled`, null];
+			return t`Cancelled`;
 	}
-}
-
-function RunWords({ run }: { run: Run }) {
-	const [word, clock] = useRunWords(run);
-	return (
-		<>
-			{word}
-			{clock && (
-				<>
-					{" "}
-					<span className="text-muted-foreground tabular-nums">{clock}</span>
-				</>
-			)}
-		</>
-	);
 }
 
 const DOT: Record<Run["status"], string> = {
@@ -75,12 +67,6 @@ const DOT: Record<Run["status"], string> = {
 	failed: "bg-destructive",
 	cancelled: "bg-muted-foreground",
 };
-
-function problemType(error: unknown) {
-	return error instanceof ApiError
-		? (error.body as { type?: string; detail?: string } | null)
-		: null;
-}
 
 function CancelSolve({
 	run,
@@ -110,7 +96,7 @@ function CancelSolve({
 		mutation: {
 			onSuccess: () => toast.add({ title: t`Solve cancelled.` }),
 			onError: (error) => {
-				const problem = problemType(error);
+				const problem = problemOf(error);
 				toast.add({
 					title:
 						refusals[problem?.type ?? ""] ??
@@ -142,12 +128,15 @@ function CancelSolve({
 				</DialogHeader>
 				<div className="flex items-center justify-between gap-4 rounded-md bg-muted px-4 py-3">
 					<span className="min-w-0 truncate">
-						{name}
-						{number !== undefined && (
-							<span className="text-muted-foreground">
-								{" "}
-								{t`· v${i18n.number(number)}`}
-							</span>
+						{number === undefined ? (
+							name
+						) : (
+							<Trans>
+								{name}{" "}
+								<span className="text-muted-foreground">
+									· v{i18n.number(number)}
+								</span>
+							</Trans>
 						)}
 					</span>
 					<span className="shrink-0 text-foreground-secondary">
@@ -204,7 +193,7 @@ export function RunControls({
 					<RunWords run={run} />
 				</Link>
 			)}
-			{isInFlight(run) && run ? (
+			{isInFlight(run) ? (
 				<CancelSolve run={run} project={project} name={name} />
 			) : (
 				<Link {...solve} className={buttonVariants()}>
