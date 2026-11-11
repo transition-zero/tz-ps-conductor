@@ -183,6 +183,23 @@ test("a version a run solved names the run and the version it wrote, instead of 
 	expect(screen.queryByText("not run")).toBeNull();
 });
 
+test("a version whose authoring run cannot be read keeps its own status", async () => {
+	// Arrange
+	serveVersions([V4, V3, V2]);
+	server.use(
+		http.get("*/api/runs/:runId", () =>
+			problemResponse(500, "internal", "The run read failed."),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK_PATH}/versions/v-2` });
+
+	// Assert
+	expect(await screen.findByText("not run")).toBeInTheDocument();
+	expect(screen.queryByText(/run in v/)).toBeNull();
+});
+
 test("a version no run solved still reads not run", async () => {
 	// Arrange
 	serveVersions([V4, V3, V2]);

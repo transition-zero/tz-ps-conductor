@@ -32,13 +32,26 @@ export function VersionStatus({
 		<RunWrote
 			runId={written.authoring_run_id}
 			number={written.version_number}
+			status={version.status}
 		/>
 	);
 }
 
-function RunWrote({ runId, number }: { runId: string; number: number }) {
+function RunWrote({
+	runId,
+	number,
+	status,
+}: {
+	runId: string;
+	number: number;
+	status: NetworkVersion["status"];
+}) {
 	const { data: run } = useQuery(getGetRunQueryOptions(runId));
-	return run === undefined ? null : <RunPill run={run} number={number} />;
+	return run === undefined ? (
+		<NetworkStatus status={status} />
+	) : (
+		<RunPill run={run} number={number} />
+	);
 }
 
 function RunPill({ run, number }: { run: Run; number: number }) {
