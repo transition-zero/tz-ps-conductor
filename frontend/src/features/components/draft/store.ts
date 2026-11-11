@@ -270,6 +270,7 @@ function store(
 	record: DraftRecord | undefined,
 	next: Change,
 ): Promise<void> {
+	const held = loaded.get(key)?.record;
 	loaded.set(key, { record });
 	const count = (writes.get(key) ?? 0) + 1;
 	writes.set(key, count);
@@ -289,9 +290,15 @@ function store(
 		const merge = () => {
 			const read = store.get(key);
 			read.onsuccess = () => {
+				const theirs = stampOf(read.result);
+				// A migration stores a record with no stamp, maybe in another tab.
 				if (
 					!unstored.has(key) &&
-					(behind.has(key) || stampOf(read.result) !== stamps.get(key))
+					(behind.has(key) ||
+						theirs !== stamps.get(key) ||
+						(theirs === undefined &&
+							read.result !== undefined &&
+							held === undefined))
 				) {
 					behind.add(key);
 					written = next(isDraftRecord(read.result) ? read.result : undefined);
@@ -493,8 +500,8 @@ export async function moveDraft(
 // Moves each part of the draft that rests on the version's parent onto the version,
 // for a write that cannot clash with the draft's entries. `replaced` is the version
 // the write's If-Match named; it stands in for the parent on storage that keeps no
-// history, whose versions have none. Awaits the read, so the move lands before the
-// caller refetches the network.
+// history, whose versions have none. Awaits the write, so the move is stored before
+// the caller refetches the network or reports the save.
 export async function followVersion(
 	project: string,
 	network: string,
@@ -505,16 +512,34 @@ export async function followVersion(
 	await load(key);
 	const to = version.version_id;
 	const parent = version.parent_version_id ?? replaced;
+	if (parent == null) {
+		return;
+	}
 	const record = loaded.get(key)?.record;
-	// With no draft held, the write still runs: it reads the stored record, which may
-	// hold another tab's draft whose message has not arrived.
+	// Unless the stored record is the one this tab holds, the write still runs: it
+	// reads the stored record, which may hold another tab's draft whose message has
+	// not arrived.
 	if (
-		parent == null ||
-		(record !== undefined && !restsOnParent(record, parent))
+		record !== undefined &&
+		!restsOnParent(record, parent) &&
+		(await holdsStored(key))
 	) {
 		return;
 	}
-	change(key, (current) => followed(current, parent, to), true);
+	await change(key, (current) => followed(current, parent, to), true);
+}
+
+async function holdsStored(key: string): Promise<boolean> {
+	const resting = stamps.get(key);
+	if (resting === undefined) {
+		return false;
+	}
+	const found = await run<IDBValidKey | undefined>(
+		DRAFT_STORE,
+		"readonly",
+		(store) => store.index(STAMPS).getKey(resting),
+	).catch(() => undefined);
+	return found === key;
 }
 
 function restsOnParent(record: DraftRecord | undefined, parent: string) {

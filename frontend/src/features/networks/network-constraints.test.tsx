@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import { act } from "react";
 import { expect, test } from "vitest";
 import {
+	draftsSettled,
 	loadDraft,
 	readDraft,
 	readDraftRecord,
@@ -14,6 +15,7 @@ import {
 import { storeDraft } from "#/test/draft";
 import { colouredText, expressionOf } from "#/test/expression";
 import { network, version } from "#/test/fixtures";
+import { holdIndexedDbReads, storedInIndexedDb } from "#/test/indexed-db";
 import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
@@ -728,6 +730,51 @@ test("a draft another tab stores before a constraint save lands, while this tab 
 	await waitFor(() =>
 		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
 	);
+});
+
+test("a draft another tab stores on the replaced version before a constraint save lands, over this tab's draft on another base, moves onto the new version", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () => {
+			storeDraft([EDIT], { baseVersion: "v-7", stamp: crypto.randomUUID() });
+		}),
+	);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-3",
+			entries: [EDIT],
+		}),
+	);
+	await draftsSettled();
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("a constraint save reports success only once the moved draft is stored", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () => {
+			storeDraft([EDIT], { baseVersion: "v-7", stamp: crypto.randomUUID() });
+			setTimeout(holdIndexedDbReads(), 100);
+		}),
+	);
+	await loadDraft("Iberia 2035", "iberia-base");
+
+	// Act
+	await saveCap();
+
+	// Assert
+	expect(
+		storedInIndexedDb("composer", "drafts", "Iberia 2035/iberia-base"),
+	).toMatchObject({ baseVersion: "v-8" });
 });
 
 test("what another tab drafts before a constraint save lands is kept, its parts moved or left by their bases", async () => {
