@@ -25,22 +25,25 @@ import { changeDetails } from "../change-details";
 import { ChangeList, ChangeRow, referrersLabel } from "../change-list";
 import { entryId, type IncomingField } from "../draft/draft";
 import {
-	applyRebase,
+	applyRecordRebase,
 	type Choice,
 	type Rebase,
 	type RebaseItem,
 	unresolved,
 } from "../draft/rebase";
-import { type DraftRecord, seriesPart } from "../draft/record";
-import { readDraftRecord, writeDraft } from "../draft/store";
+import type { DraftRecord } from "../draft/record";
+import { readDraftRecord, writeDraftRecord } from "../draft/store";
 import { readIncomingFields } from "../incoming";
 import { type TypeMaps, typeNameOf } from "../type-label";
 import { readRebase } from "./read-rebase";
 import { RebaseFlags } from "./rebase-flags";
+import { RebaseSeries } from "./rebase-series";
 
 function summary(rebase: Rebase): string {
 	const count = (outcome: RebaseItem["outcome"]) =>
-		rebase.items.filter((item) => item.outcome === outcome).length;
+		[...rebase.items, ...rebase.series].filter(
+			(item) => item.outcome === outcome,
+		).length;
 	const parts = [
 		count("carried") > 0 &&
 			`${plural(count("carried"), "change carries", "changes carry")} over`,
@@ -192,9 +195,14 @@ export function RebaseDialog({
 			toast.error("Your draft changed in another tab, so check it again.");
 			return;
 		}
-		const next = applyRebase(ready.draft, ready.rebase, choices, incoming);
-		writeDraft(project, network, next);
-		if (next.entries.length === 0 && seriesPart(current) === undefined) {
+		const next = applyRecordRebase(
+			ready.draft,
+			ready.rebase,
+			choices,
+			incoming,
+		);
+		writeDraftRecord(project, network, next);
+		if (next === undefined) {
 			toast.success("Nothing is left to save.");
 			onClose();
 			return;
@@ -233,7 +241,7 @@ export function RebaseDialog({
 						<p>{read.error}</p>
 					</Alert>
 				)}
-				{rebase !== undefined && (
+				{rebase !== undefined && rebase.items.length > 0 && (
 					<ChangeList aria-label="Changes" className="max-h-96">
 						{rebase.items.map((item) => {
 							const id = entryId(item.entry);
@@ -270,6 +278,15 @@ export function RebaseDialog({
 							);
 						})}
 					</ChangeList>
+				)}
+				{rebase !== undefined && rebase.series.length > 0 && (
+					<RebaseSeries
+						items={rebase.series}
+						choices={choices}
+						version={version}
+						typeNames={typeNames}
+						onChoose={(id, next) => setChoices(new Map(choices).set(id, next))}
+					/>
 				)}
 				<DialogFooter>
 					<Button variant="outline" disabled={applying} onClick={onDiscard}>

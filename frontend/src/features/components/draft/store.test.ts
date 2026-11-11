@@ -192,6 +192,29 @@ test("a pair on different bases keeps the component draft and flags the series p
 	});
 });
 
+test("a component edit leaves a series part on another base where it rests", async () => {
+	// Arrange
+	localStorage.setItem("composer.draft.p/n", JSON.stringify(edited));
+	storeInIndexedDb("composer", "series-drafts", "p/n", {
+		...SOLAR_CELLS,
+		baseVersion: "v-7",
+	});
+	await loadDraft("p", "n");
+
+	// Act
+	updateDraft("p", "n", "v-8", (draft) =>
+		editField(draft, CCGT_KEY, "p_nom", 3500, CCGT),
+	);
+
+	// Assert
+	expect(readSeriesDraft("p", "n")?.draft?.baseVersion).toBe("v-7");
+	await draftsSettled();
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		baseVersion: "v-8",
+		seriesBaseVersion: "v-7",
+	});
+});
+
 test("a stored record that is not a draft reads as none", async () => {
 	// Arrange
 	storeInIndexedDb("composer", "drafts", "p/n", {

@@ -395,20 +395,12 @@ export function readDraft(project: string, network: string): Draft | undefined {
 export const draftRevision = (project: string, network: string): number =>
 	revisions.get(draftKey(project, network)) ?? 0;
 
-// The series rest on the base the components are written on, as a Re-apply moves them.
+// Only a Re-apply, which writes the whole record, moves the series onto another base.
 function withComponents(
 	current: DraftRecord | undefined,
 	draft: Draft | undefined,
 ): DraftRecord | undefined {
-	const series = seriesPart(current);
-	const next = followCreates(
-		current,
-		recordOf(
-			draft,
-			series &&
-				(draft ? { ...series, baseVersion: draft.baseVersion } : series),
-		),
-	);
+	const next = followCreates(current, recordOf(draft, seriesPart(current)));
 	rememberParts(next, draft, undefined);
 	return next;
 }
