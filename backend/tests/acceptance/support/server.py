@@ -62,7 +62,8 @@ def _parse_listening_url(line: str) -> str | None:
     except ValueError:
         return None
     if isinstance(event, dict) and event.get("event") == _LISTENING:
-        return str(event["url"])
+        url = event.get("url")
+        return None if url is None else str(url)
     return None
 
 

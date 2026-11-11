@@ -10,9 +10,10 @@ import pytest
 from tz_ps_testing.paths import BACKEND
 
 from tests.acceptance.dsl.root import Dsl
+from tests.acceptance.support.probes.server_probe import OUTPUT_VARIABLE
+from tests.acceptance.support.server import _parse_listening_url
 
 _PROBE = "tests/acceptance/support/probes/server_probe.py"
-_OUTPUT_VARIABLE = "ACCEPTANCE_PROBE_OUTPUT"
 _ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
 
 
@@ -24,7 +25,7 @@ def _run_probe(output: Path, *arguments: str) -> list[dict[str, Any]]:
         cwd=BACKEND,
         env={
             **os.environ,
-            _OUTPUT_VARIABLE: str(output),
+            OUTPUT_VARIABLE: str(output),
             "COVERAGE_FILE": str(output / ".coverage"),
         },
         capture_output=True,
@@ -92,3 +93,12 @@ def test_an_own_server_scenario_reaches_only_the_server_it_starts(
     url = dsl.drivers.network.base_url  # type: ignore[attr-defined]
     assert httpx.get(f"{url}api/projects").status_code == httpx.codes.OK
     assert "composer_server" not in request.fixturenames
+
+
+@pytest.mark.parametrize("line", ['{"event": "listening"}', '{"event": "listening", "url": null}'])
+def test_a_listening_event_without_a_url_names_no_url(line: str) -> None:
+    # Act
+    found = _parse_listening_url(line)
+
+    # Assert
+    assert found is None

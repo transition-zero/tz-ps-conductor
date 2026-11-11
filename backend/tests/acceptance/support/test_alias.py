@@ -1,6 +1,6 @@
 import itertools
 
-from tests.acceptance.support.alias import Aliases, optional, optional_list
+from tests.acceptance.support.alias import Aliases, optional
 
 
 def test_an_alias_is_the_same_on_a_second_call_in_one_scenario() -> None:
@@ -76,12 +76,3 @@ def test_optional_answers_the_value_given() -> None:
 
 def test_optional_answers_the_default_for_none() -> None:
     assert optional(None, default=3) == 3
-
-
-def test_optional_list_answers_the_values_given_as_a_list() -> None:
-    assert optional_list((1, 2)) == [1, 2]
-
-
-def test_optional_list_answers_the_default_for_none() -> None:
-    assert optional_list(None, default=(3,)) == [3]
-    assert optional_list(None) == []
