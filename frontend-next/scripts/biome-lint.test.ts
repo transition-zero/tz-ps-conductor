@@ -150,3 +150,54 @@ test("importing cn from the package fails", () => {
 	// Assert
 	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
 });
+
+const LUCIDE = `import { MapIcon } from "lucide-react";\nexport const Fixture = MapIcon;`;
+
+test.each([
+	"src/features/x.tsx",
+	"src/features/x.test.tsx",
+	"src/ui/button.tsx",
+	"src/components/x.tsx",
+	"src/hooks/x.test.ts",
+	"src/lib/x.ts",
+	"src/routes/x.tsx",
+])("importing lucide-react in %s fails", (file) => {
+	// Act
+	const categories = lint(file, LUCIDE);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+});
+
+test("importing lucide-react in src/ui/icons.tsx passes", () => {
+	// Act
+	const categories = lint("src/ui/icons.tsx", LUCIDE);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
+test.each(["msw", "@faker-js/faker"])(
+	"importing %s outside a test fails",
+	(path) => {
+		// Act
+		const categories = lint(
+			"src/features/x.tsx",
+			`import { x } from "${path}";\nexport const Fixture = x;`,
+		);
+
+		// Assert
+		expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+	},
+);
+
+test("src/test importing msw passes", () => {
+	// Act
+	const categories = lint(
+		"src/test/server.ts",
+		`import { setupServer } from "msw/node";\nexport const server = setupServer();`,
+	);
+
+	// Assert
+	expect(categories).toEqual([]);
+});

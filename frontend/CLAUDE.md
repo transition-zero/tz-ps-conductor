@@ -78,6 +78,8 @@ Change a row there and in this table together.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`; tests
   import `gridTestId` from `#/lib/data-grid/testing`.
 - `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.
+- `@xyflow/*` is imported only under `src/lib/flow/`, and a graph elsewhere is a
+  `FlowGraph`.
 
 ## The SDK
 
@@ -217,9 +219,10 @@ them is a review finding. Paths are under `src/`.
 | An error banner, not a hand-made `role="alert"` box | `Alert variant="destructive"` | `ui/components/alert` |
 | A link inside text | `text-link` | `ui/styles.css` |
 | A page section and its heading | `PageSection`, `SectionLabel`, `PageBody` | `ui/components/page-header` |
+| Previous and Next over pages counted from 1, each off at its end and Next off while the count is unknown; a range text, the page's position, and a step that names the buttons | `Pager` | `ui/components/pager` |
 | A count with its noun | `plural`, `formatCount` | `lib/format-number` |
 | A draft's list of changes | `ChangeList`, `ChangeRow`, `OpBadge` | `features/components/change-list` |
-| A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen` | `features/explorer/tree` |
+| A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen`, `useScrollIntoViewWhenCurrent` | `features/explorer/tree` |
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
@@ -234,12 +237,20 @@ them is a review finding. Paths are under `src/`.
 | A value or gap as text, a column's unit scaled with k, M, G or T (only `W`, `Wh` and `currency`), and a CSV of text and values in base units | `formatCell`, `scaleFor`, `writeCsv` | `features/runs/cells` |
 | A small inline table of values, for a preview beside an editor | `CellsTable` | `features/runs/cells` |
 | A grid's cells as text, in the order it shows them, once it has rendered (tests) | `findGrid`, `headersOf`, `rowsOf` | `test/grid-text` |
-| The measures a run's results still wait on, and those they cannot have, with why | `StillComputing`, `Unavailable` | `features/runs/still-computing` |
+| The measures a run's results still wait on, and those they cannot have, with why; whether any is still computing | `StillComputing`, `Unavailable`, `isComputing` | `features/runs/still-computing` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |
+| A poll every 5 seconds while a read is active, which a 4xx answer stops; a note that a poll failed and the page shows the last answer | `pollWhile`, `RefreshFailed` | `features/runs/run-status`, `refresh-failed` |
+| Whether an error is a 4xx answer, which the same request gets again | `isClientError` | `lib/client-error` |
+| A workflow run's status as a pill; a node's or a step's, or its tone, word and pulse; its name, or "Unnamed run"; whether it is in flight; the seconds it took | `WorkflowRunPill`, `NodeStatusPill`, `describeNodeStatus`, `workflowRunName`, `isWorkflowRunInFlight`, `secondsTaken` | `features/workflow-runs/workflow-run-status` |
+| A workflow's JSON form as a graph; a value of the form as a modeller writes it | `WorkflowGraph`, `formatWorkflowValue` | `features/workflow-runs/workflow-graph`, `workflow-values` |
 | Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
-| A network's runs, every page; the earlier succeeded run of a version's inputs with the same solve options | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
-| A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
+| A network's runs, every page; the earlier succeeded run of a version's inputs with the same method and options, back to the version a method that writes inputs wrote | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
+| A field's description behind a help button beside its label | `useHelp` | `features/runs/solve-options-fields` |
+| A run's Method select, and why a method cannot run on a version | `RunMethodField`, `methodRefusal` | `features/runs/run-method-field` |
+| A run's link to its results, to itself where its method writes inputs, or to its log; and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
+| A run's method as its network's framework declares it, and whether it writes results; the version a succeeded run wrote | `useRunMethod`, `useRunMethods`, `writesResults`; `writtenVersion` | `features/runs/run-method`, `solved` |
+| Whether a run is a power flow that did not converge at some timesteps, and its words | `isPartlyConverged`, `PARTLY_CONVERGED` | `features/runs/run-format` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
 | The project names to list, `<No Project>` only once its listing holds a network or while it is current | `shownProjectNames` | `features/projects/reserved-project` |
@@ -259,6 +270,7 @@ them is a review finding. Paths are under `src/`.
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
 | A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; the series CSV reader both dialogs use, `readSeriesTable`; one series by its own labels, `fitSeries` | `features/series/fit` |
+| A read-only graph of boxes, notes and groups, each placed below the one before it, a group's columns side by side inside it, a link drawn beside the column; a status pill in the header of a box or a group, a reason below its lines, and a strip of selectable dots below a group's lines; a box or group with lines or a reason expands to show each value in full | `FlowGraph`, `FlowItem`, `FlowLink`, `FlowStatus`, `FlowStrip` | `lib/flow/flow-graph`, `flow-layout` |
 | A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a `highlight` band over a range of steps, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |

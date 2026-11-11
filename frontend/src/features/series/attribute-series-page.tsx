@@ -57,6 +57,7 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { Pager } from "#/ui/components/pager";
 import {
 	Select,
 	SelectContent,
@@ -519,7 +520,7 @@ function SeriesSetRows({
 				</div>
 			}
 			pager={
-				<Pager
+				<SetPager
 					noun={noun}
 					page={page}
 					matched={matched.length}
@@ -600,7 +601,7 @@ function AttributePicker({
 	);
 }
 
-function Pager({
+function SetPager({
 	noun,
 	page,
 	matched,
@@ -615,39 +616,19 @@ function Pager({
 }) {
 	const label = noun.charAt(0).toUpperCase() + noun.slice(1);
 	return (
-		<nav
-			aria-label={`Pages of ${noun}`}
-			className="flex flex-wrap items-center justify-between gap-2 text-sm"
-		>
-			<span className="text-muted-foreground">
-				{matched === 0
+		<Pager
+			label={`Pages of ${noun}`}
+			page={page.page}
+			pages={page.pages}
+			step={`${PAGE_SIZE} ${noun}`}
+			summary={
+				matched === 0
 					? `No ${noun} match`
-					: `${label} ${formatCount(page.first + 1)} to ${formatCount(page.first + page.rows.length)} of ${formatCount(matched)} · ${formatCount(holding)} ${holding === 1 ? "holds" : "hold"} a series`}
-			</span>
-			<div className="flex items-center gap-1.5">
-				<Button
-					variant="outline"
-					size="sm"
-					aria-label={`Previous ${PAGE_SIZE} ${noun}`}
-					disabled={page.page <= 1}
-					onClick={() => onPage(page.page - 1)}
-				>
-					Previous
-				</Button>
-				<span className="px-1.5">
-					Page {formatCount(page.page)} of {formatCount(page.pages)}
-				</span>
-				<Button
-					variant="outline"
-					size="sm"
-					aria-label={`Next ${PAGE_SIZE} ${noun}`}
-					disabled={page.page >= page.pages}
-					onClick={() => onPage(page.page + 1)}
-				>
-					Next
-				</Button>
-			</div>
-		</nav>
+					: `${label} ${formatCount(page.first + 1)} to ${formatCount(page.first + page.rows.length)} of ${formatCount(matched)} · ${formatCount(holding)} ${holding === 1 ? "holds" : "hold"} a series`
+			}
+			position={`Page ${formatCount(page.page)} of ${formatCount(page.pages)}`}
+			onPage={onPage}
+		/>
 	);
 }
 
@@ -925,6 +906,7 @@ function SeriesSetBoard({
 						)}
 						<div className="flex min-h-72 flex-1 flex-col">
 							<DataGrid
+								aria-label="Series"
 								key={`${project}/${name}/${type}/${attribute}`}
 								columns={columns}
 								rows={rows}

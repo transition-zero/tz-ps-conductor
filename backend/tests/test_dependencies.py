@@ -515,6 +515,7 @@ class TestGetRunner:
         before = get_runner()
         job_id = before.runs.submit(
             RunRequest(
+                method="optimize",
                 input=StoredVersionInput(
                     network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
                 ),

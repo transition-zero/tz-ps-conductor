@@ -16,6 +16,7 @@ import { Route as ShellProjectsIndexRouteImport } from './routes/_shell/projects
 import { Route as ShellRunsIndexRouteImport } from './routes/_shell/runs/index'
 import { Route as ShellRunsIdRouteImport } from './routes/_shell/runs/$id'
 import { Route as ShellRunsCompareRouteImport } from './routes/_shell/runs/compare'
+import { Route as ShellWorkflowRunsIdRouteImport } from './routes/_shell/workflow-runs/$id'
 import { Route as ShellProjectsProjectIndexRouteImport } from './routes/_shell/projects/$project/index'
 import { Route as ShellProjectsProjectNetworksNameRouteImport } from './routes/_shell/projects/$project/networks/$name'
 import { Route as ShellProjectsProjectNetworksNameIndexRouteImport } from './routes/_shell/projects/$project/networks/$name/index'
@@ -60,6 +61,11 @@ const ShellRunsIdRoute = ShellRunsIdRouteImport.update({
 const ShellRunsCompareRoute = ShellRunsCompareRouteImport.update({
   id: '/runs/compare',
   path: '/runs/compare',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellWorkflowRunsIdRoute = ShellWorkflowRunsIdRouteImport.update({
+  id: '/workflow-runs/$id',
+  path: '/workflow-runs/$id',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellProjectsProjectIndexRoute =
@@ -136,6 +142,7 @@ export interface FileRoutesByFullPath {
   '/$': typeof ShellSplatRoute
   '/runs/$id': typeof ShellRunsIdRoute
   '/runs/compare': typeof ShellRunsCompareRoute
+  '/workflow-runs/$id': typeof ShellWorkflowRunsIdRoute
   '/projects/': typeof ShellProjectsIndexRoute
   '/runs/': typeof ShellRunsIndexRoute
   '/projects/$project/': typeof ShellProjectsProjectIndexRoute
@@ -155,6 +162,7 @@ export interface FileRoutesByTo {
   '/$': typeof ShellSplatRoute
   '/runs/$id': typeof ShellRunsIdRoute
   '/runs/compare': typeof ShellRunsCompareRoute
+  '/workflow-runs/$id': typeof ShellWorkflowRunsIdRoute
   '/projects': typeof ShellProjectsIndexRoute
   '/runs': typeof ShellRunsIndexRoute
   '/projects/$project': typeof ShellProjectsProjectIndexRoute
@@ -175,6 +183,7 @@ export interface FileRoutesById {
   '/_shell/$': typeof ShellSplatRoute
   '/_shell/runs/$id': typeof ShellRunsIdRoute
   '/_shell/runs/compare': typeof ShellRunsCompareRoute
+  '/_shell/workflow-runs/$id': typeof ShellWorkflowRunsIdRoute
   '/_shell/projects/': typeof ShellProjectsIndexRoute
   '/_shell/runs/': typeof ShellRunsIndexRoute
   '/_shell/projects/$project/': typeof ShellProjectsProjectIndexRoute
@@ -196,6 +205,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/runs/$id'
     | '/runs/compare'
+    | '/workflow-runs/$id'
     | '/projects/'
     | '/runs/'
     | '/projects/$project/'
@@ -215,6 +225,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/runs/$id'
     | '/runs/compare'
+    | '/workflow-runs/$id'
     | '/projects'
     | '/runs'
     | '/projects/$project'
@@ -234,6 +245,7 @@ export interface FileRouteTypes {
     | '/_shell/$'
     | '/_shell/runs/$id'
     | '/_shell/runs/compare'
+    | '/_shell/workflow-runs/$id'
     | '/_shell/projects/'
     | '/_shell/runs/'
     | '/_shell/projects/$project/'
@@ -303,6 +315,13 @@ declare module '@tanstack/react-router' {
       path: '/runs/compare'
       fullPath: '/runs/compare'
       preLoaderRoute: typeof ShellRunsCompareRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/workflow-runs/$id': {
+      id: '/_shell/workflow-runs/$id'
+      path: '/workflow-runs/$id'
+      fullPath: '/workflow-runs/$id'
+      preLoaderRoute: typeof ShellWorkflowRunsIdRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/projects/$project/': {
@@ -440,6 +459,7 @@ interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
   ShellRunsIdRoute: typeof ShellRunsIdRoute
   ShellRunsCompareRoute: typeof ShellRunsCompareRoute
+  ShellWorkflowRunsIdRoute: typeof ShellWorkflowRunsIdRoute
   ShellProjectsIndexRoute: typeof ShellProjectsIndexRoute
   ShellRunsIndexRoute: typeof ShellRunsIndexRoute
   ShellProjectsProjectIndexRoute: typeof ShellProjectsProjectIndexRoute
@@ -450,6 +470,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
   ShellRunsIdRoute: ShellRunsIdRoute,
   ShellRunsCompareRoute: ShellRunsCompareRoute,
+  ShellWorkflowRunsIdRoute: ShellWorkflowRunsIdRoute,
   ShellProjectsIndexRoute: ShellProjectsIndexRoute,
   ShellRunsIndexRoute: ShellRunsIndexRoute,
   ShellProjectsProjectIndexRoute: ShellProjectsProjectIndexRoute,

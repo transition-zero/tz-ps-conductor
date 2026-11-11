@@ -32,6 +32,7 @@ export function Shaped({
 	if (value.dimensions.length > 0) {
 		return (
 			<ShapedGrid
+				aria-label={name}
 				dimensions={value.dimensions}
 				timesteps={timesteps}
 				columns={columns}

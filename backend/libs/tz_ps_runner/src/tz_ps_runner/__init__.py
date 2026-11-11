@@ -24,6 +24,7 @@ from tz_ps_runner.errors import (
     RunNotFinishedError,
     RunTargetMismatchError,
     RunWritingResultsError,
+    RunWroteNoResultsError,
     UnknownSolverError,
 )
 from tz_ps_runner.handover import HandoverSpace, discard_orphan_handovers
@@ -60,6 +61,7 @@ __all__ = [
     "RunFinishedError",
     "RunHasNoResultsError",
     "RunNotFinishedError",
+    "RunWroteNoResultsError",
     "RunTargetMismatchError",
     "RunWritingResultsError",
     "UnknownSolverError",

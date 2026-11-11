@@ -530,6 +530,7 @@ export function ComponentTypeGridPage({
 				/>
 				<GridScopeContext value={scope}>
 					<DataGrid
+						aria-label="Components"
 						key={`${project}/${network}/${type}`}
 						columns={columns}
 						rows={rows}

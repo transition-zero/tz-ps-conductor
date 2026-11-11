@@ -106,6 +106,15 @@ class SolveResult:
 
 
 @dataclass(frozen=True)
+class InputsChange:
+    """The content of a version a run authored by changing inputs: the solve's output
+    handover holds the changed inputs, and the version holds no results."""
+
+    authored_by: RunAttempt
+    handover: NetworkHandover
+
+
+@dataclass(frozen=True)
 class StepSave:
     """The content of a version a workflow step saved: a whole network, written under the
     rule of a run's save."""
@@ -187,6 +196,7 @@ class ComponentsChange:
 VersionContent: TypeAlias = (
     NetworkModel
     | SolveResult
+    | InputsChange
     | StepSave
     | TimestepsChange
     | ConstraintsChange
@@ -212,7 +222,7 @@ def validate_update_arguments(
     )
     if not carries_numbers and status is None:
         raise ValueError("an update must carry content, a status, or both")
-    is_authored = isinstance(content, SolveResult | StepSave)
+    is_authored = isinstance(content, SolveResult | InputsChange | StepSave)
     if is_authored and parent_version_id == VersionId.LATEST:
         raise ValueError("an authored version must name the parent_version_id its run read")
     if is_authored and expected_version_id is not None:
@@ -481,7 +491,7 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of seven
+        ``content`` says where the new version's content comes from, in one of nine
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
         document. A ``StepSave`` is stored as it stands too, under the rule of a run's
         save below. A ``SolveResult`` is a run's version: its handover names two objects in
@@ -490,11 +500,17 @@ class NetworkWarehouse(Protocol):
         solve's numbers as this one's; none of those numbers becomes a Python object,
         because an implementer copies parquet to parquet. A ``SolveResult`` with no
         handover is the parent with its outputs dropped and nothing added, which is how a
-        solve that produced no results reaches the network. A ``TimestepsChange`` is
-        the parent cut to the timesteps it keeps, every series with it, again with the
-        outputs dropped; parquet is filtered and renumbered parquet to parquet, and
-        indexes that are empty, not strictly increasing or past the parent's axis raise
-        ValueError before anything is written. A ``DerivedValuesChange`` is the parent's
+        solve that produced no results reaches the network. An ``InputsChange`` is a run's
+        version too, written under the same rules as a ``SolveResult``: the parent with
+        its outputs dropped, and each input its handover holds for a component the parent
+        holds written in place of the parent's value, a constant as a field of its
+        component, as an edit writes one. It takes no output, no metadata and
+        no run values from the handover, and reports ``NetworkStatus.NOT_RUN``, because the
+        run wrote no results; its parquet is copied parquet to parquet. A
+        ``TimestepsChange`` is the parent cut to the timesteps it keeps, every series with it,
+        again with the outputs dropped; parquet is filtered and renumbered parquet to
+        parquet, and indexes that are empty, not strictly increasing or past the parent's
+        axis raise ValueError before anything is written. A ``DerivedValuesChange`` is the parent's
         document with its derived values replaced and everything else kept, its outputs,
         its run values, its metadata and its status included, so the parent's results stay
         the results of the new version; nothing a series holds is read or written, and a
@@ -534,9 +550,9 @@ class NetworkWarehouse(Protocol):
         only while that version is still the current one, and raises
         VersionConflictError otherwise, whatever ``parent_version_id`` names. Both
         adapters honour it, ``NON_VERSIONED`` included, and make the comparison and the
-        write one step. A ``SolveResult`` or a ``StepSave`` takes none, because a run's
-        save never conflicts, and ``VersionId.LATEST`` is refused, because no stored
-        version has it.
+        write one step. A ``SolveResult``, an ``InputsChange`` or a ``StepSave`` takes none,
+        because a run's save never conflicts, and ``VersionId.LATEST`` is refused, because
+        no stored version has it.
 
         For a backend that keeps version genealogy, the write is guarded on what the
         record held when this call read it, so a caller never overwrites a version

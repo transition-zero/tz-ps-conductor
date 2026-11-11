@@ -8,7 +8,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { cn } from "cn";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { NetworkNode } from "#/features/explorer/network-node";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import {
@@ -16,7 +16,9 @@ import {
 	TreeMessage,
 	TreeToggle,
 	useOpenWhen,
+	useScrollIntoViewWhenCurrent,
 } from "#/features/explorer/tree";
+import { WorkflowNodes } from "#/features/explorer/workflow-nodes";
 import {
 	NewNetworkDialog,
 	type NewNetworkMode,
@@ -140,6 +142,8 @@ function ProjectNode({
 	currentType,
 }: ProjectNodeProps) {
 	const [open, setOpen] = useOpenWhen(current);
+	const row = useRef<HTMLDivElement>(null);
+	useScrollIntoViewWhenCurrent(row, current && currentNetwork === undefined);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [creating, setCreating] = useState(false);
 	const [creatingMode, setCreatingMode] = useState<NewNetworkMode>("empty");
@@ -153,7 +157,7 @@ function ProjectNode({
 
 	return (
 		<SidebarMenuItem>
-			<div className="flex items-center gap-0.5">
+			<div ref={row} className="flex items-center gap-0.5">
 				<TreeToggle open={open} onOpenChange={setOpen} label={label} />
 				<SidebarMenuButton
 					isActive={current && currentNetwork === undefined}
@@ -261,6 +265,7 @@ function ProjectNode({
 							currentType={currentType}
 						/>
 					))}
+					<WorkflowNodes project={name} />
 				</SidebarMenuSub>
 			)}
 		</SidebarMenuItem>

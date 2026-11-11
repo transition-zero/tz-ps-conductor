@@ -289,7 +289,7 @@ and nothing else from it:
 | `ScheduledJob`, `ScheduledJobs`, `UnknownScheduledJobError` | `tz_ps_ports/scheduled_jobs.py`, `errors.py`, `__init__.py` |
 | `Persistence.scheduled_jobs` | `tz_ps_datawarehouse/persistence.py` |
 | the `run_scheduled_job` workflow, its queue `tz-ps-scheduled-job`, `DBOS.apply_schedules`, `MAX_PARTS_PER_SCHEDULED_RUN` | `tz_ps_durable_runner/runtime.py` |
-| `APPLICATION_VERSION` from 13 to 14 | `tz_ps_durable_runner/runtime.py` |
+| `APPLICATION_VERSION` from 15 to 16 | `tz_ps_durable_runner/runtime.py` |
 | the jobs reach the runtime only in the process that holds the storage root lock | `tz_ps_composer/dependencies.py`, `durability.py` |
 | the runner tests | `tz_ps_durable_runner/tests/test_scheduled_jobs.py` |
 
@@ -331,8 +331,8 @@ port.
 
 ### PostgreSQL
 
-One migration, the next number after `main`'s 0006. #1513 also adds 0007 and 0008, so the
-branch that merges second renumbers.
+One migration, `0010`, after `main`'s `0009`. #1513 also adds 0007 and 0008, so the branch
+that merges second renumbers.
 
 - **`network.current_created_at timestamptz NOT NULL`.** It is the current version's
   `created_at`. Each statement that sets `current_version_number` sets it too, such as

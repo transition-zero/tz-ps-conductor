@@ -21,15 +21,24 @@ import {
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
+	getListFrameworkMethodsMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworksMockHandler,
 	getRegistryMock,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
+	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
 	getRunsMock,
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import {
+	getGetWorkflowRunGraphMockHandler,
+	getListWorkflowRunNodesMockHandler,
+	getListWorkflowRunsMockHandler,
+	getListWorkflowsMockHandler,
+	getWorkflowRunsMock,
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
 import { http } from "msw";
 import { setupServer } from "msw/node";
 import {
@@ -37,12 +46,18 @@ import {
 	componentTypeDescription,
 	framework,
 	frameworkPage,
+	networkMethods,
 	project,
 	projectPage,
 	pypsaConstraintVocabulary,
 	pypsaMeasures,
+	pypsaMethods,
 	pypsaSolveOptions,
 	runPage,
+	workflowPage,
+	workflowRunGraph,
+	workflowRunNodes,
+	workflowRunPage,
 } from "./fixtures";
 import { problemResponse } from "./problem";
 
@@ -105,6 +120,15 @@ export const server = setupServer(
 	}),
 	// The generated options have random names and types; these are PyPSA's.
 	getListFrameworkSolveOptionsMockHandler(pypsaSolveOptions()),
+	getListFrameworkMethodsMockHandler(pypsaMethods()),
+	// The generated availability is random; on a network with no results every
+	// method runs but the fix methods.
+	getListNetworkMethodsMockHandler(
+		networkMethods({
+			fix_optimal_capacities: "has_results",
+			fix_optimal_dispatch: "has_results",
+		}),
+	),
 	// The generated results hold random constraints, and the Constraints list shows
 	// them; a network with no solve answers this.
 	http.get("*/projects/:project/networks/:name/results", () =>
@@ -117,6 +141,13 @@ export const server = setupServer(
 	// The generated runs have random statuses, and a network page polls while its
 	// latest run is in progress; the API starts with none.
 	getListRunsMockHandler(runPage([])),
+	// The generated workflow runs are random; the API starts with none.
+	getListWorkflowRunsMockHandler(workflowRunPage([])),
+	// A generated graph nests random nodes whose ids repeat; this is the workflow of milestone 1.
+	getGetWorkflowRunGraphMockHandler(workflowRunGraph("3f2a9c0d5e")),
+	// The generated statuses name random steps; these are the graph's above.
+	getListWorkflowRunNodesMockHandler(workflowRunNodes()),
+	getListWorkflowsMockHandler(workflowPage([])),
 	// The generated log has random lines and cursors, and the Log tab polls it until
 	// it is complete; a run here has written nothing.
 	getGetRunLogMockHandler({
@@ -131,4 +162,5 @@ export const server = setupServer(
 	...getComponentsMock(),
 	...getRegistryMock(),
 	...getRunsMock(),
+	...getWorkflowRunsMock(),
 );

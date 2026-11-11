@@ -132,6 +132,7 @@ export function NetworksGrid({
 	);
 	return (
 		<DataGrid
+			aria-label="Networks"
 			columns={columns}
 			rows={networks}
 			rowId={networkId}
