@@ -219,7 +219,7 @@ function ConstraintForm({
 					return;
 				}
 				track("constraints_saved", { count: constraints.length });
-				await followVersion(project, networkName, written);
+				await followVersion(project, networkName, base.version, written);
 				await settle(queryClient, network);
 				toast.success(`Saved constraint ${next.name}.`);
 				onDone();

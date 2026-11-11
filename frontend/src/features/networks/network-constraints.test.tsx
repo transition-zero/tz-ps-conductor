@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import { act } from "react";
 import { expect, test } from "vitest";
 import {
+	loadDraft,
 	readDraft,
 	readDraftRecord,
 	writeDraft,
@@ -44,7 +45,7 @@ interface Sent {
 
 function serveConstraints(
 	constraints: Constraint[] | undefined,
-	parent = "v-7",
+	parent: string | null = "v-7",
 ) {
 	const state = {
 		network: network("Iberia 2035", "iberia-base", {
@@ -601,6 +602,56 @@ test("a constraint save whose version has another parent than the draft's base l
 	expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-7");
 });
 
+test("on storage that keeps no history, a constraint save moves a pending draft on the version it replaced", async () => {
+	// Arrange
+	serveConstraints([CHARGE], null);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+		}),
+	);
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(within(bar).queryByText("STALE")).not.toBeInTheDocument();
+});
+
+test("on storage that keeps no history, a constraint delete moves a pending draft on the version it replaced", async () => {
+	// Arrange
+	serveConstraints([CHARGE, CAP], null);
+	act(() =>
+		writeDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			entries: [EDIT],
+		}),
+	);
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Gas cap" }),
+	);
+	const confirm = await screen.findByRole("alertdialog", {
+		name: "Delete Gas cap?",
+	});
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Delete constraint" }),
+	);
+	await screen.findByText("Deleted constraint Gas cap.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
 test("a constraint delete leaves a pending draft not stale, based on the new version", async () => {
 	// Arrange
 	serveConstraints([CHARGE, CAP]);
@@ -658,6 +709,25 @@ test("a constraint save moves a draft's series part resting on the parent and le
 	);
 	const bar = await screen.findByRole("region", { name: "Draft" });
 	expect(await within(bar).findByText("STALE")).toBeInTheDocument();
+});
+
+test("a draft another tab stores before a constraint save lands, while this tab holds none, moves onto the new version", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () => {
+			storeDraft([EDIT], { baseVersion: "v-7", stamp: crypto.randomUUID() });
+		}),
+	);
+	await loadDraft("Iberia 2035", "iberia-base");
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
 });
 
 test("what another tab drafts before a constraint save lands is kept, its parts moved or left by their bases", async () => {

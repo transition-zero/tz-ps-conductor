@@ -504,6 +504,10 @@ test("a draft another tab stores under the new name while the rename lands is ke
 			entries: other,
 		}),
 	);
+	expect(storedDraft({ network: "iberia-base" })).toEqual({
+		baseVersion: BASE.version_id,
+		entries: DRAFTED,
+	});
 });
 
 test("a draft based on a version older than the one renamed moves, and stays stale", async () => {

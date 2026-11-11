@@ -234,7 +234,12 @@ export function NetworkConstraints({
 							name: network.name,
 							data: { constraints: remaining },
 						});
-						await followVersion(network.project, network.name, written);
+						await followVersion(
+							network.project,
+							network.name,
+							network.version_id,
+							written,
+						);
 					} catch (error) {
 						const problem = readProblem(error);
 						if (problem?.status === 422 || problem?.status === 409) {

@@ -77,7 +77,12 @@ export function CustomStatistics({
 			name: network.name,
 			data: { derived_values: saved.filter((one) => one.name !== name) },
 		});
-		await followVersion(network.project, network.name, written);
+		await followVersion(
+			network.project,
+			network.name,
+			network.version_id,
+			written,
+		);
 	};
 	const results = useQuery(
 		derivedValuesQueryOptions(

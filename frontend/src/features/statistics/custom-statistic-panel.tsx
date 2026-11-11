@@ -289,7 +289,7 @@ function CustomStatisticForm({
 					});
 					return;
 				}
-				await followVersion(project, networkName, written);
+				await followVersion(project, networkName, base.version, written);
 				await settle(queryClient, network);
 				toast.success(`Saved custom statistic ${next.name}.`);
 				onDone();

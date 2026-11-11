@@ -265,7 +265,11 @@ function setStamp(key: string, stamp: string | undefined) {
 	}
 }
 
-function store(key: string, record: DraftRecord | undefined, next: Change) {
+function store(
+	key: string,
+	record: DraftRecord | undefined,
+	next: Change,
+): Promise<void> {
 	loaded.set(key, { record });
 	const count = (writes.get(key) ?? 0) + 1;
 	writes.set(key, count);
@@ -312,7 +316,7 @@ function store(key: string, record: DraftRecord | undefined, next: Change) {
 		};
 		return found;
 	});
-	saved.then(
+	return saved.then(
 		() => {
 			unstored.delete(key);
 			setStamp(key, written === undefined ? undefined : stamp);
@@ -332,20 +336,25 @@ function store(key: string, record: DraftRecord | undefined, next: Change) {
 }
 
 // A write before the stored draft has been read waits for it, so it cannot drop it.
-function change(key: string, next: Change, isComponentWrite: boolean) {
+// Resolves once the write has settled, stored or not.
+function change(
+	key: string,
+	next: Change,
+	isComponentWrite: boolean,
+): Promise<void> {
 	const apply = () => {
 		if (isComponentWrite) {
 			bump(key);
 		}
-		store(key, next(loaded.get(key)?.record), next);
+		return store(key, next(loaded.get(key)?.record), next);
 	};
 	if (loaded.has(key)) {
-		apply();
-	} else {
-		const deferred = load(key).then(apply);
-		waiting.add(deferred);
-		void deferred.finally(() => waiting.delete(deferred));
+		return apply();
 	}
+	const deferred = load(key).then(apply);
+	waiting.add(deferred);
+	void deferred.finally(() => waiting.delete(deferred));
+	return deferred;
 }
 
 function onMessage(event: MessageEvent) {
@@ -456,34 +465,53 @@ export async function moveDraft(
 	}
 	const component = componentPart(moving);
 	const series = seriesPart(moving);
-	change(source, () => undefined, true);
-	change(
+	// Another tab can store a draft under the new name before this write lands; the
+	// change then runs again on it, so whether the draft moved is known only after.
+	let moved = false;
+	await change(
 		target,
-		(current) =>
-			current ??
-			recordOf(
-				component && {
-					...component,
-					baseVersion: rebase(component.baseVersion),
-				},
-				series && { ...series, baseVersion: rebase(series.baseVersion) },
-			),
+		(current) => {
+			moved = current === undefined;
+			return (
+				current ??
+				recordOf(
+					component && {
+						...component,
+						baseVersion: rebase(component.baseVersion),
+					},
+					series && { ...series, baseVersion: rebase(series.baseVersion) },
+				)
+			);
+		},
 		true,
 	);
+	if (moved) {
+		change(source, () => undefined, true);
+	}
 }
 
 // Moves each part of the draft that rests on the version's parent onto the version,
-// for a write that cannot clash with the draft's entries. Awaits the read, so the
-// move lands before the caller refetches the network.
+// for a write that cannot clash with the draft's entries. `replaced` is the version
+// the write's If-Match named; it stands in for the parent on storage that keeps no
+// history, whose versions have none. Awaits the read, so the move lands before the
+// caller refetches the network.
 export async function followVersion(
 	project: string,
 	network: string,
+	replaced: string | null | undefined,
 	version: { version_id: string; parent_version_id?: string | null },
 ): Promise<void> {
 	const key = draftKey(project, network);
 	await load(key);
-	const { version_id: to, parent_version_id: parent } = version;
-	if (parent == null || !restsOnParent(loaded.get(key)?.record, parent)) {
+	const to = version.version_id;
+	const parent = version.parent_version_id ?? replaced;
+	const record = loaded.get(key)?.record;
+	// With no draft held, the write still runs: it reads the stored record, which may
+	// hold another tab's draft whose message has not arrived.
+	if (
+		parent == null ||
+		(record !== undefined && !restsOnParent(record, parent))
+	) {
 		return;
 	}
 	change(key, (current) => followed(current, parent, to), true);

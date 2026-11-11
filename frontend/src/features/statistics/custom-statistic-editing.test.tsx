@@ -63,7 +63,7 @@ interface Sent {
 
 function serveDerivedValues(
 	derivedValues: DerivedValue[] | undefined,
-	parent = "v-7",
+	parent: string | null = "v-7",
 ) {
 	const state = {
 		network: network("Iberia 2035", "iberia-base", {
@@ -1314,6 +1314,51 @@ test("a custom statistic save moves a pending draft onto the new version", async
 test("a custom statistic delete moves a pending draft onto the new version", async () => {
 	// Arrange
 	serveDerivedValues([FACTOR, PRICE]);
+	draftOn("v-7");
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Wind capacity factor" }),
+	);
+	const confirm = await screen.findByRole("alertdialog", {
+		name: "Delete Wind capacity factor?",
+	});
+	await userEvent.click(
+		within(confirm).getByRole("button", { name: "Delete custom statistic" }),
+	);
+	await screen.findByText("Deleted custom statistic Wind capacity factor.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("on storage that keeps no history, a custom statistic save moves a pending draft on the version it replaced", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR], null);
+	draftOn("v-7");
+	const { dialog } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Mean price",
+		unit: "currency/MWh",
+		expression: PRICE.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved custom statistic Mean price.");
+
+	// Assert
+	await waitFor(() =>
+		expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-8"),
+	);
+});
+
+test("on storage that keeps no history, a custom statistic delete moves a pending draft on the version it replaced", async () => {
+	// Arrange
+	serveDerivedValues([FACTOR, PRICE], null);
 	draftOn("v-7");
 	const section = await openPage();
 
