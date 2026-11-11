@@ -14,8 +14,6 @@ import {
 	FolderInputIcon,
 } from "@/ui/icons";
 
-const ITEM = "h-10 gap-3 rounded-menu-row px-3 font-medium";
-
 export function NetworkMenu() {
 	const { t } = useLingui();
 	return (
@@ -27,20 +25,17 @@ export function NetworkMenu() {
 			>
 				<EllipsisIcon strokeWidth={1.75} />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent
-				align="end"
-				className="w-60 rounded-menu border-0 p-2 shadow-menu"
-			>
-				<ComingSoonItem className={ITEM}>
+			<DropdownMenuContent align="end" className="w-57.5">
+				<ComingSoonItem>
 					<CopyIcon />
 					{t`Make a copy…`}
 				</ComingSoonItem>
-				<ComingSoonItem className={ITEM}>
+				<ComingSoonItem>
 					<FolderInputIcon />
 					{t`Move to project…`}
 				</ComingSoonItem>
-				<DropdownMenuSeparator className="-mx-2 my-1.5" />
-				<ComingSoonItem className={ITEM}>
+				<DropdownMenuSeparator />
+				<ComingSoonItem>
 					<DownloadIcon />
 					{t`Export netCDF`}
 				</ComingSoonItem>
