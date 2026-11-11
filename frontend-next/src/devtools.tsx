@@ -1,21 +1,35 @@
+import { TanStackDevtools } from "@tanstack/react-devtools";
 import type { QueryClient } from "@tanstack/react-query";
+import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
 import type { AnyRouter } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
+import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 
-// The condition is constant in a build, so the panels' chunk is never emitted.
-const DevToolsPanels =
-	import.meta.env.DEV && import.meta.env.VITE_TANSTACK_DEVTOOLS === "true"
-		? lazy(() => import("./devtools-panels"))
-		: null;
-
-export function DevTools(props: {
+export function DevTools({
+	queryClient,
+	router,
+}: {
 	queryClient: QueryClient;
 	router: AnyRouter;
 }) {
-	if (!DevToolsPanels) return null;
+	if (
+		!import.meta.env.DEV ||
+		import.meta.env.VITE_TANSTACK_DEVTOOLS !== "true"
+	) {
+		return null;
+	}
 	return (
-		<Suspense>
-			<DevToolsPanels {...props} />
-		</Suspense>
+		<TanStackDevtools
+			config={{ position: "bottom-right", hideUntilHover: true }}
+			plugins={[
+				{
+					name: "TanStack Query",
+					render: <ReactQueryDevtoolsPanel client={queryClient} />,
+				},
+				{
+					name: "TanStack Router",
+					render: <TanStackRouterDevtoolsPanel router={router} />,
+				},
+			]}
+		/>
 	);
 }
