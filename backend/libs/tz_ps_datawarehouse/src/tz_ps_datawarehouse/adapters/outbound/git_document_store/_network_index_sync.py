@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Collection, Mapping
+import sqlite3
+from collections.abc import Collection, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -22,7 +24,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     StoredNetwork,
     build_summary,
 )
-from tz_ps_datawarehouse.errors import CorruptRecordError
+from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +45,9 @@ class _Stale(NamedTuple):
 class CurrentNetworkIndex:
     """The index file, kept in step with each network's ``current`` ref. A write that moves
     or removes a ``current`` ref calls ``save_network`` or ``delete_network`` after its ref
-    transaction, under the record lock it holds. A change git received another way is seen
-    by ``update_index``, and a listing checks its own page against the refs."""
+    transaction, under the record lock it holds. Those write-through methods log a failure
+    and return, because git already holds the change. A change git received another way is
+    seen by ``update_index``, and a listing checks its own page against the refs."""
 
     def __init__(self, root: Path, index: NetworkIndex, reads: _git.CachedReads) -> None:
         self._root = root
@@ -58,19 +61,23 @@ class CurrentNetworkIndex:
     def save_network(
         self, segments: NetworkSegments, commit_sha: str, document: Mapping[str, Any]
     ) -> None:
-        stale = self._build_stale_at(segments, commit_sha)
-        created_at = self._reads.read_root_commit_date(commit_sha)
-        self._save_built({segments: self._build_indexed(stale, document, created_at)})
+        with _log_a_failed_write(f"{segments.project}/{segments.name}"):
+            stale = self._build_stale_at(segments, commit_sha)
+            created_at = self._reads.read_root_commit_date(commit_sha)
+            self._save_built({segments: self._build_indexed(stale, document, created_at)})
 
     def save_network_from_git(self, segments: NetworkSegments, commit_sha: str) -> None:
-        stale = self._build_stale_at(segments, commit_sha)
-        self._save_built({segments: self._build_from_git(stale, None)})
+        with _log_a_failed_write(f"{segments.project}/{segments.name}"):
+            stale = self._build_stale_at(segments, commit_sha)
+            self._save_built({segments: self._build_from_git(stale, None)})
 
     def delete_network(self, segments: NetworkSegments) -> None:
-        self._index.delete(*segments)
+        with _log_a_failed_write(f"{segments.project}/{segments.name}"):
+            self._index.delete(*segments)
 
     def delete_project(self, project_segment: str) -> None:
-        self._index.delete_project(project_segment)
+        with _log_a_failed_write(project_segment):
+            self._index.delete_project(project_segment)
 
     def save_index(self) -> None:
         """The first build. A document comes from the mirror where the mirror holds the
@@ -221,6 +228,14 @@ class CurrentNetworkIndex:
     def _log_left_out(self, stale: _Stale, unreadable: Exception) -> None:
         location = f"{self._root}@{stale.current.sha}:{stale.segments.name}.json"
         logger.warning("left network %s out of the listing: %s", location, unreadable)
+
+
+@contextmanager
+def _log_a_failed_write(subject: str) -> Iterator[None]:
+    try:
+        yield
+    except (sqlite3.Error, OSError, GitCommandError) as failure:
+        logger.warning("index write for %s failed, the repair restores it: %s", subject, failure)
 
 
 def _list_out_of_step(

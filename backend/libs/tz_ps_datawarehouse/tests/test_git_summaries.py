@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import sqlite3
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -8,10 +10,17 @@ from typing import Any, NamedTuple, NoReturn
 
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._summaries import build_network_summary
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    _git_network_rename,
+    _git_rename,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
     INDEX_FILE_NAME,
     NetworkIndex,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index_sync import (
+    NetworkSegments,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     PROJECTS_DIRECTORY,
@@ -387,3 +396,140 @@ def test_each_write_keeps_its_row_in_step_with_git(
 
     # Assert
     assert _list_indexed_summaries(tmp_path) == _build_expected_summaries(warehouses.networks)
+
+
+def _fail_every_index_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*args: object) -> NoReturn:
+        raise sqlite3.OperationalError("database is locked")
+
+    for method in ("save_networks", "delete", "delete_project"):
+        monkeypatch.setattr(NetworkIndex, method, refuse)
+
+
+def _count_calls(monkeypatch: pytest.MonkeyPatch, module: Any, name: str) -> list[object]:
+    calls: list[object] = []
+    original = getattr(module, name)
+
+    def counting(*args: Any) -> None:
+        calls.append(args)
+        original(*args)
+
+    monkeypatch.setattr(module, name, counting)
+    return calls
+
+
+def test_a_save_answers_success_when_the_index_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    _add_network(warehouses, BASELINE)
+    network = warehouses.networks.get_version(BASELINE).network
+    network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+    _fail_every_index_write(monkeypatch)
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        warehouses.networks.update(BASELINE, network, "add gas")
+
+    # Assert
+    segments = _build_segments(BASELINE)
+    ref = GitJsonNetworkWarehouse.build_network_current_ref(*segments)
+    saved = _git.find_ref_sha(tmp_path, ref)
+    assert VersionId(str(saved)) == warehouses.networks.get_record(BASELINE).version.version_id
+    marker = _git.read_published_mirror_markers(tmp_path)[NetworkSegments(*segments)]
+    assert marker.commit_sha == saved
+    assert any(
+        "baseline" in record.getMessage() and record.levelno == logging.WARNING
+        for record in caplog.records
+    )
+
+
+def test_the_repair_lists_a_version_saved_while_the_index_write_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    _add_network(warehouses, BASELINE)
+    network = warehouses.networks.get_version(BASELINE).network
+    network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+    with monkeypatch.context() as patch:
+        _fail_every_index_write(patch)
+        warehouses.networks.update(BASELINE, network, "add gas")
+
+    # Act
+    warehouses.networks.update_index()
+
+    # Assert
+    assert _list_indexed_summaries(tmp_path) == _build_expected_summaries(warehouses.networks)
+    assert _list_indexed_summaries(tmp_path)[0].component_counts == {"Bus": 1, "Generator": 1}
+
+
+def test_a_network_rename_finishes_its_alias_when_the_index_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    _add_network(warehouses, BASELINE)
+    restamps = _count_calls(monkeypatch, _git_network_rename, "_update_the_alias_stamp")
+    _fail_every_index_write(monkeypatch)
+
+    # Act
+    warehouses.networks.rename(BASELINE, "renamed")
+
+    # Assert
+    assert warehouses.networks.get_record(NetworkKey("acme", "renamed")).key.name == "renamed"
+    assert [alias.new_name for alias in warehouses.networks.list_aliases()] == ["renamed"]
+    assert len(restamps) == 1
+
+
+def test_a_project_rename_finishes_its_alias_when_the_index_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    _add_network(warehouses, BASELINE)
+    restamps = _count_calls(monkeypatch, _git_rename, "_restamp_the_alias")
+    _fail_every_index_write(monkeypatch)
+
+    # Act
+    warehouses.projects.rename("acme", "renamed")
+
+    # Assert
+    assert (
+        warehouses.networks.get_record(NetworkKey("renamed", "baseline")).key.project == "renamed"
+    )
+    assert [alias.new_name for alias in warehouses.projects.list_aliases()] == ["renamed"]
+    assert len(restamps) == 1
+
+
+def test_a_delete_answers_success_when_the_index_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    _add_network(warehouses, BASELINE)
+    _fail_every_index_write(monkeypatch)
+
+    # Act
+    warehouses.networks.delete(BASELINE)
+
+    # Assert
+    ref = GitJsonNetworkWarehouse.build_network_current_ref(*_build_segments(BASELINE))
+    assert _git.find_ref_sha(tmp_path, ref) is None
+
+
+def test_a_project_delete_answers_success_when_the_index_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    _add_network(warehouses, BASELINE)
+    _fail_every_index_write(monkeypatch)
+
+    # Act
+    warehouses.projects.delete("acme", cascade=True)
+
+    # Assert
+    ref = GitJsonNetworkWarehouse.build_network_current_ref(*_build_segments(BASELINE))
+    assert _git.find_ref_sha(tmp_path, ref) is None

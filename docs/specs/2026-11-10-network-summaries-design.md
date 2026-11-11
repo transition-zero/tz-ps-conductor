@@ -97,6 +97,7 @@ The owner settled each one on 2026-11-10.
 | 12 | A summary file in each git commit | No; a `summary.json` in each new commit | No | A rebuild is rare. The stored commit layout stays as it is. |
 | 13 | An unreadable network | Leave it out with a warning; fail as today; leave it out and name it in the response | Leave it out with a warning | One bad file must not hide every network or stop the server. A response field would change the HTTP contract. |
 | 14 | Component counts and snapshot count on PostgreSQL | Store them on each version at save time; work them out for the page rows at read time | Read time, for the page rows only | The counts cannot drift from the rows, and the cost does not grow with the number of networks. |
+| 15 | A failed index write after git has committed | Log and continue; move the write to the end and still fail; keep failing | Log and continue | The index is a cache that git can rebuild, so its failure must not turn a saved change into an error. |
 
 ### Who reads a record listing
 
