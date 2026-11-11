@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,10 +25,14 @@ import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from embedded_postgres._commands import POSTGRES_BIN_PATH
-from sqlalchemy.engine import make_url
 from tz_ps_datawarehouse import WarehouseKind
-from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
+from tz_ps_testing.postgresql import (
+    build_libpq_url,
+    build_server_url,
+    create_test_database,
+    get_server_program,
+    run_embedded_server,
+)
 
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
@@ -105,11 +108,11 @@ def _write_postgresql_dump(root: Path, dump: Path) -> None:
             )
             subprocess.run(
                 [
-                    _get_postgresql_program("pg_dump"),
+                    get_server_program("pg_dump"),
                     "--no-owner",
                     "--no-privileges",
                     f"--file={dump}",
-                    make_url(url).set(drivername="postgresql").render_as_string(False),
+                    build_libpq_url(url),
                 ],
                 check=True,
             )
@@ -117,13 +120,6 @@ def _write_postgresql_dump(root: Path, dump: Path) -> None:
             next(databases, None)
     # pg_dump ends with a blank line, which the end-of-file hook would strip.
     dump.write_text(dump.read_text(encoding="utf-8").rstrip("\n") + "\n", encoding="utf-8")
-
-
-def _get_postgresql_program(name: str) -> str:
-    found = shutil.which(name, path=str(POSTGRES_BIN_PATH))
-    if found is None:
-        raise FileNotFoundError(f"no {name} in {POSTGRES_BIN_PATH}")
-    return found
 
 
 if __name__ == "__main__":

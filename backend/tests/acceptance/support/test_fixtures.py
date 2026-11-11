@@ -31,6 +31,7 @@ def _read(client: httpx.Client, path: str) -> Any:
 
 
 @pytest.mark.slow
+@pytest.mark.http_only
 @pytest.mark.parametrize("kind", list(WarehouseFromBefore))
 def test_a_warehouse_from_before_snapshot_weightings_opens_and_holds_its_network(
     kind: WarehouseFromBefore,
