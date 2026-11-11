@@ -328,9 +328,9 @@ def _write_after_the_repair_reads_the_refs(
     monkeypatch.setattr(_git, "read_current_ref_dates", read_then_write)
 
 
-def _add_a_component(warehouses: _Warehouses, name: str) -> None:
+def _add_a_bus(warehouses: _Warehouses, name: str) -> None:
     network = warehouses.networks.get_version(BASELINE).network
-    network.add_or_replace(ComponentModel(name=name, component_type="Generator"))
+    network.add_or_replace(ComponentModel(name=name, component_type="Bus"))
     warehouses.networks.update(BASELINE, network, f"add {name}")
 
 
@@ -347,10 +347,8 @@ def test_the_repair_keeps_a_save_newer_than_the_refs_it_read(
     _add_network(warehouses, BASELINE)
     with monkeypatch.context() as failing:
         _fail_every_index_write(failing)
-        _add_a_component(warehouses, "gas")
-    _write_after_the_repair_reads_the_refs(
-        monkeypatch, lambda: _add_a_component(warehouses, "wind")
-    )
+        _add_a_bus(warehouses, "bus1")
+    _write_after_the_repair_reads_the_refs(monkeypatch, lambda: _add_a_bus(warehouses, "bus2"))
 
     # Act
     warehouses.networks.update_index()
@@ -403,7 +401,9 @@ def test_a_project_rename_moves_its_networks_to_the_top(tmp_path: Path) -> None:
 
 
 def _update_a_network(warehouses: _Warehouses) -> None:
-    _add_a_component(warehouses, "gas")
+    network = warehouses.networks.get_version(BASELINE).network
+    network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+    warehouses.networks.update(BASELINE, network, "add gas")
 
 
 def _rename_a_network(warehouses: _Warehouses) -> None:
