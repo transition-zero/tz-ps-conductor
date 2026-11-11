@@ -29,11 +29,17 @@ from tz_ps_workflow.steps import Scale, load, solve, update_component
 
 _ITEM_STEPS = """\
 from tz_ps_composer import Network
+from tz_ps_models import NetworkRef
 from tz_ps_workflow import Recovery, step
 
 
 @step(name="items.list_names", version=1, recovery=Recovery.RECOMPUTE)
 def list_names(net: Network) -> tuple[str, ...]:
+    return ()
+
+
+@step(name="items.list_refs", version=1, recovery=Recovery.RECOMPUTE)
+def list_refs(net: Network) -> tuple[NetworkRef, ...]:
     return ()
 
 
@@ -168,6 +174,15 @@ def test_loop_item_takes_the_type_of_one_item(
         workflow.add_for_each(
             "years", start=Output("load"), items=Output("names"), body=_build_cut_year(year_steps)
         )
+
+
+def test_a_body_step_that_reads_a_network_from_the_item_keeps_the_framework_of_the_items(
+    year_steps: types.ModuleType, item_steps: types.ModuleType
+) -> None:
+    workflow = _start_workflow(year_steps).add_step("refs", item_steps.list_refs, Output("load"))
+    body = LoopBody().add_step("load-item", load, LoopItem())
+
+    workflow.add_for_each("each-ref", start=Output("load"), items=Output("refs"), body=body)
 
 
 def test_a_body_reads_the_item_in_a_condition(year_steps: types.ModuleType) -> None:
