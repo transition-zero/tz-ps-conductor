@@ -12,12 +12,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from tz_ps_pypsa.solve_options import (
+    ALGORITHM,
     ASSIGN_ALL_DUALS,
     CROSSOVER,
     HIGHS,
     HIGHS_SOLVER_OPTIONS,
     INCLUDE_OBJECTIVE_CONSTANT,
-    METHOD,
     MIP_GAP,
     PASS_NAMES_TO_SOLVER,
     PYPSA_KEYWORD_OPTIONS,
@@ -63,7 +63,7 @@ def build_solver_banner(arguments: Mapping[str, object]) -> str | None:
 
 
 _HIGHS_NAMES = {
-    METHOD: "solver",
+    ALGORITHM: "solver",
     THREADS: "threads",
     TIME_LIMIT: "time_limit",
     MIP_GAP: "mip_rel_gap",

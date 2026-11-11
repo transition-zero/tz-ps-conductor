@@ -266,6 +266,7 @@ def test_a_replayed_submission_of_the_solve_gets_the_same_run(tmp_path: Path) ->
     prefix = f"workflow-run/{run.run_id}/solve"
     framework = Project.get("Demo").get_network("one-bus").framework_name
     request = RunRequest(
+        method="optimize",
         input=HandoverInput(framework=framework, keys=_build_keys(f"{prefix}/input")),
         target=HandoverTarget(keys=_build_keys(f"{prefix}/output")),
     )
