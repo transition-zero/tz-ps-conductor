@@ -67,7 +67,11 @@ export interface NetworkResults {
      * @nullable
      */
   authoring_run_id?: string | null;
-  objective: number;
+  /**
+     * Null for a method that reports no objective, such as a power flow.
+     * @nullable
+     */
+  objective: number | null;
   snapshots: string[];
   /**
      * url_token → output field → component name → value, as a run's

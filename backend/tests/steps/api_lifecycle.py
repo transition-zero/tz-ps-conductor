@@ -900,6 +900,11 @@ def _(lifecycle_context: LifecycleContext, objective: float) -> None:
     assert _body(lifecycle_context)["objective"] == objective
 
 
+@then("the results report no objective")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["objective"] is None
+
+
 @then(parsers.parse("the snapshots are {labels}"))
 def _(lifecycle_context: LifecycleContext, labels: str) -> None:
     expected = [label.strip().strip('"') for label in labels.split(",")]

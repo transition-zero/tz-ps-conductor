@@ -58,6 +58,8 @@ import {
 
 import {
   AttributeKind,
+  MethodPrecondition,
+  MethodWrites,
   ParameterGroup,
   ReferenceKind,
   ReferenceStrength,
@@ -74,6 +76,7 @@ import type {
   Framework,
   FrameworkMeasures,
   FrameworkPage,
+  RunMethodPage,
   SolveOptionPage,
   StandardTypePage
 } from '../model';
@@ -96,6 +99,8 @@ export const getListFrameworkStandardTypesResponseMock = (overrideResponse: Part
       }})), ...overrideResponse})
 
 export const getListFrameworkSolveOptionsResponseMock = (overrideResponse: Partial<Extract<SolveOptionPage, object>> = {}): SolveOptionPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), value_type: faker.helpers.arrayElement(Object.values(SolveOptionType)), default: faker.helpers.arrayElement([{}, undefined]), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), allowed_values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), null]), minimum: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), allowed_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), applies_when: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({option: faker.string.alpha({length: {min: 10, max: 20}}), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),])))})), undefined])})), ...overrideResponse})
+
+export const getListFrameworkMethodsResponseMock = (overrideResponse: Partial<Extract<RunMethodPage, object>> = {}): RunMethodPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), label: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), preconditions: faker.helpers.arrayElements(Object.values(MethodPrecondition)), writes: faker.helpers.arrayElement(Object.values(MethodWrites)), has_objective: faker.datatype.boolean(), options: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), value_type: faker.helpers.arrayElement(Object.values(SolveOptionType)), default: faker.helpers.arrayElement([{}, undefined]), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), allowed_values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), null]), minimum: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), allowed_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), applies_when: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({option: faker.string.alpha({length: {min: 10, max: 20}}), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),])))})), undefined])}))})), ...overrideResponse})
 
 export const getGetFrameworkConstraintVocabularyResponseMock = (overrideResponse: Partial<Extract<ConstraintVocabulary, object>> = {}): ConstraintVocabulary => ({quantities: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), kind: faker.helpers.arrayElement(Object.values(AttributeKind)), filter_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}})))})), filter_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), measure_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), ...overrideResponse})
 

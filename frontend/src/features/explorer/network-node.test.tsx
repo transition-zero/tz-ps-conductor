@@ -10,7 +10,7 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { storeDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
@@ -561,4 +561,42 @@ test("the counts take the draft's creates and deletes in", async () => {
 		"Carrier9 components",
 		"Generator, unsaved changes62 components",
 	]);
+});
+
+test("the rail scrolls the current row into view when it becomes current, not when it re-renders", async () => {
+	// Arrange
+	arrange();
+	const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+	try {
+		const { router } = await renderWithRouter({
+			initialLocation:
+				"/projects/Iberia%202035/networks/iberia-base/components/generators",
+		});
+		await tree().findByRole("link", { name: /^Generator/ });
+		const scrolledTo = () =>
+			scroll.mock.contexts.map((row) => (row as Element).textContent);
+		expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+		expect(scrolledTo()).toEqual(["Generator60 components"]);
+
+		// Act
+		await act(async () => {
+			await router.invalidate();
+		});
+
+		// Assert
+		expect(scrolledTo()).toEqual(["Generator60 components"]);
+
+		// Act
+		await userEvent.click(tree().getByRole("link", { name: /^Bus/ }));
+
+		// Assert
+		await waitFor(() =>
+			expect(scrolledTo()).toEqual([
+				"Generator60 components",
+				"Bus412 components",
+			]),
+		);
+	} finally {
+		scroll.mockRestore();
+	}
 });

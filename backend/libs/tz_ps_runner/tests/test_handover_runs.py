@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 import duckdb
 import pytest
+import tz_ps_models.framework as framework_registry
 from tz_ps_datawarehouse import (
     DuckdbLimits,
     NetworkWarehouse,
@@ -18,25 +19,33 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     RESULTS_RUN_ID,
     SOLVE_TIME,
     ComponentModel,
+    ComponentType,
+    Framework,
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
+    MethodWrites,
     NetworkKey,
     NetworkModel,
     NetworkRef,
     NewVersionTarget,
     ObjectKey,
     Parameter,
+    ParameterType,
     ProjectModel,
     RunInput,
+    RunMethod,
     RunTarget,
     SeriesIdentity,
+    SeriesSupport,
     StoredVersionInput,
+    ValueType,
     VersionId,
 )
 from tz_ps_ports import (
@@ -83,6 +92,7 @@ INPUT_KEYS = _build_keys("workflow-run/run-7/load")
 TARGET_KEYS = _build_keys("workflow-run/run-7/solve")
 
 HANDOVER_REQUEST = RunRequest(
+    method="optimize",
     input=HandoverInput(framework=FRAMEWORK, keys=INPUT_KEYS),
     target=HandoverTarget(keys=TARGET_KEYS),
 )
@@ -246,6 +256,13 @@ def _read_topology(handover: NetworkHandover) -> dict[str, object]:
 
 
 class TestASolveFromAHandoverIntoAHandover:
+    def test_the_solver_is_asked_for_the_run_s_method(self, solving: _Solving) -> None:
+        # Act
+        solving.runner.solve(HANDOVER_REQUEST.model_copy(update={"method": "fix"}))
+
+        # Assert
+        assert [request.method for request in solving.solver.requests] == ["fix"]
+
     def test_the_target_holds_the_input_network_and_the_solved_series(
         self, solving: _Solving, space: HandoverSpace
     ) -> None:
@@ -320,6 +337,7 @@ class TestASolveFromAHandoverIntoAHandover:
 
         solving.runner.solve(
             RunRequest(
+                method="optimize",
                 input=HandoverInput(framework=FRAMEWORK, keys=TARGET_KEYS),
                 target=HandoverTarget(keys=later_keys),
             )
@@ -513,10 +531,14 @@ _STORED = NetworkRef(project=KEY.project, name=KEY.name, version_id=VersionId("v
     "mismatched",
     [
         RunRequest(
-            input=HandoverInput(framework=FRAMEWORK, keys=INPUT_KEYS), target=NewVersionTarget()
+            method="optimize",
+            input=HandoverInput(framework=FRAMEWORK, keys=INPUT_KEYS),
+            target=NewVersionTarget(),
         ),
         RunRequest(
-            input=StoredVersionInput(network=_STORED), target=HandoverTarget(keys=TARGET_KEYS)
+            method="optimize",
+            input=StoredVersionInput(network=_STORED),
+            target=HandoverTarget(keys=TARGET_KEYS),
         ),
     ],
     ids=["handover into a new version", "stored version into a handover"],
@@ -531,3 +553,90 @@ class TestATargetThatDoesNotMatchItsInputIsRefused:
             solving.runner.solve(mismatched)
 
         assert solving.runner.read_run_count() == 0
+
+
+def _faux_parameter_type(name: str, *, is_output: bool) -> ParameterType:
+    return ParameterType(
+        name=name,
+        framework_name=FRAMEWORK,
+        value_type=ValueType.FLOAT,
+        series_support=SeriesSupport.OPTIONAL,
+        display_name=name,
+        is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
+    )
+
+
+class _FauxFramework(Framework):
+    @property
+    def name(self) -> str:
+        return FRAMEWORK
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return (
+            ComponentType(
+                name="Generator",
+                framework_name=FRAMEWORK,
+                url_token="generators",
+                parameter_types=(
+                    _faux_parameter_type("p", is_output=True),
+                    _faux_parameter_type("p_max_pu", is_output=False),
+                ),
+            ),
+        )
+
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return (
+            RunMethod(name="optimize", label="Optimize", description="Solves it."),
+            RunMethod(name="fix", label="Fix", description="Fixes it.", writes=MethodWrites.INPUTS),
+        )
+
+    def build_component(self, data: dict[str, object]) -> ComponentModel:
+        return ComponentModel.model_validate(data)
+
+    def import_network(self, network: object, *, name: str | None = None) -> NetworkModel:
+        raise NotImplementedError("a stub framework imports nothing")
+
+
+class _FixingSolver(_DispatchingSolver):
+    """Writes a changed input beside an output series the target must not take."""
+
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        self.requests.append(request)
+        return write_solved_handover(
+            request.output_handover,
+            timesteps=TIMESTEPS,
+            series={_GAS_P: (30.0, 40.0), _GAS_P_MAX_PU: (0.5, 0.6)},
+        )
+
+
+@pytest.fixture
+def fixing(
+    run_store: RunStore,
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    space: HandoverSpace,
+    input_handover: NetworkHandover,
+    monkeypatch: pytest.MonkeyPatch,
+) -> _Solving:
+    framework = _FauxFramework()
+    monkeypatch.setitem(framework_registry._frameworks, framework.normalised_name, framework)
+    return _solving(run_store, networks, projects, space, _FixingSolver())
+
+
+class TestAFixFromAHandoverIntoAHandover:
+    def test_the_target_holds_the_changed_inputs_and_no_results(
+        self, fixing: _Solving, space: HandoverSpace
+    ) -> None:
+        # Act
+        fixing.runner.solve(HANDOVER_REQUEST.model_copy(update={"method": "fix"}))
+
+        # Assert
+        target = space.build_handover_from_record(TARGET_KEYS)
+        assert _read_rows(target) == {_GAS_P_MAX_PU: [0.5, 0.6]}
+        assert (_read_topology(target)["status"], _read_topology(target)["metadata"]) == (
+            "not_run",
+            {},
+        )
