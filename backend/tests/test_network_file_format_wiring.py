@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from tz_ps_ports import NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP, LoadFailureReason, NetworkLoadError
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer.dependencies import get_network_file_formats
 from tz_ps_composer.network_file_formats import (
     discover_network_file_formats,
@@ -66,7 +67,11 @@ def test_the_discovery_imports_neither_framework_library() -> None:
     )
 
     finished = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=TIMEOUT_SECONDS,
     )
 
     assert finished.returncode == 0, finished.stderr
