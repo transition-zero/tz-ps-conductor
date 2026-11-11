@@ -265,17 +265,21 @@ class TestWarehouseKindFallback:
         # Assert
         assert chosen == [WarehouseKind.GIT]
 
-    def test_empty_settings_keep_git_and_raise_when_git_is_missing(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    @pytest.mark.parametrize("settings", [{}, {"git_path": None}])
+    def test_settings_that_set_nothing_fall_back_when_git_is_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, settings: dict[str, object]
     ) -> None:
         # Arrange
-        storage = {"root_path": str(tmp_path), "warehouse_settings": {}}
+        storage = {"root_path": str(tmp_path), "warehouse_settings": settings}
         _use_inline(monkeypatch, {"storage": storage})
         monkeypatch.setattr(shutil, "which", lambda _: None)
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
-        # Act / Assert
-        with pytest.raises(GitNotInstalledError):
-            build_persistence()
+        # Act
+        build_persistence()
+
+        # Assert
+        assert chosen == [WarehouseKind.NON_VERSIONED]
 
     def test_the_fallback_config_holds_the_non_versioned_defaults(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
