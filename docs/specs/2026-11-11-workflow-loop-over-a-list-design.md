@@ -66,7 +66,8 @@ A modeller solves a long study one year at a time. The workflow loops over a lis
 years. Each pass cuts the network to its year, solves it, and carries the assets that the
 solve built into the network of the later years. A modeller can stop a run after a step,
 and can start a new run from a step. The new run reuses the saved outputs of an earlier run
-for every step before the start.
+for each RECORD step before the start, and for each pass and each loop that ends before it. A
+RECOMPUTE step before the start runs again (decision 8).
 
 This epic builds on the decided decisions of #956 and on the milestone 1 spec. It assumes
 that milestone 1 merges as the stack of #1169 holds it. Milestones 1b, 1c, 4, 5 and 8 also
@@ -782,8 +783,9 @@ In each option, `run_from` refuses an earlier run that has not ended, with a typ
   the old run id and so the old code. A step key is not a position, and a RECOMPUTE step
   has no position. It cannot meet "even when an earlier step changed".
 
-**Recommendation:** B. Every output before the start is then a saved output, as #817
-requires. The status rows show "years 1 to 7 reused", and no step of those passes runs again.
+**Recommendation:** B. Each pass and each loop that ends before the start, and each RECORD
+step before it, then gives a saved output. A RECOMPUTE step before the start runs again, as in
+A. The status rows show "years 1 to 7 reused", and no step of those passes runs again.
 
 **Decided:** B, by @thomaschristopherking on 2026-11-10, in a design session.
 
@@ -1000,9 +1002,10 @@ step before the loop is `years-of-base`, whose output is the list of years, not 
 | --- | --- |
 | `add_for_each` generates the expected module, and the module reads back into the same graph and generates the same file | round-trip tests for the proving workflow, through `Workflow.write` and `Workflow.load_module` |
 | Generated code passes `ruff format --check` and `ruff check --select I` | generator tests |
-| `add_for_each` refuses an empty list, a list of two types, a body with `set_finished_when` and `LoopItem()` outside a loop over a list | builder tests |
+| `add_for_each` refuses a list of two types, a body with `set_finished_when` and `LoopItem()` outside a loop over a list | builder tests |
 | A pass reads its item and the output of the pass before it, and the loop's output is the last pass's output | BDD: a loop over a list |
 | Each pass has a row with its item and its final status, and each step key holds the pass number | the same |
+| A loop over a list refuses an empty list with a typed error when it starts | engine tests |
 | A pass whose solve is infeasible under `OnInfeasible.CONTINUE` has the row `infeasible`, and `list_pass_statuses` answers the same | engine tests |
 | `list_years` answers the years of the time axis in order, and refuses a label that is not a date | step tests through the plain call of the step |
 | `slice_year` keeps the 8,784 timesteps of 2028, and refuses a label that is not a date | the same |
