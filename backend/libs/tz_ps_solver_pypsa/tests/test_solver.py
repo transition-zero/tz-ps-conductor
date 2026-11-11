@@ -204,6 +204,7 @@ def _request_for(model: NetworkModel) -> SolveRequest:
         NetworkHandover(
             store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
         ),
+        method="optimize",
     )
 
 
@@ -431,6 +432,7 @@ def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
         {},
         source,
         NetworkHandover(store, topology=ObjectKey("out/topology.json"), series=series),
+        method="optimize",
     )
 
     # DuckDB wraps a failure raised inside the filesystem, and neither the wrapper type
@@ -509,7 +511,7 @@ def test_the_solver_is_released_before_the_output_handover_is_written(
     output = NetworkHandover(watching_store, topology=written[0], series=written[1])
 
     # Act
-    _solver().solve(SolveRequest("run-1", {}, source, output))
+    _solver().solve(SolveRequest("run-1", {}, source, output, method="optimize"))
 
     # Assert
     assert [watching_store.alive_at_write[key] for key in written] == [[], []]
@@ -536,7 +538,7 @@ def test_the_solver_is_released_before_the_output_handover_is_written_with_a_cus
     )
 
     # Act
-    _solver().solve(SolveRequest("run-1", {}, source, output))
+    _solver().solve(SolveRequest("run-1", {}, source, output, method="optimize"))
 
     # Assert
     assert [watching_store.alive_at_write[key] for key in written] == [[], []]
@@ -1021,7 +1023,7 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
     # Arrange
     params: dict[str, Any] = {
         "solver": "highs",
-        "method": "ipm",
+        "algorithm": "ipm",
         "threads": 1,
         "crossover": False,
         "time_limit": 60,
@@ -1112,7 +1114,7 @@ def test_a_real_solve_with_linearized_unit_commitment_passes_the_option_to_pypsa
 def test_the_chosen_method_and_threads_reach_highs(tmp_path: Path) -> None:
     # Act
     log = _solve_with(
-        {"method": "ipm", "threads": 1, "solver_options": {"presolve": "off"}}, tmp_path
+        {"algorithm": "ipm", "threads": 1, "solver_options": {"presolve": "off"}}, tmp_path
     )
 
     # Assert
@@ -1123,7 +1125,7 @@ def test_the_chosen_method_and_threads_reach_highs(tmp_path: Path) -> None:
 @requires_pypsa
 def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     # Act
-    log = _solve_with({"method": "ipm", "threads": 1}, tmp_path)
+    log = _solve_with({"algorithm": "ipm", "threads": 1}, tmp_path)
 
     # Assert
     assert log.lines[0].source is LogSource.COMPOSER
@@ -1393,7 +1395,7 @@ def highs_without_ipm(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
-def test_a_method_the_installed_highs_refuses_is_not_offered() -> None:
+def test_an_algorithm_the_installed_highs_refuses_is_not_offered() -> None:
     # Arrange
     declared = Framework.get(FRAMEWORK_NAME).solve_options
 
@@ -1401,12 +1403,12 @@ def test_a_method_the_installed_highs_refuses_is_not_offered() -> None:
     offered = _solver().build_solve_options(declared)
 
     # Assert
-    assert offered.get_option("method").allowed_values == ("simplex", "hipo", "pdlp")
+    assert offered.get_option("algorithm").allowed_values == ("simplex", "hipo", "pdlp")
 
 
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
-def test_the_method_description_names_only_the_methods_offered() -> None:
+def test_the_algorithm_description_names_only_the_algorithms_offered() -> None:
     # Arrange
     declared = Framework.get(FRAMEWORK_NAME).solve_options
 
@@ -1414,24 +1416,24 @@ def test_the_method_description_names_only_the_methods_offered() -> None:
     offered = _solver().build_solve_options(declared)
 
     # Assert
-    assert offered.get_option("method").description == (
-        "The HiGHS method: simplex, the HiPO interior point (hipo) or first-order PDLP (pdlp). "
+    assert offered.get_option("algorithm").description == (
+        "The HiGHS algorithm: simplex, the HiPO interior point (hipo) or first-order PDLP (pdlp). "
         "Left unchosen, HiGHS chooses."
     )
 
 
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
-def test_a_method_the_installed_highs_refuses_is_refused_before_the_solve() -> None:
+def test_an_algorithm_the_installed_highs_refuses_is_refused_before_the_solve() -> None:
     # Arrange
     offered = _solver().build_solve_options(Framework.get(FRAMEWORK_NAME).solve_options)
 
     # Act
     with pytest.raises(InvalidSolveParamsError) as refused:
-        offered.validate_params({"method": "ipm"})
+        offered.validate_params({"algorithm": "ipm"})
 
     # Assert
-    assert [failure.param for failure in refused.value.failures] == ["method"]
+    assert [failure.param for failure in refused.value.failures] == ["algorithm"]
 
 
 @requires_pypsa
@@ -1512,7 +1514,7 @@ def test_another_solver_is_named_and_given_no_highs_option() -> None:
     arguments = build_optimize_arguments(
         {
             "solver": "gurobi",
-            "method": "ipm",
+            "algorithm": "ipm",
             "threads": 4,
             "crossover": True,
             "time_limit": 60,

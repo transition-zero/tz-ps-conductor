@@ -5,6 +5,8 @@ from tz_ps_models import SolveOption, SolveOptions, SolveOptionType
 BACKEND: Final = "backend"
 DEFAULT_BACKEND: Final = "highs"
 SOLVER_OPTIONS: Final = "solver_options"
+WINDOW: Final = "window"
+HORIZON: Final = "horizon"
 ACCEPTED_BACKENDS: Final = (DEFAULT_BACKEND,)
 
 # A closed set: an unknown key fails the run rather than being ignored, so a
@@ -71,6 +73,26 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
             name="postprocessing_active",
             value_type=SolveOptionType.BOOLEAN,
             description="Whether Calliope runs its postprocessing after the solve.",
+        ),
+    )
+)
+
+OPERATE_SOLVE_OPTIONS: Final = SolveOptions(
+    options=(
+        *CALLIOPE_SOLVE_OPTIONS.options,
+        SolveOption(
+            name=WINDOW,
+            value_type=SolveOptionType.STRING,
+            default="24h",
+            description="How far each window moves on from the last, as a pandas frequency "
+            "such as 24h.",
+        ),
+        SolveOption(
+            name=HORIZON,
+            value_type=SolveOptionType.STRING,
+            default="48h",
+            description="How far ahead each window looks, as a pandas frequency such as 48h. "
+            "At least the window.",
         ),
     )
 )
