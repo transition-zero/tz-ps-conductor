@@ -10,7 +10,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, delete, insert, select
+from sqlalchemy import Row, Select, insert, select
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -81,6 +81,9 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
     copy_series,
     write_handover_objects,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._deleted_networks import (
+    build_hide_statement,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._deletes import (
     build_delete_refusal,
@@ -548,11 +551,15 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
 
     async def _validate_still_held(self, key: NetworkKey, found: VersionAt) -> None:
         """A copy runs after its read's transaction ends, so a delete in between takes rows
-        the copy then lacks. A deleted version never comes back, and its number is never
-        given again."""
+        the copy then lacks, or hides the network for a scheduled job to take them. Neither a
+        deleted version nor a hidden network comes back, and a version number is never given
+        again."""
         number = found.row.version_number
-        statement = select(VERSION.c.version_number).where(
-            VERSION.c.network_id == found.row.network_id, VERSION.c.version_number == number
+        statement = (
+            select(VERSION.c.version_number)
+            .join(NETWORK, NETWORK.c.network_id == VERSION.c.network_id)
+            .where(VERSION.c.network_id == found.row.network_id, VERSION.c.version_number == number)
+            .where(NETWORK.c.project_id.is_not(None))
         )
         async with self._engine.connect() as connection:
             held = (await connection.execute(statement)).first()
@@ -741,9 +748,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def delete(self, key: NetworkKey) -> None:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
-            await connection.execute(
-                delete(NETWORK).where(NETWORK.c.network_id == network.network_id)
-            )
+            hide = build_hide_statement().where(NETWORK.c.network_id == network.network_id)
+            await connection.execute(hide)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:

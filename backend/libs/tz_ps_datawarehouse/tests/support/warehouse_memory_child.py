@@ -35,6 +35,7 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     SERIES_COLUMNS,
@@ -226,8 +227,8 @@ class _WrittenInputsHandover:
         self._handover = _build_inputs_handover(Path(storage.root_path))
         self._series_count = series_count
         self._timestep_count = timestep_count
-        if storage.warehouse_url is not None:
-            _record_run(storage.warehouse_url)
+        if isinstance(storage.warehouse_settings, PostgresqlSettings):
+            _record_run(storage.warehouse_settings.url)
 
     def run(self) -> None:
         topology = {
@@ -332,13 +333,16 @@ def main(
     print(json.dumps({"rss_before": rss_before, "rss_peak": rss_peak, "values_held": held}))
 
 
+def _build_storage(root: str, kind: WarehouseKind, urls: list[str]) -> StorageConfig:
+    if not urls:
+        return StorageConfig(root_path=root, warehouse_kind=kind)
+    settings = PostgresqlSettings(url=urls[0])
+    return StorageConfig(root_path=root, warehouse_kind=kind, warehouse_settings=settings)
+
+
 if __name__ == "__main__":
     main(
-        StorageConfig(
-            root_path=sys.argv[1],
-            warehouse_kind=WarehouseKind(sys.argv[2]),
-            warehouse_url=sys.argv[6] if len(sys.argv) > 6 else None,
-        ),
+        _build_storage(sys.argv[1], WarehouseKind(sys.argv[2]), sys.argv[6:]),
         int(sys.argv[3]),
         int(sys.argv[4]),
         MeasuredCall(sys.argv[5]),

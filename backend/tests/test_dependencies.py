@@ -23,6 +23,9 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
 )
 from tz_ps_datawarehouse import build_persistence as build_real_persistence
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
+    NonVersionedSettings,
+)
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
@@ -175,7 +178,7 @@ class TestWarehouseKind:
             monkeypatch, write_config, tmp_path, {"storage": {"warehouse_kind": "NON_VERSIONED"}}
         )
 
-        assert get_config(StorageConfig).warehouse_kind is WarehouseKind.NON_VERSIONED
+        assert get_config(StorageConfig).warehouse_kind == WarehouseKind.NON_VERSIONED
 
     def test_rejects_an_unknown_warehouse_kind(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -186,8 +189,8 @@ class TestWarehouseKind:
             get_config(StorageConfig)
 
 
-def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[WarehouseKind]:
-    chosen: list[WarehouseKind] = []
+def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    chosen: list[str] = []
 
     def _record(storage: StorageConfig, log_cap: object) -> object:
         chosen.append(storage.warehouse_kind)
@@ -252,7 +255,8 @@ class TestWarehouseKindFallback:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         # Arrange
-        storage = {"root_path": str(tmp_path), "git_path": "/opt/composer/git/bin/git"}
+        settings = {"git_path": "/opt/composer/git/bin/git"}
+        storage = {"root_path": str(tmp_path), "warehouse_settings": settings}
         _use_inline(monkeypatch, {"storage": storage})
         monkeypatch.setattr(shutil, "which", lambda _: None)
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
@@ -262,6 +266,37 @@ class TestWarehouseKindFallback:
 
         # Assert
         assert chosen == [WarehouseKind.GIT]
+
+    @pytest.mark.parametrize("settings", [{}, {"git_path": None}])
+    def test_settings_that_set_nothing_fall_back_when_git_is_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, settings: dict[str, object]
+    ) -> None:
+        # Arrange
+        storage = {"root_path": str(tmp_path), "warehouse_settings": settings}
+        _use_inline(monkeypatch, {"storage": storage})
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_persistence()
+
+        # Assert
+        assert chosen == [WarehouseKind.NON_VERSIONED]
+
+    def test_the_fallback_config_holds_the_non_versioned_defaults(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+
+        # Act
+        storage = dependencies._build_warehouse_storage_config()
+
+        # Assert
+        assert storage.warehouse_kind == WarehouseKind.NON_VERSIONED
+        assert storage.warehouse_settings.model_dump() == {}
+        assert isinstance(storage.warehouse_settings, NonVersionedSettings)
 
     def test_an_explicit_git_without_git_still_raises(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

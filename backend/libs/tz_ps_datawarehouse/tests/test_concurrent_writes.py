@@ -63,6 +63,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_datawarehouse.warehouse import RESERVED_PROJECT
 from tz_ps_models import (
@@ -463,7 +464,7 @@ def _postgresql_warehouses(tmp_path: Path, request: pytest.FixtureRequest) -> Wa
     warehouse = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=request.getfixturevalue("postgresql_url"),
+            warehouse_settings=PostgresqlSettings(url=request.getfixturevalue("postgresql_url")),
             root_path=str(tmp_path),
         )
     )

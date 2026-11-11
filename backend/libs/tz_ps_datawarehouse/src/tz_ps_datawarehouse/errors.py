@@ -265,8 +265,8 @@ class GitNotInstalledError(RuntimeError):
     def __init__(self, git_path: str | None = None) -> None:
         if git_path is not None:
             super().__init__(
-                f'storage.git_path is "{git_path}", which is not an executable this process '
-                "can run as git, and the GIT warehouse backend needs one"
+                f'storage.warehouse_settings.git_path is "{git_path}", which is not an '
+                "executable this process can run as git, and the GIT warehouse backend needs one"
             )
             return
         super().__init__(
@@ -337,3 +337,27 @@ class ComponentsChangeRefusedError(ValueError):
         )
         self.key = key
         self.reasons = tuple(reasons)
+
+
+class UnknownWarehouseKindError(ValueError):
+    """A ``ValueError``, so ``StorageConfig`` reports it as a validation error."""
+
+    def __init__(self, kind: str, installed: Sequence[str]) -> None:
+        super().__init__(
+            f"no installed warehouse declares the kind {kind!r}; the installed kinds are "
+            f"{', '.join(installed) or 'none'}"
+        )
+        self.kind = kind
+        self.installed = tuple(installed)
+
+
+class DuplicateWarehouseKindError(ValueError):
+    """A ``ValueError``, so ``StorageConfig`` reports it as a validation error."""
+
+    def __init__(self, kind: str, entry_points: Sequence[str]) -> None:
+        super().__init__(
+            f"more than one installed warehouse declares the kind {kind!r}: "
+            f"{', '.join(entry_points)}"
+        )
+        self.kind = kind
+        self.entry_points = tuple(entry_points)
