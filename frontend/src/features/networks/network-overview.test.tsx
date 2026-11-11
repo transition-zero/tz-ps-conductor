@@ -323,7 +323,8 @@ test("Compare, History and Runs are buttons beside the heading", async () => {
 const RUN_ID = "1e0f38df89f0422780d95e37df3bb000";
 
 function resultsOf(versionNumber: number, parent: string) {
-	return version(versionNumber, `results of run ${RUN_ID}`, {
+	return version(versionNumber, "Solve run of v2", {
+		description: `Run ${RUN_ID}`,
 		version_id: `v-${versionNumber}`,
 		parent_version_id: parent,
 		authoring_run_id: RUN_ID,
@@ -363,7 +364,7 @@ test("a run's results version is folded into the run's entry", async () => {
 	expect(entries[1]).toMatch(/^Run succeeded/);
 	expect(entries[2]).toMatch(/^v2 Edit 3 generators/);
 	expect(entries[3]).toMatch(/^v1 Imported/);
-	expect(within(list).queryByText(/results of run/i)).not.toBeInTheDocument();
+	expect(within(list).queryByText(/run of v2/i)).not.toBeInTheDocument();
 	expect(within(list).queryByText(/from /)).not.toBeInTheDocument();
 	expect(list.dataset.lanes).toBe("1");
 	expect(entriesOf(list)[0]?.dataset.lane).toBe("0");
@@ -392,7 +393,7 @@ test("a current results version leads the history under a short title, with its 
 	const list = await timeline();
 	const entries = entriesOf(list).map((item) => item.textContent);
 	expect(entries).toHaveLength(3);
-	expect(entries[0]).toMatch(/^v3 Results of run 1e0f38df\s*current/);
+	expect(entries[0]).toMatch(/^v3 Solve run of v2\s*current/);
 	expect(entries[1]).toMatch(/^v2 Edit 3 generators/);
 	expect(entries[2]).toMatch(/^v1 Imported/);
 	expect(
@@ -402,6 +403,40 @@ test("a current results version leads the history under a short title, with its 
 	expect(
 		within(entryAt(list, 0)).getByRole("link", { name: "View results" }),
 	).toHaveAttribute("href", `/runs/${RUN_ID}`);
+});
+
+function arrangeCurrentDescribed(description: string) {
+	arrange([]);
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [V1, { ...V2, parent_version_id: "v-1", description }],
+		}),
+	);
+}
+
+test("the current version shows the description a person gave it", async () => {
+	// Arrange
+	arrangeCurrentDescribed("Fixed the capacities");
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await timeline();
+	expect(screen.getByText("Fixed the capacities")).toBeInTheDocument();
+});
+
+test("the current version shows no description when it holds only the request note", async () => {
+	// Arrange
+	const note = "request urn:uuid:3f2a91c4-0d6b-4f7e-8a1c-93e5b2d7f014";
+	arrangeCurrentDescribed(note);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await timeline();
+	expect(screen.queryByText(note)).not.toBeInTheDocument();
 });
 
 test("a linear history draws one lane", async () => {

@@ -27,7 +27,6 @@ import {
 import { firstHeldType } from "#/features/versions/version-components";
 import { VersionName } from "#/features/versions/version-name";
 import { fetchFresh } from "#/lib/fetch-fresh";
-import { shortId } from "#/lib/short-id";
 import {
 	PageBody,
 	PageHeader,
@@ -38,6 +37,7 @@ import {
 } from "#/ui/components/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
 import { CancelRunButton } from "./cancel-run";
+import { CopyButton } from "./copy-button";
 import { PowerFlowConvergence } from "./power-flow-convergence";
 import { RefreshFailed } from "./refresh-failed";
 import { RunCards } from "./run-cards";
@@ -46,6 +46,7 @@ import { RunLog } from "./run-log";
 import { PreviewedRunPill } from "./run-log-preview";
 import { useRunMethod } from "./run-method";
 import { pollWhile } from "./run-status";
+import { useRunTitle } from "./run-title";
 import { formatSolveParam } from "./solve-options";
 import {
 	currentNetworkQueryOptions,
@@ -224,6 +225,7 @@ export function RunPage({ id }: { id: string }) {
 
 	const succeeded = run.status === "succeeded";
 	const method = useRunMethod(run);
+	const title = useRunTitle(run);
 	const written = writtenVersion(run);
 	const {
 		data: { network_history: history },
@@ -246,12 +248,7 @@ export function RunPage({ id }: { id: string }) {
 		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading>
-					<PageHeaderTitle>
-						Run{" "}
-						<span className="select-all font-mono" title={run.id}>
-							{shortId(run.id)}
-						</span>
-					</PageHeaderTitle>
+					<PageHeaderTitle>{title}</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
 						<PreviewedRunPill run={run} />
 						{run.network != null && (
@@ -276,6 +273,9 @@ export function RunPage({ id }: { id: string }) {
 						)}
 						<span aria-hidden>·</span>
 						<span>submitted {formatMoment(run.submitted_at)}</span>
+						<span aria-hidden>·</span>
+						<span className="select-all font-mono">{run.id}</span>
+						<CopyButton text={run.id} failure="Could not copy the run id." />
 					</PageHeaderSubtitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-sm">
 						<span className="flex items-center gap-2">

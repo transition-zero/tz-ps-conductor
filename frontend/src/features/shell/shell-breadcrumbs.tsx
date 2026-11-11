@@ -5,15 +5,18 @@ import {
 	useMatchRoute,
 	useParams,
 } from "@tanstack/react-router";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { getGetWorkflowRunQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
 import type { ReactElement, ReactNode } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { projectLabel } from "#/features/projects/reserved-project";
+import { useRunTitle } from "#/features/runs/run-title";
 import { workflowRunName } from "#/features/workflow-runs/workflow-run-status";
 import {
 	Breadcrumb,
@@ -72,7 +75,7 @@ export function ShellBreadcrumbs() {
 				</BreadcrumbItem>
 				{isNetworkRun && (
 					<Crumb>
-						<CrumbPage>{id}</CrumbPage>
+						<RunCrumb id={id} />
 					</Crumb>
 				)}
 				{workflowRun !== false && <WorkflowRunCrumbs id={workflowRun.id} />}
@@ -192,6 +195,17 @@ export function ShellBreadcrumbs() {
 			</BreadcrumbList>
 		</Breadcrumb>
 	);
+}
+
+function RunCrumb({ id }: { id: string }) {
+	const { data: run } = useQuery(getGetRunQueryOptions(id));
+	return (
+		<CrumbPage>{run === undefined ? id : <RunTitle run={run} />}</CrumbPage>
+	);
+}
+
+function RunTitle({ run }: { run: Run }) {
+	return useRunTitle(run);
 }
 
 function WorkflowRunCrumbs({ id }: { id: string }) {
