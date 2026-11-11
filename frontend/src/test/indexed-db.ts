@@ -24,6 +24,8 @@ const writes = { refuse: false, abort: false, refused: 0, reads: 0 };
 let epoch = 0;
 // The upgrades waiting for another tab to close its connection.
 let held: (() => void)[] | undefined;
+// While set, a read answers only after it resolves.
+let readGate: Promise<void> | undefined;
 
 // A transaction commits once its last request has answered, as a browser's does once
 // no request is left to make another.
@@ -50,6 +52,7 @@ function request<T>(
 	transaction: FakeTransaction,
 	answer: () => T,
 	abortAtCommit = false,
+	gate?: Promise<void>,
 ): FakeRequest<T> {
 	const pending: FakeRequest<T> = {
 		result: undefined as T,
@@ -59,7 +62,11 @@ function request<T>(
 	};
 	transaction.pending += 1;
 	transaction.abortAtCommit ||= abortAtCommit;
-	setTimeout(() => {
+	const begin = (run: () => void) =>
+		gate === undefined
+			? setTimeout(run)
+			: void gate.then(() => setTimeout(run));
+	begin(() => {
 		if (transaction.ended) {
 			return;
 		}
@@ -147,8 +154,11 @@ function connect(named: Named) {
 						...indexing(indexes, name),
 						get: (key: IDBValidKey) => {
 							writes.reads += 1;
-							return request(transaction, () =>
-								structuredClone(store.get(key)),
+							return request(
+								transaction,
+								() => structuredClone(store.get(key)),
+								false,
+								readGate,
 							);
 						},
 						index: (index: string) => {
@@ -308,6 +318,18 @@ export function installIndexedDb(): void {
 	} as unknown as IDBFactory;
 }
 
+// Holds every read back until the returned release is called.
+export function holdIndexedDbReads(): () => void {
+	let release = () => {};
+	readGate = new Promise<void>((resolve) => {
+		release = () => {
+			readGate = undefined;
+			resolve();
+		};
+	});
+	return release;
+}
+
 export function refuseIndexedDbWrites(): void {
 	writes.refuse = true;
 }
@@ -330,6 +352,7 @@ export function indexedDbReads(): number {
 export function clearIndexedDb(): void {
 	epoch += 1;
 	held = undefined;
+	readGate = undefined;
 	writes.refuse = false;
 	writes.abort = false;
 	writes.refused = 0;
