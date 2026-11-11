@@ -295,30 +295,14 @@ def test_an_unknown_job_is_refused(jobs: ScheduledJobs) -> None:
         jobs.run_scheduled_job("no-such-job")
 
 
-def test_a_downgrade_past_the_hide_removes_every_deleted_network(
-    persistence: Persistence, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
-) -> None:
-    """The older schema holds no network without a project."""
-    # Arrange
-    persistence.warehouse.networks.delete(DELETED)
-
-    # Act
-    _run_alembic(postgresql_url, lambda config: command.downgrade(config, "0009"))
-
-    # Assert
-    names = read_postgresql(postgresql_url, "SELECT name FROM network")
-    assert [name for (name,) in names] == [KEPT.name]
-
-
-def test_a_downgrade_removes_a_deleted_network_one_part_at_a_time_to_its_last_row(
+def test_a_downgrade_past_the_hide_removes_every_row_of_a_deleted_network(
     persistence: Persistence,
     postgresql_url: str,
     network_ids: dict[NetworkKey, int],
     count_rows: Callable[[int], dict[str, int]],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The older schema holds no network without a project."""
     # Arrange
-    monkeypatch.setattr(_deleted_networks, "PART_ROW_COUNT", 1)
     persistence.warehouse.networks.delete(DELETED)
 
     # Act

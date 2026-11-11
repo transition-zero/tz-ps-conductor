@@ -31,4 +31,4 @@ class PostgresqlScheduledJobs:
 
     async def _discard_part(self) -> bool:
         async with self._engine.begin() as connection:
-            return await connection.run_sync(discard_part_of_a_deleted_network)
+            return await discard_part_of_a_deleted_network(connection)

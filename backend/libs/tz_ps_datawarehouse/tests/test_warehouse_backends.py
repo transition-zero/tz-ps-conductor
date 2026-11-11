@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 from pydantic import ValidationError
@@ -23,7 +24,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.backends import (
     GitBackend,
     NonVersionedBackend,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import GitSettings
 from tz_ps_datawarehouse.adapters.outbound.postgresql.backend import PostgresqlBackend
 from tz_ps_datawarehouse.backends import get_backend, list_backends
 from tz_ps_models import ProjectModel
@@ -71,6 +71,7 @@ class ElsewhereBackend(NonVersionedBackend):
 
 class SettingslessBackend:
     kind = "SETTINGSLESS"
+    retired_keys: Mapping[str, str] = MappingProxyType({})
 
 
 def _announce_a_broken_one(name: str) -> AnnouncedEntryPoint:
@@ -227,16 +228,3 @@ def test_a_kind_whose_backend_declares_no_settings_type_is_refused_naming_it(
         ValidationError, match="SETTINGSLESS warehouse backend declares no settings_type"
     ):
         StorageConfig(warehouse_kind="SETTINGSLESS")
-
-
-def test_a_backend_that_declares_no_retired_keys_leaves_the_move_of_another_kind_alone(
-    announce: Callable[..., None],
-) -> None:
-    # Arrange
-    announce(build_announced_entry_point("SETTINGSLESS", SettingslessBackend))  # type: ignore[arg-type]
-
-    # Act
-    storage = StorageConfig.model_validate({"git_path": "/opt/git/bin/git"})
-
-    # Assert
-    assert storage.warehouse_settings == GitSettings(git_path="/opt/git/bin/git")

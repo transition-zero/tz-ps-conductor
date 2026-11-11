@@ -168,12 +168,25 @@ def test_a_key_already_in_its_new_place_wins_over_the_retired_one() -> None:
     assert storage.get_warehouse_settings(GitSettings).git_path == "/new/git"
 
 
-def test_a_retired_key_beside_a_kind_that_does_not_own_it_is_refused_naming_its_new_place() -> None:
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        (
+            {"warehouse_kind": "NON_VERSIONED", "git_path": "/opt/git/bin/git"},
+            r"storage\.git_path is read only when warehouse_kind is GIT",
+        ),
+        (
+            {"warehouse_kind": "GIT", "keyframe_interval": 7},
+            r"storage\.keyframe_interval is read only when warehouse_kind is POSTGRESQL",
+        ),
+    ],
+)
+def test_a_retired_key_beside_a_kind_that_does_not_own_it_is_refused_naming_its_kind(
+    raw: dict[str, object], message: str
+) -> None:
     # Act / Assert
-    with pytest.raises(
-        ValidationError, match=r"storage\.warehouse_url moved to storage\.warehouse_settings\.url"
-    ):
-        StorageConfig.model_validate({"warehouse_kind": "GIT", "warehouse_url": URL})
+    with pytest.raises(ValidationError, match=message):
+        StorageConfig.model_validate(raw)
 
 
 def test_a_null_retired_key_is_dropped_whatever_the_kind() -> None:

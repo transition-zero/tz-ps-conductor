@@ -161,7 +161,7 @@ each old key by name again. The two moves fix different readers, so both are nee
   moved to storage.warehouse_settings.git_path; the old place is read until 2027-02-11".
   A key already in its new place wins. A null old key set nothing, so it is dropped. An
   old key beside a kind that does not own it is refused, with the message "storage.<old>
-  moved to storage.warehouse_settings.<new>".
+  is read only when warehouse_kind is <kind>", because the new place refuses it too.
 - **The desktop write-back** fixes the file itself. At each start, `saveMovedConfigFile`
   reads the config file, moves `storage.git_path` with `moveRetiredKeys`, and writes the
   file back when the move changed it. The move keeps any other key that
@@ -178,8 +178,12 @@ Each backend declares the keys it once read under `storage`, as `retired_keys` o
 | `storage.keyframe_interval` | `storage.warehouse_settings.keyframe_interval` | `PostgresqlBackend` |
 | `storage.postgresql_limits` | `storage.warehouse_settings.limits` | `PostgresqlBackend` |
 
-A backend that declares no `retired_keys`, such as one written before this change, owns
-none, and does not stop a config of another kind.
+Every backend must declare `retired_keys`, an empty mapping when it has none. The config
+reads it from every discovered backend, so a backend without it stops every config.
+
+The downgrade of PostgreSQL revision 0010 removes the hidden networks with its own SQL, which
+names the tables of that revision, and imports nothing from the package. It deletes in the
+parts the scheduled job uses, but in the one transaction Alembic gives it.
 
 ## Every reader that changes
 
