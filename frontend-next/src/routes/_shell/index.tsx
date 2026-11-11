@@ -1,15 +1,12 @@
-import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
+import { HomePage } from "@/features/home/home-page";
+import { recentProjectsQueryOptions } from "@/features/home/recent-projects";
+import { recentRunsQueryOptions } from "@/features/home/recent-runs";
 
 export const Route = createFileRoute("/_shell/")({
-	component: Home,
+	loader: ({ context: { queryClient } }) => {
+		void queryClient.prefetchQuery(recentRunsQueryOptions());
+		void queryClient.prefetchQuery(recentProjectsQueryOptions());
+	},
+	component: HomePage,
 });
-
-function Home() {
-	const { t } = useLingui();
-	return (
-		<section className="flex flex-col gap-4 p-6">
-			<h1 className="font-heading text-2xl font-semibold">{t`Composer`}</h1>
-		</section>
-	);
-}

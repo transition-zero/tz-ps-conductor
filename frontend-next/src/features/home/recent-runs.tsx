@@ -1,0 +1,101 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { RunPage } from "@tz-ps-composer/sdk/generated/model/runPage";
+import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
+import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import { useRelativeTime } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
+import { HomeSection } from "./home-section";
+
+const RUN_POLL_MS = 5_000;
+
+const inFlight = (run: Run) =>
+	run.status === "queued" || run.status === "running";
+
+export const recentRunsQueryOptions = () =>
+	getListRunsQueryOptions(
+		{ limit: 4 },
+		{
+			query: {
+				refetchInterval: ({ state }: { state: { data?: RunPage } }) =>
+					state.data?.items.some(inFlight) ? RUN_POLL_MS : false,
+			},
+		},
+	);
+
+const DOT: Record<RunStatus, string> = {
+	queued: "bg-foreground-faint",
+	running: "bg-info animate-pulse",
+	succeeded: "bg-success",
+	failed: "bg-destructive",
+	cancelled: "bg-foreground-faint",
+};
+
+export function RecentRuns() {
+	const { t } = useLingui();
+	const query = useQuery(recentRunsQueryOptions());
+	return (
+		<HomeSection
+			title={t`Recent runs`}
+			query={query}
+			placeholders={4}
+			grid="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+		>
+			{({ items }) =>
+				items.length === 0
+					? null
+					: items.map((run) => <RunCard key={run.id} run={run} />)
+			}
+		</HomeSection>
+	);
+}
+
+const card =
+	"flex min-h-24 flex-col justify-between gap-3 rounded-panel border bg-card p-4 text-start";
+
+function RunCard({ run }: { run: Run }) {
+	const { t } = useLingui();
+	const relative = useRelativeTime();
+	const words: Record<RunStatus, string> = {
+		queued: t`Queued`,
+		running: t`Running`,
+		succeeded: t`Succeeded`,
+		failed: t`Failed`,
+		cancelled: t`Cancelled`,
+	};
+	const body = (
+		<>
+			<span className="truncate text-sm font-medium">
+				{run.network?.name ?? t`Workflow run`}
+			</span>
+			<span className="flex items-center justify-between gap-3 text-xs">
+				<span className="flex min-w-0 items-center gap-1.5 text-foreground-secondary">
+					<span
+						aria-hidden
+						className={cn("size-2 shrink-0 rounded-full", DOT[run.status])}
+					/>
+					<span className="truncate">{words[run.status]}</span>
+				</span>
+				<span className="shrink-0 text-foreground-faint">
+					{relative(run.started_at ?? run.submitted_at)}
+				</span>
+			</span>
+		</>
+	);
+
+	if (!run.network) return <div className={card}>{body}</div>;
+	return (
+		<Link
+			to="/projects/$project/networks/$name"
+			params={{ project: run.network.project, name: run.network.name }}
+			className={cn(
+				card,
+				"transition-colors hover:border-border-strong hover:bg-accent",
+			)}
+		>
+			{body}
+		</Link>
+	);
+}

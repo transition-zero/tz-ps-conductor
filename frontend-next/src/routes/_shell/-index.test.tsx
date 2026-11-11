@@ -1,5 +1,71 @@
-import { expect, test } from "vitest";
-import { renderWithRouter, screen, userEvent } from "@/test/render";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import {
+	getGetProjectMockHandler,
+	getGetProjectResponseMock,
+	getListProjectsMockHandler,
+} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+import {
+	getGetRunResponseMock,
+	getListRunsMockHandler,
+} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const minutesAgo = (minutes: number) =>
+	new Date(Date.now() - minutes * 60_000).toISOString();
+
+function run(id: string, status: Run["status"], startedMinutesAgo: number) {
+	return getGetRunResponseMock({
+		id,
+		status,
+		network: { project: "gb", name: id, version_id: "v1" },
+		started_at: minutesAgo(startedMinutesAgo),
+		submitted_at: minutesAgo(startedMinutesAgo),
+	});
+}
+
+function project(name: string, overrides: Partial<Project> = {}): Project {
+	return getGetProjectResponseMock({
+		name,
+		network_count: 1,
+		last_updated_at: minutesAgo(5),
+		...overrides,
+	});
+}
+
+function page<T>(items: T[]) {
+	return { items, total: items.length, limit: items.length, offset: 0 };
+}
+
+async function section(name: string) {
+	return within(await screen.findByRole("region", { name }));
+}
+
+let listProjectsUrls: URL[];
+
+beforeEach(() => {
+	listProjectsUrls = [];
+	server.use(
+		getListRunsMockHandler(page([])),
+		getListProjectsMockHandler(({ request }) => {
+			listProjectsUrls.push(new URL(request.url));
+			return page([project("gb")]);
+		}),
+	);
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 test("the index's theme menu switches to the dark theme", async () => {
 	// Arrange
@@ -11,4 +77,181 @@ test("the index's theme menu switches to the dark theme", async () => {
 
 	// Assert
 	expect(document.documentElement).toHaveClass("dark");
+});
+
+test("recent runs show the latest first, and a running one settles without more requests", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let answer = [run("r1", "running", 1), run("r2", "succeeded", 10)];
+	let requests = 0;
+	server.use(
+		getListRunsMockHandler(({ request }) => {
+			expect(new URL(request.url).searchParams.get("limit")).toBe("4");
+			requests += 1;
+			return page(answer);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	const cards = await (await section("Recent runs")).findAllByRole("link");
+	expect(cards.map((card) => card.textContent)).toEqual([
+		expect.stringMatching(/^r1Running/),
+		expect.stringMatching(/^r2Succeeded/),
+	]);
+	expect(cards[0]).toHaveAttribute("href", "/projects/gb/networks/r1");
+	answer = [run("r1", "succeeded", 1), run("r2", "succeeded", 10)];
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(
+		await (await section("Recent runs")).findByRole("link", {
+			name: /^r1Succeeded/,
+		}),
+	).toBeVisible();
+	const settled = requests;
+	await act(() => vi.advanceTimersByTimeAsync(20_000));
+	expect(requests).toBe(settled);
+});
+
+test("a run with no stored network reads Workflow run and does not link", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(
+			page([getGetRunResponseMock({ status: "succeeded", network: null })]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(
+		await (await section("Recent runs")).findByText("Workflow run"),
+	).toBeVisible();
+	expect((await section("Recent runs")).queryByRole("link")).toBeNull();
+});
+
+test("projects come newest first with their counts, and Unassigned only while it holds networks", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(({ request }) => {
+			listProjectsUrls.push(new URL(request.url));
+			return page([
+				project("gb", { network_count: 2, last_updated_at: minutesAgo(1) }),
+				project("_unassigned", { network_count: 1 }),
+				project("vn"),
+			]);
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const cards = await (await section("Projects")).findAllByRole("link", {
+		name: /networks? ·/,
+	});
+	expect(cards.map((card) => card.textContent)).toEqual([
+		"gb2 networks · Updated 1 minute ago",
+		"Unassigned1 network · Updated 5 minutes ago",
+		"vn1 network · Updated 5 minutes ago",
+	]);
+	expect(cards[1]).toHaveAttribute("href", "/projects/_unassigned");
+	expect(
+		(await section("Projects")).getByRole("link", { name: "View all" }),
+	).toHaveAttribute("href", "/projects");
+	expect(listProjectsUrls[0]?.searchParams.get("sort")).toBe(
+		"-last_updated_at",
+	);
+	expect(listProjectsUrls[0]?.searchParams.get("limit")).toBe("7");
+	expect(screen.queryByRole("region", { name: "Recent runs" })).toBeNull();
+});
+
+test("an empty Unassigned project gets no card, and six projects are shown at most", async () => {
+	// Arrange
+	const names = ["a", "b", "c", "d", "e", "f", "g"];
+	server.use(
+		getListProjectsMockHandler(
+			page([
+				project("_unassigned", { network_count: 0 }),
+				...names.map((name) => project(name)),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const cards = await (await section("Projects")).findAllByRole("link", {
+		name: /network ·/,
+	});
+	expect(cards.map((card) => card.getAttribute("href"))).toEqual(
+		names.slice(0, 6).map((name) => `/projects/${name}`),
+	);
+});
+
+test("clicking a project card opens the project's page", async () => {
+	// Arrange
+	server.use(getGetProjectMockHandler(project("gb")));
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	await userEvent.click(
+		await (await section("Projects")).findByRole("link", { name: /^gb/ }),
+	);
+
+	// Assert
+	expect(await screen.findByRole("heading", { name: "gb" })).toBeVisible();
+	expect(screen.getByText("Coming soon")).toBeVisible();
+	expect(router.state.location.pathname).toBe("/projects/gb");
+});
+
+test("a failed project read shows its detail in Projects alone", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(page([run("r1", "succeeded", 1)])),
+		http.get("*/projects", () =>
+			HttpResponse.json(
+				{
+					title: "Server error",
+					status: 500,
+					detail: "The warehouse is down.",
+				},
+				{ status: 500 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(
+		await (await section("Projects")).findByText("The warehouse is down."),
+	).toBeVisible();
+	expect(
+		await (await section("Recent runs")).findByRole("link", { name: /^r1/ }),
+	).toBeVisible();
+});
+
+test("New network and New project are disabled and say Coming soon", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	const newNetwork = await screen.findByRole("button", { name: "New network" });
+
+	// Act
+	await userEvent.hover(newNetwork);
+
+	// Assert
+	expect(await screen.findByText("Coming soon")).toBeVisible();
+	expect(newNetwork).toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.getByRole("button", { name: "More ways to make a network" }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(screen.getByRole("button", { name: "New project" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
 });

@@ -1,0 +1,83 @@
+import { type APIRequestContext, expect, test } from "@playwright/test";
+
+async function solvedNetwork(request: APIRequestContext) {
+	const project = `home-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	const network = `dispatch-${project}`;
+	await request.post("/api/projects", { data: { name: project } });
+	await request.post(`/api/projects/${project}/networks`, {
+		data: { name: network, framework: "PyPSA", timesteps: ["t0", "t1"] },
+	});
+	await request.post(
+		`/api/projects/${project}/networks/${network}/components:batch`,
+		{
+			data: {
+				operations: [
+					{ op: "create", type: "buses", name: "bus", body: {} },
+					{
+						op: "create",
+						type: "loads",
+						name: "demand",
+						body: { bus: "bus", p_set: 50 },
+					},
+					{
+						op: "create",
+						type: "generators",
+						name: "gas",
+						body: { bus: "bus", p_nom: 100, marginal_cost: 10 },
+					},
+				],
+				title: "Seed",
+			},
+		},
+	);
+	const run = await request.post(
+		`/api/projects/${project}/networks/${network}/runs`,
+	);
+	expect(run.status()).toBe(202);
+	return { project, network };
+}
+
+test("a solve shows on Home and settles without a reload, and its project has a card", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { project, network } = await solvedNetwork(request);
+
+	// Act
+	await page.goto("/");
+
+	// Assert
+	const runs = page.getByRole("region", { name: "Recent runs" });
+	const card = runs.getByRole("link").first();
+	await expect(card).toContainText(network);
+	await expect(card).toContainText("Succeeded", { timeout: 30_000 });
+	const projects = page.getByRole("region", { name: "Projects" });
+	await expect(
+		projects.getByRole("link", { name: new RegExp(`^${project}`) }),
+	).toContainText("1 network · Updated");
+
+	await card.click();
+	await expect(page).toHaveURL(`/projects/${project}/networks/${network}`);
+});
+
+test("scrolling past the header keeps it at the top, smaller, with New project in reach", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	await solvedNetwork(request);
+	await page.setViewportSize({ width: 1440, height: 400 });
+	await page.goto("/");
+	const heading = page.getByRole("heading", { name: "Home", level: 1 });
+	await expect(heading).toHaveCSS("font-size", "30px");
+
+	// Act
+	await page.mouse.wheel(0, 600);
+
+	// Assert
+	await expect(heading).toHaveCSS("font-size", "22px");
+	await expect(
+		page.getByRole("button", { name: "New project" }),
+	).toBeInViewport();
+});

@@ -7,6 +7,22 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
+#: src/features/projects/project-card.tsx
+msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
+msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
+
+#: src/lib/relative-time.ts
+msgid "{days, plural, one {# day ago} other {# days ago}}"
+msgstr "{days, plural, one {# day ago} other {# days ago}}"
+
+#: src/lib/relative-time.ts
+msgid "{hours, plural, one {# hour ago} other {# hours ago}}"
+msgstr "{hours, plural, one {# hour ago} other {# hours ago}}"
+
+#: src/lib/relative-time.ts
+msgid "{minutes, plural, one {# minute ago} other {# minutes ago}}"
+msgstr "{minutes, plural, one {# minute ago} other {# minutes ago}}"
+
 #: src/components/data-grid/locale-text.ts
 msgid "After"
 msgstr "After"
@@ -43,6 +59,10 @@ msgstr "Between"
 msgid "Blank"
 msgstr "Blank"
 
+#: src/features/home/new-network-button.tsx
+msgid "Blank network"
+msgstr "Blank network"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
@@ -50,6 +70,10 @@ msgstr "Bug report opened on GitHub"
 #: src/features/shell/feedback-form.tsx
 msgid "Cancel"
 msgstr "Cancel"
+
+#: src/features/home/recent-runs.tsx
+msgid "Cancelled"
+msgstr "Cancelled"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Choose one"
@@ -71,6 +95,7 @@ msgstr "Column filter"
 msgid "Column filtered"
 msgstr "Column filtered"
 
+#: src/features/home/new-network-button.tsx
 #: src/features/shell/help-menu.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
@@ -82,13 +107,20 @@ msgid "Components"
 msgstr "Components"
 
 #: src/features/shell/top-bar.tsx
-#: src/routes/_shell/index.tsx
 msgid "Composer"
 msgstr "Composer"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Contains"
 msgstr "Contains"
+
+#: src/features/home/new-network-button.tsx
+msgid "Copy a network…"
+msgstr "Copy a network…"
+
+#: src/features/home/home-section.tsx
+msgid "Could not load {title}."
+msgstr "Could not load {title}."
 
 #: src/components/theme-toggle.tsx
 msgid "Dark"
@@ -121,6 +153,10 @@ msgstr "Ends with"
 #: src/components/data-grid/locale-text.ts
 msgid "Equals"
 msgstr "Equals"
+
+#: src/features/home/recent-runs.tsx
+msgid "Failed"
+msgstr "Failed"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Feedback opened on GitHub"
@@ -163,6 +199,7 @@ msgstr "Help and feedback"
 msgid "History"
 msgstr "History"
 
+#: src/features/home/home-page.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Home"
 msgstr "Home"
@@ -170,6 +207,14 @@ msgstr "Home"
 #: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
+
+#: src/features/home/new-network-button.tsx
+msgid "Import a network…"
+msgstr "Import a network…"
+
+#: src/lib/relative-time.ts
+msgid "just now"
+msgstr "just now"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Less than"
@@ -196,6 +241,10 @@ msgstr "Map"
 msgid "Mention the page you're on"
 msgstr "Mention the page you're on"
 
+#: src/features/home/new-network-button.tsx
+msgid "More ways to make a network"
+msgstr "More ways to make a network"
+
 #: src/features/shell/network-tabs.tsx
 msgid "Network"
 msgstr "Network"
@@ -207,6 +256,14 @@ msgstr "Network {name}, switch network"
 #: src/features/shell/crumbs.tsx
 msgid "Networks in this project"
 msgstr "Networks in this project"
+
+#: src/features/home/new-network-button.tsx
+msgid "New network"
+msgstr "New network"
+
+#: src/features/home/home-page.tsx
+msgid "New project"
+msgstr "New project"
 
 #: src/components/data-grid/locale-text.ts
 msgid "No rows to show"
@@ -249,16 +306,29 @@ msgstr "Press Enter to sort"
 msgid "Project {project}, switch project"
 msgstr "Project {project}, switch project"
 
+#: src/features/home/recent-projects.tsx
 #: src/features/shell/crumbs.tsx
 #: src/features/shell/placeholder.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Projects"
 msgstr "Projects"
 
+#: src/features/home/recent-runs.tsx
+msgid "Queued"
+msgstr "Queued"
+
+#: src/features/home/recent-runs.tsx
+msgid "Recent runs"
+msgstr "Recent runs"
+
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
 msgid "Report a bug"
 msgstr "Report a bug"
+
+#: src/features/home/recent-runs.tsx
+msgid "Running"
+msgstr "Running"
 
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
@@ -277,6 +347,10 @@ msgstr "Send feedback"
 msgid "Solve"
 msgstr "Solve"
 
+#: src/features/home/recent-runs.tsx
+msgid "Succeeded"
+msgstr "Succeeded"
+
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
 msgid "Suggest an idea"
@@ -294,10 +368,18 @@ msgstr "Theme"
 msgid "To"
 msgstr "To"
 
+#: src/features/projects/project-card.tsx
+msgid "Unassigned"
+msgstr "Unassigned"
+
 #. placeholder {0}: i18n.number(number)
 #: src/features/shell/crumbs.tsx
 msgid "V{0}"
 msgstr "V{0}"
+
+#: src/features/home/recent-projects.tsx
+msgid "View all"
+msgstr "View all"
 
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
@@ -315,6 +397,10 @@ msgstr "What would you like to be able to do?"
 #: src/features/shell/feedback-form.tsx
 msgid "What's working, or what isn't?"
 msgstr "What's working, or what isn't?"
+
+#: src/features/home/recent-runs.tsx
+msgid "Workflow run"
+msgstr "Workflow run"
 
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"
