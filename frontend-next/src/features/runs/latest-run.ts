@@ -4,7 +4,6 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type { Run } from "@tz-ps-composer/sdk/generated/model";
-import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
 import { isNetworkQuery } from "@/features/shell/network-query";
@@ -33,14 +32,9 @@ export function invalidateLanded(
 	project: string,
 	network: string,
 ) {
-	return Promise.all([
-		queryClient.invalidateQueries({
-			predicate: ({ queryKey }) => isNetworkQuery(queryKey, project, network),
-		}),
-		queryClient.invalidateQueries({
-			queryKey: getListNetworksQueryKey(project),
-		}),
-	]);
+	return queryClient.invalidateQueries({
+		predicate: ({ queryKey }) => isNetworkQuery(queryKey, project, network),
+	});
 }
 
 export function useLatestRun(project: string, network: string) {

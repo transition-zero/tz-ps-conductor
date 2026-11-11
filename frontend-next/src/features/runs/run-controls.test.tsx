@@ -264,6 +264,14 @@ test.each([
 		"The solve is writing its results, so it was not cancelled.",
 	],
 	[
+		"that never reached the server",
+		http.post("*/runs/:id/cancel", ({ params }) => {
+			cancelled.push(String(params.id));
+			return HttpResponse.error();
+		}),
+		"Could not cancel the solve. Try again.",
+	],
+	[
 		"refused otherwise",
 		refuse("/problems/unavailable", 503, "The executor is offline."),
 		"The executor is offline.",

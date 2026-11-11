@@ -27,7 +27,7 @@ test("a running solve shows its elapsed time and Cancel solve, then Succeeded an
 	const row = page.getByRole("main");
 	await page.goto(`/projects/${project}/networks/zonal`);
 	await expect(
-		row.getByRole("link", { name: /^Running · 2m \ds$/ }),
+		row.getByRole("link", { name: /^Running · 2m \d+s$/ }),
 	).toBeVisible();
 	await row.getByRole("button", { name: "Cancel solve" }).click();
 	const dialog = page.getByRole("dialog", { name: "Cancel solve" });

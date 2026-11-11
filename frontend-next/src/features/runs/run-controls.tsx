@@ -61,7 +61,7 @@ function RunWords({ run }: { run: Run }) {
 }
 
 const DOT: Record<Run["status"], string> = {
-	queued: "bg-warning",
+	queued: "bg-warning motion-safe:animate-pulse",
 	running: "bg-warning motion-safe:animate-pulse",
 	succeeded: "bg-success",
 	failed: "bg-destructive",
