@@ -898,6 +898,44 @@ describe("the series in the one draft", () => {
 		).toEqual([["series_edited", { component_type: "generators" }]]);
 	});
 
+	test("of a series another tab edits while a save is in flight, only the cells the save did not send stay, on the version they were drafted on", async () => {
+		// Arrange
+		arrange(() => written());
+		captureBatches(() => {
+			storeDraftFromAnotherTab([updateCcgt(3450)], {
+				series: {
+					generators: {
+						p_max_pu: { "ES1-ccgt": { 0: "0.5", 1: "0.8", 2: "0.75" } },
+					},
+				},
+			});
+			return undefined;
+		});
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-8");
+		storeDraft([updateCcgt(3450)], {
+			series: {
+				generators: { p_max_pu: { "ES1-ccgt": { 0: "0.5", 2: "0.7" } } },
+			},
+		});
+		await renderComponentGrid();
+		const dialog = await openSave();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+		await waitFor(() =>
+			expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toEqual({
+				baseVersion: "v-8",
+				changes: {
+					generators: { p_max_pu: { "ES1-ccgt": { 1: "0.8", 2: "0.75" } } },
+				},
+			}),
+		);
+		expect(storedDraft()).toBeNull();
+	});
+
 	test("a save with components and no series edits sends the batch as JSON", async () => {
 		// Arrange
 		arrange(() => written());
@@ -1025,6 +1063,48 @@ describe("the series in the one draft", () => {
 			readSeriesDraft("Iberia 2035", "iberia-base")?.draft,
 		).toBeUndefined();
 	});
+
+	test.each<{
+		drafted: string;
+		entries: unknown[];
+		components: Record<string, Record<number, string>>;
+		says: string;
+	}>([
+		{
+			drafted: "series alone",
+			entries: [],
+			components: { "ES1-ccgt": CELLS },
+			says: "Your 1 series edit to iberia-base is lost.",
+		},
+		{
+			drafted: "changes and series",
+			entries: [updateCcgt(3450)],
+			components: { "ES1-ccgt": CELLS, "ES1-solar": { 0: "0.9" } },
+			says: "Your 1 change and 2 series edits to iberia-base are lost.",
+		},
+	])(
+		"Discard of $drafted says what is lost",
+		async ({ entries, components, says }) => {
+			// Arrange
+			arrange(() => written());
+			storeDraft(entries);
+			storeSeries(components);
+			await renderComponentGrid();
+
+			// Act
+			await userEvent.click(
+				await screen.findByRole("button", { name: "Discard" }),
+			);
+
+			// Assert
+			const dialog = await screen.findByRole("alertdialog", {
+				name: "Discard the draft?",
+			});
+			expect(
+				within(dialog).getByText(says, { exact: false }),
+			).toBeInTheDocument();
+		},
+	);
 });
 test("a saved draft sends one event per operation and type, with the type and count and no name", async () => {
 	// Arrange

@@ -303,11 +303,9 @@ export function seriesAfterBatch(
 			};
 }
 
-function sameCells(a: SeriesCells, b: SeriesCells = {}): boolean {
-	const keys = Object.keys(a);
-	return (
-		keys.length === Object.keys(b).length &&
-		keys.every((key) => a[key] === b[key])
+function unsentCells(cells: SeriesCells, sent: SeriesCells = {}): SeriesCells {
+	return Object.fromEntries(
+		Object.entries(cells).filter(([index, text]) => sent[index] !== text),
 	);
 }
 
@@ -333,9 +331,11 @@ function put<T>(byType: ByComponent<T>, at: ChangedSeries, value: T) {
 	byType[at.type] = attributes;
 }
 
-// What the draft holds that the save of `saved` did not send: an entry or a series
-// another tab changed while the save was in flight, still on the base it was drafted
-// on. Compared by value, since a record another tab wrote is read back as new objects.
+// What the draft holds that the save of `saved` did not send: an entry, a series cell
+// or a whole series another tab changed while the save was in flight, still on the
+// base it was drafted on. Compared by value, since a record another tab wrote is read
+// back as new objects. A sent cell is kept while the whole series under it is, since
+// without it Re-apply would send the array's value there instead.
 export function withoutSaved(
 	current: DraftRecord | undefined,
 	saved: DraftRecord,
@@ -355,16 +355,17 @@ export function withoutSaved(
 	for (const item of changedSeries(series)) {
 		const at = (byType: ByComponent<unknown> | undefined) =>
 			byType?.[item.type]?.[item.attribute]?.[item.component];
-		if (
-			sameCells(item.cells, at(saved.series) as SeriesCells | undefined) &&
-			sameArray(item.values, at(saved.values) as Float64Array | undefined)
-		) {
-			continue;
+		const keepsValues = !sameArray(
+			item.values,
+			at(saved.values) as Float64Array | undefined,
+		);
+		const cells = keepsValues
+			? item.cells
+			: unsentCells(item.cells, at(saved.series) as SeriesCells | undefined);
+		if (Object.keys(cells).length > 0) {
+			put(changes, item, cells);
 		}
-		if (Object.keys(item.cells).length > 0) {
-			put(changes, item, item.cells);
-		}
-		if (item.values !== undefined) {
+		if (keepsValues && item.values !== undefined) {
 			put(values, item, item.values);
 		}
 	}

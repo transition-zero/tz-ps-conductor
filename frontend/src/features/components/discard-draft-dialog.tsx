@@ -1,4 +1,5 @@
 import { changedSeries } from "#/features/series/series-draft";
+import { plural } from "#/lib/format-number";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -13,7 +14,6 @@ import { changeDetails } from "./change-details";
 import {
 	ChangeList,
 	ChangeRow,
-	draftLabel,
 	referrersLabel,
 	SeriesChangeList,
 } from "./change-list";
@@ -21,6 +21,15 @@ import { entryId } from "./draft/draft";
 import { type DraftRecord, seriesPart } from "./draft/record";
 import { writeDraftRecord } from "./draft/store";
 import type { TypeNames } from "./type-label";
+
+function lostLabel(changes: number, series: number): string {
+	return [
+		changes > 0 ? plural(changes, "change") : undefined,
+		series > 0 ? plural(series, "series edit") : undefined,
+	]
+		.filter((part) => part !== undefined)
+		.join(" and ");
+}
 
 export function DiscardDraftDialog({
 	project,
@@ -44,7 +53,7 @@ export function DiscardDraftDialog({
 				<AlertDialogHeader>
 					<AlertDialogTitle>Discard the draft?</AlertDialogTitle>
 					<AlertDialogDescription>
-						Your {draftLabel(draft.entries.length, series.length)} to {network}{" "}
+						Your {lostLabel(draft.entries.length, series.length)} to {network}{" "}
 						{draft.entries.length + series.length === 1 ? "is" : "are"} lost.
 						The saved version stays as it is.
 					</AlertDialogDescription>
