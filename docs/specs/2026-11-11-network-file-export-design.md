@@ -55,6 +55,10 @@ service or to the frontend.
 
 ## Why this is not trivial
 
+This section describes the code before #1855, the first part of the epic. #1855 moves
+`build_pypsa_network` into `tz_ps_files_pypsa.pypsa_network`, and makes each file package
+depend on its third-party library (decision 4).
+
 - **No package can write a file today.** The only code that converts a stored network to
   a `pypsa.Network` is `build_pypsa_network`, in our solver package
   (`backend/libs/tz_ps_solver_pypsa/src/tz_ps_solver_pypsa/statics.py:33`). Its only
