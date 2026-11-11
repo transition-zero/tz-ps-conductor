@@ -38,9 +38,15 @@ class StepStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+def _validate_storable_item(item: JsonValue) -> JsonValue:
+    _validate_storable_json(item)
+    return item
+
+
 class StepRecord(BaseModel):
     """``error_type`` and ``error_message`` are set on a failed step alone, and ``detail``,
-    the reason a solve was not feasible, on an infeasible step alone."""
+    the reason a solve was not feasible, on an infeasible step alone. ``item`` is the item of a
+    pass of a loop over a list, as JSON, on the row of that pass alone."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -51,6 +57,7 @@ class StepRecord(BaseModel):
     error_type: StorableText | None = None
     error_message: StorableText | None = None
     detail: StorableText | None = None
+    item: Annotated[JsonValue, AfterValidator(_validate_storable_item)] = None
 
     @property
     def reason(self) -> str | None:

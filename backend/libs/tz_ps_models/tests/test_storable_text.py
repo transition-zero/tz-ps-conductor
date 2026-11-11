@@ -118,6 +118,8 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
         pytest.param(lambda: _build_step(error_type=f"Error{NUL}"), id="a step's error type"),
         pytest.param(lambda: _build_step(error_message=f"a{NUL}"), id="a step's error message"),
         pytest.param(lambda: _build_step(detail=f"a{NUL}"), id="a step's detail"),
+        pytest.param(lambda: _build_step(item=f"gas{NUL}"), id="a pass's item"),
+        pytest.param(lambda: _build_step(item={"name": f"a{NUL}"}), id="a nested item"),
         pytest.param(lambda: _build_required_step(name=f"solve{NUL}"), id="a required step name"),
         pytest.param(lambda: _build_required_step(module=f"m{NUL}"), id="a required step module"),
         pytest.param(lambda: _build_required_step(package=f"p{NUL}"), id="a required step package"),

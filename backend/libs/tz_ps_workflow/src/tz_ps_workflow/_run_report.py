@@ -5,11 +5,14 @@ import threading
 from concurrent.futures import Future
 from datetime import UTC, datetime
 
+from pydantic import JsonValue
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunState, WorkflowRunStatus
 from tz_ps_models.types import normalise_storable_text
 
+from tz_ps_workflow._pass_ends import build_pass_end
 from tz_ps_workflow._step_errors import find_error_type
+from tz_ps_workflow._step_keys import is_step_key_in_pass
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +89,24 @@ class RunReport:
         record = StepRecord(step_key=step_key, status=StepStatus.RUNNING, started_at=_build_now())
         with self._lock:
             self._set_step(record)
+
+    def record_pass_started(self, pass_row_key: str, item: JsonValue) -> None:
+        record = StepRecord(
+            step_key=pass_row_key, status=StepStatus.RUNNING, started_at=_build_now(), item=item
+        )
+        with self._lock:
+            self._set_step(record)
+
+    def record_pass_ended(self, pass_row_key: str, ended: StepStatus) -> None:
+        """The row takes the status that ``build_pass_end`` gives from ``ended`` and the steps
+        of the pass that this report holds."""
+        with self._lock:
+            end = build_pass_end(self._list_steps_in_pass(pass_row_key), ended)
+            fields = {"status": end.status, "finished_at": _build_now(), "detail": end.detail}
+            self._set_step(self._steps[pass_row_key].model_copy(update=fields))
+
+    def _list_steps_in_pass(self, pass_row_key: str) -> list[StepRecord]:
+        return [step for key, step in self._steps.items() if is_step_key_in_pass(key, pass_row_key)]
 
     def record_step_succeeded(self, step_key: str) -> None:
         self._update_step(step_key, status=StepStatus.SUCCEEDED, finished_at=_build_now())

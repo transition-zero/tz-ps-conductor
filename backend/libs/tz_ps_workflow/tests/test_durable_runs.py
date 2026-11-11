@@ -586,8 +586,11 @@ def test_a_loop_test_that_the_runtime_stops_in_pass_3_reads_pass_2_from_its_reco
     assert list_step_keys_and_statuses(finished) == [
         ("first", StepStatus.SUCCEEDED),
         ("level-loop", StepStatus.SUCCEEDED),
+        ("level-loop/1", StepStatus.SUCCEEDED),
         ("level-loop/1/level", StepStatus.SUCCEEDED),
+        ("level-loop/2", StepStatus.SUCCEEDED),
         ("level-loop/2/level", StepStatus.SUCCEEDED),
+        ("level-loop/3", StepStatus.SUCCEEDED),
         ("level-loop/3/level", StepStatus.SUCCEEDED),
     ]
     assert finished.get_step_output("level-loop/3/level") == 8.0
