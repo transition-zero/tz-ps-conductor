@@ -137,7 +137,7 @@ def _write_value(value: object, declared_type: Any, prefix: str) -> JsonValue:
         return {_NETWORK: _write_network(value, prefix)}
     if isinstance(value, BaseModel):
         return {_MODEL: _write_model(value, declared_type, prefix)}
-    return {_PLAIN: _serialize_plain_value(value, prefix)}
+    return {_PLAIN: serialize_plain_value(value, f"the step output at {prefix!r}")}
 
 
 def _write_network(network: Network, prefix: str) -> JsonValue:
@@ -177,30 +177,29 @@ def _write_fields(model: BaseModel, prefix: str) -> JsonValue:
     }
 
 
-def _serialize_plain_value(value: object, prefix: str) -> JsonValue:
-    """JSON holds no infinity and no NaN, and pydantic writes either as null."""
-    _validate_finite_numbers(value, prefix)
-    _validate_dict_keys(value, prefix)
+def serialize_plain_value(value: object, place: str) -> JsonValue:
+    """JSON holds no infinity and no NaN, and pydantic writes either as null. ``place`` opens
+    the message of the error, as ``the item of the pass 'years/2'``."""
+    _validate_finite_numbers(value, place)
+    _validate_dict_keys(value, place)
     plain: JsonValue = _ANY.dump_python(value, mode="json")
     return plain
 
 
-def _validate_finite_numbers(value: object, prefix: str) -> None:
+def _validate_finite_numbers(value: object, place: str) -> None:
     for held in _iterate_held_values(value):
         if isinstance(held, float) and not math.isfinite(held):
             raise UnsupportedValueError(
-                f"the step output at {prefix!r} holds {held!r}, and a plain value holds only "
-                "finite floats"
+                f"{place} holds {held!r}, and a plain value holds only finite floats"
             )
 
 
-def _validate_dict_keys(value: object, prefix: str) -> None:
+def _validate_dict_keys(value: object, place: str) -> None:
     """JSON writes a tuple key as a string, which no read turns back into a tuple."""
     for held in _iterate_held_values(value):
         if isinstance(held, dict) and any(isinstance(key, tuple) for key in held):
             raise UnsupportedValueError(
-                f"the step output at {prefix!r} holds a dict with a tuple key, and a plain "
-                "value holds no tuple key"
+                f"{place} holds a dict with a tuple key, and a plain value holds no tuple key"
             )
 
 

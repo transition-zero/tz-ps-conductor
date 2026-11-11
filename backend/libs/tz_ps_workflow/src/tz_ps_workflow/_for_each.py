@@ -2,15 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Final
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 
 from tz_ps_workflow._engine import run_module_function
 from tz_ps_workflow._loop_rows import LoopRows, build_loop_rows
+from tz_ps_workflow._step_keys import build_pass_row_key
+from tz_ps_workflow._step_outputs import serialize_plain_value
 from tz_ps_workflow.errors import EmptyLoopItemsError
-
-_ITEM: Final[TypeAdapter[Any]] = TypeAdapter(Any)
 
 
 def for_each[T, I](
@@ -50,13 +49,18 @@ class _ForEachLoop[T]:
     def run_passes[I](self, start: T, items: tuple[I, ...]) -> T:
         """A pass takes its input and its item by position, as the generated pass function
         names them first."""
+        stored_items = _serialize_items(self.rows.key, items)
         output = start
         for pass_number, item in enumerate(items, start=1):
-            with self.rows.record_pass(pass_number, _serialize_item(item)):
+            with self.rows.record_pass(pass_number, stored_items[pass_number]):
                 output = run_module_function(self.pass_function, output, item, **self.variables)
         return output
 
 
-def _serialize_item(item: object) -> JsonValue:
-    serialized: JsonValue = _ITEM.dump_python(item, mode="json")
-    return serialized
+def _serialize_items(loop_key: str, items: tuple[object, ...]) -> dict[int, JsonValue]:
+    return {
+        number: serialize_plain_value(
+            item, f"the item of the pass {build_pass_row_key(loop_key, number)!r}"
+        )
+        for number, item in enumerate(items, start=1)
+    }

@@ -23,6 +23,7 @@ from tz_ps_workflow.errors import StepOutsideRunError
 from tz_ps_workflow.graph import NodeState, NodeStatus, PassState
 
 _LIST_STEPS = """\
+import math
 import threading
 from enum import Enum
 
@@ -54,6 +55,11 @@ def list_amounts(value: float, amounts: list[int]) -> tuple[int, ...]:
 @step(name="lists.list_sizes", version=1, recovery=Recovery.RECOMPUTE)
 def list_sizes(value: float) -> tuple[Size, ...]:
     return (Size.LARGE, Size.SMALL)
+
+
+@step(name="lists.list_endless_amounts", version=1, recovery=Recovery.RECOMPUTE)
+def list_endless_amounts(value: float) -> tuple[float, ...]:
+    return (5.0, math.inf)
 
 
 @step(name="lists.add", version=1)
@@ -177,6 +183,33 @@ def test_the_row_of_a_pass_holds_its_item_as_json(steps: types.ModuleType) -> No
     # Assert
     items = {record.step_key: record.item for record in run.list_step_statuses()}
     assert (items["count/1"], items["count/2"]) == (10, 1)
+
+
+def test_an_item_that_json_cannot_hold_fails_the_loop_before_its_first_pass(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    body = LoopBody().add_step("add", steps.add, LoopInput(), 1)
+    workflow = (
+        Workflow("endless")
+        .add_variable("start", float)
+        .add_step("amounts", steps.list_endless_amounts, Var("start"))
+        .add_for_each("count", start=Var("start"), items=Output("amounts"), body=body)
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=0.0))
+
+    # Assert
+    assert _list_rows(run) == [
+        ("amounts", StepStatus.SUCCEEDED, None),
+        ("count", StepStatus.FAILED, None),
+    ]
+    loop = run.list_step_statuses()[-1]
+    assert (loop.error_type, loop.error_message) == (
+        "UnsupportedValueError",
+        "the item of the pass 'count/2' holds inf, and a plain value holds only finite floats",
+    )
 
 
 def test_an_empty_list_fails_the_loop_when_it_starts_with_a_typed_error(
