@@ -98,8 +98,6 @@ class RunReport:
             self._set_step(record)
 
     def record_pass_ended(self, pass_row_key: str, ended: StepStatus) -> None:
-        """The row takes the status that ``build_pass_end`` gives from ``ended`` and the steps
-        of the pass that this report holds."""
         with self._lock:
             end = build_pass_end(self._list_steps_in_pass(pass_row_key), ended)
             fields = {"status": end.status, "finished_at": _build_now(), "detail": end.detail}
@@ -119,8 +117,8 @@ class RunReport:
             detail=None if detail is None else normalise_storable_text(detail),
         )
 
-    def record_step_not_converged(self, step_key: str) -> None:
-        self._update_step(step_key, status=StepStatus.NOT_CONVERGED, finished_at=_build_now())
+    def record_step_ended(self, step_key: str, ended: StepStatus) -> None:
+        self._update_step(step_key, status=ended, finished_at=_build_now())
 
     def record_step_cancelled(self, step_key: str) -> None:
         self._update_step(step_key, status=StepStatus.CANCELLED, finished_at=_build_now())
