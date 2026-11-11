@@ -351,7 +351,9 @@ def measure_one(case: str, setting: str) -> dict[str, Any]:
             SOLVE_POLL_SECONDS,
         )
         solver = LocalProcessSolver(_Unused(), settings)
-        request = SolveRequest("measure", dict(SETTINGS[setting]), source, target)
+        request = SolveRequest(
+            "measure", dict(SETTINGS[setting]), source, target, method="optimize"
+        )
         outcome: dict[str, Any] = {}
         load_before = os.getloadavg()[0]
         started = time.monotonic()

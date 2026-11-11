@@ -1,12 +1,15 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import type { RunComparison } from "@tz-ps-composer/sdk/generated/model/runComparison";
 import type { RunComparisonQuery } from "@tz-ps-composer/sdk/generated/model/runComparisonQuery";
+import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import {
 	capabilities,
+	network,
+	networkPage,
 	pypsaConstraintVocabulary,
 	run,
 	runPage,
@@ -33,6 +36,18 @@ const RUNS = [
 	succeeded(FIRST, "Iberia 2035", "iberia-base"),
 ];
 
+function arrangeNetworks() {
+	server.use(
+		getListNetworksMockHandler(({ params }) =>
+			networkPage(
+				params.project === "Nordics"
+					? [network("Nordics", "nordic-wind")]
+					: [network("Iberia 2035", "iberia-base")],
+			),
+		),
+	);
+}
+
 describe("Runs page", () => {
 	test("lists every run with its network", async () => {
 		// Arrange
@@ -46,13 +61,14 @@ describe("Runs page", () => {
 		expect(headersOf(table)).toEqual([
 			"Choose",
 			"Status",
+			"Method",
 			"Network",
 			"Project",
 			"When",
 			"Objective",
 			"Run",
 		]);
-		expect(rowsOf(table).map((cells) => cells[2])).toEqual([
+		expect(rowsOf(table).map((cells) => cells[3])).toEqual([
 			"iberia-base",
 			"nordic-wind",
 			"iberia-base",
@@ -63,6 +79,70 @@ describe("Runs page", () => {
 		expect(
 			within(table).getAllByRole("link", { name: /View (results|log)/ }),
 		).toHaveLength(RUNS.length);
+	});
+
+	test("names each run's method as its network's framework labels it", async () => {
+		// Arrange
+		arrangeNetworks();
+		server.use(
+			getListRunsMockHandler(
+				runPage([
+					{ ...succeeded(SECOND, "Nordics", "nordic-wind"), method: "pf" },
+					{
+						...succeeded(FIRST, "Iberia 2035", "iberia-base"),
+						method: "fix_optimal_capacities",
+					},
+					run(QUEUED),
+				]),
+			),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: "/runs" });
+
+		// Assert
+		const table = await findGrid();
+		await within(table).findByText("Fix optimal capacities");
+		expect(rowsOf(table).map((cells) => cells[2])).toEqual([
+			"Power flow",
+			"Fix optimal capacities",
+			"optimize",
+		]);
+	});
+
+	test("a run that fixed capacities cannot be chosen to compare, and its link opens the run, since it holds no results", async () => {
+		// Arrange
+		arrangeNetworks();
+		server.use(
+			getListRunsMockHandler(
+				runPage([
+					{
+						...succeeded(FIRST, "Iberia 2035", "iberia-base"),
+						method: "fix_optimal_capacities",
+					},
+					succeeded(SECOND, "Nordics", "nordic-wind"),
+				]),
+			),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: "/runs" });
+
+		// Assert
+		const table = await findGrid();
+		expect(
+			await within(table).findByRole("link", { name: /View run/ }),
+		).toHaveAttribute("href", `/runs/${FIRST}`);
+		expect(
+			within(table).queryByRole("checkbox", {
+				name: `Choose run ${FIRST.slice(0, 8)}`,
+			}),
+		).toBeNull();
+		expect(
+			within(table).getByRole("checkbox", {
+				name: `Choose run ${SECOND.slice(0, 8)}`,
+			}),
+		).toBeInTheDocument();
 	});
 
 	test("two finished runs chosen open their comparison, in the order chosen", async () => {

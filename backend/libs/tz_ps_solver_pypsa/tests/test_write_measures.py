@@ -81,7 +81,7 @@ def old_run(request: pytest.FixtureRequest) -> tuple[NetworkHandover, pypsa.Netw
         store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
     )
     solver = PyPSASolver(SolverDependencies(object_store=store))
-    solver.solve(SolveRequest("run-1", {}, source, output))
+    solver.solve(SolveRequest("run-1", {}, source, output, method="optimize"))
     version = _write_solved_version(store, build(), output)
     solver.write_measures(MeasuresRequest("run-1", ASKED, version))
     network = build_pypsa_network(build())
