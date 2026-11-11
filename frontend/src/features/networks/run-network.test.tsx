@@ -954,7 +954,7 @@ test("a fix run that lands while its run page is open moves the network page, th
 	expect(await pNom()).toHaveTextContent("3,300");
 	await userEvent.click(await pill());
 	expect(
-		await screen.findByRole("heading", { name: "Run r-2" }),
+		await screen.findByRole("heading", { name: /run of v\d+$/ }),
 	).toBeInTheDocument();
 
 	// Act
@@ -1099,7 +1099,7 @@ test("the pill's link opens the run's page, under a Runs breadcrumb", async () =
 	).toBeInTheDocument();
 	const crumbs = within(screen.getByRole("navigation", { name: "breadcrumb" }));
 	expect(crumbs.getByText("Runs")).toBeInTheDocument();
-	expect(crumbs.getByText("r-1")).toBeInTheDocument();
+	expect(await crumbs.findByText("Run r-1")).toBeInTheDocument();
 });
 
 test("a missing run renders the not-found state naming it", async () => {

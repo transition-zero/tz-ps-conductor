@@ -7,7 +7,6 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
 import { NetworkConstraints } from "#/features/networks/network-constraints";
-import { NetworkStatus } from "#/features/networks/network-status";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
@@ -29,6 +28,7 @@ import { versionBodySuspenseQueryOptions } from "./version-body";
 import { VersionComponentsLink } from "./version-components";
 import { findVersion, versionDescription, versionLabel } from "./version-label";
 import { VersionLink } from "./version-link";
+import { VersionStatus } from "./version-status";
 import { VersionSummary } from "./version-summary";
 
 export interface VersionPageSearch {
@@ -146,7 +146,7 @@ export function VersionPage({
 						</Link>
 						{isCurrent && <Badge variant="secondary">current</Badge>}
 						<span aria-hidden>·</span>
-						<NetworkStatus status={version.status} />
+						<VersionStatus version={version} versions={versions.items} />
 						<span aria-hidden>·</span>
 						<span>{formatMoment(version.created_at)}</span>
 						{runId != null && (

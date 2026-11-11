@@ -148,6 +148,53 @@ test("a version's page names its number, title, description, time, status and au
 	).toHaveAttribute("href", `${NETWORK_PATH}/versions`);
 });
 
+const V2 = version(2, "Edit 3 generators", {
+	version_id: "v-2",
+	parent_version_id: "v-1",
+	created_at: "2026-10-07T17:00:00Z",
+});
+
+test("a version a run solved names the run and the version it wrote, instead of not run", async () => {
+	// Arrange
+	serveVersions([V4, V3, V2]);
+	server.use(
+		getGetRunMockHandler(
+			run(RUN_ID, {
+				status: "succeeded",
+				network: {
+					project: "Iberia 2035",
+					name: "iberia-base",
+					version_id: "v-2",
+				},
+				output_version_id: "v-3",
+			}),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK_PATH}/versions/v-2` });
+
+	// Assert
+	const pill = await screen.findByRole("link", { name: "Optimize run in v3" });
+	expect(pill).toHaveAttribute(
+		"href",
+		`${NETWORK_PATH}/components/buses?version=v-3`,
+	);
+	expect(screen.queryByText("not run")).toBeNull();
+});
+
+test("a version no run solved still reads not run", async () => {
+	// Arrange
+	serveVersions([V4, V3, V2]);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK_PATH}/versions/v-4` });
+
+	// Assert
+	expect(await screen.findByText("not run")).toBeInTheDocument();
+	expect(screen.queryByText(/run in v/)).toBeNull();
+});
+
 test("a version's page links to its components at that version and shows no grid", async () => {
 	// Arrange
 	serveVersions();
