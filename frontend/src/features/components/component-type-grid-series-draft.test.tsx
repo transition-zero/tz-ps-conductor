@@ -484,6 +484,7 @@ test("Undo of a reverted create brings back the series it dropped", async () => 
 	storeInIndexedDb("composer", "drafts", `${PROJECT}/${NETWORK}`, {
 		baseVersion: "v-7",
 		entries: [
+			EDIT_P_NOM,
 			{
 				op: "create",
 				type: "generators",
