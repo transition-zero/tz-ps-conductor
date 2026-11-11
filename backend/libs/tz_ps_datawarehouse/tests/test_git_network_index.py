@@ -12,6 +12,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index imp
     SCHEMA_VERSION,
     IndexedNetwork,
     NetworkIndex,
+    RowReplacement,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
     _write_wal_mode as write_wal_mode,
@@ -130,6 +131,64 @@ def test_delete_removes_the_row(tmp_path: Path) -> None:
     index.save(build_indexed("acme", "a"))
     index.delete("p-acme", "n-a")
     assert index.read_total() == 0
+
+
+def _at_sha(network: IndexedNetwork, sha_letter: str) -> IndexedNetwork:
+    return IndexedNetwork(
+        network.project_segment, network.name_segment, sha_letter * 40, network.summary
+    )
+
+
+def test_a_replacement_changes_the_row_that_holds_its_sha(tmp_path: Path) -> None:
+    # Arrange
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    index.save(build_indexed("acme", "a"))
+    replacement = _at_sha(build_indexed("acme", "a", minutes=4, snapshot_count=9), "b")
+
+    # Act
+    index.save_networks_held_at([RowReplacement(replacement, "a" * 40)])
+
+    # Assert
+    assert index.read_summary_page(NetworkOrder.NAME, limit=10, offset=0)[0] == [replacement]
+
+
+def test_a_replacement_keeps_a_row_another_write_changed(tmp_path: Path) -> None:
+    # Arrange
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    index.save(_at_sha(build_indexed("acme", "a"), "c"))
+
+    # Act
+    index.save_networks_held_at(
+        [
+            RowReplacement(_at_sha(build_indexed("acme", "a"), "b"), "a" * 40),
+            RowReplacement(_at_sha(build_indexed("acme", "a"), "b"), None),
+        ]
+    )
+
+    # Assert
+    assert index.read_version_shas() == {("p-acme", "n-a"): "c" * 40}
+
+
+def test_a_replacement_with_no_held_sha_adds_the_row(tmp_path: Path) -> None:
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+
+    index.save_networks_held_at([RowReplacement(build_indexed("acme", "a"), None)])
+
+    assert index.read_version_shas() == {("p-acme", "n-a"): "a" * 40}
+
+
+def test_delete_held_at_removes_only_the_row_at_that_sha(tmp_path: Path) -> None:
+    # Arrange
+    index = NetworkIndex(tmp_path / INDEX_FILE_NAME)
+    index.save(build_indexed("acme", "a"))
+    index.save(build_indexed("acme", "b"))
+
+    # Act
+    index.delete_held_at("p-acme", "n-a", "a" * 40)
+    index.delete_held_at("p-acme", "n-b", "c" * 40)
+
+    # Assert
+    assert index.read_version_shas() == {("p-acme", "n-b"): "a" * 40}
 
 
 def test_read_tallies_counts_and_dates_each_project(tmp_path: Path) -> None:

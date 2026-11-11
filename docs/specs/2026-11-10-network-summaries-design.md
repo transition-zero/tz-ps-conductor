@@ -268,6 +268,10 @@ The file is a cache. Git can build each row again.
    repairs a process that stopped between its ref transaction and its upsert, and a change
    that git received from outside.
 
+The page check and the repair read the file before the refs. Each of their changes to a
+row holds only while that row still has the sha they read. A write-through that ran in
+between holds a newer version, so the check or the repair leaves its row as it is.
+
 #### The refs
 
 The warehouse writes one ref for each version (`networks/<project>/<name>/versions/<sha>`)

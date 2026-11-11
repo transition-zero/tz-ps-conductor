@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from tz_ps_models import NetworkKey, NetworkOrder, NetworkSummary, VersionId
 from tz_ps_models.project import serialize_project_name
@@ -44,12 +44,33 @@ _CREATE_STATEMENTS = (
     "CREATE INDEX network_summary_by_project ON network_summary (project, updated_at)",
 )
 
-_UPSERT = """
-    INSERT OR REPLACE INTO network_summary (
-        project_segment, name_segment, project, project_sort, name, version_sha, version_id,
-        updated_at, created_at, framework_name, component_counts, snapshot_count
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-"""
+_KEY_COLUMNS = ("project_segment", "name_segment")
+_KEY_COUNT = len(_KEY_COLUMNS)
+_VALUE_COLUMNS = (
+    "project",
+    "project_sort",
+    "name",
+    "version_sha",
+    "version_id",
+    "updated_at",
+    "created_at",
+    "framework_name",
+    "component_counts",
+    "snapshot_count",
+)
+_COLUMN_LIST = ", ".join(_KEY_COLUMNS + _VALUE_COLUMNS)
+_PLACEHOLDERS = ", ".join("?" * (_KEY_COUNT + len(_VALUE_COLUMNS)))
+_UPSERT = f"INSERT OR REPLACE INTO network_summary ({_COLUMN_LIST}) VALUES ({_PLACEHOLDERS})"
+_INSERT_IF_ABSENT = (
+    f"INSERT OR IGNORE INTO network_summary ({_COLUMN_LIST}) VALUES ({_PLACEHOLDERS})"
+)
+_UPDATE_IF_HELD = (
+    f"UPDATE network_summary SET {', '.join(f'{column} = ?' for column in _VALUE_COLUMNS)} "
+    "WHERE project_segment = ? AND name_segment = ? AND version_sha = ?"
+)
+_DELETE_IF_HELD = (
+    "DELETE FROM network_summary WHERE project_segment = ? AND name_segment = ? AND version_sha = ?"
+)
 
 _SELECT_SUMMARY = """
     SELECT project_segment, name_segment, project, name, version_sha, version_id,
@@ -71,6 +92,12 @@ class IndexedNetwork:
     summary: NetworkSummary
 
 
+class RowReplacement(NamedTuple):
+    network: IndexedNetwork
+    held_sha: str | None
+    """The ``version_sha`` the row held when it was read, or None where there was no row."""
+
+
 class NetworkIndex:
     """One SQLite file of network summaries. Each call opens its own connection,
     because a connection cannot move between threads."""
@@ -89,6 +116,23 @@ class NetworkIndex:
     def save_networks(self, networks: Iterable[IndexedNetwork]) -> None:
         with self._open_connection() as connection:
             connection.executemany(_UPSERT, (_build_row(network) for network in networks))
+
+    def save_networks_held_at(self, replacements: Iterable[RowReplacement]) -> None:
+        """Changes only a row that still holds ``held_sha``, so a write made since that read
+        is kept."""
+        with self._open_connection() as connection:
+            for network, held_sha in replacements:
+                row = _build_row(network)
+                if held_sha is None:
+                    connection.execute(_INSERT_IF_ABSENT, row)
+                else:
+                    connection.execute(
+                        _UPDATE_IF_HELD, (*row[_KEY_COUNT:], *row[:_KEY_COUNT], held_sha)
+                    )
+
+    def delete_held_at(self, project_segment: str, name_segment: str, held_sha: str) -> None:
+        with self._open_connection() as connection:
+            connection.execute(_DELETE_IF_HELD, (project_segment, name_segment, held_sha))
 
     def delete(self, project_segment: str, name_segment: str) -> None:
         with self._open_connection() as connection:

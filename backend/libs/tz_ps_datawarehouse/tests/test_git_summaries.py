@@ -313,6 +313,75 @@ def test_the_repair_deletes_the_row_of_a_ref_git_no_longer_holds(tmp_path: Path)
     assert NetworkIndex(_build_index_path(tmp_path)).read_total() == 0
 
 
+def _write_after_the_repair_reads_the_refs(
+    monkeypatch: pytest.MonkeyPatch, write: Callable[[], object]
+) -> None:
+    read_refs = _git.read_current_ref_dates
+    pending = [write]
+
+    def read_then_write(*args: Any, **kwargs: Any) -> object:
+        refs = read_refs(*args, **kwargs)
+        while pending:
+            pending.pop()()
+        return refs
+
+    monkeypatch.setattr(_git, "read_current_ref_dates", read_then_write)
+
+
+def _add_a_component(warehouses: _Warehouses, name: str) -> None:
+    network = warehouses.networks.get_version(BASELINE).network
+    network.add_or_replace(ComponentModel(name=name, component_type="Generator"))
+    warehouses.networks.update(BASELINE, network, f"add {name}")
+
+
+def _read_current_sha(root: Path, key: NetworkKey) -> str | None:
+    ref = GitJsonNetworkWarehouse.build_network_current_ref(*_build_segments(key))
+    return _git.find_ref_sha(root, ref)
+
+
+def test_the_repair_keeps_a_save_newer_than_the_refs_it_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    _add_network(warehouses, BASELINE)
+    with monkeypatch.context() as failing:
+        _fail_every_index_write(failing)
+        _add_a_component(warehouses, "gas")
+    _write_after_the_repair_reads_the_refs(
+        monkeypatch, lambda: _add_a_component(warehouses, "wind")
+    )
+
+    # Act
+    warehouses.networks.update_index()
+
+    # Assert
+    index = NetworkIndex(_build_index_path(tmp_path))
+    assert index.read_version_shas() == {
+        _build_segments(BASELINE): _read_current_sha(tmp_path, BASELINE)
+    }
+
+
+def test_the_repair_keeps_a_network_made_again_after_the_refs_it_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    _add_network(warehouses, BASELINE)
+    ref = GitJsonNetworkWarehouse.build_network_current_ref(*_build_segments(BASELINE))
+    _git.delete_refs(tmp_path, [ref])
+    _write_after_the_repair_reads_the_refs(monkeypatch, lambda: _add_network(warehouses, BASELINE))
+
+    # Act
+    warehouses.networks.update_index()
+
+    # Assert
+    index = NetworkIndex(_build_index_path(tmp_path))
+    assert index.read_version_shas() == {
+        _build_segments(BASELINE): _read_current_sha(tmp_path, BASELINE)
+    }
+
+
 def test_a_project_rename_moves_its_networks_to_the_top(tmp_path: Path) -> None:
     # Arrange
     warehouses = _build_warehouses(tmp_path)
@@ -334,9 +403,7 @@ def test_a_project_rename_moves_its_networks_to_the_top(tmp_path: Path) -> None:
 
 
 def _update_a_network(warehouses: _Warehouses) -> None:
-    network = warehouses.networks.get_version(BASELINE).network
-    network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
-    warehouses.networks.update(BASELINE, network, "add gas")
+    _add_a_component(warehouses, "gas")
 
 
 def _rename_a_network(warehouses: _Warehouses) -> None:

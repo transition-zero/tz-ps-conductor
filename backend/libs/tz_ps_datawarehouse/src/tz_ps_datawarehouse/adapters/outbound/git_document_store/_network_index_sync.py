@@ -16,6 +16,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
     IndexedNetwork,
     NetworkIndex,
+    RowReplacement,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path_from_segments,
@@ -37,6 +38,11 @@ class NetworkSegments(NamedTuple):
     name: str
 
 
+_Refs = Mapping[tuple[str, str], _git.CurrentRef]
+_HeldShas = Mapping[tuple[str, str], str]
+"""The ``version_sha`` of each row, as the index held it before the refs were read."""
+
+
 class _Stale(NamedTuple):
     segments: NetworkSegments
     current: _git.CurrentRef
@@ -47,7 +53,9 @@ class CurrentNetworkIndex:
     or removes a ``current`` ref calls ``save_network`` or ``delete_network`` after its ref
     transaction, under the record lock it holds. Those write-through methods log a failure
     and return, because git already holds the change. A change git received another way is
-    seen by ``update_index``, and a listing checks its own page against the refs."""
+    seen by ``update_index``, and a listing checks its own page against the refs. Such a
+    repair reads the index before the refs, and changes a row only while it holds the version
+    read, so it never undoes a write-through that ran in between."""
 
     def __init__(self, root: Path, index: NetworkIndex, reads: _git.CachedReads) -> None:
         self._root = root
@@ -82,30 +90,33 @@ class CurrentNetworkIndex:
     def save_index(self) -> None:
         """The first build. A document comes from the mirror where the mirror holds the
         current version, which costs no git call."""
+        held = self._index.read_version_shas()
         refs = _git.read_current_ref_dates(self._root)
-        out_of_step = _list_out_of_step(self._index.read_version_shas(), refs)
-        self._delete_gone(out_of_step, refs)
+        out_of_step = _list_out_of_step(held, refs)
+        self._delete_gone(out_of_step, refs, held)
         stale = _list_stale(out_of_step, refs)
-        self._save_stale(stale, self._list_in_step_mirrors(stale))
+        self._save_stale(stale, self._list_in_step_mirrors(stale), held)
 
     def update_index(self) -> None:
+        held = self._index.read_version_shas()
         refs = _git.read_current_ref_dates(self._root)
-        out_of_step = _list_out_of_step(self._index.read_version_shas(), refs)
+        out_of_step = _list_out_of_step(held, refs)
         if out_of_step:
             logger.info("updating %d network(s) of the index that git changed", len(out_of_step))
-        self._update_networks(out_of_step, refs)
+        self._update_networks(out_of_step, refs, held)
 
     def list_summaries(self, order: NetworkOrder, *, limit: int, offset: int) -> NetworkSummaryPage:
         """Never answers a version that is not current: a row out of step with its ref is
         read again, and the query runs again."""
         while True:
             rows, total = self._index.read_summary_page(order, limit=limit, offset=offset)
+            held = _build_held_shas(rows)
             refs = self._read_refs_of(rows)
-            out_of_step = _list_out_of_step(_build_held_shas(rows), refs)
+            out_of_step = _list_out_of_step(held, refs)
             if not out_of_step:
                 items = tuple(row.summary for row in rows)
                 return NetworkSummaryPage(items=items, total=total)
-            self._update_networks(out_of_step, refs)
+            self._update_networks(out_of_step, refs, held)
 
     def read_tallies(self, project: str | None = None) -> dict[str, ProjectTally]:
         return self._index.read_tallies(project)
@@ -117,17 +128,19 @@ class CurrentNetworkIndex:
         return _git.read_current_ref_dates(self._root, refs)
 
     def _update_networks(
-        self, out_of_step: list[NetworkSegments], refs: Mapping[tuple[str, str], _git.CurrentRef]
+        self, out_of_step: list[NetworkSegments], refs: _Refs, held: _HeldShas
     ) -> None:
-        self._delete_gone(out_of_step, refs)
-        self._save_stale(_list_stale(out_of_step, refs), frozenset())
+        self._delete_gone(out_of_step, refs, held)
+        self._save_stale(_list_stale(out_of_step, refs), frozenset(), held)
 
     def _delete_gone(
-        self, out_of_step: list[NetworkSegments], refs: Mapping[tuple[str, str], _git.CurrentRef]
+        self, out_of_step: list[NetworkSegments], refs: _Refs, held: _HeldShas
     ) -> None:
+        """``out_of_step`` comes from ``held`` and ``refs``, so a network git no longer holds
+        is in ``held``."""
         for segments in out_of_step:
             if segments not in refs:
-                self._index.delete(*segments)
+                self._index.delete_held_at(*segments, held[segments])
 
     def _build_stale_at(self, segments: NetworkSegments, commit_sha: str) -> _Stale:
         updated_at = self._reads.read_commit_metadata(commit_sha).created_at
@@ -149,10 +162,12 @@ class CurrentNetworkIndex:
                 in_step.add(network.segments)
         return frozenset(in_step)
 
-    def _save_stale(self, stale: list[_Stale], mirrored: Collection[NetworkSegments]) -> None:
+    def _save_stale(
+        self, stale: list[_Stale], mirrored: Collection[NetworkSegments], held: _HeldShas
+    ) -> None:
         for start in range(0, len(stale), _NETWORKS_PER_BATCH):
             batch = stale[start : start + _NETWORKS_PER_BATCH]
-            self._save_built(self._build_batch(batch, mirrored))
+            self._save_built_held_at(self._build_batch(batch, mirrored), held)
             if len(stale) > _NETWORKS_PER_BATCH:
                 logger.info("indexed %d of %d networks", start + len(batch), len(stale))
 
@@ -183,6 +198,19 @@ class CurrentNetworkIndex:
         for segments, network in built.items():
             if network is None:
                 self._index.delete(*segments)
+
+    def _save_built_held_at(
+        self, built: Mapping[NetworkSegments, IndexedNetwork | None], held: _HeldShas
+    ) -> None:
+        """As ``_save_built``, but each change holds only while the row is as ``held`` read it."""
+        self._index.save_networks_held_at(
+            RowReplacement(network, held.get(segments))
+            for segments, network in built.items()
+            if network is not None
+        )
+        for segments, network in built.items():
+            if network is None and segments in held:
+                self._index.delete_held_at(*segments, held[segments])
 
     def _build_from_mirror(self, stale: _Stale) -> IndexedNetwork | None:
         path = build_network_record_path_from_segments(self._root, *stale.segments)
