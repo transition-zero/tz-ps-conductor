@@ -275,6 +275,25 @@ def test_spans_keep_the_runs_inside_any_one_of_them_and_the_count_agrees(
     assert counted == 2
 
 
+def test_in_flight_keeps_the_queued_and_running_runs_and_the_count_agrees(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    queued = run_store.submit(_request_for(BASELINE)).run_id
+    running = run_store.submit(_request_for(EXPANSION))
+    run_store.mark_running(running.job_id)
+    ended = run_store.submit(_request_for(BASELINE)).job_id
+    run_store.record_outcome(ended, Outcome.build_failure(FailureReason.SOLVER_ERROR))
+
+    # Act
+    listed = run_store.list(RunFilter(is_in_flight=True))
+    counted = run_store.read_count(RunFilter(is_in_flight=True))
+
+    # Assert
+    assert [view.run.run_id for view in listed] == [running.run_id, queued]
+    assert counted == 2
+
+
 def test_no_spans_keep_no_runs(run_store: RunStore) -> None:
     # Arrange
     run_store.submit(_request_for(BASELINE))

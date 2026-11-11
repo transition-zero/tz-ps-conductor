@@ -54,7 +54,7 @@
  */
 
 /**
- * What the last solve made of the current version, as `Network.status`. A network saved after a solve reads `not_run`.
+ * `queued` or `running` while the network's latest run is, so a client knows which networks to poll through `list_runs`. Otherwise what the last solve made of the current version, as `Network.status`: a network saved after a solve reads `not_run`.
  */
 export type NetworkSummaryStatus = typeof NetworkSummaryStatus[keyof typeof NetworkSummaryStatus];
 
@@ -65,4 +65,6 @@ export const NetworkSummaryStatus = {
   failed: 'failed',
   invalid: 'invalid',
   infeasible: 'infeasible',
+  queued: 'queued',
+  running: 'running',
 } as const;

@@ -1639,10 +1639,12 @@ components:
         version_id: {type: string}
         status:
           type: string
-          enum: [not_run, succeeded, failed, invalid, infeasible]
+          enum: [not_run, succeeded, failed, invalid, infeasible, queued, running]
           description: >-
-            What the last solve made of the current version, as `Network.status`.
-            A network saved after a solve reads `not_run`.
+            `queued` or `running` while the network's latest run is, so a client knows
+            which networks to poll through `list_runs`. Otherwise what the last solve
+            made of the current version, as `Network.status`: a network saved after a
+            solve reads `not_run`.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}

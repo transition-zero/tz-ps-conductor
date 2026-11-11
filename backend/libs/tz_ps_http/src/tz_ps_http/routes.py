@@ -53,6 +53,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     NetworkImport,
+    NetworkKey,
     NetworkNoSeries,
     NetworkRecord,
     NetworkRef,
@@ -83,6 +84,7 @@ from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
+from tz_ps_runner.worker import read_current_key
 from tz_ps_workflow import (
     NotGeneratedCodeError,
     StepPackageBrokenError,
@@ -529,6 +531,7 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
 )
 def list_all_networks(
     projects: ProjectsDep,
+    runner: RunnerDep,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
@@ -539,8 +542,12 @@ def list_all_networks(
     )
     if sort is schemas.NetworkSort.LAST_UPDATED_FIRST:
         by_key.sort(key=lambda record: record.version.created_at, reverse=True)
+    in_flight = _read_in_flight_statuses(runner)
     return schemas.NetworkSummaryPage(
-        items=[_build_network_summary(record) for record in by_key[offset : offset + limit]],
+        items=[
+            _build_network_summary(record, in_flight.get(record.key))
+            for record in by_key[offset : offset + limit]
+        ],
         total=len(by_key),
         limit=limit,
         offset=offset,
@@ -1666,7 +1673,27 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     )
 
 
-def _build_network_summary(record: NetworkRecord) -> schemas.NetworkSummary:
+def _read_in_flight_statuses(runner: Runner) -> dict[NetworkKey, schemas.NetworkSummaryStatus]:
+    """Newest first, so a network with two runs in flight reads its latest."""
+    statuses: dict[NetworkKey, schemas.NetworkSummaryStatus] = {}
+    for view in runner.list_runs(RunFilter(is_in_flight=True)):
+        status = _SUMMARY_STATUS_BY_JOB_STATUS.get(view.latest_attempt.status)
+        if status is None or not isinstance(view.run.input, StoredVersionInput):
+            continue
+        key = read_current_key(runner.projects, runner.networks, view.run, view.run.input.network)
+        statuses.setdefault(key, status)
+    return statuses
+
+
+_SUMMARY_STATUS_BY_JOB_STATUS = {
+    JobStatus.SUBMITTED: schemas.NetworkSummaryStatus.QUEUED,
+    JobStatus.RUNNING: schemas.NetworkSummaryStatus.RUNNING,
+}
+
+
+def _build_network_summary(
+    record: NetworkRecord, in_flight: schemas.NetworkSummaryStatus | None
+) -> schemas.NetworkSummary:
     return schemas.NetworkSummary(
         project=serialize_project_name(record.key.project),
         name=record.key.name,
@@ -1674,7 +1701,7 @@ def _build_network_summary(record: NetworkRecord) -> schemas.NetworkSummary:
         created_at=record.created_at,
         updated_at=record.version.created_at,
         version_id=record.version.version_id,
-        status=record.version.status,
+        status=in_flight or schemas.NetworkSummaryStatus(record.version.status),
         component_counts=_count_components_by_url_token(record),
         snapshot_count=len(record.timesteps),
     )

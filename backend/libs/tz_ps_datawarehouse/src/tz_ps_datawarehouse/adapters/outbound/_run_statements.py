@@ -15,6 +15,7 @@ from sqlalchemy import (
     Table,
     Update,
     and_,
+    exists,
     false,
     func,
     or_,
@@ -242,6 +243,11 @@ class RunStatements:
         if filter.spans is not None:
             inside = (self._build_columns_inside(span) for span in filter.spans)
             columns.append(or_(false(), *inside))
+        if filter.is_in_flight:
+            jobs = self._jobs
+            columns.append(
+                exists().where(jobs.c.run_id == runs.c.run_id, jobs.c.status.in_(LIVE_STATUSES))
+            )
         return columns
 
     def _build_columns_inside(self, span: RunNameSpan) -> ColumnElement[bool]:

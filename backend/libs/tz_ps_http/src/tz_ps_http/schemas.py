@@ -122,6 +122,16 @@ class RunStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class NetworkSummaryStatus(StrEnum):
+    NOT_RUN = "not_run"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    INVALID = "invalid"
+    INFEASIBLE = "infeasible"
+    QUEUED = "queued"
+    RUNNING = "running"
+
+
 def _validate_a_trimmed_name(name: str) -> str:
     if name.strip() != name:
         raise ValueError(f"name {name!r} has leading/trailing whitespace")
@@ -374,7 +384,7 @@ class NetworkSummary(BaseModel):
     created_at: datetime
     updated_at: datetime
     version_id: str
-    status: NetworkStatus
+    status: NetworkSummaryStatus
     component_counts: dict[str, int]
     snapshot_count: int
 

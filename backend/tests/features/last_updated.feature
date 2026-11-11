@@ -140,3 +140,14 @@ Feature: Listing networks and projects by when they were last updated
       | backend     |
       | versioned   |
       | unversioned |
+
+  Scenario: A listed network with a run in flight says so, under the name it has now
+    Given a running API whose runs wait in the queue
+    And project "acme" holds network "baseline" with the dispatch components
+    And project "acme" holds network "expansion"
+    When a run is submitted for "acme"/"baseline"
+    And project "acme" is renamed to "zenith"
+    And every network is listed
+    Then the API answers 200
+    And listed network "zenith"/"baseline" was last solved as "queued"
+    And listed network "zenith"/"expansion" was last solved as "not_run"

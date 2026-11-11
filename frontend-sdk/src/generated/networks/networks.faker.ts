@@ -82,7 +82,7 @@ import type {
 } from '../model';
 
 
-export const getListAllNetworksResponseMock = (overrideResponse: Partial<Extract<NetworkSummaryPage, object>> = {}): NetworkSummaryPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({project: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), framework: faker.string.alpha({length: {min: 10, max: 20}}), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', updated_at: faker.date.past().toISOString().slice(0, 19) + 'Z', version_id: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), component_counts: {
+export const getListAllNetworksResponseMock = (overrideResponse: Partial<Extract<NetworkSummaryPage, object>> = {}): NetworkSummaryPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({project: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), framework: faker.string.alpha({length: {min: 10, max: 20}}), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', updated_at: faker.date.past().toISOString().slice(0, 19) + 'Z', version_id: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible','queued','running'] as const), component_counts: {
         [faker.string.alphanumeric(5)]: faker.number.int({min: 1})
       }, snapshot_count: faker.number.int({min: 0})})), total: faker.number.int(), limit: faker.number.int(), offset: faker.number.int(), ...overrideResponse})
 
