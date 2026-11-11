@@ -11,7 +11,7 @@ from typing import Any, ClassVar, Literal
 from pydantic import Field, SerializeAsAny, ValidationInfo, field_validator, model_validator
 from tz_ps_models import Config
 
-from tz_ps_datawarehouse._retired_keys import move_retired_keys
+from tz_ps_datawarehouse._retired_keys import normalise_retired_keys
 from tz_ps_datawarehouse.backends import get_backend
 from tz_ps_datawarehouse.duckdb_limits import (
     DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES,
@@ -68,11 +68,11 @@ class StorageConfig(Config):
 
     @model_validator(mode="before")
     @classmethod
-    def _move_retired_keys(cls, raw: Any) -> Any:
+    def _normalise_retired_keys(cls, raw: Any) -> Any:
         if not isinstance(raw, dict):
             return raw
         kind = raw.get("warehouse_kind", cls.model_fields["warehouse_kind"].default)
-        return move_retired_keys(raw, kind)
+        return normalise_retired_keys(raw, kind)
 
     @field_validator("warehouse_kind")
     @classmethod

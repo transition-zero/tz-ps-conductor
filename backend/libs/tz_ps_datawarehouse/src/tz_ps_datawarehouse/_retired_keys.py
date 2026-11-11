@@ -18,9 +18,9 @@ logger = logging.getLogger(__name__)
 RETIRED_KEYS_READ_UNTIL = "2027-02-11"
 
 
-def move_retired_keys(raw: dict[str, Any], kind: str) -> dict[str, Any]:
+def normalise_retired_keys(raw: dict[str, Any], kind: str) -> dict[str, Any]:
     """A null value set nothing, so it is dropped, and a key already in its new place wins."""
-    retired = _collect_retired_keys()
+    retired = _build_retired_keys()
     present = sorted(retired.keys() & raw.keys())
     owned = _find_owned_keys(kind)
     if not present or owned is None or not isinstance(raw.get("warehouse_settings", {}), dict):
@@ -29,7 +29,7 @@ def move_retired_keys(raw: dict[str, Any], kind: str) -> dict[str, Any]:
     return _build_moved(raw, present, owned)
 
 
-def _collect_retired_keys() -> dict[str, str]:
+def _build_retired_keys() -> dict[str, str]:
     return {
         old: new for backend in list_backends() for old, new in _read_retired_keys(backend).items()
     }
