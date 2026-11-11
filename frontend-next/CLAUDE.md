@@ -10,10 +10,10 @@ comments and docstrings. `.github/CLAUDE.md` holds the rules every workflow foll
 
 ## Design and code
 
-**"The design" is the redesign's high-fidelity prototype:** a separate app our designer
+**"The design" is the redesign's high-fidelity prototype:** a separate app our design team
 built in place of static screens, because the app's interactions are too many and too
 involved to draw. Each epic names where it runs and the files that draw its screens; its
-numbered `D123` comments carry the designer's reasoning. "Match the design" means match
+numbered `D123` comments carry the design team's reasoning. "Match the design" means match
 what it renders in the browser.
 
 **This tree looks and behaves exactly as the design does, and is built as `frontend/` is
