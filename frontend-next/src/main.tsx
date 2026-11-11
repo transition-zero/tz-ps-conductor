@@ -1,11 +1,9 @@
 import { I18nProvider } from "@lingui/react";
-import { TanStackDevtools } from "@tanstack/react-devtools";
 import { QueryClient } from "@tanstack/react-query";
-import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
 import { RouterProvider } from "@tanstack/react-router";
-import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import ReactDOM from "react-dom/client";
 import { registerGridModules } from "./components/data-grid";
+import { DevTools } from "./devtools";
 import { i18n } from "./i18n";
 import { getRouter } from "./router";
 
@@ -24,19 +22,7 @@ if (!rootElement.innerHTML) {
 	root.render(
 		<I18nProvider i18n={i18n}>
 			<RouterProvider router={router} />
-			<TanStackDevtools
-				config={{ position: "bottom-right", hideUntilHover: true }}
-				plugins={[
-					{
-						name: "TanStack Query",
-						render: <ReactQueryDevtoolsPanel client={queryClient} />,
-					},
-					{
-						name: "TanStack Router",
-						render: <TanStackRouterDevtoolsPanel router={router} />,
-					},
-				]}
-			/>
+			<DevTools queryClient={queryClient} router={router} />
 		</I18nProvider>,
 	);
 }
