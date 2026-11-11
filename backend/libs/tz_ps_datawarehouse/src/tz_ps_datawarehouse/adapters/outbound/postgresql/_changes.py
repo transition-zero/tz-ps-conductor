@@ -27,7 +27,10 @@ from tz_ps_models import (
 )
 from tz_ps_models.constraints import normalise_constraints
 from tz_ps_models.derived_values import normalise_derived_values
-from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
+from tz_ps_models.snapshot_weightings import (
+    build_kept_snapshot_weightings,
+    normalise_snapshot_weightings,
+)
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
@@ -89,6 +92,7 @@ from tz_ps_datawarehouse.warehouse import (
     InputsChange,
     PutComponent,
     SeriesChange,
+    SnapshotWeightingsChange,
     SolveResult,
     TimestepsChange,
     VersionContent,
@@ -222,6 +226,17 @@ async def build_constraints_change(
     constraints = normalise_constraints(content.constraints)
     change, fields = await build_change_without_outputs(connection, parent, request)
     return change, replace(fields, constraints=tuple(c.model_dump() for c in constraints))
+
+
+async def build_snapshot_weightings_change(
+    connection: AsyncConnection,
+    parent: VersionAt,
+    request: UpdateRequest,
+    content: SnapshotWeightingsChange,
+) -> tuple[Change, VersionFields]:
+    weightings = normalise_snapshot_weightings(content.snapshot_weightings)
+    change, fields = await build_change_without_outputs(connection, parent, request)
+    return change, replace(fields, snapshot_weightings=weightings or None)
 
 
 def build_derived_values_change(
