@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import type {
 	Run,
@@ -18,9 +19,10 @@ import {
 	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -67,7 +69,10 @@ const METHODS = [
 		option("crossover", "boolean", { applies_when: HIGHS }),
 		option("time_limit", "number", { applies_when: HIGHS }),
 		option("mip_gap", "number", { applies_when: HIGHS }),
-		option("solver_options", "mapping", { applies_when: HIGHS }),
+		option("solver_options", "mapping", {
+			applies_when: HIGHS,
+			allowed_keys: ["presolve", "parallel"],
+		}),
 		option("pass_names_to_solver", "boolean", { default: false }),
 	]),
 	method("pf", "Power flow", [option("x_tol", "number", { default: 1e-6 })]),
@@ -82,6 +87,7 @@ let sent: {
 }[];
 let networkReads: number;
 let runReads: number;
+let opened: QueryClient;
 
 beforeEach(() => {
 	versionId = "id5";
@@ -165,7 +171,8 @@ function refused(type: string, status: number, extra: object = {}) {
 }
 
 async function openSolve() {
-	await renderWithRouter({ initialLocation: NETWORK });
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	opened = queryClient;
 	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Solve zonal?" }),
@@ -425,4 +432,60 @@ test("a method the server says cannot run shows its reason and cannot be solved"
 	// Assert
 	expect(await dialog.findByText("Power flow needs buses.")).toBeVisible();
 	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
+});
+
+test("a network refetched while the dialog is open still solves the version it named", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const dialog = await openSolve();
+	await dialog.findByText("This solves v5, the current version of zonal.");
+
+	// Act
+	versionId = "id6";
+	await act(() => opened.refetchQueries());
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.ifMatch).toBe('"id5"');
+});
+
+test("Escape does not close the dialog while its run is being sent", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", async () => {
+			await delay("infinite");
+			return queued();
+		}),
+	);
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Solve zonal?" })).toBeVisible();
+});
+
+test("a solver option is named from the server's list and sent with its value", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Add option" }));
+	await pick(dialog, "Option name 1", "presolve");
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Option value 1" }),
+		"off",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.body).toEqual({
+		solve_params: { solver_options: { presolve: "off" } },
+	});
 });

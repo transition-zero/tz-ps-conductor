@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+	Network,
 	RunCreate,
 	SolveOption,
 } from "@tz-ps-composer/sdk/generated/model";
@@ -80,7 +81,12 @@ export function SolveButton({
 	// key: the server answers 409 to a reused key with a different body.
 	const post = useRef<Post>({ key: crypto.randomUUID() });
 	return (
-		<Dialog open={open} onOpenChange={setOpen}>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next || !post.current.posting) setOpen(next);
+			}}
+		>
 			<Button
 				onClick={() => {
 					setOpening(opening + 1);
@@ -106,6 +112,7 @@ export function SolveButton({
 interface Post {
 	key: string;
 	body?: string;
+	posting?: boolean;
 }
 
 function SolveForm({
@@ -122,7 +129,14 @@ function SolveForm({
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
-	const versionId = network.data?.version_id ?? "";
+	// The version this opening confirms. A refetch of the network while the dialog is
+	// open must not move it: only a refused post, which the person is told of, does.
+	const [pinned, setPinned] = useState(
+		() =>
+			queryClient.getQueryData<Network>(getGetNetworkQueryKey(project, name))
+				?.version_id ?? undefined,
+	);
+	const versionId = pinned ?? network.data?.version_id ?? "";
 	const version = useQuery({
 		...getGetNetworkVersionQueryOptions(project, name, versionId),
 		enabled: versionId !== "",
@@ -226,9 +240,11 @@ function SolveForm({
 				post.body = undefined;
 			}
 			if (problem?.type === "/problems/precondition-failed") {
-				await queryClient.invalidateQueries({
-					queryKey: getGetNetworkQueryKey(project, name),
+				const fresh = await queryClient.fetchQuery({
+					...getGetNetworkQueryOptions(project, name),
+					staleTime: 0,
 				});
+				setPinned(fresh.version_id ?? undefined);
 				setAlert(
 					t`${name} changed since you opened this, so nothing was solved.`,
 				);
@@ -280,7 +296,11 @@ function SolveForm({
 				event.preventDefault();
 				if (busy) return;
 				setBusy(true);
-				void submit().finally(() => setBusy(false));
+				post.posting = true;
+				void submit().finally(() => {
+					post.posting = false;
+					setBusy(false);
+				});
 			}}
 		>
 			<DialogHeader>
@@ -305,56 +325,56 @@ function SolveForm({
 						: t`Reading the solve options…`}
 				</p>
 			) : (
-				<div className="flex flex-col gap-4">
-					<Labelled
-						label={t`Method`}
-						help={method.description}
-						error={unavailable}
-						control={(id) => (
-							<Choice
-								id={id}
-								value={method.name}
-								items={declared.map(({ name, label }) => ({
-									value: name,
-									label,
-								}))}
-								disabled={busy}
-								onChange={(next) => {
-									setMethodRefusal(undefined);
-									setRefusals({});
-									setMethodName(next);
-								}}
-							/>
-						)}
-					/>
-					{main.map((option) => field(option, false))}
-					{rest.length > 0 && (
-						<div className="flex flex-col gap-1 rounded-xl bg-muted p-2">
-							<Button
-								type="button"
-								variant="ghost"
-								className="justify-start"
-								aria-expanded={advanced}
-								onClick={() => setAdvanced(!advanced)}
-							>
-								<ChevronDownIcon
-									className={cn(
-										"text-foreground-secondary transition-transform",
-										advanced && "rotate-180",
-									)}
+				<ScrollArea className="flex max-h-dialog-body min-h-0 flex-col">
+					<div className="flex flex-col gap-4">
+						<Labelled
+							label={t`Method`}
+							help={method.description}
+							error={unavailable}
+							control={(id) => (
+								<Choice
+									id={id}
+									value={method.name}
+									items={declared.map(({ name, label }) => ({
+										value: name,
+										label,
+									}))}
+									disabled={busy}
+									onChange={(next) => {
+										setMethodRefusal(undefined);
+										setRefusals({});
+										setMethodName(next);
+									}}
 								/>
-								{t`Advanced`}
-							</Button>
-							{advanced && (
-								<ScrollArea className="flex max-h-80 min-h-0 flex-col">
+							)}
+						/>
+						{main.map((option) => field(option, false))}
+						{rest.length > 0 && (
+							<div className="flex flex-col gap-1 rounded-xl bg-muted p-2">
+								<Button
+									type="button"
+									variant="ghost"
+									className="justify-start"
+									aria-expanded={advanced}
+									onClick={() => setAdvanced(!advanced)}
+								>
+									<ChevronDownIcon
+										className={cn(
+											"text-foreground-secondary transition-transform",
+											advanced && "rotate-180",
+										)}
+									/>
+									{t`Advanced`}
+								</Button>
+								{advanced && (
 									<div className="flex flex-col gap-2 px-2 pb-2">
 										{rest.map((option) => field(option, true))}
 									</div>
-								</ScrollArea>
-							)}
-						</div>
-					)}
-				</div>
+								)}
+							</div>
+						)}
+					</div>
+				</ScrollArea>
 			)}
 			<DialogFooter>
 				<Button type="button" variant="ghost" disabled={busy} onClick={onDone}>
@@ -446,13 +466,15 @@ function Labelled({
 
 function Choice({
 	id,
+	label,
 	value,
 	items,
 	disabled,
 	className,
 	onChange,
 }: {
-	id: string;
+	id?: string;
+	label?: string;
 	value: string;
 	items: { value: string; label: string }[];
 	disabled: boolean;
@@ -466,7 +488,11 @@ function Choice({
 			disabled={disabled}
 			onValueChange={(next) => onChange(String(next ?? UNCHOSEN))}
 		>
-			<SelectTrigger id={id} className={cn("w-full", className)}>
+			<SelectTrigger
+				id={id}
+				aria-label={label}
+				className={cn("w-full", className)}
+			>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
@@ -595,7 +621,7 @@ function Rows({
 	onChange: (rows: RawRow[]) => void;
 }) {
 	const { t } = useLingui();
-	const keysId = useId();
+	const keys = option.allowed_keys ?? [];
 	const edit = (index: number, row: RawRow) =>
 		onChange(rows.map((each, at) => (at === index ? row : each)));
 	return (
@@ -605,21 +631,31 @@ function Rows({
 				return (
 					// biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their place
 					<div key={index} className="flex items-center gap-2">
-						<Input
-							aria-label={t`Option name ${number}`}
-							placeholder={t`Name`}
-							className="font-mono"
-							list={keysId}
-							value={row.key}
-							disabled={disabled}
-							onChange={(event) =>
-								edit(index, { ...row, key: event.target.value })
-							}
-						/>
+						{keys.length > 0 ? (
+							<Choice
+								label={t`Option name ${number}`}
+								value={row.key}
+								items={keys.map((key) => ({ value: key, label: key }))}
+								disabled={disabled}
+								className="min-w-0 flex-1 font-mono"
+								onChange={(key) => edit(index, { ...row, key })}
+							/>
+						) : (
+							<Input
+								aria-label={t`Option name ${number}`}
+								placeholder={t`Name`}
+								className="min-w-0 flex-1 font-mono"
+								value={row.key}
+								disabled={disabled}
+								onChange={(event) =>
+									edit(index, { ...row, key: event.target.value })
+								}
+							/>
+						)}
 						<Input
 							aria-label={t`Option value ${number}`}
 							placeholder={t`Value`}
-							className="font-mono"
+							className="w-30 font-mono"
 							value={row.value}
 							disabled={disabled}
 							onChange={(event) =>
@@ -639,11 +675,6 @@ function Rows({
 					</div>
 				);
 			})}
-			<datalist id={keysId}>
-				{(option.allowed_keys ?? []).map((key) => (
-					<option key={key} value={key} />
-				))}
-			</datalist>
 		</div>
 	);
 }

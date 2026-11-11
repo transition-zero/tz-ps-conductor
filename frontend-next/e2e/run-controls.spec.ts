@@ -63,6 +63,11 @@ test("Solve asks which version it solves, then starts a run that the row shows",
 	await expect(
 		dialog.getByText("This solves v1, the current version of zonal."),
 	).toBeVisible();
+	await page.setViewportSize({ width: 1366, height: 768 });
+	await dialog.getByRole("button", { name: "Advanced" }).click();
+	await expect(
+		dialog.getByRole("button", { name: "Solve", exact: true }),
+	).toBeInViewport({ ratio: 1 });
 
 	// Act
 	await dialog.getByRole("button", { name: "Solve", exact: true }).click();
