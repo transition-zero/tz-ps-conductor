@@ -177,7 +177,11 @@ def _create_the_earlier_network(*, same_content: bool) -> None:
     project = Project.build_factory(get_warehouse(), get_series_staging_space()).create(PROJECT)
     if same_content:
         project.import_network(
-            NETWORK, FIXTURE, framework="pypsa", title="earlier", import_id="earlier-import"
+            NETWORK,
+            FIXTURE,
+            file_format="pypsa-netcdf",
+            title="earlier",
+            import_id="earlier-import",
         )
     else:
         get_warehouse().networks.add(

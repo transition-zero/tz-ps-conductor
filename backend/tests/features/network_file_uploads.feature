@@ -50,7 +50,7 @@ Feature: Uploading a network file as an import
       | big.nc       | acme    | seville | pypsa-netcdf    | 413    | file-too-large      |
 
   Scenario: A format the server cannot import over HTTP is refused as unknown
-    Given an installed file package that advertises a format "example-yaml" whose class only reads files that are not safe to upload
+    Given an installed file package that advertises a format "example-yaml" whose class only reads files that name other files
     And a running API whose imports take at most 200000 bytes
     And project "acme" exists for uploads
     When "example_3.nc" is uploaded to project "acme" as network "seville" in format "example-yaml"

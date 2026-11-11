@@ -59,11 +59,11 @@ def _list_mistyped_attributes(advertised: NetworkFileFormat) -> list[str]:
     ]
 
 
-def can_import_over_http(file_format: NetworkFileFormat) -> bool:
+def can_import_over_http(file_format: NetworkFileFormat) -> typing.TypeGuard[NetworkFileReader]:
     return isinstance(file_format, NetworkFileReader) and file_format.is_self_contained
 
 
-def get_importable_format(formats: Iterable[NetworkFileFormat], slug: str) -> NetworkFileFormat:
+def get_importable_format(formats: Iterable[NetworkFileFormat], slug: str) -> NetworkFileReader:
     """Raises ``UnknownFileFormatError`` for a slug that no format the server can import over
     HTTP has, so a format left out of ``network_files`` is refused as unknown."""
     for found in formats:

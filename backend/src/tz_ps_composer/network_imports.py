@@ -123,7 +123,7 @@ class NetworkImports:
             return project.import_network(
                 request.name,
                 path,
-                framework=request.framework,
+                file_format=request.format,
                 title=request.title or f"Import {request.file_name}",
                 description=request.description or "",
                 import_id=import_id,

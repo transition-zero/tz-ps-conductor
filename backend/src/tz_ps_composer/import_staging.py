@@ -11,9 +11,8 @@ IMPORT_STAGING_DIRECTORY = "imports"
 """Under the storage root, so in Docker an upload lands on the ``/data`` volume and not in
 the container layer or a small system ``/tmp``."""
 
-# Must stay .nc: the Calliope reader chooses NetCDF or YAML by suffix, and a YAML reader
-# follows the imports and file paths a model.yaml names anywhere on disk. An upload must
-# never be read as one.
+# The job chooses the reader by the stored format, not by this suffix; every format that
+# can import over HTTP today has the file extension .nc.
 _STAGED_SUFFIX = ".nc"
 
 

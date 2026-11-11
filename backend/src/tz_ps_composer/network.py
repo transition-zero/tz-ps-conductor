@@ -69,7 +69,7 @@ from tz_ps_models.values import (
     is_indexed_series,
     is_series_value,
 )
-from tz_ps_ports import NetworkHandover
+from tz_ps_ports import NetworkFileReader, NetworkHandover
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
@@ -88,7 +88,7 @@ from tz_ps_composer.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
-from tz_ps_composer.network_file_formats import get_network_file_reader
+from tz_ps_composer.network_file_formats import get_importable_format, get_network_file_reader
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.timestep_slices import build_kept_indices
 
@@ -268,6 +268,26 @@ class Network:
         reader = get_network_file_reader(
             get_network_file_formats(), framework_name, Path(path).suffix
         )
+        return cls._read_network_file(framework, reader, path, name=name, file_name=file_name)
+
+    @classmethod
+    def _load_uploaded_network_file(
+        cls, file_format: str, path: Path, *, name: str, file_name: str | None
+    ) -> Network:
+        reader = get_importable_format(get_network_file_formats(), file_format)
+        framework = _get_registered(reader.framework)
+        return cls._read_network_file(framework, reader, path, name=name, file_name=file_name)
+
+    @classmethod
+    def _read_network_file(
+        cls,
+        framework: Framework | str,
+        reader: NetworkFileReader,
+        path: Path | str,
+        *,
+        name: str | None,
+        file_name: str | None,
+    ) -> Network:
         warnings: list[NetworkFileWarning] = []
         with add_log_handler(NetworkFileWarningHandler(warnings)):
             network = cls.import_network(framework, reader.read(Path(path)), name=name)
