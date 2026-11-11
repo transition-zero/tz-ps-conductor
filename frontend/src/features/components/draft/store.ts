@@ -21,8 +21,9 @@ import {
 // IndexedDB rather than localStorage: a draft can hold a year of edits per column,
 // past localStorage's few megabytes. Version 1 held only the series drafts.
 const DATABASE = "composer";
-const VERSION = 2;
+const VERSION = 3;
 export const DRAFT_STORE = "drafts";
+const STAMPS = "stamp";
 const OLD_SERIES_STORE = "series-drafts";
 const CHANNEL = "composer.drafts";
 const BLOCKED = "composer.drafts.blocked";
@@ -47,6 +48,8 @@ const stamps = new Map<string, string>();
 const behind = new Set<string>();
 let stamped = 0;
 const listeners = new Set<() => void>();
+// Open from the first read until a page load, so a draft this tab holds stays current
+// while no page shows it.
 let channel: BroadcastChannel | undefined;
 let opened: Promise<IDBDatabase> | undefined;
 let warnedUnstored = false;
@@ -67,6 +70,10 @@ function database(): Promise<IDBDatabase> {
 					request.result.createObjectStore(store);
 				}
 			}
+			const drafts = request.transaction?.objectStore(DRAFT_STORE);
+			if (drafts !== undefined && !drafts.indexNames.contains(STAMPS)) {
+				drafts.createIndex(STAMPS, "stamp");
+			}
 		};
 		// The open waits, rather than fails, so a draft is not read as absent; it goes
 		// on once the older tab closes.
@@ -80,6 +87,11 @@ function database(): Promise<IDBDatabase> {
 		};
 		request.onsuccess = () => {
 			toast.dismiss(BLOCKED);
+			// Without this a later build's upgrade waits until this tab closes.
+			request.result.onversionchange = () => {
+				request.result.close();
+				opened = undefined;
+			};
 			resolve(request.result);
 		};
 		request.onerror = () => reject(request.error);
@@ -188,7 +200,16 @@ async function readStored(key: string): Promise<DraftRecord | undefined> {
 	return migrate(key);
 }
 
+function listen(): BroadcastChannel {
+	if (channel === undefined) {
+		channel = new BroadcastChannel(CHANNEL);
+		channel.onmessage = onMessage;
+	}
+	return channel;
+}
+
 function load(key: string): Promise<void> {
+	listen();
 	if (loaded.has(key)) {
 		return Promise.resolve();
 	}
@@ -253,22 +274,42 @@ function store(key: string, record: DraftRecord | undefined, next: Change) {
 	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
 	let written = record;
 	const saved = run(DRAFT_STORE, "readwrite", (store) => {
-		const read = store.get(key);
-		read.onsuccess = () => {
-			if (
-				!unstored.has(key) &&
-				(behind.has(key) || stampOf(read.result) !== stamps.get(key))
-			) {
-				behind.add(key);
-				written = next(isDraftRecord(read.result) ? read.result : undefined);
-			}
+		const put = () => {
 			if (written === undefined) {
 				store.delete(key);
 			} else {
 				store.put({ ...written, stamp }, key);
 			}
 		};
-		return read;
+		const merge = () => {
+			const read = store.get(key);
+			read.onsuccess = () => {
+				if (
+					!unstored.has(key) &&
+					(behind.has(key) || stampOf(read.result) !== stamps.get(key))
+				) {
+					behind.add(key);
+					written = next(isDraftRecord(read.result) ? read.result : undefined);
+				}
+				put();
+			};
+			return read;
+		};
+		const resting = stamps.get(key);
+		if (resting === undefined || behind.has(key) || unstored.has(key)) {
+			return merge();
+		}
+		// The index finds the record holding this tab's stamp without reading a record
+		// that can hold millions of values.
+		const found = store.index(STAMPS).getKey(resting);
+		found.onsuccess = () => {
+			if (found.result === key) {
+				put();
+			} else {
+				merge();
+			}
+		};
+		return found;
 	});
 	saved.then(
 		() => {
@@ -280,7 +321,7 @@ function store(key: string, record: DraftRecord | undefined, next: Change) {
 				bump(key);
 				notify();
 			}
-			channel?.postMessage(key);
+			listen().postMessage(key);
 		},
 		() => {
 			unstored.add(key);
@@ -327,17 +368,9 @@ function onMessage(event: MessageEvent) {
 }
 
 export function subscribeDrafts(listener: () => void): () => void {
-	if (listeners.size === 0) {
-		channel = new BroadcastChannel(CHANNEL);
-		channel.onmessage = onMessage;
-	}
 	listeners.add(listener);
 	return () => {
 		listeners.delete(listener);
-		if (listeners.size === 0) {
-			channel?.close();
-			channel = undefined;
-		}
 	};
 }
 
@@ -530,6 +563,8 @@ export async function draftsSettled(): Promise<void> {
 // A page load starts with nothing read; tests call this to read the store again.
 export function forgetLoadedDrafts(): void {
 	generation += 1;
+	channel?.close();
+	channel = undefined;
 	loaded.clear();
 	loading.clear();
 	unstored.clear();

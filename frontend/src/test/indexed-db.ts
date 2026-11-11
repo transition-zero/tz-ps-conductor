@@ -1,11 +1,25 @@
 // jsdom has no IndexedDB. This answers the calls the app makes (open with an upgrade
-// to a higher version, blocked while another tab holds an older one open, get, put and
-// delete by key in one object store per transaction)
+// to a higher version, which asks every open connection to close and is blocked while one
+// stays open, get, put and delete by key in one object store per transaction, and an
+// index's getKey)
 // asynchronously, as a browser does, and keeps values structured-cloned. Clearing
 // empties every store, as a fresh profile would, while an open database stays usable.
 type Stores = Map<string, Map<IDBValidKey, unknown>>;
-const databases = new Map<string, { version: number; stores: Stores }>();
-const writes = { refuse: false, abort: false, refused: 0 };
+// Each store's indexes, by name, to the key path each reads.
+type Indexes = Map<string, Map<string, string>>;
+interface Connection {
+	onversionchange: (() => void) | null;
+}
+interface Named {
+	version: number;
+	stores: Stores;
+	indexes: Indexes;
+	connections: Set<Connection>;
+	// Upgrades waiting for the open connections to close.
+	closing: (() => void)[];
+}
+const databases = new Map<string, Named>();
+const writes = { refuse: false, abort: false, refused: 0, reads: 0 };
 // A write begun before a clear lands in the profile the clear replaced.
 let epoch = 0;
 // The upgrades waiting for another tab to close its connection.
@@ -95,8 +109,21 @@ function refusal<T>(transaction: FakeTransaction): FakeRequest<T> {
 	return pending;
 }
 
-function database(stores: Stores) {
+function indexing(indexes: Indexes, name: string) {
+	const held = indexes.get(name) ?? new Map<string, string>();
+	indexes.set(name, held);
 	return {
+		indexNames: { contains: (index: string) => held.has(index) },
+		createIndex: (index: string, keyPath: string) => {
+			held.set(index, keyPath);
+		},
+	};
+}
+
+function connect(named: Named) {
+	const { stores, indexes } = named;
+	const connection = {
+		onversionchange: null as (() => void) | null,
 		objectStoreNames: { contains: (name: string) => stores.has(name) },
 		createObjectStore: (name: string) => {
 			stores.set(name, new Map());
@@ -117,8 +144,34 @@ function database(stores: Stores) {
 						throw new DOMException(`No store ${name}`, "NotFoundError");
 					}
 					return {
-						get: (key: IDBValidKey) =>
-							request(transaction, () => structuredClone(store.get(key))),
+						...indexing(indexes, name),
+						get: (key: IDBValidKey) => {
+							writes.reads += 1;
+							return request(transaction, () =>
+								structuredClone(store.get(key)),
+							);
+						},
+						index: (index: string) => {
+							const keyPath = indexes.get(name)?.get(index);
+							if (keyPath === undefined) {
+								throw new DOMException(`No index ${index}`, "NotFoundError");
+							}
+							return {
+								getKey: (query: unknown) =>
+									request(transaction, () => {
+										for (const [key, value] of store) {
+											if (
+												typeof value === "object" &&
+												value !== null &&
+												(value as Record<string, unknown>)[keyPath] === query
+											) {
+												return key;
+											}
+										}
+										return undefined;
+									}),
+							};
+						},
 						put: (value: unknown, key: IDBValidKey) =>
 							writes.refuse
 								? refusal(transaction)
@@ -149,12 +202,27 @@ function database(stores: Stores) {
 			};
 			return transaction;
 		},
-		close: () => {},
+		close: () => {
+			named.connections.delete(connection);
+			if (named.connections.size === 0) {
+				for (const upgrade of named.closing.splice(0)) {
+					upgrade();
+				}
+			}
+		},
 	};
+	named.connections.add(connection);
+	return connection;
 }
 
-function databaseNamed(name: string) {
-	const held = databases.get(name) ?? { version: 0, stores: new Map() };
+function databaseNamed(name: string): Named {
+	const held = databases.get(name) ?? {
+		version: 0,
+		stores: new Map(),
+		indexes: new Map(),
+		connections: new Set(),
+		closing: [],
+	};
 	databases.set(name, held);
 	return held;
 }
@@ -200,13 +268,19 @@ export function installIndexedDb(): void {
 			const named = databaseNamed(name);
 			const upgrade = version > named.version;
 			named.version = Math.max(version, named.version);
-			const opening: FakeRequest<ReturnType<typeof database>> = {
-				result: database(named.stores),
+			const others = [...named.connections];
+			const opening: FakeRequest<ReturnType<typeof connect>> & {
+				transaction: { objectStore: (name: string) => unknown };
+			} = {
+				result: connect(named),
 				error: null,
 				onsuccess: null,
 				onerror: null,
 				onupgradeneeded: null,
 				onblocked: null,
+				transaction: {
+					objectStore: (store: string) => indexing(named.indexes, store),
+				},
 			};
 			const finish = () => {
 				if (upgrade) {
@@ -216,12 +290,18 @@ export function installIndexedDb(): void {
 			};
 			const blocking = upgrade ? held : undefined;
 			setTimeout(() => {
-				if (blocking === undefined) {
+				if (upgrade) {
+					for (const other of others) {
+						other.onversionchange?.();
+					}
+				}
+				const open = others.filter((other) => named.connections.has(other));
+				if (blocking === undefined && open.length === 0) {
 					finish();
 					return;
 				}
 				opening.onblocked?.();
-				blocking.push(() => setTimeout(finish));
+				(blocking ?? named.closing).push(() => setTimeout(finish));
 			});
 			return opening;
 		},
@@ -242,12 +322,18 @@ export function refusedIndexedDbWrites(): number {
 	return writes.refused;
 }
 
+// The records read whole, which an index lookup does not count.
+export function indexedDbReads(): number {
+	return writes.reads;
+}
+
 export function clearIndexedDb(): void {
 	epoch += 1;
 	held = undefined;
 	writes.refuse = false;
 	writes.abort = false;
 	writes.refused = 0;
+	writes.reads = 0;
 	for (const { stores } of databases.values()) {
 		for (const store of stores.values()) {
 			store.clear();

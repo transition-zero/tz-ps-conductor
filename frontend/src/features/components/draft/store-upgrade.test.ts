@@ -33,3 +33,18 @@ test("a tab from an earlier build that holds the drafts open is named, and the d
 	expect(await loading).toEqual({ baseVersion: "v-8", entries });
 	expect(dismiss).toHaveBeenCalled();
 });
+
+test("a later build's upgrade is not held up by this tab", async () => {
+	// Arrange
+	await loadDraft("p", "m");
+
+	// Act
+	const upgraded = await new Promise((resolve) => {
+		const request = indexedDB.open("composer", 99);
+		request.onblocked = () => resolve("blocked");
+		request.onsuccess = () => resolve("upgraded");
+	});
+
+	// Assert
+	expect(upgraded).toBe("upgraded");
+});

@@ -1,9 +1,10 @@
 import { waitFor } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { withEdits } from "#/features/series/series-draft";
 import { component } from "#/test/fixtures";
 import {
+	indexedDbReads,
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
@@ -438,4 +439,85 @@ test("a series edit made before another tab's component write is read keeps both
 		series: SOLAR_CELLS.changes,
 	});
 	unsubscribe();
+});
+
+test("a write after this tab's own reads no stored record", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+	const before = indexedDbReads();
+
+	// Act
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+	await draftsSettled();
+
+	// Assert
+	expect(indexedDbReads()).toBe(before);
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		entries: edited.entries,
+		series: SOLAR_CELLS.changes,
+	});
+});
+
+test("a write after another tab's unannounced write keeps both", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+	await draftsSettled();
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-8",
+		entries: edited.entries,
+		series: {},
+		stamp: "another tab",
+	});
+
+	// Act
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		entries: edited.entries,
+		series: SOLAR_CELLS.changes,
+	});
+	expect(readDraft("p", "n")).toEqual(edited);
+});
+
+test("a write is announced to other tabs while nothing here subscribes", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const heard: unknown[] = [];
+	const other = new BroadcastChannel("composer.drafts");
+	onTestFinished(() => other.close());
+	other.onmessage = (event) => heard.push(event.data);
+
+	// Act
+	writeDraft("p", "n", edited);
+	await draftsSettled();
+
+	// Assert
+	await waitFor(() => expect(heard).toContain("p/n"));
+});
+
+test("a draft another tab writes while nothing here subscribes is shown once a page subscribes again", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	subscribeDrafts(() => {})();
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-8",
+		entries: edited.entries,
+		series: {},
+		stamp: "another tab",
+	});
+	const other = new BroadcastChannel("composer.drafts");
+	other.postMessage("p/n");
+	other.close();
+
+	// Act
+	const unsubscribe = subscribeDrafts(() => {});
+	onTestFinished(unsubscribe);
+
+	// Assert
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
 });
