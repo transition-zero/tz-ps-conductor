@@ -12,6 +12,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
 import { type ReactElement, type ReactNode, useState } from "react";
+import { ComingSoonItem } from "@/components/coming-soon-item";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -34,7 +35,6 @@ import {
 	SearchIcon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 import { keepsNetworkHistory } from "./keeps-history";
 import { useReadOnlyVersion } from "./read-only-version";
 import { placeLink, useCurrentPlace } from "./tab-links";
@@ -67,7 +67,6 @@ function Switcher({
 	children?: ReactNode;
 	footer: FooterItem[];
 }) {
-	const { t } = useLingui();
 	return (
 		<Menu.FilterProvider {...query} filter={null}>
 			<DropdownMenu>
@@ -110,15 +109,10 @@ function Switcher({
 										<span className="truncate">{label}</span>
 									</DropdownMenuItem>
 								) : (
-									<Tooltip key={label}>
-										<TooltipTrigger render={<div />}>
-											<DropdownMenuItem label={label} disabled>
-												<Icon />
-												<span className="truncate">{label}</span>
-											</DropdownMenuItem>
-										</TooltipTrigger>
-										<TooltipContent>{t`Coming soon`}</TooltipContent>
-									</Tooltip>
+									<ComingSoonItem key={label} label={label}>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</ComingSoonItem>
 								),
 							)}
 						</div>

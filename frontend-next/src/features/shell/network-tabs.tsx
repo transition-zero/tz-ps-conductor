@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
 import { TabLink } from "@/components/tab-link";
+import { RunControls } from "@/features/runs/run-controls";
 import {
 	CustomGauge,
 	CustomMap,
@@ -11,6 +12,7 @@ import {
 	History,
 } from "@/ui/icons";
 import { keepsNetworkHistory } from "./keeps-history";
+import { NetworkMenu } from "./network-menu";
 import { useReadOnlyVersion } from "./read-only-version";
 import { RestoreVersion } from "./restore-version";
 import { tabLinks } from "./tab-links";
@@ -48,15 +50,23 @@ export function NetworkTabs() {
 					</TabLink>
 				))}
 			</nav>
-			{readOnly && keepsHistory && (
-				<div className="shrink-0">
-					<RestoreVersion
-						project={project}
-						name={name}
-						version={readOnly.version_id}
-					/>
-				</div>
-			)}
+			<div className="flex shrink-0 items-center gap-2">
+				<NetworkMenu />
+				{(!readOnly || keepsHistory) && (
+					<span aria-hidden className="mx-1 h-5 w-px bg-border" />
+				)}
+				{!readOnly ? (
+					<RunControls project={project} name={name} />
+				) : (
+					keepsHistory && (
+						<RestoreVersion
+							project={project}
+							name={name}
+							version={readOnly.version_id}
+						/>
+					)
+				)}
+			</div>
 		</div>
 	);
 }

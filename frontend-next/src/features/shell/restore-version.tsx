@@ -21,6 +21,7 @@ import {
 } from "@/ui/dialog";
 import { RotateCcwIcon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
+import { isNetworkQuery } from "./network-query";
 
 function problemOf(error: unknown) {
 	return error instanceof ApiError
@@ -93,11 +94,8 @@ export function RestoreVersion({
 				to: "/projects/$project/networks/$name",
 				params: { project, name },
 			});
-			const [prefix] = getGetNetworkQueryKey(project, name);
 			void queryClient.invalidateQueries({
-				predicate: ({ queryKey: [key] }) =>
-					typeof key === "string" &&
-					(key === prefix || key.startsWith(`${prefix}/`)),
+				predicate: ({ queryKey }) => isNetworkQuery(queryKey, project, name),
 			});
 		} catch (error) {
 			const refusal = problemOf(error);
