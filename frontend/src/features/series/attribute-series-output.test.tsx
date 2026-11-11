@@ -11,6 +11,10 @@ import {
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import {
+	forgetLoadedDrafts,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
 import {
@@ -26,10 +30,6 @@ import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
 import { arrangeSeries, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
 import { startUserpilot } from "#/test/usage-events";
-import {
-	forgetLoadedSeriesDrafts,
-	writeSeriesDraft,
-} from "./series-draft-store";
 
 const SET =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators/series";
@@ -297,7 +297,7 @@ test("a paste into an output does nothing, and leaves no series draft behind", a
 	expect(screen.queryByText(/edited/)).toBeNull();
 	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
 	unmount();
-	forgetLoadedSeriesDrafts();
+	forgetLoadedDrafts();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
 	await renderWithRouter({
 		initialLocation: `${SET}?attribute=p_max_pu`,

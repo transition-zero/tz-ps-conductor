@@ -1,7 +1,13 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
-import { writeSeriesDraft } from "#/features/series/series-draft-store";
+import {
+	draftsSettled,
+	forgetLoadedDrafts,
+	writeDraft,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { storeInIndexedDb } from "#/test/indexed-db";
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
@@ -274,4 +280,67 @@ test("Remove series on a series only the draft holds drops it from the draft wit
 		}),
 	).toBeInTheDocument();
 	expect(deletes).toEqual([]);
+});
+
+const EDIT_P_NOM = {
+	op: "update",
+	type: "generators",
+	name: "ES1-ccgt",
+	patch: { p_nom: 450 },
+	before: { p_nom: 400 },
+} as const;
+
+const componentBar = () => screen.findByRole("region", { name: "Draft" });
+
+test("a draft with component and series edits survives a reload", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [1, 1, 1] });
+	writeDraft(PROJECT, NETWORK, { baseVersion: "v-7", entries: [EDIT_P_NOM] });
+	const { router, unmount } = await renderWithRouter({
+		initialLocation: SERIES_PAGE,
+	});
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("1", "ES1-solar")),
+	);
+	const input = await screen.findByRole("textbox", {
+		name: "ES1-solar at 2030-01-01T01:00",
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "0.5{Enter}");
+	await draftBar();
+	await router.navigate({ href: GRID });
+	await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu"));
+
+	// Act
+	await draftsSettled();
+	unmount();
+	forgetLoadedDrafts();
+	await renderComponentGrid();
+
+	// Assert
+	expect(await componentBar()).toHaveTextContent("1 unsaved change");
+	expect(await draftBar()).toHaveTextContent("1 series changed");
+});
+
+test("an old pair of drafts on different bases keeps the component draft and shows the series part stale", async () => {
+	// Arrange
+	arrangeSeries();
+	localStorage.setItem(
+		`composer.draft.${PROJECT}/${NETWORK}`,
+		JSON.stringify({ baseVersion: "v-7", entries: [EDIT_P_NOM] }),
+	);
+	storeInIndexedDb("composer", "series-drafts", `${PROJECT}/${NETWORK}`, {
+		baseVersion: "v-6",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
+	});
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	const components = within(await componentBar());
+	expect(components.getByText("1 unsaved change")).toBeInTheDocument();
+	expect(components.queryByText("STALE")).toBeNull();
+	expect(within(await draftBar()).getByText("STALE")).toBeInTheDocument();
 });

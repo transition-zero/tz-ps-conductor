@@ -284,7 +284,7 @@ them is a review finding. Paths are under `src/`.
 | Every series of one attribute, eight components at a time, an output's read-only: its search in the URL, its filters and its page | `AttributeSeriesPage`, `SERIES_SET`, `readSeriesSetSearch`, `filterFields`, `matchRows`, `pageOf` | `features/series/attribute-series-page`, `series-set` |
 | A series grid's rows, cell renderer and editor, and its edits, Set, Fill down and Undo into the series draft; saved values with the draft's numbers over them | `timestepRows`, `ValueCell`, `SeriesCellEditor`, `SeriesEditContext`, `useSeriesCellEditing`, `withEditedValues` | `features/series/series-cells`, `use-series-cell-editing` |
 | Whether a series is read-only, its badge and shown version | `isReadOnly`, `ReadOnlyBadge`, `ShownVersion` | `features/series/shown-version` |
-| A network's series draft | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft`, `readSeriesDraft`, `loadSeriesDraft` | `features/series/series-draft-store` |
+| A network's draft, one IndexedDB record of its component entries and series edits, kept in step across tabs; a page's loader waits on `loadDraft`; its component part and its series part | `loadDraft`, `useDraft`, `readDraft`, `writeDraft`, `updateDraft`; `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft`, `readSeriesDraft`, `loadSeriesDraft` | `features/components/draft/store`, `use-draft` |
 | A series grid's cells that are not numbers; its Set selected cells, Fill down, Undo and selected count above it | `CellProblems`, `RangeTools` | `features/series/series-grid-tools` |
 | The series draft's bar and its save, and its save dialog for another caller | `SeriesDraftBar`, `SaveSeriesDraftDialog`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
@@ -373,8 +373,9 @@ inside the route tree they throw on unmount under jsdom, which fails every
   with `userEvent.setup({ applyAccept: false })`.
 - A test that ends with an import still polling leaks into the next, so answer its last
   upload with an import that has ended.
-- A reload of a series draft is `unmount()`, then `forgetLoadedSeriesDrafts()`, then a
-  fresh render.
+- A reload of a draft is `await draftsSettled()`, `unmount()`, then
+  `forgetLoadedDrafts()`, then a fresh render. Another tab's write is
+  `storeDraftFromAnotherTab` from `src/test/draft.ts`.
 - **Grid tests:** keep fixtures to ten rows or fewer (a jsdom grid of 200 rows takes
   minutes) and assert through `gridTestId`. Shared fixtures carry no edition-specific
   option, and a test of one asserts per `gridEdition()`. Set a grid's width with

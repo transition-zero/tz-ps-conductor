@@ -19,12 +19,12 @@ import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
+import { useSeriesDraft } from "#/features/components/draft/store";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
 import { changedSeries } from "#/features/series/series-draft";
 import { saveSeriesDraftAfter } from "#/features/series/series-draft-save";
-import { useSeriesDraft } from "#/features/series/series-draft-store";
 import { findVersion } from "#/features/versions/version-label";
 import { plural } from "#/lib/format-number";
 import { invalidateAll } from "#/lib/invalidate-all";
@@ -209,7 +209,7 @@ export function SaveVersionDialog({
 		const following = await saveSeriesDraftAfter(
 			queryClient,
 			{ project, name: network, framework },
-			draft.baseVersion,
+			draft,
 			written.version_id,
 			typeNames,
 		);

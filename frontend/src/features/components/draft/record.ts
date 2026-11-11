@@ -1,0 +1,319 @@
+import {
+	changedSeries,
+	isSeriesChanges,
+	isSeriesValues,
+	type SeriesChanges,
+	type SeriesDraft,
+	type SeriesValues,
+} from "#/features/series/series-draft";
+import {
+	type CreateEntry,
+	currentName,
+	type Draft,
+	type DraftEntry,
+	deletedBy,
+	type EntryKey,
+	findEntry,
+} from "./draft";
+
+// One network's draft: the component entries, and the series edits keyed by each
+// component's entry key, so a series follows its component through a rename.
+export interface DraftRecord {
+	baseVersion: string;
+	entries: readonly DraftEntry[];
+	series: SeriesChanges;
+	values?: SeriesValues;
+	// Set only while the series part rests on another version than the components.
+	seriesBaseVersion?: string;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isKey(value: unknown): value is Record<string, unknown> & EntryKey {
+	return (
+		isObject(value) &&
+		typeof value.type === "string" &&
+		typeof value.name === "string"
+	);
+}
+
+function isEntry(value: unknown): value is DraftEntry {
+	if (!isKey(value)) {
+		return false;
+	}
+	switch (value.op) {
+		case "create":
+			return isObject(value.body);
+		case "update":
+			return isObject(value.patch) && isObject(value.before);
+		case "delete":
+			return (
+				typeof value.cascade === "boolean" &&
+				Array.isArray(value.referrers) &&
+				value.referrers.every(isKey)
+			);
+		default:
+			return false;
+	}
+}
+
+export function isDraft(value: unknown): value is Draft {
+	return (
+		isObject(value) &&
+		typeof value.baseVersion === "string" &&
+		Array.isArray(value.entries) &&
+		value.entries.every(isEntry)
+	);
+}
+
+export function isDraftRecord(value: unknown): value is DraftRecord {
+	return (
+		isDraft(value) &&
+		isObject(value) &&
+		isSeriesChanges(value.series) &&
+		(value.values === undefined || isSeriesValues(value.values)) &&
+		(value.seriesBaseVersion === undefined ||
+			typeof value.seriesBaseVersion === "string")
+	);
+}
+
+// Each part's draft stays its own base; a series part on another base than the
+// components is kept, flagged by `seriesBaseVersion`.
+export function recordOf(
+	component: Draft | undefined,
+	series: SeriesDraft | undefined,
+): DraftRecord | undefined {
+	const entries = component?.entries ?? [];
+	const seriesBase =
+		series !== undefined && changedSeries(series).length > 0
+			? series.baseVersion
+			: undefined;
+	const baseVersion =
+		component !== undefined && entries.length > 0
+			? component.baseVersion
+			: seriesBase;
+	if (baseVersion === undefined) {
+		return undefined;
+	}
+	return {
+		baseVersion,
+		entries,
+		series: seriesBase === undefined ? {} : (series?.changes ?? {}),
+		...(seriesBase !== undefined && series?.values !== undefined
+			? { values: series.values }
+			: {}),
+		...(seriesBase !== undefined && seriesBase !== baseVersion
+			? { seriesBaseVersion: seriesBase }
+			: {}),
+	};
+}
+
+// The same object for as long as the part is unchanged, so an Undo history can tell
+// its own write from another.
+const componentViews = new WeakMap<readonly DraftEntry[], Draft>();
+const seriesViews = new WeakMap<SeriesChanges, SeriesDraft>();
+
+export function componentPart(
+	record: DraftRecord | undefined,
+): Draft | undefined {
+	if (record === undefined || record.entries.length === 0) {
+		return undefined;
+	}
+	const view = componentViews.get(record.entries);
+	if (view?.baseVersion === record.baseVersion) {
+		return view;
+	}
+	const fresh = { baseVersion: record.baseVersion, entries: record.entries };
+	componentViews.set(record.entries, fresh);
+	return fresh;
+}
+
+export function seriesPart(
+	record: DraftRecord | undefined,
+): SeriesDraft | undefined {
+	if (record === undefined) {
+		return undefined;
+	}
+	const baseVersion = record.seriesBaseVersion ?? record.baseVersion;
+	const view = seriesViews.get(record.series);
+	if (view?.baseVersion === baseVersion && view.values === record.values) {
+		return view;
+	}
+	const fresh: SeriesDraft = {
+		baseVersion,
+		changes: record.series,
+		...(record.values === undefined ? {} : { values: record.values }),
+	};
+	if (changedSeries(fresh).length === 0) {
+		return undefined;
+	}
+	seriesViews.set(record.series, fresh);
+	return fresh;
+}
+
+// Keeps the object a caller wrote as the part read back.
+export function rememberParts(
+	record: DraftRecord | undefined,
+	component: Draft | undefined,
+	series: SeriesDraft | undefined,
+): void {
+	if (record === undefined) {
+		return;
+	}
+	if (
+		component !== undefined &&
+		component.entries === record.entries &&
+		component.baseVersion === record.baseVersion
+	) {
+		componentViews.set(component.entries, component);
+	}
+	if (
+		series !== undefined &&
+		series.changes === record.series &&
+		series.values === record.values &&
+		series.baseVersion === (record.seriesBaseVersion ?? record.baseVersion)
+	) {
+		seriesViews.set(series.changes, series);
+	}
+}
+
+const creates = (entries: readonly DraftEntry[]) =>
+	entries.filter((entry): entry is CreateEntry => entry.op === "create");
+
+function rekeyed<T>(
+	byType: Record<string, Record<string, Record<string, T>>>,
+	moves: ReadonlyMap<string, ReadonlyMap<string, string | undefined>>,
+): Record<string, Record<string, Record<string, T>>> {
+	let result = byType;
+	for (const [type, names] of moves) {
+		const attributes = byType[type];
+		if (attributes === undefined) {
+			continue;
+		}
+		const next: Record<string, Record<string, T>> = {};
+		for (const [attribute, components] of Object.entries(attributes)) {
+			const moved: Record<string, T> = {};
+			for (const [key, value] of Object.entries(components)) {
+				const to = names.has(key) ? names.get(key) : key;
+				if (to !== undefined) {
+					moved[to] = value;
+				}
+			}
+			if (Object.keys(moved).length > 0) {
+				next[attribute] = moved;
+			}
+		}
+		result = { ...result, [type]: next };
+		if (Object.keys(next).length === 0) {
+			delete result[type];
+		}
+	}
+	return result;
+}
+
+// A created component's series move with a rename in the draft and leave with its
+// create. A rename keeps the create's `body` object (`renameComponent`), which is how
+// the renamed entry is told from another create.
+export function followCreates(
+	before: DraftRecord | undefined,
+	after: DraftRecord | undefined,
+): DraftRecord | undefined {
+	if (before === undefined || after === undefined) {
+		return after;
+	}
+	const kept = creates(after.entries);
+	const moves = new Map<string, Map<string, string | undefined>>();
+	for (const old of creates(before.entries)) {
+		if (
+			kept.some((entry) => entry.type === old.type && entry.name === old.name)
+		) {
+			continue;
+		}
+		const renamed = kept.find(
+			(entry) => entry.type === old.type && entry.body === old.body,
+		);
+		const names = moves.get(old.type) ?? new Map();
+		names.set(old.name, renamed?.name);
+		moves.set(old.type, names);
+	}
+	if (moves.size === 0) {
+		return after;
+	}
+	const series = rekeyed(after.series, moves);
+	const values = after.values && rekeyed(after.values, moves);
+	return series === after.series && values === after.values
+		? after
+		: { ...after, series, ...(values === undefined ? {} : { values }) };
+}
+
+// The series under each component's name once the component draft is saved. A
+// deleted component's series are left out.
+export function seriesAfterBatch(
+	series: SeriesDraft,
+	component: Draft | undefined,
+): SeriesDraft {
+	if (component === undefined) {
+		return series;
+	}
+	const moves = new Map<string, Map<string, string | undefined>>();
+	for (const { type, component: key } of changedSeries(series)) {
+		const entryKey = { type, name: key };
+		const entry = findEntry(component, entryKey);
+		const name =
+			deletedBy(component, entryKey) !== undefined
+				? undefined
+				: entry === undefined
+					? key
+					: currentName(entry);
+		if (name !== key) {
+			const names = moves.get(type) ?? new Map();
+			names.set(key, name);
+			moves.set(type, names);
+		}
+	}
+	if (moves.size === 0) {
+		return series;
+	}
+	const values = series.values && rekeyed(series.values, moves);
+	return {
+		baseVersion: series.baseVersion,
+		changes: rekeyed(series.changes, moves),
+		...(values === undefined ? {} : { values }),
+	};
+}
+
+const counted = new WeakMap<object, number>();
+
+function countOf(cells: object): number {
+	const known = counted.get(cells);
+	if (known !== undefined) {
+		return known;
+	}
+	const count = ArrayBuffer.isView(cells)
+		? (cells as Float64Array).length
+		: Object.keys(cells).length;
+	counted.set(cells, count);
+	return count;
+}
+
+// Text cells and whole-series values alike. Counted per series and remembered, since
+// an edit copies only the series it changes.
+export function valueCount(record: DraftRecord | undefined): number {
+	let count = 0;
+	const held: Record<string, Record<string, Record<string, object>>>[] = [
+		record?.series ?? {},
+		record?.values ?? {},
+	];
+	for (const byType of held) {
+		for (const attributes of Object.values(byType)) {
+			for (const components of Object.values(attributes)) {
+				for (const series of Object.values(components)) {
+					count += countOf(series);
+				}
+			}
+		}
+	}
+	return count;
+}

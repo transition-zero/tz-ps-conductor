@@ -22,13 +22,13 @@ import {
 } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { loadDraft, useSeriesDraft } from "#/features/components/draft/store";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
 import { NetworkButtons } from "#/features/networks/network-buttons";
 import { ResultsOfRun } from "#/features/runs/results-of-run";
 import { draftedSeries } from "#/features/series/series-draft";
 import { SeriesDraftBar } from "#/features/series/series-draft-bar";
-import { useSeriesDraft } from "#/features/series/series-draft-store";
 import { SeriesSheet } from "#/features/series/series-sheet";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { useWindowDropHandler } from "#/features/shell/window-drop";
@@ -119,6 +119,7 @@ export async function loadComponentTypeGridPage(
 			queryClient.ensureQueryData(
 				componentRowsWithOutputsQueryOptions(project, network, type),
 			),
+			loadDraft(project, network),
 		]);
 	} catch (error) {
 		throw notFoundFrom(error, { project, network, componentType: type });

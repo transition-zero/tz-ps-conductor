@@ -1,9 +1,12 @@
-// jsdom has no IndexedDB. This answers the calls the app makes (open with an upgrade,
-// one object store, get, put and delete by key) asynchronously, as a browser does,
-// and keeps values structured-cloned. Clearing empties every store, as a fresh
-// profile would, while an open database stays usable.
-const databases = new Map<string, Map<string, Map<IDBValidKey, unknown>>>();
+// jsdom has no IndexedDB. This answers the calls the app makes (open with an upgrade
+// to a higher version, get, put and delete by key in one object store per transaction)
+// asynchronously, as a browser does, and keeps values structured-cloned. Clearing
+// empties every store, as a fresh profile would, while an open database stays usable.
+type Stores = Map<string, Map<IDBValidKey, unknown>>;
+const databases = new Map<string, { version: number; stores: Stores }>();
 const writes = { refuse: false, abort: false, refused: 0 };
+// A write begun before a clear lands in the profile the clear replaced.
+let epoch = 0;
 
 interface FakeTransaction {
 	error: DOMException | null;
@@ -69,13 +72,14 @@ function refusal<T>(transaction: FakeTransaction): FakeRequest<T> {
 	return pending;
 }
 
-function database(stores: Map<string, Map<IDBValidKey, unknown>>) {
+function database(stores: Stores) {
 	return {
 		objectStoreNames: { contains: (name: string) => stores.has(name) },
 		createObjectStore: (name: string) => {
 			stores.set(name, new Map());
 		},
 		transaction: (name: string) => {
+			const begun = epoch;
 			const transaction: FakeTransaction & { objectStore: () => unknown } = {
 				error: null,
 				oncomplete: null,
@@ -95,7 +99,9 @@ function database(stores: Map<string, Map<IDBValidKey, unknown>>) {
 								: request(
 										transaction,
 										() => {
-											store.set(key, structuredClone(value));
+											if (begun === epoch) {
+												store.set(key, structuredClone(value));
+											}
 											return key;
 										},
 										writes.abort,
@@ -106,7 +112,9 @@ function database(stores: Map<string, Map<IDBValidKey, unknown>>) {
 								: request(
 										transaction,
 										() => {
-											store.delete(key);
+											if (begun === epoch) {
+												store.delete(key);
+											}
 										},
 										writes.abort,
 									),
@@ -119,21 +127,48 @@ function database(stores: Map<string, Map<IDBValidKey, unknown>>) {
 	};
 }
 
+function databaseNamed(name: string) {
+	const held = databases.get(name) ?? { version: 0, stores: new Map() };
+	databases.set(name, held);
+	return held;
+}
+
+// As a page that was open before would have left it.
+export function storeInIndexedDb(
+	name: string,
+	store: string,
+	key: IDBValidKey,
+	value: unknown,
+): void {
+	const { stores } = databaseNamed(name);
+	const held = stores.get(store) ?? new Map();
+	stores.set(store, held);
+	held.set(key, structuredClone(value));
+}
+
+export function storedInIndexedDb(
+	name: string,
+	store: string,
+	key: IDBValidKey,
+): unknown {
+	return structuredClone(databases.get(name)?.stores.get(store)?.get(key));
+}
+
 export function installIndexedDb(): void {
 	globalThis.indexedDB = {
-		open: (name: string) => {
-			const fresh = !databases.has(name);
-			const stores = databases.get(name) ?? new Map();
-			databases.set(name, stores);
+		open: (name: string, version = 1) => {
+			const held = databaseNamed(name);
+			const upgrade = version > held.version;
+			held.version = Math.max(version, held.version);
 			const opening: FakeRequest<ReturnType<typeof database>> = {
-				result: database(stores),
+				result: database(held.stores),
 				error: null,
 				onsuccess: null,
 				onerror: null,
 				onupgradeneeded: null,
 			};
 			setTimeout(() => {
-				if (fresh) {
+				if (upgrade) {
 					opening.onupgradeneeded?.();
 				}
 				opening.onsuccess?.();
@@ -158,10 +193,11 @@ export function refusedIndexedDbWrites(): number {
 }
 
 export function clearIndexedDb(): void {
+	epoch += 1;
 	writes.refuse = false;
 	writes.abort = false;
 	writes.refused = 0;
-	for (const stores of databases.values()) {
+	for (const { stores } of databases.values()) {
 		for (const store of stores.values()) {
 			store.clear();
 		}

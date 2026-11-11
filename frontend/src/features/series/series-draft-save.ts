@@ -7,6 +7,12 @@ import {
 	updateNetworkSeries,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { Draft } from "#/features/components/draft/draft";
+import { seriesAfterBatch } from "#/features/components/draft/record";
+import {
+	loadSeriesDraft,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import {
 	singular,
@@ -17,12 +23,12 @@ import {
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { plural } from "#/lib/format-number";
 import {
+	type ChangedSeries,
 	changedSeries,
 	editedSeries,
 	fallbackOf,
 	type SeriesDraft,
 } from "./series-draft";
-import { loadSeriesDraft, writeSeriesDraft } from "./series-draft-store";
 import { attributeSeriesQueryOptions } from "./series-read";
 import { sameValues, type VersionText } from "./series-save";
 import { ifMatch, settle } from "./series-write";
@@ -34,6 +40,33 @@ export type DraftPatch =
 	| { patch: SeriesPatch; count: number }
 	| { problems: string[] }
 	| { stale: true };
+
+function byAttribute(
+	draft: SeriesDraft,
+): Record<string, Record<string, Record<string, ChangedSeries>>> {
+	const grouped: Record<
+		string,
+		Record<string, Record<string, ChangedSeries>>
+	> = {};
+	for (const series of changedSeries(draft)) {
+		const attributes = grouped[series.type] ?? {};
+		attributes[series.attribute] = {
+			...attributes[series.attribute],
+			[series.component]: series,
+		};
+		grouped[series.type] = attributes;
+	}
+	return grouped;
+}
+
+const extendedFloat = (value: number): ExtendedFloat =>
+	Number.isFinite(value)
+		? value
+		: Number.isNaN(value)
+			? "NaN"
+			: value > 0
+				? "Infinity"
+				: "-Infinity";
 
 // Only the edited components are read. Each edited series in full, since the PATCH replaces a series whole: the values
 // held at the draft's base, or the component's fallback where it holds none, with
@@ -49,7 +82,7 @@ export async function draftPatch(
 	const patch: SeriesPatch = {};
 	const problems: string[] = [];
 	let count = 0;
-	for (const [type, attributes] of Object.entries(draft.changes)) {
+	for (const [type, attributes] of Object.entries(byAttribute(draft))) {
 		const [description, rows, { timesteps = [] }] = await Promise.all([
 			queryClient.ensureQueryData(
 				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
@@ -61,9 +94,6 @@ export async function draftPatch(
 		]);
 		for (const [attribute, components] of Object.entries(attributes)) {
 			const field = description.fields.find((item) => item.name === attribute);
-			if (Object.keys(components).length === 0) {
-				continue;
-			}
 			const held = await queryClient.fetchQuery({
 				...attributeSeriesQueryOptions(
 					{
@@ -80,14 +110,18 @@ export async function draftPatch(
 			if (held.version_id !== draft.baseVersion) {
 				return { stale: true };
 			}
-			for (const [component, cells] of Object.entries(components)) {
+			for (const [component, { cells, values: whole }] of Object.entries(
+				components,
+			)) {
 				const body = rows.items.find((row) => row.name === component);
 				if (body === undefined) {
 					problems.push(`${component} is no longer in ${name}.`);
 					continue;
 				}
 				const values = editedSeries(
-					held.series[component],
+					whole === undefined
+						? held.series[component]
+						: Array.from(whole, extendedFloat),
 					held.timesteps.length,
 					field && fallbackOf(field, body[attribute]),
 					cells,
@@ -171,23 +205,26 @@ export type FollowingSave =
 
 /**
  * Saves the series draft as the version after `version`, which a component save has
- * just written from `from`. A series draft on another base is left alone, as is one
+ * just written from `saved`. A series draft on another base is left alone, as is one
  * that cannot be saved: it keeps its own Save bar, rebased onto `version` unless the
  * network moved on again.
  */
 export async function saveSeriesDraftAfter(
 	queryClient: QueryClient,
 	network: NetworkRef,
-	from: string,
+	saved: Draft,
 	version: string,
 	typeNames: TypeNames,
 ): Promise<FollowingSave | undefined> {
 	const { project, name } = network;
 	const draft = await loadSeriesDraft(project, name);
-	if (draft === undefined || draft.baseVersion !== from) {
+	if (draft === undefined || draft.baseVersion !== saved.baseVersion) {
 		return undefined;
 	}
-	const rebased = { ...draft, baseVersion: version };
+	const rebased = {
+		...seriesAfterBatch(draft, saved),
+		baseVersion: version,
+	};
 	const keep = (reason: string): FollowingSave => {
 		writeSeriesDraft(project, name, rebased);
 		return { kind: "kept", reason };

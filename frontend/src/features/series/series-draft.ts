@@ -11,9 +11,17 @@ export type SeriesChanges = Record<
 	Record<string, Record<string, SeriesCells>>
 >;
 
+// url token -> attribute -> component -> a whole series, under the text cells. Never
+// cloned: an edit to the cells leaves it shared with every Undo snapshot.
+export type SeriesValues = Record<
+	string,
+	Record<string, Record<string, Float64Array>>
+>;
+
 export interface SeriesDraft {
 	baseVersion: string;
 	changes: SeriesChanges;
+	values?: SeriesValues;
 }
 
 export interface CellEdit {
@@ -27,6 +35,7 @@ export interface ChangedSeries {
 	attribute: string;
 	component: string;
 	cells: SeriesCells;
+	values?: Float64Array;
 }
 
 export interface BadCell {
@@ -35,6 +44,9 @@ export interface BadCell {
 	text: string;
 }
 
+const NO_CELLS: SeriesCells = {};
+
+// Copies only the series the edits change; every other series stays the same object.
 export function withEdits(
 	draft: SeriesDraft | undefined,
 	baseVersion: string,
@@ -42,19 +54,48 @@ export function withEdits(
 	attribute: string,
 	edits: readonly CellEdit[],
 ): SeriesDraft {
-	const changes = structuredClone(draft?.changes ?? {});
-	const attributes = changes[type] ?? {};
-	const columns = attributes[attribute] ?? {};
+	const changes = draft?.changes ?? {};
+	const columns = { ...changes[type]?.[attribute] };
+	const copied = new Set<string>();
 	for (const { component, index, text } of edits) {
+		if (!copied.has(component)) {
+			copied.add(component);
+			columns[component] = { ...(columns[component] ?? NO_CELLS) };
+		}
 		const value = readValue(text);
-		columns[component] = {
-			...columns[component],
-			[index]: value === undefined ? text.trim() : String(value),
-		};
+		(columns[component] as SeriesCells)[index] =
+			value === undefined ? text.trim() : String(value);
 	}
-	attributes[attribute] = columns;
-	changes[type] = attributes;
-	return { baseVersion: draft?.baseVersion ?? baseVersion, changes };
+	return {
+		...draft,
+		baseVersion: draft?.baseVersion ?? baseVersion,
+		changes: {
+			...changes,
+			[type]: { ...changes[type], [attribute]: columns },
+		},
+	};
+}
+
+function without<T>(
+	byType: Record<string, Record<string, Record<string, T>>>,
+	type: string,
+	attribute: string,
+	component: string,
+): Record<string, Record<string, Record<string, T>>> {
+	const columns = byType[type]?.[attribute];
+	if (columns === undefined || !(component in columns)) {
+		return byType;
+	}
+	const { [component]: _, ...kept } = columns;
+	const { [attribute]: __, ...attributes } = byType[type] ?? {};
+	const { [type]: ___, ...types } = byType;
+	if (Object.keys(kept).length > 0) {
+		attributes[attribute] = kept;
+	}
+	if (Object.keys(attributes).length > 0) {
+		types[type] = attributes;
+	}
+	return types;
 }
 
 export function withoutSeries(
@@ -66,28 +107,43 @@ export function withoutSeries(
 	if (draft === undefined) {
 		return undefined;
 	}
-	const changes = structuredClone(draft.changes);
-	const attributes = changes[type];
-	if (attributes?.[attribute] !== undefined) {
-		delete attributes[attribute][component];
-		if (Object.keys(attributes[attribute]).length === 0) {
-			delete attributes[attribute];
-		}
-		if (Object.keys(attributes).length === 0) {
-			delete changes[type];
-		}
-	}
-	return { ...draft, changes };
+	const values =
+		draft.values && without(draft.values, type, attribute, component);
+	return {
+		...draft,
+		changes: without(draft.changes, type, attribute, component),
+		...(values === undefined ? {} : { values }),
+	};
 }
 
 export function changedSeries(draft: SeriesDraft | undefined): ChangedSeries[] {
-	return Object.entries(draft?.changes ?? {}).flatMap(([type, attributes]) =>
-		Object.entries(attributes).flatMap(([attribute, components]) =>
-			Object.entries(components)
-				.filter(([, cells]) => Object.keys(cells).length > 0)
-				.map(([component, cells]) => ({ type, attribute, component, cells })),
-		),
-	);
+	const found = new Map<string, ChangedSeries>();
+	for (const [type, attributes] of Object.entries(draft?.changes ?? {})) {
+		for (const [attribute, components] of Object.entries(attributes)) {
+			for (const [component, cells] of Object.entries(components)) {
+				if (Object.keys(cells).length > 0) {
+					found.set(JSON.stringify([type, attribute, component]), {
+						type,
+						attribute,
+						component,
+						cells,
+					});
+				}
+			}
+		}
+	}
+	for (const [type, attributes] of Object.entries(draft?.values ?? {})) {
+		for (const [attribute, components] of Object.entries(attributes)) {
+			for (const [component, values] of Object.entries(components)) {
+				const id = JSON.stringify([type, attribute, component]);
+				found.set(id, {
+					...(found.get(id) ?? { type, attribute, component, cells: {} }),
+					values,
+				});
+			}
+		}
+	}
+	return [...found.values()];
 }
 
 // attribute -> component -> timesteps, for each series of `type` the draft holds.
@@ -168,17 +224,37 @@ export function editedSeries(
 	return values;
 }
 
+const isRecord = (item: unknown): item is Record<string, unknown> =>
+	typeof item === "object" && item !== null && !Array.isArray(item);
+
+function nested(
+	item: unknown,
+	depth: number,
+	leaf: (value: unknown) => boolean,
+): boolean {
+	return depth === 0
+		? leaf(item)
+		: isRecord(item) &&
+				Object.values(item).every((inner) => nested(inner, depth - 1, leaf));
+}
+
+export const isSeriesChanges = (value: unknown): value is SeriesChanges =>
+	nested(value, 4, (cell) => typeof cell === "string");
+
+export const isSeriesValues = (value: unknown): value is SeriesValues =>
+	nested(
+		value,
+		3,
+		// A Float64Array read back from IndexedDB can come from another realm.
+		(series) =>
+			Object.prototype.toString.call(series) === "[object Float64Array]",
+	);
+
 export function isSeriesDraft(value: unknown): value is SeriesDraft {
-	const isRecord = (item: unknown): item is Record<string, unknown> =>
-		typeof item === "object" && item !== null && !Array.isArray(item);
-	const nested = (item: unknown, depth: number): boolean =>
-		depth === 0
-			? typeof item === "string"
-			: isRecord(item) &&
-				Object.values(item).every((inner) => nested(inner, depth - 1));
 	return (
 		isRecord(value) &&
 		typeof value.baseVersion === "string" &&
-		nested(value.changes, 4)
+		isSeriesChanges(value.changes) &&
+		(value.values === undefined || isSeriesValues(value.values))
 	);
 }

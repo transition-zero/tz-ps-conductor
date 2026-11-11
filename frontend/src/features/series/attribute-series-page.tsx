@@ -25,6 +25,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
+import { loadDraft, useSeriesDraft } from "#/features/components/draft/store";
 import { displayValue } from "#/features/components/format-value";
 import {
 	familyMember,
@@ -85,7 +86,6 @@ import {
 	type SeriesCells,
 } from "./series-draft";
 import { SeriesDraftBar } from "./series-draft-bar";
-import { useSeriesDraft } from "./series-draft-store";
 import { CellProblems, RangeTools } from "./series-grid-tools";
 import { attributeSeriesQueryOptions, versionParams } from "./series-read";
 import {
@@ -161,6 +161,7 @@ export async function loadSeriesSetPage(
 		const [description, [, index]] = await Promise.all([
 			descriptionRead,
 			independent,
+			loadDraft(project, network),
 		]);
 		if (attribute === undefined) {
 			return;

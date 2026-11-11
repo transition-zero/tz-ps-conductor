@@ -14,7 +14,7 @@ import { describe, expect, test } from "vitest";
 import {
 	readSeriesDraft,
 	writeSeriesDraft,
-} from "#/features/series/series-draft-store";
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {

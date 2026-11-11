@@ -21,6 +21,11 @@ import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/
 import { cn } from "cn";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import {
+	editSeriesDraft,
+	readSeriesDraft,
+	useSeriesDraft,
+} from "#/features/components/draft/store";
 import { displayValue } from "#/features/components/format-value";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { typeMaps } from "#/features/components/type-label";
@@ -86,11 +91,6 @@ import {
 	withoutSeries,
 } from "./series-draft";
 import { SaveSeriesDraftDialog } from "./series-draft-bar";
-import {
-	editSeriesDraft,
-	readSeriesDraft,
-	useSeriesDraft,
-} from "./series-draft-store";
 import { CellProblems, RangeTools } from "./series-grid-tools";
 import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";

@@ -11,6 +11,11 @@ import {
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { http } from "msw";
 import { expect, test } from "vitest";
+import {
+	forgetLoadedDrafts,
+	loadSeriesDraft,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { directory, drop, fakeFile } from "#/test/drop";
 import { tree } from "#/test/explorer";
@@ -32,11 +37,6 @@ import {
 } from "#/test/render";
 import { arrangeSeries, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
-import {
-	forgetLoadedSeriesDrafts,
-	loadSeriesDraft,
-	writeSeriesDraft,
-} from "../series/series-draft-store";
 
 const BASE = network("Iberia 2035", "iberia-base");
 const OTHER = network("Iberia 2035", "iberia-highvre");
@@ -430,7 +430,7 @@ test("a series draft moved by a rename is still there after a reload", async () 
 
 	// Act
 	unmount();
-	forgetLoadedSeriesDrafts();
+	forgetLoadedDrafts();
 	await renderWithRouter({ initialLocation: SERIES_PAGE });
 
 	// Assert

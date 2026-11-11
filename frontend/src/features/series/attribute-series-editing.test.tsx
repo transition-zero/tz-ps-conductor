@@ -2,6 +2,10 @@ import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/comp
 import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
+import {
+	forgetLoadedDrafts,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { component, componentPage, network } from "#/test/fixtures";
 import {
@@ -27,10 +31,6 @@ import {
 } from "#/test/series";
 import { server } from "#/test/server";
 import { startUserpilot } from "#/test/usage-events";
-import {
-	forgetLoadedSeriesDrafts,
-	writeSeriesDraft,
-} from "./series-draft-store";
 
 const PAGE =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p_max_pu";
@@ -122,7 +122,7 @@ test("an edit is kept in the series draft and survives a reload", async () => {
 	await editCell(1, "ES1-solar", "0.5");
 	expect(await screen.findByText("1 cell edited")).toBeInTheDocument();
 	unmount();
-	forgetLoadedSeriesDrafts();
+	forgetLoadedDrafts();
 	await renderPage();
 
 	// Assert
@@ -149,11 +149,11 @@ test("when the browser refuses to store the draft, a warning says once that a re
 
 	// Assert
 	expect(
-		await screen.findByText("This browser would not store your edits."),
+		await screen.findByText("This browser would not store your draft."),
 	).toBeInTheDocument();
 	expect(
 		screen.getAllByText(
-			"They are kept in this tab only and will be lost if the page reloads. Save them soon.",
+			"It is kept in this tab only and will be lost if the page reloads. Save it soon.",
 		),
 	).toHaveLength(1);
 	expect(screen.getByText("2 cells edited")).toBeInTheDocument();
@@ -172,7 +172,7 @@ test("when the browser aborts the write at commit, the warning says a reload los
 
 	// Assert
 	expect(
-		await screen.findByText("This browser would not store your edits."),
+		await screen.findByText("This browser would not store your draft."),
 	).toBeInTheDocument();
 });
 

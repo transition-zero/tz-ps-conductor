@@ -1,13 +1,13 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import { useUndoHistory } from "#/features/components/undo-history";
-import { type CellRange, cellsOf, type PastedCell } from "#/lib/data-grid";
-import { type Column, type TimestepRow, valueColumns } from "./series-cells";
-import { type CellEdit, type SeriesDraft, withEdits } from "./series-draft";
 import {
 	editSeriesDraft,
 	readSeriesDraft,
 	writeSeriesDraft,
-} from "./series-draft-store";
+} from "#/features/components/draft/store";
+import { useUndoHistory } from "#/features/components/undo-history";
+import { type CellRange, cellsOf, type PastedCell } from "#/lib/data-grid";
+import { type Column, type TimestepRow, valueColumns } from "./series-cells";
+import { type CellEdit, type SeriesDraft, withEdits } from "./series-draft";
 
 export function useSeriesCellEditing({
 	project,

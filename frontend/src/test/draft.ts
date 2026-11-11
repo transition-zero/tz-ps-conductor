@@ -1,7 +1,13 @@
-import { draftKey } from "#/features/components/draft/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	readDraft,
+} from "#/features/components/draft/store";
+import { storeInIndexedDb } from "./indexed-db";
 
 type Place = { project?: string; network?: string };
 
+// As a page that was open before would have left it.
 export function storeDraft(
 	entries: unknown[],
 	{
@@ -10,16 +16,31 @@ export function storeDraft(
 		baseVersion = "v-8",
 	}: Place & { baseVersion?: string } = {},
 ) {
-	localStorage.setItem(
-		draftKey(project, network),
-		JSON.stringify({ baseVersion, entries }),
-	);
+	storeInIndexedDb("composer", DRAFT_STORE, draftKey(project, network), {
+		baseVersion,
+		entries,
+		series: {},
+	});
 }
 
+// As another tab writes it, and tells this one.
+export function storeDraftFromAnotherTab(
+	entries: unknown[],
+	place: Place & { baseVersion?: string } = {},
+) {
+	storeDraft(entries, place);
+	const channel = new BroadcastChannel("composer.drafts");
+	channel.postMessage(
+		draftKey(place.project ?? "Iberia 2035", place.network ?? "iberia-base"),
+	);
+	channel.close();
+}
+
+// The component draft this tab holds, as plain JSON.
 export function storedDraft({
 	project = "Iberia 2035",
 	network = "iberia-base",
 }: Place = {}) {
-	const raw = localStorage.getItem(draftKey(project, network));
-	return raw === null ? null : JSON.parse(raw);
+	const draft = readDraft(project, network);
+	return draft === undefined ? null : JSON.parse(JSON.stringify(draft));
 }

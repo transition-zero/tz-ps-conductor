@@ -98,7 +98,7 @@ test("a column header says how many series it holds, and links to that attribute
 	const header = within(
 		await screen.findByTestId(gridTestId.headerCell("p_max_pu")),
 	);
-	expect(header.getByRole("link", { name: "2 series" })).toHaveAttribute(
+	expect(await header.findByRole("link", { name: "2 series" })).toHaveAttribute(
 		"href",
 		`${SERIES_PAGE}?attribute=p_max_pu`,
 	);
@@ -119,7 +119,7 @@ test("the series link in a column header takes Tab and Enter from the header cel
 	const { router } = await renderComponentGrid();
 	const user = userEvent.setup();
 	const cell = await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
-	const link = within(cell).getByRole("link", { name: "2 series" });
+	const link = await within(cell).findByRole("link", { name: "2 series" });
 	cell.focus();
 
 	// Act
@@ -155,7 +155,7 @@ test.each([
 		await renderComponentGrid();
 		const user = userEvent.setup();
 		const cell = await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
-		const link = within(cell).getByRole("link", { name: "2 series" });
+		const link = await within(cell).findByRole("link", { name: "2 series" });
 
 		// Act
 		if (modifier !== undefined) {
@@ -180,7 +180,9 @@ test("a header with one series says so in the singular", async () => {
 	const header = within(
 		await screen.findByTestId(gridTestId.headerCell("p_max_pu")),
 	);
-	expect(header.getByRole("link", { name: "1 series" })).toBeInTheDocument();
+	expect(
+		await header.findByRole("link", { name: "1 series" }),
+	).toBeInTheDocument();
 });
 
 test("Edit series opens the series page of the first attribute holding a series", async () => {

@@ -180,6 +180,25 @@ series without the cost of 8,760 text cells, and keeps the bad-cell flow.
 
 **Decided:** B, text cells over an optional numeric series, with a cap on the numeric part, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1095#issuecomment-6780806951).
 
+**Measured in sub-issue 3** (2026-11-11), in Electron 45 (Chromium 156), with one hourly
+year of 8,760 values, each a random value with six decimals:
+
+| Held as | In the tab's memory | In IndexedDB | As JSON |
+| --- | --- | --- | --- |
+| Text cells | 215 KB (about 25 bytes a cell) | 90 KB (about 10 bytes a cell) | 156 K characters |
+| One `Float64Array` | 70 KB (8 bytes a value) | 71 KB | not stored as JSON |
+
+- Undo: 20 snapshots of a draft of ten such series, one series edited each time, held
+  58 MB when each edit cloned the whole draft and 1.6 MB when it copies only the edited
+  series (measured in Node 26, the same V8). The store now copies only the edited series.
+- `IMPORT_CAP`, 20 million values, would be about 490 MB of the tab's memory as text cells,
+  and 160 MB as numbers.
+- localStorage in that Electron took about 51 million characters before it refused a
+  write, not the 5 MB estimated above; the draft no longer uses it.
+- The cap, `DRAFT_VALUE_CAP` in `frontend/src/features/components/draft/store.ts`, is 2
+  million values across the draft, text cells and numbers together: about 50 MB of memory
+  as text and 16 MB as numbers. A draft that passes it warns once and is still kept.
+
 ### 4. One version per save, or an ordered pair — **Decided**
 
 - **Option A: one version.** One request writes the component operations and the series

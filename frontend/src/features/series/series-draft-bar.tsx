@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import { useState } from "react";
 import { toast } from "sonner";
+import { writeSeriesDraft } from "#/features/components/draft/store";
 import { type TypeNames, typeNameOf } from "#/features/components/type-label";
 import {
 	UndoButton,
@@ -32,7 +33,6 @@ import {
 	draftVersionText,
 	seriesGroups,
 } from "./series-draft-save";
-import { writeSeriesDraft } from "./series-draft-store";
 import {
 	SaveFooter,
 	SaveProblems,

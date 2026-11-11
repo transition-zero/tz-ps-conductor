@@ -1,5 +1,9 @@
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import {
+	readSeriesDraft,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { screen, userEvent, waitFor, within } from "#/test/render";
 import {
@@ -12,7 +16,6 @@ import {
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
-import { readSeriesDraft, writeSeriesDraft } from "./series-draft-store";
 
 const cell = (row: number) =>
 	screen.findByTestId(gridTestId.cell(String(row), "ES1-solar"));

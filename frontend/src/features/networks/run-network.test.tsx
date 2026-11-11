@@ -16,8 +16,10 @@ import {
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { writeDraft } from "#/features/components/draft/store";
-import { writeSeriesDraft } from "#/features/series/series-draft-store";
+import {
+	writeDraft,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
