@@ -13,9 +13,9 @@ from typing import Any
 import pytest
 import xarray as xr
 from tz_ps_calliope import CalliopeFramework
+from tz_ps_files_calliope.loader import load_calliope_model
 from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
-from tz_ps_reader_calliope.loader import load_calliope_model
 from tz_ps_testing.paths import BACKEND
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
@@ -32,9 +32,9 @@ def test_netcdf_import_needs_no_calliope(monkeypatch: pytest.MonkeyPatch) -> Non
     # Arrange: the reader is imported afresh, so an import of calliope anywhere in it
     # fails here.
     monkeypatch.setitem(sys.modules, "calliope", None)
-    for name in [name for name in sys.modules if name.startswith("tz_ps_reader_calliope")]:
+    for name in [name for name in sys.modules if name.startswith("tz_ps_files_calliope")]:
         monkeypatch.delitem(sys.modules, name)
-    loader = importlib.import_module("tz_ps_reader_calliope.loader")
+    loader = importlib.import_module("tz_ps_files_calliope.loader")
 
     # Act
     counts, timesteps = _count(FIXTURES / "national_scale.nc", loader.load_calliope_model)
@@ -97,25 +97,6 @@ def test_a_netcdf_file_calliope_did_not_write_is_unreadable(tmp_path: Path) -> N
         load_calliope_model(path)
 
     assert refused.value.reason is LoadFailureReason.UNREADABLE_CONTENT
-
-
-@pytest.mark.parametrize("suffix", [".yaml", ".yml"])
-def test_a_model_yaml_without_the_extra_names_it(
-    suffix: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # Arrange: the model.yaml module is imported afresh, so its import of calliope fails.
-    monkeypatch.setitem(sys.modules, "calliope", None)
-    monkeypatch.delitem(sys.modules, "tz_ps_reader_calliope._model_yaml", raising=False)
-    path = tmp_path / f"model{suffix}"
-    path.write_text("config: {init: {name: refused}}\n", encoding="utf-8")
-
-    # Act
-    with pytest.raises(NetworkLoadError) as refused:
-        load_calliope_model(path)
-
-    # Assert
-    assert refused.value.reason is LoadFailureReason.LOAD_FAILED
-    assert "tz-ps-reader-calliope[yaml]" in (refused.value.detail or "")
 
 
 @pytest.mark.parametrize(

@@ -16,7 +16,7 @@ from tz_ps_calliope.rules import GLOBAL_NAME
 from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
-from tz_ps_reader_calliope._representable import (
+from tz_ps_files_calliope._representable import (
     DERIVED_INPUTS,
     list_undeclared_inputs,
     validate_config,

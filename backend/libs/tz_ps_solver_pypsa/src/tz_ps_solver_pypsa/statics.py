@@ -1,9 +1,3 @@
-"""NetworkModel <-> pypsa.Network conversion: build the problem, read the solution back.
-
-Typed against the real pypsa API (this package owns the pypsa runtime), unlike the
-duck-typed importer in tz_ps_pypsa.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
@@ -28,48 +22,6 @@ from tz_ps_solver_support import (
     SolvedParameter,
     build_output_document,
 )
-
-
-def build_pypsa_network(model: NetworkModel) -> pypsa.Network:
-    """Build a pypsa.Network from the canonical NetworkModel (the inverse of import)."""
-    network = pypsa.Network()
-    network.name = model.name
-    if model.timesteps:
-        # Before the components: pypsa aligns a series input against the snapshots the
-        # network holds when the component is added, and invents one when it has none.
-        network.set_snapshots(list(model.timesteps))
-    for component in model.components:
-        # metadata is a dynamic attribute bag; pypsa.add types each field individually.
-        network.add(component.component_type, component.name, **_build_pypsa_arguments(component))
-    return network
-
-
-def _build_pypsa_arguments(component: ComponentModel) -> dict[str, Any]:
-    inputs: dict[str, Any] = dict(component.metadata)
-    for parameter in component.parameters:
-        inputs[parameter.attribute] = _build_pypsa_value(parameter)
-    return inputs
-
-
-def _build_pypsa_value(parameter: Parameter) -> Any:
-    """One parameter in the form `pypsa.Network.add` reads it back as.
-
-    A curve must go as a mapping. Sent as a list of its y values, pypsa reads it
-    as a per-timestep series on a curve-capable attribute: it stores the numbers
-    in the dynamic frame, `has_piecewise` stays False, and the solve answers on
-    numbers that meant breakpoints.
-    """
-    match parameter.value_kind:
-        case ValueKind.CONSTANT:
-            return float(parameter.values[0])
-        case ValueKind.SERIES:
-            return parameter.values
-        case ValueKind.CURVE:
-            return dict(zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True))
-        case _:
-            # Matched on the kind rather than defaulting to a series, so a kind
-            # added later fails here instead of being silently mis-read.
-            raise ValueError(f"no export for value kind {parameter.value_kind!r}")
 
 
 @dataclass(frozen=True)

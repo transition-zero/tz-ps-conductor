@@ -17,8 +17,8 @@ NBSP = "\xa0"
 
 
 def _import(network: Any, tmp_path: Path) -> NetworkModel:
+    from tz_ps_files_pypsa.loader import load_pypsa_network
     from tz_ps_pypsa.statics import import_pypsa_network
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
 
     path = tmp_path / "network.nc"
     network.export_to_netcdf(path)

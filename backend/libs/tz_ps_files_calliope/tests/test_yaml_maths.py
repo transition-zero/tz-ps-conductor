@@ -8,7 +8,7 @@ from typing import Any
 import pandas as pd
 import yaml
 from tz_ps_calliope import CalliopeFramework
-from tz_ps_reader_calliope.loader import load_calliope_model
+from tz_ps_files_calliope.loader import load_calliope_model
 
 _EXTRA_A = {"parameters": {"extra_a_factor": {"default": 1, "title": "Read by extra_a."}}}
 _EXTRA_B = {"parameters": {"extra_b_factor": {"default": 2, "title": "Read by extra_b."}}}

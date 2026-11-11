@@ -361,7 +361,7 @@ def test_the_composer_works_with_no_framework_installed(tmp_path: Path) -> None:
         import importlib.abc
 
         class _Uninstalled(importlib.abc.MetaPathFinder):
-            refused = {"tz_ps_pypsa", "tz_ps_reader_pypsa", "tz_ps_solver_pypsa"}
+            refused = {"tz_ps_pypsa", "tz_ps_files_pypsa", "tz_ps_solver_pypsa"}
 
             def find_spec(self, name, path=None, target=None):
                 if name.partition(".")[0] in self.refused:

@@ -5,8 +5,8 @@ from typing import Any
 import pandas as pd
 import xarray as xr
 from tz_ps_calliope import CalliopeFramework
+from tz_ps_files_calliope.loader import load_calliope_model
 from tz_ps_models.component import ComponentKey
-from tz_ps_reader_calliope.loader import load_calliope_model
 
 
 def _with_aware_timesteps(inputs: xr.Dataset) -> xr.Dataset:

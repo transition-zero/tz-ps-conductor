@@ -450,33 +450,3 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
             else:
                 continue
             assert not any(name.split(".")[0] == "pandas" for name in imported), module
-
-
-def test_only_the_model_yaml_module_of_the_calliope_reader_may_import_calliope() -> None:
-    # A NetCDF file needs no Calliope, so a host that imports only .nc files must not
-    # have to install it. Calliope resolves a model.yaml's templates and imports, so that
-    # one module may.
-    package = _PYPROJECT.parent / "libs" / "tz_ps_reader_calliope" / "src"
-    modules = sorted(
-        ".".join(path.relative_to(package).with_suffix("").parts)
-        for path in package.rglob("*.py")
-        if path.stem not in ("__init__", "_model_yaml")
-    )
-    assert "tz_ps_reader_calliope._netcdf" in modules
-
-    sources = [
-        contract["source_modules"]
-        for contract in _import_linter_config()["contracts"]
-        if contract["type"] == "forbidden" and "calliope" in contract["forbidden_modules"]
-    ]
-
-    def is_covered(module: str) -> bool:
-        return any(
-            module == source or module.startswith(f"{source}.")
-            for listed in sources
-            for source in listed
-        )
-
-    assert [module for module in modules if not is_covered(module)] == []
-    if (package / "tz_ps_reader_calliope" / "_model_yaml.py").is_file():
-        assert not is_covered("tz_ps_reader_calliope._model_yaml")

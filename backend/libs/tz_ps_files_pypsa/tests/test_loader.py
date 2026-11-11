@@ -68,7 +68,7 @@ def _without_the_pypsa_version(source: Path, destination: Path) -> Path:
 
 
 def test_a_missing_path_is_file_not_found(tmp_path: Path) -> None:
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
+    from tz_ps_files_pypsa.loader import load_pypsa_network
 
     with pytest.raises(NetworkLoadError) as caught:
         load_pypsa_network(tmp_path / "nope.nc")
@@ -80,7 +80,7 @@ def test_a_missing_path_is_file_not_found(tmp_path: Path) -> None:
 def test_a_path_whose_parent_is_a_file_is_file_not_found(tmp_path: Path) -> None:
     # The ordinary way into the unclassified branch, kept out of it deliberately:
     # the file genuinely does not exist, the path just fails to resolve.
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
+    from tz_ps_files_pypsa.loader import load_pypsa_network
 
     not_a_directory = tmp_path / "plain.txt"
     not_a_directory.write_text("x")
@@ -92,7 +92,7 @@ def test_a_path_whose_parent_is_a_file_is_file_not_found(tmp_path: Path) -> None
 
 
 def test_a_directory_is_refused_without_being_opened(tmp_path: Path, monkeypatch: Any) -> None:
-    from tz_ps_reader_pypsa import loader
+    from tz_ps_files_pypsa import loader
     from tz_ps_reader_support import _opening
 
     directory = tmp_path / "adir.nc"
@@ -109,7 +109,7 @@ def test_a_directory_is_refused_without_being_opened(tmp_path: Path, monkeypatch
 def test_a_remote_url_is_refused_without_being_fetched(monkeypatch: Any) -> None:
     # The reader would fetch a URL handed to it, so the refusal has to happen before
     # the call rather than by classifying what comes back from it.
-    from tz_ps_reader_pypsa import loader
+    from tz_ps_files_pypsa import loader
     from tz_ps_reader_support import _opening
 
     monkeypatch.setattr(_opening, "_open_xarray_dataset", _must_not_be_called)
@@ -126,7 +126,7 @@ def test_permission_denied_is_classified(a_pypsa_file: Path, monkeypatch: Any) -
     # containerised CI commonly runs as root, root ignores the read bit, and the
     # test would pass without reproducing the condition. What is under test is the
     # classification, not the operating system's enforcement.
-    from tz_ps_reader_pypsa import loader
+    from tz_ps_files_pypsa import loader
     from tz_ps_reader_support import _opening
 
     monkeypatch.setattr(_opening, "_open_xarray_dataset", _raising(PermissionError(13, "denied")))
@@ -139,7 +139,7 @@ def test_permission_denied_is_classified(a_pypsa_file: Path, monkeypatch: Any) -
 
 
 def test_bytes_that_are_not_netcdf_are_unreadable_content(tmp_path: Path) -> None:
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
+    from tz_ps_files_pypsa.loader import load_pypsa_network
 
     junk = tmp_path / "junk.nc"
     junk.write_bytes(b"not netcdf at all")
@@ -152,7 +152,7 @@ def test_bytes_that_are_not_netcdf_are_unreadable_content(tmp_path: Path) -> Non
 
 
 def test_a_zero_byte_file_is_unreadable_content(tmp_path: Path) -> None:
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
+    from tz_ps_files_pypsa.loader import load_pypsa_network
 
     empty = tmp_path / "empty.nc"
     empty.write_bytes(b"")
@@ -169,7 +169,7 @@ def test_an_unclassified_reader_failure_names_its_type(
     # The catch-all means "the load call failed for a reason not otherwise
     # classified", so the detail carries the type name - the difference between a
     # debuggable unknown and an opaque one.
-    from tz_ps_reader_pypsa import loader
+    from tz_ps_files_pypsa import loader
     from tz_ps_reader_support import _opening
 
     monkeypatch.setattr(_opening, "_open_xarray_dataset", _raising(RecursionError("too deep")))
@@ -188,7 +188,7 @@ def test_a_foreign_netcdf_is_refused_as_not_pypsa(tmp_path: Path) -> None:
     # model and no signal.
     import numpy as np
     import xarray as xr
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
+    from tz_ps_files_pypsa.loader import load_pypsa_network
 
     foreign = tmp_path / "foreign.nc"
     xr.Dataset({"temperature": ("t", np.arange(5.0))}).to_netcdf(foreign)
@@ -205,7 +205,7 @@ def test_an_empty_but_genuine_pypsa_file_loads(tmp_path: Path) -> None:
     # indistinguishable from a foreign file by content alone - the version
     # attribute is the only thing that separates them.
     import pypsa
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
+    from tz_ps_files_pypsa.loader import load_pypsa_network
 
     path = tmp_path / "empty.nc"
     pypsa.Network().export_to_netcdf(path)
@@ -222,7 +222,7 @@ def test_a_file_with_no_version_attribute_but_real_content_loads(
     # The refusal is about a silently empty import, not about provenance. A file
     # with components in it causes no such harm whatever it claims, and refusing
     # it would answer issue #94's open question here rather than where it belongs.
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
+    from tz_ps_files_pypsa.loader import load_pypsa_network
 
     stripped = _without_the_pypsa_version(a_pypsa_file, tmp_path / "stripped.nc")
 
@@ -259,7 +259,7 @@ class TestAnythingTheReaderWouldFetch:
         ],
     )
     def test_it_is_refused_before_anything_is_opened(self, url: str) -> None:
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
+        from tz_ps_files_pypsa.loader import load_pypsa_network
 
         with pytest.raises(NetworkLoadError) as raised:
             load_pypsa_network(url)
@@ -267,7 +267,7 @@ class TestAnythingTheReaderWouldFetch:
         assert raised.value.reason is LoadFailureReason.NOT_A_FILE
 
     def test_a_local_path_with_a_colon_is_still_not_a_url(self, tmp_path: Path) -> None:
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
+        from tz_ps_files_pypsa.loader import load_pypsa_network
 
         with pytest.raises(NetworkLoadError) as raised:
             load_pypsa_network(str(tmp_path / "scenario:a.nc"))
@@ -285,7 +285,7 @@ def test_a_type_row_holding_only_defaults_survives_the_catalogue(tmp_path: Path)
     at a component the network does not hold.
     """
     import pypsa
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
+    from tz_ps_files_pypsa.loader import load_pypsa_network
 
     network = pypsa.Network()
     network.add("Bus", ["a", "b"], v_nom=380.0)
@@ -311,7 +311,7 @@ class TestTheReasonKeepsWhatWentWrong:
     def test_a_file_that_will_not_decode_says_what_would_not_decode(self, tmp_path: Path) -> None:
         import numpy as np
         import xarray as xr
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
+        from tz_ps_files_pypsa.loader import load_pypsa_network
 
         # A structurally valid NetCDF whose time units xarray refuses: the file is fine,
         # the reader cannot read it, and only the message distinguishes the two.
@@ -360,7 +360,7 @@ class TestAGroupTheRegistryDoesNotName:
 
     @requires_pypsa
     def test_the_group_is_carried_rather_than_dropped(self, tmp_path: Path) -> None:
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
+        from tz_ps_files_pypsa.loader import load_pypsa_network
 
         network = load_pypsa_network(self._with_an_unknown_group(tmp_path))
 
@@ -369,8 +369,8 @@ class TestAGroupTheRegistryDoesNotName:
 
     @requires_pypsa
     def test_its_values_survive_the_import(self, tmp_path: Path) -> None:
+        from tz_ps_files_pypsa.loader import load_pypsa_network
         from tz_ps_pypsa.statics import import_pypsa_network
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
 
         path = self._with_an_unknown_group(tmp_path)
         model = import_pypsa_network(load_pypsa_network(path))
@@ -384,7 +384,7 @@ class TestAGroupTheRegistryDoesNotName:
         # `generators_t_p_max_pu_i` ends the same way a component index does and is the
         # column index of a per-timestep frame, not a collection of components.
         import pypsa
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
+        from tz_ps_files_pypsa.loader import load_pypsa_network
 
         network = pypsa.Network()
         _with_snapshots(network, range(3))
@@ -411,8 +411,8 @@ class TestWhichTypeRowWinsANameClash:
     @requires_pypsa
     def test_the_edited_row_is_the_one_kept(self) -> None:
         import pandas as pd
+        from tz_ps_files_pypsa._projection import _build_over_the_shipped_catalogue
         from tz_ps_pypsa.registry import build_standard_type_table
-        from tz_ps_reader_pypsa._projection import _build_over_the_shipped_catalogue
 
         shipped = build_standard_type_table("LineType")
         clashing = str(shipped.index[0])
@@ -425,8 +425,8 @@ class TestWhichTypeRowWinsANameClash:
     @requires_pypsa
     def test_the_rows_the_file_left_out_are_still_there(self) -> None:
         import pandas as pd
+        from tz_ps_files_pypsa._projection import _build_over_the_shipped_catalogue
         from tz_ps_pypsa.registry import build_standard_type_table
-        from tz_ps_reader_pypsa._projection import _build_over_the_shipped_catalogue
 
         shipped = build_standard_type_table("LineType")
         edited = pd.DataFrame({"r_per_length": [999.0]}, index=pd.Index([str(shipped.index[0])]))
@@ -453,7 +453,7 @@ def test_the_timestep_label_names_are_the_ones_the_framework_uses() -> None:
     """
     import pandas as pd
     import pypsa
-    from tz_ps_reader_pypsa._projection import _SNAPSHOT_LABELS
+    from tz_ps_files_pypsa._projection import _SNAPSHOT_LABELS
 
     flat = pypsa.Network()
     _with_snapshots(flat, pd.date_range("2030-01-01", periods=2, freq="h"))
@@ -503,7 +503,7 @@ class TestWhichVariablesAreTheTimestepLabels:
 
     @requires_pypsa
     def test_an_unknown_weighting_does_not_become_an_index_level(self, tmp_path: Path) -> None:
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
+        from tz_ps_files_pypsa.loader import load_pypsa_network
 
         snapshots = load_pypsa_network(self._with_one_weightings_column(tmp_path)).snapshots
 
@@ -511,7 +511,7 @@ class TestWhichVariablesAreTheTimestepLabels:
 
     @requires_pypsa
     def test_the_timesteps_are_still_the_labels_the_file_holds(self, tmp_path: Path) -> None:
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
+        from tz_ps_files_pypsa.loader import load_pypsa_network
 
         snapshots = load_pypsa_network(self._with_one_weightings_column(tmp_path)).snapshots
 
@@ -559,7 +559,7 @@ class TestIdentifiersWrittenAsCharacterArrays:
 
     @requires_pypsa
     def test_a_name_is_the_text_not_its_repr(self, tmp_path: Path) -> None:
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
+        from tz_ps_files_pypsa.loader import load_pypsa_network
 
         path = self._file_with_character_identifiers(tmp_path)
 
@@ -574,8 +574,8 @@ class TestIdentifiersWrittenAsCharacterArrays:
 
     @requires_pypsa
     def test_a_reference_still_finds_the_component_it_names(self, tmp_path: Path) -> None:
+        from tz_ps_files_pypsa.loader import load_pypsa_network
         from tz_ps_pypsa.statics import import_pypsa_network
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
 
         path = self._file_with_character_identifiers(tmp_path)
         model = import_pypsa_network(load_pypsa_network(path))
@@ -588,8 +588,8 @@ class TestIdentifiersWrittenAsCharacterArrays:
     @requires_pypsa
     def test_it_reads_the_same_as_the_framework_does(self, tmp_path: Path) -> None:
         import pypsa
+        from tz_ps_files_pypsa.loader import load_pypsa_network
         from tz_ps_pypsa.statics import import_pypsa_network
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
 
         path = self._file_with_character_identifiers(tmp_path)
 
@@ -607,9 +607,9 @@ WRITTEN_BY_PYPSA_1_4_0 = Path(__file__).parent / "fixtures" / "written_by_pypsa_
 @requires_pypsa
 def test_a_file_written_by_pypsa_1_4_0_imports_its_start_up_cost_series() -> None:
     import xarray as xr
+    from tz_ps_files_pypsa.loader import load_pypsa_network
     from tz_ps_models import ComponentKey
     from tz_ps_pypsa.statics import import_pypsa_network
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
 
     with xr.open_dataset(WRITTEN_BY_PYPSA_1_4_0) as dataset:
         assert dataset.attrs["network_pypsa_version"] == "1.4.0"
