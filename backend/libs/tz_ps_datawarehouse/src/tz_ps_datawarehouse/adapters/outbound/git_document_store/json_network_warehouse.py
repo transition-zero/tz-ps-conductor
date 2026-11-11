@@ -97,6 +97,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
+    ChangedInputsReader,
+    build_document_with_changed_inputs,
     build_solved_document,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
@@ -164,6 +166,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    InputsChange,
     NetworkWarehouse,
     SeriesChange,
     SeriesWriteResult,
@@ -656,6 +659,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         content = new.content
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
+        if isinstance(content, InputsChange):
+            return build_document_with_changed_inputs(parent, read_topology(content.handover))
         if isinstance(content, DerivedValuesChange):
             return build_document_with_derived_values(parent, content.derived_values)
         # A series change is an edit, so it clears the last solve as every other edit does.
@@ -678,6 +683,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             return ParquetSeriesReader(
                 content.handover.series, self._limits, self._max_inline_length
             )
+        if isinstance(content, InputsChange):
+            return ChangedInputsReader(
+                ParquetSeriesReader(content.handover.series, self._limits, self._max_inline_length),
+                str(document["framework_name"]),
+            )
         return None
 
     def _log_the_write(
@@ -696,7 +706,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 key.project,
             )
             return
-        if not isinstance(content, SolveResult):
+        if not isinstance(content, SolveResult | InputsChange):
             logger.info(
                 "updated network %r (project %r) to version %d",
                 key.name,

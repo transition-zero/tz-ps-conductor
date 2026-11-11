@@ -45,7 +45,10 @@ from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_document_with_kept_timesteps,
 )
-from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
+from tz_ps_datawarehouse.adapters.outbound._solved_document import (
+    build_document_with_changed_inputs,
+    build_solved_document,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import list_unchanged_series
 from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
@@ -83,6 +86,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    InputsChange,
     PutComponent,
     SeriesChange,
     SolveResult,
@@ -120,7 +124,10 @@ def write_staged_content(
 ) -> Staged | None:
     """Raises before anything is staged when a solve's status or a series' indexes are
     not valid."""
-    if isinstance(content, SolveResult) and content.handover is not None:
+    if isinstance(content, InputsChange) or (
+        isinstance(content, SolveResult) and content.handover is not None
+    ):
+        assert content.handover is not None
         return _write_staged_solve(
             attachment, key, content.handover, content.authored_by.attempt_id
         )
@@ -510,6 +517,36 @@ async def build_solved_change(
         copied_values=copied,
     )
     return change, _build_solved_fields(parent, request, solved)
+
+
+async def build_inputs_change(
+    connection: AsyncConnection, parent: VersionAt, request: UpdateRequest, staged: Staged
+) -> tuple[Change, VersionFields]:
+    """The parent less its outputs, with each input the solve wrote for a component the
+    parent holds in place of the parent's; a series in the parquet wins over one of the
+    same name in the topology."""
+    assert staged.topology is not None
+    framework_name = parent.row.framework_name
+    in_parent = await read_version_keys(connection, parent.lineage)
+    changed = build_document_with_changed_inputs(
+        _build_parent_skeleton(parent, in_parent), staged.topology
+    )
+    written = tuple(
+        key for key in _list_held_series(staged, in_parent) if not is_output(framework_name, key)
+    )
+    statics = {
+        key: value
+        for key, value in build_incoming_components_and_values(changed, {}).values.items()
+        if key not in written
+    }
+    replaced = in_parent.list_row_ids([*written, *statics])
+    change = Change(
+        added_values=statics,
+        removed_values=_build_removed_row_ids(in_parent.outputs, replaced),
+        copied_values=_build_staged_series(staged, written, framework_name),
+    )
+    fields = replace(_build_cleared_fields(parent, request), timesteps=tuple(changed["timesteps"]))
+    return change, fields
 
 
 def _list_held_series(staged: Staged, in_parent: VersionKeys) -> tuple[ValueKey, ...]:
