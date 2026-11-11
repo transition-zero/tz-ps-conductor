@@ -41,6 +41,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.config import STATE_DIRECTORY
+from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
     ComponentModel,
     CopiedFrom,
@@ -378,6 +379,53 @@ def test_the_repair_keeps_a_network_made_again_after_the_refs_it_read(
     assert index.read_version_shas() == {
         _build_segments(BASELINE): _read_current_sha(tmp_path, BASELINE)
     }
+
+
+def test_the_repair_adds_no_row_for_a_network_deleted_after_the_refs_it_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    with monkeypatch.context() as failing:
+        _fail_every_index_write(failing)
+        _add_network(warehouses, BASELINE)
+    _write_after_the_repair_reads_the_refs(
+        monkeypatch, lambda: warehouses.networks.delete(BASELINE)
+    )
+
+    # Act
+    warehouses.networks.update_index()
+
+    # Assert
+    assert NetworkIndex(_build_index_path(tmp_path)).read_total() == 0
+
+
+def _fail_the_root_commit_read_of(monkeypatch: pytest.MonkeyPatch, commit_sha: str) -> None:
+    read_root_commit = _git._read_root_commit
+
+    def fail_for_one_commit(root: Path, sha: str) -> str:
+        if sha == commit_sha:
+            raise GitCommandError(["rev-list"], 128, "fatal: bad object")
+        return read_root_commit(root, sha)
+
+    monkeypatch.setattr(_git, "_read_root_commit", fail_for_one_commit)
+
+
+def test_a_listing_leaves_out_a_network_whose_commit_git_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouses = _build_warehouses(tmp_path)
+    _add_network(warehouses, BASELINE)
+    _add_network(warehouses, NetworkKey("acme", "other"))
+    _fail_the_root_commit_read_of(monkeypatch, _move_current_with_plumbing(tmp_path, BASELINE))
+
+    # Act
+    page = warehouses.networks.list_summaries(NetworkOrder.NAME, limit=10)
+
+    # Assert
+    assert [summary.key for summary in page.items] == [NetworkKey("acme", "other")]
+    assert page.total == 1
 
 
 def test_a_project_rename_moves_its_networks_to_the_top(tmp_path: Path) -> None:

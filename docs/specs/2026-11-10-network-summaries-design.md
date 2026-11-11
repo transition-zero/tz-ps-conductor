@@ -272,6 +272,10 @@ The page check and the repair read the file before the refs. Each of their chang
 row holds only while that row still has the sha they read. A write-through that ran in
 between holds a newer version, so the check or the repair leaves its row as it is.
 
+A row that the repair adds had no row when the repair read the file. A delete that ran
+after the repair read the refs found no row to remove. So after its writes, the repair
+reads the refs again, and removes each added row whose ref git no longer holds.
+
 #### The refs
 
 The warehouse writes one ref for each version (`networks/<project>/<name>/versions/<sha>`)
@@ -378,7 +382,8 @@ that names the stored location. The network is also left out of its project's
 
 - On git, a blob that is not valid JSON raises `CorruptRecordError`, as a blob with a
   missing field does today. The first build and the repair leave the network out of the
-  index file.
+  index file. They do the same when git cannot read the version's blob or its first
+  commit, so one bad object does not make a listing answer 500.
 - On NON_VERSIONED, a network deleted during the scan is left out, as `list` already does.
 - PostgreSQL stores rows, not documents, so this case does not occur there.
 

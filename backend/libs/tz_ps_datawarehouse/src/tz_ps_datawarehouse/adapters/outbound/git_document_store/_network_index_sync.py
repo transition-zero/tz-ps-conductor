@@ -165,11 +165,27 @@ class CurrentNetworkIndex:
     def _save_stale(
         self, stale: list[_Stale], mirrored: Collection[NetworkSegments], held: _HeldShas
     ) -> None:
+        added: list[IndexedNetwork] = []
         for start in range(0, len(stale), _NETWORKS_PER_BATCH):
             batch = stale[start : start + _NETWORKS_PER_BATCH]
-            self._save_built_held_at(self._build_batch(batch, mirrored), held)
+            built = self._build_batch(batch, mirrored)
+            self._save_built_held_at(built, held)
+            added += _list_added(built, held)
             if len(stale) > _NETWORKS_PER_BATCH:
                 logger.info("indexed %d of %d networks", start + len(batch), len(stale))
+        self._delete_added_since_gone(added)
+
+    def _delete_added_since_gone(self, added: list[IndexedNetwork]) -> None:
+        """A delete between the ref read and the insert found no row to remove, so each
+        added row is checked against the refs again after the insert."""
+        if not added:
+            return
+        refs = _git.read_current_ref_dates(self._root)
+        for network in added:
+            if (network.project_segment, network.name_segment) not in refs:
+                self._index.delete_held_at(
+                    network.project_segment, network.name_segment, network.version_sha
+                )
 
     def _build_batch(
         self, batch: list[_Stale], mirrored: Collection[NetworkSegments]
@@ -233,10 +249,11 @@ class CurrentNetworkIndex:
             document = json.loads(
                 blob if blob is not None else self._reads.read_blob_at_path(sha, entry_name)
             )
-        except (CorruptRecordError, ValueError) as unreadable:
+            created_at = self._reads.read_root_commit_date(sha)
+        except (CorruptRecordError, GitCommandError, ValueError) as unreadable:
             self._log_left_out(stale, unreadable)
             return None
-        return self._build_indexed(stale, document, self._reads.read_root_commit_date(sha))
+        return self._build_indexed(stale, document, created_at)
 
     def _build_indexed(
         self, stale: _Stale, document: Any, created_at: datetime
@@ -279,6 +296,16 @@ def _list_stale(
     out_of_step: list[NetworkSegments], refs: Mapping[tuple[str, str], _git.CurrentRef]
 ) -> list[_Stale]:
     return [_Stale(segments, refs[segments]) for segments in out_of_step if segments in refs]
+
+
+def _list_added(
+    built: Mapping[NetworkSegments, IndexedNetwork | None], held: _HeldShas
+) -> list[IndexedNetwork]:
+    return [
+        network
+        for segments, network in built.items()
+        if network is not None and segments not in held
+    ]
 
 
 def _build_held_shas(rows: list[IndexedNetwork]) -> dict[tuple[str, str], str]:
