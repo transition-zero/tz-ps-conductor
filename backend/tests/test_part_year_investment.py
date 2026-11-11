@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 import tz_ps_pypsa
+from tz_ps_models import Framework, NetworkDocument, NetworkKey
 from tz_ps_models.errors import PartYearInvestmentWarning
 
 from tz_ps_composer import Network, Project
+from tz_ps_composer.dependencies import get_warehouse
 
 _TIMESTEPS = ["2030-01-01T00:00:00", "2030-01-01T03:00:00", "2030-01-01T06:00:00"]
 _WARNING = "investment costs are charged for 3 of the year's 8760 hours"
@@ -54,3 +58,46 @@ def test_a_slice_of_a_stored_network_that_invests_nothing_does_not_warn() -> Non
     with warnings.catch_warnings():
         warnings.simplefilter("error", PartYearInvestmentWarning)
         project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
+
+
+def test_a_slice_of_a_stored_network_decides_its_warning_before_the_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    project = Project.create("acme")
+    parent = project.save_network(_build_network("baseline"), title="create").version_id
+    networks = get_warehouse().networks
+    read = networks.get_document
+
+    def _read_only_the_parent(key: NetworkKey, **kwargs: Any) -> NetworkDocument:
+        if kwargs.get("version_id") != parent:
+            raise AssertionError("the slice read a version other than the one it cut")
+        return read(key, **kwargs)
+
+    monkeypatch.setattr(networks, "get_document", _read_only_the_parent)
+
+    # Act
+    with pytest.warns(PartYearInvestmentWarning, match=_WARNING):
+        project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
+
+
+def test_a_slice_of_a_network_whose_framework_has_no_objective_weighting_reads_no_document(
+    register_stub_framework: Callable[[str], Framework], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    register_stub_framework("acme-fw")
+    project = Project.create("acme")
+    network = Network("baseline", "acme-fw")
+    network.timesteps = _TIMESTEPS
+    project.save_network(network, title="create")
+    monkeypatch.setattr(get_warehouse().networks, "get_document", _refuse)
+
+    # Act
+    project.slice_timesteps("baseline", _TIMESTEPS[:1], title="slice")
+
+    # Assert
+    assert project.get_network_record("baseline").timesteps == tuple(_TIMESTEPS[:1])
+
+
+def _refuse(*args: object, **kwargs: object) -> Any:
+    raise AssertionError("the slice read the network's document")
