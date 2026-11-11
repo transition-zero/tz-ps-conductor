@@ -20,10 +20,11 @@ from tz_ps_models import (
 )
 from tz_ps_ports import ImportExecutor, NetworkLoadError
 
-from tz_ps_composer.dependencies import get_file_loader
+from tz_ps_composer.dependencies import get_network_file_formats
 from tz_ps_composer.errors import UnsupportedImportFileError
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
+from tz_ps_composer.network_file_formats import can_import_over_http, is_of_framework
 from tz_ps_composer.project import ProjectFactory
 
 logger = logging.getLogger(__name__)
@@ -162,12 +163,11 @@ def _validate_importable_file_name(file_name: str) -> None:
 
 def _validate_importable_framework(framework: str) -> None:
     Framework.validate_framework_name(framework)
-    try:
-        get_file_loader(framework)
-    except ImportError as missing:
-        raise UnknownFrameworkError(f"framework {framework!r} has no file reader installed") from (
-            missing
-        )
+    if not any(
+        can_import_over_http(file_format) and is_of_framework(file_format, framework)
+        for file_format in get_network_file_formats()
+    ):
+        raise UnknownFrameworkError(f"framework {framework!r} has no file reader installed")
 
 
 def _build_failure(

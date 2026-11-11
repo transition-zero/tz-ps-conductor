@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+import importlib
+import importlib.metadata
 import json
 import shutil
+import sys
+import textwrap
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,6 +19,7 @@ import pytest
 import tz_ps_testing.postgresql  # noqa: F401
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import WarehouseKind
+from tz_ps_ports import NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP
 
 from tests.steps.api_client import build_client, build_client_on
 from tests.steps.api_lifecycle import LifecycleContext, _body, _start
@@ -20,6 +28,102 @@ from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 CAPABILITIES_URL = "/api/capabilities"
+_EXAMPLE_PACKAGE = "example_file_formats"
+_READ = "    def read(self, path):\n        return path\n"
+_WRITE = "    def write(self, model, path):\n        return None\n"
+
+
+@dataclass
+class FileFormatPackageContext:
+    installed: list[Path] = field(default_factory=list)
+
+
+@pytest.fixture
+def file_format_package_context() -> Iterator[FileFormatPackageContext]:
+    context = FileFormatPackageContext()
+    yield context
+    # The module keeps the removed folder as its path, so a later test would read it.
+    sys.modules.pop(_EXAMPLE_PACKAGE, None)
+
+
+def _install_format_package(
+    context: FileFormatPackageContext,
+    site: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    file_format: str,
+    members: str,
+) -> None:
+    site.mkdir()
+    monkeypatch.syspath_prepend(str(site))
+    (site / f"{_EXAMPLE_PACKAGE}.py").write_text(
+        _build_format_class(file_format, members), encoding="utf-8"
+    )
+    metadata = site / f"{_EXAMPLE_PACKAGE}-1.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: {_EXAMPLE_PACKAGE}\nVersion: 1.0\n", encoding="utf-8"
+    )
+    (metadata / "entry_points.txt").write_text(
+        f"[{NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP}]\n{file_format} = {_EXAMPLE_PACKAGE}:Example\n",
+        encoding="utf-8",
+    )
+    importlib.invalidate_caches()
+    context.installed.append(site)
+
+
+def _build_format_class(file_format: str, members: str) -> str:
+    is_upload_safe = not file_format.endswith("-yaml")
+    extension = ".yaml" if file_format.endswith("-yaml") else ".nc"
+    header = textwrap.dedent(
+        f"""\
+        class Example:
+            format = {file_format!r}
+            framework = "Example"
+            title = "Example"
+            file_extension = {extension!r}
+            is_upload_safe = {is_upload_safe!r}
+        """
+    )
+    return header + members
+
+
+@given(
+    parsers.re(
+        r'an installed file package that advertises a format "(?P<file_format>[^"]+)" whose class '
+        r"(?P<ability>reads and writes|only reads|only reads files that are not safe to upload)$"
+    )
+)
+def _(
+    file_format_package_context: FileFormatPackageContext,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    file_format: str,
+    ability: str,
+) -> None:
+    members = _READ + _WRITE if ability == "reads and writes" else _READ
+    _install_format_package(
+        file_format_package_context, tmp_path / "site-packages", monkeypatch, file_format, members
+    )
+
+
+@given("an installation where no file package advertises a network file format")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = importlib.metadata.entry_points
+
+    def without_any_file_format(*, group: str) -> Any:
+        if group == NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP:
+            return importlib.metadata.EntryPoints()
+        return real(group=group)
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", without_any_file_format)
+
+
+@when("the file package is removed")
+def _(file_format_package_context: FileFormatPackageContext) -> None:
+    for site in file_format_package_context.installed:
+        shutil.rmtree(site)
+    sys.modules.pop(_EXAMPLE_PACKAGE, None)
+    importlib.invalidate_caches()
 
 
 @given("a running API whose config names no warehouse kind, on a machine without git")
@@ -132,3 +236,62 @@ def _(lifecycle_context: LifecycleContext, reason: str) -> None:
 @then(parsers.parse('the run measures detail is "{detail}"'))
 def _(lifecycle_context: LifecycleContext, detail: str) -> None:
     assert _body(lifecycle_context)["run_measures"]["detail"] == detail
+
+
+@then(parsers.parse('network files are available, because "{reason}"'))
+def _(lifecycle_context: LifecycleContext, reason: str) -> None:
+    files = _body(lifecycle_context)["network_files"]
+    assert (files["is_available"], files["reason"]) == (True, reason), files
+
+
+@then(parsers.parse('network files are not available, because "{reason}"'))
+def _(lifecycle_context: LifecycleContext, reason: str) -> None:
+    files = _body(lifecycle_context)["network_files"]
+    assert (files["is_available"], files["reason"], files["formats"]) == (False, reason, []), files
+
+
+@then(parsers.parse('the network files detail is "{detail}"'))
+def _(lifecycle_context: LifecycleContext, detail: str) -> None:
+    assert _body(lifecycle_context)["network_files"]["detail"] == detail
+
+
+@then(
+    parsers.parse(
+        'the network files list "{file_format}", titled "{title}", for framework "{framework}" '
+        'with the file extension "{extension}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    file_format: str,
+    title: str,
+    framework: str,
+    extension: str,
+) -> None:
+    listed = _find_listed_format(lifecycle_context, file_format)
+    described = (listed["title"], listed["framework"], listed["file_extension"])
+    assert described == (title, framework, extension), listed
+
+
+@then(
+    parsers.re(
+        r'the network file format "(?P<file_format>[^"]+)" can import and '
+        r"(?P<export>can|cannot) export$"
+    )
+)
+def _(lifecycle_context: LifecycleContext, file_format: str, export: str) -> None:
+    listed = _find_listed_format(lifecycle_context, file_format)
+    assert (listed["can_import"], listed["can_export"]) == (True, export == "can"), listed
+
+
+@then(parsers.parse('the network files do not list "{file_format}"'))
+def _(lifecycle_context: LifecycleContext, file_format: str) -> None:
+    listed = [entry["format"] for entry in _body(lifecycle_context)["network_files"]["formats"]]
+    assert file_format not in listed, listed
+
+
+def _find_listed_format(context: LifecycleContext, file_format: str) -> dict[str, Any]:
+    formats = _body(context)["network_files"]["formats"]
+    matches = [entry for entry in formats if entry["format"] == file_format]
+    assert len(matches) == 1, formats
+    return dict(matches[0])

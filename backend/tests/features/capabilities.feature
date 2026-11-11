@@ -84,3 +84,53 @@ Feature: What this server can do
     And the capabilities are read again with the ETag they were served
     Then the API answers 200
     And network history is not available, because "configured"
+
+  Scenario: The server lists the network file formats that the installed file packages advertise
+    Given a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the API answers 200
+    And network files are available, because "configured"
+    And the network files detail is "This server reads and writes these network files."
+    And the network files list "pypsa-netcdf", titled "PyPSA NetCDF", for framework "PyPSA" with the file extension ".nc"
+    And the network file format "pypsa-netcdf" can import and cannot export
+
+  @calliope
+  Scenario: The server lists the Calliope NetCDF format, and not the Calliope model.yaml, which it cannot import over HTTP
+    Given a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the API answers 200
+    And the network files list "calliope-netcdf", titled "Calliope NetCDF", for framework "Calliope" with the file extension ".nc"
+    And the network file format "calliope-netcdf" can import and cannot export
+    And the network files do not list "calliope-yaml"
+
+  Scenario: A format whose class reads and writes can import and export, until its package is removed
+    Given an installed file package that advertises a format "example-netcdf" whose class reads and writes
+    And a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the network file format "example-netcdf" can import and can export
+    When the file package is removed
+    And the server restarts against an empty versioned warehouse
+    And the capabilities are read again with the ETag they were served
+    Then the API answers 200
+    And the network files do not list "example-netcdf"
+
+  Scenario: A format whose class only reads can import and cannot export
+    Given an installed file package that advertises a format "example-netcdf" whose class only reads
+    And a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the network file format "example-netcdf" can import and cannot export
+
+  Scenario: A format whose class only reads files that are not safe to upload is not listed
+    Given an installed file package that advertises a format "example-yaml" whose class only reads files that are not safe to upload
+    And a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the API answers 200
+    And the network files do not list "example-yaml"
+
+  Scenario: A server with no file package reads and writes no network files
+    Given an installation where no file package advertises a network file format
+    And a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the API answers 200
+    And network files are not available, because "configured"
+    And the network files detail is "This server reads and writes no network files. Install a file package, such as the one the 'pypsa' extra installs."

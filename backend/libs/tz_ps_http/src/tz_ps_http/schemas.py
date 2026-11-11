@@ -729,9 +729,23 @@ class Capability(BaseModel):
     detail: str
 
 
+class NetworkFileFormat(BaseModel):
+    format: str
+    framework: str
+    title: str
+    file_extension: str
+    can_import: bool
+    can_export: bool
+
+
+class NetworkFilesCapability(Capability):
+    formats: list[NetworkFileFormat]
+
+
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
+    network_files: NetworkFilesCapability
 
 
 class NewerRelease(BaseModel):

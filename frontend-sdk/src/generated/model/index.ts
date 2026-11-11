@@ -188,6 +188,8 @@ export * from './networkConstraints.ts';
 export * from './networkCopy.ts';
 export * from './networkCreate.ts';
 export * from './networkDerivedValues.ts';
+export * from './networkFileFormat.ts';
+export * from './networkFilesCapability.ts';
 export * from './networkImport.ts';
 export * from './networkMetadata.ts';
 export * from './networkMethod.ts';

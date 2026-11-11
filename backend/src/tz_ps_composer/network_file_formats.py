@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import importlib.metadata
+import logging
+from collections.abc import Iterable
+
+from tz_ps_ports import (
+    NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP,
+    LoadFailureReason,
+    NetworkFileFormat,
+    NetworkFileReader,
+    NetworkFileWriter,
+    NetworkLoadError,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def discover_network_file_formats() -> tuple[NetworkFileFormat, ...]:
+    """Each advertised class that loads and is a ``NetworkFileFormat``, built once, in the
+    order of its slug. A class that does neither is logged and left out, so one broken
+    package does not hide the others."""
+    entry_points = importlib.metadata.entry_points(group=NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP)
+    loaded = (_load_format(entry_point) for entry_point in entry_points)
+    return tuple(sorted((found for found in loaded if found), key=lambda found: found.format))
+
+
+def _load_format(entry_point: importlib.metadata.EntryPoint) -> NetworkFileFormat | None:
+    try:
+        advertised = entry_point.load()()
+    except Exception:
+        logger.exception("skipping network file format %r", entry_point.name)
+        return None
+    if not isinstance(advertised, NetworkFileFormat):
+        logger.error(
+            "skipping network file format %r: %s is not a NetworkFileFormat",
+            entry_point.name,
+            entry_point.value,
+        )
+        return None
+    return advertised
+
+
+def can_import_over_http(file_format: NetworkFileFormat) -> bool:
+    return isinstance(file_format, NetworkFileReader) and file_format.is_upload_safe
+
+
+def can_export(file_format: NetworkFileFormat) -> bool:
+    return isinstance(file_format, NetworkFileWriter)
+
+
+def is_of_framework(file_format: NetworkFileFormat, framework_name: str) -> bool:
+    """Matched by tidied spelling, as ``Framework.get`` matches a framework name."""
+    return file_format.framework.strip().lower() == framework_name.strip().lower()
+
+
+def get_network_file_reader(
+    formats: Iterable[NetworkFileFormat], framework_name: str, file_extension: str
+) -> NetworkFileReader:
+    """Raises ``ImportError`` when no format reads the framework's files, and
+    ``NetworkLoadError`` when none of them reads this file extension."""
+    readers = [
+        found
+        for found in formats
+        if isinstance(found, NetworkFileReader) and is_of_framework(found, framework_name)
+    ]
+    if not readers:
+        raise ImportError(
+            f"no file importer is installed for framework {framework_name!r}; "
+            f"the '{framework_name}' extra installs it"
+        )
+    for reader in readers:
+        if reader.file_extension.lower() == file_extension.lower():
+            return reader
+    raise NetworkLoadError(
+        LoadFailureReason.UNREADABLE_CONTENT,
+        f"framework {framework_name!r} reads the file extensions "
+        f"{', '.join(reader.file_extension for reader in readers)}; "
+        f"the file extension {file_extension!r} is not one",
+    )
