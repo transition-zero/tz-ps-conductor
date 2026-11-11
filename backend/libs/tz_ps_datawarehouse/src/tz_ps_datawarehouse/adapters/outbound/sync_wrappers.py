@@ -59,6 +59,7 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    ComponentsChange,
     SeriesChange,
     SeriesWriteResult,
     VersionContent,
@@ -175,6 +176,7 @@ class SyncNetworkWarehouse:
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
@@ -183,6 +185,7 @@ class SyncNetworkWarehouse:
                 key,
                 change,
                 title,
+                components_change=components_change,
                 description=description,
                 expected_version_id=expected_version_id,
             )

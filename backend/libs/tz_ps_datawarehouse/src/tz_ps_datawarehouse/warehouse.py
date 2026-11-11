@@ -620,6 +620,7 @@ class NetworkWarehouse(Protocol):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
@@ -638,6 +639,15 @@ class NetworkWarehouse(Protocol):
         series names a component the network has not got, names an attribute the
         framework does not let carry a series, is not as long as the network's timesteps,
         or does not index those timesteps 0 to n-1.
+
+        ``components_change`` is applied to the current version first, as ``update``
+        applies one, and the two make one version. The series are then checked against,
+        and compared with, the document that change makes: a series names a component by
+        its name after the change, may name one the change puts, and is refused for one it
+        removes. A series the change carries under a renamed component's key is compared
+        and replaced under that key. A components change that removes, puts or describes
+        anything always writes a version; one that does none of these is no change. One
+        that does not fit raises ComponentsChangeRefusedError, before anything is written.
 
         ``expected_version_id`` guards the tip as ``update``'s does when a version is
         written. A change that changes nothing against the current version writes
@@ -1037,6 +1047,7 @@ class AsyncNetworkWarehouse(Protocol):
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult: ...
