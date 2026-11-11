@@ -64,8 +64,8 @@ pages that show history say so.
   found at the next start.
 - **Windows:** install [Git for Windows](https://gitforwindows.org).
 - **Any OS:** to name a git that is not on the PATH, set `git_path` under
-  `storage.warehouse_settings` in `~/tz-ps-composer/config.json`. The app moves an old
-  `storage.git_path` there when it reads the file. If the same file sets
+  `storage.warehouse_settings` in `~/tz-ps-composer/config.json`. At start, the app moves
+  an old `storage.git_path` there and saves the file. If the same file sets
   `storage.warehouse_kind` to `GIT` and no git runs, the app cannot start and says why.
 
 ### Updates

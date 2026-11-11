@@ -520,9 +520,10 @@ def _build_warehouse_storage_config() -> StorageConfig:
 
 
 def _is_git_fallback(storage: StorageConfig) -> bool:
+    """Settings that set nothing but their defaults, such as ``{}``, ask for no kind."""
     return (
         "warehouse_kind" not in storage.model_fields_set
-        and "warehouse_settings" not in storage.model_fields_set
+        and not storage.warehouse_settings.model_dump(exclude_defaults=True)
         and not datawarehouse.is_git_installed()
     )
 

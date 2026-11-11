@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -28,6 +29,19 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
     _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
+@given(
+    parsers.parse(
+        "a running API whose config names no warehouse kind and holds the warehouse settings "
+        "{settings}, on a machine without git"
+    )
+)
+def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, settings: str) -> None:
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name: None if name == "git" else which(name))
+    storage = {"warehouse_settings": json.loads(settings)}
+    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, storage))
 
 
 @given("a running API whose config names no warehouse kind, on a machine with git")

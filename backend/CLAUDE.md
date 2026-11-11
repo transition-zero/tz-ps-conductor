@@ -480,8 +480,8 @@ section keeps only what none of them states.
 - **Choosing a backend:** `StorageConfig.warehouse_kind` defaults to `GIT`. The library
   never infers it from the machine: without git, construction fails with
   `GitNotInstalledError`. Only the composition root falls back to `NON_VERSIONED`, when
-  the document names no `warehouse_kind` and no `warehouse_settings` and `is_git_installed()`
-  is False; that is the predicate the git adapter's own check uses, so the two cannot
+  the document names no `warehouse_kind`, its `warehouse_settings` set nothing but their
+  defaults, and `is_git_installed()` is False; that is the predicate the git adapter's own check uses, so the two cannot
   disagree.
 - **`GIT` keeps the current version of every record in the layout `NON_VERSIONED`
   reads,** so switching back is a setting, not a conversion.

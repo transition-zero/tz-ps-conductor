@@ -310,6 +310,25 @@ def test_a_downgrade_past_the_hide_removes_every_deleted_network(
     assert [name for (name,) in names] == [KEPT.name]
 
 
+def test_a_downgrade_removes_a_deleted_network_one_part_at_a_time_to_its_last_row(
+    persistence: Persistence,
+    postgresql_url: str,
+    network_ids: dict[NetworkKey, int],
+    count_rows: Callable[[int], dict[str, int]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(_deleted_networks, "PART_ROW_COUNT", 1)
+    persistence.warehouse.networks.delete(DELETED)
+
+    # Act
+    _run_alembic(postgresql_url, lambda config: command.downgrade(config, "0009"))
+
+    # Assert
+    assert sum(count_rows(network_ids[DELETED]).values()) == 0
+    assert count_rows(network_ids[KEPT])["network"] == 1
+
+
 def _run_alembic(url: str, work: Callable[[Config], None]) -> None:
     async def run() -> None:
         engine = create_async_engine(url, poolclass=NullPool)

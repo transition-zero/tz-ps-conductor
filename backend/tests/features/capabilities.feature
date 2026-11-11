@@ -31,6 +31,17 @@ Feature: What this server can do
     And network history is not available, because "git-not-installed"
     And the network history detail is "git is not installed. Install git, or set storage.warehouse_kind."
 
+  Scenario Outline: A server whose config names no kind and sets no warehouse setting falls back for want of git
+    Given a running API whose config names no warehouse kind and holds the warehouse settings <settings>, on a machine without git
+    When the capabilities are read
+    Then the API answers 200
+    And network history is not available, because "git-not-installed"
+
+    Examples:
+      | settings            |
+      | {}                  |
+      | {"git_path": null}  |
+
   Scenario: A Mac whose only git is the stub that asks to install the developer tools falls back
     Given a running API whose config names no warehouse kind, on a Mac whose only git is the stub without the Command Line Tools
     When the capabilities are read

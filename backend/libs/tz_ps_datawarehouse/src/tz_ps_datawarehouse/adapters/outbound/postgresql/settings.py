@@ -10,7 +10,7 @@ from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
 POSTGRESQL_SCHEME = "postgresql+asyncpg"
 LIBPQ_SCHEME = "postgresql"
 DEFAULT_KEYFRAME_INTERVAL = 50
-DEFAULT_DELETED_NETWORKS_CRON = "0 */5 * * * *"
+DEFAULT_DELETED_NETWORKS_CRON = "0 0 * * * *"
 
 
 class PostgresqlSettings(WarehouseSettings):
@@ -29,6 +29,16 @@ class PostgresqlSettings(WarehouseSettings):
     deleted_networks_cron: str = DEFAULT_DELETED_NETWORKS_CRON
     """When the rows of deleted networks are removed, as a cron expression of six fields,
     seconds first. A delete only hides a network; its storage stays in use until then."""
+
+    @field_validator("deleted_networks_cron")
+    @classmethod
+    def _validate_deleted_networks_cron(cls, cron: str) -> str:
+        # Imported here: discovery imports this module, and croniter is in the postgresql extra.
+        from croniter import croniter
+
+        if not croniter.is_valid(cron, second_at_beginning=True):
+            raise ValueError(f"deleted_networks_cron is not a cron expression: {cron!r}")
+        return cron
 
     @field_validator("url")
     @classmethod

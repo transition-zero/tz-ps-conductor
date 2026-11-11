@@ -1,5 +1,6 @@
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -18,6 +19,7 @@ import {
 	type OwnedSettings,
 	readConfigSource,
 	readOwnedSettings,
+	saveMovedConfigFile,
 	validateSettings,
 	writeConfigDocument,
 } from "../src/config-document.ts";
@@ -200,6 +202,44 @@ test("drops a null git path instead of moving it", () => {
 
 	// Assert
 	expect(moved).toEqual({ storage: { warehouse_kind: "NON_VERSIONED" } });
+});
+
+test("saves the file with its old git path moved", () => {
+	// Arrange
+	writeDefaultConfig(JSON.stringify({ storage: { git_path: "/opt/git" } }));
+
+	// Act
+	saveMovedConfigFile({}, home);
+
+	// Assert
+	expect(readWritten()).toEqual({
+		storage: { warehouse_settings: { git_path: "/opt/git" } },
+	});
+});
+
+test("leaves a file that holds no old key as it was written", () => {
+	// Arrange
+	const text = '{"storage": {"root_path": "/r"}}';
+	writeDefaultConfig(text);
+
+	// Act
+	saveMovedConfigFile({}, home);
+
+	// Assert
+	expect(readFileSync(defaultFile(), "utf8")).toBe(text);
+});
+
+test("writes no file for an inline document with an old git path", () => {
+	// Arrange
+	const env = {
+		[CONFIG_VARIABLE]: JSON.stringify({ storage: { git_path: "/opt/git" } }),
+	};
+
+	// Act
+	saveMovedConfigFile(env, home);
+
+	// Assert
+	expect(existsSync(defaultFile())).toBe(false);
 });
 
 test("leaves the git path of a kind other than GIT for the backend to report", () => {

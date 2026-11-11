@@ -10,6 +10,9 @@ A downgrade removes every hidden network first, because the older schema cannot 
 from __future__ import annotations
 
 from alembic import op
+from tz_ps_datawarehouse.adapters.outbound.postgresql._deleted_networks import (
+    discard_part_of_a_deleted_network,
+)
 
 revision = "0010"
 down_revision = "0009"
@@ -22,5 +25,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DELETE FROM network WHERE project_id IS NULL")
+    connection = op.get_bind()
+    while discard_part_of_a_deleted_network(connection):
+        pass
     op.alter_column("network", "project_id", nullable=False)

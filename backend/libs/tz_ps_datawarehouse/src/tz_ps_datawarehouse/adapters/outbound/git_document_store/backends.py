@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
@@ -101,6 +103,7 @@ class _FileWarehouseBackend(ABC):
 class GitBackend(_FileWarehouseBackend):
     kind: str = WarehouseKind.GIT
     settings_type: type[WarehouseSettings] = GitSettings
+    retired_keys: Mapping[str, str] = MappingProxyType({"git_path": "git_path"})
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
@@ -121,6 +124,7 @@ class GitBackend(_FileWarehouseBackend):
 class NonVersionedBackend(_FileWarehouseBackend):
     kind: str = WarehouseKind.NON_VERSIONED
     settings_type: type[WarehouseSettings] = NonVersionedSettings
+    retired_keys: Mapping[str, str] = MappingProxyType({})
 
     def build_warehouse(self, storage: StorageConfig) -> Warehouse:
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (  # noqa: E501

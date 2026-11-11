@@ -3,7 +3,9 @@ those built by ``build_persistence`` share one engine, so one pool."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
@@ -25,6 +27,13 @@ if TYPE_CHECKING:
 class PostgresqlBackend:
     kind: str = WarehouseKind.POSTGRESQL
     settings_type: type[WarehouseSettings] = PostgresqlSettings
+    retired_keys: Mapping[str, str] = MappingProxyType(
+        {
+            "warehouse_url": "url",
+            "keyframe_interval": "keyframe_interval",
+            "postgresql_limits": "limits",
+        }
+    )
 
     def build_log_location(self, storage: StorageConfig) -> str:
         return _get_settings(storage).location

@@ -3,8 +3,17 @@ scheduled job removes its rows later, one part for each transaction."""
 
 from __future__ import annotations
 
-from sqlalchemy import ColumnElement, Delete, Table, Update, delete, select, tuple_, update
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Delete,
+    Table,
+    Update,
+    delete,
+    select,
+    tuple_,
+    update,
+)
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     COMPONENT,
@@ -27,16 +36,17 @@ def build_hide_statement() -> Update:
     return update(NETWORK).values(project_id=None)
 
 
-async def discard_part_of_a_deleted_network(connection: AsyncConnection) -> bool:
+def discard_part_of_a_deleted_network(connection: Connection) -> bool:
     """False when no deleted network is left. The network row goes last, so a stopped job
-    leaves it hidden and the next run finds it again."""
-    network_id = await _find_a_deleted_network_to_remove(connection)
+    leaves it hidden and the next run finds it again. Synchronous, so a migration can run it;
+    the job runs it through ``AsyncConnection.run_sync``."""
+    network_id = _find_a_deleted_network_to_remove(connection)
     if network_id is None:
         return False
     for part in _build_part_deletes(network_id):
-        if (await connection.execute(part)).rowcount > 0:
+        if connection.execute(part).rowcount > 0:
             return True
-    await connection.execute(
+    connection.execute(
         delete(NETWORK).where(NETWORK.c.network_id == network_id, NETWORK.c.project_id.is_(None))
     )
     return True
@@ -75,7 +85,7 @@ def _build_part_delete(table: Table, is_of_the_network: ColumnElement[bool]) -> 
     return delete(table).where(tuple_(*key).in_(part))
 
 
-async def _find_a_deleted_network_to_remove(connection: AsyncConnection) -> int | None:
+def _find_a_deleted_network_to_remove(connection: Connection) -> int | None:
     statement = (
         select(NETWORK.c.network_id)
         .where(NETWORK.c.project_id.is_(None))
@@ -83,4 +93,5 @@ async def _find_a_deleted_network_to_remove(connection: AsyncConnection) -> int 
         .limit(1)
         .with_for_update()
     )
-    return (await connection.execute(statement)).scalar()
+    found: int | None = connection.execute(statement).scalar()
+    return found

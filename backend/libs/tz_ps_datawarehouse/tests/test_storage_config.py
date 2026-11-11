@@ -104,20 +104,85 @@ def test_a_misspelt_setting_is_refused() -> None:
 
 
 @pytest.mark.parametrize(
-    ("old", "new"),
+    ("raw", "settings"),
     [
-        ("git_path", "git_path"),
-        ("warehouse_url", "url"),
-        ("keyframe_interval", "keyframe_interval"),
-        ("postgresql_limits", "limits"),
+        (
+            {"warehouse_kind": "GIT", "git_path": "/opt/git/bin/git"},
+            GitSettings(git_path="/opt/git/bin/git"),
+        ),
+        ({"warehouse_kind": "POSTGRESQL", "warehouse_url": URL}, PostgresqlSettings(url=URL)),
+        (
+            {
+                "warehouse_kind": "POSTGRESQL",
+                "keyframe_interval": 7,
+                "warehouse_settings": {"url": URL},
+            },
+            PostgresqlSettings(url=URL, keyframe_interval=7),
+        ),
+        (
+            {
+                "warehouse_kind": "POSTGRESQL",
+                "postgresql_limits": {"pool_size": 3},
+                "warehouse_settings": {"url": URL},
+            },
+            PostgresqlSettings(url=URL, limits=PostgresqlLimits(pool_size=3)),
+        ),
     ],
 )
-def test_a_moved_key_is_refused_naming_its_new_place(old: str, new: str) -> None:
+def test_a_retired_key_moves_under_the_kind_that_owns_it(
+    raw: dict[str, object], settings: WarehouseSettings
+) -> None:
+    # Act
+    storage = StorageConfig.model_validate(raw)
+
+    # Assert
+    assert storage.warehouse_settings == settings
+
+
+def test_a_retired_git_path_moves_when_the_file_names_no_kind() -> None:
+    # Act
+    storage = StorageConfig.model_validate({"git_path": "/opt/git/bin/git"})
+
+    # Assert
+    assert storage.get_warehouse_settings(GitSettings).git_path == "/opt/git/bin/git"
+
+
+def test_a_moved_key_logs_where_it_moved_and_until_when(caplog: pytest.LogCaptureFixture) -> None:
+    # Act
+    StorageConfig.model_validate({"git_path": "/opt/git/bin/git"})
+
+    # Assert
+    assert (
+        "storage.git_path moved to storage.warehouse_settings.git_path; "
+        "the old place is read until 2027-02-11"
+    ) in caplog.messages
+
+
+def test_a_key_already_in_its_new_place_wins_over_the_retired_one() -> None:
+    # Act
+    storage = StorageConfig.model_validate(
+        {"git_path": "/old/git", "warehouse_settings": {"git_path": "/new/git"}}
+    )
+
+    # Assert
+    assert storage.get_warehouse_settings(GitSettings).git_path == "/new/git"
+
+
+def test_a_retired_key_beside_a_kind_that_does_not_own_it_is_refused_naming_its_new_place() -> None:
     # Act / Assert
     with pytest.raises(
-        ValidationError, match=rf"storage\.{old} moved to storage\.warehouse_settings\.{new}"
+        ValidationError, match=r"storage\.warehouse_url moved to storage\.warehouse_settings\.url"
     ):
-        StorageConfig.model_validate({old: "anything"})
+        StorageConfig.model_validate({"warehouse_kind": "GIT", "warehouse_url": URL})
+
+
+def test_a_null_retired_key_is_dropped_whatever_the_kind() -> None:
+    # Act
+    storage = StorageConfig.model_validate({"warehouse_kind": "NON_VERSIONED", "git_path": None})
+
+    # Assert
+    assert storage.warehouse_settings == NonVersionedSettings()
+    assert "warehouse_settings" not in storage.model_fields_set
 
 
 def test_null_settings_are_refused() -> None:
@@ -338,3 +403,23 @@ def test_a_negative_max_overflow_is_refused() -> None:
     # Act / Assert
     with pytest.raises(ValidationError, match="max_overflow"):
         PostgresqlLimits(max_overflow=-1)
+
+
+@pytest.mark.parametrize("cron", ["* * * * * * * *", "0 0 25 * * *", "every hour"])
+def test_a_deleted_networks_schedule_dbos_cannot_read_is_refused_naming_the_key(cron: str) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match=r"warehouse_settings\.deleted_networks_cron"):
+        StorageConfig.model_validate(
+            {
+                "warehouse_kind": "POSTGRESQL",
+                "warehouse_settings": {"url": URL, "deleted_networks_cron": cron},
+            }
+        )
+
+
+def test_the_deleted_networks_are_removed_each_hour_by_default() -> None:
+    # Act
+    settings = _build_postgresql_storage(URL).get_warehouse_settings(PostgresqlSettings)
+
+    # Assert
+    assert settings.deleted_networks_cron == "0 0 * * * *"

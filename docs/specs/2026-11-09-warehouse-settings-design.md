@@ -139,35 +139,58 @@ The settings models:
 - `GitSettings(git_path: str | None = None)`.
 - `NonVersionedSettings()`, with no fields.
 - `PostgresqlSettings(url: str, keyframe_interval: int = 50, limits: PostgresqlLimits = ...,
-  deleted_networks_cron: str = ...)`, with the defaults and docstrings that the fields
-  carry on `StorageConfig` today.
+  deleted_networks_cron: str = "0 0 * * * *")`, with the defaults and docstrings that the
+  fields carry on `StorageConfig` today. The deleted networks job runs each hour by
+  default, so an idle process writes 24 DBOS workflows a day, not 288 (owner, 2026-11-11).
+  `deleted_networks_cron` is checked with `croniter.is_valid(cron, second_at_beginning=True)`,
+  the check DBOS makes, so a bad value fails when the config loads and names the key.
+  `croniter` is in the `postgresql` extra of `tz_ps_datawarehouse` (owner, 2026-11-11).
 
 The two file backends no longer share one class for their settings, so
 `_FileWarehouseBackend` declares no `settings_type`; each subclass declares its own.
 
 ## The old keys
 
-The five old keys under `storage` are refused by name. The message says where the key
-moved, for example: "storage.warehouse_url moved to storage.warehouse_settings.url".
-This follows how the composer refuses the retired `warehouse` key. The refusal list lives
-in `tz_ps_datawarehouse/config.py`, beside `StorageConfig`. The backend accepts no old key
-for any period (owner, 2026-11-09).
+Until 2027-02-11 the backend moves an old key, and the desktop app also writes the moved
+file back (owner, 2026-11-11). After that date, issue #1850 removes both moves and refuses
+each old key by name again. The two moves fix different readers, so both are needed:
 
-The desktop app moves `storage.git_path` to `storage.warehouse_settings.git_path` when it
-reads a config file, so a desktop user never meets the refusal (owner, 2026-11-09). The
-move keeps any other key that `storage.warehouse_settings` already holds. The next write
-of the file saves the new shape. A PostgreSQL deployment's config is not moved: its
-operator edits it by hand, from the refusal message.
+- **The backend move** fixes every reader of the file: the desktop app, `serve` from a
+  shell, a notebook and a container. `StorageConfig` moves an old key into
+  `storage.warehouse_settings` when the selected kind owns it, and logs "storage.git_path
+  moved to storage.warehouse_settings.git_path; the old place is read until 2027-02-11".
+  A key already in its new place wins. A null old key set nothing, so it is dropped. An
+  old key beside a kind that does not own it is refused, with the message "storage.<old>
+  moved to storage.warehouse_settings.<new>".
+- **The desktop write-back** fixes the file itself. At each start, `saveMovedConfigFile`
+  reads the config file, moves `storage.git_path` with `moveRetiredKeys`, and writes the
+  file back when the move changed it. The move keeps any other key that
+  `storage.warehouse_settings` already holds. An inline `TZ_PS_COMPOSER_CONFIG` document
+  is moved in memory only.
+
+Each backend declares the keys it once read under `storage`, as `retired_keys` on the
+`WarehouseBackend` protocol, so `config.py` names no kind:
+
+| Old key | New key | Owner |
+|---|---|---|
+| `storage.git_path` | `storage.warehouse_settings.git_path` | `GitBackend` |
+| `storage.warehouse_url` | `storage.warehouse_settings.url` | `PostgresqlBackend` |
+| `storage.keyframe_interval` | `storage.warehouse_settings.keyframe_interval` | `PostgresqlBackend` |
+| `storage.postgresql_limits` | `storage.warehouse_settings.limits` | `PostgresqlBackend` |
+
+A backend that declares no `retired_keys`, such as one written before this change, owns
+none, and does not stop a config of another kind.
 
 ## Every reader that changes
 
 - The composer's root (`dependencies.py`): the log line reads `build_log_location`.
   The git fallback names no settings type, because the import-linter contract in
   `backend/pyproject.toml` forbids the composer to import an adapter (owner, 2026-11-09):
-  - `_is_git_fallback` asks whether the file named `warehouse_kind` or
-    `warehouse_settings` at all, through `model_fields_set`, and never reads inside the
-    settings. A file with `"warehouse_settings": {}` and no kind therefore no longer falls
-    back; it fails with `GitNotInstalledError`, as a file that names `GIT` does.
+  - `_is_git_fallback` asks whether the file named `warehouse_kind`, through
+    `model_fields_set`, and whether the settings set anything but their defaults, through
+    `warehouse_settings.model_dump(exclude_defaults=True)`. Neither names a settings type.
+    A file with `"warehouse_settings": {}` or `{"git_path": null}` and no kind therefore
+    still falls back (owner, 2026-11-11).
   - `_build_warehouse_storage_config` switches the kind by validating again, not by
     `model_copy`, which runs no validator and would keep GIT settings under a
     NON_VERSIONED kind:
@@ -190,7 +213,7 @@ operator edits it by hand, from the refusal message.
 - `README.md`, `backend/README.md`, `desktop/README.md`: every example and every sentence
   that names a moved key. `backend/CLAUDE.md` and `libs/tz_ps_datawarehouse/CLAUDE.md`:
   the same, and the "Choosing a backend" rule in `backend/CLAUDE.md` names the new
-  fallback test (no `warehouse_kind` and no `warehouse_settings`).
+  fallback test (no `warehouse_kind`, and no warehouse setting set).
 - Tests: 33 Python test files name a moved key or a removed property.
   `test_storage_config.py` and `test_warehouse_backends.py` gain the tests below.
 - `ci_scripts/measure_import_time.py`.

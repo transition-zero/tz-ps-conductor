@@ -13,6 +13,8 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.errors import DuplicateWarehouseKindError, UnknownWarehouseKindError
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from tz_ps_datawarehouse.config import StorageConfig
     from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
     from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
@@ -37,6 +39,10 @@ class WarehouseBackend(Protocol):
 
     settings_type: type[WarehouseSettings]
     """Parses ``storage.warehouse_settings``, so a key it does not declare is refused."""
+
+    retired_keys: Mapping[str, str]
+    """Each key this kind once read under ``storage``, to its name under
+    ``storage.warehouse_settings``."""
 
     def build_log_location(self, storage: StorageConfig) -> str:
         """Where the warehouse is, with nothing that can carry a password."""

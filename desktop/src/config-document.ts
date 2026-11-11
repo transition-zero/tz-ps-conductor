@@ -9,6 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 export const CONFIG_VARIABLE = "TZ_PS_COMPOSER_CONFIG";
 export const DEFAULT_ROOT = "~/tz-ps-composer";
@@ -132,11 +133,25 @@ export function readConfigSource(
 		: { kind: "file", path: file, document: {} };
 }
 
+/** Writes the file back once `moveRetiredKeys` changes it, so the backend run from a shell
+ * reads the new shape. Remove with `moveRetiredKeys` on or after 2027-02-11 (issue #1850). */
+export function saveMovedConfigFile(
+	env: NodeJS.ProcessEnv,
+	home: string,
+): void {
+	const source = readConfigSource(env, home);
+	if (source.kind !== "file" || !existsSync(source.path)) {
+		return;
+	}
+	if (!isDeepStrictEqual(readStoredDocument(source.path), source.document)) {
+		writeConfigDocument(source.path, source.document);
+	}
+}
+
 function readFile(file: string): ConfigSource {
 	let document: unknown;
 	try {
-		const text = readFileSync(file, "utf8");
-		document = text.trim() === "" ? {} : JSON.parse(text);
+		document = readStoredDocument(file);
 	} catch (error) {
 		return { kind: "unreadable", path: file, error: (error as Error).message };
 	}
@@ -176,6 +191,11 @@ export function moveRetiredKeys(document: ConfigDocument): ConfigDocument {
 	delete storage.git_path;
 	storage.warehouse_settings = { git_path: gitPath, ...settings };
 	return moved;
+}
+
+function readStoredDocument(file: string): unknown {
+	const text = readFileSync(file, "utf8");
+	return text.trim() === "" ? {} : JSON.parse(text);
 }
 
 function findShapeError(document: unknown): string | undefined {

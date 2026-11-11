@@ -13,8 +13,7 @@ from embedded_postgres.postgres_server import PostgresServer, get_server
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
-
-ASYNCPG_DRIVER = "postgresql+asyncpg"
+from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import POSTGRESQL_SCHEME
 
 
 @contextmanager
@@ -33,7 +32,7 @@ def run_embedded_server() -> Iterator[PostgresServer]:
 
 
 def build_server_url(server: PostgresServer) -> URL:
-    return make_url(server.get_uri()).set(drivername=ASYNCPG_DRIVER, password=None)
+    return make_url(server.get_uri()).set(drivername=POSTGRESQL_SCHEME, password=None)
 
 
 def create_test_database(server: URL) -> Iterator[str]:
