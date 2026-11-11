@@ -35,7 +35,14 @@ from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter
 _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNING.value)
 
 # Each field of a step but started_at, which keeps the time the step first started.
-_REPLACED_STEP_FIELDS: Final = ("status", "finished_at", "error_type", "error_message", "detail")
+_REPLACED_STEP_FIELDS: Final = (
+    "status",
+    "finished_at",
+    "error_type",
+    "error_message",
+    "detail",
+    "item",
+)
 
 type UpsertInsert = PostgresqlInsert | SqliteInsert
 
