@@ -27,7 +27,6 @@ _MIGRATION_HOOKS = frozenset({"upgrade", "downgrade"})
 # A step verb may lead only a function with this decorator, imported from one of these modules.
 _STEP_DECORATOR = "step"
 _STEP_MODULES = frozenset({"tz_ps_workflow", "tz_ps_workflow._step"})
-# Each is recorded under 'The exceptions to every rule above' in backend/CLAUDE.md.
 _EXCEPTIONS = frozenset(
     {
         "tz_ps_workflow._step:step",
@@ -62,9 +61,13 @@ def _source_roots(backend: Path) -> list[Path]:
     return [backend / "src", *sorted(backend.glob("libs/*/src"))]
 
 
-def _read_verbs(vocabulary: Path) -> _Vocabulary:
+def _read_section(vocabulary: Path, heading: str) -> str:
     text = vocabulary.read_text(encoding="utf-8")
-    table = text.split("### The verbs", 1)[1].split("\n#", 1)[0]
+    return text.split(heading, 1)[1].split("\n#", 1)[0]
+
+
+def _read_verbs(vocabulary: Path) -> _Vocabulary:
+    table = _read_section(vocabulary, "### The verbs")
     verbs = {
         token.rstrip("_")
         for line in table.splitlines()
@@ -238,6 +241,17 @@ def test_every_function_name_leads_with_a_verb_from_the_table() -> None:
 
     # Assert
     assert not problems, "\n".join(problems)
+
+
+def test_each_exception_is_recorded_under_the_exceptions_to_every_rule_above() -> None:
+    # Arrange
+    section = _read_section(VOCABULARY, "### The exceptions to every rule above")
+
+    # Act
+    missing = sorted(key for key in _EXCEPTIONS if f"`{key.split(':', 1)[1]}`" not in section)
+
+    # Assert
+    assert not missing, missing
 
 
 def test_the_allow_list_holds_only_names_that_exist_and_still_break_the_table() -> None:
