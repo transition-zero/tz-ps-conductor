@@ -4,7 +4,12 @@ import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks
 import { HttpResponse, http } from "msw";
 import { act } from "react";
 import { expect, test } from "vitest";
-import { readDraft, writeDraft } from "#/features/components/draft/store";
+import {
+	readDraft,
+	readDraftRecord,
+	writeDraft,
+	writeDraftRecord,
+} from "#/features/components/draft/store";
 import { colouredText, expressionOf } from "#/test/expression";
 import { network, version } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -624,4 +629,32 @@ test("a constraint delete leaves a pending draft not stale, based on the new ver
 	);
 	const bar = await screen.findByRole("region", { name: "Draft" });
 	expect(within(bar).queryByText("STALE")).not.toBeInTheDocument();
+});
+
+test("a constraint save moves a draft's series part resting on the parent and leaves its components on another base", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	act(() =>
+		writeDraftRecord("Iberia 2035", "iberia-base", {
+			baseVersion: "v-6",
+			entries: [EDIT],
+			series: { generators: { p_set: { "ES1-solar": { 1: "9" } } } },
+			seriesBaseVersion: "v-7",
+		}),
+	);
+
+	// Act
+	await saveCap();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			readDraftRecord("Iberia 2035", "iberia-base")?.seriesBaseVersion,
+		).toBe("v-8"),
+	);
+	expect(readDraftRecord("Iberia 2035", "iberia-base")?.baseVersion).toBe(
+		"v-6",
+	);
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(await within(bar).findByText("STALE")).toBeInTheDocument();
 });
