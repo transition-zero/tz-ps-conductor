@@ -74,7 +74,9 @@ MEASURES_QUEUE_NAME = "tz-ps-measures"
 # 11: solve_durably takes the run's input and target in place of its network.
 # 12: HandoverKeys, held in the solve request, gains run_values.
 # 13: write_missing_measures_durably joins, which a process on 12 has not registered.
-APPLICATION_VERSION = "13"
+# 14: Outcome, held in SolveAttempt and Published, gains warnings.
+# 15: solve_durably's params name HiGHS's algorithm `algorithm`, which was `method`.
+APPLICATION_VERSION = "15"
 
 _SUFFIX_LENGTH = 8
 

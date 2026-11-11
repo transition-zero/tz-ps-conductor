@@ -69,7 +69,9 @@ def _store_calliope_network() -> NetworkRef:
 
 def _solve_to_its_outcome(runner: Runner, network: NetworkRef) -> tuple[str, str]:
     run_id = runner.solve(
-        RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+        RunRequest(
+            method="optimize", input=StoredVersionInput(network=network), target=NewVersionTarget()
+        )
     )
     wait_until(lambda: runner.find_outcome(run_id) is not None, "the solve's outcome")
     job_id = runner.get_latest_job(run_id).job_id

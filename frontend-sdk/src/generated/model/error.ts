@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ErrorErrorsItem } from './errorErrorsItem.ts';
+import type { MethodPrecondition } from './methodPrecondition.ts';
 
 /**
  * RFC 9457 Problem Details, served as application/problem+json.
@@ -79,4 +80,8 @@ export interface Error {
      * refused series or of a value that makes the network invalid.
      */
   errors?: ErrorErrorsItem[];
+  /** On `/problems/method-not-applicable`, the method the run named. */
+  method?: string;
+  /** On `/problems/method-not-applicable`, the first of the method's preconditions the version does not meet, as list_network_methods names it. */
+  reason?: MethodPrecondition;
 }
