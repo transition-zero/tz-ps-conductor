@@ -741,7 +741,6 @@ function SeriesSetBoard({
 		type,
 		attribute,
 		base,
-		draft,
 		rows,
 		sources,
 	});

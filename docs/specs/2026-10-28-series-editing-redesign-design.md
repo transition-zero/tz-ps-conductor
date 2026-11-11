@@ -407,6 +407,11 @@ stores.
 
 **Decided:** A, one history per draft, chosen by focus. By @jdunkerley in chat (2026-10-28).
 
+**Revised (2026-11-11):** reopened by decision 9 of
+`docs/specs/2026-11-10-one-draft-for-components-and-series-design.md`, which chose B: with one
+draft there is one history, in the order of the edits, and Ctrl/Cmd+Z and the bar's Undo step
+back through component and series edits alike, inside B too.
+
 ### 12. How E writes a large sheet — **Decided**
 
 - **Option A: one `PATCH`,** one version, refused before sending above a size the server's

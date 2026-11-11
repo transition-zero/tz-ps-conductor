@@ -254,7 +254,6 @@ function SeriesBoard({
 		type,
 		attribute: field.name,
 		base: saved?.version_id,
-		draft,
 		rows,
 		sources,
 	});
