@@ -156,6 +156,11 @@ export type GetCapabilitiesQueryResult = NonNullable<Awaited<ReturnType<typeof g
 export type GetCapabilitiesQueryError = ErrorType<void>
 
 
+/**
+ * A restart onto other storage changes the answer, so revalidate with
+ * `If-None-Match` rather than reuse it.
+ * @summary Read what a user can do on this server.
+ */
 export function useGetCapabilities<TData = Awaited<ReturnType<typeof getCapabilities>>, TError = ErrorType<void>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCapabilities>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -166,6 +171,11 @@ export function useGetCapabilities<TData = Awaited<ReturnType<typeof getCapabili
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * A restart onto other storage changes the answer, so revalidate with
+ * `If-None-Match` rather than reuse it.
+ * @summary Read what a user can do on this server.
+ */
 export function useGetCapabilities<TData = Awaited<ReturnType<typeof getCapabilities>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCapabilities>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -176,14 +186,20 @@ export function useGetCapabilities<TData = Awaited<ReturnType<typeof getCapabili
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * A restart onto other storage changes the answer, so revalidate with
+ * `If-None-Match` rather than reuse it.
+ * @summary Read what a user can do on this server.
+ */
 export function useGetCapabilities<TData = Awaited<ReturnType<typeof getCapabilities>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCapabilities>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * A restart onto other storage changes the answer, so revalidate with
+ * `If-None-Match` rather than reuse it.
  * @summary Read what a user can do on this server.
  */
-
 export function useGetCapabilities<TData = Awaited<ReturnType<typeof getCapabilities>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCapabilities>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -223,22 +239,38 @@ export type GetCapabilitiesSuspenseQueryResult = NonNullable<Awaited<ReturnType<
 export type GetCapabilitiesSuspenseQueryError = ErrorType<void>
 
 
+/**
+ * A restart onto other storage changes the answer, so revalidate with
+ * `If-None-Match` rather than reuse it.
+ * @summary Read what a user can do on this server.
+ */
 export function useGetCapabilitiesSuspense<TData = Awaited<ReturnType<typeof getCapabilities>>, TError = ErrorType<void>>(
   options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getCapabilities>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetCapabilitiesSuspense<TData = Awaited<ReturnType<typeof getCapabilities>>, TError = ErrorType<void>>(
-  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getCapabilities>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * A restart onto other storage changes the answer, so revalidate with
+ * `If-None-Match` rather than reuse it.
+ * @summary Read what a user can do on this server.
+ */
 export function useGetCapabilitiesSuspense<TData = Awaited<ReturnType<typeof getCapabilities>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getCapabilities>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * A restart onto other storage changes the answer, so revalidate with
+ * `If-None-Match` rather than reuse it.
  * @summary Read what a user can do on this server.
  */
-
+export function useGetCapabilitiesSuspense<TData = Awaited<ReturnType<typeof getCapabilities>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getCapabilities>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * A restart onto other storage changes the answer, so revalidate with
+ * `If-None-Match` rather than reuse it.
+ * @summary Read what a user can do on this server.
+ */
 export function useGetCapabilitiesSuspense<TData = Awaited<ReturnType<typeof getCapabilities>>, TError = ErrorType<void>>(
   options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getCapabilities>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -311,6 +343,7 @@ export type GetVersionQueryResult = NonNullable<Awaited<ReturnType<typeof getVer
 export type GetVersionQueryError = ErrorType<unknown>
 
 
+/** @summary Read the version of this server and its release channel. */
 export function useGetVersion<TData = Awaited<ReturnType<typeof getVersion>>, TError = ErrorType<unknown>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getVersion>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -321,6 +354,7 @@ export function useGetVersion<TData = Awaited<ReturnType<typeof getVersion>>, TE
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read the version of this server and its release channel. */
 export function useGetVersion<TData = Awaited<ReturnType<typeof getVersion>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getVersion>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -331,14 +365,12 @@ export function useGetVersion<TData = Awaited<ReturnType<typeof getVersion>>, TE
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read the version of this server and its release channel. */
 export function useGetVersion<TData = Awaited<ReturnType<typeof getVersion>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Read the version of this server and its release channel.
- */
-
+/** @summary Read the version of this server and its release channel. */
 export function useGetVersion<TData = Awaited<ReturnType<typeof getVersion>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
@@ -378,22 +410,22 @@ export type GetVersionSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeo
 export type GetVersionSuspenseQueryError = ErrorType<unknown>
 
 
+/** @summary Read the version of this server and its release channel. */
 export function useGetVersionSuspense<TData = Awaited<ReturnType<typeof getVersion>>, TError = ErrorType<unknown>>(
   options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read the version of this server and its release channel. */
 export function useGetVersionSuspense<TData = Awaited<ReturnType<typeof getVersion>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read the version of this server and its release channel. */
 export function useGetVersionSuspense<TData = Awaited<ReturnType<typeof getVersion>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Read the version of this server and its release channel.
- */
-
+/** @summary Read the version of this server and its release channel. */
 export function useGetVersionSuspense<TData = Awaited<ReturnType<typeof getVersion>>, TError = ErrorType<unknown>>(
   options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getVersion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient

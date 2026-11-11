@@ -8,14 +8,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from tz_ps_models import NetworkKey, NetworkOrder, NetworkSummary, VersionId
+from tz_ps_models import NetworkKey, NetworkOrder, NetworkStatus, NetworkSummary, VersionId
 from tz_ps_models.project import serialize_project_name
 
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
 from tz_ps_datawarehouse.errors import StorageUnwritableError
 
 INDEX_FILE_NAME = "warehouse-index.sqlite"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 BUSY_TIMEOUT_SECONDS = 30.0
 _BUSY_RETRY_SECONDS = 0.01
 _WAL_MODE = "wal"
@@ -35,6 +35,7 @@ _CREATE_STATEMENTS = (
         framework_name TEXT NOT NULL,
         component_counts TEXT NOT NULL,
         snapshot_count INTEGER NOT NULL,
+        status TEXT NOT NULL,
         PRIMARY KEY (project_segment, name_segment)
     )
     """,
@@ -57,6 +58,7 @@ _VALUE_COLUMNS = (
     "framework_name",
     "component_counts",
     "snapshot_count",
+    "status",
 )
 _COLUMN_LIST = ", ".join(_KEY_COLUMNS + _VALUE_COLUMNS)
 _PLACEHOLDERS = ", ".join("?" * (_KEY_COUNT + len(_VALUE_COLUMNS)))
@@ -74,7 +76,7 @@ _DELETE_IF_HELD = (
 
 _SELECT_SUMMARY = """
     SELECT project_segment, name_segment, project, name, version_sha, version_id,
-        updated_at, created_at, framework_name, component_counts, snapshot_count
+        updated_at, created_at, framework_name, component_counts, snapshot_count, status
     FROM network_summary
 """
 
@@ -256,18 +258,20 @@ def _build_row(network: IndexedNetwork) -> tuple[Any, ...]:
         summary.framework_name,
         json.dumps(summary.component_counts),
         summary.snapshot_count,
+        str(summary.status),
     )
 
 
 def _read_row(row: tuple[Any, ...]) -> IndexedNetwork:
     (project_segment, name_segment, project, name, version_sha, version_id) = row[:6]
-    (updated_at, created_at, framework_name, component_counts, snapshot_count) = row[6:]
+    (updated_at, created_at, framework_name, component_counts, snapshot_count, status) = row[6:]
     summary = NetworkSummary(
         key=NetworkKey(project, name),
         framework_name=framework_name,
         created_at=_read_time(created_at),
         updated_at=_read_time(updated_at),
         version_id=VersionId(version_id),
+        status=NetworkStatus(status),
         component_counts=json.loads(component_counts),
         snapshot_count=snapshot_count,
     )

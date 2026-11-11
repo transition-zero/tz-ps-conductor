@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -15,6 +15,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkRecord,
+    NetworkStatus,
     NetworkSummary,
     SeriesIdentity,
     VersionId,
@@ -222,16 +223,25 @@ def build_record(
     )
 
 
+class CurrentVersion(NamedTuple):
+    """What the summary of a stored document takes from the version that holds it."""
+
+    version_id: str
+    updated_at: datetime
+    status: str
+
+
 def build_summary(
-    document: Mapping[str, Any], *, created_at: datetime, updated_at: datetime, version_id: str
+    document: Mapping[str, Any], *, created_at: datetime, current: CurrentVersion
 ) -> NetworkSummary:
     """Raises KeyError/TypeError/ValueError as ``build_record`` does."""
     return NetworkSummary(
         key=NetworkKey(project=document["project_name"], name=document["name"]),
         framework_name=document["framework_name"],
         created_at=created_at,
-        updated_at=updated_at,
-        version_id=VersionId(version_id),
+        updated_at=current.updated_at,
+        version_id=VersionId(current.version_id),
+        status=NetworkStatus(current.status),
         component_counts=_count_components_by_type(document),
         snapshot_count=len(document.get("timesteps") or ()),
     )

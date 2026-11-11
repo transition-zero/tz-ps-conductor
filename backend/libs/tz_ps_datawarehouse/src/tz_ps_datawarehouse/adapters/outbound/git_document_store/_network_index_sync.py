@@ -22,6 +22,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path_from_segments,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    CurrentVersion,
     StoredNetwork,
     build_summary,
 )
@@ -91,7 +92,7 @@ class CurrentNetworkIndex:
         """The first build. A document comes from the mirror where the mirror holds the
         current version, which costs no git call."""
         held = self._index.read_version_shas()
-        refs = _git.read_current_ref_dates(self._root)
+        refs = _git.read_current_refs(self._root)
         out_of_step = _list_out_of_step(held, refs)
         self._delete_gone(out_of_step, refs, held)
         stale = _list_stale(out_of_step, refs)
@@ -99,7 +100,7 @@ class CurrentNetworkIndex:
 
     def update_index(self) -> None:
         held = self._index.read_version_shas()
-        refs = _git.read_current_ref_dates(self._root)
+        refs = _git.read_current_refs(self._root)
         out_of_step = _list_out_of_step(held, refs)
         if out_of_step:
             logger.info("updating %d network(s) of the index that git changed", len(out_of_step))
@@ -125,7 +126,7 @@ class CurrentNetworkIndex:
         refs = [
             _git.build_network_current_ref(row.project_segment, row.name_segment) for row in rows
         ]
-        return _git.read_current_ref_dates(self._root, refs)
+        return _git.read_current_refs(self._root, refs)
 
     def _update_networks(
         self, out_of_step: list[NetworkSegments], refs: _Refs, held: _HeldShas
@@ -143,8 +144,8 @@ class CurrentNetworkIndex:
                 self._index.delete_held_at(*segments, held[segments])
 
     def _build_stale_at(self, segments: NetworkSegments, commit_sha: str) -> _Stale:
-        updated_at = self._reads.read_commit_metadata(commit_sha).created_at
-        return _Stale(segments, _git.CurrentRef(commit_sha, updated_at))
+        metadata = self._reads.read_commit_metadata(commit_sha)
+        return _Stale(segments, _git.CurrentRef(commit_sha, metadata.created_at, metadata.status))
 
     def _list_in_step_mirrors(self, stale: list[_Stale]) -> frozenset[NetworkSegments]:
         """A mirror file whose publish marker names the current version, and that no one
@@ -180,7 +181,7 @@ class CurrentNetworkIndex:
         added row is checked against the refs again after the insert."""
         if not added:
             return
-        refs = _git.read_current_ref_dates(self._root)
+        refs = _git.read_current_refs(self._root)
         for network in added:
             if (network.project_segment, network.name_segment) not in refs:
                 self._index.delete_held_at(
@@ -259,11 +260,11 @@ class CurrentNetworkIndex:
         self, stale: _Stale, document: Any, created_at: datetime
     ) -> IndexedNetwork | None:
         try:
+            current = stale.current
             summary = build_summary(
                 document,
                 created_at=created_at,
-                updated_at=stale.current.updated_at,
-                version_id=stale.current.sha,
+                current=CurrentVersion(current.sha, current.updated_at, current.status),
             )
         except (KeyError, TypeError, ValueError) as unreadable:
             self._log_left_out(stale, unreadable)

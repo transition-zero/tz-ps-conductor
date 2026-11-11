@@ -18,7 +18,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index imp
     _write_wal_mode as write_wal_mode,
 )
 from tz_ps_datawarehouse.errors import StorageUnwritableError
-from tz_ps_models import NetworkKey, NetworkOrder, NetworkSummary, VersionId
+from tz_ps_models import NetworkKey, NetworkOrder, NetworkStatus, NetworkSummary, VersionId
 
 BASE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -33,6 +33,7 @@ def build_indexed(
         created_at=BASE_TIME,
         updated_at=moment,
         version_id=VersionId("v1"),
+        status=NetworkStatus.SUCCEEDED,
         component_counts={"bus": 2},
         snapshot_count=snapshot_count,
     )

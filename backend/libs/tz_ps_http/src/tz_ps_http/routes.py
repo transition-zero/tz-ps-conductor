@@ -522,13 +522,20 @@ _NETWORK_ORDERS = {
 )
 def list_all_networks(
     projects: ProjectsDep,
+    runner: RunnerDep,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
 ) -> schemas.NetworkSummaryPage:
     page = projects.list_network_summaries(_NETWORK_ORDERS[sort], limit=limit, offset=offset)
+    unfinished = {
+        key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
+        for key, status in runner.read_unfinished_run_statuses(page.items).items()
+    }
     return schemas.NetworkSummaryPage(
-        items=[_build_network_summary(summary) for summary in page.items],
+        items=[
+            _build_network_summary(summary, unfinished.get(summary.key)) for summary in page.items
+        ],
         total=page.total,
         limit=limit,
         offset=offset,
@@ -1656,7 +1663,15 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     )
 
 
-def _build_network_summary(summary: NetworkSummary) -> schemas.NetworkSummary:
+_UNFINISHED_RUN_STATUS_BY_JOB_STATUS = {
+    JobStatus.SUBMITTED: schemas.UnfinishedRunStatus.QUEUED,
+    JobStatus.RUNNING: schemas.UnfinishedRunStatus.RUNNING,
+}
+
+
+def _build_network_summary(
+    summary: NetworkSummary, unfinished_run_status: schemas.UnfinishedRunStatus | None
+) -> schemas.NetworkSummary:
     return schemas.NetworkSummary(
         project=serialize_project_name(summary.key.project),
         name=summary.key.name,
@@ -1664,6 +1679,8 @@ def _build_network_summary(summary: NetworkSummary) -> schemas.NetworkSummary:
         created_at=summary.created_at,
         updated_at=summary.updated_at,
         version_id=summary.version_id,
+        status=summary.status,
+        unfinished_run_status=unfinished_run_status,
         component_counts=_count_components_by_url_token(
             summary.framework_name, summary.component_counts
         ),

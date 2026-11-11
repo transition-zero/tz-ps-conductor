@@ -49,6 +49,10 @@ concrete demands it.
   are stale.
 - `vite dev` and `vite build` regenerate the route tree; `make routes` is for when
   neither has run.
+- **The TanStack devtools are opt-in:** `VITE_TANSTACK_DEVTOOLS=true` in `.env.local`
+  shows them in `dev`, so a fork's `dev` shows none, and no build carries them. No
+  `@tanstack/devtools-vite`: its dev server takes unauthenticated install commands on a
+  local port.
 
 ## Layer rules
 
@@ -134,6 +138,10 @@ Change a row there and in this table together.
 - **Outside `src/ui`, a class names a token from `src/styles.css`.** Biome's Tailwind
   rules reject a raw colour or an arbitrary value there, with no
   exemption list; a missing token is added to `styles.css`, not worked around.
+- **A token is added only for what shadcn's variables and Tailwind's scale cannot say:** a
+  themed value, or one used across features. The radius scale steps off `--radius`
+  (`0.625rem`, shadcn's default), so a corner takes the nearest step, and a design value
+  between steps is an arbitrary value inside `src/ui`, as the `elevated` menu's are.
 - **Content that scrolls inside a container goes in `ScrollArea` from `@/ui/scroll-area`,**
   not a bare `overflow-*-auto`, with `orientation="horizontal"` for a sideways one. Its
   viewport draws the same thin scrollbar on Windows as on macOS, and fades each edge along

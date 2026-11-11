@@ -85,6 +85,26 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     assert listed["updated_at"] == recorded_at, (listed, run)
 
 
+@then(parsers.parse('listed network "{project}"/"{network}" was last solved as "{status}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str, status: str) -> None:
+    listed = _listed(lifecycle_context, network, project)
+    assert listed["status"] == status, listed
+
+
+@then(
+    parsers.parse('listed network "{project}"/"{network}" has an unfinished run that is "{status}"')
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str, status: str) -> None:
+    listed = _listed(lifecycle_context, network, project)
+    assert listed["unfinished_run_status"] == status, listed
+
+
+@then(parsers.parse('listed network "{project}"/"{network}" has no unfinished run'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    listed = _listed(lifecycle_context, network, project)
+    assert listed["unfinished_run_status"] is None, listed
+
+
 @then(parsers.parse('the network was updated when version "{label}" was recorded'))
 def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
     body = _body(lifecycle_context)

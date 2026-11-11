@@ -351,7 +351,7 @@ def test_the_repair_deletes_the_row_of_a_ref_git_no_longer_holds(tmp_path: Path)
 def _write_after_the_repair_reads_the_refs(
     monkeypatch: pytest.MonkeyPatch, write: Callable[[], object]
 ) -> None:
-    read_refs = _git.read_current_ref_dates
+    read_refs = _git.read_current_refs
     pending = [write]
 
     def read_then_write(*args: Any, **kwargs: Any) -> object:
@@ -360,7 +360,7 @@ def _write_after_the_repair_reads_the_refs(
             pending.pop()()
         return refs
 
-    monkeypatch.setattr(_git, "read_current_ref_dates", read_then_write)
+    monkeypatch.setattr(_git, "read_current_refs", read_then_write)
 
 
 def _add_a_bus(warehouses: _Warehouses, name: str) -> None:

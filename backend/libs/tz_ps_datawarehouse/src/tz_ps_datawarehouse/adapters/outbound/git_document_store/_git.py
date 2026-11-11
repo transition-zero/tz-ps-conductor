@@ -336,26 +336,37 @@ class CurrentRef(NamedTuple):
     updated_at: datetime
     """The author date of the commit the ref names."""
 
+    status: str
+    """The ``Status`` trailer of that commit, or ``not_run`` where it has none."""
+
 
 _EVERY_CURRENT_REF = f"{REF_ROOT}/networks/*/*/current"
+_CURRENT_REF_FORMAT = (
+    "%(refname) %(objectname) %(authordate:unix) "
+    f"%(trailers:key={_STATUS_TRAILER},valueonly,separator=%x2C)"
+)
+"""``separator`` keeps the trailer on the ref's line; it needs git 2.29."""
 
 
-def read_current_ref_dates(
+def read_current_refs(
     root: Path, refs: Sequence[str] = (_EVERY_CURRENT_REF,)
 ) -> dict[tuple[str, str], CurrentRef]:
     """Every network's ``current`` ref, or only ``refs``, keyed by its (project, name) path
     segments, in one ``for-each-ref``. A ref git does not hold is left out."""
     if not refs:
         return {}
-    output = _run_git(
-        ["for-each-ref", "--format=%(refname) %(objectname) %(authordate:unix)", *refs], cwd=root
-    ).decode("utf-8")
+    output = _run_git(["for-each-ref", f"--format={_CURRENT_REF_FORMAT}", *refs], cwd=root).decode(
+        "utf-8"
+    )
     held: dict[tuple[str, str], CurrentRef] = {}
     for line in output.splitlines():
-        ref, sha, seconds = line.split(" ")
+        ref, sha, seconds, status = line.split(" ", 3)
         parts = ref.removeprefix(f"{REF_ROOT}/networks/").split("/")
         if len(parts) == 3 and parts[2] == _CURRENT_REF and seconds:
-            held[parts[0], parts[1]] = CurrentRef(sha, datetime.fromtimestamp(int(seconds), UTC))
+            updated_at = datetime.fromtimestamp(int(seconds), UTC)
+            held[parts[0], parts[1]] = CurrentRef(
+                sha, updated_at, status.strip() or _DEFAULT_STATUS
+            )
     return held
 
 

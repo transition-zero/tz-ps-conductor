@@ -15,6 +15,7 @@ def build_network_summary(record: NetworkRecord) -> NetworkSummary:
         created_at=record.created_at,
         updated_at=record.version.created_at,
         version_id=record.version.version_id,
+        status=record.version.status,
         component_counts=record.component_counts,
         snapshot_count=len(record.timesteps),
     )

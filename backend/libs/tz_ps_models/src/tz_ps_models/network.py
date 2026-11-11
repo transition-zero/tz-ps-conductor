@@ -1531,6 +1531,9 @@ class NetworkSummary(BaseModel):
     """When the current version was recorded."""
 
     version_id: VersionId
+    status: NetworkStatus
+    """The current version's, as on ``VersionInfo``."""
+
     component_counts: dict[str, int]
     """Keyed by ``component_type`` as stored, as on ``NetworkRecord``."""
 

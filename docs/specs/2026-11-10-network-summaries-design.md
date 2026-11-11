@@ -133,6 +133,7 @@ class NetworkSummary(BaseModel):
     created_at: datetime
     updated_at: datetime
     version_id: VersionId
+    status: NetworkStatus              # the current version's last solve
     component_counts: dict[str, int]   # keyed by component_type as stored
     snapshot_count: int
 
@@ -231,6 +232,7 @@ The table `network_summary` holds one row for each network:
 | `project`, `name` | the document |
 | `version_sha` | the `current` ref |
 | `updated_at` | the author date of the current commit |
+| `status` | the `Status` trailer of the current commit |
 | `created_at` | the author date of the root commit |
 | `framework_name`, `component_counts` (JSON), `snapshot_count` | the document |
 
@@ -322,7 +324,8 @@ The first construction after the upgrade finds no file, and builds it before the
 answers. It logs its progress, as the mirror migration (`_git._migrate_network_file`)
 does. It also builds the file again after the file is lost or its schema version changes.
 
-- `updated_at` comes from one `for-each-ref` with `%(authordate)`.
+- `updated_at` and `status` come from one `for-each-ref` with `%(authordate)` and
+  `%(trailers:key=Status,valueonly,separator=%x2C)`. That form needs git 2.29.
 - The document fields and `created_at` come from the mirror's `network.json`, where the
   publish marker matches the current sha (`read_published_mirror_markers`). Otherwise they
   come from git, through `cat-file --batch`, and `created_at` from

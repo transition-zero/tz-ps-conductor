@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy import ColumnElement, Row, Select, func, select
-from tz_ps_models import NetworkKey, NetworkOrder, NetworkSummary, VersionId
+from tz_ps_models import NetworkKey, NetworkOrder, NetworkStatus, NetworkSummary, VersionId
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
     COMPONENT_COUNTS,
@@ -35,6 +35,7 @@ def build_summary_page_query(order: NetworkOrder, *, limit: int, offset: int) ->
             VERSION.c.framework_name,
             VERSION.c.version_number,
             VERSION.c.created_at,
+            VERSION.c.status,
             func.cardinality(VERSION.c.timesteps).label(SNAPSHOT_COUNT),
             build_component_counts_query().label(COMPONENT_COUNTS),
         )
@@ -102,6 +103,7 @@ def build_network_summary(row: Row[Any]) -> NetworkSummary:
         created_at=row._mapping[NETWORK_CREATED_AT],
         updated_at=row.created_at,
         version_id=VersionId(str(row.version_number)),
+        status=NetworkStatus(row.status),
         component_counts=row._mapping[COMPONENT_COUNTS] or {},
         snapshot_count=row._mapping[SNAPSHOT_COUNT],
     )

@@ -35,7 +35,16 @@ def run_coverage(settings: Settings, output: Path) -> int:
     }
     return subprocess.run(
         [str(settings.python), "-m", "pytest", *settings.test_paths, *settings.pytest_args]
-        + [*settings.coverage_args, "--cov-context=test", "--cov-report=", "-p", PLUGIN],
+        + [*build_root_arguments(settings), *settings.coverage_args]
+        + ["--cov-context=test", "--cov-report=", "-p", PLUGIN],
         cwd=settings.test_root,
         env=build_environment(settings.import_paths, variables),
     ).returncode
+
+
+def build_root_arguments(settings: Settings) -> list[str]:
+    """pytest otherwise takes its root from the tests it is given, so a set of one member's
+    tests would take that member's folder, name each test from there and miss the conftest
+    files above it."""
+    root = str(settings.test_root)
+    return ["--rootdir", root, "--confcutdir", root]
