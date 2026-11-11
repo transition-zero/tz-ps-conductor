@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ReactNode } from "react";
 
 type Page =
 	| "projects"
@@ -9,7 +10,13 @@ type Page =
 	| "history"
 	| "solve";
 
-export function Placeholder({ page, title }: { page: Page; title?: string }) {
+export function Placeholder({
+	page,
+	title,
+}: {
+	page: Page;
+	title?: ReactNode;
+}) {
 	const { t } = useLingui();
 	const titles: Record<Page, string> = {
 		projects: t`Projects`,

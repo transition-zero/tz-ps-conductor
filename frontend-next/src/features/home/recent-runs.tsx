@@ -5,6 +5,7 @@ import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import type { RunPage } from "@tz-ps-composer/sdk/generated/model/runPage";
 import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import { isClientError } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { HomeSection } from "./home-section";
@@ -19,14 +20,20 @@ export const recentRunsQueryOptions = () =>
 		{ limit: 4 },
 		{
 			query: {
-				refetchInterval: ({ state }: { state: { data?: RunPage } }) =>
-					state.data?.items.some(inFlight) ? RUN_POLL_MS : false,
+				refetchInterval: ({
+					state,
+				}: {
+					state: { data?: RunPage; error: unknown };
+				}) =>
+					state.data?.items.some(inFlight) && !isClientError(state.error)
+						? RUN_POLL_MS
+						: false,
 			},
 		},
 	);
 
 const DOT: Record<RunStatus, string> = {
-	queued: "bg-foreground-faint",
+	queued: "bg-foreground-faint animate-pulse",
 	running: "bg-info animate-pulse",
 	succeeded: "bg-success",
 	failed: "bg-destructive",

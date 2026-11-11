@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
+import { ComingSoon } from "@/components/coming-soon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { FolderPlusIcon } from "@/ui/icons";
-import { ComingSoon, NewNetworkButton } from "./new-network-button";
+import { NewNetworkButton } from "./new-network-button";
 import { RecentProjects } from "./recent-projects";
 import { RecentRuns } from "./recent-runs";
 
@@ -25,7 +26,6 @@ export function HomePage() {
 		<div className="relative mx-auto flex w-full max-w-7xl flex-col gap-10 px-8 pb-8">
 			<div ref={sentinel} aria-hidden className="absolute top-0 h-0" />
 			<header
-				data-stuck={stuck || undefined}
 				className={cn(
 					"sticky top-0 z-20 -mx-2 flex items-center justify-between gap-4 bg-background px-2 transition-all duration-base",
 					stuck ? "py-3 shadow-hairline" : "pt-8",
@@ -41,7 +41,7 @@ export function HomePage() {
 				</h1>
 				<div className="flex items-center gap-3">
 					<NewNetworkButton />
-					<ComingSoon disabled>
+					<ComingSoon>
 						<Button
 							variant="outline"
 							disabled

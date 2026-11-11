@@ -1,4 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ReactElement } from "react";
+import { ComingSoon } from "@/components/coming-soon";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -7,11 +9,9 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import { ChevronDownIcon, CopyIcon, PlusIcon, UploadIcon } from "@/ui/icons";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 type Select = () => void;
 
-// Disabled until the New network epic passes every handler.
 export function NewNetworkButton({
 	onBlank,
 	onImport,
@@ -25,7 +25,7 @@ export function NewNetworkButton({
 	const disabled = !onBlank || !onImport || !onCopy;
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
-			<ComingSoon disabled={disabled}>
+			<Soon when={disabled}>
 				<Button
 					disabled={disabled}
 					focusableWhenDisabled
@@ -35,9 +35,9 @@ export function NewNetworkButton({
 					<PlusIcon />
 					{t`New network`}
 				</Button>
-			</ComingSoon>
+			</Soon>
 			<DropdownMenu>
-				<ComingSoon disabled={disabled}>
+				<Soon when={disabled}>
 					<DropdownMenuTrigger
 						disabled={disabled}
 						render={
@@ -51,7 +51,7 @@ export function NewNetworkButton({
 					>
 						<ChevronDownIcon />
 					</DropdownMenuTrigger>
-				</ComingSoon>
+				</Soon>
 				<DropdownMenuContent align="end">
 					<DropdownMenuItem onClick={onImport}>
 						<UploadIcon />
@@ -71,19 +71,6 @@ export function NewNetworkButton({
 	);
 }
 
-export function ComingSoon({
-	disabled,
-	children,
-}: {
-	disabled: boolean;
-	children: React.ReactElement;
-}) {
-	const { t } = useLingui();
-	if (!disabled) return children;
-	return (
-		<Tooltip>
-			<TooltipTrigger render={children} />
-			<TooltipContent>{t`Coming soon`}</TooltipContent>
-		</Tooltip>
-	);
+function Soon({ when, children }: { when: boolean; children: ReactElement }) {
+	return when ? <ComingSoon>{children}</ComingSoon> : children;
 }

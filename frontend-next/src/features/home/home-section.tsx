@@ -14,15 +14,15 @@ export function HomeSection<TData>({
 }: {
 	title: string;
 	action?: ReactNode;
-	query: UseQueryResult<TData>;
+	query: UseQueryResult<TData, unknown>;
 	placeholders: number;
 	grid: string;
 	children: (data: TData) => ReactNode;
 }) {
 	const { t } = useLingui();
 	const heading = useId();
-	const content = query.status === "success" ? children(query.data) : undefined;
-	if (query.status === "success" && content === null) return null;
+	const content = query.data === undefined ? undefined : children(query.data);
+	if (content === null) return null;
 
 	return (
 		<section aria-labelledby={heading} className="flex flex-col gap-3">
@@ -32,9 +32,9 @@ export function HomeSection<TData>({
 				</h2>
 				{action}
 			</div>
-			{query.status === "error" ? (
+			{query.data === undefined && query.isError ? (
 				<p className="text-sm text-destructive">
-					{problemDetail(query.error) ?? t`Could not load ${title}.`}
+					{problemDetail(query.error) ?? t`Could not load this section.`}
 				</p>
 			) : (
 				<div className={cn("grid gap-3", grid)}>

@@ -18,11 +18,16 @@ export function ProjectCard({ project }: { project: Project }) {
 			className="flex min-h-29 flex-col justify-between gap-3 rounded-panel border bg-card px-4 py-3.5 transition-colors hover:border-border-strong"
 		>
 			<span className="truncate text-base font-medium">
-				{project.name === UNASSIGNED ? t`Unassigned` : project.name}
+				<ProjectName name={project.name} />
 			</span>
 			<span className="text-xs text-muted-foreground">
 				{t`${plural(count, { one: "# network", other: "# networks" })} · Updated ${updated}`}
 			</span>
 		</Link>
 	);
+}
+
+export function ProjectName({ name }: { name: string }) {
+	const { t } = useLingui();
+	return name === UNASSIGNED ? t`Unassigned` : name;
 }

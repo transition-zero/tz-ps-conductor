@@ -114,6 +114,41 @@ test("recent runs show the latest first, and a running one settles without more 
 	expect(requests).toBe(settled);
 });
 
+test("a poll answered 4xx keeps the cards and stops polling", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let requests = 0;
+	server.use(
+		getListRunsMockHandler(() => {
+			requests += 1;
+			return page([run("r1", "running", 1)]);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await (await section("Recent runs")).findByRole("link", { name: /^r1/ });
+	server.use(
+		http.get("*/runs", () => {
+			requests += 1;
+			return HttpResponse.json(
+				{ title: "Not Found", status: 404, detail: "Gone." },
+				{ status: 404 },
+			);
+		}),
+	);
+	const before = requests;
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await act(() => vi.advanceTimersByTimeAsync(20_000));
+
+	// Assert
+	expect(requests).toBe(before + 1);
+	expect(
+		(await section("Recent runs")).getByRole("link", { name: /^r1Running/ }),
+	).toBeVisible();
+	expect(screen.queryByText("Gone.")).toBeNull();
+});
+
 test("a run with no stored network reads Workflow run and does not link", async () => {
 	// Arrange
 	server.use(
@@ -208,6 +243,19 @@ test("clicking a project card opens the project's page", async () => {
 	expect(router.state.location.pathname).toBe("/projects/gb");
 });
 
+test("the Unassigned project's page names it Unassigned", async () => {
+	// Arrange
+	server.use(getGetProjectMockHandler(project("_unassigned")));
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/_unassigned" });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Unassigned" }),
+	).toBeVisible();
+});
+
 test("a failed project read shows its detail in Projects alone", async () => {
 	// Arrange
 	server.use(
@@ -247,9 +295,12 @@ test("New network and New project are disabled and say Coming soon", async () =>
 	// Assert
 	expect(await screen.findByText("Coming soon")).toBeVisible();
 	expect(newNetwork).toHaveAttribute("aria-disabled", "true");
-	expect(
-		screen.getByRole("button", { name: "More ways to make a network" }),
-	).toHaveAttribute("aria-disabled", "true");
+	const more = screen.getByRole("button", {
+		name: "More ways to make a network",
+	});
+	expect(more).toHaveAttribute("aria-disabled", "true");
+	await userEvent.click(more);
+	expect(screen.queryByRole("menuitem", { name: "Blank network" })).toBeNull();
 	expect(screen.getByRole("button", { name: "New project" })).toHaveAttribute(
 		"aria-disabled",
 		"true",
