@@ -89,7 +89,7 @@ test("a run started 121 s ago shows Running · 2m 1s and Cancel solve, and no So
 		await screen.findByRole("link", { name: "Running · 2m 1s" }),
 	).toBeVisible();
 	expect(screen.getByRole("button", { name: "Cancel solve" })).toBeVisible();
-	expect(screen.queryByRole("link", { name: "Solve" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
 });
 
 test("a running run's elapsed time ticks each second", async () => {
@@ -141,7 +141,7 @@ test("a run that goes queued, running, succeeded is read three times, then refre
 	expect(await screen.findByRole("link", { name: "Succeeded" })).toBeVisible();
 	expect(await screen.findByText("V6")).toBeVisible();
 	expect(networkReads).toBeGreaterThan(before);
-	expect(screen.getByRole("link", { name: "Solve" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
 	await act(() => vi.advanceTimersByTimeAsync(15000));
 	expect(runReads).toBe(3);
 });
@@ -158,7 +158,7 @@ test.each([
 
 	// Assert
 	expect(await screen.findByRole("link", { name: words })).toBeVisible();
-	expect(screen.getByRole("link", { name: "Solve" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
 });
 
 test("a network with no run shows Solve and no pill", async () => {
@@ -166,10 +166,7 @@ test("a network with no run shows Solve and no pill", async () => {
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	expect(await screen.findByRole("link", { name: "Solve" })).toHaveAttribute(
-		"href",
-		`${NETWORK}/solve`,
-	);
+	expect(await screen.findByRole("button", { name: "Solve" })).toBeVisible();
 	await waitFor(() => expect(runReads).toBe(1));
 	expect(
 		screen.queryByRole("link", {
@@ -191,7 +188,7 @@ test("an earlier version shows no pill and no Solve, and keeps the ⋯ menu", as
 	).toBeVisible();
 	expect(screen.getByRole("button", { name: "Network menu" })).toBeVisible();
 	expect(screen.queryByRole("link", { name: "Succeeded" })).toBeNull();
-	expect(screen.queryByRole("link", { name: "Solve" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
 });
 
 async function openCancel() {

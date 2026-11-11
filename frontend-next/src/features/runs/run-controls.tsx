@@ -15,9 +15,9 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/ui/dialog";
-import { PlayIcon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
 import { isInFlight, latestRunQueryOptions, useLatestRun } from "./latest-run";
+import { SolveButton } from "./solve-dialog";
 
 function useSecondsSince(startedAt: string | null | undefined) {
 	const [now, setNow] = useState(Date.now);
@@ -170,17 +170,13 @@ export function RunControls({
 	project: string;
 	name: string;
 }) {
-	const { t } = useLingui();
 	const run = useLatestRun(project, name);
-	const solve = {
-		to: "/projects/$project/networks/$name/solve",
-		params: { project, name },
-	} as const;
 	return (
 		<>
 			{run && (
 				<Link
-					{...solve}
+					to="/projects/$project/networks/$name/solve"
+					params={{ project, name }}
 					className={buttonVariants({
 						variant: "ghost",
 						className: "rounded-full",
@@ -196,10 +192,7 @@ export function RunControls({
 			{isInFlight(run) ? (
 				<CancelSolve run={run} project={project} name={name} />
 			) : (
-				<Link {...solve} className={buttonVariants()}>
-					<PlayIcon className="fill-current" />
-					{t`Solve`}
-				</Link>
+				<SolveButton project={project} name={name} />
 			)}
 		</>
 	);

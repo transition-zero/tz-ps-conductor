@@ -33,6 +33,8 @@ Configure every tool as close to its official quick start as possible: no custom
 wrappers, tuned defaults, global error handlers or clever abstractions unless something
 concrete demands it.
 
+**A form's state is TanStack Form's** (`@tanstack/react-form`), as in `frontend/`.
+
 ## Dependencies
 
 - Add a package only when the platform or an existing dependency cannot do the job in a

@@ -20,6 +20,10 @@ msgstr "{m}m {s}s"
 msgid "{name} <0>· v{0}</0>"
 msgstr "{name} <0>· v{0}</0>"
 
+#: src/features/runs/solve-dialog.tsx
+msgid "{name} changed since you opened this, so nothing was solved."
+msgstr "{name} changed since you opened this, so nothing was solved."
+
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
@@ -27,6 +31,18 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 #: src/features/runs/run-controls.tsx
 msgid "{s}s"
 msgstr "{s}s"
+
+#: src/features/runs/solve-dialog.tsx
+msgid "About {label}"
+msgstr "About {label}"
+
+#: src/features/runs/solve-dialog.tsx
+msgid "Add option"
+msgstr "Add option"
+
+#: src/features/runs/solve-dialog.tsx
+msgid "Advanced"
+msgstr "Advanced"
 
 #: src/components/data-grid/locale-text.ts
 msgid "After"
@@ -43,6 +59,14 @@ msgstr "All projects"
 #: src/components/data-grid/locale-text.ts
 msgid "AND"
 msgstr "AND"
+
+#: src/features/runs/solve-options.ts
+msgid "Applies only when the {name} is {values}."
+msgstr "Applies only when the {name} is {values}."
+
+#: src/features/runs/solve-options.ts
+msgid "At least {minimum}."
+msgstr "At least {minimum}."
 
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
@@ -68,6 +92,7 @@ msgstr "Blank"
 msgid "Bug report opened on GitHub"
 msgstr "Bug report opened on GitHub"
 
+#: src/features/runs/solve-dialog.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
 msgid "Cancel"
@@ -125,9 +150,17 @@ msgstr "Contains"
 msgid "Could not cancel the solve. Try again."
 msgstr "Could not cancel the solve. Try again."
 
+#: src/features/runs/solve-dialog.tsx
+msgid "Could not read the solve options."
+msgstr "Could not read the solve options."
+
 #: src/features/shell/restore-version.tsx
 msgid "Could not restore the version. Try again."
 msgstr "Could not restore the version. Try again."
+
+#: src/features/runs/solve-dialog.tsx
+msgid "Could not start the solve. Try again."
+msgstr "Could not start the solve. Try again."
 
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
@@ -140,6 +173,10 @@ msgstr "Dark"
 #: src/components/data-grid/locale-text.ts
 msgid "Date filter input"
 msgstr "Date filter input"
+
+#: src/features/runs/solve-dialog.tsx
+msgid "Default"
+msgstr "Default"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Dislike"
@@ -160,6 +197,14 @@ msgstr "Does not equal"
 #: src/components/data-grid/locale-text.ts
 msgid "Ends with"
 msgstr "Ends with"
+
+#: src/features/runs/solve-options.ts
+msgid "Enter a number."
+msgstr "Enter a number."
+
+#: src/features/runs/solve-options.ts
+msgid "Enter a whole number."
+msgstr "Enter a whole number."
 
 #: src/components/data-grid/locale-text.ts
 msgid "Equals"
@@ -260,9 +305,21 @@ msgstr "Map"
 msgid "Mention the page you're on"
 msgstr "Mention the page you're on"
 
+#: src/features/runs/solve-dialog.tsx
+msgid "Method"
+msgstr "Method"
+
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
 msgstr "Move to project…"
+
+#: src/features/runs/solve-dialog.tsx
+msgid "Name"
+msgstr "Name"
+
+#: src/features/runs/solve-options.ts
+msgid "Name each option."
+msgstr "Name each option."
 
 #: src/features/shell/network-tabs.tsx
 msgid "Network"
@@ -303,6 +360,14 @@ msgstr "No versions match “{0}”"
 msgid "Not blank"
 msgstr "Not blank"
 
+#: src/features/runs/solve-dialog.tsx
+msgid "Off"
+msgstr "Off"
+
+#: src/features/runs/solve-dialog.tsx
+msgid "On"
+msgstr "On"
+
 #: src/features/shell/crumbs.tsx
 msgid "Open {project}"
 msgstr "Open {project}"
@@ -314,6 +379,14 @@ msgstr "Open History"
 #: src/features/shell/feedback-form.tsx
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
+
+#: src/features/runs/solve-dialog.tsx
+msgid "Option name {number}"
+msgstr "Option name {number}"
+
+#: src/features/runs/solve-dialog.tsx
+msgid "Option value {number}"
+msgstr "Option value {number}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "OR"
@@ -350,9 +423,17 @@ msgstr "Projects"
 msgid "Queued"
 msgstr "Queued"
 
+#: src/features/runs/solve-dialog.tsx
+msgid "Reading the solve options…"
+msgstr "Reading the solve options…"
+
 #: src/features/shell/crumbs.tsx
 msgid "Recent"
 msgstr "Recent"
+
+#: src/features/runs/solve-dialog.tsx
+msgid "Remove option {number}"
+msgstr "Remove option {number}"
 
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
@@ -397,10 +478,14 @@ msgstr "Search projects"
 msgid "Send feedback"
 msgstr "Send feedback"
 
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/solve-dialog.tsx
 #: src/features/shell/placeholder.tsx
 msgid "Solve"
 msgstr "Solve"
+
+#: src/features/runs/solve-dialog.tsx
+msgid "Solve {name}?"
+msgstr "Solve {name}?"
 
 #: src/features/runs/run-controls.tsx
 msgid "Solve cancelled."
@@ -435,6 +520,11 @@ msgstr "The solve is writing its results, so it was not cancelled."
 msgid "Theme"
 msgstr "Theme"
 
+#. placeholder {0}: i18n.number(n)
+#: src/features/runs/solve-dialog.tsx
+msgid "This solves v{0}, the current version of {name}."
+msgstr "This solves v{0}, the current version of {name}."
+
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
@@ -459,6 +549,10 @@ msgstr "V{0} · Read-only"
 #: src/features/shell/restore-version.tsx
 msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
+
+#: src/features/runs/solve-dialog.tsx
+msgid "Value"
+msgstr "Value"
 
 #. placeholder {0}: i18n.number(number)
 #: src/features/shell/crumbs.tsx

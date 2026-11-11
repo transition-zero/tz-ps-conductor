@@ -42,6 +42,36 @@ test("a running solve shows its elapsed time and Cancel solve, then Succeeded an
 	await expect(row.getByRole("link", { name: "Succeeded" })).toBeVisible({
 		timeout: 10_000,
 	});
-	await expect(row.getByRole("link", { name: "Solve" })).toBeVisible();
+	await expect(row.getByRole("button", { name: "Solve" })).toBeVisible();
 	await expect(row.getByRole("button", { name: "Cancel solve" })).toBeHidden();
+});
+
+test("Solve asks which version it solves, then starts a run that the row shows", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const project = `solve-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	await request.post("/api/projects", { data: { name: project } });
+	await request.post(`/api/projects/${project}/networks`, {
+		data: { name: "zonal", framework: "PyPSA" },
+	});
+	const row = page.getByRole("main");
+	await page.goto(`/projects/${project}/networks/zonal`);
+	await row.getByRole("button", { name: "Solve" }).click();
+	const dialog = page.getByRole("dialog", { name: "Solve zonal?" });
+	await expect(
+		dialog.getByText("This solves v1, the current version of zonal."),
+	).toBeVisible();
+
+	// Act
+	await dialog.getByRole("button", { name: "Solve", exact: true }).click();
+
+	// Assert
+	await expect(dialog).toBeHidden();
+	await expect(
+		row.getByRole("link", {
+			name: /^(Queued|Running|Succeeded|Failed|Cancelled)/,
+		}),
+	).toBeVisible();
 });
