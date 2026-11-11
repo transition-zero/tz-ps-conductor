@@ -2,10 +2,12 @@
 
 Usage: ``warehouse_memory_child.py <root> <warehouse kind> <series count> <timestep count>
 <measured call> [<warehouse url>]``, where the measured call is ``add``, ``get_version``,
-``update``, ``change``, ``write_inputs_handover`` or ``inputs_change``. Each call but ``add``
-reads what an ``add`` wrote to the same root, and only ``write_inputs_handover`` reads the two
-counts again. ``inputs_change`` reads the handover ``write_inputs_handover`` wrote. A
-``POSTGRESQL`` kind needs the url.
+``update``, ``change``, ``write_inputs_handover``, ``inputs_change``, ``write_series_parquet``,
+``series_write`` or ``combined_write``. Each call but ``add`` reads what an ``add`` wrote to the
+same root, and only ``write_inputs_handover`` and ``write_series_parquet`` read the two counts
+again. ``inputs_change`` reads the handover ``write_inputs_handover`` wrote, and ``series_write``
+and ``combined_write`` the parquet ``write_series_parquet`` wrote. A ``POSTGRESQL`` kind needs the
+url.
 Prints one JSON object: ``rss_before``, ``rss_peak`` and ``values_held``.
 """
 
@@ -30,6 +32,7 @@ from tz_ps_datawarehouse import (
     ComponentsChange,
     InputsChange,
     PutComponent,
+    SeriesChange,
     StorageConfig,
     Warehouse,
     WarehouseKind,
@@ -38,6 +41,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     SERIES_COLUMNS,
+    ComponentKey,
     ComponentModel,
     NetworkKey,
     NetworkModel,
@@ -45,8 +49,9 @@ from tz_ps_models import (
     Parameter,
     ProjectModel,
     RunAttempt,
+    SeriesIdentity,
 )
-from tz_ps_ports import NetworkHandover, ObjectNotFoundError
+from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
 from tz_ps_testing.rss_growth import PeakRssSampler
 
 _WARM_UP = NetworkKey(project="acme", name="warm_up")
@@ -79,6 +84,9 @@ class MeasuredCall(StrEnum):
     CHANGE = "change"
     WRITE_INPUTS_HANDOVER = "write_inputs_handover"
     INPUTS_CHANGE = "inputs_change"
+    WRITE_SERIES_PARQUET = "write_series_parquet"
+    SERIES_WRITE = "series_write"
+    COMBINED_WRITE = "combined_write"
 
 
 class _DiskObjectStore:
@@ -290,6 +298,99 @@ class _MeasuredInputsChange:
         )
 
 
+_WRITTEN_ATTRIBUTE = "p_min_pu"
+
+_FIRST = "gen_0"
+
+_RENAMED = "gen_renamed"
+
+
+def _build_series_parquet(root: Path, network: NetworkKey, first_name: str) -> StoredObject:
+    return StoredObject(
+        _DiskObjectStore(root / "series-change"),
+        ObjectKey(f"upload/{network.name}/{first_name}.parquet"),
+    )
+
+
+class _WrittenSeriesParquet:
+    """Writes, in DuckDB alone, a series of a new attribute for each generator, for the
+    measured network and the warm-up network: once with the first generator under its own
+    name, and once under the name the combined write renames it to."""
+
+    def __init__(self, storage: StorageConfig, series_count: int, timestep_count: int) -> None:
+        self._root = Path(storage.root_path)
+        self._series_count = series_count
+        self._timestep_count = timestep_count
+
+    def run(self) -> None:
+        for network, count in ((_MEASURED, self._series_count), (_WARM_UP, _WARM_UP_SERIES)):
+            for first_name in (_FIRST, _RENAMED):
+                self._write(
+                    _build_series_parquet(self._root, network, first_name), count, first_name
+                )
+
+    def _write(self, parquet: StoredObject, series_count: int, first_name: str) -> None:
+        rows = (
+            f"SELECT 'Generator' AS {SERIES_COLUMNS[0]}, "
+            f"CASE WHEN series = 0 THEN '{first_name}' ELSE 'gen_' || series END "
+            f"AS {SERIES_COLUMNS[1]}, '{_WRITTEN_ATTRIBUTE}' AS {SERIES_COLUMNS[2]}, "
+            f"timestep::INTEGER AS {SERIES_COLUMNS[3]}, random() AS {SERIES_COLUMNS[4]} "
+            f"FROM range({series_count}) s(series), range({self._timestep_count}) t(timestep)"
+        )
+        with duckdb.connect() as connection:
+            connection.register_filesystem(StoredObjectFileSystem(series=parquet))
+            connection.execute(f"COPY ({rows}) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})")
+
+    def count_values_held(self) -> int:
+        return self._series_count * self._timestep_count
+
+
+class _MeasuredSeriesWrite:
+    """Writes the parquet ``_WrittenSeriesParquet`` wrote, with no components change: what
+    ``_MeasuredCombinedWrite`` adds to a series write is the difference."""
+
+    def __init__(self, warehouse: Warehouse, storage: StorageConfig) -> None:
+        self._networks = warehouse.networks
+        self._root = Path(storage.root_path)
+        self._write(_WARM_UP, "warm up series write")
+
+    def _write(self, network: NetworkKey, title: str) -> None:
+        parquet = _build_series_parquet(self._root, network, _FIRST)
+        self._networks.write_series(network, SeriesChange(parquet), title)
+
+    def run(self) -> None:
+        self._write(_MEASURED, "write series")
+
+    def count_values_held(self) -> int:
+        return sum(
+            series.length
+            for series in self._networks.get_series_index(_MEASURED).series
+            if series.identity.attribute == _WRITTEN_ATTRIBUTE
+        )
+
+
+class _MeasuredCombinedWrite(_MeasuredSeriesWrite):
+    """Renames one generator, adds a bus and writes the parquet ``_WrittenSeriesParquet``
+    wrote, as one version, as a save of a draft does."""
+
+    def _write(self, network: NetworkKey, title: str) -> None:
+        renamed = PutComponent(
+            ComponentModel(component_type="Generator", name=_RENAMED),
+            frozenset({SeriesIdentity("Generator", "gen_0", "p_max_pu")}),
+        )
+        added = PutComponent(ComponentModel(component_type="Bus", name="edited"))
+        change = ComponentsChange(
+            removed_components=frozenset({ComponentKey(name="gen_0", component_type="Generator")}),
+            put_components=(renamed, added),
+        )
+        self._networks.write_series(
+            network,
+            SeriesChange(_build_series_parquet(self._root, network, _RENAMED)),
+            title,
+            components_change=change,
+        )
+
+
 def _build_measured_call(
     warehouse: Warehouse,
     storage: StorageConfig,
@@ -303,6 +404,8 @@ def _build_measured_call(
     | _MeasuredChange
     | _WrittenInputsHandover
     | _MeasuredInputsChange
+    | _WrittenSeriesParquet
+    | _MeasuredSeriesWrite
 ):
     if call is MeasuredCall.ADD:
         return _MeasuredAdd(warehouse, series_count, timestep_count)
@@ -314,6 +417,12 @@ def _build_measured_call(
         return _WrittenInputsHandover(storage, series_count, timestep_count)
     if call is MeasuredCall.INPUTS_CHANGE:
         return _MeasuredInputsChange(warehouse, storage)
+    if call is MeasuredCall.WRITE_SERIES_PARQUET:
+        return _WrittenSeriesParquet(storage, series_count, timestep_count)
+    if call is MeasuredCall.SERIES_WRITE:
+        return _MeasuredSeriesWrite(warehouse, storage)
+    if call is MeasuredCall.COMBINED_WRITE:
+        return _MeasuredCombinedWrite(warehouse, storage)
     return _MeasuredRead(warehouse)
 
 
