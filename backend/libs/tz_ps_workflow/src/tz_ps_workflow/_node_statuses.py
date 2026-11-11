@@ -124,12 +124,21 @@ class _Walk:
 
     def _iterate_step(self, step: Step, place: _Place) -> Iterator[NodeState]:
         match step:
-            case StepCall() | ForEachStep():
+            case StepCall():
                 yield self._build_state(step.step_id, place, place.unrecorded_status)
+            case ForEachStep():
+                yield from self._iterate_for_each(step, place)
             case LoopStep():
                 yield from self._iterate_loop(step, place)
             case ConditionStep():
                 yield from self._iterate_condition(step, place)
+
+    def _iterate_for_each(self, loop: ForEachStep, place: _Place) -> Iterator[NodeState]:
+        """This version runs no pass of a loop over a list, so the loop gives its body for
+        pass 1."""
+        yield self._build_state(loop.step_id, place, place.unrecorded_status)
+        pass_place = place.build_pass_place(place.build_step_key(loop.step_id), 1)
+        yield from self.iterate_block(loop.steps, pass_place)
 
     def _iterate_loop(self, loop: LoopStep, place: _Place) -> Iterator[NodeState]:
         yield self._build_state(loop.step_id, place, place.unrecorded_status)
@@ -173,7 +182,11 @@ class _Walk:
 
     def _holds_stopped_loop(self, loop: LoopStep, place: _Place) -> bool:
         inner_loops = iterate_loops_in_pass(loop.steps)
-        return any(self._has_stopped_run(inner, place) for inner in inner_loops)
+        return any(
+            self._has_stopped_run(inner, place)
+            for inner in inner_loops
+            if isinstance(inner, LoopStep)
+        )
 
     def _has_stopped_run(self, loop: LoopStep, place: _Place) -> bool:
         """At its pass limit only a ``STOP`` loop stops the run, but every loop passes on the

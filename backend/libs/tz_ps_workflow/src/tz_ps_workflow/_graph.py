@@ -165,8 +165,10 @@ def iterate_steps_in_pass(steps: Iterable[Step]) -> Iterator[Step]:
             pending.extend(reversed((*step.then, *step.otherwise)))
 
 
-def iterate_loops_in_pass(steps: Iterable[Step]) -> Iterator[LoopStep]:
-    return (step for step in iterate_steps_in_pass(steps) if isinstance(step, LoopStep))
+def iterate_loops_in_pass(steps: Iterable[Step]) -> Iterator[Loop]:
+    return (
+        step for step in iterate_steps_in_pass(steps) if isinstance(step, LoopStep | ForEachStep)
+    )
 
 
 def iterate_step_values(step: Step) -> Iterator[object]:
