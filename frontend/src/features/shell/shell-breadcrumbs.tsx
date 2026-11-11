@@ -5,14 +5,16 @@ import {
 	useMatchRoute,
 	useParams,
 } from "@tanstack/react-router";
-import type { ReactElement, ReactNode } from "react";
-import { typeMaps, typeNameOf } from "#/features/components/type-label";
-import { projectLabel } from "#/features/projects/reserved-project";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { getGetWorkflowRunQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import type { ReactElement, ReactNode } from "react";
+import { typeMaps, typeNameOf } from "#/features/components/type-label";
+import { projectLabel } from "#/features/projects/reserved-project";
+import { workflowRunName } from "#/features/workflow-runs/workflow-run-status";
 import {
 	Breadcrumb,
 	BreadcrumbItem,
@@ -37,18 +39,28 @@ export function ShellBreadcrumbs() {
 	const comparing = matchRoute({
 		to: "/projects/$project/networks/$name/versions/compare",
 	});
+	const statistics = matchRoute({
+		to: "/projects/$project/networks/$name/statistics",
+	});
+	const comparingRuns = matchRoute({ to: "/runs/compare" }) !== false;
 	const seriesSet = matchRoute({
 		to: "/projects/$project/networks/$name/components/$type/series",
 	});
+	const workflowRun = matchRoute({ to: "/workflow-runs/$id" });
+	const isNetworkRun = id !== undefined && workflowRun === false;
 
 	return (
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
-					{id !== undefined ? (
-						<span className="px-2 py-1 font-semibold text-foreground">
+					{pathname === "/runs" ? (
+						<CrumbPage>Runs</CrumbPage>
+					) : isNetworkRun || comparingRuns ? (
+						<BreadcrumbLink
+							render={<Link to="/runs" activeOptions={{ exact: true }} />}
+						>
 							Runs
-						</span>
+						</BreadcrumbLink>
 					) : pathname === "/projects" ? (
 						<CrumbPage>Projects</CrumbPage>
 					) : (
@@ -57,9 +69,15 @@ export function ShellBreadcrumbs() {
 						</BreadcrumbLink>
 					)}
 				</BreadcrumbItem>
-				{id !== undefined && (
+				{isNetworkRun && (
 					<Crumb>
 						<CrumbPage>{id}</CrumbPage>
+					</Crumb>
+				)}
+				{workflowRun !== false && <WorkflowRunCrumbs id={workflowRun.id} />}
+				{comparingRuns && (
+					<Crumb>
+						<CrumbPage>Compare</CrumbPage>
 					</Crumb>
 				)}
 				{project !== undefined && (
@@ -82,7 +100,7 @@ export function ShellBreadcrumbs() {
 						<PickerCrumb
 							label={name}
 							link={
-								type === undefined && !versions ? undefined : (
+								type === undefined && !versions && !statistics ? undefined : (
 									<Link
 										to="/projects/$project/networks/$name"
 										params={{ project, name }}
@@ -111,6 +129,11 @@ export function ShellBreadcrumbs() {
 						) : (
 							<CrumbPage>Versions</CrumbPage>
 						)}
+					</Crumb>
+				)}
+				{project !== undefined && name !== undefined && statistics && (
+					<Crumb>
+						<CrumbPage>Statistics</CrumbPage>
 					</Crumb>
 				)}
 				{project !== undefined && name !== undefined && comparing && (
@@ -167,6 +190,31 @@ export function ShellBreadcrumbs() {
 				)}
 			</BreadcrumbList>
 		</Breadcrumb>
+	);
+}
+
+function WorkflowRunCrumbs({ id }: { id: string }) {
+	const { data: run } = useQuery(getGetWorkflowRunQueryOptions(id));
+	if (run === undefined) {
+		return null;
+	}
+	return (
+		<>
+			{run.project !== null && (
+				<Crumb>
+					<BreadcrumbLink
+						render={
+							<Link to="/projects/$project" params={{ project: run.project }} />
+						}
+					>
+						{projectLabel(run.project)}
+					</BreadcrumbLink>
+				</Crumb>
+			)}
+			<Crumb>
+				<CrumbPage>{workflowRunName(run)}</CrumbPage>
+			</Crumb>
+		</>
 	);
 }
 

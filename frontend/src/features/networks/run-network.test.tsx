@@ -1,20 +1,24 @@
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import { writeDraft } from "#/features/components/draft/store";
-import { writeSeriesDraft } from "#/features/series/series-draft-store";
-import type { Run } from "#/sdk/generated/model/run";
+import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import {
 	getListFrameworkComponentTypesMockHandler,
-	getListFrameworkSolveOptionsMockHandler,
-} from "#/sdk/generated/registry/registry.msw";
-import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
+	getListFrameworkMethodsMockHandler,
+} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import {
+	getGetRunMockHandler,
+	getListNetworkMethodsMockHandler,
+} from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { delay, HttpResponse, http } from "msw";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { writeDraft } from "#/features/components/draft/store";
+import { writeSeriesDraft } from "#/features/series/series-draft-store";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
@@ -25,10 +29,11 @@ import {
 	componentTypeSummaryPage,
 	field,
 	network,
+	networkMethods,
 	networkPage,
 	project,
 	projectPage,
-	pypsaSolveOptions,
+	pypsaMethods,
 	run,
 	runPage,
 	version,
@@ -766,6 +771,67 @@ test("a run that finishes refreshes the network's version and toasts with a link
 	expect(screen.getByRole("button", { name: "Open run" })).toBeInTheDocument();
 });
 
+describe("a landing toast for a method with no objective", () => {
+	async function land(landing: Run) {
+		pollEveryTick();
+		let landed = false;
+		arrangeNetwork({ landed: () => landed });
+		const running = { ...RUNNING, method: landing.method };
+		server.use(
+			http.get("*/runs", () =>
+				HttpResponse.json(runPage(landed ? [landing] : [running])),
+			),
+		);
+		await renderWithRouter({ initialLocation: PAGE });
+		expect(await pill()).toHaveTextContent("Running");
+		landed = true;
+		await tick();
+	}
+
+	test("a power flow that did not converge everywhere names its method and warns", async () => {
+		// Arrange
+		const landing: Run = {
+			...SUCCEEDED,
+			method: "pf",
+			objective: null,
+			warnings: [
+				{
+					type: "pf-not-converged",
+					detail: "The power flow did not converge at 1 timestep: t2.",
+				},
+			],
+		};
+
+		// Act
+		await land(landing);
+
+		// Assert
+		expect(
+			await screen.findByText("Power flow finished · partly converged."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Open run" }),
+		).toBeInTheDocument();
+	});
+
+	test("a run that fixed capacities names its method", async () => {
+		// Arrange
+		const landing: Run = {
+			...SUCCEEDED,
+			method: "fix_optimal_capacities",
+			objective: null,
+		};
+
+		// Act
+		await land(landing);
+
+		// Assert
+		expect(
+			await screen.findByText("Fix optimal capacities finished."),
+		).toBeInTheDocument();
+	});
+});
+
 test("a run that lands on the component type page refreshes its components and toasts", async () => {
 	// Arrange
 	pollEveryTick();
@@ -801,6 +867,137 @@ test("a run that lands on the component type page refreshes its components and t
 	).toBeInTheDocument();
 	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
 	await waitFor(() => expect(componentReads).toBeGreaterThan(readsBefore));
+});
+
+function pNom() {
+	return screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom"));
+}
+
+test("a fix run that lands while its run page is open moves the network page, the Run dialog and the grid to the version it wrote", async () => {
+	// Arrange
+	pollEveryTick();
+	let landed = false;
+	const solved = network("Iberia 2035", "iberia-base", {
+		version_id: "v-10",
+		status: "succeeded",
+		results_run_id: "r-1",
+	});
+	const fixed = network("Iberia 2035", "iberia-base", {
+		version_id: "v-11",
+		results_run_id: null,
+	});
+	const fixing = run("r-2", {
+		status: "running",
+		started_at: "2026-10-07T09:00:00Z",
+		method: "fix_optimal_dispatch",
+		network: {
+			project: "Iberia 2035",
+			name: "iberia-base",
+			version_id: "v-10",
+		},
+	});
+	const fix: Run = {
+		...fixing,
+		status: "succeeded",
+		finished_at: "2026-10-07T09:03:00Z",
+		output_version_id: "v-11",
+	};
+	// A read after the landing is slower than a click, so a page that serves its cached
+	// read while it reads again shows the version before the run.
+	const answer = async <T,>(before: T, after: T) => {
+		if (!landed) {
+			return before;
+		}
+		await delay(500);
+		return after;
+	};
+	arrangeNetwork();
+	arrangeGenerators();
+	const posted = arrangeCreate();
+	server.use(
+		getGetNetworkMockHandler(() => answer(solved, fixed)),
+		getListNetworkVersionsMockHandler(() => ({
+			items: [
+				...(landed
+					? [
+							version(11, "Fix optimal dispatch by run r-2", {
+								version_id: "v-11",
+							}),
+						]
+					: []),
+				version(10, "Results of run r-1", { version_id: "v-10" }),
+			],
+		})),
+		getListNetworkMethodsMockHandler(() =>
+			networkMethods({}, pypsaMethods(), landed ? "v-11" : "v-10"),
+		),
+		http.get("*/runs", () =>
+			HttpResponse.json(runPage([landed ? fix : fixing])),
+		),
+		getGetRunMockHandler(() => (landed ? fix : fixing)),
+		http.get("*/projects/:project/networks/:name/components/:type", async () =>
+			HttpResponse.json(
+				await answer(
+					componentPage([component("Generator", "ES1-ccgt", { p_nom: 3300 })], {
+						versionId: "v-10",
+					}),
+					componentPage([component("Generator", "ES1-ccgt", { p_nom: 4400 })], {
+						versionId: "v-11",
+					}),
+				),
+			),
+		),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/components/generators`,
+	});
+	expect(await pNom()).toHaveTextContent("3,300");
+	await userEvent.click(await pill());
+	expect(
+		await screen.findByRole("heading", { name: "Run r-2" }),
+	).toBeInTheDocument();
+
+	// Act
+	landed = true;
+	await tick(30_000);
+	await userEvent.click(
+		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
+	);
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	const dialog = within(
+		await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+	);
+
+	// Assert
+	expect(
+		dialog.getByText(/^This runs v11 Fix optimal dispatch by run r-2/),
+	).toBeInTheDocument();
+
+	// Act
+	await choose(dialog, "Method", "Power flow");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	await waitFor(() => expect(posted).toHaveLength(1));
+	expect(posted[0]?.ifMatch).toBe('"v-11"');
+	expect(
+		screen.queryByText(/changed since this dialog was opened/),
+	).not.toBeInTheDocument();
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components/$type",
+			params: {
+				project: "Iberia 2035",
+				name: "iberia-base",
+				type: "generators",
+			},
+		}),
+	);
+
+	// Assert
+	expect(await pNom()).toHaveTextContent("4,400");
 });
 
 test("a started run joins the history, and its landing updates it", async () => {
@@ -942,18 +1139,290 @@ test("a 404 that is not about the run shows the error, not that the run is missi
 
 const SOLVED = { ...IBERIA, version_id: "v-10", status: "succeeded" as const };
 
-test("a solved version with no changes cannot be run again", async () => {
+const SOLVED_RUN = {
+	...SUCCEEDED,
+	network: {
+		project: "Iberia 2035",
+		name: "iberia-base",
+		version_id: "v-8",
+	},
+};
+
+test("a solved version runs again with options that differ from its run's", async () => {
 	// Arrange
 	arrangeNetwork();
-	server.use(getGetNetworkMockHandler(SOLVED));
-	arrangeRuns([SUCCEEDED]);
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	arrangeRuns([SOLVED_RUN]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	expect(await pill()).toHaveTextContent(/^Succeeded/);
+	const dialog = await openRunDialog();
 
 	// Act
-	await renderWithRouter({ initialLocation: PAGE });
+	await choose(dialog, "Algorithm", "ipm");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
 
 	// Assert
-	expect(await pill()).toHaveTextContent(/^Succeeded/);
-	expect(screen.getByRole("button", { name: "Run…" })).toBeDisabled();
+	await waitFor(() =>
+		expect(sentParams(bodies)).toEqual([
+			{ solve_params: { algorithm: "ipm" } },
+		]),
+	);
+});
+
+test("a solved version run again with its run's options is refused, saying why beside Run", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	arrangeRuns([{ ...SOLVED_RUN, solve_params: { solver: "highs" } }]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Solver");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run r-1 already solved this version with these options.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+	expect(bodies).toEqual([]);
+});
+
+test("a run of an earlier version with the same inputs counts as a run of this one", async () => {
+	// Arrange
+	const rerun = run("r-2", {
+		status: "succeeded",
+		network: {
+			project: "Iberia 2035",
+			name: "iberia-base",
+			version_id: "v-10",
+		},
+		output_version_id: "v-12",
+		solve_params: { algorithm: "ipm" },
+	});
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({
+			...SOLVED,
+			version_id: "v-12",
+			results_run_id: "r-2",
+		}),
+	);
+	arrangeRuns([rerun, SOLVED_RUN]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await dialog.findByText(
+		"Run r-1 already solved this version with these options.",
+	);
+
+	// Act
+	await choose(dialog, "Algorithm", "ipm");
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run r-2 already solved this version with these options.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+});
+
+const REPEATED = "Run r-1 already solved this version with these options.";
+
+// Answers the full listing of runs with `early` until `isLate` says so, then `late`;
+// the latest-run reads (limit 1) get no runs.
+function arrangeRunsAfter(isLate: () => boolean, early: Run[], late: Run[]) {
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "1") {
+				return HttpResponse.json(runPage([]));
+			}
+			return HttpResponse.json(runPage(isLate() ? late : early));
+		}),
+	);
+}
+
+test("Run is not enabled while the runs are still loading", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }),
+		http.get("*/runs", async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "1") {
+				return HttpResponse.json(runPage([]));
+			}
+			await delay("infinite");
+			return HttpResponse.json(runPage([]));
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Solver");
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+});
+
+test("a submit reads the runs again and is refused when a run the list lacked already solved these options", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	let late = false;
+	arrangeRunsAfter(() => late, [], [SOLVED_RUN]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Solver");
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled(),
+	);
+
+	late = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await dialog.findByText(REPEATED)).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+	expect(bodies).toEqual([]);
+});
+
+test("Run the current version is refused when the current version already has a run with these options", async () => {
+	// Arrange
+	const tags = arrangeStaleThenQueued();
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler(() =>
+			tags.length > 0
+				? { ...SOLVED, results_run_id: "r-1" }
+				: { ...IBERIA, results_run_id: null },
+		),
+	);
+	arrangeRunsAfter(() => tags.length > 0, [], [SOLVED_RUN]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const confirm = await openRunDialog();
+	await confirm.findByLabelText("Solver");
+	await waitFor(() =>
+		expect(confirm.getByRole("button", { name: "Run" })).toBeEnabled(),
+	);
+	await userEvent.click(confirm.getByRole("button", { name: "Run" }));
+	await userEvent.click(
+		await confirm.findByRole("button", { name: "Run the current version" }),
+	);
+
+	// Assert
+	expect(await confirm.findByText(REPEATED)).toBeVisible();
+	expect(tags).toHaveLength(1);
+});
+
+test("the refusal is the description of the disabled Run button", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	arrangeRuns([{ ...SOLVED_RUN, solve_params: { solver: "highs" } }]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+
+	// Assert
+	await dialog.findByText(REPEATED);
+	expect(
+		dialog.getByRole("button", { name: "Run" }),
+	).toHaveAccessibleDescription(REPEATED);
+});
+
+test.each(["failed", "cancelled"] as const)(
+	"a %s run with the same options does not block another",
+	async (status) => {
+		// Arrange
+		arrangeNetwork();
+		server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+		arrangeRuns([{ ...SOLVED_RUN, status }]);
+		const bodies: string[] = [];
+		arrangeCreate([], bodies);
+		await renderWithRouter({ initialLocation: PAGE });
+		const dialog = await openRunDialog();
+		await dialog.findByLabelText("Solver");
+		await waitFor(() =>
+			expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled(),
+		);
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+		// Assert
+		await waitFor(() => expect(bodies).toHaveLength(1));
+	},
+);
+
+test("a runs read that fails at submit still posts the run", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	let failing = false;
+	server.use(
+		http.get("*/runs", ({ request }) =>
+			failing && new URL(request.url).searchParams.get("limit") !== "1"
+				? problemResponse(500, "internal", "The runs could not be read.")
+				: HttpResponse.json(runPage([])),
+		),
+	);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Solver");
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled(),
+	);
+	failing = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	await waitFor(() => expect(bodies).toHaveLength(1));
+});
+
+test("a repeat on a later page of the runs is found", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	const earlier = Array.from({ length: 200 }, (_, index) =>
+		run(`r-${index + 100}`, { status: "failed" }),
+	);
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			const url = new URL(request.url);
+			if (url.searchParams.get("limit") === "1") {
+				return HttpResponse.json(runPage([]));
+			}
+			return HttpResponse.json(
+				url.searchParams.get("offset") === "0"
+					? runPage(earlier, { total: 201 })
+					: runPage([SOLVED_RUN], { total: 201 }),
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+
+	// Assert
+	expect(await dialog.findByText(REPEATED)).toBeVisible();
 });
 
 test("unsaved changes to a solved version say it changed since the run, and offer Save and run", async () => {
@@ -1189,7 +1658,7 @@ test("Run… pre-fills the solver and method with the published defaults, and ke
 
 	// Assert
 	expect(await dialog.findByLabelText("Solver")).toHaveTextContent("highs");
-	expect(dialog.getByLabelText("Method")).toHaveTextContent("Default");
+	expect(dialog.getByLabelText("Algorithm")).toHaveTextContent("Default");
 	expect(dialog.queryByLabelText("Threads")).not.toBeInTheDocument();
 	const advanced = dialog.getByRole("button", { name: "Advanced" });
 	expect(advanced).toHaveAttribute("aria-expanded", "false");
@@ -1205,8 +1674,8 @@ test("Run… pre-fills the solver and method with the published defaults, and ke
 	).not.toBeChecked();
 	expect(dialog.getByLabelText("Crossover")).toHaveTextContent("Default");
 	expect(
-		dialog.getByText("How many threads HiGHS may use."),
-	).toBeInTheDocument();
+		dialog.queryByText("How many threads HiGHS may use."),
+	).not.toBeInTheDocument();
 });
 
 test("an untouched Run dialog posts no solve_params, so the solve is today's", async () => {
@@ -1237,7 +1706,7 @@ test("choosing HiGHS ipm and 4 threads posts exactly those", async () => {
 	const dialog = await openRunDialog();
 
 	// Act
-	await choose(dialog, "Method", "ipm");
+	await choose(dialog, "Algorithm", "ipm");
 	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
 	await userEvent.type(dialog.getByLabelText("Threads"), "4");
 	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
@@ -1245,7 +1714,7 @@ test("choosing HiGHS ipm and 4 threads posts exactly those", async () => {
 	// Assert
 	expect(await pill()).toHaveTextContent("Queued");
 	expect(sentParams(bodies)).toEqual([
-		{ solve_params: { method: "ipm", threads: 4 } },
+		{ solve_params: { algorithm: "ipm", threads: 4 } },
 	]);
 });
 
@@ -1284,7 +1753,7 @@ test("a raw solver option row and a framework flag are posted, and a value put b
 		{
 			solve_params: {
 				solver_options: { presolve: "off", random_seed: 7 },
-				assign_all_duals: true,
+				assign_all_duals: false,
 			},
 		},
 	]);
@@ -1313,34 +1782,48 @@ test("a raw solver option's name offers the keys the framework accepts", async (
 	).toEqual(["presolve", "random_seed"]);
 });
 
-test("the run dialog shows each solve option's description, which it asks the server for", async () => {
+test("a solve option's help button shows its description, which the dialog asks the server for", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRuns([]);
-	const options = pypsaSolveOptions();
+	const methods = pypsaMethods();
 	server.use(
-		http.get("*/frameworks/:framework/solve-options", ({ request }) => {
+		http.get("*/frameworks/:framework/methods", ({ request }) => {
 			const asked = new URL(request.url).searchParams.get("descriptions");
 			return HttpResponse.json(
 				asked === "true"
-					? options
+					? methods
 					: {
-							items: options.items.map((option) => ({
-								...option,
+							items: methods.items.map((method) => ({
+								...method,
 								description: undefined,
+								options: method.options.map((option) => ({
+									...option,
+									description: undefined,
+								})),
 							})),
 						},
 			);
 		}),
 	);
 	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	const help = await dialog.findByRole("button", { name: "About Solver" });
+	expect(
+		dialog.queryByText(
+			"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+		),
+	).not.toBeInTheDocument();
 
 	// Act
-	const dialog = await openRunDialog();
+	await userEvent.click(help);
 
 	// Assert
+	expect(help).toHaveAttribute("aria-expanded", "true");
 	expect(
-		await dialog.findByText("The solver linopy hands the model to."),
+		dialog.getByText(
+			"HiGHS comes with Composer. Another solver is offered only when it is installed and licensed.",
+		),
 	).toBeVisible();
 });
 
@@ -1349,15 +1832,13 @@ test("HiGHS-only options are unavailable for another solver, and are not posted 
 	arrangeNetwork();
 	arrangeRuns([]);
 	server.use(
-		getListFrameworkSolveOptionsMockHandler(
-			pypsaSolveOptions(["highs", "glpk"]),
-		),
+		getListFrameworkMethodsMockHandler(pypsaMethods(["highs", "glpk"])),
 	);
 	const bodies: string[] = [];
 	arrangeCreate([], bodies);
 	await renderWithRouter({ initialLocation: PAGE });
 	const dialog = await openRunDialog();
-	await choose(dialog, "Method", "ipm");
+	await choose(dialog, "Algorithm", "ipm");
 	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
 	await userEvent.type(dialog.getByLabelText("Threads"), "4");
 
@@ -1365,7 +1846,7 @@ test("HiGHS-only options are unavailable for another solver, and are not posted 
 	await choose(dialog, "Solver", "glpk");
 
 	// Assert
-	expect(dialog.getByLabelText("Method")).toBeDisabled();
+	expect(dialog.getByLabelText("Algorithm")).toBeDisabled();
 	expect(dialog.getByLabelText("Threads")).toBeDisabled();
 	expect(dialog.getByRole("button", { name: "Add option" })).toBeDisabled();
 	expect(
@@ -1596,12 +2077,12 @@ test("Save and run… posts the run with the options chosen in its dialog", asyn
 	);
 
 	// Act
-	await choose(dialog, "Method", "hipo");
+	await choose(dialog, "Algorithm", "hipo");
 	await userEvent.click(dialog.getByRole("button", { name: "Save and run" }));
 
 	// Assert
 	expect(await pill()).toHaveTextContent("Queued");
-	expect(sentParams(bodies)).toEqual([{ solve_params: { method: "hipo" } }]);
+	expect(sentParams(bodies)).toEqual([{ solve_params: { algorithm: "hipo" } }]);
 });
 
 test("a retry after a post with no answer sends a new key when the options changed", async () => {
@@ -1670,8 +2151,8 @@ test("Save and run… toasts every solve option the server refuses", async () =>
 							message: "at most 64 threads",
 						},
 						{
-							location: "body.solve_params.method",
-							message: "not a method of this solver",
+							location: "body.solve_params.algorithm",
+							message: "not an algorithm of this solver",
 						},
 					],
 				},
@@ -1697,7 +2178,7 @@ test("Save and run… toasts every solve option the server refuses", async () =>
 	// Assert
 	expect(
 		await screen.findByText(
-			"Threads: at most 64 threads; Method: not a method of this solver",
+			"Threads: at most 64 threads; Algorithm: not an algorithm of this solver",
 		),
 	).toBeInTheDocument();
 });
@@ -1773,4 +2254,421 @@ test("a run started from the network page and never opened sends run_ended once,
 	expect(track.mock.calls.filter(([event]) => event === "run_ended")).toEqual([
 		["run_ended", { outcome: "succeeded" }],
 	]);
+});
+
+test("Run… puts Method on top at the default method, with that method's options, and HiGHS's method reads Algorithm", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+
+	// Assert
+	const method = await dialog.findByLabelText("Method");
+	expect(method).toHaveTextContent("Optimize");
+	expect(
+		method.compareDocumentPosition(dialog.getByLabelText("Solver")) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(dialog.getByLabelText("Algorithm")).toHaveTextContent("Default");
+	expect(dialog.queryByLabelText("X tol")).not.toBeInTheDocument();
+});
+
+test("Method's help button shows the chosen method's description", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	const help = await dialog.findByRole("button", { name: "About Method" });
+	expect(help).toHaveAttribute("aria-expanded", "false");
+
+	// Act
+	await userEvent.click(help);
+
+	// Assert
+	expect(
+		dialog.getByText(
+			"Finds the dispatch, and the capacities marked extendable, that meet demand at the least total cost.",
+		),
+	).toBeVisible();
+
+	// Act
+	await choose(dialog, "Method", "Power flow");
+
+	// Assert
+	expect(
+		dialog.getByText(
+			"Finds the voltages and the flows that the set-points give, by a full AC power flow at each timestep.",
+		),
+	).toBeVisible();
+});
+
+test("choosing Power flow shows its options in place of optimize's, and posts the method with them", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+
+	// Act
+	await choose(dialog, "Method", "Power flow");
+
+	// Assert
+	expect(dialog.queryByLabelText("Solver")).not.toBeInTheDocument();
+	expect(dialog.queryByLabelText("Algorithm")).not.toBeInTheDocument();
+	expect(dialog.getByLabelText("Slack weights")).toBeDisabled();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("checkbox", { name: "Distribute slack" }),
+	);
+	await choose(dialog, "Slack weights", "p_nom");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(sentParams(bodies)).toEqual([
+		{
+			method: "pf",
+			solve_params: { distribute_slack: true, slack_weights: "p_nom" },
+		},
+	]);
+});
+
+test("a method the version cannot run is refused on the Method control with its reason, and Run is disabled", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+
+	// Act
+	await choose(dialog, "Method", "Fix optimal dispatch");
+
+	// Assert
+	expect(await dialog.findByLabelText("Method")).toHaveAccessibleDescription(
+		"This version holds no results. Run a method that writes results first.",
+	);
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+
+	// Act
+	await choose(dialog, "Method", "Optimize");
+
+	// Assert
+	expect(dialog.getByLabelText("Method")).not.toHaveAccessibleDescription();
+	expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled();
+	expect(bodies).toEqual([]);
+});
+
+test("a fix method on a solved version posts the method, with no solve_params", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }),
+		getListNetworkMethodsMockHandler(
+			networkMethods({}, pypsaMethods(), "v-10"),
+		),
+	);
+	arrangeRuns([SOLVED_RUN]);
+	const bodies: string[] = [];
+	arrangeCreate([], bodies);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+
+	// Act
+	await choose(dialog, "Method", "Fix optimal capacities");
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(sentParams(bodies)).toEqual([{ method: "fix_optimal_capacities" }]),
+	);
+});
+
+test("a method the server refuses on Run is shown on the Method control, and the dialog stays open", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	server.use(
+		getListNetworkMethodsMockHandler(networkMethods()),
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			problemResponse(
+				409,
+				"method-not-applicable",
+				"This version holds no results. Run a method that writes results first.",
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await choose(dialog, "Method", "Fix optimal capacities");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(await dialog.findByLabelText("Method")).toHaveAccessibleDescription(
+		"This version holds no results. Run a method that writes results first.",
+	);
+	expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+});
+
+test("a repeat of the same method and options is refused, while another method on the version is not", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	const pf = run("r-2", {
+		status: "succeeded",
+		method: "pf",
+		network: { project: "Iberia 2035", name: "iberia-base", version_id: "v-8" },
+		output_version_id: "v-11",
+		solve_params: { x_tol: 0.001 },
+	});
+	arrangeRuns([pf, SOLVED_RUN]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await dialog.findByText(REPEATED);
+
+	// Act
+	await choose(dialog, "Method", "Power flow");
+
+	// Assert
+	await waitFor(() => expect(dialog.queryByText(REPEATED)).toBeNull());
+	expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled();
+
+	// Act
+	await userEvent.clear(dialog.getByLabelText("X tol"));
+	await userEvent.type(dialog.getByLabelText("X tol"), "0.001");
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run r-2 already solved this version with these options.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+});
+
+function inChain(
+	id: string,
+	input: string,
+	output: string,
+	method?: string,
+): Run {
+	return run(id, {
+		status: "succeeded",
+		...(method === undefined ? {} : { method }),
+		network: {
+			project: "Iberia 2035",
+			name: "iberia-base",
+			version_id: input,
+		},
+		output_version_id: output,
+	});
+}
+
+test("a fix run on the same inputs but other results is not a repeat", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({
+			...IBERIA,
+			version_id: "v-5",
+			status: "succeeded",
+			results_run_id: "r-3",
+		}),
+		getListNetworkMethodsMockHandler(networkMethods({}, pypsaMethods(), "v-5")),
+	);
+	arrangeRuns([
+		inChain("r-3", "v-2", "v-5"),
+		inChain("r-2", "v-2", "v-3", "fix_optimal_capacities"),
+		inChain("r-1", "v-1", "v-2"),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+
+	// Act
+	await choose(dialog, "Method", "Fix optimal capacities");
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled(),
+	);
+	expect(dialog.queryByText(/already solved this version/)).toBeNull();
+});
+
+test("a fix run on the same results is a repeat", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({
+			...IBERIA,
+			version_id: "v-2",
+			status: "succeeded",
+			results_run_id: "r-1",
+		}),
+		getListNetworkMethodsMockHandler(networkMethods({}, pypsaMethods(), "v-2")),
+	);
+	arrangeRuns([
+		inChain("r-2", "v-2", "v-3", "fix_optimal_capacities"),
+		inChain("r-1", "v-1", "v-2"),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+
+	// Act
+	await choose(dialog, "Method", "Fix optimal capacities");
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run r-2 already solved this version with these options.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
+});
+
+test("the runs back along a version's chain stop at the version a fix method wrote", async () => {
+	// Arrange
+	const optimized = run("r-1", {
+		status: "succeeded",
+		network: {
+			project: "Iberia 2035",
+			name: "iberia-base",
+			version_id: "v-10",
+		},
+		output_version_id: "v-11",
+	});
+	const fixed = run("r-2", {
+		status: "succeeded",
+		method: "fix_optimal_capacities",
+		network: {
+			project: "Iberia 2035",
+			name: "iberia-base",
+			version_id: "v-11",
+		},
+		output_version_id: "v-12",
+	});
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({
+			...IBERIA,
+			version_id: "v-12",
+			results_run_id: null,
+		}),
+	);
+	arrangeRuns([fixed, optimized]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Solver");
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Run" })).toBeEnabled(),
+	);
+	expect(dialog.queryByText(/already solved this version/)).toBeNull();
+});
+
+test("a run stored with HiGHS's algorithm counts as a repeat of the same Algorithm", async () => {
+	// Arrange
+	arrangeNetwork();
+	server.use(getGetNetworkMockHandler({ ...SOLVED, results_run_id: "r-1" }));
+	arrangeRuns([{ ...SOLVED_RUN, solve_params: { algorithm: "ipm" } }]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await dialog.findByLabelText("Algorithm");
+	expect(dialog.queryByText(REPEATED)).toBeNull();
+
+	// Act
+	await choose(dialog, "Algorithm", "ipm");
+
+	// Assert
+	expect(await dialog.findByText(REPEATED)).toBeVisible();
+});
+
+test("a Calliope network offers its own methods, and Operate its window and horizon", async () => {
+	// Arrange
+	const calliope = {
+		items: [
+			{
+				name: "plan",
+				label: "Plan",
+				description: "Plans.",
+				preconditions: [],
+				writes: "results" as const,
+				has_objective: true,
+				options: [],
+			},
+			{
+				name: "fix_optimal_capacities",
+				label: "Fix optimal capacities",
+				description: "Fixes.",
+				preconditions: ["has_results" as const],
+				writes: "inputs" as const,
+				has_objective: false,
+				options: [],
+			},
+			{
+				name: "operate",
+				label: "Operate",
+				description: "Operates.",
+				preconditions: [
+					"fixed_capacities" as const,
+					"no_cyclic_storage" as const,
+				],
+				writes: "results" as const,
+				has_objective: true,
+				options: [
+					{
+						name: "window",
+						value_type: "string" as const,
+						default: "24h",
+						allowed_values: null,
+						minimum: null,
+						applies_when: [],
+					},
+					{
+						name: "horizon",
+						value_type: "string" as const,
+						default: "48h",
+						allowed_values: null,
+						minimum: null,
+						applies_when: [],
+					},
+				],
+			},
+		],
+	};
+	arrangeNetwork();
+	server.use(
+		getGetNetworkMockHandler({ ...IBERIA, framework: "Calliope" }),
+		getListFrameworkMethodsMockHandler(calliope),
+		getListNetworkMethodsMockHandler(
+			networkMethods({ operate: "fixed_capacities" }, calliope),
+		),
+	);
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	expect(await dialog.findByLabelText("Method")).toHaveTextContent("Plan");
+
+	// Act
+	await choose(dialog, "Method", "Operate");
+
+	// Assert
+	expect(dialog.getByLabelText("Window")).toHaveValue("24h");
+	expect(dialog.getByLabelText("Horizon")).toHaveValue("48h");
+	expect(dialog.getByLabelText("Method")).toHaveAccessibleDescription(
+		"This version leaves some capacities free. Fix its capacities first.",
+	);
+	expect(dialog.getByRole("button", { name: "Run" })).toBeDisabled();
 });

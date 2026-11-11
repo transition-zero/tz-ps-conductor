@@ -10,6 +10,19 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, notFound, useNavigate } from "@tanstack/react-router";
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import {
+	getGetNetworkOutputSeriesIndexQueryOptions,
+	getGetNetworkSeriesIndexSuspenseQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeSuspenseQueryOptions,
+	getListFrameworkComponentTypesSuspenseQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import { displayValue } from "#/features/components/format-value";
@@ -34,19 +47,6 @@ import {
 	type GridCell,
 } from "#/lib/data-grid";
 import { formatCount, plural } from "#/lib/format-number";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
-import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { Network } from "#/sdk/generated/model/network";
-import {
-	getGetNetworkOutputSeriesIndexQueryOptions,
-	getGetNetworkSeriesIndexSuspenseQueryOptions,
-	getGetNetworkSuspenseQueryOptions,
-} from "#/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeSuspenseQueryOptions,
-	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
@@ -57,6 +57,7 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { Pager } from "#/ui/components/pager";
 import {
 	Select,
 	SelectContent,
@@ -260,7 +261,13 @@ export function AttributeSeriesPage({
 		indexQueryOptions(project, network, version),
 	);
 	const inputs = useMemo(() => seriesFields(description), [description]);
-	const output = findOutput(description, search.attribute);
+	const solved = networkRead.results_run_id != null;
+	const chosen =
+		search.attribute ??
+		(solved && inputs.length === 0
+			? description.fields.find(isOutputSeries)?.name
+			: undefined);
+	const output = findOutput(description, chosen);
 	const outputIndex = useQuery({
 		...outputIndexQueryOptions(
 			project,
@@ -282,6 +289,20 @@ export function AttributeSeriesPage({
 				: [...inputs, extra],
 		[inputs, extra],
 	);
+	const pickable = useMemo(
+		() =>
+			solved
+				? [
+						...fields,
+						...description.fields.filter(
+							(item) =>
+								isOutputSeries(item) &&
+								!fields.some((listed) => listed.name === item.name),
+						),
+					]
+				: fields,
+		[solved, fields, description],
+	);
 	const typeHeld = useMemo(
 		() =>
 			output === undefined
@@ -289,8 +310,7 @@ export function AttributeSeriesPage({
 				: { ...index.series[type], [output.name]: outputHeld },
 		[index, type, output, outputHeld],
 	);
-	const attribute =
-		search.attribute ?? defaultAttribute(fields, typeHeld ?? {});
+	const attribute = chosen ?? defaultAttribute(fields, typeHeld ?? {});
 	const field = fields.find((item) => item.name === attribute);
 	const held = (attribute && typeHeld?.[attribute]) || NO_HELD;
 	const noun = typeLabel(type);
@@ -372,7 +392,7 @@ export function AttributeSeriesPage({
 	}
 	const attributePicker = (
 		<AttributePicker
-			fields={fields}
+			fields={pickable}
 			held={typeHeld ?? {}}
 			chosen={field.name}
 			onChoose={(next) => refine({ attribute: next })}
@@ -500,7 +520,7 @@ function SeriesSetRows({
 				</div>
 			}
 			pager={
-				<Pager
+				<SetPager
 					noun={noun}
 					page={page}
 					matched={matched.length}
@@ -539,10 +559,17 @@ function AttributePicker({
 	onChoose: (attribute: string) => void;
 }) {
 	const items = fields.map((field) => {
-		const count = Object.keys(held[field.name] ?? {}).length;
+		const read = held[field.name];
+		const count = Object.keys(read ?? {}).length;
 		return {
 			value: field.name,
-			label: `${field.name} · ${count === 0 ? "none" : plural(count, "series", "series")}`,
+			label: `${field.name} · ${
+				read === undefined && field.is_output
+					? "output"
+					: count === 0
+						? "none"
+						: plural(count, "series", "series")
+			}`,
 		};
 	});
 	return (
@@ -574,7 +601,7 @@ function AttributePicker({
 	);
 }
 
-function Pager({
+function SetPager({
 	noun,
 	page,
 	matched,
@@ -589,39 +616,19 @@ function Pager({
 }) {
 	const label = noun.charAt(0).toUpperCase() + noun.slice(1);
 	return (
-		<nav
-			aria-label={`Pages of ${noun}`}
-			className="flex flex-wrap items-center justify-between gap-2 text-sm"
-		>
-			<span className="text-muted-foreground">
-				{matched === 0
+		<Pager
+			label={`Pages of ${noun}`}
+			page={page.page}
+			pages={page.pages}
+			step={`${PAGE_SIZE} ${noun}`}
+			summary={
+				matched === 0
 					? `No ${noun} match`
-					: `${label} ${formatCount(page.first + 1)} to ${formatCount(page.first + page.rows.length)} of ${formatCount(matched)} · ${formatCount(holding)} ${holding === 1 ? "holds" : "hold"} a series`}
-			</span>
-			<div className="flex items-center gap-1.5">
-				<Button
-					variant="outline"
-					size="sm"
-					aria-label={`Previous ${PAGE_SIZE} ${noun}`}
-					disabled={page.page <= 1}
-					onClick={() => onPage(page.page - 1)}
-				>
-					Previous
-				</Button>
-				<span className="px-1.5">
-					Page {formatCount(page.page)} of {formatCount(page.pages)}
-				</span>
-				<Button
-					variant="outline"
-					size="sm"
-					aria-label={`Next ${PAGE_SIZE} ${noun}`}
-					disabled={page.page >= page.pages}
-					onClick={() => onPage(page.page + 1)}
-				>
-					Next
-				</Button>
-			</div>
-		</nav>
+					: `${label} ${formatCount(page.first + 1)} to ${formatCount(page.first + page.rows.length)} of ${formatCount(matched)} · ${formatCount(holding)} ${holding === 1 ? "holds" : "hold"} a series`
+			}
+			position={`Page ${formatCount(page.page)} of ${formatCount(page.pages)}`}
+			onPage={onPage}
+		/>
 	);
 }
 
@@ -899,6 +906,7 @@ function SeriesSetBoard({
 						)}
 						<div className="flex min-h-72 flex-1 flex-col">
 							<DataGrid
+								aria-label="Series"
 								key={`${project}/${name}/${type}/${attribute}`}
 								columns={columns}
 								rows={rows}

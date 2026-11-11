@@ -10,11 +10,16 @@ import {
 	ArgumentsContext,
 	ExpressionParser,
 	FactorContext,
-	type NameContext,
+	type HeadContext,
 	type ReferenceContext,
 } from "./generated/ExpressionParser";
 import { utf16Offset } from "./position";
-import { type ExpressionMode, syntaxRefusal, tokenStream } from "./syntax";
+import {
+	type ExpressionMode,
+	endOf,
+	syntaxRefusal,
+	tokenStream,
+} from "./syntax";
 
 /**
  * A reference in an expression, spanning `start` to `end` in UTF-16 units. `text` is what
@@ -46,6 +51,13 @@ export type DescribeAttribute = (
 	attribute: string,
 ) => AttributeWords | undefined;
 
+export interface MeasureWords {
+	unit: string;
+	overTime: boolean;
+}
+
+export type DescribeMeasure = (measure: string) => MeasureWords | undefined;
+
 /**
  * The reference the cursor is in, else the last before it, else the first; none while
  * the text does not parse.
@@ -71,7 +83,7 @@ export function referenceAt(
 function* referencesIn(node: ParseTree): Generator<FactorContext> {
 	if (
 		node instanceof FactorContext &&
-		node.name() !== null &&
+		node.head() !== null &&
 		node.reference() !== null
 	) {
 		yield node;
@@ -92,8 +104,9 @@ function spanned(
 	factor: FactorContext,
 ): { from: number; to: number; reference: ReferenceAt } {
 	const built = buildReference(
-		factor.name() as NameContext,
+		factor.head() as HeadContext,
 		factor.reference() as ReferenceContext,
+		endOf(factor),
 	);
 	const call = built.kind === "selection" ? callAround(factor) : undefined;
 	const shown = call ?? factor;
@@ -115,7 +128,7 @@ function spanned(
 				? { step: built.step.name }
 				: {}),
 			...(built.kind === "quantity" ? { attribute: built.attribute.name } : {}),
-			...(call === undefined ? {} : { measure: call.name()?.getText() }),
+			...(call === undefined ? {} : { measure: call.head()?.getText() }),
 		},
 	};
 }
@@ -156,18 +169,21 @@ const PHRASES: Record<string, string> = {
 	">=": "is at least",
 };
 
-/** The reference in words, with what `wordsFor` says of its attribute. */
+/** The reference in words, with what `wordsFor` says of its attribute and `measureFor` of its measure. */
 export function readReference(
 	reference: ReferenceAt,
 	wordsFor: DescribeAttribute,
+	measureFor: DescribeMeasure = () => undefined,
 ): string {
 	const subject = subjectOf(reference.type, reference.filters);
 	if (reference.attribute === undefined) {
-		return sentence(
-			reference.measure === undefined
-				? subject
-				: `${reference.measure} of ${subject}`,
-		);
+		if (reference.measure === undefined) {
+			return sentence(subject);
+		}
+		const words = measureFor(reference.measure);
+		const unit = words === undefined ? "" : ` (${words.unit})`;
+		const time = words?.overTime ? ", at each timestep" : "";
+		return sentence(`${reference.measure}${unit} of ${subject}${time}`);
 	}
 	const target =
 		reference.step === undefined

@@ -76,8 +76,9 @@ def _build_pypsa_value(parameter: Parameter) -> Any:
 class SolveMeasurements:
     objective: float
     seconds: float
-    constraints: Mapping[str, float | bool] = field(default_factory=dict)
-    """Each custom constraint's dual and whether it binds, under the network metadata keys
+    constraints: Mapping[str, float | bool | str] = field(default_factory=dict)
+    """Each single-row constraint's value, slack, dual and whether it binds, and why each
+    GlobalConstraint PyPSA built no row for is not applied, under the network metadata keys
     ``tz_ps_models`` names."""
     objective_constant: float = 0.0
 
@@ -86,7 +87,7 @@ def build_solved_network(
     model: NetworkModel, solved: pypsa.Network, outcome: SolveMeasurements
 ) -> SolvedNetwork:
     """Read back only what the solve produced, driven by the framework's output fields."""
-    declared_types = _build_component_types_by_name(model)
+    declared_types = build_component_types_by_name(model)
     return SolvedNetwork(
         document=_build_output_document(model, solved, declared_types, outcome),
         frames=tuple(_build_solved_frames(declared_types, solved)),
@@ -116,7 +117,7 @@ def _build_output_document(
     )
 
 
-def _build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
+def build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
     framework = Framework.get(model.framework_name)
     return {
         name: framework.get_component_type(name)

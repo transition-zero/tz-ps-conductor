@@ -75,7 +75,7 @@ def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
 
 @then(
     parsers.parse(
-        'option "{name}" offers simplex, ipm and pdlp, the methods the locked HiGHS accepts, '
+        'option "{name}" offers simplex, ipm and pdlp, the algorithms the locked HiGHS accepts, '
         'and applies only when "{condition}" is "{value}"'
     )
 )
@@ -139,6 +139,36 @@ def _(lifecycle_context: LifecycleContext) -> None:
     listed = get(_client(lifecycle_context), "/api/runs").json()["items"]
     [run] = [run for run in listed if run["id"] == lifecycle_context.run_id]
     assert run["solve_params"] == _body(lifecycle_context)["solve_params"], run
+
+
+def _read_run(context: LifecycleContext, run_id: str) -> dict[str, Any]:
+    response = get(_client(context), f"/api/runs/{run_id}")
+    assert response.status_code == 200, response.json()
+    run: dict[str, Any] = response.json()
+    return run
+
+
+@then("the second run solved the version the first run authored")
+def _(lifecycle_context: LifecycleContext) -> None:
+    first, second = (_read_run(lifecycle_context, run_id) for run_id in lifecycle_context.run_ids)
+    assert second["network"]["version_id"] == first["output_version_id"], (first, second)
+
+
+@then("each run's results are read at the version it authored, naming that run")
+def _(lifecycle_context: LifecycleContext) -> None:
+    authored = []
+    for run_id in lifecycle_context.run_ids:
+        run = _read_run(lifecycle_context, run_id)
+        network = run["network"]
+        results = get(
+            _client(lifecycle_context),
+            f"{network_url(network['project'], network['name'])}/results"
+            f"?version={run['output_version_id']}",
+        )
+        assert results.status_code == 200, results.json()
+        assert results.json()["authoring_run_id"] == run_id, results.json()
+        authored.append(run["output_version_id"])
+    assert len(set(authored)) == len(lifecycle_context.run_ids), authored
 
 
 @then("no run is listed")

@@ -26,6 +26,7 @@ from tz_ps_models import (
     AuthoringStep,
     ComponentSelection,
     ConstraintCheck,
+    ConstraintProblem,
     CopiedFrom,
     CustomConstraint,
     DerivedValue,
@@ -53,6 +54,7 @@ from tz_ps_models import (
     parse_network_without_series,
 )
 from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
@@ -494,9 +496,8 @@ class Project:
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
         record = stored.record
-        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(
-            parse_network_without_series(stored.document)
-        )
+        model = parse_network_without_series(stored.document)
+        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(model)
         if lookup is None:
             return None
         read_at = record.version.version_id
@@ -506,6 +507,7 @@ class Project:
             lambda selection: self._read_result_series(record, selection),
             lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
             is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+            metadata=model.metadata,
         )
 
     def _read_result_series(
@@ -818,13 +820,20 @@ class Project:
         return _build_narrowed_index(index, url_tokens, attributes, component_names)
 
     def read_single_value_outputs(
-        self, name: str, *, version_id: VersionId
+        self,
+        name: str,
+        *,
+        version_id: VersionId,
+        url_tokens: Collection[str] = (),
+        component_names: Collection[str] = (),
     ) -> dict[str, dict[str, dict[str, float]]]:
         """Each output series of one value, as its value, keyed url token, attribute,
         component name, with any that is not a finite number left out. It reads no
-        longer series and loads no network. Raises what ``get_output_series_index``
-        raises."""
-        index = self.get_output_series_index(name, version_id=version_id)
+        longer series and loads no network. ``url_tokens`` and ``component_names`` narrow
+        it as they narrow ``get_output_series_index``, which it raises what it raises."""
+        index = self.get_output_series_index(
+            name, version_id=version_id, url_tokens=url_tokens, component_names=component_names
+        )
         spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
         names_by_type_and_attribute: dict[tuple[str, str], list[str]] = {}
         for held in index.series:
@@ -1012,8 +1021,9 @@ class Project:
         expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
         """Replace the time axis of one of this project's networks, as the
-        ``Network.timesteps`` setter does, dropping the results. The axis already held
-        writes nothing and answers the current version.
+        ``Network.timesteps`` setter does, dropping the results. Labels that name the
+        timesteps already held, by ``find_unmatched_timestep``, write nothing and answer the
+        current version.
 
         Whether a series is in the way is read off the document, so a refusal loads no
         number. A stale ``expected_version_id`` raises VersionConflictError before that
@@ -1023,7 +1033,8 @@ class Project:
         """
         index = self.get_series_index(name)
         current = index.record.version.version_id
-        if tuple(timesteps) == index.record.timesteps:
+        held = index.record.timesteps
+        if len(timesteps) == len(held) and find_unmatched_timestep(timesteps, held) is None:
             return index.record.version
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(index.record.key, expected_version_id, current)
@@ -1118,6 +1129,14 @@ class Project:
         Raises ConstraintsNotSupportedError for a framework that takes none."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
         return _build_model_for_check(stored).check_constraints(constraints)
+
+    def list_derived_value_problems(
+        self, name: str, derived_values: Sequence[DerivedValue]
+    ) -> list[ConstraintProblem]:
+        """Check ``derived_values`` against the current version of one of this project's
+        networks, as a save would, warnings included, and write nothing. No series is read."""
+        stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
+        return _build_model_for_check(stored).list_derived_value_problems(derived_values)
 
     def slice_timesteps(
         self,
@@ -1384,3 +1403,6 @@ class ProjectFactory:
 
     def list_project_records(self) -> list[ProjectRecord]:
         return self.warehouse.projects.list()
+
+    def list_network_records(self) -> list[NetworkRecord]:
+        return self.warehouse.networks.list_records(None)

@@ -1,4 +1,4 @@
-import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
+import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
 
 // Storage that keeps one version numbers it 1 and titles it nothing, whatever wrote it.
 export function versionLabel(

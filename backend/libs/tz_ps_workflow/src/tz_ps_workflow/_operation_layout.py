@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TypeAlias
+from typing import Final, TypeAlias
 
 from tz_ps_workflow._layout import (
     INDENT,
@@ -43,6 +43,8 @@ class Grouped:
 ConditionCode: TypeAlias = str | Bracketed | Operation | Grouped
 _Group: TypeAlias = Bracketed | Grouped
 _Segment: TypeAlias = str | _Group
+
+_BARE_OPENINGS: Final = frozenset({"(", "[", "{"})
 
 
 def build_if_lines(code: ConditionCode, depth: int) -> list[str]:
@@ -109,10 +111,10 @@ def _list_lines_outside_groups(segments: Sequence[_Segment], depth: int) -> list
 
 
 def _is_hugged_first(code: ConditionCode) -> bool:
-    """A ``not (`` starts with a word, not a bracket."""
-    if isinstance(code, Grouped):
-        return code.opening == "("
-    return _is_group(code)
+    """A ``not (`` and a call such as ``ComponentId(`` start with a word, not a bracket."""
+    if not isinstance(code, Grouped | Bracketed):
+        return False
+    return code.opening in _BARE_OPENINGS and _is_group(code)
 
 
 def _is_group(code: ConditionCode) -> bool:

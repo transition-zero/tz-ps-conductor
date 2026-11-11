@@ -14,6 +14,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
+    MeasureFailure,
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
@@ -62,7 +63,7 @@ from tz_ps_datawarehouse.warehouse import (
     SeriesWriteResult,
     VersionContent,
 )
-from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore
+from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore, WorkflowRunFilter
 
 
 class SyncProjectWarehouse:
@@ -278,6 +279,27 @@ class SyncNetworkWarehouse:
     ) -> RunValueTable:
         return self._loop_thread.run_until_complete(
             self._networks.read_run_values(key, query, version_id=version_id)
+        )
+
+    def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.update_run_values(key, run_values, version_id=version_id)
+        )
+
+    def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.record_measure_failures(key, failures, version_id=version_id)
+        )
+
+    def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_measure_failures(key, version_id=version_id)
         )
 
     def list_versions(
@@ -496,6 +518,16 @@ class SyncWorkflowRunStore:
         return self._loop_thread.run_until_complete(
             self._store.record_outcome(run_id, held_by, status, note)
         )
+
+    def list(
+        self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
+    ) -> list[WorkflowRunRecord]:
+        return self._loop_thread.run_until_complete(
+            self._store.list(filter, offset=offset, limit=limit)
+        )
+
+    def read_count(self, filter: WorkflowRunFilter | None = None) -> int:
+        return self._loop_thread.run_until_complete(self._store.read_count(filter))
 
 
 class SyncExecutorHeartbeatStore:

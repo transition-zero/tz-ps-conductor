@@ -883,6 +883,12 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     )
 
 
+@then(parsers.parse('the outputs report a "{attribute}" for generator "{name}"'))
+def _(lifecycle_context: LifecycleContext, attribute: str, name: str) -> None:
+    generators = _body(lifecycle_context)["outputs"].get("generators", {})
+    assert name in generators.get(attribute, {}), generators
+
+
 @then(parsers.parse('the outputs report no "{attribute}" for any generator'))
 def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
     generators = _body(lifecycle_context)["outputs"].get("generators", {})
@@ -892,6 +898,11 @@ def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
 @then(parsers.parse("the objective is {objective:f}"))
 def _(lifecycle_context: LifecycleContext, objective: float) -> None:
     assert _body(lifecycle_context)["objective"] == objective
+
+
+@then("the results report no objective")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["objective"] is None
 
 
 @then(parsers.parse("the snapshots are {labels}"))

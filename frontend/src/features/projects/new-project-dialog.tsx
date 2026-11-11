@@ -1,6 +1,14 @@
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
+import {
+	getGetProjectQueryKey,
+	getListProjectsQueryKey,
+	getListProjectsQueryOptions,
+	useCreateProject,
+	useUpdateProject,
+} from "@tz-ps-composer/sdk/generated/projects/projects";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
@@ -12,14 +20,6 @@ import {
 } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { track } from "#/features/product-tips/track";
-import type { Project } from "#/sdk/generated/model/project";
-import {
-	getGetProjectQueryKey,
-	getListProjectsQueryKey,
-	getListProjectsQueryOptions,
-	useCreateProject,
-	useUpdateProject,
-} from "#/sdk/generated/projects/projects";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,

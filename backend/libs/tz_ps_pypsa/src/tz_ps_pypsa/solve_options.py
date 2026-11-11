@@ -5,7 +5,7 @@ from tz_ps_models import SolveOption, SolveOptionCondition, SolveOptions, SolveO
 HIGHS = "highs"
 
 SOLVER = "solver"
-METHOD = "method"
+ALGORITHM = "algorithm"
 THREADS = "threads"
 CROSSOVER = "crossover"
 TIME_LIMIT = "time_limit"
@@ -15,12 +15,12 @@ PASS_NAMES_TO_SOLVER = "pass_names_to_solver"
 LIMITS_AS_BOUNDS = "limits_as_bounds"
 SPARSE_KIRCHHOFF = "sparse_kirchhoff"
 INCLUDE_OBJECTIVE_CONSTANT = "include_objective_constant"
+ASSIGN_ALL_DUALS = "assign_all_duals"
 
 PYPSA_KEYWORD_OPTIONS = (
     INCLUDE_OBJECTIVE_CONSTANT,
     "linearized_unit_commitment",
     "transmission_losses",
-    "assign_all_duals",
     "compute_infeasibilities",
 )
 """Passed to ``Network.optimize`` under their own names."""
@@ -41,7 +41,7 @@ HIGHS_SOLVER_OPTIONS = (
 the log, the clock or the process, and none repeats an option declared below. A raw option
 reaches HiGHS unchecked, so an addition must meet the same bar."""
 
-HIGHS_METHODS = {
+HIGHS_ALGORITHMS = {
     "simplex": "simplex",
     "ipm": "interior point (ipm)",
     "hipo": "the HiPO interior point (hipo)",
@@ -49,10 +49,10 @@ HIGHS_METHODS = {
 }
 
 
-def describe_method(offered: Iterable[str]) -> str:
-    named = [HIGHS_METHODS[method] for method in offered]
+def build_algorithm_description(offered: Iterable[str]) -> str:
+    named = [HIGHS_ALGORITHMS[algorithm] for algorithm in offered]
     listed = " or ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
-    return f"The HiGHS method: {listed}. Left unchosen, HiGHS chooses."
+    return f"The HiGHS algorithm: {listed}. Left unchosen, HiGHS chooses."
 
 
 _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
@@ -72,13 +72,13 @@ def _build_highs_option(
     )
 
 
-def _build_flag(name: str, description: str) -> SolveOption:
+def _build_flag(name: str, description: str, *, default: bool = False) -> SolveOption:
     return SolveOption(
-        name=name, value_type=SolveOptionType.BOOLEAN, default=False, description=description
+        name=name, value_type=SolveOptionType.BOOLEAN, default=default, description=description
     )
 
 
-# The solver list is left open, and the methods are the most HiGHS can offer: what the
+# The solver list is left open, and the algorithms are the most HiGHS can offer: what the
 # machine can solve with is a fact about it, so the PyPSA solver narrows both when it is
 # created.
 PYPSA_SOLVE_OPTIONS = SolveOptions(
@@ -87,13 +87,16 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             name=SOLVER,
             value_type=SolveOptionType.STRING,
             default=HIGHS,
-            description="The solver linopy hands the model to.",
+            description=(
+                "HiGHS comes with Composer. Another solver is offered only when it is "
+                "installed and licensed."
+            ),
         ),
         _build_highs_option(
-            METHOD,
+            ALGORITHM,
             SolveOptionType.STRING,
-            describe_method(HIGHS_METHODS),
-            allowed_values=tuple(HIGHS_METHODS),
+            build_algorithm_description(HIGHS_ALGORITHMS),
+            allowed_values=tuple(HIGHS_ALGORITHMS),
         ),
         _build_highs_option(
             THREADS,
@@ -171,11 +174,62 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
                 "models no losses."
             ),
         ),
-        _build_flag("assign_all_duals", "Whether every constraint's dual is kept."),
+        _build_flag(
+            ASSIGN_ALL_DUALS,
+            "Whether every constraint's dual is kept. A linear model fills the mu_lower and "
+            "mu_upper of its components; limits_as_bounds and a model with integer "
+            "variables leave them empty.",
+            default=True,
+        ),
         _build_flag(
             "compute_infeasibilities",
             "Whether an infeasible model's irreducible infeasible set is computed, for a "
             "solver that can.",
+        ),
+    )
+)
+
+
+X_TOL = "x_tol"
+USE_SEED = "use_seed"
+DISTRIBUTE_SLACK = "distribute_slack"
+SLACK_WEIGHTS = "slack_weights"
+
+PF_SLACK_WEIGHTS = ("p_set", "p_nom")
+"""PyPSA also takes ``p_nom_opt``, which a version a power flow solves need not hold, and
+refuses weights that are all zero."""
+
+PF_SOLVE_OPTIONS = SolveOptions(
+    options=(
+        SolveOption(
+            name=X_TOL,
+            value_type=SolveOptionType.NUMBER,
+            default=1e-6,
+            minimum=0,
+            description=(
+                "The largest power mismatch, in per unit, at which a timestep counts as converged."
+            ),
+        ),
+        _build_flag(
+            USE_SEED,
+            "Whether each timestep starts from the voltages the version holds, such as an "
+            "earlier power flow's, rather than from 1 per unit and 0 degrees.",
+        ),
+        _build_flag(
+            DISTRIBUTE_SLACK,
+            "Whether the slack is shared among the generators, rather than taken by the "
+            "slack generator alone.",
+        ),
+        SolveOption(
+            name=SLACK_WEIGHTS,
+            value_type=SolveOptionType.STRING,
+            default="p_set",
+            allowed_values=PF_SLACK_WEIGHTS,
+            description=(
+                "How the slack is shared: in proportion to each generator's set-point "
+                "(p_set) or its capacity (p_nom)."
+            ),
+            applies_when=(SolveOptionCondition(option=DISTRIBUTE_SLACK, values=(True,)),),
         ),
     )
 )

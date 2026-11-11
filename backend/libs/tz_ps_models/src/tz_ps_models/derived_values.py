@@ -74,7 +74,9 @@ def list_derived_syntax_problems(
         try:
             validate_derived_measures(parse_derived_value(held.expression), framework_name)
         except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
-            problems.append(ConstraintProblem(index, held.name, refusal.message, refusal.position))
+            problems.append(
+                ConstraintProblem(index, held.name, refusal.message, refusal.position, refusal.end)
+            )
     return problems
 
 

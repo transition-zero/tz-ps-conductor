@@ -1,8 +1,8 @@
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { component, componentPage, network } from "#/test/fixtures";
 import {
 	abortIndexedDbCommits,

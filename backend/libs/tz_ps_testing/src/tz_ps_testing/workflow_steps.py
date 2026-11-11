@@ -10,7 +10,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 from tz_ps_models import OBJECTIVE, NetworkModel, NetworkRef
 from tz_ps_workflow import LoopResult, Recovery, step
-from tz_ps_workflow.steps import SolveResult
+from tz_ps_workflow.steps import ComponentId, SolveResult
 
 from tz_ps_composer import Network, Project
 
@@ -18,6 +18,13 @@ from tz_ps_composer import Network, Project
 class Fuel(StrEnum):
     GAS = "gas"
     COAL = "coal"
+
+
+class Retirement(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    components: list[ComponentId]
+    fuel: Fuel = Fuel.COAL
 
 
 class Estimate(BaseModel):
@@ -52,8 +59,15 @@ def set_fuel_cost(net: Network, carrier: str, cost_per_mwh: float) -> Network:
 
 
 @step(name="testing.list_component_names", version=1, recovery=Recovery.RECOMPUTE)
-def list_component_names(net: Network, component_type: str) -> tuple[str, ...]:
-    return tuple(component.name for component in net.list_components(component_type))
+def list_component_names(net: Network, component_type: str) -> list[str]:
+    return [component.name for component in net.list_components(component_type)]
+
+
+@step(name="testing.find_component_id", version=1, recovery=Recovery.RECOMPUTE)
+def find_component_id(net: Network, component_type: str, name: str) -> ComponentId | None:
+    if net.find_component(component_type, name) is None:
+        return None
+    return ComponentId(component_type=component_type, name=name)
 
 
 @step(name="testing.get_fuel", version=1, recovery=Recovery.RECOMPUTE)
@@ -67,7 +81,7 @@ def is_converged(result: LoopResult[Network]) -> bool:
 
 
 @step(name="testing.set_carrier", version=1, recovery=Recovery.RECOMPUTE)
-def set_carrier(net: Network, generators: tuple[str, ...], carrier: Fuel) -> Network:
+def set_carrier(net: Network, generators: list[str], carrier: Fuel) -> Network:
     for generator in generators:
         net.update_component("Generator", generator, set={"carrier": carrier.value})
     return net
@@ -130,6 +144,24 @@ def append_solve_result(result: SolveResult, path: str) -> None:
 
 def _build_network_summary(model: NetworkModel) -> dict[str, object]:
     return {"status": model.status.value, "objective": model.metadata.get(OBJECTIVE)}
+
+
+@step(name="testing.tally_recorded", version=1)
+def tally_recorded(net: Network, path: str) -> Network:
+    """Appends one line for each call, so a test counts the calls across processes."""
+    _append_tally(path, "recorded")
+    return net
+
+
+@step(name="testing.tally_recomputed", version=1, recovery=Recovery.RECOMPUTE)
+def tally_recomputed(net: Network, path: str) -> Network:
+    _append_tally(path, "recomputed")
+    return net
+
+
+def _append_tally(path: str, name: str) -> None:
+    with Path(path).open("a", encoding="utf-8") as tally:
+        tally.write(name + "\n")
 
 
 def build_unchanged_network(net: Network) -> Network:

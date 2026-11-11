@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -20,6 +20,7 @@ from tz_ps_models import (
     ComponentSelection,
     CopiedFrom,
     HeldSeries,
+    MeasureFailure,
     NetworkAlias,
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -67,6 +68,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
     build_constraints_change,
     build_derived_values_change,
     build_fields,
+    build_inputs_change,
     build_model_change,
     build_series_change,
     build_sliced_change,
@@ -152,6 +154,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    InputsChange,
     SeriesChange,
     SeriesWriteResult,
     SolveResult,
@@ -314,7 +317,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key, content, title, status, description, expected_version_id, restored_from
         )
         async with self._build_attempt_lock(request):
-            if isinstance(content, SolveResult):
+            if isinstance(content, SolveResult | InputsChange):
                 replayed = await self._find_replayed_version(key, content.authored_by.attempt_id)
                 if replayed is not None:
                     return build_version_info(replayed)
@@ -390,7 +393,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         """Calls that publish one attempt run one at a time, because they stage, move and
         discard rows under one staging key."""
         content = request.content
-        if not isinstance(content, SolveResult):
+        if not isinstance(content, SolveResult | InputsChange):
             yield
             return
         key = build_attempt_staging_key(request.key, content.authored_by.attempt_id)
@@ -420,7 +423,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         try:
             return await self._write_version_in_one_transaction(request, parent_version_id, staged)
         except IntegrityError as refusal:
-            if not isinstance(request.content, SolveResult) or not _is_an_unknown_run(refusal):
+            if not isinstance(
+                request.content, SolveResult | InputsChange
+            ) or not _is_an_unknown_run(refusal):
                 raise
             run_id = request.content.authored_by.run_id
             raise_logged(logger, RunNotFoundError(run_id), refusal)
@@ -683,6 +688,21 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> RunValueTable:
         raise_logged(logger, RunValuesNotKeptError(key))
 
+    async def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
     async def list_versions(
         self,
         key: NetworkKey,
@@ -817,7 +837,7 @@ async def _write_version(
     staged: Staged | None,
     prepared: _PreparedChange | None,
 ) -> _Written:
-    if isinstance(request.content, SolveResult):
+    if isinstance(request.content, SolveResult | InputsChange):
         return await _write_run_version(connection, network, parent, request, staged)
     if isinstance(request.content, StepSave):
         return await _write_step_version(connection, network, parent, request)
@@ -895,7 +915,7 @@ async def _write_run_version(
 ) -> _Written:
     """A run's save never conflicts: it takes the current version only while its parent
     still holds it, and otherwise stays in the history."""
-    assert isinstance(request.content, SolveResult)
+    assert isinstance(request.content, SolveResult | InputsChange)
     attempt = request.content.authored_by
     replayed = await _find_attempt_version(connection, network.network_id, attempt.attempt_id)
     if replayed is not None:
@@ -946,6 +966,8 @@ async def _build_run_change(
 ) -> tuple[Change, VersionFields]:
     if staged is None:
         return await build_change_without_outputs(connection, parent, request)
+    if isinstance(request.content, InputsChange):
+        return await build_inputs_change(connection, parent, request, staged)
     return await build_solved_change(connection, parent, request, staged)
 
 

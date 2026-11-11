@@ -39,8 +39,8 @@ def _use_config(
     ("visible_memory", "solve_limit", "query_limit"),
     [
         pytest.param(8 * GIB, 4 * GIB, GIB, id="8 GiB machine"),
-        pytest.param(16 * GIB, 6_871_947_673, GIB, id="16 GiB machine"),
-        pytest.param(32 * GIB, 13_743_895_347, GIB, id="32 GiB machine"),
+        pytest.param(16 * GIB, 4_581_298_449, GIB, id="16 GiB machine"),
+        pytest.param(32 * GIB, 9_162_596_898, GIB, id="32 GiB machine"),
         pytest.param(4 * GIB, 3_435_973_836, 858_993_459, id="4 GiB machine"),
         pytest.param(2 * GIB, 1_717_986_918, 429_496_729, id="2 GiB container"),
     ],
@@ -52,6 +52,12 @@ def test_the_default_limits_share_80_percent_of_the_memory_with_a_floor_of_4_gib
 
     assert limits.solve_memory_limit_bytes == solve_limit
     assert limits.memory_limit_bytes == query_limit
+
+
+def test_a_derived_limit_leaves_room_for_the_measures_backfill_s_process() -> None:
+    limits = ComputeConfig().calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, _A_32_GIB_MACHINE)
+
+    assert limits.solve_memory_limit_bytes == int(0.8 * _A_32_GIB_MACHINE) // 2
 
 
 def test_the_fraction_sets_the_share_of_the_memory() -> None:

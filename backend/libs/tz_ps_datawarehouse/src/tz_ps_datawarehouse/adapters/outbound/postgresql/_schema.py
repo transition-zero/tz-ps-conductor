@@ -302,12 +302,17 @@ RUNS = Table(
     Column("target_topology_key", Text, nullable=True),
     Column("target_series_key", Text, nullable=True),
     Column("solve_params_json", Text, nullable=False),
+    # A run stored before methods ran its framework's default method; revision 0007 says
+    # which.
+    Column("method", Text, nullable=False, server_default="optimize"),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("finished_at", DateTime(timezone=True), nullable=True),
     Column("output_version_id", Text, nullable=True),
     # Text, so an objective no float can hold keeps its ExtendedFloat sentinel.
     Column("objective", Text, nullable=True),
     Column("solve_seconds", Double, nullable=True),
+    # A JSON array of a success's warnings; null for none.
+    Column("warnings", Text, nullable=True),
     Column("idempotency_key", Text, nullable=True, unique=True),
     Index(None, "network_project", "network_name"),
 )
@@ -395,6 +400,8 @@ WORKFLOW_RUNS = Table(
     # The durable executor that runs the run; a take-over moves it with a guarded write.
     Column("executor_id", Text, nullable=True),
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
+    Column("project", Text, nullable=True),
+    Column("workflow_name", Text, nullable=True),
 )
 
 WORKFLOW_STEPS = Table(

@@ -128,8 +128,17 @@ Feature: Describing the installed frameworks over HTTP
     And field "v_nom" has curve null
     And field "v_nom" has references null
     And field "v_nom" has default rank null
+    And field "v_nom" has group null and paired input null
     And the type has no port families
     And the type is referenced by no field
+
+  Scenario: A field carries its attribute group, and an output the input it sits after
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Generator" at "generators" whose output "p_nom_opt" sits after its input "p_nom" in group "capacity"
+    When component type "generators" of framework "stub-fw" is read
+    Then the API answers 200
+    And field "p_nom" has group "capacity" and paired input null
+    And field "p_nom_opt" has group "capacity" and paired input "p_nom"
 
   Scenario Outline: A component type ranks the fields a grid shows by default
     Given a running API against an empty warehouse
@@ -140,7 +149,7 @@ Feature: Describing the installed frameworks over HTTP
 
     Examples:
       | url_token          | inputs                                                                                                      | outputs                     |
-      | generators         | bus, carrier, p_nom, p_nom_extendable, p_nom_max, capital_cost, marginal_cost, efficiency, p_max_pu, p_min_pu | p, p_nom_opt                |
+      | generators         | bus, carrier, p_nom, p_nom_extendable, p_nom_max, capital_cost, marginal_cost, marginal_cost_quadratic, efficiency, p_max_pu, p_min_pu | p, p_nom_opt |
       | lines              | bus0, bus1, type, length, x, r, s_nom, s_nom_extendable, s_nom_max, capital_cost, s_max_pu                  | p0, s_nom_opt               |
       | global_constraints | type, carrier_attribute, sense, constant, bus                                                               | mu                          |
       | carriers           | co2_emissions, nice_name, color                                                                             | none                        |
@@ -287,7 +296,8 @@ Feature: Describing the installed frameworks over HTTP
       | pypsa     | generators | mu_upper                   | result   |
       | pypsa     | buses      | marginal_price             | result   |
       | pypsa     | lines      | s_nom                      | variable |
-      | pypsa     | lines      | p0                         | result   |
+      | pypsa     | lines      | p0                         | variable |
+      | pypsa     | lines      | s_nom_opt                  | result   |
       | pypsa     | links      | p1                         | variable |
       | pypsa     | stores     | e                          | variable |
       | pypsa     | loads      | p_set                      | input    |

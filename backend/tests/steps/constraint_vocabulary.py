@@ -123,6 +123,11 @@ def _(lifecycle_context: LifecycleContext, keys: str) -> None:
     assert _body(lifecycle_context)["filter_keys"] == _split(keys), _body(lifecycle_context)
 
 
-@then("the vocabulary lists no quantities and no filter keys")
+@then(parsers.parse('the vocabulary\'s measure keys are "{keys}"'))
+def _(lifecycle_context: LifecycleContext, keys: str) -> None:
+    assert _body(lifecycle_context)["measure_keys"] == _split(keys), _body(lifecycle_context)
+
+
+@then("the vocabulary lists no quantities and no keys")
 def _(lifecycle_context: LifecycleContext) -> None:
-    assert _body(lifecycle_context) == {"quantities": [], "filter_keys": []}
+    assert _body(lifecycle_context) == {"quantities": [], "filter_keys": [], "measure_keys": []}

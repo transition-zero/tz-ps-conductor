@@ -175,6 +175,7 @@ def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> Non
 
 
 _REQUEST = RunRequest(
+    method="optimize",
     input=StoredVersionInput(
         network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
     ),

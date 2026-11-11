@@ -1,5 +1,5 @@
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import { describe, expect, test } from "vitest";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { parseCsv } from "./csv";
 import { type FitChoices, fitSummary, fitTable, readAxis } from "./fit";
 

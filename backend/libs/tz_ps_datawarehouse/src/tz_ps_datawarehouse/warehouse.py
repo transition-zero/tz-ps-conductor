@@ -35,6 +35,7 @@ from tz_ps_models import (
     CopiedFrom,
     CustomConstraint,
     DerivedValue,
+    MeasureFailure,
     NamedModel,
     NetworkAlias,
     NetworkDiff,
@@ -100,6 +101,15 @@ class SolveResult:
     authored_by: RunAttempt
     handover: NetworkHandover | None = None
     """The solve's output, or None for a solve that produced no results."""
+
+
+@dataclass(frozen=True)
+class InputsChange:
+    """The content of a version a run authored by changing inputs: the solve's output
+    handover holds the changed inputs, and the version holds no results."""
+
+    authored_by: RunAttempt
+    handover: NetworkHandover
 
 
 @dataclass(frozen=True)
@@ -184,6 +194,7 @@ class ComponentsChange:
 VersionContent: TypeAlias = (
     NetworkModel
     | SolveResult
+    | InputsChange
     | StepSave
     | TimestepsChange
     | ConstraintsChange
@@ -209,7 +220,7 @@ def validate_update_arguments(
     )
     if not carries_numbers and status is None:
         raise ValueError("an update must carry content, a status, or both")
-    is_authored = isinstance(content, SolveResult | StepSave)
+    is_authored = isinstance(content, SolveResult | InputsChange | StepSave)
     if is_authored and parent_version_id == VersionId.LATEST:
         raise ValueError("an authored version must name the parent_version_id its run read")
     if is_authored and expected_version_id is not None:
@@ -478,7 +489,7 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of seven
+        ``content`` says where the new version's content comes from, in one of nine
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
         document. A ``StepSave`` is stored as it stands too, under the rule of a run's
         save below. A ``SolveResult`` is a run's version: its handover names two objects in
@@ -487,11 +498,17 @@ class NetworkWarehouse(Protocol):
         solve's numbers as this one's; none of those numbers becomes a Python object,
         because an implementer copies parquet to parquet. A ``SolveResult`` with no
         handover is the parent with its outputs dropped and nothing added, which is how a
-        solve that produced no results reaches the network. A ``TimestepsChange`` is
-        the parent cut to the timesteps it keeps, every series with it, again with the
-        outputs dropped; parquet is filtered and renumbered parquet to parquet, and
-        indexes that are empty, not strictly increasing or past the parent's axis raise
-        ValueError before anything is written. A ``DerivedValuesChange`` is the parent's
+        solve that produced no results reaches the network. An ``InputsChange`` is a run's
+        version too, written under the same rules as a ``SolveResult``: the parent with
+        its outputs dropped, and each input its handover holds for a component the parent
+        holds written in place of the parent's value, a constant as a field of its
+        component, as an edit writes one. It takes no output, no metadata and
+        no run values from the handover, and reports ``NetworkStatus.NOT_RUN``, because the
+        run wrote no results; its parquet is copied parquet to parquet. A
+        ``TimestepsChange`` is the parent cut to the timesteps it keeps, every series with it,
+        again with the outputs dropped; parquet is filtered and renumbered parquet to
+        parquet, and indexes that are empty, not strictly increasing or past the parent's
+        axis raise ValueError before anything is written. A ``DerivedValuesChange`` is the parent's
         document with its derived values replaced and everything else kept, its outputs,
         its run values, its metadata and its status included, so the parent's results stay
         the results of the new version; nothing a series holds is read or written, and a
@@ -531,9 +548,9 @@ class NetworkWarehouse(Protocol):
         only while that version is still the current one, and raises
         VersionConflictError otherwise, whatever ``parent_version_id`` names. Both
         adapters honour it, ``NON_VERSIONED`` included, and make the comparison and the
-        write one step. A ``SolveResult`` or a ``StepSave`` takes none, because a run's
-        save never conflicts, and ``VersionId.LATEST`` is refused, because no stored
-        version has it.
+        write one step. A ``SolveResult``, an ``InputsChange`` or a ``StepSave`` takes none,
+        because a run's save never conflicts, and ``VersionId.LATEST`` is refused, because
+        no stored version has it.
 
         For a backend that keeps version genealogy, the write is guarded on what the
         record held when this call read it, so a caller never overwrites a version
@@ -816,6 +833,37 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None:
+        """Add the measures in ``run_values``, an object in ``RUN_VALUES_COLUMNS`` that
+        names what it computed as a solve's does, to those version ``version_id`` holds.
+        The version keeps every value it holds and its id: a measure it already computed
+        keeps its values, and ``run_values``' rows for it are dropped, so a repeated call
+        changes nothing. ``list_run_value_names`` then lists each measure computed.
+
+        Raises RunValuesNotKeptError where ``keeps_run_values`` is False; otherwise
+        NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
+    def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None:
+        """Record that the measures of ``failures`` could not be added to version
+        ``version_id``, each in place of a failure recorded before for its measure. The
+        version keeps every value it holds and its id, and a measure ``update_run_values``
+        adds later is no longer failed. Raises as ``update_run_values`` does.
+        """
+        ...
+
+    def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]:
+        """The failures recorded on the version, by measure. Raises as
+        ``list_run_value_names`` does."""
+        ...
+
     def list_versions(
         self,
         key: NetworkKey,
@@ -1050,6 +1098,18 @@ class AsyncNetworkWarehouse(Protocol):
     async def read_run_values(
         self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
     ) -> RunValueTable: ...
+
+    async def update_run_values(
+        self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None: ...
+
+    async def record_measure_failures(
+        self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
+    ) -> None: ...
+
+    async def list_measure_failures(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[MeasureFailure]: ...
 
     async def list_versions(
         self,

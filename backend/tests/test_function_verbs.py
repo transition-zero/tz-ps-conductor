@@ -12,7 +12,7 @@ VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,
 # so only this count refuses it. Lower it as the list shrinks; never raise it.
-ALLOW_LIST_LENGTH = 285
+ALLOW_LIST_LENGTH = 277
 
 # A property, a fixture, a route and an override take their names from elsewhere: a noun
 # by the naming rules, the route's `operation_id` in the contract, and the overridden
@@ -28,7 +28,13 @@ _MIGRATION_HOOKS = frozenset({"upgrade", "downgrade"})
 _STEP_DECORATOR = "step"
 _STEP_MODULES = frozenset({"tz_ps_workflow", "tz_ps_workflow._step"})
 # Each is recorded under 'The exceptions to every rule above' in backend/CLAUDE.md.
-_EXCEPTIONS = frozenset({"tz_ps_workflow._step:step", "tz_ps_workflow._loop_until:loop_until"})
+_EXCEPTIONS = frozenset(
+    {
+        "tz_ps_workflow._step:step",
+        "tz_ps_workflow._loop_until:loop_until",
+        "tz_ps_workflow._arguments:bind_arguments",
+    }
+)
 # `make grammar` writes the expression parser here, named by the grammar's rules.
 _GENERATED_DIRECTORY = "_generated"
 

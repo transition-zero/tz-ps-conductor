@@ -1,6 +1,6 @@
+import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
 import { describe, expect, test } from "vitest";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import {
 	component,
 	componentTypeDescription,
@@ -9,7 +9,6 @@ import {
 	portFamily,
 } from "#/test/fixtures";
 import {
-	componentBody,
 	createComponent,
 	type Draft,
 	deleteComponent,
@@ -81,9 +80,7 @@ interface Arrange {
 	draft?: Draft;
 	series?: TypeSeries;
 	choice?: ExistingChoice;
-	format?: "csv" | "json";
 	description?: ComponentTypeDescription;
-	timesteps?: number;
 	references?: ReferenceNames;
 }
 
@@ -94,13 +91,11 @@ function plan(
 		draft,
 		series = NO_SERIES,
 		choice = "update",
-		format = "csv",
 		description = GENERATORS,
-		timesteps = 3,
 		references = NOWHERE,
 	}: Arrange = {},
 ): ImportPlan {
-	const file = readComponents(text, format);
+	const file = readComponents(text);
 	if ("problem" in file) {
 		throw new Error(file.problem);
 	}
@@ -112,7 +107,7 @@ function plan(
 	);
 	const planned = planImport(
 		file,
-		{ description, rows, series, timesteps, references },
+		{ description, rows, series, references },
 		choice,
 	);
 	if ("problem" in planned) {
@@ -411,25 +406,6 @@ describe("planImport: columns (decision E)", () => {
 		expect(rowNamed(planned, "G3").values).toEqual({ bus: "B1" });
 	});
 
-	test("ignores unmapped, with a warning", () => {
-		// Act
-		const planned = plan(
-			'[{"name": "G3", "bus": "B1", "unmapped": {"a": 1}}]',
-			{
-				format: "json",
-			},
-		);
-
-		// Assert
-		expect(planned.warnings).toEqual([
-			"unmapped cannot be written and is ignored.",
-		]);
-		expect(rowNamed(planned, "G3")).toMatchObject({
-			state: "new",
-			values: { bus: "B1" },
-		});
-	});
-
 	test("refuses a row whose component_type names another type", () => {
 		// Act
 		const planned = plan(
@@ -449,7 +425,7 @@ describe("planImport: columns (decision E)", () => {
 
 	test("refuses a file with no name column", () => {
 		// Act
-		const file = readComponents("bus,p_nom\nB1,1", "csv");
+		const file = readComponents("bus,p_nom\nB1,1");
 		const planned =
 			"problem" in file
 				? file
@@ -459,7 +435,6 @@ describe("planImport: columns (decision E)", () => {
 							description: GENERATORS,
 							rows: [],
 							series: NO_SERIES,
-							timesteps: 3,
 							references: NOWHERE,
 						},
 						"update",
@@ -471,7 +446,7 @@ describe("planImport: columns (decision E)", () => {
 
 	test("refuses a file whose two columns name one field", () => {
 		// Act
-		const file = readComponents("name,p_nom,Nominal power\nG1,1,2", "csv");
+		const file = readComponents("name,p_nom,Nominal power\nG1,1,2");
 		const planned =
 			"problem" in file
 				? file
@@ -481,7 +456,6 @@ describe("planImport: columns (decision E)", () => {
 							description: GENERATORS,
 							rows: [],
 							series: NO_SERIES,
-							timesteps: 3,
 							references: NOWHERE,
 						},
 						"update",
@@ -552,51 +526,17 @@ describe("planImport: values (decision F)", () => {
 		]);
 	});
 
-	test("an empty cell leaves the field, and a JSON null clears it", () => {
+	test("an empty cell leaves the field", () => {
 		// Arrange
 		const saved = [
 			component("Generator", "G1", { bus: "B1", p_nom: 10, carrier: "wind" }),
 		];
 
 		// Act
-		const csv = plan("name,p_nom,carrier\nG1,,", { saved });
-		const json = plan('{"name": "G1", "p_nom": null, "carrier": "solar"}', {
-			saved,
-			format: "json",
-		});
+		const planned = plan("name,p_nom,carrier\nG1,,", { saved });
 
 		// Assert
-		expect(rowNamed(csv, "G1").state).toBe("unchanged");
-		expect(rowNamed(json, "G1").values).toEqual({
-			p_nom: null,
-			carrier: "solar",
-		});
-	});
-
-	test("refuses a JSON null for a required field", () => {
-		// Act
-		const planned = plan('{"name": "G1", "bus": null}', {
-			saved: [G1],
-			format: "json",
-		});
-
-		// Assert
-		expect(rowNamed(planned, "G1").problems).toEqual(["Bus is required."]);
-	});
-
-	test("refuses a JSON value that is not its field's type", () => {
-		// Act
-		const planned = plan(
-			'{"name": "G3", "bus": "B1", "p_nom": "10", "committable": 1, "carrier": 5}',
-			{ format: "json" },
-		);
-
-		// Assert
-		expect(rowNamed(planned, "G3").problems).toEqual([
-			"p_nom: Enter a number.",
-			"committable: Enter true or false.",
-			"carrier: Enter text.",
-		]);
+		expect(rowNamed(planned, "G1").state).toBe("unchanged");
 	});
 
 	test("a cell equal to the default, where the component leaves the field unset, is unchanged", () => {
@@ -700,64 +640,6 @@ describe("planImport: series and curves (decision G)", () => {
 		expect(planned.warnings).toEqual([]);
 	});
 
-	test("reads a JSON curve of two or more numeric points", () => {
-		// Act
-		const planned = plan(
-			'{"name": "G1", "efficiency": {"0": 0.3, "0.5": 0.4, "1": 0.45}}',
-			{ saved: [G1], format: "json" },
-		);
-
-		// Assert
-		expect(rowNamed(planned, "G1")).toMatchObject({
-			state: "changed",
-			values: { efficiency: { "0": 0.3, "0.5": 0.4, "1": 0.45 } },
-		});
-	});
-
-	test("a JSON curve the component holds, with its x written another way, is unchanged", () => {
-		// Act
-		const planned = plan(
-			'{"name": "G1", "efficiency": {"0": 0.3, "1": 0.45}}',
-			{
-				saved: [
-					component("Generator", "G1", {
-						bus: "B1",
-						efficiency: { "0.0": 0.3, "1.0": 0.45 },
-					}),
-				],
-				format: "json",
-			},
-		);
-
-		// Assert
-		expect(rowNamed(planned, "G1").state).toBe("unchanged");
-	});
-
-	test("refuses a JSON curve that does not check", () => {
-		// Act
-		const planned = plan(
-			[
-				'{"name": "G1", "efficiency": {"0": 0.3}}',
-				'{"name": "G2", "efficiency": {"0": 0.3, "x": 0.4}}',
-				'{"name": "G3", "bus": "B1", "efficiency": {"0": 0.3, "1": "high"}}',
-				'{"name": "G4", "bus": "B1", "efficiency": {"0": -0.3, "1": 0.4}}',
-				'{"name": "G5", "bus": "B1", "efficiency": {"1": 0.3, "1.0": 0.4}}',
-				'{"name": "G6", "bus": "B1", "marginal_cost": {"0": 1, "10": 2}}',
-			].join("\n"),
-			{ saved: [G1, G2], format: "json" },
-		);
-
-		// Assert
-		expect(planned.rows.map(({ problems }) => problems)).toEqual([
-			["efficiency: A curve needs at least two points."],
-			["efficiency: The curve's point x is not a number."],
-			["efficiency: The curve's value at 1 is not a number."],
-			["efficiency: The curve's values cross zero."],
-			["efficiency: The curve gives the point 1.0 twice."],
-			["marginal_cost: This field takes no curve."],
-		]);
-	});
-
 	test("refuses a curve or a series from CSV", () => {
 		// Act
 		const planned = plan(
@@ -767,55 +649,8 @@ describe("planImport: series and curves (decision G)", () => {
 
 		// Assert
 		expect(rowNamed(planned, "G1").problems).toEqual([
-			"efficiency: A curve is read only from a JSON file.",
-			"p_max_pu: A series is read only from a JSON file.",
-		]);
-	});
-
-	test("plans a JSON series array as a series of its own, beside the values", () => {
-		// Act
-		const planned = plan(
-			[
-				'{"name": "G1", "p_max_pu": [1, 0.5, "NaN"]}',
-				'{"name": "G3", "bus": "B1", "p_nom": 5, "p_max_pu": [0.2, 0.3, 0.4]}',
-			].join("\n"),
-			{ saved: [G1], format: "json", series: { p_max_pu: { G1: 3 } } },
-		);
-
-		// Assert
-		expect(rowNamed(planned, "G1")).toMatchObject({
-			state: "changed",
-			values: {},
-			series: { p_max_pu: [1, 0.5, "NaN"] },
-			warnings: [],
-		});
-		expect(rowNamed(planned, "G3")).toMatchObject({
-			state: "new",
-			values: { bus: "B1", p_nom: 5 },
-			series: { p_max_pu: [0.2, 0.3, 0.4] },
-		});
-	});
-
-	test("refuses a series array whose length is not the network's timesteps, or that does not read", () => {
-		// Act
-		const planned = plan(
-			[
-				'{"name": "G1", "p_max_pu": [1, 0.5]}',
-				'{"name": "G2", "p_max_pu": [1, "high", 0.5]}',
-				'{"name": "G3", "bus": "B1", "p_nom": [1, 2, 3]}',
-			].join("\n"),
-			{
-				saved: [G1, G2],
-				format: "json",
-				series: { p_max_pu: { G1: 3 } },
-			},
-		);
-
-		// Assert
-		expect(planned.rows.map(({ problems }) => problems)).toEqual([
-			["p_max_pu: The series has 2 values; the network has 3 timesteps."],
-			["p_max_pu: Value 2 of the series is not a number."],
-			["p_nom: This field takes no series."],
+			"efficiency: A curve cannot be imported from a CSV.",
+			"p_max_pu: A series cannot be imported from a CSV.",
 		]);
 	});
 });
@@ -949,65 +784,6 @@ describe("planImport: references (decision F)", () => {
 	});
 });
 
-describe("planImport: round trip", () => {
-	test("a JSON export of the type plans as all unchanged", () => {
-		// Arrange
-		const saved = [
-			component("Generator", "G1", {
-				bus: "B1",
-				p_nom: 10,
-				marginal_cost: { "0": 1, "10": 2 },
-				e_sum_max: "Infinity",
-				unmapped: { colour: "red" },
-			}),
-			component("Generator", "G2", {
-				bus: "B2",
-				committable: true,
-				carrier: "wind",
-			}),
-		];
-		const draft = renameComponent(
-			createComponent(emptyDraft("v-1"), "generators", {
-				name: "G5",
-				bus: "B1",
-				min_up_time: 3,
-			}),
-			{ type: "generators", name: "G2" },
-			"G2b",
-			saved[1],
-			[],
-		);
-		const cleared = {
-			...draft,
-			entries: draft.entries.map((entry) =>
-				entry.op === "update"
-					? {
-							...entry,
-							patch: { ...entry.patch, carrier: null },
-							before: { ...entry.before, carrier: "wind" },
-						}
-					: entry,
-			),
-		};
-		const exported = JSON.stringify(
-			overlayRows(cleared, "generators", "Generator", saved).map(componentBody),
-		);
-
-		// Act
-		const planned = plan(exported, { saved, draft: cleared, format: "json" });
-
-		// Assert
-		expect(states(planned)).toEqual([
-			["G5", "unchanged"],
-			["G1", "unchanged"],
-			["G2b", "unchanged"],
-		]);
-		expect(planned.warnings).toEqual([
-			"unmapped cannot be written and is ignored.",
-		]);
-	});
-});
-
 describe("planImport: size", () => {
 	test("plans 5,000 rows against 5,000 components within budget", () => {
 		// Arrange
@@ -1025,170 +801,5 @@ describe("planImport: size", () => {
 		// Assert
 		expect(planned.rows.every(({ state }) => state === "changed")).toBe(true);
 		expect(elapsed).toBeLessThan(2000);
-	});
-});
-
-describe("planImport: columnar JSON", () => {
-	test("a list for each name is that name's series, a flat list on a scalar field gives each name a value, and one curve goes to every name", () => {
-		// Act
-		const planned = plan(
-			JSON.stringify({
-				name: ["G1", "G2"],
-				bus: "B1",
-				p_nom: [10, 20],
-				p_max_pu: [
-					[0.1, 0.2, 0.3],
-					[0.4, 0.5, 0.6],
-				],
-				efficiency: { "0": 0.3, "1": 0.5 },
-			}),
-			{ format: "json", timesteps: 3 },
-		);
-
-		// Assert
-		expect(
-			planned.rows.map(({ label, name, state, values, series }) => ({
-				label,
-				name,
-				state,
-				values,
-				series,
-			})),
-		).toEqual([
-			{
-				label: "1.1",
-				name: "G1",
-				state: "new",
-				values: { bus: "B1", p_nom: 10, efficiency: { "0": 0.3, "1": 0.5 } },
-				series: { p_max_pu: [0.1, 0.2, 0.3] },
-			},
-			{
-				label: "1.2",
-				name: "G2",
-				state: "new",
-				values: { bus: "B1", p_nom: 20, efficiency: { "0": 0.3, "1": 0.5 } },
-				series: { p_max_pu: [0.4, 0.5, 0.6] },
-			},
-		]);
-	});
-
-	test("an array of curves gives each name its own", () => {
-		// Act
-		const planned = plan(
-			JSON.stringify({
-				name: ["G1", "G2"],
-				bus: "B1",
-				efficiency: [
-					{ "0": 0.3, "1": 0.5 },
-					{ "0": 0.4, "1": 0.6 },
-				],
-			}),
-			{ format: "json" },
-		);
-
-		// Assert
-		expect(planned.rows.map(({ values }) => values.efficiency)).toEqual([
-			{ "0": 0.3, "1": 0.5 },
-			{ "0": 0.4, "1": 0.6 },
-		]);
-	});
-
-	test("a flat list on a series field gives each name the value at its place, though it is as long as the timesteps", () => {
-		// Act
-		const planned = plan(
-			JSON.stringify({
-				name: ["G1", "G2", "G3"],
-				bus: "B1",
-				p_max_pu: [0.1, 0.2, 0.3],
-			}),
-			{ format: "json", timesteps: 3 },
-		);
-
-		// Assert
-		expect(
-			planned.rows.map(({ name, state, values, series, problems }) => ({
-				name,
-				state,
-				values,
-				series,
-				problems,
-			})),
-		).toEqual(
-			[0.1, 0.2, 0.3].map((p_max_pu, index) => ({
-				name: `G${index + 1}`,
-				state: "new",
-				values: { bus: "B1", p_max_pu },
-				series: {},
-				problems: [],
-			})),
-		);
-	});
-
-	test("refuses names a columnar object repeats, naming them by label", () => {
-		// Act
-		const planned = plan(
-			JSON.stringify({ name: ["G1", "G2", "G1"], bus: "B1" }),
-			{ format: "json" },
-		);
-
-		// Assert
-		expect(states(planned)).toEqual([
-			["G1", "refused"],
-			["G2", "new"],
-			["G1", "refused"],
-		]);
-		expect(planned.rows[0]?.problems).toEqual([
-			"Rows 1.1 and 1.3 share the name G1.",
-		]);
-	});
-
-	test("a columnar object keyed Name gives a row per name, as one keyed name does", () => {
-		// Act
-		const planned = plan(
-			JSON.stringify({ Name: ["G1", "G2"], bus: "B1", carrier: "gas" }),
-			{ format: "json" },
-		);
-
-		// Assert
-		expect(
-			planned.rows.map(({ label, name, state, problems }) => ({
-				label,
-				name,
-				state,
-				problems,
-			})),
-		).toEqual([
-			{ label: "1.1", name: "G1", state: "new", problems: [] },
-			{ label: "1.2", name: "G2", state: "new", problems: [] },
-		]);
-	});
-
-	test("refuses a name that is a list or an object, and keeps the rows around it", () => {
-		// Act
-		const planned = plan(
-			JSON.stringify({ name: [["G1"], { id: "G2" }, "G3"], bus: "B1" }),
-			{ format: "json" },
-		);
-
-		// Assert
-		expect(
-			planned.rows.map(({ label, state, problems }) => ({
-				label,
-				state,
-				problems,
-			})),
-		).toEqual([
-			{
-				label: "1.1",
-				state: "refused",
-				problems: ["The name is not text or a number."],
-			},
-			{
-				label: "1.2",
-				state: "refused",
-				problems: ["The name is not text or a number."],
-			},
-			{ label: "1.3", state: "new", problems: [] },
-		]);
 	});
 });

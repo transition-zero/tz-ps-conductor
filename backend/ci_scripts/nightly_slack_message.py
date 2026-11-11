@@ -13,6 +13,8 @@ import re
 import sys
 from typing import Any
 
+from release_notes import installers
+
 MAX_PULLS = 40
 
 _PULL_LINE = re.compile(
@@ -40,6 +42,11 @@ def build_message(release: dict[str, Any]) -> str:
 
     if changelog := _FULL_CHANGELOG.search(body):
         lines.append(f"<{changelog['url']}|Full changelog>")
+    assets = {a["name"]: a["url"] for a in release.get("assets", [])}
+    if downloads := installers(list(assets)):
+        lines.append(
+            "Download: " + " · ".join(f"<{assets[name]}|{label}>" for label, name in downloads)
+        )
     wheel = next((a["url"] for a in release.get("assets", []) if a["name"].endswith(".whl")), None)
     if wheel:
         lines.append(f"Install: `uv tool install {wheel}`")

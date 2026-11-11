@@ -1,0 +1,65 @@
+"""The composition root reaches the workflow engine of ``tz_ps_workflow``, a package above it,
+through the ``tz_ps_composer.workflow_runs`` entry point group (decision 33 of the design)."""
+
+from __future__ import annotations
+
+import importlib.metadata
+from pathlib import Path
+
+import pytest
+from dbos import DBOS, WorkflowHandle
+from tz_ps_datawarehouse import StorageConfig, WorkflowRunNotFoundError, build_workflow_run_store
+from tz_ps_durable_runner import DbosWorkflowRunExecutor
+from tz_ps_durable_runner.runtime import build_run_workflow_id
+from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
+from tz_ps_ports import InProcessStepRecorder
+from tz_ps_workflow._durable_runs import WorkflowEngine
+
+from tz_ps_composer.dependencies import (
+    WORKFLOW_RUNS_ENTRY_POINT_GROUP,
+    build_object_store,
+    discover_workflow_runs,
+    get_runner,
+)
+
+
+def test_tz_ps_workflow_announces_its_engine_and_no_other_package_announces_one() -> None:
+    announced = importlib.metadata.entry_points(group=WORKFLOW_RUNS_ENTRY_POINT_GROUP)
+
+    assert [
+        (entry_point.dist.name if entry_point.dist else None, entry_point.load())
+        for entry_point in announced
+    ] == [("tz-ps-workflow", WorkflowEngine)]
+
+
+def test_the_discovered_engine_runs_a_run_from_the_stores_that_the_root_gives_it(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    storage = StorageConfig(root_path=str(tmp_path / "given"))
+    store = build_workflow_run_store(storage)
+    request = WorkflowRunRequest(code_hash="0" * 64, values={})
+    store.create("given-run", request, executor_id="this-test")
+
+    # Act
+    engine = discover_workflow_runs(store, build_object_store(storage))
+    assert isinstance(engine, WorkflowEngine)
+    engine.run("given-run", InProcessStepRecorder())
+
+    # Assert
+    state = store.get("given-run").state
+    assert state.status is WorkflowRunStatus.FAILED
+    assert state.note is not None and "holds no module" in state.note
+
+
+def test_the_durable_runtime_that_get_runner_starts_runs_a_workflow_run_with_the_engine() -> None:
+    # Arrange
+    get_runner()
+
+    # Act
+    DbosWorkflowRunExecutor().submit_workflow_run("no-such-run")
+
+    # Assert
+    handle: WorkflowHandle[None] = DBOS.retrieve_workflow(build_run_workflow_id("no-such-run"))
+    with pytest.raises(WorkflowRunNotFoundError):
+        handle.get_result()

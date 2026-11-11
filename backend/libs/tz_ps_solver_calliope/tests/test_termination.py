@@ -16,6 +16,9 @@ from tz_ps_models import FailureReason
         ("time_limit", FailureReason.TIMED_OUT),
         ("other", FailureReason.SOLVER_ERROR),
         ("  Optimal ", None),
+        ("optimal,optimal", None),
+        ("optimal,infeasible", FailureReason.INFEASIBLE),
+        ("time limit reached, optimal", FailureReason.TIMED_OUT),
     ],
 )
 def test_each_termination_condition_maps_to_one_failure_reason(

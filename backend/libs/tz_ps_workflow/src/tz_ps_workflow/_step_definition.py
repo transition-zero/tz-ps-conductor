@@ -24,6 +24,7 @@ class StepDefinition:
     recovery: Recovery
     label: str | None
     group: str | None
+    description: str | None
     is_async: bool
 
 
@@ -45,10 +46,14 @@ def is_step_defined_in(value: object, module: str) -> bool:
 
 
 def is_step_enum(value_type: object) -> bool:
-    """A step module is any module that holds a top-level step, announced by an entry point
-    or not, so that a workflow can be built before its package is installed."""
     if not (isinstance(value_type, type) and issubclass(value_type, Enum)):
         return False
+    return is_step_class(value_type)
+
+
+def is_step_class(value_type: type) -> bool:
+    """A step module is any module that holds a top-level step, announced by an entry point
+    or not, so that a workflow can be built before its package is installed."""
     return is_importable(value_type) and _is_step_module(value_type.__module__)
 
 

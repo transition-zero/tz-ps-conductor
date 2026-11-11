@@ -8,7 +8,7 @@ import math
 import threading
 import weakref
 from collections import namedtuple
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
@@ -190,6 +190,7 @@ def _request_for(model: NetworkModel) -> SolveRequest:
         NetworkHandover(
             store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
         ),
+        method="optimize",
     )
 
 
@@ -417,6 +418,7 @@ def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
         {},
         source,
         NetworkHandover(store, topology=ObjectKey("out/topology.json"), series=series),
+        method="optimize",
     )
 
     # DuckDB wraps a failure raised inside the filesystem, and neither the wrapper type
@@ -495,7 +497,34 @@ def test_the_solver_is_released_before_the_output_handover_is_written(
     output = NetworkHandover(watching_store, topology=written[0], series=written[1])
 
     # Act
-    _solver().solve(SolveRequest("run-1", {}, source, output))
+    _solver().solve(SolveRequest("run-1", {}, source, output, method="optimize"))
+
+    # Assert
+    assert [watching_store.alive_at_write[key] for key in written] == [[], []]
+
+
+@requires_pypsa
+def test_the_solver_is_released_before_the_output_handover_is_written_with_a_custom_constraint(
+    watching_store: _WatchingWrites, build_three_node_network: Callable[..., NetworkModel]
+) -> None:
+    # Arrange
+    source = NetworkHandover(
+        watching_store,
+        topology=ObjectKey("in/topology.json"),
+        series=ObjectKey("in/series.parquet"),
+    )
+    floor = ("gas_floor", 'Generator[carrier="gas"].p_nom + 5 >= 100')
+    write_input_handover(source, build_three_node_network(floor))
+    written = (ObjectKey("out/topology.json"), ObjectKey("out/series.parquet"))
+    output = NetworkHandover(
+        watching_store,
+        topology=written[0],
+        series=written[1],
+        run_values=ObjectKey("out/run_values.parquet"),
+    )
+
+    # Act
+    _solver().solve(SolveRequest("run-1", {}, source, output, method="optimize"))
 
     # Assert
     assert [watching_store.alive_at_write[key] for key in written] == [[], []]
@@ -904,6 +933,7 @@ _DEFAULT_CALL = {
     "io_api": "direct",
     "set_names": False,
     "include_objective_constant": False,
+    "assign_all_duals": True,
 }
 
 
@@ -979,7 +1009,7 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
     # Arrange
     params: dict[str, Any] = {
         "solver": "highs",
-        "method": "ipm",
+        "algorithm": "ipm",
         "threads": 1,
         "crossover": False,
         "time_limit": 60,
@@ -1070,7 +1100,7 @@ def test_a_real_solve_with_linearized_unit_commitment_passes_the_option_to_pypsa
 def test_the_chosen_method_and_threads_reach_highs(tmp_path: Path) -> None:
     # Act
     log = _solve_with(
-        {"method": "ipm", "threads": 1, "solver_options": {"presolve": "off"}}, tmp_path
+        {"algorithm": "ipm", "threads": 1, "solver_options": {"presolve": "off"}}, tmp_path
     )
 
     # Assert
@@ -1081,14 +1111,15 @@ def test_the_chosen_method_and_threads_reach_highs(tmp_path: Path) -> None:
 @requires_pypsa
 def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     # Act
-    log = _solve_with({"method": "ipm", "threads": 1}, tmp_path)
+    log = _solve_with({"algorithm": "ipm", "threads": 1}, tmp_path)
 
     # Assert
     assert log.lines[0].source is LogSource.COMPOSER
     assert log.lines[0].text == (
         "Solving with optimize(solver_name='highs', "
         "solver_options={'solver': 'ipm', 'threads': 1}, "
-        "io_api='direct', set_names=False, include_objective_constant=False)"
+        "io_api='direct', set_names=False, include_objective_constant=False, "
+        "assign_all_duals=True)"
     )
 
 
@@ -1177,7 +1208,7 @@ def test_the_solver_log_of_a_solve_with_no_params_names_todays_call(tmp_path: Pa
     # Assert
     assert log.lines[0].text == (
         "Solving with optimize(solver_name='highs', io_api='direct', set_names=False, "
-        "include_objective_constant=False)"
+        "include_objective_constant=False, assign_all_duals=True)"
     )
 
 
@@ -1196,6 +1227,97 @@ def test_a_highs_solve_names_the_highs_version_in_the_run_log(tmp_path: Path) ->
     assert log.lines[1].text == f"Solving with HiGHS {version}"
 
 
+def _two_bus_network_with_what_pypsa_complains_of() -> NetworkModel:
+    """An undefined carrier and a line with no resistance, which PyPSA warns of."""
+    return NetworkModel.model_validate(
+        {
+            "name": "complaints",
+            "framework_name": FRAMEWORK_NAME,
+            "components": [
+                {"component_type": "Bus", "name": "a"},
+                {"component_type": "Bus", "name": "b"},
+                {"component_type": "Load", "name": "load", "bus": "b", "p_set": 50},
+                {
+                    "component_type": "Generator",
+                    "name": "gen",
+                    "bus": "a",
+                    "carrier": "gas",
+                    "p_nom": 100,
+                    "marginal_cost": 10,
+                },
+                {
+                    "component_type": "Line",
+                    "name": "line",
+                    "bus0": "a",
+                    "bus1": "b",
+                    "x": 0.1,
+                    "r": 0,
+                    "s_nom": 100,
+                },
+            ],
+        }
+    )
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    "fragment",
+    ["sanitize", "zero r", "not assigned to the network"],
+    ids=["undefined carrier", "zero r", "duals not assigned"],
+)
+def test_the_run_log_omits_pypsa_messages_a_ui_user_cannot_act_on(
+    tmp_path: Path, fragment: str
+) -> None:
+    # Arrange
+    log = _KeptLog()
+    request = replace(
+        _request_for(_two_bus_network_with_what_pypsa_complains_of()),
+        params={"assign_all_duals": False},
+        log=log,
+    )
+
+    # Act
+    _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert log.count(LogSource.PYPSA, fragment) == 0
+    assert log.count(LogSource.LINOPY, fragment) == 0
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    "component",
+    ["orphan_load", "stiff_line"],
+    ids=["undefined bus", "zero reactance"],
+)
+def test_the_run_log_keeps_the_pypsa_warnings_a_ui_user_can_act_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, component: str
+) -> None:
+    # Arrange
+    import pypsa
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    optimize = OptimizationAccessor.__call__
+
+    def complain_then_optimize(self: OptimizationAccessor, **kwargs: Any) -> tuple[str, str]:
+        n = pypsa.Network()
+        n.add("Bus", ["a", "b"])
+        n.add("Load", "orphan_load", bus="nowhere")
+        n.add("Line", "stiff_line", bus0="a", bus1="b", x=0, r=0.1)
+        n.consistency_check()
+        return optimize(self, **kwargs)
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", complain_then_optimize)
+    log = _KeptLog()
+    request = replace(_request_for(_single_bus_network(generator_capacity=2000)), log=log)
+
+    # Act
+    _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert log.count(LogSource.PYPSA, component) > 0
+
+
 @requires_pypsa
 def test_the_solver_offers_exactly_the_solvers_installed_here() -> None:
     # Arrange
@@ -1208,6 +1330,18 @@ def test_the_solver_offers_exactly_the_solvers_installed_here() -> None:
 
     # Assert
     assert offered.get_option("solver").allowed_values == tuple(linopy.licensed_solvers)
+
+
+@requires_pypsa
+def test_no_solve_option_is_described_in_terms_of_linopy() -> None:
+    # Arrange
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    assert [o.name for o in offered.options if "linopy" in o.description.lower()] == []
 
 
 def test_an_installed_solver_without_a_licence_is_not_offered(
@@ -1247,7 +1381,7 @@ def highs_without_ipm(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
-def test_a_method_the_installed_highs_refuses_is_not_offered() -> None:
+def test_an_algorithm_the_installed_highs_refuses_is_not_offered() -> None:
     # Arrange
     declared = Framework.get(FRAMEWORK_NAME).solve_options
 
@@ -1255,12 +1389,12 @@ def test_a_method_the_installed_highs_refuses_is_not_offered() -> None:
     offered = _solver().build_solve_options(declared)
 
     # Assert
-    assert offered.get_option("method").allowed_values == ("simplex", "hipo", "pdlp")
+    assert offered.get_option("algorithm").allowed_values == ("simplex", "hipo", "pdlp")
 
 
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
-def test_the_method_description_names_only_the_methods_offered() -> None:
+def test_the_algorithm_description_names_only_the_algorithms_offered() -> None:
     # Arrange
     declared = Framework.get(FRAMEWORK_NAME).solve_options
 
@@ -1268,24 +1402,24 @@ def test_the_method_description_names_only_the_methods_offered() -> None:
     offered = _solver().build_solve_options(declared)
 
     # Assert
-    assert offered.get_option("method").description == (
-        "The HiGHS method: simplex, the HiPO interior point (hipo) or first-order PDLP (pdlp). "
+    assert offered.get_option("algorithm").description == (
+        "The HiGHS algorithm: simplex, the HiPO interior point (hipo) or first-order PDLP (pdlp). "
         "Left unchosen, HiGHS chooses."
     )
 
 
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
-def test_a_method_the_installed_highs_refuses_is_refused_before_the_solve() -> None:
+def test_an_algorithm_the_installed_highs_refuses_is_refused_before_the_solve() -> None:
     # Arrange
     offered = _solver().build_solve_options(Framework.get(FRAMEWORK_NAME).solve_options)
 
     # Act
     with pytest.raises(InvalidSolveParamsError) as refused:
-        offered.validate_params({"method": "ipm"})
+        offered.validate_params({"algorithm": "ipm"})
 
     # Assert
-    assert [failure.param for failure in refused.value.failures] == ["method"]
+    assert [failure.param for failure in refused.value.failures] == ["algorithm"]
 
 
 @requires_pypsa
@@ -1366,7 +1500,7 @@ def test_another_solver_is_named_and_given_no_highs_option() -> None:
     arguments = build_optimize_arguments(
         {
             "solver": "gurobi",
-            "method": "ipm",
+            "algorithm": "ipm",
             "threads": 4,
             "crossover": True,
             "time_limit": 60,
@@ -1376,7 +1510,11 @@ def test_another_solver_is_named_and_given_no_highs_option() -> None:
     )
 
     # Assert
-    assert arguments == {"solver_name": "gurobi", "include_objective_constant": False}
+    assert arguments == {
+        "solver_name": "gurobi",
+        "include_objective_constant": False,
+        "assign_all_duals": True,
+    }
 
 
 @pytest.mark.parametrize(("crossover", "run_crossover"), [(True, "on"), (False, "off")])
@@ -1394,7 +1532,6 @@ def test_crossover_is_highs_run_crossover(crossover: bool, run_crossover: str) -
     [
         "linearized_unit_commitment",
         "transmission_losses",
-        "assign_all_duals",
         "compute_infeasibilities",
     ],
 )
@@ -1411,3 +1548,17 @@ def test_a_framework_option_defaults_to_what_pypsa_defaults_it_to(name: str) -> 
 
     # Assert
     assert declared == pypsa_default
+
+
+@pytest.mark.parametrize(
+    ("params", "assigned"),
+    [({}, True), ({"assign_all_duals": None}, True), ({"assign_all_duals": False}, False)],
+)
+def test_assign_all_duals_is_on_unless_a_run_turns_it_off(
+    params: dict[str, Any], assigned: bool
+) -> None:
+    # Act
+    arguments = build_optimize_arguments(params)
+
+    # Assert
+    assert arguments["assign_all_duals"] is assigned

@@ -1,18 +1,26 @@
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
-import type { NetworkSeries } from "#/sdk/generated/model/networkSeries";
-import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesIndex";
-import type { SeriesCsvSelection } from "#/sdk/generated/model/seriesCsvSelection";
+import { getListComponentsMockHandler } from "@tz-ps-composer/sdk/generated/components/components.msw";
+import type { NetworkSeries } from "@tz-ps-composer/sdk/generated/model/networkSeries";
+import type { NetworkSeriesIndex } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndex";
+import type { SeriesCsvSelection } from "@tz-ps-composer/sdk/generated/model/seriesCsvSelection";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
-} from "#/sdk/generated/networks/networks.msw";
+} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
-import { component, componentPage, network, version } from "#/test/fixtures";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	field,
+	network,
+	version,
+} from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
 import { arrangeSeries, LABELS, serveTypeSeries } from "#/test/series";
@@ -78,6 +86,11 @@ function arrangeSolvedVersion({
 				version_id: new URL(request.url).searchParams.get("version") ?? current,
 				timesteps: LABELS,
 				component_counts: { generators: 3 },
+				results_run_id:
+					(new URL(request.url).searchParams.get("version") ?? current) ===
+					"v-10"
+						? RUN
+						: null,
 			}),
 		),
 		getGetNetworkSeriesIndexMockHandler(({ request }) => ({
@@ -445,4 +458,74 @@ test("Download CSV on an output sends results_downloaded with the table and no n
 	expect(
 		track.mock.calls.filter(([event]) => event === "results_downloaded"),
 	).toEqual([["results_downloaded", { table: "generators.p" }]]);
+});
+
+test("a solved version's attribute list ends with its output series, and choosing one opens it read-only", async () => {
+	// Arrange
+	arrangeSolvedVersion({ current: "v-10" });
+	await renderWithRouter({ initialLocation: `${SET}?attribute=p_max_pu` });
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Attribute" }));
+	const options = (await screen.findAllByRole("option")).map(
+		(option) => option.textContent,
+	);
+	await userEvent.click(screen.getByRole("option", { name: "p · output" }));
+
+	// Assert
+	expect(options).toEqual([
+		"p_max_pu · 1 series",
+		"p_set · none",
+		"p · output",
+	]);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "p" }),
+	).toBeInTheDocument();
+	expect(screen.getByText("Read-only")).toBeInTheDocument();
+});
+
+test("an unsolved version's attribute list holds no output series", async () => {
+	// Arrange
+	arrangeSolvedVersion({ current: "v-11" });
+	await renderWithRouter({ initialLocation: `${SET}?attribute=p_max_pu` });
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.click(screen.getByRole("combobox", { name: "Attribute" }));
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((option) => option.textContent),
+	).toEqual(["p_max_pu · 1 series", "p_set · none"]);
+});
+
+test("a solved type whose only series attributes are outputs opens on the first output", async () => {
+	// Arrange
+	arrangeSolvedVersion({ current: "v-10" });
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Generator", "generators", {
+				fields: [
+					field("bus", { value_type: "string", required: true }),
+					field("p", {
+						unit: "MW",
+						is_output: true,
+						series_support: "optional",
+					}),
+				],
+			}),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: SET });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "p" }),
+	).toBeInTheDocument();
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("20");
+	expect(screen.getByText("Read-only")).toBeInTheDocument();
+	expect(screen.queryByText(/has no attribute that takes a series/)).toBeNull();
 });

@@ -122,6 +122,8 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
         pytest.param(lambda: _build_required_step(module=f"m{NUL}"), id="a required step module"),
         pytest.param(lambda: _build_required_step(package=f"p{NUL}"), id="a required step package"),
         pytest.param(lambda: _build_request(code_hash=f"ab{NUL}"), id="a code hash"),
+        pytest.param(lambda: _build_request(project=f"Demo{NUL}"), id="a workflow run's project"),
+        pytest.param(lambda: _build_request(workflow_name=f"raise-gas{NUL}"), id="a workflow name"),
         pytest.param(lambda: _build_request(values={f"x{NUL}": 1}), id="a variable name"),
         pytest.param(lambda: _build_request(values={"x": f"a{NUL}"}), id="a variable value"),
         pytest.param(

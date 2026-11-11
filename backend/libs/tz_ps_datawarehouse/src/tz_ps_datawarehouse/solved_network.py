@@ -12,6 +12,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     HANDOVER_INLINE_LIMIT,
     read_network_from_handover,
     read_topology,
+    write_metadata_entry,
     write_network_into_handover,
     write_version_into_handover,
 )
@@ -20,7 +21,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     build_version_with_incoming_series,
 )
-from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
+from tz_ps_datawarehouse.adapters.outbound._solved_document import (
+    ChangedInputsReader,
+    build_document_with_changed_inputs,
+    build_solved_document,
+)
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 _STATUS = "status"
@@ -43,6 +48,22 @@ class SolvedNetworkWriter:
         )
         write_version_into_handover(parent, version, target, self._limits)
 
+    def write_changed_inputs(
+        self, parent: NetworkHandover, solved: NetworkHandover, target: NetworkHandover
+    ) -> None:
+        """``parent`` without its results, carrying the inputs the solve wrote to ``solved``,
+        into ``target``."""
+        parent_document = read_topology(parent)
+        document = build_document_with_changed_inputs(parent_document, read_topology(solved))
+        reader = ChangedInputsReader(
+            ParquetSeriesReader(solved.series, self._limits, HANDOVER_INLINE_LIMIT),
+            str(parent_document["framework_name"]),
+        )
+        version = build_version_with_incoming_series(
+            build_version_to_write(document, HANDOVER_INLINE_LIMIT), reader
+        )
+        write_version_into_handover(parent, version, target, self._limits)
+
     def write_network_without_results(
         self, parent: NetworkHandover, target: NetworkHandover, status: NetworkStatus
     ) -> None:
@@ -53,6 +74,12 @@ class SolvedNetworkWriter:
 
 def read_handover_metadata(handover: NetworkHandover) -> dict[str, MetadataValue]:
     return dict(read_topology(handover).get(_METADATA) or {})
+
+
+def write_handover_metadata_entry(
+    handover: NetworkHandover, name: str, value: MetadataValue
+) -> None:
+    write_metadata_entry(handover, name, value)
 
 
 def write_network_handover(

@@ -51,6 +51,8 @@ runs:
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         RUN_ID: ${{ github.run_id }}
       run: |
+        SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL#"${SLACK_WEBHOOK_URL%%[![:space:]]*}"}
+        SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL%"${SLACK_WEBHOOK_URL##*[![:space:]]}"}
         if [ -z "$SLACK_WEBHOOK_URL" ]; then
           echo "::notice::SLACK_NIGHTLY_WEBHOOK_URL is not set, so $WORKFLOW was not checked for Slack."
           exit 0

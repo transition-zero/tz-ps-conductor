@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, NamedTuple
 if TYPE_CHECKING:
     from tz_ps_models.constraints import ConstraintProblem
     from tz_ps_models.references import UnresolvedReference
+    from tz_ps_models.run_method import MethodPrecondition
 
 
 class ModelsError(ValueError): ...
@@ -18,6 +19,16 @@ class AttachedComponentRenameError(ModelsError): ...
 
 
 class UnknownFrameworkError(ModelsError): ...
+
+
+class UnknownMethodError(ModelsError): ...
+
+
+class MethodNotApplicableError(ModelsError):
+    def __init__(self, method: str, reason: MethodPrecondition) -> None:
+        super().__init__(f"method {method!r} cannot run on this version: {reason.unmet_detail}")
+        self.method = method
+        self.reason = reason
 
 
 class UnsupportedFrameworkWarning(UserWarning): ...
@@ -94,6 +105,9 @@ class MalformedParameterError(ModelsError): ...
 
 
 class SeriesLengthMismatchError(ModelsError): ...
+
+
+class GroupOrderError(ModelsError): ...
 
 
 class Inconsistency(NamedTuple):

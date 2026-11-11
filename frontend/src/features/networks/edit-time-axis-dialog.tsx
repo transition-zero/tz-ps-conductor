@@ -4,6 +4,16 @@ import {
 	WarningIcon,
 } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkSeriesIndex } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndex";
+import {
+	getGetNetworkQueryOptions,
+	getGetNetworkSeriesIndexQueryKey,
+	getGetNetworkSeriesIndexQueryOptions,
+	useSliceNetworkTimesteps,
+	useWriteNetworkTimesteps,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useState } from "react";
 import { toast } from "sonner";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
@@ -18,16 +28,6 @@ import { shownError, useRefusal } from "#/features/forms/refusal";
 import { track } from "#/features/product-tips/track";
 import { ifMatch, settle } from "#/features/series/series-write";
 import { formatCount, plural } from "#/lib/format-number";
-import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesIndex";
-import {
-	getGetNetworkQueryOptions,
-	getGetNetworkSeriesIndexQueryKey,
-	getGetNetworkSeriesIndexQueryOptions,
-	useSliceNetworkTimesteps,
-	useWriteNetworkTimesteps,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	Alert,
 	AlertAction,
@@ -59,7 +59,7 @@ import {
 	TimeAxisFields,
 	timeAxisTimesteps,
 } from "./time-axis-fields";
-import { spanOf } from "./timesteps";
+import { isSameAxis, spanOf } from "./timesteps";
 
 interface HeldSeries {
 	type: string;
@@ -103,10 +103,10 @@ function AxisNow({ timesteps }: { timesteps: readonly string[] }) {
 		return <>Now no time axis.</>;
 	}
 	return (
-		<>
-			Now {plural(timesteps.length, "timestep")}, <Mono>{first}</Mono> to{" "}
-			<Mono>{last}</Mono>.
-		</>
+		<span className="tabular-nums">
+			Now {plural(timesteps.length, "step")} ·{" "}
+			{timesteps.length === 1 ? first : `${first} to ${last}`}
+		</span>
 	);
 }
 
@@ -148,7 +148,7 @@ function EditTimeAxisDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent className="sm:max-w-xl">
 				{open && (
 					<EditTimeAxis
 						network={network}
@@ -219,8 +219,6 @@ function EditTimeAxis({
 			<DialogHeader>
 				<DialogTitle>Edit time axis</DialogTitle>
 				<DialogDescription>
-					{inTheWay === undefined &&
-						`Replaces the timestep labels of ${name} in one new version. `}
 					<AxisNow timesteps={timesteps} />
 				</DialogDescription>
 			</DialogHeader>
@@ -361,6 +359,10 @@ function ReplaceForm({
 		onSubmit: async ({ value }) => {
 			reset();
 			const labels = timeAxisTimesteps(value.timeAxis) ?? [];
+			if (isSameAxis(labels, timesteps)) {
+				onDone();
+				return;
+			}
 			onSubmittingChange(true);
 			try {
 				try {

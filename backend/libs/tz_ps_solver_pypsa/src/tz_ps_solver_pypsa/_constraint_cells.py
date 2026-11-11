@@ -17,7 +17,10 @@ from tz_ps_expressions import (
     AttributeFacts,
     AttributeKind,
     Call,
+    Comparison,
     Expression,
+    LogicalNot,
+    LogicalOperation,
     Negation,
     Number,
     Operation,
@@ -42,9 +45,17 @@ Value = xr.DataArray | linopy.LinearExpression
 _WEIGHTING = "generators"
 """The snapshot weighting PyPSA's own energy limits sum dispatch with."""
 
-_FLOWS = {("Link", "p0"): "p", ("Link", "p1"): "p"}
+_FLOWS = {
+    ("Link", "p0"): "p",
+    ("Link", "p1"): "p",
+    ("Line", "p0"): "s",
+    ("Line", "p1"): "s",
+    ("Transformer", "p0"): "s",
+    ("Transformer", "p1"): "s",
+}
 """PyPSA solves a link's flow as one variable, ``p``, which is ``p0``; ``p1`` is minus the
-efficiency times it."""
+efficiency times it. A line's and a transformer's is ``s``, which is ``p0``; ``p1`` is minus
+it."""
 
 _COLLAPSED: Mapping[str | None, tuple[str, ...]] = {
     None: (NAME, SNAPSHOT),
@@ -98,7 +109,7 @@ class CellBuilder:
                 return self._build_call(node)
             case Quantity():
                 return self._build_quantity(node)
-            case Selection():
+            case Selection() | Comparison() | LogicalOperation() | LogicalNot():
                 raise self.build_error("does not resolve on PyPSA")
 
     def build_aligned(self, left: Cells, right: Cells) -> tuple[Cells, Cells]:
@@ -148,6 +159,8 @@ class CellBuilder:
         return dividend / divisor
 
     def _build_call(self, node: Call) -> Cells:
+        if node.function == "total_timestep_weight":
+            return Cells(xr.DataArray(float(self._weights.sum())), {})
         argument = self.build(node.arguments[0])
         dims = _COLLAPSED.get(node.over, ())
         types = {} if NAME in dims else argument.component_types
@@ -167,7 +180,7 @@ class CellBuilder:
         raise self.build_error("does not resolve on PyPSA")
 
     def _build_sum(self, value: Value, dims: Sequence[str]) -> Value:
-        """Over time weighted by each snapshot's hours, as PyPSA weights energy."""
+        """Over time weighted by each snapshot's weighting, as PyPSA weights energy."""
         if SNAPSHOT in dims and SNAPSHOT in value.dims:
             value = _build_scaled(value, self._weights)
         present = [dim for dim in dims if dim in value.dims]
@@ -250,6 +263,13 @@ class CellBuilder:
         if (component_type, attribute) == ("Link", "p1"):
             efficiency = self._read_input(component_type, "efficiency", solved, solved, True)
             expression = expression * -efficiency
+        elif attribute == "p1" and component_type in ("Line", "Transformer"):
+            expression = -expression
+        losses = dict(self._network.model.variables.items()).get(f"{component_type}-loss")
+        if component_type == "Line" and attribute in ("p0", "p1") and losses is not None:
+            # PyPSA writes half of a line's loss onto each end's reported flow, and
+            # leaves a transformer's off both.
+            expression = expression + 0.5 * losses.sel({NAME: solved})
         return build_addition(_build_reindexed(expression, names), fixed)
 
     def _read_input(

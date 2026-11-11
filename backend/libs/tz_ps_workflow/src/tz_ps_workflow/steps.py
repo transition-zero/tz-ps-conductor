@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Final
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue
 from tz_ps_models import (
     AuthoringStep,
     ComponentModel,
@@ -69,6 +69,13 @@ class OnInfeasible(StrEnum):
     CONTINUE = "continue"
 
 
+class ComponentId(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    component_type: str
+    name: str
+
+
 class SolveResult(FeasibilityReport):
     """``network`` is the solved network, or the input network with the status
     ``infeasible``. The solver log stays in the run store, under ``run_id``."""
@@ -78,7 +85,13 @@ class SolveResult(FeasibilityReport):
     network: Network
 
 
-@step(name="workflow.load", version=1, label="Load", group="Storage")
+@step(
+    name="workflow.load",
+    version=1,
+    label="Load",
+    group="Storage",
+    description="Reads one saved version of a network from its project.",
+)
 def load(version: NetworkRef) -> Network:
     """A run pins a ``NetworkRef`` variable when it starts, so a reference with no version is
     one written inline, which would read whatever is current when this step runs."""
@@ -90,15 +103,31 @@ def load(version: NetworkRef) -> Network:
     return Project.get(version.project).get_network(version.name, version_id=version.version_id)
 
 
-@step(name="workflow.check", version=1, recovery=Recovery.RECOMPUTE, label="Check", group="Model")
-def check_predicate(net: Network, has_component: tuple[str, str]) -> Network:
-    component_type, name = has_component
+@step(
+    name="workflow.check",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Check",
+    group="Model",
+    description="Stops the run when the network has no component of the given type and name.",
+)
+def check_predicate(net: Network, has_component: ComponentId) -> Network:
+    component_type, name = has_component.component_type, has_component.name
     if net.find_component(component_type, name) is None:
         raise CheckFailedError(f"the network {net.name!r} has no {component_type} {name!r}")
     return net
 
 
-@step(name="workflow.change", version=1, recovery=Recovery.RECOMPUTE, label="Change", group="Model")
+@step(
+    name="workflow.change",
+    version=1,
+    recovery=Recovery.RECOMPUTE,
+    label="Change",
+    group="Model",
+    description=(
+        "Sets, adds to or multiplies one or more values of one component, but not a time series."
+    ),
+)
 def update_component(
     net: Network, component_type: str, name: str, **attributes: Set | Add | Scale
 ) -> Network:
@@ -115,7 +144,16 @@ def update_component(
     return net
 
 
-@step(name="workflow.solve", version=1, label="Solve", group="Model")
+@step(
+    name="workflow.solve",
+    version=1,
+    label="Solve",
+    group="Model",
+    description=(
+        "Solves the network and gives the solved network and its objective. A failed solve "
+        "stops the run, except an infeasible solve when on_infeasible is CONTINUE."
+    ),
+)
 async def solve(
     net: Network,
     on_infeasible: OnInfeasible = OnInfeasible.FAIL,
@@ -144,7 +182,13 @@ async def solve(
     )
 
 
-@step(name="workflow.save", version=1, label="Save", group="Storage")
+@step(
+    name="workflow.save",
+    version=1,
+    label="Save",
+    group="Storage",
+    description="Saves the network as a new version of a network, or as a new network.",
+)
 def save(
     net: Network,
     *,

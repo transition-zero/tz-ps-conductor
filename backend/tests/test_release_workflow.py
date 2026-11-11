@@ -165,7 +165,7 @@ def test_a_nightlys_notes_start_at_the_previous_nightly() -> None:
 
     assert _compact(jobs[plan]["outputs"]["previous"]) == "${{steps.plan.outputs.previous}}"
     assert _compact(step["env"]["PREVIOUS"]) == f"${{{{needs.{plan}.outputs.previous}}}}"
-    assert '--notes-start-tag "$PREVIOUS"' in step["run"]
+    assert '-f previous_tag_name="$PREVIOUS"' in step["run"]
 
 
 def test_only_a_dry_run_plans_past_a_nightly_already_on_the_date() -> None:
@@ -547,9 +547,34 @@ def test_the_release_carries_every_desktop_file_beside_the_wheel(workflow: str) 
     ]
     create = _run_line(jobs[publish], "gh release create")
 
-    assert downloads == [{"pattern": "desktop-app-*", "merge-multiple": True, "path": "desktop"}]
+    assert downloads == [
+        {
+            "pattern": "desktop-app-*",
+            "merge-multiple": True,
+            "path": "${{ runner.temp }}/release/desktop",
+        }
+    ]
     assert fnmatch.fnmatch(_desktop_upload()["with"]["name"], "desktop-app-*")
-    assert "dist/* desktop/*" in create
+    assert '"$RUNNER_TEMP/release"/dist/* "$RUNNER_TEMP/release"/desktop/*' in create
+    assert "--generate-notes" not in create
+    assert '--notes-file "$RUNNER_TEMP/notes.md"' in create
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_the_release_globs_only_directories_the_checkout_does_not_fill(workflow: str) -> None:
+    jobs = _load(workflow)["jobs"]
+    job = jobs[_job_running(jobs, "gh release create")]
+    downloads = [step["with"]["path"] for step in _steps_using(job, "actions/download-artifact")]
+    globs = [word for word in _run_line(job, "gh release create").split() if "*" in word]
+    notes_globs = [word for word in _run_line(job, "release_notes.py").split() if "*" in word]
+
+    assert _steps_using(job, "actions/checkout")
+    assert downloads
+    assert all(path.startswith("${{ runner.temp }}/") for path in downloads)
+    assert globs
+    for word in globs + notes_globs:
+        resolved = word.replace('"$RUNNER_TEMP', "${{ runner.temp }}").replace('"', "")
+        assert any(resolved.startswith(f"{path}/") for path in downloads), word
 
 
 def test_a_release_builds_the_desktop_app_on_every_platform() -> None:

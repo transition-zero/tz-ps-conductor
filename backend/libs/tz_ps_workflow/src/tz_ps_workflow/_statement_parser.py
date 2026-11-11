@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import cast
 
+from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._function_names import FunctionNames
 from tz_ps_workflow._import_parser import FINISHED, LOOP_UNTIL, ImportedName
 from tz_ps_workflow._loops import OnLimit
@@ -16,7 +17,8 @@ from tz_ps_workflow._parsed import (
     ParsedStep,
     ParsedStopTest,
 )
-from tz_ps_workflow._source import Source
+from tz_ps_workflow._references import Reference
+from tz_ps_workflow._source import NESTED_TOO_DEEP, Source, is_nested_too_deep
 from tz_ps_workflow._step_definition import find_step_definition
 from tz_ps_workflow._value_parser import parse_condition, parse_value
 
@@ -229,7 +231,7 @@ def _parse_if(statement: ast.If, context: BlockContext) -> ParsedStatement:
 
 
 def _parse_stop_test(statement: ast.If, names: FunctionNames) -> ParsedStopTest:
-    condition = parse_condition(statement.test, names)
+    condition = _parse_test(statement, names)
     returned = statement.body[0]
     finished = find_returned_call(returned, FINISHED, names)
     if len(statement.body) > 1 or finished is None or len(finished.args) != 1 or finished.keywords:
@@ -239,9 +241,15 @@ def _parse_stop_test(statement: ast.If, names: FunctionNames) -> ParsedStopTest:
     return ParsedStopTest(statement, condition, parse_value(finished.args[0], names))
 
 
+def _parse_test(statement: ast.If, names: FunctionNames) -> Condition | Reference:
+    if is_nested_too_deep(statement):
+        raise names.build_refusal(statement, NESTED_TOO_DEEP)
+    return parse_condition(statement.test, names)
+
+
 def _parse_condition(statement: ast.If, context: BlockContext) -> ParsedCondition:
     """The branches end by giving the condition's output, which names the condition."""
-    condition = parse_condition(statement.test, context.names)
+    condition = _parse_test(statement, context.names)
     branch_context = context.build_branch_context()
     output, then = _parse_branch(statement.body, branch_context)
     condition_id = _get_condition_id(output, context.names)

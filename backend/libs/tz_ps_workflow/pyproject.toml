@@ -15,6 +15,9 @@ dependencies = [
 [project.entry-points."tz_ps_workflow.steps"]
 workflow = "tz_ps_workflow.steps"
 
+[project.entry-points."tz_ps_composer.workflow_runs"]
+engine = "tz_ps_workflow._durable_runs:WorkflowEngine"
+
 [dependency-groups]
 # The generator tests check each generated module with ruff, which never ships.
 dev = ["ruff>=0.16.2", "tz-ps-testing"]

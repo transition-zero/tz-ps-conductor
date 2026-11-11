@@ -3,21 +3,28 @@ import {
 	queryOptions,
 	useQuery,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
-import { readReference, referenceAt } from "#/lib/expressions/reference";
-import type { ExpressionMode } from "#/lib/expressions/syntax";
-import { formatCount, formatNumber, plural } from "#/lib/format-number";
-import type { DerivedValueCells } from "#/sdk/generated/model/derivedValueCells";
-import type { ExpressionPreview } from "#/sdk/generated/model/expressionPreview";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
-import type { Network } from "#/sdk/generated/model/network";
+import type { DerivedValueCells } from "@tz-ps-composer/sdk/generated/model/derivedValueCells";
+import type { ExpressionPreview } from "@tz-ps-composer/sdk/generated/model/expressionPreview";
+import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import {
 	getPreviewNetworkExpressionMutationKey,
 	previewNetworkExpression,
-} from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import {
+	getGetFrameworkMeasuresQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-composer/sdk/generated/registry/registry";
+import { Fragment, useMemo } from "react";
+import { CellsTable, formatCell } from "#/features/runs/cells";
+import { callAt } from "#/lib/expressions/call-at";
+import { signatureOf } from "#/lib/expressions/functions";
+import { readReference, referenceAt } from "#/lib/expressions/reference";
+import type { ExpressionMode } from "#/lib/expressions/syntax";
+import { formatCount, plural } from "#/lib/format-number";
 import { useDebounced } from "./constraint-check";
 import { targetOf, typeFieldsQueryOptions, wordsOf } from "./expression-fields";
+import type { Located } from "./expression-problems";
+import { findMeasure } from "./measures";
 
 /** The reference at the cursor, in words, and a preview of what it reads. */
 export function ExpressionReference({
@@ -26,6 +33,7 @@ export function ExpressionReference({
 	text,
 	cursor,
 	id,
+	problem,
 }: {
 	network: Network;
 	mode: ExpressionMode;
@@ -34,6 +42,8 @@ export function ExpressionReference({
 	cursor: number;
 	/** For the textarea's `aria-describedby`. */
 	id: string;
+	/** The problem the cursor is in, announced as it changes. */
+	problem?: Located;
 }) {
 	const reference = useMemo(
 		() => referenceAt(text, cursor, mode),
@@ -54,6 +64,18 @@ export function ExpressionReference({
 	const targetFields = useQuery(
 		typeFieldsQueryOptions(network.framework, types.data, target),
 	).data?.fields;
+	const call = useMemo(() => callAt(text, cursor), [text, cursor]);
+	const measures = useQuery({
+		...getGetFrameworkMeasuresQueryOptions(network.framework),
+		enabled:
+			reference?.measure !== undefined ||
+			(mode === "derived" && call !== undefined),
+	}).data;
+	const measure =
+		mode === "derived" && call !== undefined
+			? findMeasure(measures, call.name)
+			: undefined;
+	const signature = measure ?? (call && signatureOf(call.name));
 	const previewed = useDebounced(reference?.text);
 	const preview = useQuery({
 		...expressionPreviewQueryOptions(network, mode, previewed ?? ""),
@@ -64,22 +86,97 @@ export function ExpressionReference({
 			? preview.data
 			: undefined;
 
-	if (reference === undefined) {
-		return null;
-	}
-	const reading = readReference(reference, (type, attribute) => {
-		const held =
-			type === reference.type ? fields : type === target ? targetFields : [];
-		return wordsOf(held?.find(({ name }) => name === attribute));
-	});
+	const reading =
+		reference === undefined
+			? undefined
+			: readReference(
+					reference,
+					(type, attribute) => {
+						const held =
+							type === reference.type
+								? fields
+								: type === target
+									? targetFields
+									: [];
+						return wordsOf(held?.find(({ name }) => name === attribute));
+					},
+					(name) => {
+						const measure = findMeasure(measures, name);
+						return measure === undefined
+							? undefined
+							: {
+									unit: measure.unit,
+									overTime: measure.dimensions.includes("time"),
+								};
+					},
+				);
 	return (
-		<section
-			aria-label="At the cursor"
-			className="grid gap-1 rounded-lg bg-muted/50 px-3 py-2 text-sm"
-		>
-			<p id={id}>{reading}</p>
-			{shown !== undefined && <Preview preview={shown} />}
-		</section>
+		<div aria-live="polite">
+			{(reading !== undefined ||
+				problem !== undefined ||
+				signature !== undefined) && (
+				<section
+					aria-label="At the cursor"
+					className="grid gap-1 rounded-lg bg-muted/50 px-3 py-2 text-sm"
+				>
+					{problem !== undefined && (
+						<p
+							data-severity={problem.severity}
+							className={
+								problem.severity === "error"
+									? "text-destructive"
+									: "text-warning"
+							}
+						>
+							{problem.message}
+						</p>
+					)}
+					{call !== undefined && signature != null && (
+						<Signature
+							name={call.name}
+							arguments={signature.arguments}
+							current={call.argument}
+							description={signature.description}
+						/>
+					)}
+					{reading !== undefined && <p id={id}>{reading}</p>}
+					{shown !== undefined && <Preview preview={shown} />}
+				</section>
+			)}
+		</div>
+	);
+}
+
+function Signature({
+	name,
+	arguments: names,
+	current,
+	description,
+}: {
+	name: string;
+	arguments: readonly string[];
+	current: number;
+	description: string;
+}) {
+	return (
+		<div>
+			<p className="font-mono">
+				{name}(
+				{names.map((one, index) => (
+					<Fragment key={one}>
+						{index > 0 && ", "}
+						<span
+							aria-current={index === current || undefined}
+							className={index === current ? "font-bold" : undefined}
+						>
+							{one}
+						</span>
+					</Fragment>
+				))}
+				)
+			</p>
+			<p className="text-muted-foreground">{description}</p>
+		</div>
 	);
 }
 
@@ -147,50 +244,17 @@ function PreviewTable({
 	const overTime = value.dimensions.includes("time");
 	const columns = overTime ? timesteps : ["Value"];
 	return (
-		<div className="overflow-x-auto">
-			<table aria-label="Preview" className="whitespace-nowrap text-xs">
-				<thead>
-					<tr>
-						<th className="pe-3 text-start font-medium">Component</th>
-						{columns.map((column) => (
-							<th key={column} className="pe-3 text-end font-medium">
-								{column}
-							</th>
-						))}
-					</tr>
-				</thead>
-				<tbody className="font-mono tabular-nums">
-					{value.rows.map((row) => (
-						<tr key={row.component ?? ""}>
-							<th scope="row" className="pe-3 text-start font-normal">
-								{row.component ?? "All"}
-							</th>
-							{(overTime ? (row.values ?? []) : [row.total]).map(
-								(cell, index) => (
-									<td key={columns[index]} className="pe-3 text-end">
-										{formatCell(cell)}
-									</td>
-								),
-							)}
-						</tr>
-					))}
-				</tbody>
-			</table>
-		</div>
+		<CellsTable
+			label="Preview"
+			corner="Component"
+			columns={columns.map((column) => ({ key: column, header: column }))}
+			rows={value.rows.map((row) => ({
+				key: row.component ?? "",
+				head: row.component ?? "All",
+				cells: (overTime ? (row.values ?? []) : [row.total]).map((cell) =>
+					formatCell(cell),
+				),
+			}))}
+		/>
 	);
-}
-
-const SPECIAL: Record<string, string> = {
-	Infinity: "∞",
-	"-Infinity": "−∞",
-	NaN: "NaN",
-};
-
-function formatCell(cell: ExtendedFloat | null): string {
-	if (cell === null) {
-		return "—";
-	}
-	return typeof cell === "number"
-		? formatNumber(cell)
-		: (SPECIAL[cell] ?? cell);
 }
