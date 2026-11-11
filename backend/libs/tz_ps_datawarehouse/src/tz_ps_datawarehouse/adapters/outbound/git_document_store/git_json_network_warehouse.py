@@ -67,6 +67,7 @@ from tz_ps_models import (
     build_document_with_derived_values,
     document_without_results,
 )
+from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -166,6 +167,7 @@ from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     SeriesChange,
     SeriesWriteResult,
+    SnapshotWeightingsChange,
     SolveResult,
     StepSave,
     TimestepsChange,
@@ -1167,7 +1169,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         document: dict[str, Any],
     ) -> bool:
         content = write_request.content
-        if isinstance(content, ConstraintsChange | DerivedValuesChange):
+        if isinstance(content, ConstraintsChange | SnapshotWeightingsChange | DerivedValuesChange):
             return True
         if not isinstance(content, ComponentsChange):
             return False
@@ -1205,6 +1207,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_kept_timesteps(cleared, content.keep_indices)
         if isinstance(content, ConstraintsChange):
             return build_document_with_constraints(cleared, content.constraints)
+        if isinstance(content, SnapshotWeightingsChange):
+            return build_document_with_snapshot_weightings(cleared, content.snapshot_weightings)
         if isinstance(content, ComponentsChange):
             validate_components_change(write_request.key, content, build_parent_holdings(parent))
             return build_document_with_components(parent, content)

@@ -36,7 +36,7 @@ test-bdd:
 
 # The acceptance scenarios on PostgreSQL, as the `bdd-postgresql` CI job runs them.
 test-bdd-postgresql:
-	uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n auto
+	uv run pytest tests/test_features.py tests/acceptance --versioned-warehouse=postgresql -n auto
 
 coverage:
 	uv run pytest --cov -n auto
