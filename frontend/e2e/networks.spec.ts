@@ -688,7 +688,9 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 	await pill.click();
 	const main = page.getByRole("main");
 	const header = page.getByRole("banner");
-	await expect(main.getByRole("heading", { name: /^Run / })).toBeVisible();
+	await expect(
+		main.getByRole("heading", { name: /^Optimize run of v\d+$/ }),
+	).toBeVisible();
 	await expect(
 		header.getByRole("link", { name: `${project} / ${network}` }),
 	).toBeVisible();
