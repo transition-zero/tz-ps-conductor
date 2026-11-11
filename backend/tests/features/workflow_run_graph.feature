@@ -50,8 +50,10 @@ Feature: Reading the graph of a workflow run, and the status of each node
       | load               | succeeded  |            |               |                             |
       | check-gas          | succeeded  |            |               |                             |
       | raise-loop         | running    |            |               |                             |
+      | raise-loop/1       | infeasible |            |               | the load exceeds the supply |
       | raise-loop/1/solve | infeasible |            |               | the load exceeds the supply |
       | raise-loop/1/raise | succeeded  |            |               |                             |
+      | raise-loop/2       | running    |            |               |                             |
       | raise-loop/2/solve | running    |            |               |                             |
     When the nodes of workflow run "watched" are read
     Then the API answers 200

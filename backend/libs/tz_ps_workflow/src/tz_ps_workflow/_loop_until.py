@@ -1,23 +1,14 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from tz_ps_workflow._engine import (
-    PassLimitReachedError,
-    RunCancelledError,
-    build_step_key,
-    get_active_outputs,
-    get_active_report,
-    run_module_function,
-    set_pass_key,
-)
+from tz_ps_workflow._engine import PassLimitReachedError, get_active_outputs, run_module_function
 from tz_ps_workflow._loop_pass import LoopPass
+from tz_ps_workflow._loop_rows import LoopRows, build_loop_rows
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._names import CURRENT_PASS_NAME
-from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.errors import InvalidPassLimitError
 
@@ -32,12 +23,12 @@ def loop_until[T](
     on_limit: OnLimit = OnLimit.STOP,
     **variables: object,
 ) -> T | LoopResult[T]:
-    """The loop has a row of its own in the run's statuses, and a pass function that takes
-    ``current_pass`` gets the ``LoopPass`` that it runs."""
+    """The loop has a row of its own in the run's statuses, and so does each pass, with no
+    item. A pass function that takes ``current_pass`` gets the ``LoopPass`` that it runs."""
     loop: _Loop[T] = _build_loop(pass_function, id, variables)
-    loop.record_started()
-    with loop.record_end():
-        _validate_pass_limit(loop.key, max_passes)
+    loop.rows.record_started()
+    with loop.rows.record_end():
+        _validate_pass_limit(loop.rows.key, max_passes)
         return _build_loop_output(loop, loop.run_passes(start, max_passes), on_limit)
 
 
@@ -46,11 +37,9 @@ def _build_loop[T](
     loop_id: str,
     variables: Mapping[str, object],
 ) -> _Loop[T]:
-    caller = f"the loop {loop_id!r}"
-    loop_key = build_step_key(loop_id)
-    context = _PassContext(loop_key, get_active_outputs(caller))
-    pass_call = _build_pass_call(pass_function, context, variables)
-    return _Loop(loop_key, get_active_report(caller), pass_call)
+    rows = build_loop_rows(loop_id)
+    context = _PassContext(rows.key, get_active_outputs(f"the loop {loop_id!r}"))
+    return _Loop(rows, _build_pass_call(pass_function, context, variables))
 
 
 @dataclass(frozen=True)
@@ -77,43 +66,18 @@ def _build_pass_call[T](
 
 @dataclass(frozen=True)
 class _Loop[T]:
-    key: str
-    report: RunReport
+    rows: LoopRows
     call_pass: Callable[[T, int], Finished[T] | NextPass[T]]
 
     def run_passes(self, start: T, max_passes: int) -> Finished[T] | NextPass[T]:
         """The ``Finished`` of the pass that stopped, or the last pass's ``NextPass``."""
         answer: Finished[T] | NextPass[T] = NextPass(start)
         for pass_number in range(1, max_passes + 1):
-            with set_pass_key(self.key, pass_number):
+            with self.rows.record_pass(pass_number, None):
                 answer = self.call_pass(answer.value, pass_number)
             if isinstance(answer, Finished):
                 return answer
         return answer
-
-    def record_started(self) -> None:
-        self.report.record_step_started(self.key)
-
-    def record_converged(self) -> None:
-        self.report.record_step_succeeded(self.key)
-
-    def record_not_converged(self) -> None:
-        self.report.record_step_not_converged(self.key)
-
-    @contextmanager
-    def record_end(self) -> Iterator[None]:
-        """A loop inside this one that reaches its limit ends this one as not converged too."""
-        try:
-            yield
-        except PassLimitReachedError:
-            self.record_not_converged()
-            raise
-        except RunCancelledError:
-            self.report.record_step_cancelled(self.key)
-            raise
-        except Exception as error:
-            self.report.record_step_failed(self.key, error)
-            raise
 
 
 def _validate_pass_limit(loop_key: str, max_passes: object) -> None:
@@ -128,9 +92,9 @@ def _build_loop_output[T](
     loop: _Loop[T], ended: Finished[T] | NextPass[T], on_limit: OnLimit
 ) -> T | LoopResult[T]:
     if isinstance(ended, Finished):
-        loop.record_converged()
+        loop.rows.record_succeeded()
         return ended.value if on_limit is OnLimit.STOP else LoopResult(ended.value, True)
     if on_limit is OnLimit.STOP:
-        raise PassLimitReachedError(f"the loop {loop.key!r} reached its pass limit")
-    loop.record_not_converged()
+        raise PassLimitReachedError(f"the loop {loop.rows.key!r} reached its pass limit")
+    loop.rows.record_not_converged()
     return LoopResult(ended.value, False)

@@ -25,6 +25,7 @@ from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunRecord, WorkflowRunStatus
 
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    serialize_item,
     serialize_solve_params,
     serialize_steps,
     serialize_values,
@@ -212,6 +213,7 @@ class WorkflowRunStatements:
             **step.model_dump(mode="json"),
             "started_at": self._serialize_time(step.started_at),
             "finished_at": None if finished_at is None else self._serialize_time(finished_at),
+            "item": serialize_item(step.item),
         }
 
     def _build_now(self) -> object:
