@@ -75,6 +75,10 @@ export function SolveButton({
 	const [open, setOpen] = useState(false);
 	// Each opening starts from the defaults.
 	const [opening, setOpening] = useState(0);
+	// A post that got no answer may have queued a run, so its retry, even from a reopened
+	// dialog, reuses the key and the server de-duplicates it. A changed body needs a new
+	// key: the server answers 409 to a reused key with a different body.
+	const post = useRef<Post>({ key: crypto.randomUUID() });
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
 			<Button
@@ -91,6 +95,7 @@ export function SolveButton({
 					key={opening}
 					project={project}
 					name={name}
+					post={post.current}
 					onDone={() => setOpen(false)}
 				/>
 			</DialogContent>
@@ -98,13 +103,20 @@ export function SolveButton({
 	);
 }
 
+interface Post {
+	key: string;
+	body?: string;
+}
+
 function SolveForm({
 	project,
 	name,
+	post,
 	onDone,
 }: {
 	project: string;
 	name: string;
+	post: Post;
 	onDone: () => void;
 }) {
 	const { t, i18n } = useLingui();
@@ -136,11 +148,6 @@ function SolveForm({
 	const [alert, setAlert] = useState<string>();
 	const [advanced, setAdvanced] = useState(false);
 	const [busy, setBusy] = useState(false);
-	// A post that got no answer may have queued a run, so its retry reuses the key and the
-	// server de-duplicates it. A changed body needs a new key: the server answers 409 to a
-	// reused key with a different body.
-	const idempotencyKey = useRef(crypto.randomUUID());
-	const keyedBody = useRef<string>(undefined);
 
 	const judged =
 		availability.data?.version_id === versionId
@@ -189,14 +196,14 @@ function SolveForm({
 				? undefined
 				: { method: chosen, solve_params };
 		const body = JSON.stringify(data ?? null);
-		if (keyedBody.current !== undefined && keyedBody.current !== body) {
-			idempotencyKey.current = crypto.randomUUID();
+		if (post.body !== undefined && post.body !== body) {
+			post.key = crypto.randomUUID();
 		}
-		keyedBody.current = body;
+		post.body = body;
 		try {
 			const run = await createRun(project, name, data, {
 				headers: {
-					"Idempotency-Key": idempotencyKey.current,
+					"Idempotency-Key": post.key,
 					"If-Match": `"${versionId}"`,
 				},
 			});
@@ -206,12 +213,17 @@ function SolveForm({
 				limit: 1,
 				offset: 0,
 			});
+			post.key = crypto.randomUUID();
+			post.body = undefined;
 			onDone();
 		} catch (error) {
+			void queryClient.invalidateQueries({
+				queryKey: latestRunQueryOptions(project, name).queryKey,
+			});
 			const problem = problemOf(error);
 			if (problem?.status !== undefined && problem.status < 500) {
-				idempotencyKey.current = crypto.randomUUID();
-				keyedBody.current = undefined;
+				post.key = crypto.randomUUID();
+				post.body = undefined;
 			}
 			if (problem?.type === "/problems/precondition-failed") {
 				await queryClient.invalidateQueries({

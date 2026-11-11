@@ -56,7 +56,7 @@ const METHODS = [
 	method("optimize", "Optimize", [
 		option("solver", "string", {
 			default: "highs",
-			allowed_values: ["highs"],
+			allowed_values: ["highs", "gurobi"],
 			description: "The solver linopy hands the model to.",
 		}),
 		option("algorithm", "string", {
@@ -81,11 +81,13 @@ let sent: {
 	key: string | null;
 }[];
 let networkReads: number;
+let runReads: number;
 
 beforeEach(() => {
 	versionId = "id5";
 	sent = [];
 	networkReads = 0;
+	runReads = 0;
 	server.use(
 		getGetNetworkMockHandler(({ params }) => {
 			networkReads += 1;
@@ -104,7 +106,10 @@ beforeEach(() => {
 		),
 		getListNetworkVersionsMockHandler({ items: [] }),
 		getGetCapabilitiesMockHandler(),
-		getListRunsMockHandler({ items: [], total: 0, limit: 1, offset: 0 }),
+		getListRunsMockHandler(() => {
+			runReads += 1;
+			return { items: [], total: 0, limit: 1, offset: 0 };
+		}),
 		getListFrameworkMethodsMockHandler({ items: METHODS }),
 		getListNetworkMethodsMockHandler(() => ({
 			version_id: versionId,
@@ -332,4 +337,92 @@ test("a run that got no answer is retried under the same key", async () => {
 	// Assert
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
 	expect(sent[1]?.key).toBe(sent[0]?.key);
+});
+
+test("a run that got no answer is retried under the same key from a reopened dialog, and the row reads the latest run again", async () => {
+	// Arrange
+	runsAnswer(() => HttpResponse.error(), queued);
+	let dialog = await openSolve();
+	await waitFor(() => expect(runReads).toBe(1));
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await dialog.findByText("Could not start the solve. Try again.");
+	await waitFor(() => expect(runReads).toBe(2));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await userEvent.click(screen.getByRole("button", { name: "Solve" }));
+	dialog = within(await screen.findByRole("dialog", { name: "Solve zonal?" }));
+	await dialog.findByRole("combobox", { name: "Solver" });
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
+	expect(sent[1]?.key).toBe(sent[0]?.key);
+});
+
+test("a refused run is retried under a new key", async () => {
+	// Arrange
+	runsAnswer(refused("/problems/unavailable", 400), queued);
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await dialog.findByText("Refused.");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
+	expect(sent[1]?.key).not.toBe(sent[0]?.key);
+});
+
+test("an option that applies only to another solver is disabled, says why, and is not sent", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const dialog = await openSolve();
+	await pick(dialog, "Algorithm", "ipm");
+
+	// Act
+	await pick(dialog, "Solver", "gurobi");
+	const note = dialog.getByText("Applies only when the solver is highs.");
+	const algorithm = dialog.getByRole("combobox", { name: "Algorithm" });
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(note).toHaveTextContent("Applies only when the solver is highs.");
+	expect(algorithm).toHaveAttribute("data-disabled");
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.body).toEqual({ solve_params: { solver: "gurobi" } });
+});
+
+test("an option below its minimum is refused before anything is sent", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
+
+	// Act
+	await userEvent.type(dialog.getByRole("textbox", { name: "Threads" }), "0");
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await dialog.findByText("At least 1.")).toBeVisible();
+	expect(sent).toHaveLength(0);
+});
+
+test("a method the server says cannot run shows its reason and cannot be solved", async () => {
+	// Arrange
+	runsAnswer(
+		refused("/problems/method-not-applicable", 409, {
+			detail: "Power flow needs buses.",
+		}),
+	);
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await dialog.findByText("Power flow needs buses.")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
 });
