@@ -13,6 +13,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index imp
     IndexedNetwork,
     NetworkIndex,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index import (
+    _write_wal_mode as write_wal_mode,
+)
+from tz_ps_datawarehouse.errors import StorageUnwritableError
 from tz_ps_models import NetworkKey, NetworkOrder, NetworkSummary, VersionId
 
 BASE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
@@ -280,3 +284,33 @@ def test_a_page_and_its_total_come_from_one_snapshot(
     rows, total = index.read_summary_page(NetworkOrder.NAME, limit=10, offset=0)
     # Assert
     assert total == len(rows) == 2
+
+
+class _FixedModeConnection:
+    """Answers every journal-mode statement with a mode that is not WAL, without an error."""
+
+    def execute(self, _statement: str) -> "_FixedModeConnection":
+        return self
+
+    def fetchone(self) -> tuple[str]:
+        return ("delete",)
+
+
+def test_a_filesystem_that_cannot_hold_wal_raises_instead_of_hanging(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / INDEX_FILE_NAME
+    errors: list[BaseException] = []
+
+    def switch() -> None:
+        try:
+            write_wal_mode(_FixedModeConnection(), path)  # type: ignore[arg-type]
+        except BaseException as error:
+            errors.append(error)
+
+    thread = threading.Thread(target=switch, daemon=True)
+    # Act
+    thread.start()
+    thread.join(timeout=5)
+    # Assert
+    assert not thread.is_alive()
+    assert [type(error) for error in errors] == [StorageUnwritableError]

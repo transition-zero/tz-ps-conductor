@@ -12,11 +12,13 @@ from tz_ps_models import NetworkKey, NetworkOrder, NetworkSummary, VersionId
 from tz_ps_models.project import serialize_project_name
 
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally
+from tz_ps_datawarehouse.errors import StorageUnwritableError
 
 INDEX_FILE_NAME = "warehouse-index.sqlite"
 SCHEMA_VERSION = 1
 BUSY_TIMEOUT_SECONDS = 30.0
 _BUSY_RETRY_SECONDS = 0.01
+_WAL_MODE = "wal"
 
 _CREATE_STATEMENTS = (
     """
@@ -137,7 +139,7 @@ class NetworkIndex:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_SECONDS, isolation_level=None)
         try:
-            _write_wal_mode(connection)
+            _write_wal_mode(connection, self._path)
             connection.execute("BEGIN IMMEDIATE")
             is_current = _read_schema_version(connection) == SCHEMA_VERSION
             if not is_current:
@@ -157,16 +159,27 @@ class NetworkIndex:
             connection.close()
 
 
-def _write_wal_mode(connection: sqlite3.Connection) -> None:
-    """SQLite answers a busy journal-mode change at once, without the busy timeout."""
+def _write_wal_mode(connection: sqlite3.Connection, path: Path) -> None:
+    """Retries a busy switch, because SQLite answers it at once without the busy timeout."""
     deadline = time.monotonic() + BUSY_TIMEOUT_SECONDS
-    while connection.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+    while True:
         try:
-            connection.execute("PRAGMA journal_mode=WAL")
-        except sqlite3.OperationalError:
-            if time.monotonic() >= deadline:
+            return _write_wal_mode_once(connection, path)
+        except sqlite3.OperationalError as error:
+            if not _is_busy(error) or time.monotonic() >= deadline:
                 raise
             time.sleep(_BUSY_RETRY_SECONDS)
+
+
+def _write_wal_mode_once(connection: sqlite3.Connection, path: Path) -> None:
+    if connection.execute("PRAGMA journal_mode").fetchone()[0] == _WAL_MODE:
+        return
+    if connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] != _WAL_MODE:
+        raise StorageUnwritableError(path)
+
+
+def _is_busy(error: sqlite3.OperationalError) -> bool:
+    return error.sqlite_errorcode in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
 
 
 def _read_schema_version(connection: sqlite3.Connection) -> int:
