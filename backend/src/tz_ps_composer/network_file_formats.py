@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import logging
+import typing
 from collections.abc import Iterable
 
 from tz_ps_ports import (
@@ -32,13 +33,28 @@ def _load_format(entry_point: importlib.metadata.EntryPoint) -> NetworkFileForma
         logger.exception("skipping network file format %r", entry_point.name)
         return None
     if not isinstance(advertised, NetworkFileFormat):
-        logger.error(
-            "skipping network file format %r: %s is not a NetworkFileFormat",
-            entry_point.name,
-            entry_point.value,
-        )
+        _log_skip(entry_point, "is not a NetworkFileFormat")
+        return None
+    mistyped = _list_mistyped_attributes(advertised)
+    if mistyped:
+        _log_skip(entry_point, f"gives the wrong type for {', '.join(mistyped)}")
         return None
     return advertised
+
+
+def _log_skip(entry_point: importlib.metadata.EntryPoint, defect: str) -> None:
+    logger.error(
+        "skipping network file format %r: %s %s", entry_point.name, entry_point.value, defect
+    )
+
+
+def _list_mistyped_attributes(advertised: NetworkFileFormat) -> list[str]:
+    # isinstance on a runtime-checkable Protocol checks that each attribute exists, not its type.
+    return [
+        name
+        for name, expected in typing.get_type_hints(NetworkFileFormat).items()
+        if not isinstance(getattr(advertised, name), expected)
+    ]
 
 
 def can_import_over_http(file_format: NetworkFileFormat) -> bool:

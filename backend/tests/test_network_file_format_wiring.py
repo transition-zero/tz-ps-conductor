@@ -113,6 +113,22 @@ class _NotAFormat:
         return object
 
 
+class _MistypedFormat:
+    format = None
+    framework = "Example"
+    title = "Example"
+    file_extension = ".nc"
+    is_upload_safe = True
+
+
+class _Mistyped:
+    name = "mistyped-netcdf"
+    value = "mistyped_pkg:MistypedFormat"
+
+    def load(self) -> object:
+        return _MistypedFormat
+
+
 def _advertise(monkeypatch: pytest.MonkeyPatch, *advertised: Any) -> None:
     real = importlib.metadata.entry_points
 
@@ -124,7 +140,11 @@ def _advertise(monkeypatch: pytest.MonkeyPatch, *advertised: Any) -> None:
     monkeypatch.setattr(importlib.metadata, "entry_points", with_these_formats)
 
 
-@pytest.mark.parametrize("advertised", [_Refusing(), _NotAFormat()], ids=["broken", "not-a-format"])
+@pytest.mark.parametrize(
+    "advertised",
+    [_Refusing(), _NotAFormat(), _Mistyped()],
+    ids=["broken", "not-a-format", "mistyped"],
+)
 def test_a_class_that_is_not_a_usable_format_is_logged_and_left_out(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, advertised: Any
 ) -> None:
