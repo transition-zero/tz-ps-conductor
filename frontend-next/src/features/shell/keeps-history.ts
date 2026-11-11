@@ -1,8 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import type { Capabilities } from "@tz-ps-composer/sdk/generated/model";
 
 // A pending or failed read counts as keeping history, as a git-backed server does.
-export function useKeepsHistory() {
-	const { data } = useQuery(getGetCapabilitiesQueryOptions());
-	return data?.network_history.is_available !== false;
+export function keepsNetworkHistory(capabilities: Capabilities | undefined) {
+	return capabilities?.network_history.is_available !== false;
 }

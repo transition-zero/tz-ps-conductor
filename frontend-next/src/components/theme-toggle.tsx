@@ -166,7 +166,7 @@ function ThemeToggle() {
 					strokeWidth={1.75}
 				/>
 			</PopoverTrigger>
-			<PopoverContent align="end" sideOffset={6} className="w-80 bg-muted">
+			<PopoverContent align="end" sideOffset={6} className="w-80">
 				<div className="p-2.5">
 					<RadioGroup
 						value={theme}
@@ -185,7 +185,7 @@ function ThemeToggle() {
 								>
 									<span
 										className={cn(
-											"block w-full overflow-hidden rounded-lg ring-1 transition-shadow",
+											"block w-full overflow-hidden rounded-md ring-1 transition-shadow",
 											on
 												? "ring-2 ring-brand ring-offset-2 ring-offset-popover"
 												: "ring-border-strong group-hover/theme:ring-foreground/30",

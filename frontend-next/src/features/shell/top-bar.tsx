@@ -16,9 +16,9 @@ export function TopBar() {
 				<Link
 					to="/"
 					aria-label={t`Composer`}
-					className="group/home flex shrink-0 items-center gap-2 rounded-md pe-1 outline-none"
+					className="group/home flex shrink-0 items-center gap-2 rounded-sm pe-1 outline-none"
 				>
-					<span className="relative flex size-8 items-center justify-center rounded-md transition-colors group-hover/home:bg-accent group-focus-visible/home:bg-accent">
+					<span className="relative flex size-8 items-center justify-center rounded-sm transition-colors group-hover/home:bg-accent group-focus-visible/home:bg-accent">
 						<img
 							src={tzIcon}
 							alt=""

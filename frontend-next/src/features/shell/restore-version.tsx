@@ -75,22 +75,12 @@ export function RestoreVersion({
 	const send = async () => {
 		if (restoring.data === undefined) return;
 		setProblem(undefined);
-		const [line = ""] = restoring.data.title.split(/\r?\n/);
-		const title = line.trim();
 		try {
 			const restored = await restore.mutateAsync({
 				project,
 				name,
 				versionId: version,
-				data: {
-					title: title === "" ? `Restore v${n}` : `Restore v${n}: ${title}`,
-				},
-			});
-			const [prefix] = getGetNetworkQueryKey(project, name);
-			await queryClient.invalidateQueries({
-				predicate: ({ queryKey: [key] }) =>
-					typeof key === "string" &&
-					(key === prefix || key.startsWith(`${prefix}/`)),
+				data: {},
 			});
 			const latest = i18n.number(current.data?.version_number ?? 0);
 			toast.add({
@@ -102,6 +92,12 @@ export function RestoreVersion({
 			void navigate({
 				to: "/projects/$project/networks/$name",
 				params: { project, name },
+			});
+			const [prefix] = getGetNetworkQueryKey(project, name);
+			void queryClient.invalidateQueries({
+				predicate: ({ queryKey: [key] }) =>
+					typeof key === "string" &&
+					(key === prefix || key.startsWith(`${prefix}/`)),
 			});
 		} catch (error) {
 			const refusal = problemOf(error);
@@ -137,7 +133,7 @@ export function RestoreVersion({
 				else close();
 			}}
 		>
-			<Button className="h-8" onClick={() => setOpen(true)}>
+			<Button onClick={() => setOpen(true)}>
 				<RotateCcwIcon />
 				{t`Restore this version…`}
 			</Button>
@@ -152,16 +148,17 @@ export function RestoreVersion({
 				{problem !== undefined && (
 					<p
 						role="alert"
-						className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+						className="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
 					>
 						{problem}
 					</p>
 				)}
 				<DialogFooter>
-					<Button variant="ghost" disabled={busy} onClick={close}>
+					<Button variant="ghost" size="lg" disabled={busy} onClick={close}>
 						{t`Cancel`}
 					</Button>
 					<Button
+						size="lg"
 						disabled={
 							busy || restoring.data === undefined || current.data === undefined
 						}

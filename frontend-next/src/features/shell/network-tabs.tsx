@@ -1,5 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import { linkOptions, useParams } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useParams } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
 import { TabLink } from "@/components/tab-link";
 import {
 	CustomGauge,
@@ -8,65 +10,17 @@ import {
 	CustomTable,
 	History,
 } from "@/ui/icons";
-import { useKeepsHistory } from "./keeps-history";
+import { keepsNetworkHistory } from "./keeps-history";
 import { useReadOnlyVersion } from "./read-only-version";
 import { RestoreVersion } from "./restore-version";
-
-function tabLinks(project: string, name: string, version: string | null) {
-	const params = { project, name };
-	const exact = { activeOptions: { exact: true } };
-	const history = linkOptions({
-		to: "/projects/$project/networks/$name/versions",
-		params,
-		...exact,
-	});
-	if (version === null) {
-		return {
-			overview: linkOptions({
-				to: "/projects/$project/networks/$name",
-				params,
-				...exact,
-			}),
-			map: linkOptions({ to: "/projects/$project/networks/$name/map", params }),
-			components: linkOptions({
-				to: "/projects/$project/networks/$name/components",
-				params,
-			}),
-			visualisation: linkOptions({
-				to: "/projects/$project/networks/$name/visualisation",
-				params,
-			}),
-			history,
-		};
-	}
-	const at = { ...params, version };
-	return {
-		overview: linkOptions({
-			to: "/projects/$project/networks/$name/versions/$version",
-			params: at,
-			...exact,
-		}),
-		map: linkOptions({
-			to: "/projects/$project/networks/$name/versions/$version/map",
-			params: at,
-		}),
-		components: linkOptions({
-			to: "/projects/$project/networks/$name/versions/$version/components",
-			params: at,
-		}),
-		visualisation: linkOptions({
-			to: "/projects/$project/networks/$name/versions/$version/visualisation",
-			params: at,
-		}),
-		history,
-	};
-}
+import { tabLinks } from "./tab-links";
 
 export function NetworkTabs() {
 	const { t } = useLingui();
 	const { project = "", name = "" } = useParams({ strict: false });
 	const readOnly = useReadOnlyVersion();
-	const keepsHistory = useKeepsHistory();
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const keepsHistory = keepsNetworkHistory(capabilities.data);
 	const links = tabLinks(project, name, readOnly?.version_id ?? null);
 	const tabs = [
 		{ label: t`Overview`, Icon: CustomGauge, link: links.overview },

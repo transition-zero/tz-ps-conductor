@@ -98,15 +98,22 @@ function itemTexts(menu: ReturnType<typeof within>) {
 		.map((item: HTMLElement) => item.textContent);
 }
 
-// Each restore adds the next version under the title it asks for. Returns what each
-// request sent.
+// Each restore adds the next version, titled as the server titles one the request
+// leaves untitled. Returns what each request sent.
 function restoreSucceeds() {
-	const sent: { ifMatch: string | null; title: string }[] = [];
+	const sent: { ifMatch: string | null; title?: string }[] = [];
 	server.use(
-		getRestoreNetworkVersionMockHandler(async ({ request }) => {
-			const { title = "" } = await request.json();
+		getRestoreNetworkVersionMockHandler(async ({ request, params }) => {
+			const { title } = await request.json();
 			sent.push({ ifMatch: request.headers.get("If-Match"), title });
-			versions = [...versions, version(versions.length + 1, title)];
+			const restored = versions.find((v) => v.version_id === params.versionId);
+			versions = [
+				...versions,
+				version(
+					versions.length + 1,
+					title ?? `Restore v${restored?.version_number}: ${restored?.title}`,
+				),
+			];
 			return versions.at(-1) as NetworkVersion;
 		}),
 	);
@@ -151,6 +158,64 @@ test("Filter versions keeps the recent versions whose number or title match", as
 		"Open History",
 		"Make a copy…",
 	]);
+});
+
+test("the version list is read only once the badge's menu opens", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("V5");
+	expect(versionReads).toBe(0);
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	expect(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	).toBeVisible();
+	expect(versionReads).toBeGreaterThan(0);
+});
+
+test("a filter no recent version matches keeps the current version and says so", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openMenu();
+	await menu.findByRole("menuitem", { name: /Initial version/ });
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter versions" }),
+		"hydro",
+	);
+
+	// Assert
+	expect(await menu.findByText("No versions match “hydro”")).toBeVisible();
+	expect(itemTexts(menu)).toEqual([
+		"v5CO₂ cap 10,000 t",
+		"Open History",
+		"Make a copy…",
+	]);
+});
+
+test.each([
+	["/map", "/versions/id1/map"],
+	["/versions", "/versions/id1"],
+])("picking v1 from %s opens %s", async (from, to) => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}${from}`,
+	});
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}${to}`),
+	);
 });
 
 test("picking v1 in the badge menu opens it read-only with Restore in the row", async () => {
@@ -213,11 +278,35 @@ test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", asy
 	expect(
 		screen.getByText("zonal is back to how v1 was. v5 stays in History."),
 	).toBeVisible();
-	expect(sent).toEqual([
-		{ ifMatch: '"id5"', title: "Restore v1: Initial version" },
-	]);
+	expect(sent).toEqual([{ ifMatch: '"id5"', title: undefined }]);
 	expect(router.state.location.pathname).toBe(NETWORK);
 	expect(await screen.findByText("V6")).toBeVisible();
+});
+
+test("the dialog closes as soon as the restore lands, before the network is read again", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	server.use(
+		getGetNetworkMockHandler(async ({ params }) => {
+			if (sent.length > 0) await delay("infinite");
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: String(params.name),
+				framework: "PyPSA",
+				version_id: versions.at(-1)?.version_id,
+			});
+		}),
+	);
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v6")).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Restore v1?" })).toBeNull(),
+	);
 });
 
 // The first restore is refused because someone saved v6 meanwhile; any later one
@@ -256,7 +345,6 @@ async function openRestore() {
 	await waitFor(() =>
 		expect(dialog.getByRole("button", { name: "Restore" })).toBeEnabled(),
 	);
-	await waitFor(() => expect(versionReads).toBeGreaterThan(0));
 	return dialog;
 }
 
@@ -264,12 +352,12 @@ test.each([
 	["/problems/precondition-failed", 412],
 	["/problems/version-conflict", 409],
 ])(
-	"a %s refusal keeps the dialog open with the alert and refetches the network and versions",
+	"a %s refusal keeps the dialog open with the alert and refetches the network",
 	async (type, status) => {
 		// Arrange
 		const ifMatches = refuseOnce(type, status);
 		const dialog = await openRestore();
-		const before = { versions: versionReads, network: networkReads };
+		const before = networkReads;
 
 		// Act
 		await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
@@ -277,8 +365,7 @@ test.each([
 		// Assert
 		expect(await dialog.findByRole("alert")).toHaveTextContent(STALE);
 		expect(screen.getByRole("dialog")).toBeVisible();
-		expect(versionReads).toBeGreaterThan(before.versions);
-		expect(networkReads).toBeGreaterThan(before.network);
+		expect(networkReads).toBeGreaterThan(before);
 		expect(
 			await dialog.findByText(
 				"v1 is saved as a new version on top of v6. v6 stays in History.",
@@ -330,15 +417,19 @@ test("Restore waits for the current version before it can be pressed", async () 
 	expect(dialog.queryByText(/on top of/)).toBeNull();
 });
 
-test("a second click on Restore while the first is refreshing sends nothing", async () => {
+test("a second click on Restore while the first is sending sends nothing", async () => {
 	// Arrange
 	const sent = restoreSucceeds();
 	server.use(
-		getListNetworkVersionsMockHandler(async () => {
-			versionReads += 1;
-			if (sent.length > 0) await delay(300);
-			return { items: versions };
-		}),
+		http.post(
+			"*/projects/:project/networks/:name/versions/:versionId\\:restore",
+			async ({ request }) => {
+				sent.push({ ifMatch: request.headers.get("If-Match") });
+				await delay(300);
+				versions = [...versions, version(6, "Restored")];
+				return HttpResponse.json(versions.at(-1));
+			},
+		),
 	);
 	const dialog = await openRestore();
 	const restore = dialog.getByRole("button", { name: "Restore" });

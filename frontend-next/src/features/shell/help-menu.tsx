@@ -54,7 +54,7 @@ export function HelpMenu() {
 				align="end"
 				sideOffset={6}
 				className={cn(
-					"box-content overflow-hidden bg-muted p-0",
+					"box-content overflow-hidden p-0",
 					Form ? "w-96" : "w-60",
 				)}
 			>

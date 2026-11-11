@@ -230,9 +230,24 @@ msgstr "Network {name}, switch network"
 msgid "Networks in this project"
 msgstr "Networks in this project"
 
+#. placeholder {0}: query.trim()
+#: src/features/shell/crumbs.tsx
+msgid "No networks match “{0}”"
+msgstr "No networks match “{0}”"
+
+#. placeholder {0}: query.trim()
+#: src/features/shell/crumbs.tsx
+msgid "No projects match “{0}”"
+msgstr "No projects match “{0}”"
+
 #: src/components/data-grid/locale-text.ts
 msgid "No rows to show"
 msgstr "No rows to show"
+
+#. placeholder {0}: query.trim()
+#: src/features/shell/crumbs.tsx
+msgid "No versions match “{0}”"
+msgstr "No versions match “{0}”"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Not blank"
