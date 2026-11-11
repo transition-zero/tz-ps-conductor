@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 import secrets
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 
 import pytest
 
@@ -38,7 +38,3 @@ def build_aliases(config: pytest.Config) -> Aliases:
 
 def optional[T](value: T | None, *, default: T) -> T:
     return default if value is None else value
-
-
-def optional_list[T](values: Sequence[T] | None, *, default: Sequence[T] = ()) -> list[T]:
-    return list(default if values is None else values)
