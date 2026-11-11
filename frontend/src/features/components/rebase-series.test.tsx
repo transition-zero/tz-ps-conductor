@@ -405,6 +405,10 @@ test("a changed time axis drops every series edit and lists each one", async () 
 			"Generator ES1-wind p_max_puwhole series · the time axis changed in v9dropped",
 		]),
 	);
+	expect(screen.getByRole("dialog")).toHaveTextContent(
+		"2 series edits could not be carried over",
+	);
+	expect(screen.getByRole("dialog")).not.toHaveTextContent("no longer needed");
 	await saveAfterRebase(dialog);
 	expect(batches).toHaveLength(1);
 	expect(batches[0]).toMatchObject({

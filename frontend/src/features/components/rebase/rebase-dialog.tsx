@@ -44,11 +44,16 @@ function summary(rebase: Rebase): string {
 		[...rebase.items, ...rebase.series].filter(
 			(item) => item.outcome === outcome,
 		).length;
+	const uncarried = rebase.series.filter(
+		(item) => item.dropped === "axis-changed",
+	).length;
 	const parts = [
 		count("carried") > 0 &&
 			`${plural(count("carried"), "change carries", "changes carry")} over`,
-		count("dropped") > 0 &&
-			`${plural(count("dropped"), "is", "are")} no longer needed`,
+		count("dropped") - uncarried > 0 &&
+			`${plural(count("dropped") - uncarried, "is", "are")} no longer needed`,
+		uncarried > 0 &&
+			`${plural(uncarried, "series edit", "series edits")} could not be carried over`,
 		count("flagged") > 0 && `${plural(count("flagged"), "needs", "need")} you`,
 	].filter((part): part is string => part !== false);
 	const last = parts.pop();
