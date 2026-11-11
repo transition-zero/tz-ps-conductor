@@ -398,3 +398,44 @@ test("the save keys a renamed component's series by its name after the batch", (
 	// Assert
 	expect(saved).toEqual(windSeries("ES1-gas"));
 });
+
+test("a write made before the stored draft is read is stored once the drafts settle", async () => {
+	// Arrange
+	writeDraft("p", "n", edited);
+
+	// Act
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
+test("a series edit made before another tab's component write is read keeps both", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const unsubscribe = subscribeDrafts(() => {});
+	storeInIndexedDb("composer", "drafts", "p/n", {
+		baseVersion: "v-8",
+		entries: edited.entries,
+		series: {},
+		stamp: "another tab",
+	});
+	const other = new BroadcastChannel("composer.drafts");
+	other.postMessage("p/n");
+	other.close();
+
+	// Act
+	writeSeriesDraft("p", "n", SOLAR_CELLS);
+	await draftsSettled();
+
+	// Assert
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
+	expect(readSeriesDraft("p", "n")?.draft).toEqual(SOLAR_CELLS);
+	expect(storedInIndexedDb("composer", "drafts", "p/n")).toMatchObject({
+		entries: edited.entries,
+		series: SOLAR_CELLS.changes,
+	});
+	unsubscribe();
+});

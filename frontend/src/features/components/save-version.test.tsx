@@ -877,6 +877,42 @@ describe("the series draft", () => {
 			changes: { generators: { p_max_pu: { "ES1-ccgt": CELLS } } },
 		});
 	});
+
+	test("a refused series save keeps the series of a component the save created", async () => {
+		// Arrange
+		arrange(() => written());
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
+		capturePatches(() =>
+			problemResponse(422, "invalid-series", "p_max_pu must be at most 1."),
+		);
+		storeDraft([
+			{
+				op: "create",
+				type: "generators",
+				name: "ES2-wind",
+				body: { bus: "ES1", p_nom: 100 },
+			},
+		]);
+		writeSeriesDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-8",
+			changes: { generators: { p_max_pu: { "ES2-wind": CELLS } } },
+		});
+		await renderComponentGrid();
+		const dialog = await openSave();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		expect(
+			await screen.findByText("The series draft was not saved."),
+		).toBeInTheDocument();
+		await waitFor(() => expect(storedDraft()).toBeNull());
+		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toEqual({
+			baseVersion: "v-9",
+			changes: { generators: { p_max_pu: { "ES2-wind": CELLS } } },
+		});
+	});
 });
 
 test("a saved draft sends one event per operation and type, with the type and count and no name", async () => {

@@ -1,5 +1,6 @@
 // jsdom has no IndexedDB. This answers the calls the app makes (open with an upgrade
-// to a higher version, get, put and delete by key in one object store per transaction)
+// to a higher version, blocked while another tab holds an older one open, get, put and
+// delete by key in one object store per transaction)
 // asynchronously, as a browser does, and keeps values structured-cloned. Clearing
 // empties every store, as a fresh profile would, while an open database stays usable.
 type Stores = Map<string, Map<IDBValidKey, unknown>>;
@@ -7,8 +8,15 @@ const databases = new Map<string, { version: number; stores: Stores }>();
 const writes = { refuse: false, abort: false, refused: 0 };
 // A write begun before a clear lands in the profile the clear replaced.
 let epoch = 0;
+// The upgrades waiting for another tab to close its connection.
+let held: (() => void)[] | undefined;
 
+// A transaction commits once its last request has answered, as a browser's does once
+// no request is left to make another.
 interface FakeTransaction {
+	pending: number;
+	abortAtCommit: boolean;
+	ended: boolean;
 	error: DOMException | null;
 	oncomplete: (() => void) | null;
 	onabort: (() => void) | null;
@@ -21,6 +29,7 @@ interface FakeRequest<T> {
 	onsuccess: (() => void) | null;
 	onerror: (() => void) | null;
 	onupgradeneeded?: (() => void) | null;
+	onblocked?: (() => void) | null;
 }
 
 function request<T>(
@@ -34,11 +43,24 @@ function request<T>(
 		onsuccess: null,
 		onerror: null,
 	};
+	transaction.pending += 1;
+	transaction.abortAtCommit ||= abortAtCommit;
 	setTimeout(() => {
+		if (transaction.ended) {
+			return;
+		}
 		pending.result = answer();
 		pending.onsuccess?.();
+		transaction.pending -= 1;
+		if (transaction.pending > 0) {
+			return;
+		}
 		setTimeout(() => {
-			if (abortAtCommit) {
+			if (transaction.ended) {
+				return;
+			}
+			transaction.ended = true;
+			if (transaction.abortAtCommit) {
 				writes.refused += 1;
 				transaction.error = new DOMException(
 					"Quota exceeded",
@@ -61,6 +83,7 @@ function refusal<T>(transaction: FakeTransaction): FakeRequest<T> {
 		onsuccess: null,
 		onerror: null,
 	};
+	transaction.ended = true;
 	setTimeout(() => {
 		writes.refused += 1;
 		pending.error = new DOMException("Quota exceeded", "QuotaExceededError");
@@ -81,6 +104,9 @@ function database(stores: Stores) {
 		transaction: (name: string) => {
 			const begun = epoch;
 			const transaction: FakeTransaction & { objectStore: () => unknown } = {
+				pending: 0,
+				abortAtCommit: false,
+				ended: false,
 				error: null,
 				oncomplete: null,
 				onabort: null,
@@ -154,24 +180,48 @@ export function storedInIndexedDb(
 	return structuredClone(databases.get(name)?.stores.get(store)?.get(key));
 }
 
+// As a tab from an earlier build does, which never closes its connection for an
+// upgrade. Returns that tab's close.
+export function openInAnotherTab(name: string, version: number): () => void {
+	databaseNamed(name).version = version;
+	const waiting: (() => void)[] = [];
+	held = waiting;
+	return () => {
+		held = undefined;
+		for (const upgrade of waiting) {
+			upgrade();
+		}
+	};
+}
+
 export function installIndexedDb(): void {
 	globalThis.indexedDB = {
 		open: (name: string, version = 1) => {
-			const held = databaseNamed(name);
-			const upgrade = version > held.version;
-			held.version = Math.max(version, held.version);
+			const named = databaseNamed(name);
+			const upgrade = version > named.version;
+			named.version = Math.max(version, named.version);
 			const opening: FakeRequest<ReturnType<typeof database>> = {
-				result: database(held.stores),
+				result: database(named.stores),
 				error: null,
 				onsuccess: null,
 				onerror: null,
 				onupgradeneeded: null,
+				onblocked: null,
 			};
-			setTimeout(() => {
+			const finish = () => {
 				if (upgrade) {
 					opening.onupgradeneeded?.();
 				}
 				opening.onsuccess?.();
+			};
+			const blocking = upgrade ? held : undefined;
+			setTimeout(() => {
+				if (blocking === undefined) {
+					finish();
+					return;
+				}
+				opening.onblocked?.();
+				blocking.push(() => setTimeout(finish));
 			});
 			return opening;
 		},
@@ -194,6 +244,7 @@ export function refusedIndexedDbWrites(): number {
 
 export function clearIndexedDb(): void {
 	epoch += 1;
+	held = undefined;
 	writes.refuse = false;
 	writes.abort = false;
 	writes.refused = 0;

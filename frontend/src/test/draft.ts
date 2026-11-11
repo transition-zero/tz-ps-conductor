@@ -14,12 +14,14 @@ export function storeDraft(
 		project = "Iberia 2035",
 		network = "iberia-base",
 		baseVersion = "v-8",
-	}: Place & { baseVersion?: string } = {},
+		stamp,
+	}: Place & { baseVersion?: string; stamp?: string } = {},
 ) {
 	storeInIndexedDb("composer", DRAFT_STORE, draftKey(project, network), {
 		baseVersion,
 		entries,
 		series: {},
+		...(stamp === undefined ? {} : { stamp }),
 	});
 }
 
@@ -28,7 +30,7 @@ export function storeDraftFromAnotherTab(
 	entries: unknown[],
 	place: Place & { baseVersion?: string } = {},
 ) {
-	storeDraft(entries, place);
+	storeDraft(entries, { ...place, stamp: crypto.randomUUID() });
 	const channel = new BroadcastChannel("composer.drafts");
 	channel.postMessage(
 		draftKey(place.project ?? "Iberia 2035", place.network ?? "iberia-base"),

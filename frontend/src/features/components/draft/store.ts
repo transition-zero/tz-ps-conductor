@@ -25,6 +25,7 @@ const VERSION = 2;
 export const DRAFT_STORE = "drafts";
 const OLD_SERIES_STORE = "series-drafts";
 const CHANNEL = "composer.drafts";
+const BLOCKED = "composer.drafts.blocked";
 
 // About 50 MB of a tab's memory as text cells, 16 MB as whole series.
 export const DRAFT_VALUE_CAP = 2_000_000;
@@ -39,6 +40,12 @@ const loading = new Map<string, Promise<void>>();
 const unstored = new Set<string>();
 const revisions = new Map<string, number>();
 const writes = new Map<string, number>();
+// The stamp of the stored record each draft rests on. A write that finds another stamp
+// applies its change to the stored record, so another tab's edit is not overwritten.
+const stamps = new Map<string, string>();
+// Drafts whose stored record holds another tab's write that this tab has not shown.
+const behind = new Set<string>();
+let stamped = 0;
 const listeners = new Set<() => void>();
 let channel: BroadcastChannel | undefined;
 let opened: Promise<IDBDatabase> | undefined;
@@ -46,6 +53,8 @@ let warnedUnstored = false;
 let warnedLarge = false;
 // A read begun before `forgetLoadedDrafts` is not kept.
 let generation = 0;
+// Writes that wait for the stored draft to be read before they join the queue.
+const waiting = new Set<Promise<void>>();
 // Reads queue behind writes, so a page loaded after an edit reads the edit.
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -59,7 +68,20 @@ function database(): Promise<IDBDatabase> {
 				}
 			}
 		};
-		request.onsuccess = () => resolve(request.result);
+		// The open waits, rather than fails, so a draft is not read as absent; it goes
+		// on once the older tab closes.
+		request.onblocked = () => {
+			toast.warning("Close Composer's other tabs to load your drafts.", {
+				id: BLOCKED,
+				description: "A tab opened before an update holds them.",
+				duration: Number.POSITIVE_INFINITY,
+				dismissible: false,
+			});
+		};
+		request.onsuccess = () => {
+			toast.dismiss(BLOCKED);
+			resolve(request.result);
+		};
 		request.onerror = () => reject(request.error);
 	});
 	return opened;
@@ -181,6 +203,7 @@ function load(key: string): Promise<void> {
 		}
 		loading.delete(key);
 		if (!loaded.has(key)) {
+			setStamp(key, stampOf(record));
 			loaded.set(key, { record });
 			bump(key);
 			notify();
@@ -201,18 +224,62 @@ function readLoaded(
 	return entry;
 }
 
-function store(key: string, record: DraftRecord | undefined) {
+type Change = (record: DraftRecord | undefined) => DraftRecord | undefined;
+
+function stampOf(value: unknown): string | undefined {
+	return typeof value === "object" &&
+		value !== null &&
+		"stamp" in value &&
+		typeof value.stamp === "string"
+		? value.stamp
+		: undefined;
+}
+
+function setStamp(key: string, stamp: string | undefined) {
+	if (stamp === undefined) {
+		stamps.delete(key);
+	} else {
+		stamps.set(key, stamp);
+	}
+}
+
+function store(key: string, record: DraftRecord | undefined, next: Change) {
 	loaded.set(key, { record });
-	writes.set(key, (writes.get(key) ?? 0) + 1);
+	const count = (writes.get(key) ?? 0) + 1;
+	writes.set(key, count);
 	notify();
 	warnIfLarge(record);
-	const saved =
-		record === undefined
-			? run(DRAFT_STORE, "readwrite", (store) => store.delete(key))
-			: run(DRAFT_STORE, "readwrite", (store) => store.put(record, key));
+	stamped += 1;
+	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
+	let written = record;
+	const saved = run(DRAFT_STORE, "readwrite", (store) => {
+		const read = store.get(key);
+		read.onsuccess = () => {
+			if (
+				!unstored.has(key) &&
+				(behind.has(key) || stampOf(read.result) !== stamps.get(key))
+			) {
+				behind.add(key);
+				written = next(isDraftRecord(read.result) ? read.result : undefined);
+			}
+			if (written === undefined) {
+				store.delete(key);
+			} else {
+				store.put({ ...written, stamp }, key);
+			}
+		};
+		return read;
+	});
 	saved.then(
 		() => {
 			unstored.delete(key);
+			setStamp(key, written === undefined ? undefined : stamp);
+			if (behind.has(key) && writes.get(key) === count) {
+				behind.delete(key);
+				loaded.set(key, { record: written });
+				bump(key);
+				notify();
+			}
 			channel?.postMessage(key);
 		},
 		() => {
@@ -223,21 +290,19 @@ function store(key: string, record: DraftRecord | undefined) {
 }
 
 // A write before the stored draft has been read waits for it, so it cannot drop it.
-function change(
-	key: string,
-	next: (record: DraftRecord | undefined) => DraftRecord | undefined,
-	isComponentWrite: boolean,
-) {
+function change(key: string, next: Change, isComponentWrite: boolean) {
 	const apply = () => {
 		if (isComponentWrite) {
 			bump(key);
 		}
-		store(key, next(loaded.get(key)?.record));
+		store(key, next(loaded.get(key)?.record), next);
 	};
 	if (loaded.has(key)) {
 		apply();
 	} else {
-		void load(key).then(apply);
+		const deferred = load(key).then(apply);
+		waiting.add(deferred);
+		void deferred.finally(() => waiting.delete(deferred));
 	}
 }
 
@@ -253,6 +318,8 @@ function onMessage(event: MessageEvent) {
 			if (writes.get(key) !== before) {
 				return;
 			}
+			behind.delete(key);
+			setStamp(key, stampOf(value));
 			loaded.set(key, { record: isDraftRecord(value) ? value : undefined });
 			bump(key);
 			notify();
@@ -311,6 +378,15 @@ export function writeDraft(
 	change(
 		draftKey(project, network),
 		(current) => withComponents(current, draft),
+		true,
+	);
+}
+
+// The batch's creates now exist, so the series edits on them stay, unlike a discard's.
+export function clearSavedComponents(project: string, network: string): void {
+	change(
+		draftKey(project, network),
+		(current) => recordOf(undefined, seriesPart(current)),
 		true,
 	);
 }
@@ -444,7 +520,11 @@ export function editSeriesDraft(
 
 // Resolves once every write begun so far has been stored or refused.
 export async function draftsSettled(): Promise<void> {
-	await queue;
+	let settled: Promise<unknown> | undefined;
+	while (settled !== queue || waiting.size > 0) {
+		settled = queue;
+		await Promise.all([queue, ...waiting]);
+	}
 }
 
 // A page load starts with nothing read; tests call this to read the store again.
@@ -453,6 +533,8 @@ export function forgetLoadedDrafts(): void {
 	loaded.clear();
 	loading.clear();
 	unstored.clear();
+	stamps.clear();
+	behind.clear();
 	warnedUnstored = false;
 	warnedLarge = false;
 }

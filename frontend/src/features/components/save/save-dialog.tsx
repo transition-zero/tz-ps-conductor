@@ -55,7 +55,7 @@ import {
 	sameKey,
 	toBatch,
 } from "../draft/draft";
-import { updateDraft, writeDraft } from "../draft/store";
+import { clearSavedComponents, updateDraft } from "../draft/store";
 import type { RunOptions } from "../draft-dialogs";
 import { useComponentsEditor } from "../editor-context";
 import { readIncomingFields } from "../incoming";
@@ -218,7 +218,7 @@ export function SaveVersionDialog({
 				following?.kind === "saved" ? following.version : written.version_id,
 			);
 		}
-		writeDraft(project, network, undefined);
+		clearSavedComponents(project, network);
 		const versions = isHistoryKept
 			? await queryClient
 					.fetchQuery(getListNetworkVersionsQueryOptions(project, network))
