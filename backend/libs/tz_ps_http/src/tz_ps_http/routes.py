@@ -530,6 +530,7 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
 )
 def list_all_networks(
     projects: ProjectsDep,
+    runner: RunnerDep,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
@@ -540,8 +541,13 @@ def list_all_networks(
     )
     if sort is schemas.NetworkSort.LAST_UPDATED_FIRST:
         by_key.sort(key=lambda record: record.version.created_at, reverse=True)
+    page = by_key[offset : offset + limit]
+    unfinished = {
+        key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
+        for key, status in runner.read_unfinished_run_statuses(page).items()
+    }
     return schemas.NetworkSummaryPage(
-        items=[_build_network_summary(record) for record in by_key[offset : offset + limit]],
+        items=[_build_network_summary(record, unfinished.get(record.key)) for record in page],
         total=len(by_key),
         limit=limit,
         offset=offset,
@@ -1667,7 +1673,15 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     )
 
 
-def _build_network_summary(record: NetworkRecord) -> schemas.NetworkSummary:
+_UNFINISHED_RUN_STATUS_BY_JOB_STATUS = {
+    JobStatus.SUBMITTED: schemas.UnfinishedRunStatus.QUEUED,
+    JobStatus.RUNNING: schemas.UnfinishedRunStatus.RUNNING,
+}
+
+
+def _build_network_summary(
+    record: NetworkRecord, unfinished_run_status: schemas.UnfinishedRunStatus | None
+) -> schemas.NetworkSummary:
     return schemas.NetworkSummary(
         project=serialize_project_name(record.key.project),
         name=record.key.name,
@@ -1675,6 +1689,8 @@ def _build_network_summary(record: NetworkRecord) -> schemas.NetworkSummary:
         created_at=record.created_at,
         updated_at=record.version.created_at,
         version_id=record.version.version_id,
+        status=record.version.status,
+        unfinished_run_status=unfinished_run_status,
         component_counts=_count_components_by_url_token(record),
         snapshot_count=len(record.timesteps),
     )
