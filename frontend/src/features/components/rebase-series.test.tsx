@@ -256,6 +256,41 @@ test("keeping my edits saves them over the current version's series, with the co
 	expect(storedDraft()).toBeNull();
 });
 
+test("a series choice made before another tab changes the draft is asked again", async () => {
+	// Arrange
+	arrange({
+		atBase: { "ES1-solar": [0.1, 0.2, 0.3] },
+		atTarget: { "ES1-solar": [0.4, 0.2, 0.6] },
+	});
+	storeDraft([EDIT_P_NOM]);
+	storeSeries(SOLAR_CELL);
+	await renderComponentGrid();
+	const dialog = await openRebase();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Take theirs" }),
+	);
+	expect(dialog.getByRole("button", { name: "Save version…" })).toBeEnabled();
+
+	// Act
+	storeDraftFromAnotherTab([EDIT_P_NOM], {
+		series: {
+			generators: { p_max_pu: { "ES1-solar": { 1: "0.5", 2: "0.9" } } },
+		},
+	});
+
+	// Assert
+	const row = dialog.getByRole("listitem", {
+		name: "Generator ES1-solar p_max_pu",
+	});
+	await waitFor(() => expect(row).toHaveTextContent("2 cells edited"));
+	expect(
+		within(row).getByRole("button", { name: "Take theirs" }),
+	).toHaveAttribute("aria-pressed", "false");
+	expect(
+		dialog.getByRole("button", { name: "Save version… (1 to resolve)" }),
+	).toBeDisabled();
+});
+
 test("taking theirs drops the series edit and saves the components alone", async () => {
 	// Arrange
 	const batches = arrange({

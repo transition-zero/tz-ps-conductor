@@ -127,6 +127,7 @@ export function RebaseDialog({
 					})
 					.catch(() => undefined);
 				if (!cancelled) {
+					setChoices(new Map());
 					setRead({
 						draft,
 						rebase,
@@ -219,7 +220,10 @@ export function RebaseDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-2xl" showCloseButton={!applying}>
+			<DialogContent
+				className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+				showCloseButton={!applying}
+			>
 				<DialogHeader>
 					<DialogTitle>Re-apply your changes on {version}</DialogTitle>
 					<DialogDescription>
