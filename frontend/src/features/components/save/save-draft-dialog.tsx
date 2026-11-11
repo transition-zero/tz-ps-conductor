@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { useEffect } from "react";
 import type { DraftRecord } from "../draft/record";
 import { useDraftRecord } from "../draft/store";
 import { typeMaps } from "../type-label";
@@ -32,6 +33,13 @@ export function SaveDraftDialog({
 		...getListFrameworkComponentTypesQueryOptions(framework ?? ""),
 		enabled: framework !== undefined,
 	});
+	// The caller keeps its open state, so a draft another tab saved or discarded would
+	// reopen this on the next edit.
+	useEffect(() => {
+		if (open && draft === undefined) {
+			onOpenChange(false);
+		}
+	}, [open, draft, onOpenChange]);
 	if (
 		!open ||
 		draft === undefined ||

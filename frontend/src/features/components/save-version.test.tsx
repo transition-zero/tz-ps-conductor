@@ -936,6 +936,73 @@ describe("the series in the one draft", () => {
 		expect(storedDraft()).toBeNull();
 	});
 
+	test("a cell another tab adds while a save renames its component stays under the saved name, on the version it was drafted on", async () => {
+		// Arrange
+		arrange(() => written());
+		captureBatches(() => {
+			storeDraftFromAnotherTab([RENAME_CCGT], {
+				series: {
+					generators: {
+						p_max_pu: { "ES1-ccgt": { 0: "0.5", 1: "0.8", 2: "0.7" } },
+					},
+				},
+			});
+			return undefined;
+		});
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-8");
+		storeDraft([RENAME_CCGT], {
+			series: {
+				generators: { p_max_pu: { "ES1-ccgt": { 0: "0.5", 2: "0.7" } } },
+			},
+		});
+		await renderComponentGrid();
+		const dialog = await openSave();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+		await waitFor(() =>
+			expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toEqual({
+				baseVersion: "v-8",
+				changes: { generators: { p_max_pu: { "ES1-gas": { 1: "0.8" } } } },
+			}),
+		);
+		expect(storedDraft()).toBeNull();
+	});
+
+	test("reverting a create that holds the draft's only series leaves no draft", async () => {
+		// Arrange
+		arrange(() => written());
+		storeDraft(
+			[
+				{
+					op: "create",
+					type: "generators",
+					name: "New wind",
+					body: { name: "New wind", bus: "ES1" },
+				},
+			],
+			{ series: { generators: { p_max_pu: { "New wind": CELLS } } } },
+		);
+		await renderComponentGrid();
+		const dialog = await openSave();
+
+		// Act
+		await userEvent.click(
+			dialog.getByRole("button", { name: "Revert Generator New wind" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+		);
+		expect(
+			screen.queryByRole("region", { name: "Draft" }),
+		).not.toBeInTheDocument();
+	});
+
 	test("a save with components and no series edits sends the batch as JSON", async () => {
 		// Arrange
 		arrange(() => written());

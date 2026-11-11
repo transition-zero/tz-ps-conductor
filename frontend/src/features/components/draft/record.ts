@@ -245,9 +245,17 @@ export function followCreates(
 	}
 	const series = rekeyed(after.series, moves);
 	const values = after.values && rekeyed(after.values, moves);
-	return series === after.series && values === after.values
-		? after
-		: { ...after, series, ...(values === undefined ? {} : { values }) };
+	if (series === after.series && values === after.values) {
+		return after;
+	}
+	if (
+		after.entries.length === 0 &&
+		Object.keys(series).length === 0 &&
+		Object.keys(values ?? {}).length === 0
+	) {
+		return undefined;
+	}
+	return { ...after, series, ...(values === undefined ? {} : { values }) };
 }
 
 type ByComponent<T> = Record<string, Record<string, Record<string, T>>>;
@@ -335,7 +343,8 @@ function put<T>(byType: ByComponent<T>, at: ChangedSeries, value: T) {
 // or a whole series another tab changed while the save was in flight, still on the
 // base it was drafted on. Compared by value, since a record another tab wrote is read
 // back as new objects. A sent cell is kept while the whole series under it is, since
-// without it Re-apply would send the array's value there instead.
+// without it Re-apply would send the array's value there instead. What is kept of a
+// component the save renamed moves to its new name, since the old one is gone.
 export function withoutSaved(
 	current: DraftRecord | undefined,
 	saved: DraftRecord,
@@ -349,6 +358,12 @@ export function withoutSaved(
 	const entries = current.entries.filter(
 		(entry) => !sentEntries.has(JSON.stringify(entry)),
 	);
+	const sentUpdates: Draft = {
+		baseVersion: current.baseVersion,
+		entries: current.entries.filter(
+			(entry) => entry.op === "update" && !entries.includes(entry),
+		),
+	};
 	const series = seriesPart(current);
 	const changes: SeriesChanges = {};
 	const values: SeriesValues = {};
@@ -371,11 +386,15 @@ export function withoutSaved(
 	}
 	return recordOf(
 		{ baseVersion: current.baseVersion, entries },
-		series && {
-			baseVersion: series.baseVersion,
-			changes,
-			...(Object.keys(values).length > 0 ? { values } : {}),
-		},
+		series &&
+			seriesAfterBatch(
+				{
+					baseVersion: series.baseVersion,
+					changes,
+					...(Object.keys(values).length > 0 ? { values } : {}),
+				},
+				sentUpdates,
+			),
 	);
 }
 

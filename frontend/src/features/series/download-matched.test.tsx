@@ -12,7 +12,7 @@ import {
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { captureDownloads } from "#/test/download";
-import { storeDraft } from "#/test/draft";
+import { clearDraftFromAnotherTab, storeDraft } from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -247,6 +247,32 @@ test("with unsaved edits, Download CSV asks to save the draft first, then downlo
 	expect(patches[0]?.ifMatch).toBe('"v-7"');
 	expect(requests.map(({ body }) => body.version)).toEqual(["v-10"]);
 	expect(await downloads[0]?.text).toBe(WIDE_SERIES.csv);
+});
+
+test("the save before a download that another tab's save or discard empties stays closed after the next edit", async () => {
+	// Arrange
+	arrangeSet();
+	await renderSet();
+	await typeInto(0, "plain", "9");
+	await userEvent.click(await matchedButton());
+	await screen.findByRole("dialog", {
+		name: "Save the draft before downloading",
+	});
+	clearDraftFromAnotherTab();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await typeInto(1, "plain", "8");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("1", "plain"))).toHaveTextContent(
+			"8",
+		),
+	);
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 test("the save before a download saves the whole draft, components and series, as one version", async () => {

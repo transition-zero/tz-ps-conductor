@@ -33,10 +33,29 @@ export function storeDraftFromAnotherTab(
 	place: Stored = {},
 ) {
 	storeDraft(entries, { ...place, stamp: crypto.randomUUID() });
-	const channel = new BroadcastChannel("composer.drafts");
-	channel.postMessage(
-		draftKey(place.project ?? "Iberia 2035", place.network ?? "iberia-base"),
+	tellOtherTabs(place);
+}
+
+// As another tab's Save or Discard leaves it.
+export function clearDraftFromAnotherTab({
+	project = "Iberia 2035",
+	network = "iberia-base",
+}: Place = {}) {
+	storeInIndexedDb(
+		"composer",
+		DRAFT_STORE,
+		draftKey(project, network),
+		undefined,
 	);
+	tellOtherTabs({ project, network });
+}
+
+function tellOtherTabs({
+	project = "Iberia 2035",
+	network = "iberia-base",
+}: Place) {
+	const channel = new BroadcastChannel("composer.drafts");
+	channel.postMessage(draftKey(project, network));
 	channel.close();
 }
 
