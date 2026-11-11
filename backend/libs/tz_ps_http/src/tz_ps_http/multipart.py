@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from python_multipart.multipart import MultipartCallbacks
 
 FORM_MEDIA_TYPE = "multipart/form-data"
+MAX_LEADING_PART_BYTES = 16 * 1024**2
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,11 @@ class _LeadingAndStreamedReader(_FilePartReader):
     def on_part_data(self, data: bytes, start: int, end: int) -> None:
         if self.is_reading_leading:
             assert self.leading is not None
+            if len(self.leading) + (end - start) > MAX_LEADING_PART_BYTES:
+                _raise_invalid_body(
+                    ("body", self.leading_name),
+                    f"the {self.leading_name!r} part is larger than {MAX_LEADING_PART_BYTES} bytes",
+                )
             self.leading += data[start:end]
         else:
             super().on_part_data(data, start, end)
