@@ -78,7 +78,9 @@ from tz_ps_models.snapshot_weightings import (
     OBJECTIVE_WEIGHTING,
     PartYearInvestment,
     SnapshotWeightings,
+    WeightingProblem,
     build_full_snapshot_weightings,
+    list_declared_weighting_names,
     list_snapshot_weighting_problems,
     list_zero_objective_problems,
     normalise_snapshot_weightings,
@@ -769,13 +771,10 @@ class NetworkModel(NamedModel):
         """Replace every weighting: a name left out is 1 at every snapshot. A change drops
         the results. Raises InvalidSnapshotWeightingsError, changing nothing, for a name the
         framework does not declare, a count that is not the snapshot count, or a value
-        that is negative or not finite."""
-        given = {
-            name: tuple(float(value) for value in values) for name, values in weightings.items()
-        }
-        self._validate_snapshot_weightings(given)
+        that is not a number, is negative or is not finite."""
+        self._validate_snapshot_weightings(weightings)
         previous = self.snapshot_weightings
-        self.snapshot_weightings = given
+        self.snapshot_weightings = normalise_snapshot_weightings(weightings)
         if self.snapshot_weightings != previous:
             self.clear_results()
 
@@ -786,7 +785,7 @@ class NetworkModel(NamedModel):
         if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
             return None
         hours = sum(self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING])
-        if hours >= HOURS_IN_A_YEAR:
+        if hours >= HOURS_IN_A_YEAR or math.isclose(hours, HOURS_IN_A_YEAR):
             return None
         if all(component.find_value(INVESTMENT_COST) is None for component in self.components):
             return None
@@ -806,22 +805,30 @@ class NetworkModel(NamedModel):
         if problems := list_zero_objective_problems(objective, self.timesteps):
             raise InvalidSnapshotWeightingsError(problems)
 
+    def holds_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> bool:
+        """Whether ``set_snapshot_weightings`` would change nothing. A set it refuses is
+        never held."""
+        if self._list_snapshot_weighting_problems(weightings):
+            return False
+        return normalise_snapshot_weightings(weightings) == self.snapshot_weightings
+
     def _validate_snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
+        if problems := self._list_snapshot_weighting_problems(weightings):
+            raise InvalidSnapshotWeightingsError(problems)
+
+    def _list_snapshot_weighting_problems(
+        self, weightings: Mapping[str, Sequence[float]]
+    ) -> list[WeightingProblem]:
         framework = self._find_framework()
-        problems = list_snapshot_weighting_problems(
+        return list_snapshot_weighting_problems(
             weightings,
             framework_name=self.framework_name if framework is None else framework.name,
             declared=self._list_declared_weighting_names(),
             snapshot_count=len(self.timesteps),
         )
-        if problems:
-            raise InvalidSnapshotWeightingsError(problems)
 
-    def _list_declared_weighting_names(self) -> tuple[str, ...]:
-        framework = self._find_framework()
-        if framework is None:
-            return tuple(self.snapshot_weightings)
-        return framework.snapshot_weighting_names
+    def _list_declared_weighting_names(self) -> list[str]:
+        return list_declared_weighting_names(self.framework_name, self.snapshot_weightings)
 
     def _find_framework(self) -> Framework | None:
         if not Framework.is_registered(self.framework_name):

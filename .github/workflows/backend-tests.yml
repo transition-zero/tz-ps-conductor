@@ -2,7 +2,7 @@ name: Backend tests
 
 # The backend's tests on one platform, once per Python the caller names: the unit suites
 # in two parts of two shards each, and the acceptance scenarios with git and SQLite and, on Linux, with
-# PostgreSQL. backend.yml calls it for a pull request and a push to main, and
+# PostgreSQL and through the Python API. backend.yml calls it for a pull request and a push to main, and
 # nightly-release.yml for the nightly, so the two cannot drift apart.
 #
 # The Calliope tests run in a shard of their own, `calliope`, and only on the
@@ -144,6 +144,40 @@ jobs:
           ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
           ${{ runner.os == 'Linux' && '--cov' || '' }}
 
+  # The tests/acceptance scenarios again, through the Python API rather than HTTP, on
+  # Linux only. A scenario runs under both unless it is tagged `@http_only` or
+  # `@python_only`.
+  bdd-python:
+    if: inputs.os == 'ubuntu-latest'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      ACCEPTANCE_PROTOCOL: python
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.pythons) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          --no-install-package calliope
+
+      - name: Test
+        run: uv run pytest tests/acceptance -m "not calliope" -n logical --durations=30
+
   # The acceptance scenarios again, with PostgreSQL as the default and the versioned
   # warehouse, on Linux only. A scenario that fails here only until a later part of the
   # PostgreSQL warehouse lands is listed in backend/tests/postgresql_expected_failures.txt.
@@ -177,7 +211,8 @@ jobs:
 
       - name: Test
         run: >-
-          uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n logical --durations=30
+          uv run pytest tests/test_features.py tests/acceptance --versioned-warehouse=postgresql -n logical
+          --durations=30
           --shard=${{ matrix.shard }}
           ${{ matrix.python != inputs.calliope_python && '-m "not calliope"' || '' }}
 

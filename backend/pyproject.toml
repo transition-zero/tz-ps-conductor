@@ -466,7 +466,6 @@ source = [
     "tz_ps_workflow",
 ]
 branch = true
-# Each acceptance server writes a data file of its own, which pytest-cov combines.
 parallel = true
 # On Python 3.14 coverage.py defaults to sys.monitoring, whose Python callbacks analyse
 # each new code object as it first runs. tracemalloc counts that, so a memory test's
