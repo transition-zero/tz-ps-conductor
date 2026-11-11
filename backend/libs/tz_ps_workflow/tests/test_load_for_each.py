@@ -237,10 +237,13 @@ _REFUSED: dict[str, _Edit] = {
         _FOR_EACH,
         _FOR_EACH.replace("items=years_of_base_output", "values=years_of_base_output"),
         "for_each(",
-        "items=",
+        "for_each takes items=",
     ),
     "a loop with no start": _Edit(
-        _FOR_EACH, _FOR_EACH.replace("        start=load_output,\n", ""), "for_each(", "start="
+        _FOR_EACH,
+        _FOR_EACH.replace("        start=load_output,\n", ""),
+        "for_each(",
+        "for_each takes start=",
     ),
     "the item outside a pass": _Edit(
         _FOR_EACH,

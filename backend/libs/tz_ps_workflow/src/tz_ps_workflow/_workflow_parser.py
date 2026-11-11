@@ -81,7 +81,8 @@ class _BodyParse:
             workflow.statements.append(parse_statement(statement, BlockContext(names, passes)))
 
     def _parse_pass(self, function: ast.FunctionDef, passes: PassNames) -> None:
-        if passes.add_read(function, self.source) == FOR_EACH:
+        passes.add_read(function, self.source)
+        if passes.get_loop(function.name) == FOR_EACH:
             self._parse_for_each_pass(function, passes)
         else:
             self._parse_loop_until_pass(function, passes)

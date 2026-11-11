@@ -44,14 +44,15 @@ class PassNames:
             )
         self.named[node.id] = loop
 
-    def add_read(self, function: ast.FunctionDef, source: Source) -> ImportedName:
-        """Answers the function that the loop which names this pass function calls."""
+    def add_read(self, function: ast.FunctionDef, source: Source) -> None:
         if function.name not in self.named or function.name in self.read:
             raise source.build_refusal(
                 function, f"no loop before {function.name} names it as its pass function"
             )
         self.read.add(function.name)
-        return self.named[function.name]
+
+    def get_loop(self, pass_name: str) -> ImportedName:
+        return self.named[pass_name]
 
 
 @dataclass(frozen=True)
@@ -210,16 +211,22 @@ def _parse_for_each_call(node: ast.Call, context: BlockContext) -> ParsedForEach
     _validate_step_keywords(node, names)
     loop_id = _parse_loop_id(node, names)
     pass_name = _parse_pass_name(node, loop_id, context, FOR_EACH)
-    start = parse_value(_get_keyword_value(node, "start", names), names)
-    items = parse_value(_get_keyword_value(node, "items", names), names)
+    start = parse_value(_get_keyword_value(node, FOR_EACH, "start", names), names)
+    items = parse_value(_get_keyword_value(node, FOR_EACH, "items", names), names)
     return ParsedForEach(node, loop_id, pass_name, start, items)
 
 
-def _get_keyword_value(node: ast.Call, name: str, names: FunctionNames) -> ast.expr:
-    given = next((keyword.value for keyword in node.keywords if keyword.arg == name), None)
+def _get_keyword_value(
+    node: ast.Call, loop: ImportedName, name: str, names: FunctionNames
+) -> ast.expr:
+    given = _find_keyword_value(node, name)
     if given is None:
-        raise names.build_refusal(node, f"for_each takes {name}=")
+        raise names.build_refusal(node, f"{loop.name} takes {name}=")
     return given
+
+
+def _find_keyword_value(node: ast.Call, name: str) -> ast.expr | None:
+    return next((keyword.value for keyword in node.keywords if keyword.arg == name), None)
 
 
 def _parse_loop_id(node: ast.Call, names: FunctionNames) -> str:
@@ -241,11 +248,8 @@ def _parse_pass_name(
 
 
 def _parse_loop_limit(node: ast.Call, names: FunctionNames) -> tuple[object, OnLimit]:
-    keywords = {keyword.arg: keyword.value for keyword in node.keywords}
-    if "max_passes" not in keywords:
-        raise names.build_refusal(node, "loop_until takes max_passes=")
-    max_passes = parse_value(keywords["max_passes"], names)
-    on_limit = keywords.get("on_limit")
+    max_passes = parse_value(_get_keyword_value(node, LOOP_UNTIL, "max_passes", names), names)
+    on_limit = _find_keyword_value(node, "on_limit")
     limit = OnLimit.STOP if on_limit is None else parse_value(on_limit, names)
     return max_passes, cast(OnLimit, limit)
 
