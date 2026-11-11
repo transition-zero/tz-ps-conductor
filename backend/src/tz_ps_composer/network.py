@@ -33,6 +33,9 @@ from tz_ps_models import (
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
+    MethodAvailability,
+    MethodNotApplicableError,
+    MethodPrecondition,
     NetworkFileWarning,
     NetworkModel,
     NetworkRef,
@@ -42,6 +45,7 @@ from tz_ps_models import (
     PartYearInvestmentWarning,
     ReferenceStrength,
     Referrer,
+    RunMethod,
     StoredVersionInput,
     UnknownFrameworkError,
     UnresolvedReference,
@@ -55,6 +59,7 @@ from tz_ps_models import (
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.constraints import normalise_constraints
 from tz_ps_models.derived_values import normalise_derived_values
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
 from tz_ps_models.values import (
@@ -387,6 +392,16 @@ class Network:
         if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
             return True
         return project.has_results(self.name, parent_version_id=info.version_id)
+
+    def list_method_availability(self) -> list[MethodAvailability]:
+        """Whether each method the framework declares can run on the version this network
+        holds, in the framework's order. A network with unsaved edits holds no results,
+        because a solve first saves a version that holds none."""
+        framework = get_framework_or_fallback(self.framework_name)
+        met: dict[MethodPrecondition, bool] = {}
+        return [
+            self._build_method_availability(framework, method, met) for method in framework.methods
+        ]
 
     @property
     def objective(self) -> float:
@@ -1173,6 +1188,7 @@ class Network:
     def solve(
         self,
         *,
+        method: str | None = None,
         params: Mapping[str, JsonValue] | None = None,
         runner: Runner | None = None,
         idempotency_key: str | None = None,
@@ -1186,10 +1202,13 @@ class Network:
         instead of solving again; unlike a solve failure it does raise,
         IdempotencyConflictError, when the key was used for another request. It also
         validates the network before anything is submitted, so a problem
-        ``validate`` reports raises InvalidNetworkValuesError, and checks ``params``
-        against the framework's solve options, raising InvalidSolveParamsError. An
+        ``validate`` reports raises InvalidNetworkValuesError, checks ``method`` against
+        the framework's methods, raising UnknownMethodError, and checks ``params``
+        against that method's options, raising InvalidSolveParamsError, and checks that
+        the version it solves meets the method's preconditions, raising
+        MethodNotApplicableError. No ``method`` is the framework's default method. An
         objective weighting of 0 at any snapshot raises InvalidSnapshotWeightingsError."""
-        self._validate_solve(params, runner)
+        resolved_method = self._validate_solve(method, params, runner)
         if self.has_unsaved_changes:
             self._save_before_solving()
         resolved = runner or get_runner()
@@ -1197,6 +1216,7 @@ class Network:
             input=StoredVersionInput(network=self._build_network_ref()),
             target=NewVersionTarget(),
             solve_params=params or {},
+            method=resolved_method,
         )
         run_id = resolved.solve(request, idempotency_key=idempotency_key)
         return SolveRun(run_id, resolved)
@@ -1212,13 +1232,14 @@ class Network:
         """Writes the network to ``input``, solves it into ``target`` with the shared runner,
         and saves no version. It checks the network and ``params`` as ``solve`` does, before
         it writes anything."""
-        self._validate_solve(params, None)
+        method = self._validate_solve(None, params, None)
         self.write_handover(input)
         runner = get_runner()
         request = RunRequest(
             input=HandoverInput(framework=self.framework_name, keys=input),
             target=HandoverTarget(keys=target),
             solve_params=params or {},
+            method=method,
         )
         return SolveRun(runner.solve(request, idempotency_key=idempotency_key), runner)
 
@@ -1234,13 +1255,42 @@ class Network:
         return cls._build_around(read_network_handover(handover, _read_duckdb_limits()))
 
     def _validate_solve(
-        self, params: Mapping[str, JsonValue] | None, runner: Runner | None
-    ) -> None:
+        self,
+        method: str | None,
+        params: Mapping[str, JsonValue] | None,
+        runner: Runner | None,
+    ) -> str:
+        """The method the solve runs."""
         self.validate()
         self._model.validate_objective_weighting()
+        framework = get_framework_or_fallback(self.framework_name)
+        resolved = framework.default_method if method is None else method
+        found = framework.get_method(resolved)
         if params:
-            options = (runner or get_runner()).build_solve_options(self.framework_name)
+            options = (runner or get_runner()).build_method_options(self.framework_name, resolved)
             options.validate_params(params)
+        availability = self._build_method_availability(framework, found, {})
+        if availability.reason is not None:
+            raise MethodNotApplicableError(resolved, availability.reason)
+        return resolved
+
+    def _build_method_availability(
+        self,
+        framework: Framework,
+        method: RunMethod,
+        met: dict[MethodPrecondition, bool],
+    ) -> MethodAvailability:
+        for precondition in method.preconditions:
+            if precondition not in met:
+                met[precondition] = self._is_precondition_met(framework, precondition)
+            if not met[precondition]:
+                return MethodAvailability(method=method.name, reason=precondition)
+        return MethodAvailability(method=method.name)
+
+    def _is_precondition_met(self, framework: Framework, precondition: MethodPrecondition) -> bool:
+        if precondition is MethodPrecondition.HAS_RESULTS:
+            return not self.has_unsaved_changes and self.has_results()
+        return framework.is_precondition_met(precondition, self._model)
 
     def _has_unsaved_edits(self) -> bool:
         return self.version is None or self._model.hash_content() != self._saved_digest

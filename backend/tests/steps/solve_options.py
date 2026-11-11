@@ -75,7 +75,7 @@ def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
 
 @then(
     parsers.parse(
-        'option "{name}" offers simplex, ipm and pdlp, the methods the locked HiGHS accepts, '
+        'option "{name}" offers simplex, ipm and pdlp, the algorithms the locked HiGHS accepts, '
         'and applies only when "{condition}" is "{value}"'
     )
 )
