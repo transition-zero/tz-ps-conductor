@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-import shutil
 import subprocess
 import zipfile
 from enum import StrEnum
 from pathlib import Path
 
-from embedded_postgres._commands import POSTGRES_BIN_PATH
-from sqlalchemy.engine import make_url
 from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_testing.paths import BACKEND
+from tz_ps_testing.postgresql import build_libpq_url, get_server_program
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "before_snapshot_weightings"
 PROJECT = "before-weightings"
@@ -52,12 +50,9 @@ def write_warehouse_from_before(
 
 
 def _write_dump_into_database(url: str) -> None:
-    psql = shutil.which("psql", path=str(POSTGRES_BIN_PATH))
-    if psql is None:
-        raise FileNotFoundError(f"no psql in {POSTGRES_BIN_PATH}")
     subprocess.run(
-        [psql, "--quiet", "--set=ON_ERROR_STOP=1", f"--file={FIXTURES / 'postgresql.sql'}"]
-        + [make_url(url).set(drivername="postgresql").render_as_string(False)],
+        [get_server_program("psql"), "--quiet", "--set=ON_ERROR_STOP=1"]
+        + [f"--file={FIXTURES / 'postgresql.sql'}", build_libpq_url(url)],
         check=True,
         capture_output=True,
     )
