@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
+from tz_ps_testing.paths import BACKEND
 
-_SERVE = Path(__file__).resolve().parents[1] / "scripts" / "serve.sh"
+_SERVE = BACKEND / "scripts" / "serve.sh"
 _WAREHOUSE_URL = "postgresql+asyncpg://composer@db-host/composer"
 
 pytestmark = pytest.mark.skipif(
