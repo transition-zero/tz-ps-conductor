@@ -119,6 +119,7 @@ export function NamesField({
 					value={first.text}
 					onChange={(event) => onChange(0, event.target.value)}
 					onPaste={paste(0)}
+					aria-required
 					className="h-7"
 				/>
 			</SheetRow>
@@ -150,6 +151,7 @@ export function NamesField({
 						<RemovableInput
 							id={inputId(entry)}
 							aria-label={`Name ${index + 1}`}
+							aria-required
 							value={entry.text}
 							onChange={(event) => onChange(index, event.target.value)}
 							onKeyDown={onKeyDown}

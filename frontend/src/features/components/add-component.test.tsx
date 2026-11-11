@@ -588,6 +588,42 @@ test("a required reference with two names to take is left empty", async () => {
 	);
 });
 
+test("the sheet tells assistive technology which fields are required", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus" })).toBeRequired();
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).not.toBeRequired();
+});
+
+test("each name's own value of a required field is required", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Add another name" }),
+	);
+	await typeInto(sheet, "Name 1", "a");
+	await typeInto(sheet, "Name 2", "b");
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Separate values for Bus" }),
+	);
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Name 1" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus for a" })).toBeRequired();
+	expect(sheet.getByRole("combobox", { name: "Bus for b" })).toBeRequired();
+});
+
 test("saving sends the create with only the fields set", async () => {
 	// Arrange
 	const sent = arrange();

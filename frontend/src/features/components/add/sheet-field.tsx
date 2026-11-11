@@ -193,6 +193,7 @@ function CellControl({
 	"aria-describedby"?: string;
 }) {
 	const { text, onText } = cell;
+	const required = field.required === true;
 	if (targets.length > 0) {
 		return (
 			<ReferenceInput
@@ -203,6 +204,7 @@ function CellControl({
 				targets={targets}
 				text={text}
 				invalid={invalid}
+				required={required}
 				describedBy={describedBy}
 				className={className}
 				onText={onText}
@@ -220,7 +222,8 @@ function CellControl({
 					name={label ?? field.display_name}
 					value={text === "" ? null : text === "true"}
 					fallback={asBool(field.default)}
-					resettable={field.required !== true}
+					resettable={!required}
+					required={required}
 					invalid={invalid}
 					describedBy={describedBy}
 					onChange={(value) => onText(value === null ? "" : String(value))}
@@ -236,6 +239,7 @@ function CellControl({
 				value={text}
 				placeholder={defaultPlaceholder(field)}
 				aria-invalid={invalid}
+				aria-required={required || undefined}
 				aria-describedby={describedBy}
 				className="h-full"
 				onChange={(event) => onText(event.target.value)}
@@ -377,6 +381,7 @@ function ReferenceInput({
 	targets,
 	text,
 	invalid,
+	required,
 	describedBy,
 	className,
 	onText,
@@ -391,6 +396,7 @@ function ReferenceInput({
 	targets: readonly ReferenceTarget[];
 	text: string;
 	invalid: boolean | undefined;
+	required: boolean;
 	describedBy: string | undefined;
 	className: string | undefined;
 	onText: (text: string) => void;
@@ -460,6 +466,7 @@ function ReferenceInput({
 				role="combobox"
 				aria-label={label}
 				aria-invalid={invalid}
+				aria-required={required || undefined}
 				aria-describedby={describedBy}
 				render={
 					<Button
