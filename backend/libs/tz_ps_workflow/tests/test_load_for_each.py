@@ -33,36 +33,38 @@ _FOR_EACH = """\
 """
 _RETURN = "    return grow_load_output\n"
 
-# The hand edit of the design: the load of 2032 alone rises. The design names the condition and
-# its step with one id, and the builder refuses that, so the condition here is 'if-2032'.
+# The hand edit of the design: the load of the 2032 solve alone rises.
 _RAISE_2032 = (
     (
         f"{_PASS_HEAD}{_CUT_YEAR}",
-        f"{_PASS_HEAD}"
+        f"{_PASS_HEAD}{_CUT_YEAR}"
         "    if loop_item == 2032:\n"
         "        if_2032_output = update_component(\n"
-        "            loop_input,\n"
+        "            cut_year_output,\n"
         '            "Load",\n'
         '            "demand",\n'
         "            p_set=Scale(1.2),\n"
         '            id="raise-2032",\n'
         "        )\n"
         "    else:\n"
-        "        if_2032_output = loop_input\n"
-        '    cut_year_output = slice_year(if_2032_output, year=loop_item, id="cut-year")\n',
+        "        if_2032_output = cut_year_output\n",
+    ),
+    (
+        '    solve_output = solve(cut_year_output, id="solve")\n',
+        '    solve_output = solve(if_2032_output, id="solve")\n',
     ),
 )
 
 
 def _build_raised_2032(year_steps: types.ModuleType) -> Workflow:
     raise_2032 = Branch().add_step(
-        "raise-2032", update_component, LoopInput(), "Load", "demand", p_set=Scale(1.2)
+        "raise-2032", update_component, Output("cut-year"), "Load", "demand", p_set=Scale(1.2)
     )
     body = (
         LoopBody()
+        .add_step("cut-year", year_steps.slice_year, LoopInput(), year=LoopItem())
         .add_condition("if-2032", Equal(LoopItem(), 2032), then=raise_2032, otherwise=Branch())
-        .add_step("cut-year", year_steps.slice_year, Output("if-2032"), year=LoopItem())
-        .add_step("solve", solve)
+        .add_step("solve", solve, Output("if-2032"))
         .add_step(
             "carry",
             year_steps.add_built_assets,
