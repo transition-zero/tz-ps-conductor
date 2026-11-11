@@ -124,7 +124,8 @@ class WeightingSummary:
 class ComparedWeighting:
     name: str
     changed: bool
-    """Whether any value differs, which the summaries may not show."""
+    """Whether a snapshot both versions hold has a different value in each, which the
+    summaries may not show."""
 
     from_summary: WeightingSummary
     to_summary: WeightingSummary
@@ -192,9 +193,7 @@ def build_version_comparison(before: NetworkDocument, after: NetworkDocument) ->
         derived_values=_build_derived_value_comparison(
             before.record.derived_values, after.record.derived_values
         ),
-        snapshot_weightings=_build_snapshot_weightings_comparison(
-            _build_full_weightings(before), _build_full_weightings(after)
-        ),
+        snapshot_weightings=_build_snapshot_weightings_comparison(before, after),
     )
 
 
@@ -206,20 +205,42 @@ def _build_full_weightings(stored: NetworkDocument) -> SnapshotWeightings:
 
 
 def _build_snapshot_weightings_comparison(
-    before: SnapshotWeightings, after: SnapshotWeightings
+    before: NetworkDocument, after: NetworkDocument
 ) -> SnapshotWeightingsComparison:
-    names = [*before, *(name for name in after if name not in before)]
+    before_held = _build_full_weightings(before)
+    after_held = _build_full_weightings(after)
+    names = [*before_held, *(name for name in after_held if name not in before_held)]
     return SnapshotWeightingsComparison(
         tuple(
             ComparedWeighting(
                 name=name,
-                changed=before.get(name) != after.get(name),
-                from_summary=_build_weighting_summary(before.get(name, ())),
-                to_summary=_build_weighting_summary(after.get(name, ())),
+                changed=_has_changed_at_a_kept_snapshot(
+                    _build_values_by_label(before, before_held.get(name)),
+                    _build_values_by_label(after, after_held.get(name)),
+                ),
+                from_summary=_build_weighting_summary(before_held.get(name, ())),
+                to_summary=_build_weighting_summary(after_held.get(name, ())),
             )
             for name in names
         )
     )
+
+
+def _build_values_by_label(
+    stored: NetworkDocument, values: tuple[float, ...] | None
+) -> dict[str, float] | None:
+    if values is None:
+        return None
+    return dict(zip(stored.record.timesteps, values, strict=True))
+
+
+def _has_changed_at_a_kept_snapshot(
+    before: Mapping[str, float] | None, after: Mapping[str, float] | None
+) -> bool:
+    """Compared by label, so a change to the axis alone changes no weighting."""
+    if before is None or after is None:
+        return before is not after
+    return any(before[label] != value for label, value in after.items() if label in before)
 
 
 def _build_weighting_summary(values: tuple[float, ...]) -> WeightingSummary:
