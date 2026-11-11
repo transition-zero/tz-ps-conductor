@@ -10,29 +10,33 @@ comments and docstrings. `.github/CLAUDE.md` holds the rules every workflow foll
 
 ## Design and code
 
-Two sources, and neither is ported. **This tree looks and behaves exactly as the design
-prototype does in the browser, and is built as `frontend/` is built.** A screen copied
-from either one is wrong: the prototype's code has no architecture, and `frontend/`'s
-screens are the old design.
+**"The design" is the redesign's high-fidelity prototype:** a separate app our designer
+built in place of static screens, because the app's interactions are too many and too
+involved to draw. Each epic names where it runs and the files that draw its screens; its
+numbered `D123` comments carry the designer's reasoning. "Match the design" means match
+what it renders in the browser.
 
-- **The prototype decides what the user sees and does:** layout, spacing, type, colour,
-  motion, copy, which control a choice uses, and how a flow moves. Match its rendered
-  output, not a likeness of it. Each epic names where it runs and the files that draw its
-  screens; its numbered `D123` comments carry the designer's reasoning.
-- **Read the prototype's source as a spec.** Take exact values from it (sizes, radii,
+**This tree looks and behaves exactly as the design does, and is built as `frontend/` is
+built.** Neither is ported: the design's code has no architecture, and `frontend/`'s
+screens are the old look.
+
+- **The design decides what the user sees and does:** layout, spacing, type, colour,
+  motion, copy, which control a choice uses, and how a flow moves. Match it, not a
+  likeness of it.
+- **Read the design's source as a spec.** Take exact values from it (sizes, radii,
   colours, timings, copy, the structure a screen renders), then rebuild the screen with
   this tree's primitives, tokens, Lingui and layers. No file, component, hook, state
   shape or dependency comes over.
-- **The prototype draws several designs behind switches in its `src/lib/style-lab.ts`.**
-  The design is the value that file defaults to. An option its help text calls archived
-  or "Was:", and a component's fallback branch, are not.
+- **Some screens have alternatives behind switches in the design's
+  `src/lib/style-lab.ts`.** The one that file defaults to is the design. An option its
+  help text calls archived or "Was:", and a component's fallback branch, are not.
 - **`frontend/` decides how the code is built and what a feature can do:** routes, state,
   data fetching, forms, validation, errors and tests, and every option and state the API
   offers there. Never how it looks.
-- **Before building a screen, list both:** what the prototype draws, and what `frontend/`
-  and the API can do there. Each thing `frontend/` can do that the prototype draws
-  nothing for is drawn in the prototype's own patterns (its dialogs, rows and fields) and
-  recorded as a decision in the PR. The epic's Design changes name most of them.
+- **Before building a screen, list both:** what the design draws, and what `frontend/`
+  and the API can do there. Each thing `frontend/` can do that the design draws nothing
+  for is drawn in the design's own patterns (its dialogs, rows and fields) and recorded
+  as a decision in the PR. The epic's Design changes name most of them.
 
 ## Setting things up
 
@@ -182,7 +186,7 @@ is the exception to flat directories under `src/components`.
 
 ## Text and formatting
 
-The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
+Its spec is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 
 - **Every user-facing string goes through Lingui,** attributes included: `` t`Run solve` ``
   from `useLingui()` in `@lingui/react/macro`. `<Trans>` only where the message holds
@@ -210,9 +214,9 @@ The design is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 
 ## Pull requests
 
-**A PR that changes what the app looks like proves it matches the prototype before it
-leaves draft.** For each affected screen and state, it embeds the prototype and this
-tree side by side, light and dark, at 1440x900, and lists every difference between them.
+**A PR that changes what the app looks like proves it matches the design before it
+leaves draft.** For each affected screen and state, it embeds the design and this tree
+side by side, light and dark, at 1440x900, and lists every difference between them.
 Each difference is fixed, or is a Design change the epic or the PR's decisions name.
 These stand in for Playwright screenshot baselines, which `frontend-next/e2e` does not
 keep.
