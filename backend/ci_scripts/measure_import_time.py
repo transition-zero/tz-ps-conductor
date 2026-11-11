@@ -65,6 +65,7 @@ from tz_ps_composer.network import Network
 from tz_ps_composer.network_file_formats import get_network_file_reader
 
 _FRAMEWORK = "pypsa"
+_FORMAT = "pypsa-netcdf"
 _PROJECT = "acme"
 _HOURS_IN_A_YEAR = 8_760
 _DEFAULT_GENERATOR_COUNT = 40_000
@@ -445,7 +446,7 @@ def _time_import_job(client: httpx.Client, file: Path, name: str) -> JobTime:
     with file.open("rb") as content:
         response = client.post(
             f"/projects/{_PROJECT}/networks:import",
-            params={"name": name, "framework": _FRAMEWORK},
+            params={"name": name, "format": _FORMAT},
             files={"file": (file.name, content, "application/octet-stream")},
         )
     response.raise_for_status()

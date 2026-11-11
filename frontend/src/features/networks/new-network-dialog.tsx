@@ -72,6 +72,7 @@ import {
 	freshNetworkNames,
 	importFailureWords,
 	lostImportWords,
+	netcdfFormat,
 	preselectFramework,
 	settleImport,
 	stemName,
@@ -399,7 +400,7 @@ function NewNetworkForm({
 				data: { file },
 				params: {
 					name: value.name.trim(),
-					framework: value.framework,
+					format: netcdfFormat(value.framework),
 					...(description !== "" ? { description } : {}),
 				},
 			});

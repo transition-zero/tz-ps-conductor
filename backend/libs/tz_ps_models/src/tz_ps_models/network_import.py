@@ -139,6 +139,7 @@ class ImportRequest(BaseModel):
     project: StorableText
     name: StorableText
     framework: StorableText
+    format: StorableText
     file_name: StorableText
     staged_file: StorableText
     title: StorableText | None = None

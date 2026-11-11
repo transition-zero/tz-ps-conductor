@@ -55,6 +55,7 @@ from tz_ps_composer.errors import (
     StorageRootInUseError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnknownFileFormatError,
     UnsupportedImportFileError,
 )
 from tz_ps_composer.import_staging import ImportStagingSpace
@@ -101,6 +102,7 @@ __all__ = [
     "ComposerError",
     "DuplicateComponentError",
     "FileTooLargeError",
+    "UnknownFileFormatError",
     "UnsupportedImportFileError",
     "Inconsistency",
     "InvalidComponentAttributesError",

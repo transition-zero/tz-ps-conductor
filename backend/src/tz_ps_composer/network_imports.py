@@ -15,16 +15,15 @@ from tz_ps_models import (
     NetworkFileWarning,
     NetworkImport,
     NetworkKey,
-    UnknownFrameworkError,
     VersionId,
 )
-from tz_ps_ports import ImportExecutor, NetworkLoadError
+from tz_ps_ports import ImportExecutor, NetworkFileFormat, NetworkLoadError
 
 from tz_ps_composer.dependencies import get_network_file_formats
 from tz_ps_composer.errors import UnsupportedImportFileError
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
-from tz_ps_composer.network_file_formats import can_import_over_http, is_of_framework
+from tz_ps_composer.network_file_formats import get_importable_format
 from tz_ps_composer.project import ProjectFactory
 
 logger = logging.getLogger(__name__)
@@ -60,18 +59,18 @@ class NetworkImports:
         name: str,
         chunks: Iterable[bytes],
         *,
-        framework: str,
+        file_format: str,
         file_name: str,
         max_bytes: int,
         title: str | None = None,
         description: str | None = None,
     ) -> NetworkImport:
-        """Refuses what can be refused before a byte is staged: a YAML file, a missing
-        project, a name the project holds, and a framework with no registration or no file
-        reader. The name is checked again when the import runs, since another write may
-        take it."""
+        """Refuses what can be refused before a byte is staged: a YAML file, a format the
+        server cannot import over HTTP, a format whose framework has no registration, a
+        missing project and a name the project holds. The name is checked again when the
+        import runs, since another write may take it."""
         _validate_importable_file_name(file_name)
-        _validate_importable_framework(framework)
+        importable = _find_importable_format(file_format)
         owner = self.projects.get(project)
         if owner.has_network(name):
             raise NetworkAlreadyExistsError(NetworkKey(project=owner.name, name=name))
@@ -80,7 +79,8 @@ class NetworkImports:
             request = ImportRequest(
                 project=owner.name,
                 name=name,
-                framework=framework,
+                framework=importable.framework,
+                format=importable.format,
                 # Splits on both separators, for a client that sends the whole path.
                 file_name=PureWindowsPath(file_name).name,
                 staged_file=staged_file,
@@ -161,13 +161,10 @@ def _validate_importable_file_name(file_name: str) -> None:
         raise UnsupportedImportFileError(PureWindowsPath(file_name).name)
 
 
-def _validate_importable_framework(framework: str) -> None:
-    Framework.validate_framework_name(framework)
-    if not any(
-        can_import_over_http(file_format) and is_of_framework(file_format, framework)
-        for file_format in get_network_file_formats()
-    ):
-        raise UnknownFrameworkError(f"framework {framework!r} has no file reader installed")
+def _find_importable_format(file_format: str) -> NetworkFileFormat:
+    importable = get_importable_format(get_network_file_formats(), file_format)
+    Framework.validate_framework_name(importable.framework)
+    return importable
 
 
 def _build_failure(

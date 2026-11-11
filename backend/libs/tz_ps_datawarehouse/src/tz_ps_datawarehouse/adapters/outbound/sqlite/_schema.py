@@ -127,6 +127,7 @@ IMPORTS = Table(
     Column("project", String, nullable=False),
     Column("network_name", String, nullable=False),
     Column("framework", String, nullable=False),
+    Column("format", String, nullable=False),
     Column("file_name", String, nullable=False),
     Column("staged_file", String, nullable=False),
     Column("title", String, nullable=True),

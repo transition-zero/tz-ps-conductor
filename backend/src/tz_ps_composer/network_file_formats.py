@@ -14,6 +14,8 @@ from tz_ps_ports import (
     NetworkLoadError,
 )
 
+from tz_ps_composer.errors import UnknownFileFormatError
+
 logger = logging.getLogger(__name__)
 
 
@@ -59,6 +61,15 @@ def _list_mistyped_attributes(advertised: NetworkFileFormat) -> list[str]:
 
 def can_import_over_http(file_format: NetworkFileFormat) -> bool:
     return isinstance(file_format, NetworkFileReader) and file_format.is_self_contained
+
+
+def get_importable_format(formats: Iterable[NetworkFileFormat], slug: str) -> NetworkFileFormat:
+    """Raises ``UnknownFileFormatError`` for a slug that no format the server can import over
+    HTTP has, so a format left out of ``network_files`` is refused as unknown."""
+    for found in formats:
+        if found.format == slug and can_import_over_http(found):
+            return found
+    raise UnknownFileFormatError(slug)
 
 
 def can_export(file_format: NetworkFileFormat) -> bool:

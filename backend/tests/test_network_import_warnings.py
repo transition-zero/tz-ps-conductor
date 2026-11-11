@@ -51,7 +51,12 @@ class _Project:
 
 def _build_imports(read_file: Any) -> NetworkImports:
     request = ImportRequest(
-        project="acme", name="iberia", framework="pypsa", file_name="f.nc", staged_file="s"
+        project="acme",
+        name="iberia",
+        framework="PyPSA",
+        format="pypsa-netcdf",
+        file_name="f.nc",
+        staged_file="s",
     )
     store = SimpleNamespace(get=lambda _: SimpleNamespace(request=request))
     staging = SimpleNamespace(build_path=lambda _: Path("s"))
@@ -212,7 +217,8 @@ class _Requests:
         self._by_id[import_id] = ImportRequest(
             project="acme",
             name=network,
-            framework="pypsa",
+            framework="PyPSA",
+            format="pypsa-netcdf",
             file_name=file_name,
             staged_file=staged_file,
         )

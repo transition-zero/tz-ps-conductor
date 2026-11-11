@@ -61,6 +61,7 @@ def _build_request(row: Row[Any]) -> ImportRequest:
         project=row.project,
         name=row.network_name,
         framework=row.framework,
+        format=row.format,
         file_name=row.file_name,
         staged_file=row.staged_file,
         title=row.title,

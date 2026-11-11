@@ -30,7 +30,7 @@ def test_a_request_refused_after_its_file_is_staged_leaves_no_file_staged(
             "acme",
             "iberia",
             [b"netcdf"],
-            framework="pypsa",
+            file_format="pypsa-netcdf",
             file_name="iberia.nc",
             max_bytes=1024,
             title="2030\x00",

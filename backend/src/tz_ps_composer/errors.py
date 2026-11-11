@@ -130,6 +130,12 @@ class UnsupportedImportFileError(ComposerError):
         self.file_name = file_name
 
 
+class UnknownFileFormatError(ComposerError):
+    def __init__(self, file_format: str) -> None:
+        super().__init__(f"this server cannot import network files in the format {file_format!r}")
+        self.file_format = file_format
+
+
 class FileTooLargeError(ComposerError):
     def __init__(self, max_bytes: int) -> None:
         super().__init__(f"the file is larger than the {max_bytes} bytes an import takes")

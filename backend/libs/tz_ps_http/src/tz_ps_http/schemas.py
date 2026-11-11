@@ -921,6 +921,7 @@ class NetworkImport(BaseModel):
     project: str
     name: str
     framework: str
+    format: str
     file_name: str
     submitted_at: datetime
     started_at: datetime | None = None

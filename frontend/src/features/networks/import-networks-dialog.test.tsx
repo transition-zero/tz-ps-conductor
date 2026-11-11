@@ -585,13 +585,16 @@ function arrangeUploads(
 ) {
 	const sent: string[] = [];
 	const named: string[] = [];
+	const formats: (string | null)[] = [];
 	const held: (() => void)[] = [];
 	server.use(
 		http.post("*/projects/:project/networks:import", async ({ request }) => {
 			const body = await request.text();
 			sent.push(/name="file"; filename="([^"]*)"/.exec(body)?.[1] ?? "");
-			const name = new URL(request.url).searchParams.get("name") ?? "";
+			const query = new URL(request.url).searchParams;
+			const name = query.get("name") ?? "";
 			named.push(name);
+			formats.push(query.get("format"));
 			const n = sent.length;
 			await new Promise<void>((resolve) => held.push(resolve));
 			return (
@@ -610,6 +613,7 @@ function arrangeUploads(
 	return {
 		sent,
 		named,
+		formats,
 		letThrough: async (count: number) => {
 			await waitFor(() => expect(sent).toHaveLength(count));
 			held[count - 1]?.();
@@ -721,6 +725,23 @@ test("the files upload one at a time, in the order of the list, and the networks
 	);
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 	expect(toasts()).toHaveLength(0);
+});
+
+test("each file uploads in the NetCDF format of the chosen framework", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const uploads = arrangeUploads(succeeded);
+	await importFolder(
+		directory("scenarios", [fakeFile("low.nc"), fakeFile("high.nc")]),
+	);
+
+	// Act
+	await userEvent.click(importButton());
+	await uploads.letThrough(1);
+	await uploads.letThrough(2);
+
+	// Assert
+	expect(uploads.formats).toEqual(["pypsa-netcdf", "pypsa-netcdf"]);
 });
 
 test("an imported row offers Open while the rest still import", async () => {

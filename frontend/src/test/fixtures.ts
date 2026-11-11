@@ -517,6 +517,7 @@ export function networkImport(
 		project: "Sandbox",
 		name: "example_3",
 		framework: "PyPSA",
+		format: "pypsa-netcdf",
 		file_name: "example_3.nc",
 		submitted_at: "2026-10-09T09:00:00Z",
 		started_at: null,

@@ -34,6 +34,11 @@ export function fileProblem(file: File | undefined): string | undefined {
 		: undefined;
 }
 
+// The one format each framework's upload had before the dialogs offered a format.
+export function netcdfFormat(framework: string): string {
+	return `${framework.toLowerCase()}-netcdf`;
+}
+
 export function preselectFramework(
 	frameworks: readonly string[],
 ): string | undefined {
