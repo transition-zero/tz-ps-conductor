@@ -17,18 +17,16 @@ import {
 	getGetNetworkQueryOptions,
 	useDeleteNetworkSeriesItem,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
 	editSeriesDraft,
-	readSeriesDraft,
 	useSeriesDraft,
 } from "#/features/components/draft/store";
 import { displayValue } from "#/features/components/format-value";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
-import { typeMaps } from "#/features/components/type-label";
+import { SaveDraftDialog } from "#/features/components/save/save-draft-dialog";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { track } from "#/features/product-tips/track";
@@ -90,7 +88,6 @@ import {
 	withEdits,
 	withoutSeries,
 } from "./series-draft";
-import { SaveSeriesDraftDialog } from "./series-draft-bar";
 import { CellProblems, RangeTools } from "./series-grid-tools";
 import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";
@@ -267,15 +264,7 @@ function SeriesBoard({
 	const [unsaved, setUnsaved] = useState<{
 		action: Action;
 		step: "ask" | "save";
-		draft?: SeriesDraft;
 	}>();
-	const types = useQuery(
-		getListFrameworkComponentTypesQueryOptions(network.framework),
-	);
-	const typeNames = useMemo(
-		() => typeMaps(types.data?.items ?? []).names,
-		[types.data],
-	);
 	const proceed = (action: Action) => {
 		if (action === "load") {
 			setUploading(true);
@@ -460,9 +449,9 @@ function SeriesBoard({
 								</AlertDialogTitle>
 								<AlertDialogDescription>
 									{plural(cellCount, "cell")} of {field.name}{" "}
-									{cellCount === 1 ? "is" : "are"} in the series draft. Writing
-									a new version first would leave{" "}
-									{cellCount === 1 ? "it" : "them"} out of date.
+									{cellCount === 1 ? "is" : "are"} in the draft. Writing a new
+									version first would leave {cellCount === 1 ? "it" : "them"}{" "}
+									out of date.
 								</AlertDialogDescription>
 							</AlertDialogHeader>
 							<AlertDialogFooter>
@@ -480,34 +469,25 @@ function SeriesBoard({
 									Discard edits
 								</Button>
 								<Button
-									onClick={() =>
-										setUnsaved({ ...unsaved, step: "save", draft })
-									}
+									onClick={() => setUnsaved({ ...unsaved, step: "save" })}
 								>
 									Save draft…
 								</Button>
 							</AlertDialogFooter>
 						</AlertDialogContent>
 					</AlertDialog>
-					{unsaved.draft !== undefined && (
-						<SaveSeriesDraftDialog
-							network={network}
-							draft={unsaved.draft}
-							typeNames={typeNames}
-							open={unsaved.step === "save"}
-							onOpenChange={(open) => {
-								if (open) {
-									return;
-								}
-								const left = readSeriesDraft(network.project, network.name)
-									?.draft?.changes[type]?.[field.name]?.[component];
-								if (left === undefined) {
-									proceed(unsaved.action);
-								}
+					<SaveDraftDialog
+						project={network.project}
+						network={network.name}
+						heading="Save the draft"
+						open={unsaved.step === "save"}
+						onOpenChange={(open) => {
+							if (!open) {
 								setUnsaved(undefined);
-							}}
-						/>
-					)}
+							}
+						}}
+						onSaved={() => proceed(unsaved.action)}
+					/>
 				</>
 			)}
 			{!readOnly && (

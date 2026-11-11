@@ -11,16 +11,29 @@ import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
+import { changedSeries, invalidCells } from "#/features/series/series-draft";
+import { seriesGroups } from "#/features/series/series-draft-save";
 import { findVersion } from "#/features/versions/version-label";
+import { plural } from "#/lib/format-number";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { changesLabel } from "./change-list";
 import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
+import { restsOn, seriesPart } from "./draft/record";
+import { useDraftRecord } from "./draft/store";
 import { type DraftDialog, DraftDialogs } from "./draft-dialogs";
 import { typeMaps, typeNameOf } from "./type-label";
 import { UndoButton, type UndoHistory } from "./undo-history";
-import { useDraft } from "./use-draft";
+
+export function draftLabel(changes: number, series: number): string {
+	return [
+		changes > 0 ? changesLabel(changes) : undefined,
+		series > 0 ? `${plural(series, "series", "series")} changed` : undefined,
+	]
+		.filter((part) => part !== undefined)
+		.join(" · ");
+}
 
 export function DraftBar({
 	project,
@@ -35,7 +48,7 @@ export function DraftBar({
 	onGoTo: (refusal: BatchRefusal) => void;
 	history?: UndoHistory;
 }) {
-	const draft = useDraft(project, network);
+	const draft = useDraftRecord(project, network);
 	const [open, setOpen] = useState<DraftDialog>();
 	const queryClient = useQueryClient();
 	const current = useQuery(getGetNetworkQueryOptions(project, network)).data;
@@ -47,7 +60,7 @@ export function DraftBar({
 	});
 	const target = current?.version_id ?? undefined;
 	const stale =
-		draft !== undefined && target !== undefined && draft.baseVersion !== target;
+		draft !== undefined && target !== undefined && !restsOn(draft, target);
 	const versions = useQuery({
 		...getListNetworkVersionsQueryOptions(project, network),
 		enabled: stale,
@@ -76,10 +89,18 @@ export function DraftBar({
 	const baseNumber = numberOf(draft.baseVersion);
 	const ready = framework !== undefined && types.data !== undefined;
 	const maps = typeMaps(types.data?.items ?? []);
-	const byType = [...typeCounts(draft)]
-		.map(([type, count]) => `${typeNameOf(maps.names, type)} ×${count}`)
-		.join(" · ");
-	const count = draft.entries.length;
+	const series = seriesPart(draft);
+	const byType = [
+		...[...typeCounts(draft)].map(
+			([type, count]) => `${typeNameOf(maps.names, type)} ×${count}`,
+		),
+		...seriesGroups(series).map(
+			(group) =>
+				`${typeNameOf(maps.names, group.type)} ${group.attribute} ×${group.components.length}`,
+		),
+	].join(" · ");
+	const seriesCount = changedSeries(series).length;
+	const count = draft.entries.length + seriesCount;
 
 	const onto = !isHistoryKept
 		? " on the current version"
@@ -123,7 +144,9 @@ export function DraftBar({
 					<Badge className="border-warning-accent/50 bg-warning-accent/10 font-semibold text-[11px] text-warning tracking-wide">
 						DRAFT
 					</Badge>
-					<span className="font-medium">{changesLabel(count)}</span>
+					<span className="font-medium">
+						{draftLabel(draft.entries.length, seriesCount)}
+					</span>
 					<span className="text-muted-foreground">
 						{byType} — runs and results use the last saved version
 					</span>
@@ -136,7 +159,7 @@ export function DraftBar({
 				</Button>
 				<Button
 					size="sm"
-					disabled={!ready}
+					disabled={!ready || (!stale && invalidCells(series) > 0)}
 					onClick={() => setOpen(stale ? "rebase" : "save")}
 				>
 					{stale ? `Re-apply${onto}…` : "Save version…"}

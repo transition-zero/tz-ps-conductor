@@ -248,40 +248,63 @@ export function followCreates(
 		: { ...after, series, ...(values === undefined ? {} : { values }) };
 }
 
-// The series under each component's name once the component draft is saved. A
-// deleted component's series are left out.
+type ByComponent<T> = Record<string, Record<string, Record<string, T>>>;
+
+// What each series is named once the component draft is saved. A deleted component's
+// series are left out.
+export function afterBatch<T>(
+	byType: ByComponent<T>,
+	component: Draft | undefined,
+): ByComponent<T> {
+	if (component === undefined) {
+		return byType;
+	}
+	const moves = new Map<string, Map<string, string | undefined>>();
+	for (const [type, attributes] of Object.entries(byType)) {
+		for (const key of new Set(
+			Object.values(attributes).flatMap((components) =>
+				Object.keys(components),
+			),
+		)) {
+			const entryKey = { type, name: key };
+			const entry = findEntry(component, entryKey);
+			const name =
+				deletedBy(component, entryKey) !== undefined
+					? undefined
+					: entry === undefined
+						? key
+						: currentName(entry);
+			if (name !== key) {
+				const names = moves.get(type) ?? new Map();
+				names.set(key, name);
+				moves.set(type, names);
+			}
+		}
+	}
+	return moves.size === 0 ? byType : rekeyed(byType, moves);
+}
+
 export function seriesAfterBatch(
 	series: SeriesDraft,
 	component: Draft | undefined,
 ): SeriesDraft {
-	if (component === undefined) {
-		return series;
-	}
-	const moves = new Map<string, Map<string, string | undefined>>();
-	for (const { type, component: key } of changedSeries(series)) {
-		const entryKey = { type, name: key };
-		const entry = findEntry(component, entryKey);
-		const name =
-			deletedBy(component, entryKey) !== undefined
-				? undefined
-				: entry === undefined
-					? key
-					: currentName(entry);
-		if (name !== key) {
-			const names = moves.get(type) ?? new Map();
-			names.set(key, name);
-			moves.set(type, names);
-		}
-	}
-	if (moves.size === 0) {
-		return series;
-	}
-	const values = series.values && rekeyed(series.values, moves);
-	return {
-		baseVersion: series.baseVersion,
-		changes: rekeyed(series.changes, moves),
-		...(values === undefined ? {} : { values }),
-	};
+	const changes = afterBatch(series.changes, component);
+	const values = series.values && afterBatch(series.values, component);
+	return changes === series.changes && values === series.values
+		? series
+		: {
+				baseVersion: series.baseVersion,
+				changes,
+				...(values === undefined ? {} : { values }),
+			};
+}
+
+// Whether both parts of the draft rest on `version`.
+export function restsOn(record: DraftRecord, version: string): boolean {
+	return (
+		record.baseVersion === version &&
+		(record.seriesBaseVersion ?? version) === version
+	);
 }
 
 const counted = new WeakMap<object, number>();

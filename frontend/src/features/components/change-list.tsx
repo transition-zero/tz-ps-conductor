@@ -96,3 +96,53 @@ export function ChangeRow({
 		</li>
 	);
 }
+
+interface SeriesKey {
+	type: string;
+	attribute: string;
+	component: string;
+}
+
+// The series of a draft, each with the messages a refusal left on it.
+export function SeriesChangeList({
+	series,
+	typeNames,
+	messagesOf = () => [],
+	...props
+}: {
+	"aria-label": string;
+	series: readonly SeriesKey[];
+	typeNames: TypeNames;
+	messagesOf?: (series: SeriesKey) => readonly string[];
+}) {
+	return (
+		<ChangeList {...props}>
+			{series.map((each) => {
+				const label = `${typeNameOf(typeNames, each.type)} ${each.component} ${each.attribute}`;
+				const messages = messagesOf(each);
+				return (
+					<li
+						key={`${each.type}\u0000${each.attribute}\u0000${each.component}`}
+						aria-label={label}
+						className={cn(
+							"px-3 py-1.5 text-sm",
+							messages.length > 0 && "bg-destructive/10",
+						)}
+					>
+						<span className="font-medium">
+							{typeNameOf(typeNames, each.type)} {each.component}
+						</span>{" "}
+						<span className="font-mono text-muted-foreground text-xs">
+							{each.attribute}
+						</span>
+						{messages.map((message) => (
+							<p key={message} className="font-mono text-destructive text-xs">
+								{message}
+							</p>
+						))}
+					</li>
+				);
+			})}
+		</ChangeList>
+	);
+}

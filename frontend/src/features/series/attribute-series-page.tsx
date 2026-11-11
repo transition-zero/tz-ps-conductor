@@ -33,7 +33,7 @@ import {
 } from "#/features/components/grid/grid-fields";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
-import { typeLabel, typeMaps } from "#/features/components/type-label";
+import { typeLabel } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { track } from "#/features/product-tips/track";
@@ -85,7 +85,6 @@ import {
 	invalidCells,
 	type SeriesCells,
 } from "./series-draft";
-import { SeriesDraftBar } from "./series-draft-bar";
 import { CellProblems, RangeTools } from "./series-grid-tools";
 import { attributeSeriesQueryOptions, versionParams } from "./series-read";
 import {
@@ -844,16 +843,9 @@ function SeriesSetBoard({
 		(count, cells) => count + Object.keys(cells).length,
 		0,
 	);
-	const types = useSuspenseQuery(
-		getListFrameworkComponentTypesSuspenseQueryOptions(network.framework),
-	);
-	const typeNames = useMemo(() => typeMaps(types.data.items).names, [types]);
 
 	return (
 		<>
-			{draft !== undefined && !readOnly && (
-				<SeriesDraftBar network={network} draft={draft} typeNames={typeNames} />
-			)}
 			<PageBody>
 				{header}
 				{filters}
@@ -931,8 +923,6 @@ function SeriesSetBoard({
 											matched={matchedNames}
 											held={held}
 											edits={edits}
-											draft={readOnly ? undefined : draft}
-											typeNames={typeNames}
 											version={indexVersion}
 										/>
 										{!readOnly && (

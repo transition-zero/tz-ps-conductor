@@ -498,22 +498,21 @@ test.describe("series", () => {
 		await editCell(page, "4", "es-wind", "0.1");
 
 		// Assert
-		const bar = page.getByRole("region", { name: "Series draft" });
+		const bar = page.getByRole("region", { name: "Draft" });
 		await expect(bar).toContainText("2 series changed");
 		await expect(cell(page, "3", "es-gas")).toHaveText("0.5");
 		await page.reload();
 		await expect(bar).toContainText("2 series changed");
 
 		// Act
-		await bar.getByRole("button", { name: "Save as version…" }).click();
+		await bar.getByRole("button", { name: "Save version…" }).click();
 		await page
-			.getByRole("dialog")
-			.getByRole("button", { name: /^Save/ })
-			.last()
+			.getByRole("dialog", { name: "Save a new version" })
+			.getByRole("button", { name: "Save version" })
 			.click();
 
 		// Assert
-		await expect(page.getByText(`Saved 2 series to ${network}.`)).toBeVisible();
+		await expect(page.getByText(/^Saved v\d+\.$/)).toBeVisible();
 		await expect(bar).toBeHidden();
 		await expect(
 			main.getByRole("columnheader", { name: /es-gas/ }),

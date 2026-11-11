@@ -32,20 +32,20 @@ const GRID =
 const SERIES_PAGE = `${GRID}/series?attribute=p_max_pu`;
 
 function draftBar() {
-	return screen.findByRole("region", { name: "Series draft" });
+	return screen.findByRole("region", { name: "Draft" });
 }
 
 async function saveFromBar() {
 	await userEvent.click(
-		within(await draftBar()).getByRole("button", { name: "Save as version…" }),
+		within(await draftBar()).getByRole("button", { name: "Save version…" }),
 	);
-	const dialog = within(await screen.findByRole("dialog", { name: /^Save / }));
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
 	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
 }
 
-test("a series draft shows on the type grid page with its count", async () => {
+test("a series draft shows in the one bar on the type grid page with its count", async () => {
 	// Arrange
 	arrangeSeries();
 	writeSeriesDraft(PROJECT, NETWORK, {
@@ -60,6 +60,30 @@ test("a series draft shows on the type grid page with its count", async () => {
 	const bar = within(await draftBar());
 	expect(bar.getByText("1 series changed")).toBeInTheDocument();
 	expect(bar.getByText(/Generator p_max_pu ×1/)).toBeInTheDocument();
+	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
+});
+
+test("one bar shows the counts of the components and the series", async () => {
+	// Arrange
+	arrangeSeries();
+	writeDraft(PROJECT, NETWORK, { baseVersion: "v-7", entries: [EDIT_P_NOM] });
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
+	});
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	const bar = within(await draftBar());
+	expect(
+		bar.getByText("1 unsaved change · 1 series changed"),
+	).toBeInTheDocument();
+	expect(
+		bar.getByText(/Generator ×1 · Generator p_max_pu ×1/),
+	).toBeInTheDocument();
+	expect(screen.getAllByRole("region", { name: /draft/i })).toHaveLength(1);
 });
 
 test("saving the series draft from the type grid page reads only the edited components", async () => {
@@ -319,11 +343,12 @@ test("a draft with component and series edits survives a reload", async () => {
 	await renderComponentGrid();
 
 	// Assert
-	expect(await componentBar()).toHaveTextContent("1 unsaved change");
-	expect(await draftBar()).toHaveTextContent("1 series changed");
+	expect(await componentBar()).toHaveTextContent(
+		"1 unsaved change · 1 series changed",
+	);
 });
 
-test("an old pair of drafts on different bases keeps the component draft and shows the series part stale", async () => {
+test("an old pair of drafts on different bases shows the one draft stale", async () => {
 	// Arrange
 	arrangeSeries();
 	localStorage.setItem(
@@ -339,8 +364,9 @@ test("an old pair of drafts on different bases keeps the component draft and sho
 	await renderComponentGrid();
 
 	// Assert
-	const components = within(await componentBar());
-	expect(components.getByText("1 unsaved change")).toBeInTheDocument();
-	expect(components.queryByText("STALE")).toBeNull();
-	expect(within(await draftBar()).getByText("STALE")).toBeInTheDocument();
+	const bar = await componentBar();
+	expect(within(bar).getByText("STALE")).toBeInTheDocument();
+	expect(bar).toHaveTextContent(
+		"Your 2 changes were drafted on an earlier version.",
+	);
 });

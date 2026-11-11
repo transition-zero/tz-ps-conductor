@@ -105,7 +105,7 @@ function storeSeriesDraft(name: string, baseVersion: string) {
 }
 
 function seriesBar() {
-	return screen.findByRole("region", { name: "Series draft" });
+	return screen.findByRole("region", { name: "Draft" });
 }
 
 async function rename(to: string) {

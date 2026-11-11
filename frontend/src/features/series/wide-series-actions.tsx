@@ -7,7 +7,7 @@ import {
 	getNetworkSeriesCsv,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
-import type { TypeNames } from "#/features/components/type-label";
+import { SaveDraftDialog } from "#/features/components/save/save-draft-dialog";
 import { readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
 import { formatCount, plural } from "#/lib/format-number";
@@ -15,8 +15,7 @@ import { progressToast } from "#/lib/progress-toast";
 import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
 import { ImportSheetDialog } from "./import-sheet-dialog";
-import type { SeriesCells, SeriesDraft } from "./series-draft";
-import { SaveSeriesDraftDialog } from "./series-draft-bar";
+import type { SeriesCells } from "./series-draft";
 import { outputTable } from "./track-series";
 
 export function saveCsv(fileName: string, text: string) {
@@ -24,8 +23,8 @@ export function saveCsv(fileName: string, text: string) {
 }
 
 // The server writes the file from the version the board shows, so it holds only saved
-// values: with unsaved edits in an input's draft, the draft is saved first and the file
-// is written from the version that save leaves current.
+// values: with unsaved edits to the input in the draft, the whole draft is saved first
+// and the file is written from the version that save leaves current.
 export function DownloadMatchedButton({
 	network,
 	type,
@@ -33,8 +32,6 @@ export function DownloadMatchedButton({
 	matched,
 	held,
 	edits,
-	draft,
-	typeNames,
 	version,
 }: {
 	network: Network;
@@ -43,8 +40,6 @@ export function DownloadMatchedButton({
 	matched: readonly string[];
 	held: Readonly<Record<string, number>>;
 	edits: Readonly<Record<string, SeriesCells>>;
-	draft: SeriesDraft | undefined;
-	typeNames: TypeNames;
 	version: string;
 }) {
 	const [busy, setBusy] = useState(false);
@@ -91,26 +86,19 @@ export function DownloadMatchedButton({
 				variant="outline"
 				size="sm"
 				disabled={busy || (holders.length === 0 && !unsaved)}
-				onClick={() =>
-					unsaved && draft !== undefined
-						? setSaving(true)
-						: void download(version)
-				}
+				onClick={() => (unsaved ? setSaving(true) : void download(version))}
 			>
 				<DownloadSimpleIcon data-icon="inline-start" />
 				Download CSV of the {formatCount(matched.length)} matched
 			</Button>
-			{draft !== undefined && (
-				<SaveSeriesDraftDialog
-					network={network}
-					draft={draft}
-					typeNames={typeNames}
-					open={saving}
-					onOpenChange={setSaving}
-					title="Save the series draft before downloading"
-					onSaved={(saved) => void download(saved)}
-				/>
-			)}
+			<SaveDraftDialog
+				project={network.project}
+				network={network.name}
+				heading="Save the draft before downloading"
+				open={saving}
+				onOpenChange={setSaving}
+				onSaved={(saved) => void download(saved)}
+			/>
 		</>
 	);
 }

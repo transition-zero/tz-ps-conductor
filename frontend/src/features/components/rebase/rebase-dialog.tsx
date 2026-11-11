@@ -23,7 +23,7 @@ import {
 } from "#/ui/components/dialog";
 import { changeDetails } from "../change-details";
 import { ChangeList, ChangeRow, referrersLabel } from "../change-list";
-import { type Draft, entryId, type IncomingField } from "../draft/draft";
+import { entryId, type IncomingField } from "../draft/draft";
 import {
 	applyRebase,
 	type Choice,
@@ -31,7 +31,8 @@ import {
 	type RebaseItem,
 	unresolved,
 } from "../draft/rebase";
-import { readDraft, writeDraft } from "../draft/store";
+import { type DraftRecord, seriesPart } from "../draft/record";
+import { readDraftRecord, writeDraft } from "../draft/store";
 import { readIncomingFields } from "../incoming";
 import { type TypeMaps, typeNameOf } from "../type-label";
 import { readRebase } from "./read-rebase";
@@ -87,7 +88,7 @@ export function RebaseDialog({
 	project: string;
 	network: string;
 	framework: string;
-	draft: Draft;
+	draft: DraftRecord;
 	types: TypeMaps;
 	onClose: () => void;
 	onRebased: () => void;
@@ -97,7 +98,7 @@ export function RebaseDialog({
 	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	// `draft` is the one the rebase was planned on; a newer live draft is re-planned.
 	const [read, setRead] = useState<
-		{ draft: Draft } & (
+		{ draft: DraftRecord } & (
 			| { rebase: Rebase; version: NetworkVersion | undefined }
 			| { error: string }
 		)
@@ -186,13 +187,14 @@ export function RebaseDialog({
 		} finally {
 			setApplying(false);
 		}
-		if (readDraft(project, network) !== ready.draft) {
+		const current = readDraftRecord(project, network);
+		if (current !== ready.draft) {
 			toast.error("Your draft changed in another tab, so check it again.");
 			return;
 		}
 		const next = applyRebase(ready.draft, ready.rebase, choices, incoming);
 		writeDraft(project, network, next);
-		if (next.entries.length === 0) {
+		if (next.entries.length === 0 && seriesPart(current) === undefined) {
 			toast.success("Nothing is left to save.");
 			onClose();
 			return;

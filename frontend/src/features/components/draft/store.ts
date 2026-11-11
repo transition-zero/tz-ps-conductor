@@ -394,11 +394,19 @@ export function readDraft(project: string, network: string): Draft | undefined {
 export const draftRevision = (project: string, network: string): number =>
 	revisions.get(draftKey(project, network)) ?? 0;
 
+// The series rest on the base the components are written on, as a Re-apply moves them.
 function withComponents(
 	current: DraftRecord | undefined,
 	draft: Draft | undefined,
 ): DraftRecord | undefined {
-	const next = followCreates(current, recordOf(draft, seriesPart(current)));
+	const series = seriesPart(current);
+	const next = followCreates(
+		current,
+		recordOf(
+			draft,
+			series && draft && { ...series, baseVersion: draft.baseVersion },
+		),
+	);
 	rememberParts(next, draft, undefined);
 	return next;
 }
@@ -415,16 +423,8 @@ export function writeDraft(
 	);
 }
 
-// The batch's creates now exist, so the series edits on them stay, unlike a discard's.
-export function clearSavedComponents(project: string, network: string): void {
-	change(
-		draftKey(project, network),
-		(current) => recordOf(undefined, seriesPart(current)),
-		true,
-	);
-}
-
-// A draft started here holds `baseVersion`; one already kept holds its own.
+// A draft started here holds `baseVersion`, unless the network's draft already holds
+// series, whose base it then shares.
 export function updateDraft(
 	project: string,
 	network: string,
@@ -436,7 +436,10 @@ export function updateDraft(
 		(current) =>
 			withComponents(
 				current,
-				edit(componentPart(current) ?? emptyDraft(baseVersion)),
+				edit(
+					componentPart(current) ??
+						emptyDraft(current?.baseVersion ?? baseVersion),
+				),
 			),
 		true,
 	);
@@ -472,6 +475,31 @@ export async function moveDraft(
 			),
 		true,
 	);
+}
+
+// The whole draft, both parts, or undefined while it is read and when it is empty.
+export function readDraftRecord(
+	project: string,
+	network: string,
+): DraftRecord | undefined {
+	return readLoaded(draftKey(project, network))?.record;
+}
+
+export function useDraftRecord(
+	project: string,
+	network: string,
+): DraftRecord | undefined {
+	return useSyncExternalStore(subscribeDrafts, () =>
+		readDraftRecord(project, network),
+	);
+}
+
+export function writeDraftRecord(
+	project: string,
+	network: string,
+	record: DraftRecord | undefined,
+): void {
+	change(draftKey(project, network), () => record, true);
 }
 
 export interface LoadedDraft {

@@ -1,16 +1,20 @@
 import { ArrowCounterClockwiseIcon, PlayIcon } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+	editComponentsWithFormData,
 	editComponentsWithJson,
 	getListComponentsQueryKey,
-	useEditComponentsWithJson,
 } from "@tz-ps-composer/sdk/generated/components/components";
+import type { RemovedComponent } from "@tz-ps-composer/sdk/generated/model/removedComponent";
+import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
+import type { WriteWarning } from "@tz-ps-composer/sdk/generated/model/writeWarning";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSeriesIndexQueryKey,
 	getListNetworksQueryKey,
 	getListNetworkVersionsQueryKey,
 	getListNetworkVersionsQueryOptions,
+	updateNetworkSeries,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { cn } from "cn";
 import { useId, useRef, useState } from "react";
@@ -19,12 +23,22 @@ import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
-import { useSeriesDraft } from "#/features/components/draft/store";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
-import { problemSlug, readProblem } from "#/features/forms/problem";
+import {
+	type Problem,
+	problemSlug,
+	readProblem,
+} from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
 import { changedSeries } from "#/features/series/series-draft";
-import { saveSeriesDraftAfter } from "#/features/series/series-draft-save";
+import {
+	draftPatch,
+	draftVersionText,
+	locateSeries,
+	type SeriesKey,
+} from "#/features/series/series-draft-save";
+import { ifMatch, settle } from "#/features/series/series-write";
+import { trackSeriesWritten } from "#/features/series/track-series";
 import { findVersion } from "#/features/versions/version-label";
 import { plural } from "#/lib/format-number";
 import { invalidateAll } from "#/lib/invalidate-all";
@@ -43,10 +57,14 @@ import { Label } from "#/ui/components/label";
 import { SectionLabel } from "#/ui/components/page-header";
 import { Textarea } from "#/ui/components/textarea";
 import { changeDetails } from "../change-details";
-import { ChangeList, ChangeRow, referrersLabel } from "../change-list";
+import {
+	ChangeList,
+	ChangeRow,
+	referrersLabel,
+	SeriesChangeList,
+} from "../change-list";
 import { type BatchRefusal, mapBatchProblem } from "../draft/batch-problem";
 import {
-	type Draft,
 	type EntryKey,
 	entryId,
 	findEntry,
@@ -55,24 +73,89 @@ import {
 	sameKey,
 	toBatch,
 } from "../draft/draft";
-import { clearSavedComponents, updateDraft } from "../draft/store";
+import {
+	afterBatch,
+	type DraftRecord,
+	seriesAfterBatch,
+	seriesPart,
+} from "../draft/record";
+import { updateDraft, writeDraftRecord } from "../draft/store";
 import type { RunOptions } from "../draft-dialogs";
 import { useComponentsEditor } from "../editor-context";
 import { readIncomingFields } from "../incoming";
 import { type TypeMaps, typeNameOf } from "../type-label";
-import { removedDifference, toastFollowing, toastSaved } from "./saved-toast";
+import { removedDifference, toastSaved } from "./saved-toast";
 import { suggestTitle } from "./suggest-title";
 import { trackSavedComponents } from "./track-saved";
+
+interface SeriesRefusal extends SeriesKey {
+	message: string;
+}
 
 type Outcome =
 	| {
 			kind: "refused";
-			draft: Draft;
+			draft: DraftRecord;
 			refusals: BatchRefusal[];
+			series: SeriesRefusal[];
 			form?: string;
 			title?: string;
 	  }
-	| { kind: "failed"; draft: Draft; message: string; title?: string };
+	| { kind: "failed"; draft: DraftRecord; message: string; title?: string };
+
+interface Written {
+	version_id: string;
+	// False where the series route found nothing to change.
+	created?: boolean;
+	warnings: readonly WriteWarning[];
+	removed: readonly RemovedComponent[];
+}
+
+const sameSeries = (a: SeriesKey, b: SeriesKey) =>
+	a.type === b.type &&
+	a.attribute === b.attribute &&
+	a.component === b.component;
+
+// The errors that locate a series the save sent, and the problem left without them.
+function splitSeries(
+	problem: Problem,
+	sent: readonly SeriesKey[],
+	tokens: ReadonlyMap<string, string>,
+): { series: SeriesRefusal[]; rest: Problem | undefined } {
+	const series: SeriesRefusal[] = [];
+	const others = (problem.errors ?? []).filter(({ location, message }) => {
+		const key = locateSeries(location, tokens);
+		if (key === undefined || !sent.some((each) => sameSeries(each, key))) {
+			return true;
+		}
+		series.push({ ...key, message });
+		return false;
+	});
+	return {
+		series,
+		rest:
+			series.length > 0 && others.length === 0
+				? undefined
+				: { ...problem, errors: others },
+	};
+}
+
+function becomes(changes: number, series: number): string {
+	const subject = [
+		changes === 0
+			? undefined
+			: changes === 1
+				? "One change"
+				: `${changes} changes`,
+		series === 0 ? undefined : plural(series, "series", "series"),
+	]
+		.filter((part) => part !== undefined)
+		.join(" and ");
+	return `${subject} ${changes + series === 1 ? "becomes" : "become"}`;
+}
+
+const lowerFirst = (text: string) =>
+	text.charAt(0).toLowerCase() + text.slice(1);
 
 export function SaveVersionDialog({
 	project,
@@ -86,11 +169,13 @@ export function SaveVersionDialog({
 	onStale,
 	run,
 	runOptions,
+	heading,
+	onSaved,
 }: {
 	project: string;
 	network: string;
 	framework: string;
-	draft: Draft;
+	draft: DraftRecord;
 	types: TypeMaps;
 	onClose: () => void;
 	onRefused: (refusals: BatchRefusal[]) => void;
@@ -100,16 +185,28 @@ export function SaveVersionDialog({
 	// It must not reject: a rejection would leave the saved version's draft showing.
 	run?: (version: string) => Promise<void>;
 	runOptions?: RunOptions;
+	heading?: string;
+	// Called once the dialog closes, with the version the save left current.
+	onSaved?: (version: string) => void;
 }) {
 	const queryClient = useQueryClient();
 	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	const { clearRefusal } = useComponentsEditor();
-	const seriesDraft = useSeriesDraft(project, network)?.draft;
-	const followingSeries =
-		seriesDraft?.baseVersion === draft.baseVersion
-			? changedSeries(seriesDraft).length
-			: 0;
-	const [title, setTitle] = useState(() => suggestTitle(draft, typeNames));
+	const series = seriesPart(draft);
+	const saved = series && seriesAfterBatch(series, draft);
+	const listed = changedSeries(saved);
+	const [title, setTitle] = useState(() => {
+		const components = suggestTitle(draft, typeNames);
+		const edited =
+			saved === undefined || listed.length === 0
+				? ""
+				: draftVersionText(saved, typeNames).title;
+		return components === ""
+			? edited
+			: edited === ""
+				? components
+				: `${components}; ${lowerFirst(edited)}`;
+	});
 	const [description, setDescription] = useState("");
 	const [outcome, setOutcome] = useState<Outcome>();
 	const [settling, setSettling] = useState(false);
@@ -118,17 +215,49 @@ export function SaveVersionDialog({
 	const [expanded, setExpanded] = useState<string>();
 	const changesHeading = useId();
 	const solveHeading = useId();
-	const save = useEditComponentsWithJson({
-		mutation: {
-			mutationFn: ({ project, name, data }) =>
-				editComponentsWithJson(project, name, data, {
-					headers: { "If-Match": `"${draft.baseVersion}"` },
-				}),
+	// A draft of series alone is written by the series route, since a batch holds at
+	// least one operation.
+	const save = useMutation({
+		mutationFn: async ({
+			batch,
+			patch,
+		}: {
+			batch: ReturnType<typeof toBatch>["batch"];
+			patch: SeriesPatch | undefined;
+		}): Promise<Written> => {
+			const headers = ifMatch(draft.baseVersion);
+			if (batch.operations.length === 0) {
+				const written = await updateNetworkSeries(
+					project,
+					network,
+					patch ?? {},
+					{
+						title: batch.title,
+						description: batch.description,
+					},
+					{ headers },
+				);
+				return {
+					version_id: written.version_id,
+					created: written.created,
+					warnings: [],
+					removed: [],
+				};
+			}
+			return patch === undefined
+				? editComponentsWithJson(project, network, batch, { headers })
+				: editComponentsWithFormData(
+						project,
+						network,
+						{ batch, series: patch },
+						{ headers },
+					);
 		},
 	});
 	const busy = save.isPending || settling;
 	const { sources } = toBatch(draft, title, description);
 	const refusals = outcome?.kind === "refused" ? outcome.refusals : [];
+	const seriesRefused = outcome?.kind === "refused" ? outcome.series : [];
 	const titleProblem = outcome?.title;
 	const unchangedSinceRefusal =
 		outcome !== undefined &&
@@ -147,53 +276,66 @@ export function SaveVersionDialog({
 		}
 	};
 
+	// The network is read again, so the draft bar shows the draft stale.
+	const stale = () => {
+		void queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey(project, network),
+		});
+		onStale();
+	};
+
 	const send = async (andRun: boolean) => {
 		const { batch, sources: sent } = toBatch(draft, title.trim(), description);
-		let written: Awaited<ReturnType<typeof editComponentsWithJson>>;
-		try {
-			written = await save.mutateAsync({ project, name: network, data: batch });
-		} catch (error) {
-			const problem = readProblem(error);
-			if (problem === undefined) {
+		let patch: SeriesPatch | undefined;
+		if (series !== undefined) {
+			setSettling(true);
+			try {
+				const built = await draftPatch(
+					queryClient,
+					{ project, name: network, framework },
+					series,
+				);
+				if ("stale" in built) {
+					stale();
+					return;
+				}
+				if ("problems" in built) {
+					setOutcome({
+						kind: "failed",
+						draft,
+						message: built.problems.join(" "),
+					});
+					return;
+				}
+				patch =
+					Object.keys(built.patch).length === 0
+						? undefined
+						: afterBatch(built.patch, draft);
+			} catch (error) {
 				setOutcome({
 					kind: "failed",
 					draft,
-					message: "Could not save the version. Try again.",
+					message:
+						readProblem(error)?.detail ?? "Could not read the series to save.",
 				});
 				return;
+			} finally {
+				setSettling(false);
 			}
-			if (problem.status === 422 || problem.status === 409) {
-				track("save_refused", {
-					what: "components",
-					reason: problemSlug(problem),
-				});
-			}
-			const slug = problemSlug(problem);
-			if (slug === "precondition-failed" || slug === "version-conflict") {
-				onStale();
+		}
+		let written: Written | undefined;
+		if (patch !== undefined || batch.operations.length > 0) {
+			try {
+				written = await save.mutateAsync({ batch, patch });
+			} catch (error) {
+				refuse(error, sent);
 				return;
 			}
-			const mapped = mapBatchProblem(problem, sent, draft, tokens);
-			if (mapped.refusals.length === 0) {
-				setOutcome({
-					kind: "failed",
-					draft,
-					message: mapped.form ?? problem.detail,
-					title: mapped.title,
-				});
-				return;
-			}
-			onRefused(mapped.refusals);
-			setOutcome({
-				kind: "refused",
-				draft,
-				refusals: mapped.refusals,
-				form: mapped.form,
-				title: mapped.title,
-			});
-			return;
 		}
 		trackSavedComponents(draft);
+		if (patch !== undefined) {
+			trackSeriesWritten("series_edited", Object.keys(patch));
+		}
 		setSettling(true);
 		// Every type, not just those sent: a rename rewrites the saved references to it
 		// in other types, and a cascade removes their components.
@@ -206,47 +348,89 @@ export function SaveVersionDialog({
 				getListComponentsQueryKey(project, network, type),
 			),
 		]);
-		const following = await saveSeriesDraftAfter(
-			queryClient,
-			{ project, name: network, framework },
-			draft,
-			written.version_id,
-			typeNames,
-		);
-		if (andRun && run !== undefined) {
-			await run(
-				following?.kind === "saved" ? following.version : written.version_id,
-			);
+		if (patch !== undefined) {
+			await settle(queryClient, { project, name: network });
 		}
-		clearSavedComponents(project, network);
-		const versions = isHistoryKept
-			? await queryClient
-					.fetchQuery(getListNetworkVersionsQueryOptions(project, network))
-					.then(
-						(listed) => listed.items,
-						() => undefined,
-					)
-			: undefined;
-		const versionName = (id: string) => {
-			if (!isHistoryKept) {
-				return "the current version";
-			}
-			const number = findVersion(versions ?? [], id)?.version_number;
-			return number === undefined ? undefined : `v${number}`;
-		};
-		toastSaved(
-			versionName(written.version_id),
-			written.warnings,
-			removedDifference(draft, written.removed, typeNames),
-		);
-		if (following !== undefined) {
-			toastFollowing(
-				following,
-				following.kind === "saved" ? versionName(following.version) : undefined,
+		const version = written?.version_id ?? draft.baseVersion;
+		if (andRun && run !== undefined) {
+			await run(version);
+		}
+		writeDraftRecord(project, network, undefined);
+		if (written === undefined || written.created === false) {
+			toast("Nothing changed.");
+		} else {
+			const versions = isHistoryKept
+				? await queryClient
+						.fetchQuery(getListNetworkVersionsQueryOptions(project, network))
+						.then(
+							(listed) => listed.items,
+							() => undefined,
+						)
+				: undefined;
+			const number = findVersion(versions ?? [], version)?.version_number;
+			toastSaved(
+				!isHistoryKept
+					? "the current version"
+					: number === undefined
+						? undefined
+						: `v${number}`,
+				written.warnings,
+				removedDifference(draft, written.removed, typeNames),
 			);
 		}
 		setSettling(false);
 		onClose();
+		onSaved?.(version);
+	};
+
+	const refuse = (error: unknown, sent: readonly EntryKey[]) => {
+		const problem = readProblem(error);
+		if (problem === undefined) {
+			setOutcome({
+				kind: "failed",
+				draft,
+				message: "Could not save the version. Try again.",
+			});
+			return;
+		}
+		if (problem.status === 422 || problem.status === 409) {
+			track("save_refused", {
+				what: "components",
+				reason: problemSlug(problem),
+			});
+		}
+		const slug = problemSlug(problem);
+		if (slug === "precondition-failed" || slug === "version-conflict") {
+			stale();
+			return;
+		}
+		const { series: refusedSeries, rest } = splitSeries(
+			problem,
+			listed,
+			tokens,
+		);
+		const mapped: ReturnType<typeof mapBatchProblem> =
+			rest === undefined
+				? { refusals: [] }
+				: mapBatchProblem(rest, sent, draft, tokens);
+		if (mapped.refusals.length === 0 && refusedSeries.length === 0) {
+			setOutcome({
+				kind: "failed",
+				draft,
+				message: mapped.form ?? problem.detail,
+				title: mapped.title,
+			});
+			return;
+		}
+		onRefused(mapped.refusals);
+		setOutcome({
+			kind: "refused",
+			draft,
+			refusals: mapped.refusals,
+			series: refusedSeries,
+			form: mapped.form,
+			title: mapped.title,
+		});
 	};
 
 	const revert = async (key: EntryKey) => {
@@ -281,11 +465,12 @@ export function SaveVersionDialog({
 			<DialogContent className="sm:max-w-xl" showCloseButton={!busy}>
 				<DialogHeader>
 					<DialogTitle>
-						{run === undefined ? "Save a new version" : "Save and run"}
+						{heading ??
+							(run === undefined ? "Save a new version" : "Save and run")}
 					</DialogTitle>
 					<DialogDescription>
 						{outcome === undefined
-							? `${draft.entries.length === 1 ? "One change becomes" : `${draft.entries.length} changes become`} one version of ${network}${run === undefined ? "" : ", then that version is solved"}.`
+							? `${becomes(draft.entries.length, listed.length)} one version of ${network}${run === undefined ? "" : ", then that version is solved"}.`
 							: "Nothing was saved. Your draft is kept."}
 					</DialogDescription>
 				</DialogHeader>
@@ -365,90 +550,98 @@ export function SaveVersionDialog({
 					>
 						Changes
 					</SectionLabel>
-					<ChangeList>
-						{sources.map((key) => {
-							const entry = findEntry(draft, key);
-							if (entry === undefined) {
-								return null;
-							}
-							const id = entryId(key);
-							const refused = refusals.filter((refusal) =>
-								sameKey(refusal.entry, key),
-							);
-							return (
-								<ChangeRow
-									key={id}
-									entry={entry}
-									typeNames={typeNames}
-									className={cn(refused.length > 0 && "bg-destructive/10")}
-									details={
-										refused.length > 0 ? (
-											<span className="text-destructive">
-												{refused
-													.map((refusal) => refusal.field ?? "change")
-													.join(", ")}{" "}
-												— refused
-											</span>
-										) : entry.op === "delete" && entry.cascade ? (
-											<button
-												type="button"
-												aria-expanded={expanded === id}
-												className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+					{sources.length > 0 && (
+						<ChangeList>
+							{sources.map((key) => {
+								const entry = findEntry(draft, key);
+								if (entry === undefined) {
+									return null;
+								}
+								const id = entryId(key);
+								const refused = refusals.filter((refusal) =>
+									sameKey(refusal.entry, key),
+								);
+								return (
+									<ChangeRow
+										key={id}
+										entry={entry}
+										typeNames={typeNames}
+										className={cn(refused.length > 0 && "bg-destructive/10")}
+										details={
+											refused.length > 0 ? (
+												<span className="text-destructive">
+													{refused
+														.map((refusal) => refusal.field ?? "change")
+														.join(", ")}{" "}
+													— refused
+												</span>
+											) : entry.op === "delete" && entry.cascade ? (
+												<button
+													type="button"
+													aria-expanded={expanded === id}
+													className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+													onClick={() =>
+														setExpanded(expanded === id ? undefined : id)
+													}
+												>
+													{referrersLabel(entry.referrers.length)}
+												</button>
+											) : (
+												changeDetails(entry)
+											)
+										}
+									>
+										{refused[0] !== undefined && (
+											<Button
+												variant="link"
+												size="sm"
+												className="h-auto p-0 dark:text-foreground"
 												onClick={() =>
-													setExpanded(expanded === id ? undefined : id)
+													refused[0] !== undefined && onGoTo(refused[0])
 												}
 											>
-												{referrersLabel(entry.referrers.length)}
-											</button>
-										) : (
-											changeDetails(entry)
-										)
-									}
-								>
-									{refused[0] !== undefined && (
+												Go to cell
+											</Button>
+										)}
 										<Button
-											variant="link"
-											size="sm"
-											className="h-auto p-0 dark:text-foreground"
-											onClick={() =>
-												refused[0] !== undefined && onGoTo(refused[0])
-											}
+											variant="ghost"
+											size="icon-sm"
+											aria-label={`Revert ${typeNameOf(typeNames, key.type)} ${key.name}`}
+											title="Revert"
+											disabled={busy}
+											onClick={() => void revert(key)}
 										>
-											Go to cell
+											<ArrowCounterClockwiseIcon />
 										</Button>
-									)}
-									<Button
-										variant="ghost"
-										size="icon-sm"
-										aria-label={`Revert ${typeNameOf(typeNames, key.type)} ${key.name}`}
-										title="Revert"
-										disabled={busy}
-										onClick={() => void revert(key)}
-									>
-										<ArrowCounterClockwiseIcon />
-									</Button>
-									{entry.op === "delete" && expanded === id && (
-										<ul
-											aria-label={`Referrers of ${typeNameOf(typeNames, key.type)} ${key.name}`}
-											className="basis-full ps-14 font-mono text-muted-foreground text-xs"
-										>
-											{entry.referrers.map((referrer) => (
-												<li key={entryId(referrer)}>
-													{typeNameOf(typeNames, referrer.type)} {referrer.name}
-												</li>
-											))}
-										</ul>
-									)}
-								</ChangeRow>
-							);
-						})}
-					</ChangeList>
-					{followingSeries > 0 && (
-						<p className="text-muted-foreground text-sm">
-							Then {plural(followingSeries, "series", "series")} from your
-							series draft {followingSeries === 1 ? "is" : "are"} saved as the
-							next version.
-						</p>
+										{entry.op === "delete" && expanded === id && (
+											<ul
+												aria-label={`Referrers of ${typeNameOf(typeNames, key.type)} ${key.name}`}
+												className="basis-full ps-14 font-mono text-muted-foreground text-xs"
+											>
+												{entry.referrers.map((referrer) => (
+													<li key={entryId(referrer)}>
+														{typeNameOf(typeNames, referrer.type)}{" "}
+														{referrer.name}
+													</li>
+												))}
+											</ul>
+										)}
+									</ChangeRow>
+								);
+							})}
+						</ChangeList>
+					)}
+					{listed.length > 0 && (
+						<SeriesChangeList
+							aria-label="Series to save"
+							series={listed}
+							typeNames={typeNames}
+							messagesOf={(each) =>
+								seriesRefused
+									.filter((refusal) => sameSeries(refusal, each))
+									.map((refusal) => refusal.message)
+							}
+						/>
 					)}
 				</section>
 				<DialogFooter>
