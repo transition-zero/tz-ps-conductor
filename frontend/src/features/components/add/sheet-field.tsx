@@ -47,6 +47,8 @@ import { useDraft } from "../use-draft";
 export function SheetRow({
 	label,
 	htmlFor,
+	attribute,
+	required = false,
 	hint,
 	invalid,
 	after,
@@ -54,22 +56,28 @@ export function SheetRow({
 }: {
 	label: string;
 	htmlFor: string;
+	attribute?: string;
+	required?: boolean;
 	hint?: string;
 	invalid: boolean;
 	after?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
-		<Field
-			data-invalid={invalid}
-			className="gap-1 @sm:grid @sm:grid-cols-[9rem_minmax(0,1fr)] @sm:items-start @sm:gap-x-3"
-		>
-			<div className="flex min-w-0 flex-col @sm:min-h-7 @sm:justify-center">
-				<FieldLabel htmlFor={htmlFor} className="break-words leading-tight">
+		<Field data-invalid={invalid} className="gap-1.5">
+			<div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+				<FieldLabel htmlFor={htmlFor} className="gap-0 leading-tight">
 					{label}
+					{required && (
+						<span aria-hidden className="ms-0.5 text-destructive">
+							*
+						</span>
+					)}
 				</FieldLabel>
-				{hint !== undefined && (
-					<span className="text-muted-foreground text-xs">{hint}</span>
+				{(attribute !== undefined || hint !== undefined) && (
+					<span className="text-muted-foreground/70 text-xs">
+						{[attribute, hint].filter(Boolean).join(" · ")}
+					</span>
 				)}
 			</div>
 			<div className="flex min-w-0 flex-col gap-1">
@@ -97,7 +105,7 @@ export function SheetSection({
 			>
 				{title}
 			</SectionLabel>
-			<FieldGroup className="gap-2">{children}</FieldGroup>
+			<FieldGroup className="gap-3">{children}</FieldGroup>
 		</section>
 	);
 }
@@ -119,17 +127,10 @@ export function HeldNote({
 	);
 }
 
-function hintOf(
-	field: FieldDescription,
-	targets: readonly ReferenceTarget[],
-): string | undefined {
-	const parts = [
-		...(field.required === true ? ["required"] : []),
-		...(targets.length > 0
-			? [`→ ${targets.map((target) => target.componentType).join(" or ")}`]
-			: []),
-	];
-	return parts.length === 0 ? undefined : parts.join(" · ");
+function hintOf(targets: readonly ReferenceTarget[]): string | undefined {
+	return targets.length === 0
+		? undefined
+		: `→ ${targets.map((target) => target.componentType).join(" or ")}`;
 }
 
 export interface SheetCell {
@@ -243,10 +244,7 @@ function CellControl({
 			{(field.unit !== null || helpers.length > 0) && (
 				<InputGroupAddon align="inline-end">
 					{field.unit !== null && (
-						<InputGroupText
-							title={field.unit}
-							className="block max-w-20 truncate text-[11px]"
-						>
+						<InputGroupText className="whitespace-nowrap text-[11px] tabular-nums">
 							{field.unit}
 						</InputGroupText>
 					)}
@@ -306,7 +304,9 @@ export function SheetField({
 		<SheetRow
 			label={field.display_name}
 			htmlFor={first === undefined ? id : cellId(first)}
-			hint={hintOf(field, targets)}
+			attribute={field.name}
+			required={field.required === true}
+			hint={hintOf(targets)}
 			// A separate field marks only the names with a problem.
 			invalid={!separate && shared.error !== undefined}
 			after={toggle}

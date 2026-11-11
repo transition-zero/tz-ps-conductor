@@ -109,7 +109,7 @@ export function NamesField({
 			<SheetRow
 				label="Name"
 				htmlFor={inputId(first)}
-				hint="required"
+				required
 				invalid={error !== undefined}
 				after={after}
 			>
@@ -129,7 +129,7 @@ export function NamesField({
 		<SheetRow
 			label="Names"
 			htmlFor={first === undefined ? "" : inputId(first)}
-			hint="required"
+			required
 			// An invalid row reddens every name; each name marks only itself.
 			invalid={false}
 			after={after}
