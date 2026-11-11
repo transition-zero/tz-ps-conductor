@@ -141,7 +141,7 @@ Feature: Listing networks and projects by when they were last updated
       | versioned   |
       | unversioned |
 
-  Scenario: A listed network with a run in flight says so, under the name it has now
+  Scenario: A listed network says its latest run is unfinished, under the name it has now
     Given a running API whose runs wait in the queue
     And project "acme" holds network "baseline" with the dispatch components
     And project "acme" holds network "expansion"
@@ -149,5 +149,16 @@ Feature: Listing networks and projects by when they were last updated
     And project "acme" is renamed to "zenith"
     And every network is listed
     Then the API answers 200
-    And listed network "zenith"/"baseline" was last solved as "queued"
-    And listed network "zenith"/"expansion" was last solved as "not_run"
+    And listed network "zenith"/"baseline" has an unfinished run that is "queued"
+    And listed network "zenith"/"baseline" was last solved as "not_run"
+    And listed network "zenith"/"expansion" has no unfinished run
+
+  Scenario: A listed network whose latest run has ended has no unfinished run, though an earlier one waits
+    Given a running API whose runs wait in the queue
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And a second run is submitted for "acme"/"baseline"
+    And the second run is cancelled
+    And every network is listed
+    Then the API answers 200
+    And listed network "acme"/"baseline" has no unfinished run

@@ -122,12 +122,7 @@ class RunStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
-class NetworkSummaryStatus(StrEnum):
-    NOT_RUN = "not_run"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    INVALID = "invalid"
-    INFEASIBLE = "infeasible"
+class UnfinishedRunStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
 
@@ -384,7 +379,8 @@ class NetworkSummary(BaseModel):
     created_at: datetime
     updated_at: datetime
     version_id: str
-    status: NetworkSummaryStatus
+    status: NetworkStatus
+    unfinished_run_status: UnfinishedRunStatus | None
     component_counts: dict[str, int]
     snapshot_count: int
 

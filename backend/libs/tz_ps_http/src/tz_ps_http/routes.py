@@ -29,6 +29,7 @@ from tz_ps_datawarehouse import (
     WorkflowRunFilter,
     WorkflowRunStore,
 )
+from tz_ps_datawarehouse.renames import find_current_key, list_name_spans
 from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
 from tz_ps_models import (
     RESULTS_RUN_ID,
@@ -84,7 +85,6 @@ from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
 from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
-from tz_ps_runner.worker import read_current_key
 from tz_ps_workflow import (
     NotGeneratedCodeError,
     StepPackageBrokenError,
@@ -542,10 +542,10 @@ def list_all_networks(
     )
     if sort is schemas.NetworkSort.LAST_UPDATED_FIRST:
         by_key.sort(key=lambda record: record.version.created_at, reverse=True)
-    in_flight = _read_in_flight_statuses(runner)
+    unfinished = _read_unfinished_run_statuses(runner)
     return schemas.NetworkSummaryPage(
         items=[
-            _build_network_summary(record, in_flight.get(record.key))
+            _build_network_summary(record, unfinished.get(record.key))
             for record in by_key[offset : offset + limit]
         ],
         total=len(by_key),
@@ -1673,26 +1673,43 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
     )
 
 
-def _read_in_flight_statuses(runner: Runner) -> dict[NetworkKey, schemas.NetworkSummaryStatus]:
-    """Newest first, so a network with two runs in flight reads its latest."""
-    statuses: dict[NetworkKey, schemas.NetworkSummaryStatus] = {}
-    for view in runner.list_runs(RunFilter(is_in_flight=True)):
-        status = _SUMMARY_STATUS_BY_JOB_STATUS.get(view.latest_attempt.status)
-        if status is None or not isinstance(view.run.input, StoredVersionInput):
-            continue
-        key = read_current_key(runner.projects, runner.networks, view.run, view.run.input.network)
-        statuses.setdefault(key, status)
+def _read_unfinished_run_statuses(
+    runner: Runner,
+) -> dict[NetworkKey, schemas.UnfinishedRunStatus]:
+    """Only a network whose latest run is unfinished, the run ``list_runs`` with
+    ``limit=1`` answers for it, so the two never disagree."""
+    unfinished = runner.list_runs(RunFilter(is_in_flight=True))
+    if not unfinished:
+        return {}
+    project_aliases = runner.projects.list_aliases()
+    network_aliases = runner.networks.list_aliases()
+    keys: set[NetworkKey] = set()
+    for view in unfinished:
+        if isinstance(view.run.input, StoredVersionInput):
+            network = view.run.input.network
+            key = NetworkKey(project=network.project, name=network.name)
+            moved = find_current_key(
+                project_aliases, network_aliases, key, as_of=view.run.created_at
+            )
+            keys.add(moved or key)
+    statuses: dict[NetworkKey, schemas.UnfinishedRunStatus] = {}
+    for key in keys:
+        spans = list_name_spans(project_aliases, network_aliases, key.project, key.name)
+        [latest] = runner.list_runs(RunFilter(spans=tuple(spans)), limit=1)
+        status = _UNFINISHED_RUN_STATUS_BY_JOB_STATUS.get(latest.latest_attempt.status)
+        if status is not None:
+            statuses[key] = status
     return statuses
 
 
-_SUMMARY_STATUS_BY_JOB_STATUS = {
-    JobStatus.SUBMITTED: schemas.NetworkSummaryStatus.QUEUED,
-    JobStatus.RUNNING: schemas.NetworkSummaryStatus.RUNNING,
+_UNFINISHED_RUN_STATUS_BY_JOB_STATUS = {
+    JobStatus.SUBMITTED: schemas.UnfinishedRunStatus.QUEUED,
+    JobStatus.RUNNING: schemas.UnfinishedRunStatus.RUNNING,
 }
 
 
 def _build_network_summary(
-    record: NetworkRecord, in_flight: schemas.NetworkSummaryStatus | None
+    record: NetworkRecord, unfinished_run_status: schemas.UnfinishedRunStatus | None
 ) -> schemas.NetworkSummary:
     return schemas.NetworkSummary(
         project=serialize_project_name(record.key.project),
@@ -1701,7 +1718,8 @@ def _build_network_summary(
         created_at=record.created_at,
         updated_at=record.version.created_at,
         version_id=record.version.version_id,
-        status=in_flight or schemas.NetworkSummaryStatus(record.version.status),
+        status=record.version.status,
+        unfinished_run_status=unfinished_run_status,
         component_counts=_count_components_by_url_token(record),
         snapshot_count=len(record.timesteps),
     )
