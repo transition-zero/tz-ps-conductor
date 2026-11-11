@@ -189,6 +189,17 @@ export type GetComponentReferrersQueryResult = NonNullable<Awaited<ReturnType<ty
 export type GetComponentReferrersQueryError = ErrorType<Error>
 
 
+/**
+ * What a delete of the component would meet: each required reference to
+ * it, the components a delete with `cascade=true` removes with it, and
+ * each reference that does not require it. The lists are those the item
+ * `DELETE` and a batch delete act on, read at the same version.
+ *
+ * A verb on the network rather than on the component's path, because a
+ * component name may hold `:` and `/`, so `…/{component_name}:referrers`
+ * is already the path of another component.
+ * @summary List what refers to one component, and what a cascade delete takes.
+ */
 export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -201,6 +212,17 @@ export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getCo
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What a delete of the component would meet: each required reference to
+ * it, the components a delete with `cascade=true` removes with it, and
+ * each reference that does not require it. The lists are those the item
+ * `DELETE` and a batch delete act on, read at the same version.
+ *
+ * A verb on the network rather than on the component's path, because a
+ * component name may hold `:` and `/`, so `…/{component_name}:referrers`
+ * is already the path of another component.
+ * @summary List what refers to one component, and what a cascade delete takes.
+ */
 export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -213,6 +235,17 @@ export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getCo
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What a delete of the component would meet: each required reference to
+ * it, the components a delete with `cascade=true` removes with it, and
+ * each reference that does not require it. The lists are those the item
+ * `DELETE` and a batch delete act on, read at the same version.
+ *
+ * A verb on the network rather than on the component's path, because a
+ * component name may hold `:` and `/`, so `…/{component_name}:referrers`
+ * is already the path of another component.
+ * @summary List what refers to one component, and what a cascade delete takes.
+ */
 export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -220,9 +253,16 @@ export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getCo
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * What a delete of the component would meet: each required reference to
+ * it, the components a delete with `cascade=true` removes with it, and
+ * each reference that does not require it. The lists are those the item
+ * `DELETE` and a batch delete act on, read at the same version.
+ *
+ * A verb on the network rather than on the component's path, because a
+ * component name may hold `:` and `/`, so `…/{component_name}:referrers`
+ * is already the path of another component.
  * @summary List what refers to one component, and what a cascade delete takes.
  */
-
 export function useGetComponentReferrers<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -266,18 +306,34 @@ export type GetComponentReferrersSuspenseQueryResult = NonNullable<Awaited<Retur
 export type GetComponentReferrersSuspenseQueryError = ErrorType<Error>
 
 
+/**
+ * What a delete of the component would meet: each required reference to
+ * it, the components a delete with `cascade=true` removes with it, and
+ * each reference that does not require it. The lists are those the item
+ * `DELETE` and a batch delete act on, read at the same version.
+ *
+ * A verb on the network rather than on the component's path, because a
+ * component name may hold `:` and `/`, so `…/{component_name}:referrers`
+ * is already the path of another component.
+ * @summary List what refers to one component, and what a cascade delete takes.
+ */
 export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
     params: GetComponentReferrersParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
- project: string,
-    name: string,
-    params: GetComponentReferrersParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What a delete of the component would meet: each required reference to
+ * it, the components a delete with `cascade=true` removes with it, and
+ * each reference that does not require it. The lists are those the item
+ * `DELETE` and a batch delete act on, read at the same version.
+ *
+ * A verb on the network rather than on the component's path, because a
+ * component name may hold `:` and `/`, so `…/{component_name}:referrers`
+ * is already the path of another component.
+ * @summary List what refers to one component, and what a cascade delete takes.
+ */
 export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -285,9 +341,33 @@ export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<type
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * What a delete of the component would meet: each required reference to
+ * it, the components a delete with `cascade=true` removes with it, and
+ * each reference that does not require it. The lists are those the item
+ * `DELETE` and a batch delete act on, read at the same version.
+ *
+ * A verb on the network rather than on the component's path, because a
+ * component name may hold `:` and `/`, so `…/{component_name}:referrers`
+ * is already the path of another component.
  * @summary List what refers to one component, and what a cascade delete takes.
  */
-
+export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: GetComponentReferrersParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentReferrers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What a delete of the component would meet: each required reference to
+ * it, the components a delete with `cascade=true` removes with it, and
+ * each reference that does not require it. The lists are those the item
+ * `DELETE` and a batch delete act on, read at the same version.
+ *
+ * A verb on the network rather than on the component's path, because a
+ * component name may hold `:` and `/`, so `…/{component_name}:referrers`
+ * is already the path of another component.
+ * @summary List what refers to one component, and what a cascade delete takes.
+ */
 export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<typeof getComponentReferrers>>, TError = ErrorType<Error>>(
  project: string,
     name: string,
@@ -432,6 +512,53 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type EditComponentsMutationVariables = {project: string;name: string;data: ComponentBatch}
 
     /**
+ * Applies the operations in order to the network as it stands, and saves
+ * them as one version titled `edit {n} components` (`edit 1 component` for
+ * one): all of them or none. With a stale `If-Match`, an operation the
+ * network refuses, or a delete still required, is answered 412, so the
+ * client re-reads first. An invalid name or a series in a body, and a
+ * required reference left naming no component, are answered 422 whatever
+ * the version.
+ * A failing operation writes nothing, and the problem names it: `detail`
+ * starts with `operations[<n>]`, and each `errors` entry is located as
+ * `operations[<n>].<field>`.
+ *
+ * An operation may name a component that a later one creates, renames or
+ * deletes, because the references are checked once, after the last
+ * operation. A required reference left naming no component refuses the
+ * batch, located at the operation that last wrote the component holding
+ * it, or at `<component_type>.<name>.<attribute>` when no operation did.
+ * So one batch can mend a network an import left with a dangling
+ * reference. A delete is refused while a required reference still names
+ * the component once every operation has applied, so a bus and the
+ * generators on it can be deleted together.
+ *
+ * A delete with `cascade: true` also deletes every component that
+ * requires the component, directly or through another, as the item
+ * route's `cascade=true` does. It takes them at its point in the order,
+ * so a referrer an earlier operation moved to another component is kept,
+ * and a later operation naming one it took is answered 404. `removed`
+ * lists every component the batch deleted.
+ *
+ * A create follows the rules of the create route, and no body carries a
+ * series. An update's body is a JSON Merge Patch (RFC 7396): a key it
+ * leaves out is carried forward, and a `null` clears that attribute, so
+ * the framework's default then applies (read it from the field's
+ * `default` on the framework's component-type description). A curve is
+ * replaced whole, never merged breakpoint by breakpoint. An update may
+ * not name an attribute that holds a series, whether to set or to clear
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * `component_type` may be sent, and must be the component's own. A
+ * `name` other than the component's own renames it: every reference of
+ * another component that named the old name (a `bus`, an expanded port
+ * such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
+ * one in the same version, and the component's series follow it. A
+ * `null` `name` is refused.
+ *
+ * A batch that leaves the network as it was, including one whose
+ * operations undo each other, writes nothing, and the body reports the
+ * current version, whatever `If-Match` names. On a file-backed
+ * warehouse, which keeps one version, a batch is one write.
  * @summary Create, change and delete several components in one version.
  */
 export const useEditComponents = <TError = ErrorType<Error>,
@@ -518,6 +645,7 @@ export type ListComponentsQueryResult = NonNullable<Awaited<ReturnType<typeof li
 export type ListComponentsQueryError = ErrorType<void | Error>
 
 
+/** @summary List components of one type. */
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
@@ -531,6 +659,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List components of one type. */
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
@@ -544,6 +673,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List components of one type. */
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
@@ -551,10 +681,7 @@ export function useListComponents<TData = Awaited<ReturnType<typeof listComponen
     params?: ListComponentsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary List components of one type.
- */
-
+/** @summary List components of one type. */
 export function useListComponents<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
@@ -600,6 +727,7 @@ export type ListComponentsSuspenseQueryResult = NonNullable<Awaited<ReturnType<t
 export type ListComponentsSuspenseQueryError = ErrorType<void | Error>
 
 
+/** @summary List components of one type. */
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
@@ -607,6 +735,7 @@ export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof list
     params: undefined |  ListComponentsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List components of one type. */
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
@@ -614,6 +743,7 @@ export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof list
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List components of one type. */
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
@@ -621,10 +751,7 @@ export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof list
     params?: ListComponentsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listComponents>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary List components of one type.
- */
-
+/** @summary List components of one type. */
 export function useListComponentsSuspense<TData = Awaited<ReturnType<typeof listComponents>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
@@ -735,6 +862,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateComponentMutationVariables = {project: string;name: string;type: string;data: ComponentCreate}
 
     /**
+ * The body's `component_type` must name the same component type as
+ * the `{type}` path segment: `Link` for `links`. The attributes it
+ * accepts are the fields of
+ * `GET /frameworks/{framework}/component-types/{type}`. Attributes are
+ * stored sparsely — supply only the fields you intend to set. Unset
+ * fields take their default values, documented per field there.
+ *
+ * A body carries no series: an array for any attribute is refused
+ * with 422 `invalid-component-attributes`. Send a per-timestep series
+ * with `PATCH /projects/{project}/networks/{name}/series`.
  * @summary Create a component.
  */
 export const useCreateComponent = <TError = ErrorType<Error>,
@@ -838,6 +975,21 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteComponentMutationVariables = {project: string;name: string;type: string;componentName: string;params?: DeleteComponentParams}
 
     /**
+ * Removes the component and its series, saving a new version, so the
+ * network's results are dropped and it reports `not_run`, as for any
+ * other edit. The body's `component` is null.
+ *
+ * Without `cascade=true`, refused while a required reference of another
+ * component names it, such as a generator's `bus` or a link's `bus2`:
+ * delete or change those components first. With `cascade=true`, every
+ * component that requires it, directly or through another component
+ * that does, is deleted with it in the same version, titled
+ * `delete {type} {name} and {n} referrers` (`and 1 referrer` for one),
+ * all or none; `removed`
+ * lists each one. A reference whose framework only warns when it names
+ * nothing, such as a `carrier`, does not stop the delete and is never
+ * cascaded; it is listed in `warnings`, as every write lists the
+ * network's advisory references that name nothing.
  * @summary Delete a component.
  */
 export const useDeleteComponent = <TError = ErrorType<Error>,
