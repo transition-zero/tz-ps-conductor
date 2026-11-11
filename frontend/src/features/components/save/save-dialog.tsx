@@ -1,9 +1,9 @@
 import { ArrowCounterClockwiseIcon, PlayIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-	editComponents,
+	editComponentsWithJson,
 	getListComponentsQueryKey,
-	useEditComponents,
+	useEditComponentsWithJson,
 } from "@tz-ps-composer/sdk/generated/components/components";
 import {
 	getGetNetworkQueryKey,
@@ -118,10 +118,10 @@ export function SaveVersionDialog({
 	const [expanded, setExpanded] = useState<string>();
 	const changesHeading = useId();
 	const solveHeading = useId();
-	const save = useEditComponents({
+	const save = useEditComponentsWithJson({
 		mutation: {
 			mutationFn: ({ project, name, data }) =>
-				editComponents(project, name, data, {
+				editComponentsWithJson(project, name, data, {
 					headers: { "If-Match": `"${draft.baseVersion}"` },
 				}),
 		},
@@ -149,7 +149,7 @@ export function SaveVersionDialog({
 
 	const send = async (andRun: boolean) => {
 		const { batch, sources: sent } = toBatch(draft, title.trim(), description);
-		let written: Awaited<ReturnType<typeof editComponents>>;
+		let written: Awaited<ReturnType<typeof editComponentsWithJson>>;
 		try {
 			written = await save.mutateAsync({ project, name: network, data: batch });
 		} catch (error) {

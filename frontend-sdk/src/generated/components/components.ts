@@ -77,6 +77,7 @@ import type {
 
 import type {
   ComponentBatch,
+  ComponentBatchWithSeries,
   ComponentBatchWrite,
   ComponentCreate,
   ComponentPage,
@@ -307,7 +308,7 @@ export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<type
 
 
 
-export const getEditComponentsUrl = (project: string,
+export const getEditComponentsWithJsonUrl = (project: string,
     name: string,) => {
 
 
@@ -364,9 +365,22 @@ export const getEditComponentsUrl = (project: string,
  * operations undo each other, writes nothing, and the body reports the
  * current version, whatever `If-Match` names. On a file-backed
  * warehouse, which keeps one version, a batch is one write.
+ *
+ * Sent as `multipart/form-data`, the body is a `batch` part, the batch
+ * as JSON, then an optional `series` part, a `SeriesPatch`, and the
+ * operations and the series are saved as one version. The series part
+ * is read as it arrives, never held whole. It names each component as
+ * the batch leaves it: by its new name after a rename, and a series of
+ * a component the batch creates is written with it; a series of a
+ * component the batch deletes, or under a name the batch renames away
+ * from, is refused. A refused operation is located as above, and a
+ * refused series as `PATCH /projects/{project}/networks/{name}/series`
+ * locates it. A form whose operations and series change nothing writes
+ * nothing, and the body reports the current version. Each part may be
+ * sent as a field or as a file; any other part is skipped.
  * @summary Create, change and delete several components in one version.
  */
-export const editComponents = async (project: string,
+export const editComponentsWithJson = async (project: string,
     name: string,
     componentBatch: ComponentBatch, options?: Parameters<typeof customFetch>[1]): Promise<ComponentBatchWrite> => {
 
@@ -384,7 +398,7 @@ export const editComponents = async (project: string,
     }
     return headers;
   };
-return customFetch<ComponentBatchWrite>(getEditComponentsUrl(project,name),
+return customFetch<ComponentBatchWrite>(getEditComponentsWithJsonUrl(project,name),
   {
     ...options,
     method: 'POST',
@@ -397,13 +411,13 @@ return customFetch<ComponentBatchWrite>(getEditComponentsUrl(project,name),
 
 
 
-export const getEditComponentsMutationKey = () => ['editComponents'] as const;
+export const getEditComponentsWithJsonMutationKey = () => ['editComponentsWithJson'] as const;
 
-export const getEditComponentsMutationOptions = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editComponents>>, TError,EditComponentsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof editComponents>>, TError,EditComponentsMutationVariables, TContext> => {
+export const getEditComponentsWithJsonMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editComponentsWithJson>>, TError,EditComponentsWithJsonMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof editComponentsWithJson>>, TError,EditComponentsWithJsonMutationVariables, TContext> => {
 
-const mutationKey = getEditComponentsMutationKey();
+const mutationKey = getEditComponentsWithJsonMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -413,10 +427,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof editComponents>>, EditComponentsMutationVariables> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof editComponentsWithJson>>, EditComponentsWithJsonMutationVariables> = (props) => {
           const {project,name,data} = props ?? {};
 
-          return  editComponents(project,name,data,requestOptions)
+          return  editComponentsWithJson(project,name,data,requestOptions)
         }
 
 
@@ -426,23 +440,164 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type EditComponentsMutationResult = NonNullable<Awaited<ReturnType<typeof editComponents>>>
-    export type EditComponentsMutationBody = ComponentBatch
-    export type EditComponentsMutationError = ErrorType<Error>
-    export type EditComponentsMutationVariables = {project: string;name: string;data: ComponentBatch}
+    export type EditComponentsWithJsonMutationResult = NonNullable<Awaited<ReturnType<typeof editComponentsWithJson>>>
+    export type EditComponentsWithJsonMutationBody = ComponentBatch
+    export type EditComponentsWithJsonMutationError = ErrorType<Error>
+    export type EditComponentsWithJsonMutationVariables = {project: string;name: string;data: ComponentBatch}
 
     /**
  * @summary Create, change and delete several components in one version.
  */
-export const useEditComponents = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editComponents>>, TError,EditComponentsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useEditComponentsWithJson = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editComponentsWithJson>>, TError,EditComponentsWithJsonMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof editComponents>>,
+        Awaited<ReturnType<typeof editComponentsWithJson>>,
         TError,
-        EditComponentsMutationVariables,
+        EditComponentsWithJsonMutationVariables,
         TContext
       > => {
-      return useMutation(getEditComponentsMutationOptions(options), queryClient);
+      return useMutation(getEditComponentsWithJsonMutationOptions(options), queryClient);
+    }
+    export const getEditComponentsWithFormDataUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components:batch`
+}
+
+/**
+ * Applies the operations in order to the network as it stands, and saves
+ * them as one version titled `edit {n} components` (`edit 1 component` for
+ * one): all of them or none. With a stale `If-Match`, an operation the
+ * network refuses, or a delete still required, is answered 412, so the
+ * client re-reads first. An invalid name or a series in a body, and a
+ * required reference left naming no component, are answered 422 whatever
+ * the version.
+ * A failing operation writes nothing, and the problem names it: `detail`
+ * starts with `operations[<n>]`, and each `errors` entry is located as
+ * `operations[<n>].<field>`.
+ *
+ * An operation may name a component that a later one creates, renames or
+ * deletes, because the references are checked once, after the last
+ * operation. A required reference left naming no component refuses the
+ * batch, located at the operation that last wrote the component holding
+ * it, or at `<component_type>.<name>.<attribute>` when no operation did.
+ * So one batch can mend a network an import left with a dangling
+ * reference. A delete is refused while a required reference still names
+ * the component once every operation has applied, so a bus and the
+ * generators on it can be deleted together.
+ *
+ * A delete with `cascade: true` also deletes every component that
+ * requires the component, directly or through another, as the item
+ * route's `cascade=true` does. It takes them at its point in the order,
+ * so a referrer an earlier operation moved to another component is kept,
+ * and a later operation naming one it took is answered 404. `removed`
+ * lists every component the batch deleted.
+ *
+ * A create follows the rules of the create route, and no body carries a
+ * series. An update's body is a JSON Merge Patch (RFC 7396): a key it
+ * leaves out is carried forward, and a `null` clears that attribute, so
+ * the framework's default then applies (read it from the field's
+ * `default` on the framework's component-type description). A curve is
+ * replaced whole, never merged breakpoint by breakpoint. An update may
+ * not name an attribute that holds a series, whether to set or to clear
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * `component_type` may be sent, and must be the component's own. A
+ * `name` other than the component's own renames it: every reference of
+ * another component that named the old name (a `bus`, an expanded port
+ * such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
+ * one in the same version, and the component's series follow it. A
+ * `null` `name` is refused.
+ *
+ * A batch that leaves the network as it was, including one whose
+ * operations undo each other, writes nothing, and the body reports the
+ * current version, whatever `If-Match` names. On a file-backed
+ * warehouse, which keeps one version, a batch is one write.
+ *
+ * Sent as `multipart/form-data`, the body is a `batch` part, the batch
+ * as JSON, then an optional `series` part, a `SeriesPatch`, and the
+ * operations and the series are saved as one version. The series part
+ * is read as it arrives, never held whole. It names each component as
+ * the batch leaves it: by its new name after a rename, and a series of
+ * a component the batch creates is written with it; a series of a
+ * component the batch deletes, or under a name the batch renames away
+ * from, is refused. A refused operation is located as above, and a
+ * refused series as `PATCH /projects/{project}/networks/{name}/series`
+ * locates it. A form whose operations and series change nothing writes
+ * nothing, and the body reports the current version. Each part may be
+ * sent as a field or as a file; any other part is skipped.
+ * @summary Create, change and delete several components in one version.
+ */
+export const editComponentsWithFormData = async (project: string,
+    name: string,
+    componentBatchWithSeries: ComponentBatchWithSeries, options?: Parameters<typeof customFetch>[1]): Promise<ComponentBatchWrite> => {
+    const formData = new FormData();
+formData.append(`batch`, JSON.stringify(componentBatchWithSeries.batch));
+if(componentBatchWithSeries.series !== undefined) {
+ formData.append(`series`, JSON.stringify(componentBatchWithSeries.series));
+ }
+
+  return customFetch<ComponentBatchWrite>(getEditComponentsWithFormDataUrl(project,name),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body: formData
+  }
+);}
+
+
+
+
+
+export const getEditComponentsWithFormDataMutationKey = () => ['editComponentsWithFormData'] as const;
+
+export const getEditComponentsWithFormDataMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editComponentsWithFormData>>, TError,EditComponentsWithFormDataMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof editComponentsWithFormData>>, TError,EditComponentsWithFormDataMutationVariables, TContext> => {
+
+const mutationKey = getEditComponentsWithFormDataMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof editComponentsWithFormData>>, EditComponentsWithFormDataMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  editComponentsWithFormData(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EditComponentsWithFormDataMutationResult = NonNullable<Awaited<ReturnType<typeof editComponentsWithFormData>>>
+    export type EditComponentsWithFormDataMutationBody = ComponentBatchWithSeries
+    export type EditComponentsWithFormDataMutationError = ErrorType<Error>
+    export type EditComponentsWithFormDataMutationVariables = {project: string;name: string;data: ComponentBatchWithSeries}
+
+    /**
+ * @summary Create, change and delete several components in one version.
+ */
+export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof editComponentsWithFormData>>, TError,EditComponentsWithFormDataMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof editComponentsWithFormData>>,
+        TError,
+        EditComponentsWithFormDataMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEditComponentsWithFormDataMutationOptions(options), queryClient);
     }
     export const getListComponentsUrl = (project: string,
     name: string,
