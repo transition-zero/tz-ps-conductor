@@ -995,7 +995,6 @@ describe("the series in the one draft", () => {
 			readSeriesDraft("Iberia 2035", "iberia-base")?.draft,
 		).toBeUndefined();
 	});
-
 });
 test("a saved draft sends one event per operation and type, with the type and count and no name", async () => {
 	// Arrange
