@@ -90,7 +90,7 @@ Feature: What this server can do
     When the capabilities are read
     Then the API answers 200
     And network files are available, because "configured"
-    And the network files detail is "This server reads and writes these network files."
+    And the network files detail is "This server can import or export each of these network files."
     And the network files list "pypsa-netcdf", titled "PyPSA NetCDF", for framework "PyPSA" with the file extension ".nc"
     And the network file format "pypsa-netcdf" can import and cannot export
 

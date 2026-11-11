@@ -93,7 +93,7 @@ def build_network_files(formats: Iterable[NetworkFileFormat]) -> NetworkFilesCap
         return NetworkFilesCapability(
             True,
             CapabilityReason.CONFIGURED,
-            "This server reads and writes these network files.",
+            "This server can import or export each of these network files.",
             advertised,
         )
     return NetworkFilesCapability(
