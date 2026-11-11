@@ -65,7 +65,7 @@ export interface NetworkSummary {
   created_at: string;
   updated_at: string;
   version_id: string;
-  /** `queued` or `running` while the network's latest run is, so a client knows which networks to poll through `list_runs`. Otherwise what the last solve made of the current version, as `Network.status`: a network saved after a solve reads `not_run`. */
+  /** `queued` or `running` while one of the network's runs is, the newest such run's state, so a client knows which networks to poll through `list_runs`. Otherwise what the last solve made of the current version, as `Network.status`: a network saved after a solve reads `not_run`. */
   status: NetworkSummaryStatus;
   /** How many components the network holds of each type, keyed by the type's url token. A type it holds none of is absent, as is one the framework does not declare. */
   component_counts: NetworkSummaryComponentCounts;

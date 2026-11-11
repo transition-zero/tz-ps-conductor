@@ -1641,8 +1641,8 @@ components:
           type: string
           enum: [not_run, succeeded, failed, invalid, infeasible, queued, running]
           description: >-
-            `queued` or `running` while the network's latest run is, so a client knows
-            which networks to poll through `list_runs`. Otherwise what the last solve
+            `queued` or `running` while one of the network's runs is, the newest such
+            run's state, so a client knows which networks to poll through `list_runs`. Otherwise what the last solve
             made of the current version, as `Network.status`: a network saved after a
             solve reads `not_run`.
         component_counts:
