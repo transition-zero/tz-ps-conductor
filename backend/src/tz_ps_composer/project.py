@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     SeriesChangeRefusedError,
+    SnapshotWeightingsChange,
     StepSave,
     TimestepsChange,
     VersionConflictError,
@@ -1137,8 +1138,9 @@ class Project:
         already held write nothing and answer the current version, even to a stale
         ``expected_version_id``.
 
-        A stale ``expected_version_id`` raises VersionConflictError before the weightings
-        are checked. Raises InvalidSnapshotWeightingsError before anything is written. The
+        No series is read or written again, as for ``update_constraints``. A stale
+        ``expected_version_id`` raises VersionConflictError before the weightings are
+        checked. Raises InvalidSnapshotWeightingsError before anything is written. The
         write is guarded on the version checked, as ``update_constraints``'s is.
         """
         key = NetworkKey(project=self.name, name=name)
@@ -1150,10 +1152,12 @@ class Project:
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)
         checked.set_snapshot_weightings(weightings)
-        network = self.get_network(name, version_id=current)
-        network.snapshot_weightings = weightings
-        return self.save_network(
-            network, title=title, description=description, expected_version_id=current
+        return self._warehouse.networks.update(
+            key,
+            SnapshotWeightingsChange(checked.snapshot_weightings),
+            title,
+            description=description,
+            expected_version_id=current,
         )
 
     def check_constraints(

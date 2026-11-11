@@ -112,6 +112,18 @@ def _build_declared_message(framework_name: str, declared: Sequence[str]) -> str
     return f"a {framework_name} network's weightings are {listed}"
 
 
+def build_document_with_snapshot_weightings(
+    document: Mapping[str, Any], weightings: Mapping[str, Sequence[float]]
+) -> dict[str, Any]:
+    """Raises InvalidSnapshotWeightingsError for a value that is not a number. Holds no
+    weightings while every one is 1, as the model writes none."""
+    held = normalise_snapshot_weightings(weightings)
+    built = {key: value for key, value in document.items() if key != _ALL_WEIGHTINGS}
+    if held:
+        built[_ALL_WEIGHTINGS] = {name: list(values) for name, values in held.items()}
+    return built
+
+
 def list_declared_weighting_names(framework_name: str, held: Iterable[str]) -> list[str]:
     """Every name ``held`` holds when nothing registers ``framework_name``, so a network
     saved on another host keeps its weightings."""
