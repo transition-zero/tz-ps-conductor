@@ -123,6 +123,11 @@ class _GeneratorsWeightedSource(_Source):
         return np.array([3.0, 1.0]) if name == "generators" else np.ones(2)
 
 
+class _ZeroGeneratorsWeightedSource(_Source):
+    def build_snapshot_weighting(self, name: str) -> npt.NDArray[np.float64]:
+        return np.zeros(2) if name == "generators" else np.ones(2)
+
+
 def _calculate(
     text: str, source: _Source | None = None
 ) -> tuple[tuple[str, ...] | None, list[list[float | None]]]:
@@ -394,6 +399,14 @@ def test_a_capacity_factor_divides_by_the_hours_of_the_generators_weighting() ->
 
     # Assert
     assert found == (("gas", "wind"), [[None], [0.175]])
+
+
+def test_a_capacity_factor_over_a_generators_weighting_of_zero_is_a_gap() -> None:
+    # Act
+    found = _calculate("capacity_factor(Generator)", _ZeroGeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[None], [None]])
 
 
 def test_the_total_timestep_weight_sums_the_generators_weighting() -> None:
