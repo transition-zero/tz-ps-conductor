@@ -1055,7 +1055,7 @@ def test_a_pass_of_a_loop_in_a_path_that_did_not_run_answers_skipped(
     assert states == [PassState("count", (1,), NodeStatus.SKIPPED)]
 
 
-def test_a_loop_over_a_list_in_a_pass_answers_a_state_of_its_own_for_that_pass() -> None:
+def test_a_loop_over_a_list_that_has_not_started_answers_its_body_for_pass_1() -> None:
     # Arrange
     years = ForEachStep("years", LoopInput(), Output("first"), (_build_step("cut-year"),))
     finished = FinishCheck(Var("is_done"), LoopInput())
@@ -1076,8 +1076,34 @@ def test_a_loop_over_a_list_in_a_pass_answers_a_state_of_its_own_for_that_pass()
         ("outer", NodeStatus.RUNNING),
         ("outer/1/first", NodeStatus.SUCCEEDED),
         ("outer/1/years", NodeStatus.NOT_STARTED),
+        ("outer/1/years/1/cut-year", NodeStatus.NOT_STARTED),
     ]
-    assert passes == [PassState("outer", (1,), NodeStatus.RUNNING)]
+    assert passes == [
+        PassState("outer", (1,), NodeStatus.RUNNING),
+        PassState("outer/1/years", (1, 1), NodeStatus.NOT_STARTED),
+    ]
+
+
+def test_a_loop_over_a_list_in_a_path_that_did_not_run_answers_its_body_skipped() -> None:
+    # Arrange
+    years = ForEachStep("years", LoopInput(), Output("first"), (_build_step("cut-year"),))
+    condition = _build_condition("check", then=(_build_step("then-step"),), otherwise=(years,))
+    graph = WorkflowGraph("paths", steps=(_build_step("first"), condition))
+    records = [
+        _build_record("first", StepStatus.SUCCEEDED),
+        _build_record("then-step", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    nodes = list_node_statuses(graph, records, WorkflowRunStatus.SUCCEEDED)
+    passes = list_pass_statuses(graph, records, WorkflowRunStatus.SUCCEEDED)
+
+    # Assert
+    assert _list_keys_and_statuses(nodes)[-2:] == [
+        ("years", NodeStatus.SKIPPED),
+        ("years/1/cut-year", NodeStatus.SKIPPED),
+    ]
+    assert passes == [PassState("years", (1,), NodeStatus.SKIPPED)]
 
 
 def test_a_pass_of_a_loop_that_has_not_started_answers_not_started(

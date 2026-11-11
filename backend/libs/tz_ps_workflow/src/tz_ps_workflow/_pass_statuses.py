@@ -8,7 +8,7 @@ from typing import Final
 from tz_ps_models import StepRecord, WorkflowRunStatus
 
 from tz_ps_workflow._graph import (
-    LoopStep,
+    Loop,
     Step,
     WorkflowGraph,
     iterate_loops_in_pass,
@@ -64,7 +64,7 @@ def _iterate_pass_states(
 
 
 def _iterate_passes(
-    loop: LoopStep, loop_state: NodeState, states: Mapping[str, NodeState]
+    loop: Loop, loop_state: NodeState, states: Mapping[str, NodeState]
 ) -> Iterator[_Pass]:
     found = list(_iterate_pass_nodes(loop, loop_state, states))
     for number, (pass_key, nodes) in enumerate(found, start=1):
@@ -72,7 +72,7 @@ def _iterate_passes(
 
 
 def _iterate_pass_nodes(
-    loop: LoopStep, loop_state: NodeState, states: Mapping[str, NodeState]
+    loop: Loop, loop_state: NodeState, states: Mapping[str, NodeState]
 ) -> Iterator[tuple[str, tuple[NodeState, ...]]]:
     """``list_node_statuses`` gives all the nodes of a pass, or none of them."""
     steps = list(iterate_steps_in_pass(loop.steps))
