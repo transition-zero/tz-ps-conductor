@@ -783,7 +783,7 @@ class NetworkModel(NamedModel):
         if OBJECTIVE_WEIGHTING not in self._list_declared_weighting_names():
             return None
         hours = sum(self.build_snapshot_weightings()[OBJECTIVE_WEIGHTING])
-        if hours >= HOURS_IN_A_YEAR:
+        if hours >= HOURS_IN_A_YEAR or math.isclose(hours, HOURS_IN_A_YEAR):
             return None
         if all(component.find_value(INVESTMENT_COST) is None for component in self.components):
             return None

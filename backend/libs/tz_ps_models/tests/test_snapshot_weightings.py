@@ -178,6 +178,23 @@ def test_a_network_that_stands_for_a_whole_year_charges_a_whole_year() -> None:
     assert network.find_part_year_investment() is None
 
 
+def test_a_year_at_five_minute_resolution_charges_a_whole_year() -> None:
+    # Arrange
+    # A twelfth written to 15 significant figures, as a file can hold it, sums to just
+    # under 8760.
+    count = 105_120
+    network = _build_investing_network().model_copy(
+        update={"timesteps": [f"t{index}" for index in range(count)]}
+    )
+    network.set_snapshot_weightings({"objective": [0.0833333333333333] * count})
+
+    # Act
+    found = network.find_part_year_investment()
+
+    # Assert
+    assert found is None
+
+
 def test_a_network_with_no_investment_cost_charges_none() -> None:
     network = _build_network()
     network.add_or_replace(ComponentModel(component_type="Generator", name="gas"))
