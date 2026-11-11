@@ -648,7 +648,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   it wakes on the end in this process, and reads the store each second, as another process
   can end the run. A step key has one part for each loop around the step,
   `<loop key>/<pass>/`, then the step id, as `outer/2/inner/3/solve`. Passes count from 1,
-  and a condition adds no part. The row of a pass has the key `<loop key>/<pass>`.
+  and a condition adds no part.
 - **Step statuses go to the store in batches.** `RunReport` holds each change, and the
   engine writes the batch when a RECORD step starts, when it ends, and when the run ends.
   So a running solve shows as `running`, and a stop loses only the statuses of RECOMPUTE
@@ -691,12 +691,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   around it as `not_converged` and the run as `not_converged`; the rows of the last pass
   stay. A pass limit below 1 is `InvalidPassLimitError`, and an empty list of items is
   `EmptyLoopItemsError`, each checked when the loop starts.
-- **Each pass has a row of its own, and the engine writes its final status** (decision 3a
-  of `docs/specs/2026-11-11-workflow-loop-over-a-list-design.md`). The row starts `running`,
-  and at the end of the pass `_pass_ends.build_pass_end` works out its status from the rows
-  of the steps of that pass in `RunReport`. A pass of `for_each` holds its item as JSON in
-  `StepRecord.item`. `list_pass_statuses` reads the row, so a pass with no row, as in a run
-  from before the rows of passes, reads `not_started`, or `skipped` when its loop is skipped.
+- **A run recorded before the rows of passes has no pass row,** so `list_pass_statuses`
+  reads each of its passes as `not_started`.
 - **`solve` is a handover run of the runner, and writes no version.** It calls
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
   does, before it writes the input. The input and the target are under
