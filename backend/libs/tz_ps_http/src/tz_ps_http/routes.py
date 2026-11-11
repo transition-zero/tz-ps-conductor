@@ -2937,6 +2937,9 @@ def _build_measure_description(measure: Measure, framework: str) -> schemas.Meas
         description=measure.description,
         unit=measure.get_unit(framework),
         dimensions=[Dimension(held) for held in measure.dimensions],
+        component_types=(
+            None if measure.component_types is None else sorted(measure.component_types)
+        ),
     )
 
 

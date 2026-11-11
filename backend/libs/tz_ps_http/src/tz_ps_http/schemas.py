@@ -701,6 +701,7 @@ class MeasureDescription(BaseModel):
     description: str
     unit: str
     dimensions: list[Dimension]
+    component_types: list[str] | None
 
 
 class FrameworkMeasures(BaseModel):

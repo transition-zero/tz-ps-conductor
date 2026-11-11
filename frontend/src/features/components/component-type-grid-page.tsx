@@ -229,6 +229,7 @@ export function ComponentTypeGridPage({
 	const runId = solved ? (networkRead.results_run_id ?? undefined) : undefined;
 	const statisticFields = useStatisticFields(
 		framework,
+		description.component_type,
 		networkRead.derived_values,
 	);
 	const gridded = useMemo(

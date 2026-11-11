@@ -583,6 +583,7 @@ test("the custom statistic editor offers every component type, and a type's resu
 		expect(optionLabels()).toEqual([
 			"Generator",
 			"GlobalConstraint",
+			"load_weighted_pricecurrency/MWh",
 			"total_timestep_weightunitless",
 		]),
 	);

@@ -25,6 +25,28 @@ Feature: Publishing the measures and built-ins a derived value may call
       | total_timestep_weight | unitless     |                  |
       | objective       | currency     |                  |
 
+  Scenario: PyPSA names the component types a measure has rows for
+    Given a running API against an empty warehouse
+    When the measures of framework "pypsa" are read
+    Then the API answers 200
+    And the framework's measures have rows for
+      | name                | component types |
+      | optimal_capacity    | any             |
+      | installed_capacity  | any             |
+      | supply              | any             |
+      | withdrawal          | any             |
+      | capex               | any             |
+      | opex                | any             |
+      | revenue             | any             |
+      | load_weighted_price | Bus             |
+    And the framework's built-ins have rows for
+      | name                  | component types |
+      | capacity_factor       | any             |
+      | curtailment           | any             |
+      | market_value          | any             |
+      | total_timestep_weight | any             |
+      | objective             | any             |
+
   Scenario: Calliope publishes only the measures and built-ins it provides
     Given a running API against an empty warehouse
     When the measures of framework "calliope" are read

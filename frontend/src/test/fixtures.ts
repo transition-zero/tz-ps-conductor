@@ -578,6 +578,7 @@ export function measureDescription(
 	unit: string,
 	dimensions: MeasureDescription["dimensions"],
 	description: string,
+	componentTypes: string[] | null = null,
 ): MeasureDescription {
 	return {
 		name,
@@ -585,6 +586,7 @@ export function measureDescription(
 		description,
 		unit,
 		dimensions,
+		component_types: componentTypes,
 	};
 }
 
@@ -634,6 +636,13 @@ export function pypsaMeasures(): FrameworkMeasures {
 				"currency",
 				overTime,
 				"What each component earned at the market price in each timestep.",
+			),
+			measureDescription(
+				"load_weighted_price",
+				"currency/MWh",
+				each,
+				"Each bus's price over the horizon, weighted at each timestep by the objective weighting and by all that the bus withdraws.",
+				["Bus"],
 			),
 		],
 		built_ins: [
