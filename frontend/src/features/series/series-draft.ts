@@ -116,6 +116,40 @@ export function withoutSeries(
 	};
 }
 
+// A whole series replaces the series' text cells.
+export function withValues(
+	draft: SeriesDraft | undefined,
+	baseVersion: string,
+	{ type, attribute, component }: Omit<ChangedSeries, "cells" | "values">,
+	values: readonly ExtendedFloat[],
+): SeriesDraft {
+	const kept = withoutSeries(draft, type, attribute, component);
+	const held = kept?.values ?? {};
+	return {
+		baseVersion: kept?.baseVersion ?? baseVersion,
+		changes: kept?.changes ?? {},
+		values: {
+			...held,
+			[type]: {
+				...held[type],
+				[attribute]: {
+					...held[type]?.[attribute],
+					[component]: Float64Array.from(values, Number),
+				},
+			},
+		},
+	};
+}
+
+export const extendedFloat = (value: number): ExtendedFloat =>
+	Number.isFinite(value)
+		? value
+		: Number.isNaN(value)
+			? "NaN"
+			: value > 0
+				? "Infinity"
+				: "-Infinity";
+
 export function changedSeries(draft: SeriesDraft | undefined): ChangedSeries[] {
 	const found = new Map<string, ChangedSeries>();
 	for (const [type, attributes] of Object.entries(draft?.changes ?? {})) {

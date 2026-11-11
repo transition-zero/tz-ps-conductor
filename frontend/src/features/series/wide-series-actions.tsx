@@ -118,6 +118,7 @@ export function ImportSheetButton({
 	componentType,
 	field,
 	components,
+	unsaved,
 	held,
 	version,
 }: {
@@ -126,6 +127,7 @@ export function ImportSheetButton({
 	componentType: string;
 	field: FieldDescription;
 	components: readonly ComponentBody[];
+	unsaved?: readonly string[];
 	held: Readonly<Record<string, number>>;
 	version: string;
 }) {
@@ -147,6 +149,7 @@ export function ImportSheetButton({
 				componentType={componentType}
 				field={field}
 				components={components}
+				{...(unsaved !== undefined && { unsaved })}
 				held={held}
 				version={version}
 				open={open}

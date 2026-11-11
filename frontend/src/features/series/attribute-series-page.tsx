@@ -12,6 +12,7 @@ import {
 import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
 import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import {
@@ -25,7 +26,12 @@ import {
 } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
-import { loadDraft, useSeriesDraft } from "#/features/components/draft/store";
+import { overlayRows } from "#/features/components/draft/draft";
+import {
+	editSeriesDraft,
+	loadDraft,
+	useSeriesDraft,
+} from "#/features/components/draft/store";
 import { displayValue } from "#/features/components/format-value";
 import {
 	familyMember,
@@ -34,6 +40,7 @@ import {
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import { typeLabel } from "#/features/components/type-label";
+import { useDraft } from "#/features/components/use-draft";
 import { readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { track } from "#/features/product-tips/track";
@@ -81,9 +88,11 @@ import {
 } from "./series-cells";
 import {
 	badCells,
+	extendedFloat,
 	fallbackOf,
 	invalidCells,
 	type SeriesCells,
+	withValues,
 } from "./series-draft";
 import { CellProblems, RangeTools } from "./series-grid-tools";
 import { attributeSeriesQueryOptions, versionParams } from "./series-read";
@@ -477,16 +486,43 @@ function SeriesSetRows({
 	const { data: saved } = useSuspenseQuery(
 		componentRowsQueryOptions(project, network, type, search.version),
 	);
+	const readOnly = isReadOnly(
+		field,
+		networkRead.version_id,
+		current.version_id,
+	);
+	const draft = useDraft(project, network);
+	const created = useMemo(
+		() =>
+			readOnly
+				? []
+				: overlayRows(draft, type, description.component_type, saved.items)
+						.filter((row) => row.status === "created")
+						.map((row) => row.body),
+		[readOnly, draft, type, description, saved],
+	);
+	const createdNames = useMemo(
+		() => new Set(created.map((body) => body.name)),
+		[created],
+	);
+	const listed = useMemo(
+		() => (created.length === 0 ? saved.items : [...saved.items, ...created]),
+		[saved, created],
+	);
 	const filters = useMemo(
-		() => filterFields(description, saved.items),
-		[description, saved],
+		() => filterFields(description, listed),
+		[description, listed],
 	);
 	const matched = useMemo(
-		() => matchRows(saved.items, search, filters, held),
-		[saved, search, filters, held],
+		() => matchRows(listed, search, filters, held),
+		[listed, search, filters, held],
 	);
 	const page = pageOf(matched, search.page);
-	const matchedNames = useMemo(() => matched.map((row) => row.name), [matched]);
+	const matchedNames = useMemo(
+		() =>
+			matched.map((row) => row.name).filter((name) => !createdNames.has(name)),
+		[matched, createdNames],
+	);
 	const noun = typeLabel(type);
 	return (
 		<SeriesSetBoard
@@ -497,11 +533,12 @@ function SeriesSetRows({
 			type={type}
 			field={field}
 			version={search.version}
-			readOnly={isReadOnly(field, networkRead.version_id, current.version_id)}
+			readOnly={readOnly}
 			rows={page.rows}
 			held={held}
 			heldRead={heldRead}
 			everyRow={saved.items}
+			created={createdNames}
 			indexVersion={indexVersion}
 			matchedNames={matchedNames}
 			componentType={description.component_type}
@@ -514,7 +551,7 @@ function SeriesSetRows({
 						filters={filters}
 						search={search}
 						matched={matched.length}
-						total={saved.items.length}
+						total={listed.length}
 						onChange={refine}
 					/>
 				</div>
@@ -648,6 +685,7 @@ function SeriesSetBoard({
 	held,
 	heldRead,
 	everyRow,
+	created,
 	indexVersion,
 	matchedNames,
 	componentType,
@@ -658,6 +696,7 @@ function SeriesSetBoard({
 	project: string;
 	name: string;
 	everyRow: readonly ComponentBody[];
+	created: ReadonlySet<string>;
 	indexVersion: string;
 	matchedNames: readonly string[];
 	componentType: string;
@@ -714,6 +753,19 @@ function SeriesSetBoard({
 	const draft = loaded?.draft;
 	const edits =
 		(readOnly ? undefined : draft?.changes[type]?.[attribute]) ?? NO_EDITS;
+	const whole = readOnly ? undefined : draft?.values?.[type]?.[attribute];
+	const drafted = useMemo(
+		() =>
+			Object.fromEntries(
+				Object.entries(whole ?? {})
+					.filter(([component]) => created.has(component))
+					.map(([component, values]) => [
+						component,
+						Array.from(values, extendedFloat),
+					]),
+			),
+		[whole, created],
+	);
 	const read = series.data;
 	const waiting =
 		heldRead?.isPending === true || (holders.length > 0 && read === undefined);
@@ -723,10 +775,10 @@ function SeriesSetBoard({
 		() =>
 			components.map((body) => ({
 				component: body.name,
-				held: read?.series[body.name],
+				held: read?.series[body.name] ?? drafted[body.name],
 				fallback: isOutput ? undefined : fallbackOf(field, body[attribute]),
 			})),
-		[components, read, field, attribute, isOutput],
+		[components, read, drafted, field, attribute, isOutput],
 	);
 	const rows = useMemo(
 		() => timestepRows(labels, sources, edits),
@@ -746,21 +798,30 @@ function SeriesSetBoard({
 	});
 	const lines = useMemo(
 		() =>
-			read === undefined
-				? []
-				: holders.flatMap((component) => {
-						const values = read.series[component];
-						return values === undefined
-							? []
-							: [
-									{
-										name: component,
-										values: withEditedValues(values, edits[component] ?? {}),
-									},
-								];
-					}),
-		[read, holders, edits],
+			components.flatMap(({ name: component }) => {
+				const values = read?.series[component] ?? drafted[component];
+				return values === undefined
+					? []
+					: [
+							{
+								name: component,
+								values: withEditedValues(values, edits[component] ?? {}),
+							},
+						];
+			}),
+		[read, drafted, components, edits],
 	);
+	const intoDraft = (component: string) => (values: ExtendedFloat[]) => {
+		const at = draft?.baseVersion ?? network.version_id;
+		if (at == null) {
+			return;
+		}
+		history.undoable(() =>
+			editSeriesDraft(project, name, (current) =>
+				withValues(current, at, { type, attribute, component }, values),
+			),
+		);
+	};
 	const [adding, setAdding] = useState<ComponentBody>();
 	const columns = useMemo<DataGridColumn<TimestepRow>[]>(
 		() => [
@@ -774,7 +835,8 @@ function SeriesSetBoard({
 			},
 			...components.map((body): DataGridColumn<TimestepRow> => {
 				const component = body.name;
-				const holds = held[component] !== undefined;
+				const holds =
+					held[component] !== undefined || drafted[component] !== undefined;
 				const fallback = isOutput
 					? undefined
 					: fallbackOf(field, body[attribute]);
@@ -817,7 +879,7 @@ function SeriesSetBoard({
 				};
 			}),
 		],
-		[components, held, field, attribute, readOnly, isOutput],
+		[components, held, drafted, field, attribute, readOnly, isOutput],
 	);
 
 	const [range, setRange] = useState<CellRange>();
@@ -931,6 +993,7 @@ function SeriesSetBoard({
 												componentType={componentType}
 												field={field}
 												components={everyRow}
+												unsaved={[...created]}
 												held={held}
 												version={indexVersion}
 											/>
@@ -975,6 +1038,9 @@ function SeriesSetBoard({
 					}}
 					held={undefined}
 					fallback={fallbackOf(field, adding[attribute])}
+					{...(created.has(adding.name) && {
+						intoDraft: intoDraft(adding.name),
+					})}
 					open
 					onOpenChange={(open) => {
 						if (!open) {

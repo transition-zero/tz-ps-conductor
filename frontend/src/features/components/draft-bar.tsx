@@ -19,7 +19,12 @@ import { Button } from "#/ui/components/button";
 import { draftLabel } from "./change-list";
 import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
-import { restsOn, seriesPart } from "./draft/record";
+import {
+	componentPart,
+	restsOn,
+	seriesAfterBatch,
+	seriesPart,
+} from "./draft/record";
 import { useDraftRecord } from "./draft/store";
 import { type DraftDialog, DraftDialogs } from "./draft-dialogs";
 import { typeMaps, typeNameOf } from "./type-label";
@@ -79,7 +84,8 @@ export function DraftBar({
 	const baseNumber = numberOf(draft.baseVersion);
 	const ready = framework !== undefined && types.data !== undefined;
 	const maps = typeMaps(types.data?.items ?? []);
-	const series = seriesPart(draft);
+	const held = seriesPart(draft);
+	const series = held && seriesAfterBatch(held, componentPart(draft));
 	const byType = [
 		...[...typeCounts(draft)].map(
 			([type, count]) => `${typeNameOf(maps.names, type)} ×${count}`,
