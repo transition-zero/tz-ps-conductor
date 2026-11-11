@@ -329,6 +329,21 @@ def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
     assert store.list_steps(_RUN) == [replayed.model_copy(update={"started_at": _STARTED})]
 
 
+def test_a_running_pass_is_replaced_with_the_item_of_the_later_row(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("years/1").model_copy(update={"item": 2025})])
+    replayed = _build_ended("years/1", StepStatus.SUCCEEDED, item=2026)
+
+    # Act
+    store.record_steps(_RUN, [replayed])
+
+    # Assert
+    assert store.list_steps(_RUN) == [replayed]
+
+
 def test_a_step_that_ended_is_never_replaced(store: WorkflowRunStore) -> None:
     # Arrange
     store.create(_RUN, _REQUEST, executor_id="executor-1")
