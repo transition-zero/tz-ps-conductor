@@ -129,7 +129,7 @@ class _GraphCheck:
         place = f"the loop {step.step_id!r}"
         start = scope.get_reference_value(step.start, place)
         validate_writable_type(start.value_type, place)
-        item = TypedValue(_get_item_type(scope, step))
+        item = _get_item(scope, step)
         self.loop_types[step.step_id] = start.value_type
         self.item_types[step.step_id] = item.value_type
         last = self._validate_block(scope.build_body_scope(start, item), step.steps, start)
@@ -291,17 +291,17 @@ def _find_branch_input(scope: Scope, step: ConditionStep) -> TypedValue:
     return scope.get_reference_value(step.branch_input, f"the condition {step.step_id!r}")
 
 
-def _get_item_type(scope: Scope, loop: ForEachStep) -> object:
+def _get_item(scope: Scope, loop: ForEachStep) -> TypedValue:
     place = f"the loop {loop.step_id!r}"
-    items_type = scope.get_reference_type(loop.items, f"the items of {place}")
-    item_type = _find_item_type(items_type)
+    items = scope.get_reference_value(loop.items, f"the items of {place}")
+    item_type = _find_item_type(items.value_type)
     if item_type is None:
         raise TypeMismatchError(
-            f"{place} reads {build_type_text(items_type)} as its items, which is not "
+            f"{place} reads {build_type_text(items.value_type)} as its items, which is not "
             "tuple[T, ...] of one class T that is not a collection, such as tuple[int, ...]"
         )
     validate_writable_type(item_type, place)
-    return item_type
+    return TypedValue(item_type, items.framework)
 
 
 def _find_item_type(items_type: object) -> type | None:
