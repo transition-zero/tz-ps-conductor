@@ -459,7 +459,8 @@ export async function moveDraft(
 	change(source, () => undefined, true);
 	change(
 		target,
-		() =>
+		(current) =>
+			current ??
 			recordOf(
 				component && {
 					...component,
