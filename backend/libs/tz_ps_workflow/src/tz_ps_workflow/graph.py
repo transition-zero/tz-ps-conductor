@@ -5,6 +5,7 @@ from tz_ps_workflow._comparisons import Absolute, Comparison, Division, Subtract
 from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
+    ForEachStep,
     LoopStep,
     Step,
     StepCall,
@@ -22,6 +23,7 @@ __all__ = [
     "ConditionStep",
     "Division",
     "FinishCheck",
+    "ForEachStep",
     "LoopStep",
     "NodeState",
     "NodeStatus",

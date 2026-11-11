@@ -1217,6 +1217,9 @@ above and stand as they are.
 - **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
   `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
   part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
+- **`for_each` keeps its name.** A generated module calls it to run a loop over a list, as in
+  `for_each(years_pass, start=..., items=..., id="years")`, so it reads as part of the
+  workflow, as `loop_until` does. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
 - **`LoopPass.previous` keeps its name, and so do `Not`, `All` and `Any` of
   `tz_ps_workflow.three_valued`.** A generated module calls them in a loop test, as in
   `previous_wind_mw = current_pass.previous("wind-mw")` and `if Not(change < tolerance):`,

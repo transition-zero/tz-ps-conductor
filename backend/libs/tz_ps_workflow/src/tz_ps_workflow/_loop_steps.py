@@ -6,16 +6,19 @@ from typing import cast
 
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._conditions import validate_condition
-from tz_ps_workflow._graph import FinishCheck, LoopStep, Step
+from tz_ps_workflow._graph import FinishCheck, ForEachStep, LoopStep, Step
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._names import validate_step_id
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow._values import validate_plain_value, validate_value_type
 from tz_ps_workflow.errors import (
     DuplicateStopConditionError,
+    EmptyLoopBodyError,
     InvalidPassLimitError,
     MissingArgumentError,
     MissingStopConditionError,
+    StopConditionInForEachError,
+    TypeMismatchError,
 )
 
 
@@ -41,6 +44,53 @@ def build_loop_step(
     _validate_stop_condition_count(loop_id, body)
     _validate_limit(loop_id, limit)
     return LoopStep(loop_id, start, copy.deepcopy(limit.max_passes), limit.on_limit, body)
+
+
+@dataclass(frozen=True)
+class LoopList:
+    """Where a loop over a list starts, and the items of its passes."""
+
+    start: object
+    items: object
+
+
+def build_for_each_step(
+    loop_id: str, loop_list: LoopList, body: tuple[Step | FinishCheck, ...]
+) -> ForEachStep:
+    """``start`` is None when no step comes before the loop and the call names no start. Each
+    reference's type is checked when the loop joins its workflow."""
+    validate_step_id(loop_id)
+    if loop_list.start is None:
+        raise MissingArgumentError(
+            f"the loop {loop_id!r} has no step before it and no start, so its first pass has no "
+            "input"
+        )
+    start = _validate_reference(loop_id, "start", loop_list.start)
+    items = _validate_reference(loop_id, "items", loop_list.items)
+    return ForEachStep(loop_id, start, items, _validate_for_each_body(loop_id, body))
+
+
+def _validate_reference(loop_id: str, part: str, value: object) -> Reference:
+    if not isinstance(value, Reference):
+        raise TypeMismatchError(
+            f"the loop {loop_id!r} takes {value!r} as its {part}, which is not a reference: "
+            "Var(...), Output(...), LoopInput() or LoopItem()"
+        )
+    return value
+
+
+def _validate_for_each_body(loop_id: str, body: tuple[Step | FinishCheck, ...]) -> tuple[Step, ...]:
+    if any(isinstance(item, FinishCheck) for item in body):
+        raise StopConditionInForEachError(
+            f"the body of the loop {loop_id!r} calls set_finished_when, and a loop over a list "
+            "runs one pass for each item, with no stop condition"
+        )
+    if not body:
+        raise EmptyLoopBodyError(
+            f"the body of the loop {loop_id!r} holds no step, and the pass of a loop over a list "
+            "gives the output of its last step"
+        )
+    return tuple(item for item in body if not isinstance(item, FinishCheck))
 
 
 def build_finish_check(condition: Condition | Reference, value: object) -> FinishCheck:

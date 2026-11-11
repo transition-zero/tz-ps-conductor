@@ -8,6 +8,8 @@ from tz_ps_workflow.errors import MalformedNameError, ReservedNameError
 
 LOOP_INPUT_NAME: Final = "loop_input"
 
+LOOP_ITEM_NAME: Final = "loop_item"
+
 CURRENT_PASS_NAME: Final = "current_pass"
 
 # The method and the field of LoopPass that a loop test reads.
