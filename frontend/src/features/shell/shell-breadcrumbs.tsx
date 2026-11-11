@@ -23,6 +23,7 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "#/ui/components/breadcrumb";
+import { CrumbText } from "./crumb-picker";
 import { NetworkPicker, TypePicker } from "./network-picker";
 import { ProjectPicker } from "./project-picker";
 
@@ -50,8 +51,8 @@ export function ShellBreadcrumbs() {
 	const isNetworkRun = id !== undefined && workflowRun === false;
 
 	return (
-		<Breadcrumb>
-			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
+		<Breadcrumb className="min-w-0">
+			<BreadcrumbList className="flex-nowrap gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
 					{pathname === "/runs" ? (
 						<CrumbPage>Runs</CrumbPage>
@@ -222,15 +223,15 @@ function Crumb({ children }: { children: ReactNode }) {
 	return (
 		<>
 			<BreadcrumbSeparator>/</BreadcrumbSeparator>
-			<BreadcrumbItem>{children}</BreadcrumbItem>
+			<BreadcrumbItem className="min-w-0">{children}</BreadcrumbItem>
 		</>
 	);
 }
 
 function CrumbPage({ children }: { children: ReactNode }) {
 	return (
-		<BreadcrumbPage className="px-2 py-1 font-semibold">
-			{children}
+		<BreadcrumbPage className="min-w-0 px-2 py-1 font-semibold">
+			<CrumbText>{children}</CrumbText>
 		</BreadcrumbPage>
 	);
 }
@@ -249,7 +250,9 @@ function PickerCrumb({
 	}
 	return (
 		<>
-			<BreadcrumbLink render={link}>{label}</BreadcrumbLink>
+			<BreadcrumbLink render={link} className="min-w-0">
+				<CrumbText>{label}</CrumbText>
+			</BreadcrumbLink>
 			{picker()}
 		</>
 	);

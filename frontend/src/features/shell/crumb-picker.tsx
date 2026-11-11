@@ -15,6 +15,21 @@ import {
 	PopoverTrigger,
 } from "#/ui/components/popover";
 
+export function CrumbText({ children }: { children: ReactNode }) {
+	return (
+		<span
+			className="truncate"
+			ref={(element) => {
+				if (element !== null) {
+					element.title = element.textContent ?? "";
+				}
+			}}
+		>
+			{children}
+		</span>
+	);
+}
+
 const ClosePicker = createContext<() => void>(() => {});
 
 // With a label the trigger reads as the crumb's text with the caret after it, is named
@@ -45,13 +60,13 @@ export function CrumbPicker({
 						className={
 							label === undefined
 								? undefined
-								: "h-auto px-2 py-1 font-semibold text-base"
+								: "h-auto min-w-0 px-2 py-1 font-semibold text-base"
 						}
 					/>
 				}
 			>
-				{label}
-				<CaretUpDownIcon />
+				{label === undefined ? undefined : <CrumbText>{label}</CrumbText>}
+				<CaretUpDownIcon className="shrink-0" />
 			</PopoverTrigger>
 			<PopoverContent
 				align="start"
