@@ -18,6 +18,7 @@ import {
 	LABELS,
 	openSheet,
 	serveSeries,
+	serveSeriesCsv,
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
@@ -359,4 +360,57 @@ test("Import a sheet says a column naming a component the draft creates has noth
 			"ES1-new is not saved yet",
 		),
 	).toBeInTheDocument();
+});
+
+test("With a series lists a component the draft creates that holds one", async () => {
+	// Arrange
+	restoreBox = stubChartBox(600, 160);
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	storeCreated({ values: NEW_VALUES() });
+
+	// Act
+	await renderWithRouter({ initialLocation: `${SERIES_PAGE}&series=with` });
+
+	// Assert
+	expect(
+		await screen.findByRole("columnheader", { name: /ES1-new/ }),
+	).toBeInTheDocument();
+	expect(screen.getByRole("columnheader", { name: /ES1-solar/ })).toBeVisible();
+	expect(
+		screen.queryByRole("columnheader", { name: /ES1-ccgt/ }),
+	).not.toBeInTheDocument();
+});
+
+test("Download CSV of a matched component the draft creates saves the draft, then asks for it under the name the save gave it", async () => {
+	// Arrange
+	restoreBox = stubChartBox(600, 160);
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	storeCreated({ values: NEW_VALUES() });
+	captureBatches();
+	const requests = serveSeriesCsv(() => "csv");
+	await renderWithRouter({
+		initialLocation: `${SERIES_PAGE}&name=ES1-new`,
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Download CSV of the 1 matched",
+		}),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Save the draft before downloading",
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	await waitFor(() => expect(requests).toHaveLength(1));
+	expect(requests[0]?.body).toMatchObject({
+		components: ["ES1-new"],
+		version: "v-9",
+	});
 });

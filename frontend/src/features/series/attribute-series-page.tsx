@@ -513,15 +513,37 @@ function SeriesSetRows({
 		() => filterFields(description, listed),
 		[description, listed],
 	);
+	const whole = useSeriesDraft(project, network)?.draft?.values?.[type]?.[
+		field.name
+	];
+	const draftHeld = useMemo(
+		() =>
+			readOnly
+				? []
+				: [...createdNames].filter((name) => whole?.[name] !== undefined),
+		[readOnly, createdNames, whole],
+	);
+	const heldOrDrafted = useMemo(
+		() => ({
+			...held,
+			...Object.fromEntries(draftHeld.map((name) => [name, 0])),
+		}),
+		[held, draftHeld],
+	);
 	const matched = useMemo(
-		() => matchRows(listed, search, filters, held),
-		[listed, search, filters, held],
+		() => matchRows(listed, search, filters, heldOrDrafted),
+		[listed, search, filters, heldOrDrafted],
 	);
 	const page = pageOf(matched, search.page);
 	const matchedNames = useMemo(
 		() =>
 			matched.map((row) => row.name).filter((name) => !createdNames.has(name)),
 		[matched, createdNames],
+	);
+	const matchedDrafted = useMemo(
+		() =>
+			matched.map((row) => row.name).filter((name) => draftHeld.includes(name)),
+		[matched, draftHeld],
 	);
 	const noun = typeLabel(type);
 	return (
@@ -541,6 +563,7 @@ function SeriesSetRows({
 			created={createdNames}
 			indexVersion={indexVersion}
 			matchedNames={matchedNames}
+			matchedDrafted={matchedDrafted}
 			componentType={description.component_type}
 			header={header}
 			filters={
@@ -562,7 +585,8 @@ function SeriesSetRows({
 					page={page}
 					matched={matched.length}
 					holding={
-						page.rows.filter((row) => held[row.name] !== undefined).length
+						page.rows.filter((row) => heldOrDrafted[row.name] !== undefined)
+							.length
 					}
 					onPage={(next) =>
 						go(dropEmpty({ ...search, page: next > 1 ? next : undefined }))
@@ -688,6 +712,7 @@ function SeriesSetBoard({
 	created,
 	indexVersion,
 	matchedNames,
+	matchedDrafted,
 	componentType,
 	header,
 	filters,
@@ -699,6 +724,7 @@ function SeriesSetBoard({
 	created: ReadonlySet<string>;
 	indexVersion: string;
 	matchedNames: readonly string[];
+	matchedDrafted: readonly string[];
 	componentType: string;
 	header: ReactNode;
 	filters: ReactNode;
@@ -982,6 +1008,7 @@ function SeriesSetBoard({
 											type={type}
 											field={field}
 											matched={matchedNames}
+											drafted={matchedDrafted}
 											held={held}
 											edits={edits}
 											version={indexVersion}

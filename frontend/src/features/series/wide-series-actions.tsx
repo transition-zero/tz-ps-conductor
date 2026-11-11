@@ -24,14 +24,18 @@ export function saveCsv(fileName: string, text: string) {
 }
 
 // The server writes the file from the version the board shows, so it holds only saved
-// values: with unsaved edits to the input in the draft, the whole draft is saved first
-// and the file is written from the version that save leaves current, under the names
-// it gave the matched components.
+// values: with unsaved edits to the input in the draft, or a matched `drafted` component
+// that the draft creates with a series, the whole draft is saved first and the file is
+// written from the version that save leaves current, under the names it gave the
+// matched components.
+const NONE: readonly string[] = [];
+
 export function DownloadMatchedButton({
 	network,
 	type,
 	field,
 	matched,
+	drafted = NONE,
 	held,
 	edits,
 	version,
@@ -40,15 +44,16 @@ export function DownloadMatchedButton({
 	type: string;
 	field: FieldDescription;
 	matched: readonly string[];
+	drafted?: readonly string[];
 	held: Readonly<Record<string, number>>;
 	edits: Readonly<Record<string, SeriesCells>>;
 	version: string;
 }) {
 	const [busy, setBusy] = useState(false);
 	const [saving, setSaving] = useState(false);
-	const unsaved = Object.values(edits).some(
-		(cells) => Object.keys(cells).length > 0,
-	);
+	const unsaved =
+		drafted.length > 0 ||
+		Object.values(edits).some((cells) => Object.keys(cells).length > 0);
 	const holders = matched.filter((name) => held[name] !== undefined);
 	const writeCsv = field.is_output
 		? getNetworkOutputSeriesCsv
@@ -93,7 +98,8 @@ export function DownloadMatchedButton({
 				}
 			>
 				<DownloadSimpleIcon data-icon="inline-start" />
-				Download CSV of the {formatCount(matched.length)} matched
+				Download CSV of the {formatCount(matched.length + drafted.length)}{" "}
+				matched
 			</Button>
 			<SaveDraftDialog
 				project={network.project}
@@ -104,7 +110,9 @@ export function DownloadMatchedButton({
 				onSaved={(saved, draft) =>
 					void download(
 						saved,
-						matched.flatMap((name) => savedName(draft, { type, name }) ?? []),
+						[...matched, ...drafted].flatMap(
+							(name) => savedName(draft, { type, name }) ?? [],
+						),
 					)
 				}
 			/>
