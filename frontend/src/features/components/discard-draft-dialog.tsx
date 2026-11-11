@@ -13,13 +13,13 @@ import { changeDetails } from "./change-details";
 import {
 	ChangeList,
 	ChangeRow,
+	draftLabel,
 	referrersLabel,
 	SeriesChangeList,
 } from "./change-list";
 import { entryId } from "./draft/draft";
 import { type DraftRecord, seriesPart } from "./draft/record";
 import { writeDraftRecord } from "./draft/store";
-import { draftLabel } from "./draft-bar";
 import type { TypeNames } from "./type-label";
 
 export function DiscardDraftDialog({

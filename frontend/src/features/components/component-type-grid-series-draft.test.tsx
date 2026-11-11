@@ -370,3 +370,31 @@ test("an old pair of drafts on different bases shows the one draft stale", async
 		"Your 2 changes were drafted on an earlier version.",
 	);
 });
+
+test("Undo of the first component edit keeps the series edits", async () => {
+	// Arrange
+	arrangeSeries();
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
+	});
+	await renderComponentGrid();
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_nom")),
+	);
+	const input = await screen.findByRole("textbox", { name: "P Nom" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "450{Enter}");
+	const bar = await componentBar();
+	await waitFor(() =>
+		expect(bar).toHaveTextContent("1 unsaved change · 1 series changed"),
+	);
+
+	// Act
+	await userEvent.click(within(bar).getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(within(bar).getByText("1 series changed")).toBeInTheDocument(),
+	);
+});

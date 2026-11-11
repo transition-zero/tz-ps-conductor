@@ -14,10 +14,9 @@ import {
 import { changedSeries, invalidCells } from "#/features/series/series-draft";
 import { seriesGroups } from "#/features/series/series-draft-save";
 import { findVersion } from "#/features/versions/version-label";
-import { plural } from "#/lib/format-number";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
-import { changesLabel } from "./change-list";
+import { draftLabel } from "./change-list";
 import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
 import { restsOn, seriesPart } from "./draft/record";
@@ -25,15 +24,6 @@ import { useDraftRecord } from "./draft/store";
 import { type DraftDialog, DraftDialogs } from "./draft-dialogs";
 import { typeMaps, typeNameOf } from "./type-label";
 import { UndoButton, type UndoHistory } from "./undo-history";
-
-export function draftLabel(changes: number, series: number): string {
-	return [
-		changes > 0 ? changesLabel(changes) : undefined,
-		series > 0 ? `${plural(series, "series", "series")} changed` : undefined,
-	]
-		.filter((part) => part !== undefined)
-		.join(" · ");
-}
 
 export function DraftBar({
 	project,

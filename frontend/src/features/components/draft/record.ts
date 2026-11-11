@@ -250,6 +250,15 @@ export function followCreates(
 
 type ByComponent<T> = Record<string, Record<string, Record<string, T>>>;
 
+// Undefined for a component the draft deletes.
+export function savedName(component: Draft, key: EntryKey): string | undefined {
+	if (deletedBy(component, key) !== undefined) {
+		return undefined;
+	}
+	const entry = findEntry(component, key);
+	return entry === undefined ? key.name : currentName(entry);
+}
+
 // What each series is named once the component draft is saved. A deleted component's
 // series are left out.
 export function afterBatch<T>(
@@ -266,14 +275,7 @@ export function afterBatch<T>(
 				Object.keys(components),
 			),
 		)) {
-			const entryKey = { type, name: key };
-			const entry = findEntry(component, entryKey);
-			const name =
-				deletedBy(component, entryKey) !== undefined
-					? undefined
-					: entry === undefined
-						? key
-						: currentName(entry);
+			const name = savedName(component, { type, name: key });
 			if (name !== key) {
 				const names = moves.get(type) ?? new Map();
 				names.set(key, name);

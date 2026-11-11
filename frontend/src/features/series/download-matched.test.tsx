@@ -288,6 +288,103 @@ test("the save before a download saves the whole draft, components and series, a
 	expect(requests.map(({ body }) => body.version)).toEqual(["v-9"]);
 });
 
+test("the download after the save asks for the matched components under the names the save gave them, leaving out those it deleted", async () => {
+	// Arrange
+	arrangeSet();
+	captureBatches();
+	const requests = serveSeriesCsv(() => WIDE_SERIES.csv);
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "plain",
+				patch: { name: "renamed" },
+				before: { name: "plain" },
+			},
+			{
+				op: "delete",
+				type: "generators",
+				name: "idle",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		{ baseVersion: "v-7" },
+	);
+	await renderSet();
+	await typeInto(0, "+plus", "9");
+
+	// Act
+	await userEvent.click(await matchedButton());
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Save the draft before downloading",
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	expect(requests.map(({ body }) => body.components)).toEqual([
+		["renamed", "=SUM(A1)", "with,comma", 'say "hi"', "+plus"],
+	]);
+});
+
+test("Go to cell on a refusal in the save before a download opens the refused component's type", async () => {
+	// Arrange
+	arrangeSet();
+	captureBatches(() =>
+		problemResponse(
+			422,
+			"invalid-component-attributes",
+			"operations[0]: the component's attributes are not valid",
+			{
+				errors: [
+					{ location: "operations[0].carrier", message: "Unknown carrier." },
+				],
+			},
+		),
+	);
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "plain",
+				patch: { carrier: "solar" },
+				before: { carrier: "wind" },
+			},
+		],
+		{ baseVersion: "v-7" },
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu`,
+	});
+	await screen.findByRole("heading", { level: 1, name: /p_max_pu/ });
+	await typeInto(0, "plain", "9");
+	await userEvent.click(await matchedButton());
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Save the draft before downloading",
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Act
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Go to cell" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-base/components/generators",
+		),
+	);
+	expect(downloads).toEqual([]);
+});
+
 test("a 412 on the save before a download saves nothing and shows the one draft stale", async () => {
 	// Arrange
 	arrangeSet();

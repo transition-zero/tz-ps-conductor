@@ -404,7 +404,8 @@ function withComponents(
 		current,
 		recordOf(
 			draft,
-			series && draft && { ...series, baseVersion: draft.baseVersion },
+			series &&
+				(draft ? { ...series, baseVersion: draft.baseVersion } : series),
 		),
 	);
 	rememberParts(next, draft, undefined);

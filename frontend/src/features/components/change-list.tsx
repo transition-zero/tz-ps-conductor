@@ -14,6 +14,15 @@ export function changesLabel(count: number): string {
 	return plural(count, "unsaved change");
 }
 
+export function draftLabel(changes: number, series: number): string {
+	return [
+		changes > 0 ? changesLabel(changes) : undefined,
+		series > 0 ? `${plural(series, "series", "series")} changed` : undefined,
+	]
+		.filter((part) => part !== undefined)
+		.join(" · ");
+}
+
 export function referrersLabel(count: number): string {
 	return `and ${plural(count, "referrer")}`;
 }

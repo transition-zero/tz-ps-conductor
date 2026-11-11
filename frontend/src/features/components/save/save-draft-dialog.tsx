@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { DraftRecord } from "../draft/record";
 import { useDraftRecord } from "../draft/store";
 import { typeMaps } from "../type-label";
 import { SaveVersionDialog } from "./save-dialog";
@@ -20,8 +22,9 @@ export function SaveDraftDialog({
 	heading: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	onSaved: (version: string) => void;
+	onSaved: (version: string, saved: DraftRecord) => void;
 }) {
+	const navigate = useNavigate();
 	const draft = useDraftRecord(project, network);
 	const framework = useQuery(getGetNetworkQueryOptions(project, network)).data
 		?.framework;
@@ -48,7 +51,13 @@ export function SaveDraftDialog({
 			heading={heading}
 			onClose={close}
 			onRefused={() => {}}
-			onGoTo={close}
+			onGoTo={(refusal) => {
+				close();
+				void navigate({
+					to: "/projects/$project/networks/$name/components/$type",
+					params: { project, name: network, type: refusal.entry.type },
+				});
+			}}
 			onStale={close}
 			onSaved={onSaved}
 		/>

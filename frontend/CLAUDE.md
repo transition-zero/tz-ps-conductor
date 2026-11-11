@@ -221,7 +221,7 @@ them is a review finding. Paths are under `src/`.
 | A page section and its heading | `PageSection`, `SectionLabel`, `PageBody` | `ui/components/page-header` |
 | Previous and Next over pages counted from 1, each off at its end and Next off while the count is unknown; a range text, the page's position, and a step that names the buttons | `Pager` | `ui/components/pager` |
 | A count with its noun | `plural`, `formatCount` | `lib/format-number` |
-| A draft's list of changes, and of its series | `ChangeList`, `ChangeRow`, `OpBadge`, `SeriesChangeList` | `features/components/change-list` |
+| A draft's list of changes, and of its series; its counts | `ChangeList`, `ChangeRow`, `OpBadge`, `SeriesChangeList`; `draftLabel` | `features/components/change-list` |
 | A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen`, `useScrollIntoViewWhenCurrent` | `features/explorer/tree` |
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` | `ui/components/hover-card` |
@@ -285,9 +285,9 @@ them is a review finding. Paths are under `src/`.
 | A series grid's rows, cell renderer and editor, and its edits, Set, Fill down and Undo into the series draft; saved values with the draft's numbers over them | `timestepRows`, `ValueCell`, `SeriesCellEditor`, `SeriesEditContext`, `useSeriesCellEditing`, `withEditedValues` | `features/series/series-cells`, `use-series-cell-editing` |
 | Whether a series is read-only, its badge and shown version | `isReadOnly`, `ReadOnlyBadge`, `ShownVersion` | `features/series/shown-version` |
 | A network's draft, one IndexedDB record of its component entries and series edits, kept in step across tabs; a page's loader waits on `loadDraft`; the whole record, its component part and its series part | `loadDraft`, `useDraftRecord`, `readDraftRecord`, `writeDraftRecord`; `useDraft`, `readDraft`, `writeDraft`, `updateDraft`; `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft`, `readSeriesDraft`, `loadSeriesDraft` | `features/components/draft/store`, `use-draft` |
-| Whether both parts of a draft rest on a version; its series under the names a save gives them | `restsOn`, `afterBatch`, `seriesAfterBatch` | `features/components/draft/record` |
+| Whether both parts of a draft rest on a version; its series, or one component, under the names a save gives them | `restsOn`, `afterBatch`, `seriesAfterBatch`, `savedName` | `features/components/draft/record` |
 | A series grid's cells that are not numbers; its Set selected cells, Fill down, Undo and selected count above it | `CellProblems`, `RangeTools` | `features/series/series-grid-tools` |
-| The draft's one bar, its counts, and its one Save, Discard and Re-apply | `DraftBar`, `draftLabel`, `DraftDialogs` | `features/components/draft-bar`, `draft-dialogs` |
+| The draft's one bar, and its one Save, Discard and Re-apply | `DraftBar`, `DraftDialogs` | `features/components/draft-bar`, `draft-dialogs` |
 | The one Save for a caller that must save before it goes on, such as a download or a series load | `SaveDraftDialog` | `features/components/save/save-draft-dialog` |
 | The series part of a save, each series in full; a refusal's series location | `draftPatch`, `locateSeries` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |

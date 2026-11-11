@@ -186,8 +186,9 @@ export function SaveVersionDialog({
 	run?: (version: string) => Promise<void>;
 	runOptions?: RunOptions;
 	heading?: string;
-	// Called once the dialog closes, with the version the save left current.
-	onSaved?: (version: string) => void;
+	// Called once the dialog closes, with the version the save left current and the
+	// draft it saved.
+	onSaved?: (version: string, saved: DraftRecord) => void;
 }) {
 	const queryClient = useQueryClient();
 	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
@@ -380,7 +381,7 @@ export function SaveVersionDialog({
 		}
 		setSettling(false);
 		onClose();
-		onSaved?.(version);
+		onSaved?.(version, draft);
 	};
 
 	const refuse = (error: unknown, sent: readonly EntryKey[]) => {

@@ -7,6 +7,7 @@ import {
 	getNetworkSeriesCsv,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
+import { savedName } from "#/features/components/draft/record";
 import { SaveDraftDialog } from "#/features/components/save/save-draft-dialog";
 import { readProblem } from "#/features/forms/problem";
 import { track } from "#/features/product-tips/track";
@@ -24,7 +25,8 @@ export function saveCsv(fileName: string, text: string) {
 
 // The server writes the file from the version the board shows, so it holds only saved
 // values: with unsaved edits to the input in the draft, the whole draft is saved first
-// and the file is written from the version that save leaves current.
+// and the file is written from the version that save leaves current, under the names
+// it gave the matched components.
 export function DownloadMatchedButton({
 	network,
 	type,
@@ -51,18 +53,18 @@ export function DownloadMatchedButton({
 	const writeCsv = field.is_output
 		? getNetworkOutputSeriesCsv
 		: getNetworkSeriesCsv;
-	const download = async (at: string) => {
+	const download = async (at: string, components: readonly string[]) => {
 		setBusy(true);
 		const progress = progressToast();
 		progress.pending(
-			`Writing the CSV of ${plural(matched.length, "component")}…`,
+			`Writing the CSV of ${plural(components.length, "component")}…`,
 			{ dismissible: false },
 		);
 		try {
 			const file = await writeCsv(network.project, network.name, {
 				type,
 				attribute: field.name,
-				components: [...matched],
+				components: [...components],
 				version: at,
 			});
 			saveFile(`${type}-${field.name}.csv`, file);
@@ -86,7 +88,9 @@ export function DownloadMatchedButton({
 				variant="outline"
 				size="sm"
 				disabled={busy || (holders.length === 0 && !unsaved)}
-				onClick={() => (unsaved ? setSaving(true) : void download(version))}
+				onClick={() =>
+					unsaved ? setSaving(true) : void download(version, matched)
+				}
 			>
 				<DownloadSimpleIcon data-icon="inline-start" />
 				Download CSV of the {formatCount(matched.length)} matched
@@ -97,7 +101,12 @@ export function DownloadMatchedButton({
 				heading="Save the draft before downloading"
 				open={saving}
 				onOpenChange={setSaving}
-				onSaved={(saved) => void download(saved)}
+				onSaved={(saved, draft) =>
+					void download(
+						saved,
+						matched.flatMap((name) => savedName(draft, { type, name }) ?? []),
+					)
+				}
 			/>
 		</>
 	);
