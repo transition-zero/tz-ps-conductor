@@ -17,6 +17,11 @@ make install
 This runs `uv sync --all-packages --all-extras` (creating `.venv/` and installing
 every workspace member plus dev tools) and `uv run pre-commit install`.
 
+Run `make install` again after you change to a revision that removes or renames a
+workspace member. `uv run` installs what is missing, but it does not remove a package
+that the lock no longer names. The old package keeps its entry points, so an
+entry-point lookup can find two packages for one framework.
+
 ## Development
 
 Common tasks are exposed via the `Makefile`:
