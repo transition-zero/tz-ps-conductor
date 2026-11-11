@@ -1145,12 +1145,7 @@ class Project:
         stored = self._warehouse.networks.get_document(key)
         current = stored.record.version.version_id
         checked = _build_model_for_check(stored)
-        held = checked.build_snapshot_weightings()
-        # Compared in full form, so an undeclared name or a wrong count that is 1
-        # everywhere is refused below rather than taken for the weightings held.
-        given = dict.fromkeys(held, (1.0,) * len(checked.timesteps))
-        given.update((weighting, tuple(values)) for weighting, values in weightings.items())
-        if given == held:
+        if checked.holds_snapshot_weightings(weightings):
             return stored.record.version
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)

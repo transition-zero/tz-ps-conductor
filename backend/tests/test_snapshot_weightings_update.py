@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import VersionConflictError
@@ -85,3 +87,23 @@ def test_a_project_save_refuses_weightings_whose_count_is_not_the_snapshot_count
 
     # Assert
     assert not project.has_network("baseline")
+
+
+@pytest.mark.parametrize(
+    "weightings",
+    [{"objective": ["x", 1.0, 1.0, 1.0]}, {"objective": None}],
+    ids=["a value that is not a number", "a weighting that is not a sequence"],
+)
+def test_a_weighting_that_is_not_numbers_is_refused_as_invalid_weightings(
+    weightings: dict[str, Any],
+) -> None:
+    # Arrange
+    project = Project.create("acme")
+    project.save_network(_build_network(), title="create")
+
+    # Act
+    with pytest.raises(InvalidSnapshotWeightingsError):
+        project.update_snapshot_weightings("baseline", weightings, title="weigh")
+
+    # Assert
+    assert len(project.list_versions("baseline")) == 1

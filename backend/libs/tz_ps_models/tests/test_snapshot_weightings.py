@@ -108,10 +108,14 @@ def test_two_networks_that_differ_only_in_a_weighting_differ() -> None:
             "hours",
             "a Weighted network's weightings are objective, generators and stores",
         ),
+        ({"objective": ["x", 1, 1, 1]}, "objective[0]", "each weighting must be a number"),
+        ({"objective": [3, None, 3, 3]}, "objective[1]", "each weighting must be a number"),
+        ({"objective": None}, "objective", "the weighting must be a sequence of numbers"),
+        ({"objective": "3333"}, "objective", "the weighting must be a sequence of numbers"),
     ],
 )
 def test_a_weighting_a_solve_cannot_use_is_refused_and_changes_nothing(
-    weightings: dict[str, list[float]], location: str, reason: str
+    weightings: dict[str, Any], location: str, reason: str
 ) -> None:
     # Arrange
     network = _build_network()
@@ -185,3 +189,17 @@ def test_a_framework_with_no_objective_weighting_charges_no_part_of_a_year() -> 
     network = _build_investing_network("Unweighted")
 
     assert network.find_part_year_investment() is None
+
+
+@pytest.mark.parametrize(
+    "weightings",
+    [{"objective": [3, "x", 3, 3]}, {"objective": None}, [3, 3, 3, 3]],
+    ids=["a value that is not a number", "a weighting that is not a sequence", "not a mapping"],
+)
+def test_a_copy_given_weightings_that_are_not_numbers_raises_invalid_weightings(
+    weightings: Any,
+) -> None:
+    network = _build_network()
+
+    with pytest.raises(InvalidSnapshotWeightingsError):
+        network.model_copy(update={"snapshot_weightings": weightings})

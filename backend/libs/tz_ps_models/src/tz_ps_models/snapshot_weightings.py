@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from numbers import Real
 from typing import Any, NamedTuple
+
+from tz_ps_models.errors import InvalidSnapshotWeightingsError
 
 SnapshotWeightings = dict[str, tuple[float, ...]]
 
@@ -11,25 +14,36 @@ OBJECTIVE_WEIGHTING = "objective"
 INVESTMENT_COST = "overnight_cost"
 """PyPSA charges this for the part of a year the summed objective weightings stand for."""
 
+_ALL_WEIGHTINGS = "snapshot_weightings"
+
 
 class WeightingProblem(NamedTuple):
     location: str
-    """The weighting's name, or the name and a 0-based snapshot index, as ``objective[3]``."""
+    """The weighting's name, the name and a 0-based snapshot index, as ``objective[3]``, or
+    ``snapshot_weightings`` for the weightings as a whole."""
 
     message: str
 
 
 def normalise_snapshot_weightings(value: Any) -> SnapshotWeightings:
     """The stored form: each weighting's values as floats, in name order, leaving out a
-    weighting that is 1 at every snapshot, because a weighting not held is 1."""
+    weighting that is 1 at every snapshot, because a weighting not held is 1. Raises
+    InvalidSnapshotWeightingsError for a value that is not a number."""
     if value is None:
         return {}
     if not isinstance(value, Mapping):
-        raise ValueError("snapshot weightings must be a mapping of name to values")
+        raise InvalidSnapshotWeightingsError(
+            [WeightingProblem(_ALL_WEIGHTINGS, "the weightings must map each name to values")]
+        )
+    problems = [
+        problem
+        for name, values in value.items()
+        for problem in _list_shape_problems(str(name), values)
+    ]
+    if problems:
+        raise InvalidSnapshotWeightingsError(problems)
     held: SnapshotWeightings = {}
     for name, values in sorted(value.items()):
-        if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
-            raise ValueError(f"snapshot weighting {name!r} must be a sequence of numbers")
         numbers = tuple(float(number) for number in values)
         if any(number != 1.0 for number in numbers):
             held[str(name)] = numbers
@@ -37,7 +51,7 @@ def normalise_snapshot_weightings(value: Any) -> SnapshotWeightings:
 
 
 def list_snapshot_weighting_problems(
-    weightings: Mapping[str, Sequence[float]],
+    weightings: Mapping[str, Any],
     *,
     framework_name: str,
     declared: Sequence[str],
@@ -50,16 +64,29 @@ def list_snapshot_weighting_problems(
                 WeightingProblem(name, _build_declared_message(framework_name, declared))
             )
             continue
-        if len(values) != snapshot_count:
+        if shape_problems := _list_shape_problems(name, values):
+            problems.extend(shape_problems)
+            continue
+        if len(held := tuple(values)) != snapshot_count:
             problems.append(
                 WeightingProblem(
                     name,
-                    f"the weighting has {len(values)} values for {snapshot_count} snapshots",
+                    f"the weighting has {len(held)} values for {snapshot_count} snapshots",
                 )
             )
             continue
-        problems.extend(_list_value_problems(name, values))
+        problems.extend(_list_value_problems(name, held))
     return problems
+
+
+def _list_shape_problems(name: str, values: object) -> list[WeightingProblem]:
+    if isinstance(values, str | bytes | Mapping) or not isinstance(values, Iterable):
+        return [WeightingProblem(name, "the weighting must be a sequence of numbers")]
+    return [
+        WeightingProblem(f"{name}[{index}]", "each weighting must be a number")
+        for index, value in enumerate(values)
+        if isinstance(value, bool) or not isinstance(value, Real)
+    ]
 
 
 def _list_value_problems(name: str, values: Sequence[float]) -> list[WeightingProblem]:
