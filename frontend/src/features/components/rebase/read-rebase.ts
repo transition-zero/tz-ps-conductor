@@ -2,7 +2,11 @@ import type { QueryClient } from "@tanstack/react-query";
 import { getGetComponentReferrersQueryOptions } from "@tz-ps-composer/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
 import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { changedSeries } from "#/features/series/series-draft";
+import {
+	axisFingerprint,
+	changedSeries,
+	sameAxis,
+} from "#/features/series/series-draft";
 import { attributeSeriesQueryOptions } from "#/features/series/series-read";
 import { sameValues } from "#/features/series/series-save";
 import { isClientError } from "#/lib/client-error";
@@ -21,7 +25,8 @@ type Place = { project: string; network: string };
 
 // Reads only the edited series of saved components the target still holds, each at the
 // series part's base and at the target. A base the server no longer holds, as on
-// storage that keeps one version, leaves every series uncompared.
+// storage that keeps one version, leaves every series uncompared, and the axis
+// unchanged only where the draft's stored fingerprint matches the target's.
 async function readSeriesAt(
 	queryClient: QueryClient,
 	{ project, network }: Place,
@@ -49,7 +54,12 @@ async function readSeriesAt(
 		});
 	const changed = new Map<string, boolean>();
 	if (atBase === undefined) {
-		return { axisChanged: false, changed };
+		const kept = draft.seriesBaseAxis;
+		return {
+			axisChanged:
+				kept === undefined || !sameAxis(kept, axisFingerprint(targetAxis)),
+			changed,
+		};
 	}
 	const baseAxis = atBase.timesteps ?? [];
 	if (
@@ -177,6 +187,7 @@ export async function readRebase(
 	);
 	const atVersion: AtVersion = {
 		target,
+		axis: axisFingerprint(current.timesteps ?? []),
 		components,
 		closures: new Map(closures),
 		...(series === undefined ? {} : { series }),

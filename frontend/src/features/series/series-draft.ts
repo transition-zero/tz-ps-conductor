@@ -22,12 +22,43 @@ export type SeriesValues = Record<
 // component a save renamed while the series stayed on that base.
 export type BaseNames = Record<string, Record<string, string>>;
 
+// Cells are kept by index, so where the base version cannot be read, they replay only
+// onto an axis with the same fingerprint. Absent on a draft stored before it was kept.
+export interface AxisFingerprint {
+	count: number;
+	first: string;
+	last: string;
+}
+
+export const axisFingerprint = (
+	labels: readonly string[],
+): AxisFingerprint => ({
+	count: labels.length,
+	first: labels[0] ?? "",
+	last: labels.at(-1) ?? "",
+});
+
+export const sameAxis = (a: AxisFingerprint, b: AxisFingerprint) =>
+	a.count === b.count && a.first === b.first && a.last === b.last;
+
+export interface SeriesBase {
+	version: string;
+	axis: AxisFingerprint;
+}
+
 export interface SeriesDraft {
 	baseVersion: string;
+	baseAxis?: AxisFingerprint;
 	changes: SeriesChanges;
 	values?: SeriesValues;
 	baseNames?: BaseNames;
 }
+
+const startedOn = (base: SeriesBase): SeriesDraft => ({
+	baseVersion: base.version,
+	baseAxis: base.axis,
+	changes: {},
+});
 
 export interface CellEdit {
 	component: string;
@@ -54,12 +85,13 @@ const NO_CELLS: SeriesCells = {};
 // Copies only the series the edits change; every other series stays the same object.
 export function withEdits(
 	draft: SeriesDraft | undefined,
-	baseVersion: string,
+	base: SeriesBase,
 	type: string,
 	attribute: string,
 	edits: readonly CellEdit[],
 ): SeriesDraft {
-	const changes = draft?.changes ?? {};
+	const started = draft ?? startedOn(base);
+	const changes = started.changes;
 	const columns = { ...changes[type]?.[attribute] };
 	const copied = new Set<string>();
 	for (const { component, index, text } of edits) {
@@ -72,8 +104,7 @@ export function withEdits(
 			value === undefined ? text.trim() : String(value);
 	}
 	return {
-		...draft,
-		baseVersion: draft?.baseVersion ?? baseVersion,
+		...started,
 		changes: {
 			...changes,
 			[type]: { ...changes[type], [attribute]: columns },
@@ -124,16 +155,15 @@ export function withoutSeries(
 // A whole series replaces the series' text cells.
 export function withValues(
 	draft: SeriesDraft | undefined,
-	baseVersion: string,
+	base: SeriesBase,
 	{ type, attribute, component }: Omit<ChangedSeries, "cells" | "values">,
 	values: readonly ExtendedFloat[],
 ): SeriesDraft {
-	const kept = withoutSeries(draft, type, attribute, component);
-	const held = kept?.values ?? {};
+	const kept =
+		withoutSeries(draft, type, attribute, component) ?? startedOn(base);
+	const held = kept.values ?? {};
 	return {
 		...kept,
-		baseVersion: kept?.baseVersion ?? baseVersion,
-		changes: kept?.changes ?? {},
 		values: {
 			...held,
 			[type]: {
@@ -281,6 +311,12 @@ function nested(
 export const isSeriesChanges = (value: unknown): value is SeriesChanges =>
 	nested(value, 4, (cell) => typeof cell === "string");
 
+export const isAxisFingerprint = (value: unknown): value is AxisFingerprint =>
+	isRecord(value) &&
+	typeof value.count === "number" &&
+	typeof value.first === "string" &&
+	typeof value.last === "string";
+
 export const isBaseNames = (value: unknown): value is BaseNames =>
 	nested(value, 2, (name) => typeof name === "string");
 
@@ -297,6 +333,7 @@ export function isSeriesDraft(value: unknown): value is SeriesDraft {
 	return (
 		isRecord(value) &&
 		typeof value.baseVersion === "string" &&
+		(value.baseAxis === undefined || isAxisFingerprint(value.baseAxis)) &&
 		isSeriesChanges(value.changes) &&
 		(value.values === undefined || isSeriesValues(value.values)) &&
 		(value.baseNames === undefined || isBaseNames(value.baseNames))

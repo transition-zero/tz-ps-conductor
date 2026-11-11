@@ -161,6 +161,12 @@ function storeSeries(series: Omit<SeriesDraft, "baseVersion">) {
 	});
 }
 
+const LABELS_AXIS = {
+	count: 3,
+	first: "2030-01-01T00:00",
+	last: "2030-01-01T02:00",
+};
+
 const SOLAR_CELL = {
 	changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
 };
@@ -470,46 +476,124 @@ test("a series on a created component follows the new name the create is given",
 	]);
 });
 
-test("where the draft's base can no longer be read, each edited series asks to keep my edits or take theirs", async () => {
+describe("where the draft's base can no longer be read", () => {
+	function arrangeUnreadableBase(targetLabels = LABELS) {
+		arrange({ atBase: { "ES1-solar": [0.1, 0.2, 0.3] }, targetLabels });
+		server.use(
+			getGetCapabilitiesMockHandler(capabilities("one version")),
+			getListNetworkVersionsMockHandler({
+				items: [version(1, "", { version_id: "v-9" })],
+			}),
+			http.get("*/projects/:project/networks/:name", ({ request }) =>
+				new URL(request.url).searchParams.get("version") === "v-8"
+					? problemResponse(404, "version-not-found", "No such version.")
+					: undefined,
+			),
+		);
+	}
+
+	async function openOnCurrent() {
+		await userEvent.click(
+			await screen.findByRole("button", {
+				name: "Re-apply on the current version…",
+			}),
+		);
+		const dialog = within(
+			await screen.findByRole("dialog", {
+				name: "Re-apply your changes on the current version",
+			}),
+		);
+		return dialog.findByRole("listitem", {
+			name: "Generator ES1-solar p_max_pu",
+		});
+	}
+
+	test("each edited series asks to keep my edits or take theirs while the current time axis is the draft's", async () => {
+		// Arrange
+		arrangeUnreadableBase();
+		storeDraft([]);
+		storeSeries({ ...SOLAR_CELL, baseAxis: LABELS_AXIS });
+		await renderComponentGrid();
+
+		// Act
+		const row = await openOnCurrent();
+
+		// Assert
+		expect(row).toHaveTextContent(
+			"May have changed in the current version since you started.",
+		);
+		expect(
+			within(row).getByRole("button", { name: "Keep my edits" }),
+		).toBeInTheDocument();
+	});
+
+	test("a current time axis with other labels than the draft's drops each series edit", async () => {
+		// Arrange
+		arrangeUnreadableBase([
+			"2031-01-01T00:00",
+			"2031-01-01T01:00",
+			"2031-01-01T02:00",
+		]);
+		storeDraft([]);
+		storeSeries({ ...SOLAR_CELL, baseAxis: LABELS_AXIS });
+		await renderComponentGrid();
+
+		// Act
+		const row = await openOnCurrent();
+
+		// Assert
+		await waitFor(() =>
+			expect(row).toHaveTextContent(
+				"the time axis changed in the current version",
+			),
+		);
+		expect(row).toHaveTextContent("dropped");
+		expect(
+			within(row).queryByRole("button", { name: "Keep my edits" }),
+		).not.toBeInTheDocument();
+	});
+
+	test("a draft stored without its time axis drops each series edit", async () => {
+		// Arrange
+		arrangeUnreadableBase();
+		storeDraft([], {
+			series: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
+		});
+		await renderComponentGrid();
+
+		// Act
+		const row = await openOnCurrent();
+
+		// Assert
+		await waitFor(() =>
+			expect(row).toHaveTextContent(
+				"the time axis changed in the current version",
+			),
+		);
+		expect(
+			within(row).queryByRole("button", { name: "Keep my edits" }),
+		).not.toBeInTheDocument();
+	});
+});
+
+test("a re-applied draft records the time axis of the version it now rests on", async () => {
 	// Arrange
 	arrange({ atBase: { "ES1-solar": [0.1, 0.2, 0.3] } });
-	server.use(
-		getGetCapabilitiesMockHandler(capabilities("one version")),
-		getListNetworkVersionsMockHandler({
-			items: [version(1, "", { version_id: "v-9" })],
-		}),
-		http.get("*/projects/:project/networks/:name", ({ request }) =>
-			new URL(request.url).searchParams.get("version") === "v-8"
-				? problemResponse(404, "version-not-found", "No such version.")
-				: undefined,
-		),
-	);
-	storeDraft([]);
-	storeSeries(SOLAR_CELL);
+	storeDraft([EDIT_P_NOM], {
+		series: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
+	});
 	await renderComponentGrid();
+	const dialog = await openRebase();
 
 	// Act
-	await userEvent.click(
-		await screen.findByRole("button", {
-			name: "Re-apply on the current version…",
-		}),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version…" }));
 
 	// Assert
-	const dialog = within(
-		await screen.findByRole("dialog", {
-			name: "Re-apply your changes on the current version",
-		}),
-	);
-	const row = await dialog.findByRole("listitem", {
-		name: "Generator ES1-solar p_max_pu",
+	await screen.findByRole("dialog", { name: "Save a new version" });
+	expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toMatchObject({
+		baseVersion: "v-9",
+		baseAxis: LABELS_AXIS,
 	});
-	expect(row).toHaveTextContent(
-		"May have changed in the current version since you started.",
-	);
-	expect(
-		within(row).getByRole("button", { name: "Keep my edits" }),
-	).toBeInTheDocument();
 });
 
 describe("a series kept after a save that renamed its component", () => {

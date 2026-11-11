@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import {
 	forgetLoadedDrafts,
+	readSeriesDraft,
 	writeSeriesDraft,
 } from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -1221,4 +1222,22 @@ test("saving the series draft sends series_edited once, with the component type 
 	expect(
 		track.mock.calls.filter(([event]) => event === "series_edited"),
 	).toEqual([["series_edited", { component_type: "generators" }]]);
+});
+
+test("a draft begun by typing a cell records the time axis it was typed against", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+
+	// Act
+	await editCell(1, "ES1-solar", "0.5");
+
+	// Assert
+	await waitFor(() =>
+		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toMatchObject({
+			baseVersion: "v-7",
+			baseAxis: { count: 3, first: LABELS[0], last: LABELS[2] },
+		}),
+	);
 });

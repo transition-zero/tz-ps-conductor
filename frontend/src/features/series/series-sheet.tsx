@@ -80,6 +80,7 @@ import {
 	withEditedValues,
 } from "./series-cells";
 import {
+	axisFingerprint,
 	badCells,
 	extendedFloat,
 	fallbackOf,
@@ -260,12 +261,22 @@ function SeriesBoard({
 		() => (saved === undefined ? [] : withEditedValues(saved.values, cells)),
 		[saved, cells],
 	);
+	const editBase = useMemo(
+		() =>
+			saved === undefined
+				? undefined
+				: {
+						version: saved.version_id,
+						axis: axisFingerprint(saved.timesteps),
+					},
+		[saved],
+	);
 	const editing = useSeriesCellEditing({
 		project: network.project,
 		network: network.name,
 		type,
 		attribute: field.name,
-		base: saved?.version_id,
+		base: editBase,
 		rows,
 		sources,
 	});
@@ -290,7 +301,11 @@ function SeriesBoard({
 		cellCount > 0 && !created
 			? setUnsaved({ action, step: "ask" })
 			: proceed(action);
-	const base = draft?.baseVersion ?? network.version_id;
+	const baseVersion = draft?.baseVersion ?? network.version_id;
+	const base =
+		baseVersion == null
+			? undefined
+			: { version: baseVersion, axis: axisFingerprint(labels) };
 	const intoDraft = (values: ExtendedFloat[]) => {
 		if (base == null) {
 			return;

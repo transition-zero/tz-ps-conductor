@@ -1,7 +1,9 @@
 import {
+	type AxisFingerprint,
 	type BaseNames,
 	type ChangedSeries,
 	changedSeries,
+	isAxisFingerprint,
 	isBaseNames,
 	isSeriesChanges,
 	isSeriesValues,
@@ -29,6 +31,7 @@ export interface DraftRecord {
 	values?: SeriesValues;
 	// Set only while the series part rests on another version than the components.
 	seriesBaseVersion?: string;
+	seriesBaseAxis?: AxisFingerprint;
 	seriesBaseNames?: BaseNames;
 }
 
@@ -81,6 +84,8 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
 		(value.values === undefined || isSeriesValues(value.values)) &&
 		(value.seriesBaseVersion === undefined ||
 			typeof value.seriesBaseVersion === "string") &&
+		(value.seriesBaseAxis === undefined ||
+			isAxisFingerprint(value.seriesBaseAxis)) &&
 		(value.seriesBaseNames === undefined || isBaseNames(value.seriesBaseNames))
 	);
 }
@@ -112,6 +117,9 @@ export function recordOf(
 			: {}),
 		...(seriesBase !== undefined && seriesBase !== baseVersion
 			? { seriesBaseVersion: seriesBase }
+			: {}),
+		...(seriesBase !== undefined && series?.baseAxis !== undefined
+			? { seriesBaseAxis: series.baseAxis }
 			: {}),
 		...(seriesBase !== undefined && series?.baseNames !== undefined
 			? { seriesBaseNames: series.baseNames }
@@ -149,6 +157,7 @@ export function seriesPart(
 	const view = seriesViews.get(record.series);
 	if (
 		view?.baseVersion === baseVersion &&
+		view.baseAxis === record.seriesBaseAxis &&
 		view.values === record.values &&
 		view.baseNames === record.seriesBaseNames
 	) {
@@ -156,6 +165,9 @@ export function seriesPart(
 	}
 	const fresh: SeriesDraft = {
 		baseVersion,
+		...(record.seriesBaseAxis === undefined
+			? {}
+			: { baseAxis: record.seriesBaseAxis }),
 		changes: record.series,
 		...(record.values === undefined ? {} : { values: record.values }),
 		...(record.seriesBaseNames === undefined
@@ -188,6 +200,7 @@ export function rememberParts(
 	if (
 		series !== undefined &&
 		series.changes === record.series &&
+		series.baseAxis === record.seriesBaseAxis &&
 		series.values === record.values &&
 		series.baseNames === record.seriesBaseNames &&
 		series.baseVersion === (record.seriesBaseVersion ?? record.baseVersion)
@@ -321,6 +334,7 @@ export function seriesAfterBatch(
 		? series
 		: {
 				baseVersion: series.baseVersion,
+				...(series.baseAxis === undefined ? {} : { baseAxis: series.baseAxis }),
 				changes,
 				...(values === undefined ? {} : { values }),
 			};
@@ -427,6 +441,9 @@ export function withoutSaved(
 			afterSentRenames(
 				{
 					baseVersion: series.baseVersion,
+					...(series.baseAxis === undefined
+						? {}
+						: { baseAxis: series.baseAxis }),
 					changes,
 					...(Object.keys(values).length > 0 ? { values } : {}),
 					...(series.baseNames === undefined

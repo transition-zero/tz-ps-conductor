@@ -1,5 +1,6 @@
 import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
 import {
+	type AxisFingerprint,
 	changedSeries,
 	type SeriesDraft,
 	withoutSeries,
@@ -29,6 +30,7 @@ import {
 
 export interface AtVersion {
 	target: string;
+	axis: AxisFingerprint;
 	// The touched types' components at the target, by url token.
 	components: ReadonlyMap<string, readonly ComponentBody[]>;
 	// Each cascade delete's closure at the target, by `entryId`.
@@ -85,6 +87,7 @@ export interface SeriesItem {
 
 export interface Rebase {
 	target: string;
+	axis: AxisFingerprint;
 	items: RebaseItem[];
 	series: SeriesItem[];
 }
@@ -269,6 +272,7 @@ export function planRebase(draft: RebaseSource, atVersion: AtVersion): Rebase {
 	});
 	return {
 		target: atVersion.target,
+		axis: atVersion.axis,
 		items,
 		series: planSeries(draft, atVersion, savedOf),
 	};
@@ -406,6 +410,7 @@ export function applyRecordRebase(
 	const component = applyRebase(record, rebase, choices, incoming);
 	let series: SeriesDraft | undefined = {
 		baseVersion: rebase.target,
+		baseAxis: rebase.axis,
 		changes: record.series,
 		...(record.values === undefined ? {} : { values: record.values }),
 	};

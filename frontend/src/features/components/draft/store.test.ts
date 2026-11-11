@@ -1,7 +1,7 @@
 import { waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { withEdits } from "#/features/series/series-draft";
+import { axisFingerprint, withEdits } from "#/features/series/series-draft";
 import { component } from "#/test/fixtures";
 import {
 	indexedDbReads,
@@ -98,9 +98,13 @@ test("a series write leaves the component part the same object, and the other wa
 	writeSeriesDraft(
 		"p",
 		"n",
-		withEdits(SOLAR_CELLS, "v-8", "generators", "p_max_pu", [
-			{ component: "ES1-solar", index: 1, text: "0.6" },
-		]),
+		withEdits(
+			SOLAR_CELLS,
+			{ version: "v-8", axis: axisFingerprint([]) },
+			"generators",
+			"p_max_pu",
+			[{ component: "ES1-solar", index: 1, text: "0.6" }],
+		),
 	);
 	const afterSeries = readDraft("p", "n");
 	writeDraft("p", "n", editField(edited, CCGT_KEY, "p_nom", 3500, CCGT));
@@ -132,9 +136,13 @@ test("an edit copies only the changed series, and Undo snapshots share the rest"
 	writeSeriesDraft(
 		"p",
 		"n",
-		withEdits(snapshot, "v-8", "generators", "p_max_pu", [
-			{ component: "ES1-solar", index: 1, text: "0.6" },
-		]),
+		withEdits(
+			snapshot,
+			{ version: "v-8", axis: axisFingerprint([]) },
+			"generators",
+			"p_max_pu",
+			[{ component: "ES1-solar", index: 1, text: "0.6" }],
+		),
 	);
 
 	// Assert
@@ -349,9 +357,13 @@ test("a draft over the cap of values warns once", async () => {
 	writeSeriesDraft(
 		"p",
 		"n",
-		withEdits(large, "v-8", "generators", "p_max_pu", [
-			{ component: "ES1-solar", index: 0, text: "1" },
-		]),
+		withEdits(
+			large,
+			{ version: "v-8", axis: axisFingerprint([]) },
+			"generators",
+			"p_max_pu",
+			[{ component: "ES1-solar", index: 0, text: "1" }],
+		),
 	);
 
 	// Assert

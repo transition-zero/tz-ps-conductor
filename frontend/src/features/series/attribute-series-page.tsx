@@ -87,6 +87,7 @@ import {
 	withEditedValues,
 } from "./series-cells";
 import {
+	axisFingerprint,
 	badCells,
 	extendedFloat,
 	fallbackOf,
@@ -810,9 +811,16 @@ function SeriesSetBoard({
 		() => timestepRows(labels, sources, edits),
 		[labels, sources, edits],
 	);
-	const base =
+	const baseVersion =
 		read?.version_id ??
 		(holders.length === 0 ? (network.version_id ?? undefined) : undefined);
+	const base = useMemo(
+		() =>
+			baseVersion === undefined
+				? undefined
+				: { version: baseVersion, axis: axisFingerprint(labels) },
+		[baseVersion, labels],
+	);
 	const { history, write, clear, fillDown, editScope } = useSeriesCellEditing({
 		project,
 		network: name,
@@ -842,9 +850,15 @@ function SeriesSetBoard({
 		if (at == null) {
 			return;
 		}
+		const axis = axisFingerprint(network.timesteps ?? []);
 		history.undoable(() =>
 			editSeriesDraft(project, name, (current) =>
-				withValues(current, at, { type, attribute, component }, values),
+				withValues(
+					current,
+					{ version: at, axis },
+					{ type, attribute, component },
+					values,
+				),
 			),
 		);
 	};
