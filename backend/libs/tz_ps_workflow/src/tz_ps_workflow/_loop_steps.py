@@ -80,7 +80,7 @@ def _validate_reference(loop_id: str, part: str, value: object) -> Reference:
 
 
 def _validate_for_each_body(loop_id: str, body: tuple[Step | FinishCheck, ...]) -> tuple[Step, ...]:
-    if any(isinstance(item, FinishCheck) for item in body):
+    if any(isinstance(entry, FinishCheck) for entry in body):
         raise StopConditionInForEachError(
             f"the body of the loop {loop_id!r} calls set_finished_when, and a loop over a list "
             "runs one pass for each item, with no stop condition"
@@ -90,7 +90,7 @@ def _validate_for_each_body(loop_id: str, body: tuple[Step | FinishCheck, ...]) 
             f"the body of the loop {loop_id!r} holds no step, and the pass of a loop over a list "
             "gives the output of its last step"
         )
-    return tuple(item for item in body if not isinstance(item, FinishCheck))
+    return tuple(entry for entry in body if not isinstance(entry, FinishCheck))
 
 
 def build_finish_check(condition: Condition | Reference, value: object) -> FinishCheck:
