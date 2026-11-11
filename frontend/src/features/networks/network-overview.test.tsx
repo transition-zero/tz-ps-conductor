@@ -291,7 +291,7 @@ test("a version shows its date without Saved", async () => {
 	expect(region("History").queryByText(/Saved/)).not.toBeInTheDocument();
 });
 
-test("Compare and Version history are buttons beside the heading", async () => {
+test("Compare, History and Runs are buttons beside the heading", async () => {
 	// Arrange
 	arrange([]);
 	server.use(
@@ -307,7 +307,8 @@ test("Compare and Version history are buttons beside the heading", async () => {
 	await timeline();
 	const history = region("History");
 	const compare = history.getByRole("button", { name: "Compare" });
-	const versions = history.getByRole("button", { name: "Version history" });
+	const versions = history.getByRole("button", { name: "History" });
+	const runs = history.getByRole("button", { name: "Runs" });
 	expect(compare).toHaveAttribute(
 		"href",
 		`${PAGE}/versions/compare?from=v-1&to=v-2`,
@@ -316,6 +317,7 @@ test("Compare and Version history are buttons beside the heading", async () => {
 	const heading = history.getByRole("heading", { name: "History" });
 	expect(heading.parentElement).toContainElement(compare);
 	expect(heading.parentElement).toContainElement(versions);
+	expect(heading.parentElement).toContainElement(runs);
 });
 
 const RUN_ID = "1e0f38df89f0422780d95e37df3bb000";
@@ -652,6 +654,36 @@ test("the time axis card names an hourly step for labels that include seconds", 
 	await screen.findByRole("region", { name: "Time axis" });
 	const step = region("Time axis").getByText("Step");
 	expect(step.nextElementSibling).toHaveTextContent("Hourly");
+});
+
+test("the time axis card shows the first and last timesteps without zero seconds", async () => {
+	// Arrange
+	arrange([]);
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-2",
+				timesteps: [
+					"2011-01-01 00:00:00",
+					"2011-01-01 01:00:00",
+					"2011-01-01 02:00:00",
+				],
+			}),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Time axis" });
+	const card = region("Time axis");
+	expect(card.getByText("First").nextElementSibling).toHaveTextContent(
+		/^2011-01-01 00:00$/,
+	);
+	expect(card.getByText("Last").nextElementSibling).toHaveTextContent(
+		/^2011-01-01 02:00$/,
+	);
 });
 
 test.each([

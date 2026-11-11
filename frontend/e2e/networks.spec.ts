@@ -384,7 +384,7 @@ test.describe("Edit time axis", () => {
 		).toBeVisible();
 		await expect(definition(timeAxis(page), "Timesteps")).toHaveText("8");
 		await expect(definition(timeAxis(page), "First")).toHaveText(
-			"2030-01-01T06:00",
+			"2030-01-01 06:00",
 		);
 		await expect(definition(timeAxis(page), "Input series")).toHaveText(
 			"1 held",

@@ -2,6 +2,7 @@ import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extended
 import { cn } from "cn";
 import Papa from "papaparse";
 import { type ReactNode, useMemo, useState } from "react";
+import { timestepLabel } from "#/features/networks/timesteps";
 import { DataGrid, type DataGridColumn } from "#/lib/data-grid";
 import { formatNumber } from "#/lib/format-number";
 import { guardFormula } from "#/lib/formula-guard";
@@ -327,7 +328,8 @@ export function ShapedGrid({
 			keyColumn<ShapedGridRow>({
 				colId: overTime ? "timestep" : "component",
 				headerName: overTime ? "Timestep" : "Component",
-				key: (row) => (row.key === "" ? null : row.key),
+				key: (row) =>
+					row.key === "" ? null : overTime ? timestepLabel(row.key) : row.key,
 			}),
 			...columns.map((column, index) =>
 				valueColumn<ShapedGridRow>({

@@ -550,9 +550,46 @@ test("the x ticks fall no closer than the timestep, so hourly data has no 15-min
 	await chart(labels, [1, 2, 3, 4]);
 
 	// Assert
-	const hours = drawnLabels().filter((text) => /\d[ap]m$/.test(text));
+	const hours = drawnLabels().filter((text) => /\d\d:\d\d$/.test(text));
 	expect(hours.length).toBeGreaterThan(0);
 	for (const text of hours) {
-		expect(text).not.toContain(":");
+		expect(text).toMatch(/:00$/);
 	}
+});
+
+test("ticks under a minute apart carry their seconds", async () => {
+	// Arrange
+	const labels = Array.from(
+		{ length: 30 },
+		(_, second) => `2030-01-01T12:34:${String(second).padStart(2, "0")}`,
+	);
+
+	// Act
+	await chart(
+		labels,
+		labels.map((_, index) => index),
+	);
+
+	// Assert
+	expect(
+		drawnLabels().filter((text) => /^\d\d:\d\d:\d\d$/.test(text)),
+	).not.toEqual([]);
+});
+
+test("the x axis labels dates and times in simplified ISO, never US order or a 12-hour clock", async () => {
+	// Arrange
+	const labels = hourly(72);
+
+	// Act
+	await chart(
+		labels,
+		labels.map((_, index) => index),
+	);
+
+	// Assert
+	const drawn = drawnLabels();
+	expect(drawn.some((text) => /^2030-01-0\d/.test(text))).toBe(true);
+	expect(drawn.filter((text) => /[ap]m$|^\d{1,2}\/\d{1,2}/.test(text))).toEqual(
+		[],
+	);
 });

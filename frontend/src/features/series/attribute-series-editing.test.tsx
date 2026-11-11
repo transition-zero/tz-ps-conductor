@@ -89,12 +89,27 @@ test("the grid shows a column per generator by timestep, with the fallback where
 	expect(await cell(1, "ES1-ccgt")).toHaveTextContent("1");
 	expect(
 		screen.getByTestId(gridTestId.cell("2", "timestep")),
-	).toHaveTextContent("2030-01-01T02:00");
+	).toHaveTextContent("2030-01-01 02:00");
 	expect(
 		await within(
 			screen.getByTestId(gridTestId.headerCell("ES1-ccgt")),
 		).findByText("ES1 · 1, no series"),
 	).toBeInTheDocument();
+});
+
+test("copying a timestep cell copies the axis' own label, not the one the grid shows", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await user.click(await screen.findByTestId(gridTestId.cell("1", "timestep")));
+
+	// Act
+	await user.keyboard("{Control>}c{/Control}");
+
+	// Assert
+	expect(await navigator.clipboard.readText()).toBe("2030-01-01T01:00");
 });
 
 test("the page's heading names the attribute, and its subtitle the unit and the timesteps", async () => {
@@ -868,7 +883,7 @@ describe("the selected range", () => {
 		]);
 		expect(
 			screen.getByTestId(gridTestId.cell("1", "timestep")),
-		).toHaveTextContent("2030-01-01T01:00");
+		).toHaveTextContent("2030-01-01 01:00");
 	});
 
 	test("Set selected cells keeps a value that is not a number, and marks it", async () => {

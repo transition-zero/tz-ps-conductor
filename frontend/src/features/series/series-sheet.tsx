@@ -26,6 +26,7 @@ import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { typeMaps } from "#/features/components/type-label";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
+import { timestepLabel } from "#/features/networks/timesteps";
 import { track } from "#/features/product-tips/track";
 import { LineChart } from "#/lib/chart/line-chart";
 import {
@@ -617,7 +618,8 @@ function SeriesEditor({
 			{
 				colId: "timestep",
 				headerName: "Timestep",
-				valueGetter: ({ data }) => data?.label,
+				valueGetter: ({ data }) =>
+					data === undefined ? undefined : timestepLabel(data.label),
 				flex: 1,
 				suppressNavigable: true,
 				cellClass: "font-mono text-[0.8rem] text-muted-foreground",
