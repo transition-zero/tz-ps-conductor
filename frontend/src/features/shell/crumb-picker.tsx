@@ -15,16 +15,15 @@ import {
 	PopoverTrigger,
 } from "#/ui/components/popover";
 
+export function titleFromText(element: HTMLElement | null) {
+	if (element !== null) {
+		element.title = element.textContent ?? "";
+	}
+}
+
 export function CrumbText({ children }: { children: ReactNode }) {
 	return (
-		<span
-			className="truncate"
-			ref={(element) => {
-				if (element !== null) {
-					element.title = element.textContent ?? "";
-				}
-			}}
-		>
+		<span className="truncate" ref={titleFromText}>
 			{children}
 		</span>
 	);

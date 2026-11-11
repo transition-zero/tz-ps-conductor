@@ -23,7 +23,7 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "#/ui/components/breadcrumb";
-import { CrumbText } from "./crumb-picker";
+import { CrumbText, titleFromText } from "./crumb-picker";
 import { NetworkPicker, TypePicker } from "./network-picker";
 import { ProjectPicker } from "./project-picker";
 
@@ -230,8 +230,11 @@ function Crumb({ children }: { children: ReactNode }) {
 
 function CrumbPage({ children }: { children: ReactNode }) {
 	return (
-		<BreadcrumbPage className="min-w-0 truncate px-2 py-1 font-semibold">
-			<CrumbText>{children}</CrumbText>
+		<BreadcrumbPage
+			ref={titleFromText}
+			className="min-w-0 truncate px-2 py-1 font-semibold"
+		>
+			{children}
 		</BreadcrumbPage>
 	);
 }
