@@ -73,7 +73,11 @@ const METHODS = [
 			applies_when: HIGHS,
 			allowed_keys: ["presolve", "parallel"],
 		}),
-		option("pass_names_to_solver", "boolean", { default: false }),
+		option("pass_names_to_solver", "boolean", {
+			default: false,
+			applies_when: HIGHS,
+		}),
+		option("include_objective_constant", "boolean", { default: false }),
 	]),
 	method("pf", "Power flow", [option("x_tol", "number", { default: 1e-6 })]),
 	method("fix_optimal_capacities", "Fix optimal capacities", []),
@@ -216,8 +220,8 @@ test("a chosen method and options are sent, and only the ones changed from their
 	const dialog = await openSolve();
 
 	// Act
-	await pick(dialog, "Algorithm", "ipm");
-	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
+	await pick(dialog, "Method", "Interior point (ipm)");
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
 	await userEvent.type(dialog.getByRole("textbox", { name: "Threads" }), "4");
 	const names = dialog.getByRole("switch", { name: "Pass names to solver" });
 	await userEvent.click(names);
@@ -237,9 +241,15 @@ test("choosing another method sends it with that method's options", async () => 
 	const dialog = await openSolve();
 
 	// Act
-	await pick(dialog, "Method", "Power flow");
-	await userEvent.clear(dialog.getByRole("textbox", { name: "X tol" }));
-	await userEvent.type(dialog.getByRole("textbox", { name: "X tol" }), "0.001");
+	await pick(dialog, "Solve with", "Power flow");
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+	await userEvent.clear(
+		dialog.getByRole("textbox", { name: "Mismatch tolerance" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Mismatch tolerance" }),
+		"0.001",
+	);
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
@@ -254,14 +264,16 @@ test("an option that is not a whole number is refused before anything is sent", 
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
-	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
 
 	// Act
 	await userEvent.type(dialog.getByRole("textbox", { name: "Threads" }), "1.5");
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(await dialog.findByText("Enter a whole number.")).toBeVisible();
+	expect(
+		await dialog.findByText("Threads: Enter a whole number."),
+	).toBeVisible();
 	expect(sent).toHaveLength(0);
 });
 
@@ -283,8 +295,8 @@ test("the server's refusal of an option shows on that option, with Advanced open
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(await dialog.findByText("Must be below 1.")).toBeVisible();
-	expect(dialog.getByRole("textbox", { name: "Mip gap" })).toBeVisible();
+	expect(await dialog.findByText("MIP gap: Must be below 1.")).toBeVisible();
+	expect(dialog.getByRole("textbox", { name: "MIP gap" })).toBeVisible();
 	expect(screen.getByRole("dialog")).toBeVisible();
 });
 
@@ -293,7 +305,7 @@ test("a method that cannot run on this version says why and cannot be solved", a
 	const dialog = await openSolve();
 
 	// Act
-	await pick(dialog, "Method", "Fix optimal capacities");
+	await pick(dialog, "Solve with", "Fix optimal capacities");
 
 	// Assert
 	expect(
@@ -387,16 +399,17 @@ test("an option that applies only to another solver is disabled, says why, and i
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
-	await pick(dialog, "Algorithm", "ipm");
+	await pick(dialog, "Method", "Interior point (ipm)");
 
 	// Act
-	await pick(dialog, "Solver", "gurobi");
-	const note = dialog.getByText("Applies only when the solver is highs.");
-	const algorithm = dialog.getByRole("combobox", { name: "Algorithm" });
+	await pick(dialog, "Solver", "Gurobi");
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+	const note = dialog.getByText("Applies only when the solver is HiGHS.");
+	const algorithm = dialog.getByRole("combobox", { name: "Method" });
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(note).toHaveTextContent("Applies only when the solver is highs.");
+	expect(note).toHaveTextContent("Applies only when the solver is HiGHS.");
 	expect(algorithm).toHaveAttribute("data-disabled");
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.body).toEqual({ solve_params: { solver: "gurobi" } });
@@ -406,14 +419,14 @@ test("an option below its minimum is refused before anything is sent", async () 
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
-	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
 
 	// Act
 	await userEvent.type(dialog.getByRole("textbox", { name: "Threads" }), "0");
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(await dialog.findByText("At least 1.")).toBeVisible();
+	expect(await dialog.findByText("Threads: At least 1.")).toBeVisible();
 	expect(sent).toHaveLength(0);
 });
 
@@ -474,7 +487,7 @@ test("a solver option is named from the server's list and sent with its value", 
 	// Arrange
 	runsAnswer(queued);
 	const dialog = await openSolve();
-	await userEvent.click(dialog.getByRole("button", { name: "Advanced" }));
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Add option" }));
@@ -500,7 +513,7 @@ test("a retry with changed options after no answer goes under a new key", async 
 	await dialog.findByText("Could not start the solve. Try again.");
 
 	// Act
-	await pick(dialog, "Algorithm", "ipm");
+	await pick(dialog, "Method", "Interior point (ipm)");
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
@@ -558,4 +571,84 @@ test("a retry after no answer, reopened once the network has a newer version, go
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
 	expect(sent.map(({ ifMatch }) => ifMatch)).toEqual(['"id5"', '"id6"']);
 	expect(sent[1]?.key).not.toBe(sent[0]?.key);
+});
+
+test("Advanced holds a tab for the options that apply to HiGHS and one for those that apply to any solver", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+	const threads = dialog.getByRole("textbox", { name: "Threads" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("tab", { name: "PyPSA" }));
+
+	// Assert
+	expect(dialog.getByRole("tab", { name: "HiGHS" })).toBeVisible();
+	await waitFor(() => expect(threads).not.toBeInTheDocument());
+	expect(
+		dialog.getByRole("switch", { name: "Include objective constant" }),
+	).toBeVisible();
+});
+
+test("the dialog opens on the last run's options, and solving sends them again", async () => {
+	// Arrange
+	runsAnswer(queued);
+	server.use(
+		getListRunsMockHandler({
+			items: [
+				getGetRunResponseMock({
+					id: "r0",
+					status: "succeeded",
+					method: "optimize",
+					solve_params: { algorithm: "ipm", threads: 4 },
+				}) as Run,
+			],
+			total: 1,
+			limit: 1,
+			offset: 0,
+		}),
+	);
+	const dialog = await openSolve();
+	const algorithm = dialog.getByRole("combobox", { name: "Method" });
+	const advanced = dialog.getByRole("button", { name: /^Advanced/ });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(algorithm).toHaveTextContent("Interior point (ipm)");
+	expect(advanced).toHaveTextContent("Advanced2 set");
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.body).toEqual({
+		solve_params: { algorithm: "ipm", threads: 4 },
+	});
+});
+
+test("the server's refusal of an option on another tab opens that tab", async () => {
+	// Arrange
+	runsAnswer(
+		refused("/problems/invalid-solve-params", 422, {
+			errors: [
+				{
+					location: "body.solve_params.include_objective_constant",
+					message: "Not with this network.",
+				},
+			],
+		}),
+	);
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Include objective constant: Not with this network.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("tab", { name: "PyPSA" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
 });

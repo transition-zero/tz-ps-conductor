@@ -3,6 +3,7 @@ import { msg } from "@lingui/core/macro";
 import type {
 	RunCreateSolveParams,
 	SolveOption,
+	SolveOptionCondition,
 } from "@tz-ps-composer/sdk/generated/model";
 import { problemOf } from "@/lib/errors";
 
@@ -35,20 +36,61 @@ export function controlOf(option: SolveOption): Control {
 	}
 }
 
-export function optionLabel(name: string): string {
-	const words = name.replaceAll("_", " ");
-	return words.charAt(0).toUpperCase() + words.slice(1);
+export const SOLVER = "solver";
+export const ALGORITHM = "algorithm";
+
+export interface OptionGroup {
+	// The solver every option in the group applies to; undefined for those that apply to any.
+	solver: string | undefined;
+	options: SolveOption[];
 }
 
-// A method with at most this many options shows them all; one with more keeps all but
-// its string options under Advanced.
-const SHOWN_WHOLE = 6;
+function solverOf(option: SolveOption): string | undefined {
+	const value = option.applies_when?.find(
+		(condition) => condition.option === SOLVER,
+	)?.values[0];
+	return value === undefined ? undefined : String(value);
+}
 
-export function isMainOption(
-	option: SolveOption,
-	options: readonly SolveOption[],
-): boolean {
-	return options.length <= SHOWN_WHOLE || option.value_type === "string";
+const CONTROL_RANK: Record<Control, number> = {
+	number: 0,
+	select: 0,
+	text: 0,
+	switch: 1,
+	rows: 2,
+};
+
+/** The design's layout: the solver and its algorithm on top, then a group for each solver an option applies to, then one for the rest, each with its boxes before its switches. */
+export function layOutOptions(options: readonly SolveOption[]): {
+	top: SolveOption[];
+	groups: OptionGroup[];
+} {
+	const top = [SOLVER, ALGORITHM].flatMap(
+		(name) => options.find((option) => option.name === name) ?? [],
+	);
+	const groups: OptionGroup[] = [];
+	for (const option of options) {
+		if (top.includes(option)) continue;
+		const solver = solverOf(option);
+		let group = groups.find((each) => each.solver === solver);
+		if (group === undefined) {
+			group = { solver, options: [] };
+			groups.push(group);
+		}
+		group.options.push(option);
+	}
+	for (const group of groups) {
+		group.options.sort(
+			(a, b) => CONTROL_RANK[controlOf(a)] - CONTROL_RANK[controlOf(b)],
+		);
+	}
+	return {
+		top,
+		groups: [
+			...groups.filter((group) => group.solver !== undefined),
+			...groups.filter((group) => group.solver === undefined),
+		],
+	};
 }
 
 export function shownValue(
@@ -113,22 +155,17 @@ function currentValue(option: SolveOption, choice: SolveChoice): unknown {
 	);
 }
 
-export function blockedBy(
+export function blockingCondition(
 	option: SolveOption,
 	options: readonly SolveOption[],
 	choice: SolveChoice,
-): MessageDescriptor | undefined {
-	for (const condition of option.applies_when ?? []) {
+): SolveOptionCondition | undefined {
+	return option.applies_when?.find((condition) => {
 		const other = options.find((each) => each.name === condition.option);
 		const current =
 			other === undefined ? undefined : currentValue(other, choice);
-		if (!condition.values.some((value) => value === current)) {
-			const name = optionLabel(condition.option).toLowerCase();
-			const values = condition.values.join(" or ");
-			return msg`Applies only when the ${name} is ${values}.`;
-		}
-	}
-	return undefined;
+		return !condition.values.some((value) => value === current);
+	});
 }
 
 export function problemOfChoice(
@@ -169,7 +206,8 @@ export function choiceProblems(
 	for (const option of options) {
 		const chosen = choice[option.name];
 		const problem =
-			chosen === undefined || blockedBy(option, options, choice) !== undefined
+			chosen === undefined ||
+			blockingCondition(option, options, choice) !== undefined
 				? undefined
 				: problemOfChoice(option, chosen);
 		if (problem !== undefined) {
@@ -189,7 +227,7 @@ export function solveParams(
 		const chosen = choice[option.name];
 		if (
 			chosen === undefined ||
-			blockedBy(option, options, choice) !== undefined
+			blockingCondition(option, options, choice) !== undefined
 		) {
 			continue;
 		}
@@ -199,6 +237,29 @@ export function solveParams(
 		}
 	}
 	return Object.keys(params).length === 0 ? undefined : params;
+}
+
+/** The choice a run's params make, so the form opens on what the last run chose. */
+export function choiceFromParams(
+	options: readonly SolveOption[],
+	params: Record<string, unknown>,
+): SolveChoice {
+	const choice: SolveChoice = {};
+	for (const option of options) {
+		const value = params[option.name];
+		if (value === undefined || value === null) continue;
+		if (typeof value === "object") {
+			choice[option.name] = Object.entries(value).map(([key, each]) => ({
+				key,
+				value: String(each),
+			}));
+		} else if (controlOf(option) === "switch") {
+			choice[option.name] = value === true;
+		} else {
+			choice[option.name] = String(value);
+		}
+	}
+	return choice;
 }
 
 export function solveRefusal(
