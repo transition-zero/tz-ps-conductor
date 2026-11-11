@@ -94,7 +94,20 @@ class LoopStep:
         return tuple(item for item in self.body if isinstance(item, FinishCheck))
 
 
-Step: TypeAlias = StepCall | ConditionStep | LoopStep
+@dataclass(frozen=True)
+class ForEachStep:
+    """A loop over a list: ``items`` reads a tuple, and each pass takes one item of it, in
+    order. ``steps`` holds one step or more."""
+
+    step_id: str
+    start: Reference
+    items: Reference
+    steps: tuple[Step, ...]
+
+
+Step: TypeAlias = StepCall | ConditionStep | LoopStep | ForEachStep
+
+Loop: TypeAlias = LoopStep | ForEachStep
 
 
 @dataclass(frozen=True)
@@ -112,7 +125,7 @@ class WorkflowGraph:
             raise VariableNotFoundError(f"the workflow {self.name!r} has no variable {name!r}")
         return variable
 
-    def list_loop_variables(self, loop: LoopStep) -> list[Variable]:
+    def list_loop_variables(self, loop: Loop) -> list[Variable]:
         """The variables that the loop's pass reads, also through a loop inside it, in the order
         of ``add_variable``."""
         values = (
@@ -133,12 +146,12 @@ def iterate_steps(steps: Iterable[Step]) -> Iterator[Step]:
         yield step
         if isinstance(step, ConditionStep):
             yield from iterate_steps((*step.then, *step.otherwise))
-        elif isinstance(step, LoopStep):
+        elif isinstance(step, LoopStep | ForEachStep):
             yield from iterate_steps(step.steps)
 
 
-def iterate_loops(steps: Iterable[Step]) -> Iterator[LoopStep]:
-    return (step for step in iterate_steps(steps) if isinstance(step, LoopStep))
+def iterate_loops(steps: Iterable[Step]) -> Iterator[Loop]:
+    return (step for step in iterate_steps(steps) if isinstance(step, LoopStep | ForEachStep))
 
 
 def iterate_steps_in_pass(steps: Iterable[Step]) -> Iterator[Step]:
@@ -162,10 +175,13 @@ def iterate_step_values(step: Step) -> Iterator[object]:
         yield from step.list_values()
     elif isinstance(step, ConditionStep):
         yield from iterate_condition_sides(step.condition)
+    elif isinstance(step, ForEachStep):
+        yield from (step.start, step.items)
     else:
         yield from (step.start, step.max_passes, *iterate_finish_check_values(step))
 
 
-def iterate_finish_check_values(loop: LoopStep) -> Iterator[object]:
-    for check in loop.finish_checks:
+def iterate_finish_check_values(loop: Loop) -> Iterator[object]:
+    checks = loop.finish_checks if isinstance(loop, LoopStep) else ()
+    for check in checks:
         yield from (*iterate_condition_sides(check.condition), check.value)

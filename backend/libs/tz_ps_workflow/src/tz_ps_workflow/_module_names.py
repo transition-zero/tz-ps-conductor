@@ -8,6 +8,8 @@ from tz_ps_workflow._condition_types import build_pass_read_text
 from tz_ps_workflow._conditions import iterate_condition_parts, list_previous_reads
 from tz_ps_workflow._graph import (
     ConditionStep,
+    ForEachStep,
+    Loop,
     LoopStep,
     Step,
     WorkflowGraph,
@@ -19,6 +21,7 @@ from tz_ps_workflow._names import (
     ABS_NAME,
     CURRENT_PASS_NAME,
     LOOP_INPUT_NAME,
+    LOOP_ITEM_NAME,
     build_output_name,
     build_pass_name,
     build_previous_name,
@@ -26,8 +29,12 @@ from tz_ps_workflow._names import (
 )
 from tz_ps_workflow.errors import ReservedNameError
 
-# The keywords of loop_until's own, beside which each variable that a body reads is passed.
-_LOOP_KEYWORDS: Final = frozenset({"start", "max_passes", "on_limit", "id"})
+# The function that each kind of loop calls, and its own keywords, beside which each variable
+# that a body reads is passed.
+_LOOP_CALLS: Final[dict[type, tuple[str, frozenset[str]]]] = {
+    LoopStep: ("loop_until", frozenset({"start", "max_passes", "on_limit", "id"})),
+    ForEachStep: ("for_each", frozenset({"start", "items", "id"})),
+}
 
 
 def validate_module_names(graph: WorkflowGraph) -> None:
@@ -57,11 +64,14 @@ def _iterate_module_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
 
 def _iterate_step_names(step: Step) -> Iterator[tuple[str, str]]:
     yield build_output_name(step.step_id), f"the output of the step {step.step_id!r}"
-    if isinstance(step, LoopStep):
+    if isinstance(step, LoopStep | ForEachStep):
         yield build_pass_name(step.step_id), f"the body of the loop {step.step_id!r}"
         yield LOOP_INPUT_NAME, "the input of a loop body"
+    if isinstance(step, LoopStep):
         yield CURRENT_PASS_NAME, "the pass of a loop body"
         yield from _iterate_loop_test_names(step)
+    elif isinstance(step, ForEachStep):
+        yield LOOP_ITEM_NAME, "the item of a pass of a loop over a list"
 
 
 def _iterate_loop_test_names(loop: LoopStep) -> Iterator[tuple[str, str]]:
@@ -80,10 +90,11 @@ def _iterate_condition_parts(graph: WorkflowGraph) -> Iterator[object]:
                 yield from iterate_condition_parts(check.condition)
 
 
-def _validate_loop_keywords(graph: WorkflowGraph, loop: LoopStep) -> None:
+def _validate_loop_keywords(graph: WorkflowGraph, loop: Loop) -> None:
+    called, keywords = _LOOP_CALLS[type(loop)]
     for variable in graph.list_loop_variables(loop):
-        if variable.name in _LOOP_KEYWORDS:
+        if variable.name in keywords:
             raise ReservedNameError(
                 f"the body of the loop {loop.step_id!r} reads the variable {variable.name!r}, "
-                f"which goes to loop_until beside its own keyword {variable.name!r}"
+                f"which goes to {called} beside its own keyword {variable.name!r}"
             )

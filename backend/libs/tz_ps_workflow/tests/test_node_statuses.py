@@ -24,6 +24,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow.graph import (
     ConditionStep,
     FinishCheck,
+    ForEachStep,
     LoopStep,
     NodeState,
     NodeStatus,
@@ -1052,6 +1053,31 @@ def test_a_pass_of_a_loop_in_a_path_that_did_not_run_answers_skipped(
 
     # Assert
     assert states == [PassState("count", (1,), NodeStatus.SKIPPED)]
+
+
+def test_a_loop_over_a_list_in_a_pass_answers_a_state_of_its_own_for_that_pass() -> None:
+    # Arrange
+    years = ForEachStep("years", LoopInput(), Output("first"), (_build_step("cut-year"),))
+    finished = FinishCheck(Var("is_done"), LoopInput())
+    graph = WorkflowGraph(
+        "outer", steps=(_build_loop("outer", _build_step("first"), years, finished),)
+    )
+    records = [
+        _build_record("outer", StepStatus.RUNNING),
+        _build_record("outer/1/first", StepStatus.SUCCEEDED),
+    ]
+
+    # Act
+    nodes = list_node_statuses(graph, records, WorkflowRunStatus.RUNNING)
+    passes = list_pass_statuses(graph, records, WorkflowRunStatus.RUNNING)
+
+    # Assert
+    assert _list_keys_and_statuses(nodes) == [
+        ("outer", NodeStatus.RUNNING),
+        ("outer/1/first", NodeStatus.SUCCEEDED),
+        ("outer/1/years", NodeStatus.NOT_STARTED),
+    ]
+    assert passes == [PassState("outer", (1,), NodeStatus.RUNNING)]
 
 
 def test_a_pass_of_a_loop_that_has_not_started_answers_not_started(

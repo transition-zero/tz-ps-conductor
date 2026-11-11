@@ -3,16 +3,17 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import cast
+from typing import Final, cast
 
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._condition_parser import parse_condition
 from tz_ps_workflow._function_names import FunctionNames
-from tz_ps_workflow._import_parser import FINISHED, LOOP_UNTIL, ImportedName
+from tz_ps_workflow._import_parser import FINISHED, FOR_EACH, LOOP_UNTIL, ImportedName
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._names import build_output_name, build_pass_name, find_output_step_id
 from tz_ps_workflow._parsed import (
     ParsedCondition,
+    ParsedForEach,
     ParsedLoop,
     ParsedStatement,
     ParsedStep,
@@ -23,29 +24,34 @@ from tz_ps_workflow._source import NESTED_TOO_DEEP, Source, is_nested_too_deep
 from tz_ps_workflow._step_definition import find_step_definition
 from tz_ps_workflow._value_parser import parse_value
 
+_LOOPS: Final = (LOOP_UNTIL, FOR_EACH)
+
 
 @dataclass
 class PassNames:
-    """The functions after the entry function, the ones that a loop has named, and the ones
-    read. A loop names its pass function before the function comes in the module."""
+    """The functions after the entry function, the ones that a loop has named, with the function
+    that the loop calls, and the ones read. A loop names its pass function before the function
+    comes in the module."""
 
     defined: frozenset[str]
-    named: set[str] = field(default_factory=set)
+    named: dict[str, ImportedName] = field(default_factory=dict)
     read: set[str] = field(default_factory=set)
 
-    def add_named(self, node: ast.Name, names: FunctionNames) -> None:
+    def add_named(self, node: ast.Name, names: FunctionNames, loop: ImportedName) -> None:
         if node.id not in self.defined or node.id in self.named:
             raise names.build_refusal(
                 node, f"the module defines no function {node.id} that no other loop names"
             )
-        self.named.add(node.id)
+        self.named[node.id] = loop
 
-    def add_read(self, function: ast.FunctionDef, source: Source) -> None:
+    def add_read(self, function: ast.FunctionDef, source: Source) -> ImportedName:
+        """Answers the function that the loop which names this pass function calls."""
         if function.name not in self.named or function.name in self.read:
             raise source.build_refusal(
                 function, f"no loop before {function.name} names it as its pass function"
             )
         self.read.add(function.name)
+        return self.named[function.name]
 
 
 @dataclass(frozen=True)
@@ -75,10 +81,12 @@ def parse_statement(statement: ast.stmt, context: BlockContext) -> ParsedStateme
     return parse_call(call, context)
 
 
-def parse_call(node: ast.Call, context: BlockContext) -> ParsedStep | ParsedLoop:
+def parse_call(node: ast.Call, context: BlockContext) -> ParsedStep | ParsedLoop | ParsedForEach:
     called = _get_called(node, context.names)
     if called == LOOP_UNTIL:
         return _parse_loop_call(node, context)
+    if called == FOR_EACH:
+        return _parse_for_each_call(node, context)
     function = cast(Callable[..., object], called.value)
     return _parse_step_call(node, function, context.names)
 
@@ -147,10 +155,10 @@ def _find_step_id(call: ast.Call) -> str | None:
 
 def _get_called(node: ast.Call, names: FunctionNames) -> ImportedName:
     called = names.find_import(node.func)
-    if called is None or not (called == LOOP_UNTIL or find_step_definition(called.value)):
+    if called is None or not (called in _LOOPS or find_step_definition(called.value)):
         quote = names.build_code_quote(node.func)
         raise names.build_refusal(
-            node, f"{quote} is neither a step that the module imports nor loop_until"
+            node, f"{quote} is not a step that the module imports, loop_until or for_each"
         )
     return called
 
@@ -190,9 +198,28 @@ def _parse_loop_call(node: ast.Call, context: BlockContext) -> ParsedLoop:
     names = context.names
     _validate_step_keywords(node, names)
     loop_id = _parse_loop_id(node, names)
-    pass_name = _parse_pass_name(node, loop_id, context)
+    pass_name = _parse_pass_name(node, loop_id, context, LOOP_UNTIL)
     max_passes, on_limit = _parse_loop_limit(node, names)
     return ParsedLoop(node, loop_id, pass_name, max_passes, on_limit)
+
+
+def _parse_for_each_call(node: ast.Call, context: BlockContext) -> ParsedForEach:
+    """The variables that go to ``for_each`` follow from the graph, so the comparison with the
+    generated module reads them."""
+    names = context.names
+    _validate_step_keywords(node, names)
+    loop_id = _parse_loop_id(node, names)
+    pass_name = _parse_pass_name(node, loop_id, context, FOR_EACH)
+    start = parse_value(_get_keyword_value(node, "start", names), names)
+    items = parse_value(_get_keyword_value(node, "items", names), names)
+    return ParsedForEach(node, loop_id, pass_name, start, items)
+
+
+def _get_keyword_value(node: ast.Call, name: str, names: FunctionNames) -> ast.expr:
+    given = next((keyword.value for keyword in node.keywords if keyword.arg == name), None)
+    if given is None:
+        raise names.build_refusal(node, f"for_each takes {name}=")
+    return given
 
 
 def _parse_loop_id(node: ast.Call, names: FunctionNames) -> str:
@@ -200,14 +227,16 @@ def _parse_loop_id(node: ast.Call, names: FunctionNames) -> str:
     return cast(str, _parse_keyword(keyword, names)[1])
 
 
-def _parse_pass_name(node: ast.Call, loop_id: str, context: BlockContext) -> str:
+def _parse_pass_name(
+    node: ast.Call, loop_id: str, context: BlockContext, loop: ImportedName
+) -> str:
     expected = build_pass_name(loop_id)
     named = node.args[0] if node.args else node
     if len(node.args) != 1 or not isinstance(named, ast.Name) or named.id != expected:
         raise context.names.build_refusal(
             named, f"the loop {loop_id!r} passes its pass function {expected} alone"
         )
-    context.passes.add_named(named, context.names)
+    context.passes.add_named(named, context.names, loop)
     return expected
 
 

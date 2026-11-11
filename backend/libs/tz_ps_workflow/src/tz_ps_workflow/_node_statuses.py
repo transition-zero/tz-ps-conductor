@@ -10,6 +10,7 @@ from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
 from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
+    ForEachStep,
     LoopStep,
     Step,
     StepCall,
@@ -123,7 +124,7 @@ class _Walk:
 
     def _iterate_step(self, step: Step, place: _Place) -> Iterator[NodeState]:
         match step:
-            case StepCall():
+            case StepCall() | ForEachStep():
                 yield self._build_state(step.step_id, place, place.unrecorded_status)
             case LoopStep():
                 yield from self._iterate_loop(step, place)
