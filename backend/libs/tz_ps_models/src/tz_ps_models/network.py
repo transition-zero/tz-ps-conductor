@@ -80,6 +80,7 @@ from tz_ps_models.snapshot_weightings import (
     SnapshotWeightings,
     WeightingProblem,
     build_full_snapshot_weightings,
+    list_declared_weighting_names,
     list_snapshot_weighting_problems,
     normalise_snapshot_weightings,
 )
@@ -816,11 +817,8 @@ class NetworkModel(NamedModel):
             snapshot_count=len(self.timesteps),
         )
 
-    def _list_declared_weighting_names(self) -> tuple[str, ...]:
-        framework = self._find_framework()
-        if framework is None:
-            return tuple(self.snapshot_weightings)
-        return framework.snapshot_weighting_names
+    def _list_declared_weighting_names(self) -> list[str]:
+        return list_declared_weighting_names(self.framework_name, self.snapshot_weightings)
 
     def _find_framework(self) -> Framework | None:
         if not Framework.is_registered(self.framework_name):

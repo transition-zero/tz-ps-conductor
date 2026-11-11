@@ -6,6 +6,7 @@ from numbers import Real
 from typing import Any, NamedTuple
 
 from tz_ps_models.errors import InvalidSnapshotWeightingsError
+from tz_ps_models.framework import Framework
 
 SnapshotWeightings = dict[str, tuple[float, ...]]
 
@@ -109,6 +110,14 @@ def _build_declared_message(framework_name: str, declared: Sequence[str]) -> str
     *others, last = declared
     listed = f"{', '.join(others)} and {last}" if others else last
     return f"a {framework_name} network's weightings are {listed}"
+
+
+def list_declared_weighting_names(framework_name: str, held: Iterable[str]) -> list[str]:
+    """Every name ``held`` holds when nothing registers ``framework_name``, so a network
+    saved on another host keeps its weightings."""
+    if not Framework.is_registered(framework_name):
+        return list(held)
+    return list(Framework.get(framework_name).snapshot_weighting_names)
 
 
 def build_full_snapshot_weightings(

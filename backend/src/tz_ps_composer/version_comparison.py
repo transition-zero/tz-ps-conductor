@@ -9,7 +9,6 @@ from typing import Any
 from tz_ps_models import (
     CustomConstraint,
     DerivedValue,
-    Framework,
     HeldSeries,
     NetworkDocument,
     NetworkRecord,
@@ -19,6 +18,7 @@ from tz_ps_models import (
 from tz_ps_models.snapshot_weightings import (
     SnapshotWeightings,
     build_full_snapshot_weightings,
+    list_declared_weighting_names,
     normalise_snapshot_weightings,
 )
 
@@ -201,12 +201,7 @@ def build_version_comparison(before: NetworkDocument, after: NetworkDocument) ->
 def _build_full_weightings(stored: NetworkDocument) -> SnapshotWeightings:
     """A version saved before snapshot weightings holds none, so it weighs each snapshot 1."""
     held = normalise_snapshot_weightings(stored.document.get("snapshot_weightings"))
-    framework_name = stored.record.framework_name
-    declared = (
-        Framework.get(framework_name).snapshot_weighting_names
-        if Framework.is_registered(framework_name)
-        else ()
-    )
+    declared = list_declared_weighting_names(stored.record.framework_name, held)
     return build_full_snapshot_weightings(held, declared, len(stored.record.timesteps))
 
 
