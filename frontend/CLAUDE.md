@@ -222,7 +222,7 @@ them is a review finding. Paths are under `src/`.
 | Previous and Next over pages counted from 1, each off at its end and Next off while the count is unknown; a range text, the page's position, and a step that names the buttons | `Pager` | `ui/components/pager` |
 | A count with its noun | `plural`, `formatCount` | `lib/format-number` |
 | A draft's list of changes | `ChangeList`, `ChangeRow`, `OpBadge` | `features/components/change-list` |
-| A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen` | `features/explorer/tree` |
+| A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen`, `useScrollIntoViewWhenCurrent` | `features/explorer/tree` |
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
@@ -245,8 +245,12 @@ them is a review finding. Paths are under `src/`.
 | A workflow run's status as a pill; a node's or a step's, or its tone, word and pulse; its name, or "Unnamed run"; whether it is in flight; the seconds it took | `WorkflowRunPill`, `NodeStatusPill`, `describeNodeStatus`, `workflowRunName`, `isWorkflowRunInFlight`, `secondsTaken` | `features/workflow-runs/workflow-run-status` |
 | A workflow's JSON form as a graph; a value of the form as a modeller writes it | `WorkflowGraph`, `formatWorkflowValue` | `features/workflow-runs/workflow-graph`, `workflow-values` |
 | Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
-| A network's runs, every page; the earlier succeeded run of a version's inputs with the same solve options | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
-| A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
+| A network's runs, every page; the earlier succeeded run of a version's inputs with the same method and options, back to the version a method that writes inputs wrote | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
+| A field's description behind a help button beside its label | `useHelp` | `features/runs/solve-options-fields` |
+| A run's Method select, and why a method cannot run on a version | `RunMethodField`, `methodRefusal` | `features/runs/run-method-field` |
+| A run's link to its results, to itself where its method writes inputs, or to its log; and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
+| A run's method as its network's framework declares it, and whether it writes results; the version a succeeded run wrote | `useRunMethod`, `useRunMethods`, `writesResults`; `writtenVersion` | `features/runs/run-method`, `solved` |
+| Whether a run is a power flow that did not converge at some timesteps, and its words | `isPartlyConverged`, `PARTLY_CONVERGED` | `features/runs/run-format` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
 | The project names to list, `<No Project>` only once its listing holds a network or while it is current | `shownProjectNames` | `features/projects/reserved-project` |

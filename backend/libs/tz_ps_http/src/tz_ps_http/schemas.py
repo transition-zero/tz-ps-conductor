@@ -28,6 +28,8 @@ from tz_ps_models import (
     FailureReason,
     ImportFailureReason,
     ImportStatus,
+    MethodPrecondition,
+    MethodWrites,
     NetworkRef,
     NetworkStatus,
     ParameterGroup,
@@ -35,6 +37,7 @@ from tz_ps_models import (
     ReferenceKind,
     ReferenceStrength,
     RunLogLine,
+    RunWarning,
     SeriesSupport,
     StepStatus,
     StorableText,
@@ -464,7 +467,7 @@ class GlobalConstraintResult(ConstraintResult):
 class NetworkResults(BaseModel):
     version_id: str | None = None
     authoring_run_id: str | None = None
-    objective: float
+    objective: float | None
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []
@@ -749,6 +752,32 @@ class SolveOptionPage(BaseModel):
     items: list[SolveOption]
 
 
+class RunMethod(BaseModel):
+    name: str
+    label: str
+    description: OptInDescription = None
+    preconditions: list[MethodPrecondition]
+    writes: MethodWrites
+    has_objective: bool
+    options: list[SolveOption]
+
+
+class RunMethodPage(BaseModel):
+    items: list[RunMethod]
+
+
+class NetworkMethod(BaseModel):
+    name: str
+    is_available: bool
+    reason: MethodPrecondition | None
+    detail: str
+
+
+class NetworkMethodPage(BaseModel):
+    version_id: str
+    items: list[NetworkMethod]
+
+
 class CurveSupport(BaseModel):
     x: str
     scaled_by: str | None
@@ -809,6 +838,7 @@ class ComponentTypeDescription(BaseModel):
 class RunCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    method: str | None = None
     solve_params: dict[str, JsonValue] = {}
 
 
@@ -824,7 +854,9 @@ class Run(BaseModel):
     finished_at: datetime | None = None
     objective: ExtendedFloat | None = None
     solve_seconds: float | None = None
+    method: str
     solve_params: dict[str, JsonValue]
+    warnings: list[RunWarning]
 
 
 class RunPage(BaseModel):
@@ -1104,7 +1136,7 @@ class RunResults(BaseModel):
     # No defaults: the contract requires all four, and a default would leave them out of
     # the generated schema's required list.
     run_id: str
-    objective: float
+    objective: float | None
     snapshots: list[str]
     outputs: OutputsByType
     constraints: list[ConstraintResult] = []

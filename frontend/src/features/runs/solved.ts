@@ -3,8 +3,7 @@ import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/network
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import type { VersionRef } from "#/features/versions/version-body";
 
-// The network version a succeeded run wrote its results onto.
-export function solvedFrom(run: Run): VersionRef | undefined {
+export function writtenVersion(run: Run): VersionRef | undefined {
 	return run.status === "succeeded" &&
 		run.network != null &&
 		run.output_version_id != null

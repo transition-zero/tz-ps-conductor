@@ -87,7 +87,7 @@ def build_solved_network(
     model: NetworkModel, solved: pypsa.Network, outcome: SolveMeasurements
 ) -> SolvedNetwork:
     """Read back only what the solve produced, driven by the framework's output fields."""
-    declared_types = _build_component_types_by_name(model)
+    declared_types = build_component_types_by_name(model)
     return SolvedNetwork(
         document=_build_output_document(model, solved, declared_types, outcome),
         frames=tuple(_build_solved_frames(declared_types, solved)),
@@ -117,7 +117,7 @@ def _build_output_document(
     )
 
 
-def _build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
+def build_component_types_by_name(model: NetworkModel) -> Mapping[str, ComponentType]:
     framework = Framework.get(model.framework_name)
     return {
         name: framework.get_component_type(name)

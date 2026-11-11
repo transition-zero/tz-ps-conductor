@@ -19,7 +19,13 @@ from tz_ps_ports import (
     build_log_context,
     set_log_context,
 )
-from tz_ps_runner import HandoverSpace, Runner, SolverRegistry, UnknownSolverError
+from tz_ps_runner import (
+    HandoverSpace,
+    Runner,
+    RunWroteNoResultsError,
+    SolverRegistry,
+    UnknownSolverError,
+)
 
 from tz_ps_composer.errors import MeasuresNotWorkedOutError
 
@@ -129,7 +135,11 @@ class MeasuresBackfill:
                 return MeasuresWritten(run_id, (), f"{type(failure).__name__}: {failure}")
 
     def _write_missing_measures(self, run_id: str) -> MeasuresWritten:
-        key, version = self._runner.get_authored_version(run_id)
+        try:
+            key, version = self._runner.get_authored_version(run_id)
+        except RunWroteNoResultsError:
+            logger.info("run %r wrote no results, so it has no measures to add", run_id)
+            return MeasuresWritten(run_id, ())
         missing = list_missing_measures(self._networks, key, version, self._solvers)
         if not missing:
             return MeasuresWritten(run_id, ())
@@ -182,6 +192,8 @@ class MeasuresBackfill:
         try:
             key, version = self._runner.get_authored_version(run_id)
             return bool(list_missing_measures(self._networks, key, version, self._solvers))
+        except RunWroteNoResultsError:
+            return False
         except Exception:
             logger.warning("could not read which measures run %r holds", run_id, exc_info=True)
             return False

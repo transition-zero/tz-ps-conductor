@@ -47,8 +47,11 @@ from tz_ps_models import (
 )
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
-REQUEST = RunRequest(input=StoredVersionInput(network=BASELINE), target=NewVersionTarget())
+REQUEST = RunRequest(
+    method="optimize", input=StoredVersionInput(network=BASELINE), target=NewVersionTarget()
+)
 HANDOVER_REQUEST = RunRequest(
+    method="optimize",
     input=HandoverInput(
         framework="pypsa",
         keys=HandoverKeys(
