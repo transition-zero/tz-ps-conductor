@@ -47,6 +47,7 @@ _FIRST_GAS_MW: Final = 30.0
 _STEP_MW: Final = 20.0
 _GAS: Final = ComponentKey(component_type="Generator", name="gas")
 _RAISES_MW: Final = [20.0, 20.0, 40.0, 20.0]
+_PASS_ROW_KEY: Final = re.compile(r".+/\d+")
 _LOG_LINES: Final = 1000
 
 # Each pass solves the network of the step before it, so a whole loop is five PyPSA solves.
@@ -388,10 +389,14 @@ def _(workflow_run_context: WorkflowRunContext, loop_id: str, datatable: list[li
 
 @then("the status of each pass of the run is the status of its row")
 def _(workflow_run_context: WorkflowRunContext) -> None:
-    rows = {record.step_key: record.status.value for record in _list_records(workflow_run_context)}
+    rows = {
+        record.step_key: record.status.value
+        for record in _list_records(workflow_run_context)
+        if _PASS_ROW_KEY.fullmatch(record.step_key)
+    }
     passes = _get_run(workflow_run_context).list_pass_statuses()
     answered = {f"{state.loop_key}/{state.passes[-1]}": state.status.value for state in passes}
-    assert passes and answered.items() <= rows.items(), (answered, rows)
+    assert rows and answered == rows, (answered, rows)
 
 
 @then(parsers.parse('the step "{step_key}" did not run'))

@@ -124,6 +124,24 @@ def test_each_pass_reads_its_item_and_the_output_of_the_pass_before_it(
     assert run.get_step_output("after") == 25.0
 
 
+def test_each_pass_reads_a_variable_of_the_workflow(steps: types.ModuleType) -> None:
+    # Arrange
+    body = LoopBody().add_step("add", steps.add, LoopInput(), Var("increment"))
+    workflow = (
+        Workflow("lists")
+        .add_variable("start", float)
+        .add_variable("increment", int)
+        .add_step("amounts", steps.list_amounts, Var("start"), amounts=[5, 3])
+        .add_for_each("count", start=Var("start"), items=Output("amounts"), body=body)
+    )
+
+    # Act
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0, increment=2))
+
+    # Assert
+    assert [run.get_step_output(f"count/{number}/add") for number in (1, 2)] == [12.0, 14.0]
+
+
 def test_each_pass_has_a_row_with_its_status_and_its_item(steps: types.ModuleType) -> None:
     # Arrange
     workflow = _build_workflow(steps, [5, 3], _build_adding_body(steps))
@@ -336,6 +354,35 @@ def test_each_pass_of_a_loop_over_a_list_answers_a_state_for_each_node_and_for_t
         PassState("count", (1,), NodeStatus.SUCCEEDED),
         PassState("count", (2,), NodeStatus.SUCCEEDED),
     ]
+
+
+def test_a_pass_that_runs_no_step_answers_the_status_of_its_row(
+    steps: types.ModuleType,
+) -> None:
+    # Arrange
+    body = LoopBody().add_condition(
+        "if-large",
+        LoopItem() > 2,
+        then=Branch().add_step("add", steps.add, LoopInput(), LoopItem()),
+        otherwise=Branch(),
+    )
+    run = get_finished_run(
+        _build_workflow(steps, [5, 7, 1], body).run(project=RUN_PROJECT, start=10.0)
+    )
+
+    # Act
+    nodes = run.list_node_statuses()
+    passes = run.list_pass_statuses()
+
+    # Assert
+    assert [row for row in _list_rows(run) if row[0].startswith("count/3")] == [
+        ("count/3", StepStatus.SUCCEEDED, 1),
+    ]
+    assert [node for node in nodes if node.passes == (3,)] == [
+        NodeState("count/3/if-large", "if-large", (3,), NodeStatus.SUCCEEDED),
+        NodeState("count/3/add", "add", (3,), NodeStatus.SKIPPED),
+    ]
+    assert passes == [PassState("count", (number,), NodeStatus.SUCCEEDED) for number in (1, 2, 3)]
 
 
 def test_a_loop_over_a_list_that_failed_in_pass_2_answers_no_node_of_pass_3(
