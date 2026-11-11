@@ -1,3 +1,8 @@
 # The Windows runner checks out with core.autocrlf=true, so without this every
 # text file would land as CRLF in the working tree.
 * text=auto eol=lf
+
+# Generated from contracts/; GitHub collapses these in a PR's diff.
+frontend-sdk/src/generated/** linguist-generated=true
+frontend/src/lib/expressions/generated/** linguist-generated=true
+backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/** linguist-generated=true

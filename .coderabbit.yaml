@@ -2,6 +2,11 @@
 # Docstrings follow the Comments rules in CLAUDE.md, which ask for as few as possible;
 # a coverage threshold asks for the opposite.
 reviews:
+  # Generated from contracts/, which CodeRabbit still reviews.
+  path_filters:
+    - "!frontend-sdk/src/generated/**"
+    - "!frontend/src/lib/expressions/generated/**"
+    - "!backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/**"
   pre_merge_checks:
     docstrings:
       mode: "off"
