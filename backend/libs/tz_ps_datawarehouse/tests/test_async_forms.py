@@ -78,6 +78,7 @@ from tz_ps_models import (
 KEY = NetworkKey(project="acme", name="baseline")
 
 _REQUEST = RunRequest(
+    method="optimize",
     input=StoredVersionInput(
         network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
     ),

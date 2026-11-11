@@ -303,7 +303,7 @@ def test_a_downgrade_past_the_hide_removes_every_deleted_network(
     persistence.warehouse.networks.delete(DELETED)
 
     # Act
-    _run_alembic(postgresql_url, lambda config: command.downgrade(config, "0006"))
+    _run_alembic(postgresql_url, lambda config: command.downgrade(config, "0009"))
 
     # Assert
     names = read_postgresql(postgresql_url, "SELECT name FROM network")

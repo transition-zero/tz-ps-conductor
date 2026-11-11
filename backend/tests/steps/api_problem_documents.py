@@ -353,6 +353,7 @@ def _results_of_a_run_that_writes_a_handover(client: TestClient) -> Response:
         get_runner()
         .runs.submit(
             RunRequest(
+                method="optimize",
                 input=HandoverInput(
                     framework=FRAMEWORK, keys=build_handover_keys("workflow-run/run-7/load")
                 ),

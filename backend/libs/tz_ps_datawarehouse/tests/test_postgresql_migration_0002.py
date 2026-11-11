@@ -145,9 +145,15 @@ def test_a_run_with_no_network_is_deleted_with_its_jobs_and_its_log_lines(
     "request_with_a_handover",
     [
         RunRequest(
-            input=HandoverInput(framework="pypsa", keys=_KEYS), target=HandoverTarget(keys=_KEYS)
+            method="optimize",
+            input=HandoverInput(framework="pypsa", keys=_KEYS),
+            target=HandoverTarget(keys=_KEYS),
         ),
-        RunRequest(input=StoredVersionInput(network=_BASELINE), target=HandoverTarget(keys=_KEYS)),
+        RunRequest(
+            method="optimize",
+            input=StoredVersionInput(network=_BASELINE),
+            target=HandoverTarget(keys=_KEYS),
+        ),
     ],
     ids=["handover-into-handover", "stored-version-into-handover"],
 )

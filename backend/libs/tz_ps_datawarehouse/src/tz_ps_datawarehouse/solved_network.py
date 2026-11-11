@@ -21,7 +21,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     build_version_with_incoming_series,
 )
-from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
+from tz_ps_datawarehouse.adapters.outbound._solved_document import (
+    ChangedInputsReader,
+    build_document_with_changed_inputs,
+    build_solved_document,
+)
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 _STATUS = "status"
@@ -41,6 +45,22 @@ class SolvedNetworkWriter:
         version = build_version_with_incoming_series(
             build_version_to_write(document, HANDOVER_INLINE_LIMIT),
             ParquetSeriesReader(solved.series, self._limits, HANDOVER_INLINE_LIMIT),
+        )
+        write_version_into_handover(parent, version, target, self._limits)
+
+    def write_changed_inputs(
+        self, parent: NetworkHandover, solved: NetworkHandover, target: NetworkHandover
+    ) -> None:
+        """``parent`` without its results, carrying the inputs the solve wrote to ``solved``,
+        into ``target``."""
+        parent_document = read_topology(parent)
+        document = build_document_with_changed_inputs(parent_document, read_topology(solved))
+        reader = ChangedInputsReader(
+            ParquetSeriesReader(solved.series, self._limits, HANDOVER_INLINE_LIMIT),
+            str(parent_document["framework_name"]),
+        )
+        version = build_version_with_incoming_series(
+            build_version_to_write(document, HANDOVER_INLINE_LIMIT), reader
         )
         write_version_into_handover(parent, version, target, self._limits)
 

@@ -66,6 +66,7 @@ import type {
   DerivedValueResults,
   MeasureQuery,
   NetworkDerivedValues,
+  NetworkMethodPage,
   Run,
   RunComparison,
   RunComparisonQuery,
@@ -85,12 +86,25 @@ import {
   getGetRunLogResponseMock,
   getGetRunResponseMock,
   getGetRunResultsResponseMock,
+  getListNetworkMethodsResponseMock,
   getListRunsResponseMock,
   getQueryRunMeasuresResponseMock
 } from './runs.faker.ts';
 
-export { getCreateRunResponseMock, getListRunsResponseMock, getCompareRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock, getGetRunDerivedValuesResponseMock, getCalculateRunDerivedValuesResponseMock, getQueryRunMeasuresResponseMock } from './runs.faker.ts';
+export { getListNetworkMethodsResponseMock, getCreateRunResponseMock, getListRunsResponseMock, getCompareRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock, getGetRunDerivedValuesResponseMock, getCalculateRunDerivedValuesResponseMock, getQueryRunMeasuresResponseMock } from './runs.faker.ts';
 
+
+export const getListNetworkMethodsMockHandler = (overrideResponse?: NetworkMethodPage | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }>>[0]) => Promise<NetworkMethodPage> | NetworkMethodPage), options?: RequestHandlerOptions) => {
+  return http.get<{ project: string; name: string }>('*/projects/:project/networks/:name/methods', async (info: Parameters<HttpResponseResolver<{ project: string; name: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListNetworkMethodsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 
 export const getCreateRunMockHandler = (overrideResponse?: Run | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }, RunCreate>>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
   return http.post<{ project: string; name: string }, RunCreate>('*/projects/:project/networks/:name/runs', async (info: Parameters<HttpResponseResolver<{ project: string; name: string }, RunCreate>>[0]) => {
@@ -212,6 +226,7 @@ export const getQueryRunMeasuresMockHandler = (overrideResponse?: RunMeasures | 
   }, options)
 }
 export const getRunsMock = () => [
+  getListNetworkMethodsMockHandler(),
   getCreateRunMockHandler(),
   getListRunsMockHandler(),
   getCompareRunsMockHandler(),

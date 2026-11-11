@@ -58,6 +58,7 @@ def _request_for(model: NetworkModel) -> SolveRequest:
         NetworkHandover(
             store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
         ),
+        method="optimize",
     )
 
 
@@ -934,7 +935,7 @@ def _solve_keeping_run_values(model: NetworkModel) -> NetworkHandover:
         run_values=ObjectKey("out/run_values.parquet"),
     )
     return PyPSASolver(SolverDependencies(object_store=store)).solve(
-        SolveRequest("run-1", {}, source, output)
+        SolveRequest("run-1", {}, source, output, method="optimize")
     )
 
 

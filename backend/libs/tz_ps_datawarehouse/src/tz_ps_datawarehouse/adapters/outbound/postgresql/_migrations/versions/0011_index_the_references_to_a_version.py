@@ -1,7 +1,7 @@
 """index the references to a version: a version's parent and its keyframe
 
-Revision ID: 0008
-Revises: 0007
+Revision ID: 0011
+Revises: 0010
 
 Without them, each version that a delete removes reads every version of its network.
 """
@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0008"
-down_revision = "0007"
+revision = "0011"
+down_revision = "0010"
 branch_labels = None
 depends_on = None
 
