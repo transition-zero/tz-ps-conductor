@@ -529,10 +529,6 @@ class Network:
 
     @snapshot_weightings.setter
     def snapshot_weightings(self, weightings: Mapping[str, Sequence[float]]) -> None:
-        """Replaces every weighting: a name left out is 1 at every snapshot. A change drops
-        the results. Raises InvalidSnapshotWeightingsError, changing nothing, for a name the
-        framework does not declare, a count that is not the snapshot count, or a value
-        that is negative or not finite."""
         self._model.set_snapshot_weightings(weightings)
 
     @property
