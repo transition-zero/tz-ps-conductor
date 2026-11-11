@@ -104,7 +104,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
-from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
+from tz_ps_datawarehouse.adapters.outbound._solved_document import (
+    ChangedInputsReader,
+    build_document_with_changed_inputs,
+    build_solved_document,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     _git_network_rename,
@@ -158,6 +162,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    InputsChange,
     NetworkWarehouse,
     SeriesChange,
     SeriesWriteResult,
@@ -302,7 +307,11 @@ class _WriteRequest:
 
     @property
     def authored_by(self) -> RunAttempt | None:
-        return self.content.authored_by if isinstance(self.content, SolveResult) else None
+        return (
+            self.content.authored_by
+            if isinstance(self.content, SolveResult | InputsChange)
+            else None
+        )
 
     @property
     def removed_series(self) -> frozenset[SeriesIdentity]:
@@ -382,7 +391,7 @@ def _build_attempt_ref(replay_id: str) -> str:
 def _find_replay_id(key: NetworkKey, content: VersionContent | SeriesChange) -> str | None:
     """What one write is replayed under: a run's attempt, or a workflow step's save of one
     network, because one step can save more than one network."""
-    if isinstance(content, SolveResult):
+    if isinstance(content, SolveResult | InputsChange):
         return content.authored_by.attempt_id
     if isinstance(content, StepSave):
         step = content.authored_by
@@ -1186,6 +1195,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         parent = self._read_document_at_commit(name_segment, parent_sha)
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
+        if isinstance(content, InputsChange):
+            return build_document_with_changed_inputs(parent, read_topology(content.handover))
         if isinstance(content, DerivedValuesChange):
             return build_document_with_derived_values(parent, content.derived_values)
         # A series change is an edit, so it clears the last solve as every other edit does.
@@ -1207,6 +1218,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if isinstance(content, SolveResult) and content.handover is not None:
             return ParquetSeriesReader(
                 content.handover.series, self._limits, self._max_inline_length
+            )
+        if isinstance(content, InputsChange):
+            return ChangedInputsReader(
+                ParquetSeriesReader(content.handover.series, self._limits, self._max_inline_length),
+                str(document["framework_name"]),
             )
         return None
 

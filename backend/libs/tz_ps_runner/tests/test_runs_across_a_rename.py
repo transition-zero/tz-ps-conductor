@@ -134,7 +134,9 @@ def _store_the_baseline(warehouse: Warehouse, project: str = "acme") -> NetworkR
 
 def _solve(runner: Runner, network: NetworkRef) -> _Solved:
     submission = runner.runs.submit(
-        RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+        RunRequest(
+            method="optimize", input=StoredVersionInput(network=network), target=NewVersionTarget()
+        )
     )
     attempt = runner.worker.solve(
         SolveTask(submission.job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1)
@@ -276,7 +278,11 @@ class TestASolveAcrossANetworkRename:
         # Arrange
         network = _store_the_baseline(backend.warehouse)
         submission = runner.runs.submit(
-            RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+            RunRequest(
+                method="optimize",
+                input=StoredVersionInput(network=network),
+                target=NewVersionTarget(),
+            )
         )
         backend.warehouse.networks.rename(OLD_KEY, "central")
 
@@ -607,7 +613,11 @@ class TestARunSubmittedWhileAGitNetworkRenameIsUnderWay:
         def submit_then_write_intent(root: Path, intent: NetworkRenameIntent) -> None:
             submitted.append(
                 runner.runs.submit(
-                    RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+                    RunRequest(
+                        method="optimize",
+                        input=StoredVersionInput(network=network),
+                        target=NewVersionTarget(),
+                    )
                 )
             )
             write_intent(root, intent)

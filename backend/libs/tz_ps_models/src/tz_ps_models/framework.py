@@ -21,9 +21,11 @@ from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    UnknownMethodError,
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
+from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value
@@ -175,6 +177,43 @@ class Framework(Protocol):
         return SolveOptions()
 
     @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        """The methods a run of this framework's networks may take. The first is the
+        default method, which a run naming none takes, and its options are
+        ``solve_options``."""
+        return (
+            RunMethod(
+                name="solve",
+                label="Solve",
+                description="Solves the network.",
+                options=self.solve_options,
+            ),
+        )
+
+    @property
+    def default_method(self) -> str:
+        return self.methods[0].name
+
+    def find_method(self, name: str) -> RunMethod | None:
+        return next((method for method in self.methods if method.name == name), None)
+
+    def get_method(self, name: str) -> RunMethod:
+        found = self.find_method(name)
+        if found is None:
+            declared = ", ".join(method.name for method in self.methods)
+            raise UnknownMethodError(
+                f"{self.name} declares no method {name!r}; it declares: {declared}"
+            )
+        return found
+
+    def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
+        """Whether ``model`` meets a precondition its components answer: every kind but
+        ``has_results``, which the version's metadata answers. ``model`` is loaded
+        without its series values, so an implementer must read none. A kind the
+        framework does not check is not met, so a method declaring it is refused."""
+        return False
+
+    @property
     def revision(self) -> str:
         """A digest of everything the framework describes, so a cache keyed on it goes
         stale exactly when a description served from it would change."""
@@ -185,6 +224,7 @@ class Framework(Protocol):
                 component_type.model_dump(mode="json") for component_type in self.component_types
             ],
             "solve_options": self.solve_options.model_dump(mode="json"),
+            "methods": [method.model_dump(mode="json") for method in self.methods],
             "supports_constraints": self.supports_constraints,
             "constraint_vocabulary": self.constraint_vocabulary.model_dump(mode="json"),
             "measure_keys": self.measure_keys,

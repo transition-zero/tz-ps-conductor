@@ -27,6 +27,7 @@ from tz_ps_models import (
     RunMeasurements,
     RunTarget,
     RunView,
+    StorableText,
     VersionId,
 )
 
@@ -40,6 +41,7 @@ class RunRequest(BaseModel):
     input: RunInput
     target: RunTarget
     solve_params: Mapping[str, JsonValue] = {}
+    method: StorableText
 
 
 class RunNameSpan(BaseModel):
