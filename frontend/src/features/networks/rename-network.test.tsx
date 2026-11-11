@@ -12,6 +12,7 @@ import {
 import { http } from "msw";
 import { expect, test } from "vitest";
 import {
+	draftsSettled,
 	forgetLoadedDrafts,
 	loadDraft,
 	loadSeriesDraft,
@@ -27,6 +28,7 @@ import {
 	projectPage,
 	version,
 } from "#/test/fixtures";
+import { refuseIndexedDbWrites } from "#/test/indexed-db";
 import { problemResponse } from "#/test/problem";
 import {
 	fireEvent,
@@ -536,6 +538,31 @@ test("an old draft another tab migrates under the new name while the rename land
 			entries: other,
 		}),
 	);
+	expect(storedDraft({ network: "iberia-base" })).toEqual({
+		baseVersion: BASE.version_id,
+		entries: DRAFTED,
+	});
+});
+
+test("a draft the browser will not store under the new name leaves the old name's draft where it was", async () => {
+	// Arrange
+	serveIberia();
+	server.use(
+		http.patch("*/projects/:project/networks/:name", () => {
+			refuseIndexedDbWrites();
+		}),
+	);
+	storeDraft([...DRAFTED], { baseVersion: BASE.version_id ?? "" });
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await rename("iberia-central");
+	await screen.findByText("Renamed iberia-base to iberia-central.");
+	await draftsSettled();
+
+	// Assert
 	expect(storedDraft({ network: "iberia-base" })).toEqual({
 		baseVersion: BASE.version_id,
 		entries: DRAFTED,

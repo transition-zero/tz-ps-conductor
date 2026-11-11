@@ -58,7 +58,7 @@ let warnedLarge = false;
 // A read begun before `forgetLoadedDrafts` is not kept.
 let generation = 0;
 // Writes that wait for the stored draft to be read before they join the queue.
-const waiting = new Set<Promise<void>>();
+const waiting = new Set<Promise<unknown>>();
 // Reads queue behind writes, so a page loaded after an edit reads the edit.
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -269,7 +269,7 @@ function store(
 	key: string,
 	record: DraftRecord | undefined,
 	next: Change,
-): Promise<void> {
+): Promise<boolean> {
 	const held = loaded.get(key)?.record;
 	loaded.set(key, { record });
 	const count = (writes.get(key) ?? 0) + 1;
@@ -334,21 +334,23 @@ function store(
 				notify();
 			}
 			listen().postMessage(key);
+			return true;
 		},
 		() => {
 			unstored.add(key);
 			warnUnstored();
+			return false;
 		},
 	);
 }
 
 // A write before the stored draft has been read waits for it, so it cannot drop it.
-// Resolves once the write has settled, stored or not.
+// Resolves once the write has settled, to whether it was stored.
 function change(
 	key: string,
 	next: Change,
 	isComponentWrite: boolean,
-): Promise<void> {
+): Promise<boolean> {
 	const apply = () => {
 		if (isComponentWrite) {
 			bump(key);
@@ -475,7 +477,7 @@ export async function moveDraft(
 	// Another tab can store a draft under the new name before this write lands; the
 	// change then runs again on it, so whether the draft moved is known only after.
 	let moved = false;
-	await change(
+	const stored = await change(
 		target,
 		(current) => {
 			moved = current === undefined;
@@ -492,7 +494,7 @@ export async function moveDraft(
 		},
 		true,
 	);
-	if (moved) {
+	if (moved && stored) {
 		change(source, () => undefined, true);
 	}
 }
