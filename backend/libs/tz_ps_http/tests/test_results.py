@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from tz_ps_expressions import AttributeKind
 from tz_ps_http.errors import UnreportableObjectiveError
-from tz_ps_http.results import build_outputs, get_objective
+from tz_ps_http.results import build_outputs, find_objective
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
@@ -136,7 +136,7 @@ def test_an_objective_no_number_can_hold_is_not_reported(objective: float) -> No
     )
 
     with pytest.raises(UnreportableObjectiveError, match="no number can hold"):
-        get_objective(result, "run r1")
+        find_objective(result, "run r1")
 
 
 def test_a_finite_objective_is_reported_as_a_python_float() -> None:
@@ -146,4 +146,4 @@ def test_a_finite_objective_is_reported_as_a_python_float() -> None:
         attributes=(RunAttribute(name=OBJECTIVE, value=5000.0),),
     )
 
-    assert get_objective(result, "run r1") == 5000.0
+    assert find_objective(result, "run r1") == 5000.0

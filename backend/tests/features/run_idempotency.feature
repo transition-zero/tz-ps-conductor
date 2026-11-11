@@ -18,6 +18,12 @@ Feature: A run submission carrying an idempotency key is safe to retry
     And the response is served as application/json
     And the second submission names the run, network and Location of the first
 
+  Scenario: A replayed key naming the default method returns the run submitted without one
+    When a run of "acme"/"baseline" is submitted with idempotency key "retry-me"
+    And a run of "acme"/"baseline" naming method "optimize" is submitted with idempotency key "retry-me"
+    Then the API answers 202
+    And the second submission names the run, network and Location of the first
+
   Scenario: A replayed key does not queue a second run
     When a run of "acme"/"baseline" is submitted with idempotency key "retry-me"
     And a run of "acme"/"baseline" is submitted with idempotency key "retry-me"

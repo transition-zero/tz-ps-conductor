@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 import tempfile
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 import calliope.model
 import pandas as pd
 import yaml
+from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
+from tz_ps_calliope.methods import CALLIOPE_METHODS, OPERATE
+from tz_ps_calliope.registry import load_registry
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, list_network_problems
-from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, NetworkModel
+from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, MethodPrecondition, NetworkModel
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
     SolvedNetwork,
@@ -53,6 +57,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_TIMESTEPS: Final = "timesteps"
+_COSTS: Final = "costs"
+_OPERATING_COST: Final = "cost_operation_variable"
+_COST_WEIGHTS: Final = "objective_cost_weights"
+
 
 @dataclass(frozen=True)
 class _Solved:
@@ -63,19 +72,36 @@ class _Solved:
     timesteps: pd.Index
 
 
+class _WindowNotOptimalError(Exception):
+    def __init__(self, start: str, condition: str) -> None:
+        super().__init__(f"the operate window starting {start} ended {condition!r}")
+        self.condition = condition
+
+
 def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
-    parameters = validate_run_parameters(request.params)
+    parameters = validate_run_parameters(request.params, request.method)
     document = read_input_document(request.input_handover)
     # The handover may come from a client that never ran validate(), and Calliope would
     # otherwise build a model the rules refuse.
     _validate_rules(document.model)
+    is_operate = request.method == OPERATE
+    if is_operate:
+        _validate_operable(document.model)
     compiled = compile_constraints(document.model)
     appended = {CONSTRAINTS_MATH_NAME: build_constraint_math(compiled)} if compiled else None
     series = _read_series(request.input_handover, document.timesteps, limits)
     exported = build_model_definition(
-        document.model, series, appended, build_constraint_data(compiled)
+        document.model,
+        series,
+        appended,
+        build_constraint_data(compiled),
+        mode=OPERATE if is_operate else None,
     )
-    solved = _run_calliope(exported, parameters, compiled)
+    solved = (
+        _run_operate(exported, parameters)
+        if is_operate
+        else _run_calliope(exported, parameters, compiled)
+    )
     logger.info(
         "run %r solved: objective %s in %.3f seconds",
         request.solve_id,
@@ -148,6 +174,24 @@ def _build_constants(
     return constants
 
 
+def _validate_operable(model: NetworkModel) -> None:
+    """The version may have changed since the run was submitted, on a warehouse that keeps
+    one version."""
+    framework = CalliopeFramework()
+    operate = next(method for method in CALLIOPE_METHODS if method.name == OPERATE)
+    for precondition in operate.preconditions:
+        if precondition is not MethodPrecondition.HAS_RESULTS and not (
+            framework.is_precondition_met(precondition, model)
+        ):
+            raise SolveError(FailureReason.INVALID, detail=precondition.unmet_detail)
+    if model.constraints:
+        raise SolveError(
+            FailureReason.INVALID,
+            detail="operate solves one window at a time, so it applies no custom constraint; "
+            "remove the custom constraints, or run plan",
+        )
+
+
 def _validate_rules(model: NetworkModel) -> None:
     problems = list_network_problems(model)
     if problems:
@@ -174,10 +218,7 @@ def _run_calliope(
     started = time.monotonic()
     _build_and_solve(model, parameters)
     seconds = time.monotonic() - started
-    condition = str(model.runtime.termination_condition)
-    reason = map_termination_condition(condition)
-    if reason is not None:
-        raise SolveError(reason, detail=f"calliope solve ended {condition!r}")
+    _validate_termination(model)
     objective = float(model.results[model.config.build.objective])
     return _Solved(
         model.results,
@@ -186,6 +227,101 @@ def _run_calliope(
         read_solved_constraints(model, compiled),
         model.inputs.timesteps.to_index(),
     )
+
+
+def _run_operate(exported: CalliopeModelDefinition, parameters: RunParameters) -> _Solved:
+    """Calliope's ``results[objective]`` in operate holds each window's own objective, over
+    its horizon, at each of the window's timesteps, so the objective is the operating cost
+    of the dispatch the windows kept, as each class of cost is weighted in the objective."""
+    model = _read_model(exported)
+    started = time.monotonic()
+    try:
+        _build_and_solve_each_window(model, parameters)
+    except _WindowNotOptimalError as error:
+        reason = map_termination_condition(error.condition) or FailureReason.SOLVER_ERROR
+        raise SolveError(reason, detail=str(error)) from error
+    except MemoryError:
+        raise
+    except Exception as error:
+        raise _as_solve_error(error) from error
+    seconds = time.monotonic() - started
+    _validate_termination(model)
+    return _Solved(
+        _remove_window_values(model.results),
+        _calculate_operating_cost(model),
+        seconds,
+        (),
+        model.inputs.timesteps.to_index(),
+    )
+
+
+def _build_and_solve_each_window(model: calliope.model.Model, parameters: RunParameters) -> None:
+    """Calliope's rolling horizon carries on past a window that is not optimal and then
+    fails to join the windows, so each window's solve is checked as it ends. The last,
+    shorter window is solved on a backend that ``build(force=True)`` makes anew, so
+    ``build`` sets the check again."""
+    model.build(backend=parameters.backend, operate=parameters.operate)
+    starts = [
+        pd.Timestamp(start).strftime("%Y-%m-%d %H:%M") for start in model.inputs.windowsteps.values
+    ]
+    solved = itertools.count()
+
+    def set_window_check(backend: Any) -> None:
+        solve: Callable[..., xr.Dataset] = backend._solve
+
+        def solve_one_window(*args: Any, **kwargs: Any) -> xr.Dataset:
+            results = solve(*args, **kwargs)
+            start = starts[next(solved)]
+            condition = str(results.attrs.get("termination_condition", ""))
+            if map_termination_condition(condition) is not None:
+                raise _WindowNotOptimalError(start, condition)
+            return results
+
+        backend._solve = solve_one_window
+
+    build = model.build
+
+    def build_and_watch(*args: Any, **kwargs: Any) -> None:
+        build(*args, **kwargs)
+        set_window_check(model.backend)
+
+    set_window_check(model.backend)
+    model.build = build_and_watch  # type: ignore[method-assign]
+    model.solve(**parameters.solve)
+
+
+def _validate_termination(model: calliope.model.Model) -> None:
+    condition = str(model.runtime.termination_condition)
+    reason = map_termination_condition(condition)
+    if reason is not None:
+        raise SolveError(reason, detail=f"calliope solve ended {condition!r}")
+
+
+def _remove_window_values(results: xr.Dataset) -> xr.Dataset:
+    """Calliope joins the windows along the timesteps, so a value not over the timesteps,
+    which describes one window alone, comes back over them."""
+    entries = load_registry().entries
+    dropped = [
+        name
+        for name in results.data_vars
+        if _TIMESTEPS in results[name].dims
+        and (entry := entries.get(str(name))) is not None
+        and _TIMESTEPS not in entry.foreach
+    ]
+    return results.drop_vars(dropped)
+
+
+def _calculate_operating_cost(model: calliope.model.Model) -> float:
+    if _OPERATING_COST not in model.results:
+        return 0.0
+    cost = model.results[_OPERATING_COST]
+    by_class = cost.sum([dimension for dimension in cost.dims if dimension != _COSTS])
+    if _COST_WEIGHTS in model.inputs and _COSTS in by_class.dims:
+        weights = model.inputs[_COST_WEIGHTS]
+        default = load_registry().entries[_COST_WEIGHTS].default
+        weight = float(default) if isinstance(default, (int, float)) else 1.0
+        by_class = by_class * weights.reindex({_COSTS: by_class[_COSTS]}).fillna(weight)
+    return float(by_class.sum())
 
 
 def _read_model(exported: CalliopeModelDefinition) -> calliope.model.Model:

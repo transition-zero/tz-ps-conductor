@@ -119,6 +119,7 @@ def _solve(
         NetworkHandover(
             store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
         ),
+        method="optimize",
     )
     if log is not None:
         request = replace(request, log=log)
