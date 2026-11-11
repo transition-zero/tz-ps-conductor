@@ -30,6 +30,12 @@ SOLVE_TIME = "solve_time"
 RESULTS_RUN_ID = "run_id"
 """The run whose results the version holds. The runner writes it, so a solver never does;
 every path that clears results clears the metadata, and this with it."""
+PF_NOT_CONVERGED = "pf_not_converged"
+"""A power flow's timesteps that did not converge in every sub-network, as a JSON array of
+their labels, empty when every one converged. Metadata holds only scalars, and a label may
+hold a comma."""
+PF_MAX_ERROR = "pf_max_error"
+"""The largest error a power flow ended on at a timestep that converged."""
 
 _CONSTRAINT_DUAL_PREFIX = "constraint_dual:"
 _CONSTRAINT_BINDING_PREFIX = "constraint_binding:"

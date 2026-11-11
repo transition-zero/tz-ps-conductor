@@ -11,14 +11,17 @@ from tz_ps_models import (
     ConstraintVocabulary,
     CustomConstraint,
     DerivedValue,
+    MethodPrecondition,
     NetworkModel,
     QuantityMatchCount,
+    RunMethod,
     SolveOptions,
 )
 from tz_ps_models.errors import Inconsistency
 from tz_ps_models.framework import Framework
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
+from tz_ps_calliope.capacities import has_cyclic_storage, is_every_capacity_fixed
 from tz_ps_calliope.component_classes import CalliopeComponent, build_component_class
 from tz_ps_calliope.component_types import build_component_types
 from tz_ps_calliope.constraints import (
@@ -30,6 +33,7 @@ from tz_ps_calliope.constraints import (
 from tz_ps_calliope.derived_values import ValueLookup as CalliopeValueLookup
 from tz_ps_calliope.derived_values import list_derived_problems
 from tz_ps_calliope.import_network import import_read_model
+from tz_ps_calliope.methods import CALLIOPE_METHODS
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
 from tz_ps_calliope.rules import list_network_problems
@@ -52,6 +56,10 @@ class CalliopeFramework(Framework):
     @property
     def solve_options(self) -> SolveOptions:
         return CALLIOPE_SOLVE_OPTIONS
+
+    @property
+    def methods(self) -> tuple[RunMethod, ...]:
+        return CALLIOPE_METHODS
 
     @property
     def supports_constraints(self) -> bool:
@@ -94,6 +102,13 @@ class CalliopeFramework(Framework):
             component_type
         )
         return _build_component_class(declared.name).model_validate(data)
+
+    def is_precondition_met(self, precondition: MethodPrecondition, model: NetworkModel) -> bool:
+        if precondition is MethodPrecondition.FIXED_CAPACITIES:
+            return is_every_capacity_fixed(model)
+        if precondition is MethodPrecondition.NO_CYCLIC_STORAGE:
+            return not has_cyclic_storage(model)
+        return super().is_precondition_met(precondition, model)
 
     def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
         return list_network_problems(model)
