@@ -113,7 +113,13 @@ function label(at: number): string {
 /** A label in the app's form, `YYYY-MM-DD HH:MM`, with seconds only when not zero; text that is not a plain label is returned as it is. */
 export function timestepLabel(value: string): string {
 	const at = parseLabel(value);
-	return at === undefined || fractionOf(value) !== "" ? value : label(at);
+	if (at === undefined) {
+		return value;
+	}
+	const fraction = LABEL.exec(value)?.[7];
+	return fraction === undefined
+		? label(at)
+		: `${new Date(at).toISOString().slice(0, 19).replace("T", " ")}.${fraction}`;
 }
 
 /** Equal for two labels `isSameTimestep` counts the same, so a set of labels can be matched in one pass. */

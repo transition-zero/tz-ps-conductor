@@ -771,6 +771,7 @@ function SeriesSetBoard({
 				headerName: "Timestep",
 				valueGetter: ({ data }) =>
 					data === undefined ? undefined : timestepLabel(data.label),
+				exportValue: (row) => row.label,
 				pinned: "left",
 				width: 190,
 				cellClass: "font-mono text-[0.8rem] text-muted-foreground",

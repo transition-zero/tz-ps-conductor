@@ -207,8 +207,9 @@ function WorkflowRunCrumbs({ id }: { id: string }) {
 						render={
 							<Link to="/projects/$project" params={{ project: run.project }} />
 						}
+						className="min-w-0 truncate"
 					>
-						{projectLabel(run.project)}
+						<CrumbText>{projectLabel(run.project)}</CrumbText>
 					</BreadcrumbLink>
 				</Crumb>
 			)}

@@ -15,10 +15,22 @@ import {
 	PopoverTrigger,
 } from "#/ui/components/popover";
 
+// Observes the text because a child component can change it without re-attaching the ref.
 export function titleFromText(element: HTMLElement | null) {
-	if (element !== null) {
-		element.title = element.textContent ?? "";
+	if (element === null) {
+		return;
 	}
+	const sync = () => {
+		element.title = element.textContent ?? "";
+	};
+	sync();
+	const observer = new MutationObserver(sync);
+	observer.observe(element, {
+		childList: true,
+		characterData: true,
+		subtree: true,
+	});
+	return () => observer.disconnect();
 }
 
 export function CrumbText({ children }: { children: ReactNode }) {

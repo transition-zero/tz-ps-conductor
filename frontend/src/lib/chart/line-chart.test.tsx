@@ -557,6 +557,25 @@ test("the x ticks fall no closer than the timestep, so hourly data has no 15-min
 	}
 });
 
+test("ticks under a minute apart carry their seconds", async () => {
+	// Arrange
+	const labels = Array.from(
+		{ length: 30 },
+		(_, second) => `2030-01-01T12:34:${String(second).padStart(2, "0")}`,
+	);
+
+	// Act
+	await chart(
+		labels,
+		labels.map((_, index) => index),
+	);
+
+	// Assert
+	expect(
+		drawnLabels().filter((text) => /^\d\d:\d\d:\d\d$/.test(text)),
+	).not.toEqual([]);
+});
+
 test("the x axis labels dates and times in simplified ISO, never US order or a 12-hour clock", async () => {
 	// Arrange
 	const labels = hourly(72);

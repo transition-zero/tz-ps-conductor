@@ -344,7 +344,7 @@ function isoAxisLabels(
 		const iso = new Date(at * 1000).toISOString();
 		return foundIncr >= DAY
 			? iso.slice(0, 10)
-			: `${iso.slice(0, 10)}\n${iso.slice(11, 16)}`;
+			: `${iso.slice(0, 10)}\n${iso.slice(11, foundIncr < 60 ? 19 : 16)}`;
 	});
 }
 
