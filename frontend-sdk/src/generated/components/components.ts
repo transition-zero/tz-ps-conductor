@@ -573,6 +573,19 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * operations undo each other, writes nothing, and the body reports the
  * current version, whatever `If-Match` names. On a file-backed
  * warehouse, which keeps one version, a batch is one write.
+ *
+ * Sent as `multipart/form-data`, the body is a `batch` part, the batch
+ * as JSON, then an optional `series` part, a `SeriesPatch`, and the
+ * operations and the series are saved as one version. The series part
+ * is read as it arrives, never held whole. It names each component as
+ * the batch leaves it: by its new name after a rename, and a series of
+ * a component the batch creates is written with it; a series of a
+ * component the batch deletes, or under a name the batch renames away
+ * from, is refused. A refused operation is located as above, and a
+ * refused series as `PATCH /projects/{project}/networks/{name}/series`
+ * locates it. A form whose operations and series change nothing writes
+ * nothing, and the body reports the current version. Each part may be
+ * sent as a field or as a file; any other part is skipped.
  * @summary Create, change and delete several components in one version.
  */
 export const useEditComponentsWithJson = <TError = ErrorType<Error>,
@@ -714,6 +727,66 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type EditComponentsWithFormDataMutationVariables = {project: string;name: string;data: ComponentBatchWithSeries}
 
     /**
+ * Applies the operations in order to the network as it stands, and saves
+ * them as one version titled `edit {n} components` (`edit 1 component` for
+ * one): all of them or none. With a stale `If-Match`, an operation the
+ * network refuses, or a delete still required, is answered 412, so the
+ * client re-reads first. An invalid name or a series in a body, and a
+ * required reference left naming no component, are answered 422 whatever
+ * the version.
+ * A failing operation writes nothing, and the problem names it: `detail`
+ * starts with `operations[<n>]`, and each `errors` entry is located as
+ * `operations[<n>].<field>`.
+ *
+ * An operation may name a component that a later one creates, renames or
+ * deletes, because the references are checked once, after the last
+ * operation. A required reference left naming no component refuses the
+ * batch, located at the operation that last wrote the component holding
+ * it, or at `<component_type>.<name>.<attribute>` when no operation did.
+ * So one batch can mend a network an import left with a dangling
+ * reference. A delete is refused while a required reference still names
+ * the component once every operation has applied, so a bus and the
+ * generators on it can be deleted together.
+ *
+ * A delete with `cascade: true` also deletes every component that
+ * requires the component, directly or through another, as the item
+ * route's `cascade=true` does. It takes them at its point in the order,
+ * so a referrer an earlier operation moved to another component is kept,
+ * and a later operation naming one it took is answered 404. `removed`
+ * lists every component the batch deleted.
+ *
+ * A create follows the rules of the create route, and no body carries a
+ * series. An update's body is a JSON Merge Patch (RFC 7396): a key it
+ * leaves out is carried forward, and a `null` clears that attribute, so
+ * the framework's default then applies (read it from the field's
+ * `default` on the framework's component-type description). A curve is
+ * replaced whole, never merged breakpoint by breakpoint. An update may
+ * not name an attribute that holds a series, whether to set or to clear
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * `component_type` may be sent, and must be the component's own. A
+ * `name` other than the component's own renames it: every reference of
+ * another component that named the old name (a `bus`, an expanded port
+ * such as `bus2`, a `carrier`, a Shape's `idx`) is rewritten to the new
+ * one in the same version, and the component's series follow it. A
+ * `null` `name` is refused.
+ *
+ * A batch that leaves the network as it was, including one whose
+ * operations undo each other, writes nothing, and the body reports the
+ * current version, whatever `If-Match` names. On a file-backed
+ * warehouse, which keeps one version, a batch is one write.
+ *
+ * Sent as `multipart/form-data`, the body is a `batch` part, the batch
+ * as JSON, then an optional `series` part, a `SeriesPatch`, and the
+ * operations and the series are saved as one version. The series part
+ * is read as it arrives, never held whole. It names each component as
+ * the batch leaves it: by its new name after a rename, and a series of
+ * a component the batch creates is written with it; a series of a
+ * component the batch deletes, or under a name the batch renames away
+ * from, is refused. A refused operation is located as above, and a
+ * refused series as `PATCH /projects/{project}/networks/{name}/series`
+ * locates it. A form whose operations and series change nothing writes
+ * nothing, and the body reports the current version. Each part may be
+ * sent as a field or as a file; any other part is skipped.
  * @summary Create, change and delete several components in one version.
  */
 export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
