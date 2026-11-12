@@ -3661,6 +3661,7 @@ class _DeleteWhenSentResponse(StreamingResponse):
         self._on_sent = on_sent
         self._is_sent = False
 
+    @override
     async def stream_response(self, send: Send) -> None:
         await super().stream_response(send)
         self._is_sent = True
