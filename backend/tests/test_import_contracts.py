@@ -294,9 +294,10 @@ def _imports_module(path: Path, module: str) -> bool:
 # builds the optimize arguments from tz_ps_pypsa.solve_options, which names the options
 # without importing pypsa. solver.py is the entry point, which must load where pypsa is
 # not installed; the solve that imports pypsa is in _solve.py. _limits_as_bounds.py reads
-# PyPSA's row names off the linopy model it is given.
+# PyPSA's row names off the linopy model it is given. errors.py holds the PyPSA solver's
+# own errors, which name no pypsa type.
 _PYPSA_ONLY_WITHOUT_THE_IMPORT = frozenset(
-    {"_limits_as_bounds.py", "_solve_log.py", "_optimize_call.py", "solver.py"}
+    {"_limits_as_bounds.py", "_solve_log.py", "_optimize_call.py", "errors.py", "solver.py"}
 )
 
 
