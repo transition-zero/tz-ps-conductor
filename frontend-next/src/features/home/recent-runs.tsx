@@ -2,13 +2,14 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
+import { isInFlight } from "@/features/runs/is-in-flight";
+import { RunStatusDot } from "@/features/runs/run-status-dot";
+import { useRunStatusWords } from "@/features/runs/use-run-status-words";
 import { isClientError } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
-import { cn } from "@/lib/utils";
 import { Skeleton } from "@/ui/skeleton";
 import {
 	HomeSection,
@@ -20,29 +21,18 @@ import {
 
 const RUN_POLL_MS = 5_000;
 
-const inFlight = (run: Run) =>
-	run.status === "queued" || run.status === "running";
-
 export const recentRunsQueryOptions = () =>
 	getListRunsQueryOptions(
 		{ limit: 4 },
 		{
 			query: {
 				refetchInterval: ({ state }) =>
-					state.data?.items.some(inFlight) && !isClientError(state.error)
+					state.data?.items.some(isInFlight) && !isClientError(state.error)
 						? RUN_POLL_MS
 						: false,
 			},
 		},
 	);
-
-const DOT: Record<RunStatus, string> = {
-	queued: "bg-foreground-faint motion-safe:animate-pulse",
-	running: "bg-info motion-safe:animate-pulse",
-	succeeded: "bg-success",
-	failed: "bg-destructive",
-	cancelled: "bg-foreground-faint",
-};
 
 const PLACEHOLDERS = Array.from({ length: 4 }, (_, i) => `run-${i}`);
 
@@ -77,9 +67,9 @@ function useInvalidateOnSettle(runs: Run[] | undefined) {
 	useEffect(() => {
 		if (!runs) return;
 		const landed = runs.some(
-			(run) => inFlightIds.current.has(run.id) && !inFlight(run),
+			(run) => inFlightIds.current.has(run.id) && !isInFlight(run),
 		);
-		inFlightIds.current = new Set(runs.filter(inFlight).map((run) => run.id));
+		inFlightIds.current = new Set(runs.filter(isInFlight).map((run) => run.id));
 		if (landed) void invalidatePath(queryClient, "/projects");
 	}, [runs, queryClient]);
 }
@@ -87,13 +77,7 @@ function useInvalidateOnSettle(runs: Run[] | undefined) {
 function RunCard({ run }: { run: Run }) {
 	const { t } = useLingui();
 	const relative = useRelativeTime();
-	const words: Record<RunStatus, string> = {
-		queued: t`Queued`,
-		running: t`Running`,
-		succeeded: t`Succeeded`,
-		failed: t`Failed`,
-		cancelled: t`Cancelled`,
-	};
+	const words = useRunStatusWords();
 	const body = (
 		<>
 			<span className="truncate text-sm font-medium">
@@ -101,10 +85,7 @@ function RunCard({ run }: { run: Run }) {
 			</span>
 			<span className="flex items-center justify-between gap-3 text-xs">
 				<span className="flex min-w-0 items-center gap-1.5 text-foreground-secondary">
-					<span
-						aria-hidden
-						className={cn("size-2 shrink-0 rounded-full", DOT[run.status])}
-					/>
+					<RunStatusDot status={run.status} />
 					<span className="truncate">{words[run.status]}</span>
 				</span>
 				<span className="shrink-0 text-foreground-faint">

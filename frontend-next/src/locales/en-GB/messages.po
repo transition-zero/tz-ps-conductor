@@ -7,7 +7,7 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en-GB\n"
 
-#: src/features/runs/option-words.ts
+#: src/features/runs/use-blocked-note.ts
 msgid " or "
 msgstr " or "
 
@@ -61,7 +61,7 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 msgid "{s}s"
 msgstr "{s}s"
 
-#: src/features/runs/option-field.tsx
+#: src/features/runs/help.tsx
 msgid "About {label}"
 msgstr "About {label}"
 
@@ -93,7 +93,7 @@ msgstr "All projects"
 msgid "AND"
 msgstr "AND"
 
-#: src/features/runs/option-words.ts
+#: src/features/runs/use-blocked-note.ts
 msgid "Applies only when the {name} is {allowed}."
 msgstr "Applies only when the {name} is {allowed}."
 
@@ -139,8 +139,7 @@ msgstr "Cancel"
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
-#: src/features/home/recent-runs.tsx
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/use-run-status-words.ts
 msgid "Cancelled"
 msgstr "Cancelled"
 
@@ -194,8 +193,8 @@ msgid "Could not load this section."
 msgstr "Could not load this section."
 
 #: src/features/runs/solve-form.tsx
-msgid "Could not read the solve options."
-msgstr "Could not read the solve options."
+msgid "Could not read the solve options. Solve with the defaults."
+msgstr "Could not read the solve options. Solve with the defaults."
 
 #: src/features/shell/restore-version.tsx
 msgid "Could not restore the version. Try again."
@@ -261,8 +260,7 @@ msgstr "Equals"
 msgid "Export netCDF"
 msgstr "Export netCDF"
 
-#: src/features/home/recent-runs.tsx
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/use-run-status-words.ts
 msgid "Failed"
 msgstr "Failed"
 
@@ -286,7 +284,7 @@ msgstr "Filter…"
 msgid "Filtering operator"
 msgstr "Filtering operator"
 
-#: src/features/runs/option-words.ts
+#: src/features/runs/use-value-words.ts
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
 
@@ -310,7 +308,7 @@ msgstr "Greater than or equal to"
 msgid "Help and feedback"
 msgstr "Help and feedback"
 
-#: src/features/runs/option-words.ts
+#: src/features/runs/use-value-words.ts
 msgid "HiPO interior point (hipo)"
 msgstr "HiPO interior point (hipo)"
 
@@ -332,7 +330,7 @@ msgstr "Idea opened on GitHub"
 msgid "Import a network…"
 msgstr "Import a network…"
 
-#: src/features/runs/option-words.ts
+#: src/features/runs/use-value-words.ts
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
@@ -501,14 +499,9 @@ msgstr "Project {project}, switch project"
 msgid "Projects"
 msgstr "Projects"
 
-#: src/features/home/recent-runs.tsx
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/use-run-status-words.ts
 msgid "Queued"
 msgstr "Queued"
-
-#: src/features/runs/solve-form.tsx
-msgid "Reading the solve options…"
-msgstr "Reading the solve options…"
 
 #: src/features/shell/crumbs.tsx
 msgid "Recent"
@@ -543,8 +536,7 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
-#: src/features/home/recent-runs.tsx
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/use-run-status-words.ts
 msgid "Running"
 msgstr "Running"
 
@@ -570,7 +562,7 @@ msgstr "Search projects"
 msgid "Send feedback"
 msgstr "Send feedback"
 
-#: src/features/runs/option-words.ts
+#: src/features/runs/use-value-words.ts
 msgid "Simplex"
 msgstr "Simplex"
 
@@ -592,8 +584,7 @@ msgstr "Solve cancelled."
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
-#: src/features/home/recent-runs.tsx
-#: src/features/runs/run-controls.tsx
+#: src/features/runs/use-run-status-words.ts
 msgid "Succeeded"
 msgstr "Succeeded"
 

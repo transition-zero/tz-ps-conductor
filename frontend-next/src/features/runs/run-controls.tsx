@@ -6,7 +6,6 @@ import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/
 import { useCancelRun } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { type Ref, useEffect, useRef, useState } from "react";
 import { problemOf } from "@/lib/errors";
-import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
 	Dialog,
@@ -16,8 +15,11 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { toast } from "@/ui/toast";
-import { isInFlight, latestRunQueryOptions, useLatestRun } from "./latest-run";
+import { isInFlight } from "./is-in-flight";
+import { RunStatusDot } from "./run-status-dot";
 import { SolveButton } from "./solve-button";
+import { latestRunQueryOptions, useLatestRun } from "./use-latest-run";
+import { useRunStatusWords } from "./use-run-status-words";
 
 function useSecondsSince(startedAt: string | null | undefined) {
 	const [now, setNow] = useState(Date.now);
@@ -39,34 +41,16 @@ function RunWords({ run }: { run: Run }) {
 	const s = i18n.number(whole % 60);
 	const clock =
 		whole >= 3600 ? t`${h}h ${m}m` : whole >= 60 ? t`${m}m ${s}s` : t`${s}s`;
-	switch (run.status) {
-		case "queued":
-			return t`Queued`;
-		case "running":
-			return running ? (
-				<Trans>
-					Running{" "}
-					<span className="text-muted-foreground tabular-nums">· {clock}</span>
-				</Trans>
-			) : (
-				t`Running`
-			);
-		case "succeeded":
-			return t`Succeeded`;
-		case "failed":
-			return t`Failed`;
-		case "cancelled":
-			return t`Cancelled`;
-	}
+	const words = useRunStatusWords();
+	return running ? (
+		<Trans>
+			Running{" "}
+			<span className="text-muted-foreground tabular-nums">· {clock}</span>
+		</Trans>
+	) : (
+		words[run.status]
+	);
 }
-
-const DOT: Record<Run["status"], string> = {
-	queued: "bg-warning motion-safe:animate-pulse",
-	running: "bg-warning motion-safe:animate-pulse",
-	succeeded: "bg-success",
-	failed: "bg-destructive",
-	cancelled: "bg-muted-foreground",
-};
 
 function CancelSolve({
 	ref,
@@ -193,10 +177,7 @@ export function RunControls({
 						className: "rounded-full",
 					})}
 				>
-					<span
-						aria-hidden
-						className={cn("size-2 rounded-full", DOT[run.status])}
-					/>
+					<RunStatusDot status={run.status} />
 					<RunWords run={run} />
 				</Link>
 			)}

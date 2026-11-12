@@ -4,8 +4,6 @@ import type {
 	SolveOption,
 	SolveOptionCondition,
 } from "@tz-ps-composer/sdk/generated/model";
-import type { ComponentProps } from "react";
-import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	Field,
@@ -16,87 +14,15 @@ import {
 	FieldLegend,
 	FieldSet,
 } from "@/ui/field";
-import { InfoIcon, PlusIcon, XIcon } from "@/ui/icons";
+import { PlusIcon, XIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/ui/select";
 import { Switch } from "@/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
-import { optionLabel, useBlockedNote, useValueWords } from "./option-words";
+import { Choice } from "./choice";
+import { Help } from "./help";
+import { optionLabel } from "./option-label";
 import { controlOf, type RawRow, UNCHOSEN } from "./solve-options";
-
-export function Help({
-	label,
-	help,
-}: {
-	label: string;
-	help: string | null | undefined;
-}) {
-	const { t } = useLingui();
-	if (!help) return null;
-	return (
-		<Tooltip>
-			<TooltipTrigger
-				render={
-					<button
-						type="button"
-						aria-label={t`About ${label}`}
-						className="flex text-muted-foreground hover:text-foreground"
-					/>
-				}
-			>
-				<InfoIcon className="size-3.5" />
-			</TooltipTrigger>
-			<TooltipContent className="max-w-xs">{help}</TooltipContent>
-		</Tooltip>
-	);
-}
-
-export function Choice({
-	value,
-	items,
-	placeholder,
-	disabled,
-	className,
-	onChange,
-	...trigger
-}: {
-	value: string;
-	items: { value: string; label: string }[];
-	placeholder?: string;
-	disabled?: boolean;
-	onChange: (value: string) => void;
-} & Omit<ComponentProps<typeof SelectTrigger>, "onChange">) {
-	const empty = placeholder !== undefined && value === UNCHOSEN;
-	return (
-		<Select
-			// Base UI shows the placeholder only for null.
-			value={empty ? null : value}
-			items={items}
-			disabled={disabled}
-			onValueChange={(next) => onChange(String(next ?? UNCHOSEN))}
-		>
-			<SelectTrigger
-				className={cn(className, empty && "text-foreground-faint")}
-				{...trigger}
-			>
-				<SelectValue placeholder={placeholder} />
-			</SelectTrigger>
-			<SelectContent>
-				{items.map((item) => (
-					<SelectItem key={item.value} value={item.value}>
-						{item.label}
-					</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
-	);
-}
+import { useBlockedNote } from "./use-blocked-note";
+import { useValueWords } from "./use-value-words";
 
 function useItems(option: SolveOption) {
 	const { t } = useLingui();

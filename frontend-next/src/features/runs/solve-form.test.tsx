@@ -608,22 +608,57 @@ test("why an option is disabled is read as its description", async () => {
 test.each([
 	["1.5", "Enter a whole number."],
 	["0", "At least 1."],
-])("Threads of %s is refused before anything is sent", async (typed, words) => {
+])(
+	"Threads of %s is refused as it is typed, and Solve sends nothing",
+	async (typed, words) => {
+		// Arrange
+		runsAnswer(queued);
+		const dialog = await openSolve();
+		await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+		const threads = dialog.getByRole("textbox", { name: "Threads" });
+
+		// Act
+		await userEvent.type(threads, typed);
+
+		// Assert
+		expect(await dialog.findByText(words)).toBeVisible();
+		expect(threads).toBeInvalid();
+		expect(threads).toHaveAccessibleDescription(words);
+		await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+		expect(sent).toHaveLength(0);
+	},
+);
+
+test("when the solve options cannot be read, Solve still solves with the defaults", async () => {
 	// Arrange
 	runsAnswer(queued);
-	const dialog = await openSolve();
-	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
-	const threads = dialog.getByRole("textbox", { name: "Threads" });
+	server.use(
+		http.get("*/frameworks/:framework/methods", () =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+		),
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	opened = queryClient;
+	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Solve zonal?" }),
+	);
+	expect(
+		await dialog.findByText(
+			"Could not read the solve options. Solve with the defaults.",
+		),
+	).toBeVisible();
 
 	// Act
-	await userEvent.type(threads, typed);
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(await dialog.findByText(words)).toBeVisible();
-	expect(threads).toBeInvalid();
-	expect(threads).toHaveAccessibleDescription(words);
-	expect(sent).toHaveLength(0);
+	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
+	expect(sent).toHaveLength(1);
+	expect(sent[0]?.body).toBeNull();
 });
 
 async function reopen(

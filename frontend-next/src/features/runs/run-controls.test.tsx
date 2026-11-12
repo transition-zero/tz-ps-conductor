@@ -146,6 +146,31 @@ test("a run that goes queued, running, succeeded is read three times, then refre
 	expect(runReads).toBe(3);
 });
 
+test("a poll answered 4xx keeps the run shown and stops polling", async () => {
+	// Arrange
+	runs = [run("running", 5)];
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("link", { name: /^Running · / });
+	server.use(
+		http.get("*/runs", () => {
+			runReads += 1;
+			return HttpResponse.json(
+				{ title: "Not Found", status: 404, detail: "Gone." },
+				{ status: 404 },
+			);
+		}),
+	);
+	const before = runReads;
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+	await act(() => vi.advanceTimersByTimeAsync(20000));
+
+	// Assert
+	expect(runReads).toBe(before + 1);
+	expect(screen.getByRole("link", { name: /^Running · / })).toBeVisible();
+});
+
 test.each([
 	["failed", "Failed"],
 	["cancelled", "Cancelled"],

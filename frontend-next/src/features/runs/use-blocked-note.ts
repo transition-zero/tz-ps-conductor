@@ -1,24 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SolveOptionCondition } from "@tz-ps-composer/sdk/generated/model";
-
-export function optionLabel(name: string): string {
-	const words = name.replaceAll("_", " ");
-	return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-export function useValueWords() {
-	const { t } = useLingui();
-	const words: Record<string, string> = {
-		highs: "HiGHS",
-		gurobi: "Gurobi",
-		cplex: "CPLEX",
-		simplex: t`Simplex`,
-		ipm: t`Interior point (ipm)`,
-		hipo: t`HiPO interior point (hipo)`,
-		pdlp: t`First-order PDLP (pdlp)`,
-	};
-	return (value: string) => words[value] ?? value;
-}
+import { optionLabel } from "./option-label";
+import { useValueWords } from "./use-value-words";
 
 export function useBlockedNote() {
 	const { t } = useLingui();

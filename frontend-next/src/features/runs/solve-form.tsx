@@ -18,7 +18,8 @@ import {
 	getListNetworkMethodsQueryOptions,
 } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { type ReactNode, useState } from "react";
-import { problemOf } from "@/lib/errors";
+import { problemDetail, problemOf } from "@/lib/errors";
+import { invalidatePath } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -30,12 +31,11 @@ import {
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/ui/field";
 import { ChevronDownIcon, PlayIcon } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
-import {
-	invalidateLanded,
-	isInFlight,
-	latestRunQueryOptions,
-} from "./latest-run";
-import { Choice, Help, OptionField } from "./option-field";
+import { Skeleton } from "@/ui/skeleton";
+import { Choice } from "./choice";
+import { Help } from "./help";
+import { isInFlight } from "./is-in-flight";
+import { OptionField } from "./option-field";
 import {
 	blockingCondition,
 	choiceFor,
@@ -44,6 +44,7 @@ import {
 	solveParams,
 	solveRefusal,
 } from "./solve-options";
+import { latestRunQueryOptions } from "./use-latest-run";
 
 export interface Post {
 	key: string;
@@ -80,10 +81,7 @@ export function SolveForm({
 		...getListFrameworkMethodsQueryOptions(framework, { descriptions: true }),
 		enabled: framework !== "",
 	});
-	const latest = useQuery({
-		...latestRunQueryOptions(project, name),
-		refetchOnMount: false,
-	});
+	const latest = useQuery(latestRunQueryOptions(project, name));
 	const n = version.data?.version_number;
 	const declared = methods.data?.items;
 
@@ -96,19 +94,19 @@ export function SolveForm({
 						t`This solves v${i18n.number(n)}, the current version of ${name}.`}
 				</DialogDescription>
 			</DialogHeader>
-			{declared?.[0] === undefined ||
+			{(declared === undefined && !methods.isError) ||
 			(latest.data === undefined && !latest.isError) ? (
-				<p className="text-muted-foreground">
-					{methods.isError
-						? t`Could not read the solve options.`
-						: t`Reading the solve options…`}
-				</p>
+				<div className="flex flex-col gap-4">
+					<Skeleton className="h-14" />
+					<Skeleton className="h-14" />
+					<Skeleton className="h-24 rounded-xl" />
+				</div>
 			) : (
 				<OptionsForm
 					project={project}
 					name={name}
 					versionId={versionId}
-					methods={declared}
+					methods={declared ?? []}
 					last={latest.data?.items[0]}
 					post={post}
 					onMoved={setPinned}
@@ -156,18 +154,19 @@ function OptionsForm({
 			method === last?.method ? last.solve_params : {},
 		);
 	const [defaults] = useState(() => {
-		const method = (
+		const method =
 			methods.find(
 				(each) => each.name === last?.method && each.options.length > 0,
-			) ?? (methods[0] as RunMethod)
-		).name;
+			)?.name ??
+			methods[0]?.name ??
+			"";
 		return { method, params: choiceOf(method) };
 	});
 
 	const form = useForm({
 		defaultValues: defaults,
 		validators: {
-			onSubmit: ({ value }) => {
+			onChange: ({ value }) => {
 				const options = optionsOf(value.method);
 				const fields = Object.fromEntries(
 					options.flatMap((option) => {
@@ -188,7 +187,7 @@ function OptionsForm({
 			const options = optionsOf(value.method);
 			const solve_params = solveParams(options, value.params);
 			const method =
-				value.method === methods[0]?.name ? undefined : value.method;
+				value.method === (methods[0]?.name ?? "") ? undefined : value.method;
 			const data =
 				method === undefined && solve_params === undefined
 					? undefined
@@ -215,7 +214,7 @@ function OptionsForm({
 						offset: 0,
 					},
 				);
-				if (!isInFlight(run)) void invalidateLanded(queryClient, project, name);
+				if (!isInFlight(run)) void invalidatePath(queryClient, "/projects");
 				onDone();
 			} catch (error) {
 				void queryClient.invalidateQueries({
@@ -238,7 +237,7 @@ function OptionsForm({
 						);
 					} catch (reading) {
 						setAlert(
-							problemOf(reading)?.detail ??
+							problemDetail(reading) ??
 								t`${name} changed since you opened this, and could not be read again.`,
 						);
 					}
@@ -322,7 +321,7 @@ function OptionsForm({
 				void form.handleSubmit();
 			}}
 		>
-			<ScrollArea className="-me-4 flex max-h-dialog-body min-h-0 flex-col">
+			<ScrollArea className="-me-4 flex max-h-[calc(84dvh-13rem)] min-h-0 flex-col">
 				<div className="flex flex-col gap-5 pe-4">
 					{alert !== undefined && (
 						<p
@@ -332,34 +331,40 @@ function OptionsForm({
 							{alert}
 						</p>
 					)}
-					<FieldGroup className="gap-4">
-						<Field data-invalid={unavailable !== undefined}>
-							<div className="flex items-center gap-1.5">
-								<FieldLabel htmlFor="method">{t`Method`}</FieldLabel>
-								<Help label={t`Method`} help={method?.description} />
-							</div>
-							<Choice
-								id="method"
-								className="w-full"
-								value={values.method}
-								items={methods.map((each) => ({
-									value: each.name,
-									label: each.label,
-								}))}
-								aria-invalid={unavailable !== undefined}
-								onChange={(next) =>
-									form.reset(
-										{ method: next, params: choiceOf(next) },
-										{ keepDefaultValues: true },
-									)
-								}
-							/>
-							{unavailable !== undefined && (
-								<FieldError>{unavailable}</FieldError>
-							)}
-						</Field>
-						{layout.top.map((option) => optionField(option, true))}
-					</FieldGroup>
+					{methods.length === 0 ? (
+						<p className="text-muted-foreground">
+							{t`Could not read the solve options. Solve with the defaults.`}
+						</p>
+					) : (
+						<FieldGroup className="gap-4">
+							<Field data-invalid={unavailable !== undefined}>
+								<div className="flex items-center gap-1.5">
+									<FieldLabel htmlFor="method">{t`Method`}</FieldLabel>
+									<Help label={t`Method`} help={method?.description} />
+								</div>
+								<Choice
+									id="method"
+									className="w-full"
+									value={values.method}
+									items={methods.map((each) => ({
+										value: each.name,
+										label: each.label,
+									}))}
+									aria-invalid={unavailable !== undefined}
+									onChange={(next) =>
+										form.reset(
+											{ method: next, params: choiceOf(next) },
+											{ keepDefaultValues: true },
+										)
+									}
+								/>
+								{unavailable !== undefined && (
+									<FieldError>{unavailable}</FieldError>
+								)}
+							</Field>
+							{layout.top.map((option) => optionField(option, true))}
+						</FieldGroup>
+					)}
 					{layout.rest.length === 0 ? null : layout.advanced ? (
 						<Advanced
 							open={advanced || advancedInvalid}
