@@ -1,16 +1,23 @@
 from __future__ import annotations
 
+import ast
 import importlib.util
+import inspect
 import logging
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 import pypsa
+import pypsa.statistics.expressions
 import pytest
 from tz_ps_models import NetworkModel, ObjectKey
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_solver_pypsa._measures import _build_contributions, _build_timestep_rows
+from tz_ps_solver_pypsa._measures import (
+    _OPEX_COST_TYPES_BY_WEIGHTING,
+    _build_contributions,
+    _build_timestep_rows,
+)
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
@@ -231,3 +238,33 @@ def test_opex_asks_pypsa_once_for_each_weighting() -> None:
         + ["stand_by_cost"],
         ["shut_down_cost", "start_up_cost"],
     ]
+
+
+def _read_pypsa_opex_cost_types() -> list[str]:
+    """PyPSA 1.4 holds its default cost types as a local list in ``opex``, assigned to
+    ``cost_types_`` when no cost type is given."""
+    tree = ast.parse(inspect.getsource(pypsa.statistics.expressions))
+    opex = next(
+        node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "opex"
+    )
+    assigned = next(
+        node
+        for node in ast.walk(opex)
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == "cost_types_"
+        and isinstance(node.value, ast.List)
+    )
+    return [cast(str, ast.literal_eval(element)) for element in cast(ast.List, assigned.value).elts]
+
+
+def test_opex_weights_every_cost_type_pypsa_adds_up() -> None:
+    # Act
+    weighted = [
+        cost_type
+        for cost_types in _OPEX_COST_TYPES_BY_WEIGHTING.values()
+        for cost_type in cost_types
+    ]
+
+    # Assert
+    assert sorted(weighted) == sorted(_read_pypsa_opex_cost_types())
