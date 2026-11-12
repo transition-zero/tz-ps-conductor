@@ -128,7 +128,9 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
 
     async def exists(self, name: str) -> bool:
         async with self._engine.connect() as connection:
-            return await find_project_id(connection, name) is not None
+            found = await find_project_id(connection, name) is not None
+        logger.debug("exists check for project %r: %s", name, found)
+        return found
 
     async def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         name = get_project_name(project)

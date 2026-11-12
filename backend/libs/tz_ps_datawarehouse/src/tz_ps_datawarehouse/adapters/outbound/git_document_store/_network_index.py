@@ -188,10 +188,10 @@ class NetworkIndex:
         except sqlite3.DatabaseError as error:
             if not _is_damaged(error):
                 raise
-        self._move_damaged_aside()
+        self._rename_damaged_file()
         return self._open_or_create()
 
-    def _move_damaged_aside(self) -> None:
+    def _rename_damaged_file(self) -> None:
         """Moves, never unlinks: another process can hold the file open."""
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         moved = self._path.with_name(f"{self._path.name}.corrupt-{stamp}")
