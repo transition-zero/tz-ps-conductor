@@ -217,23 +217,26 @@ def test_only_a_recorded_step_goes_through_the_recorder(
     assert get_workflow_run_store().get(run_id).status is WorkflowRunStatus.SUCCEEDED
 
 
-def test_the_output_of_each_pass_and_of_its_loop_goes_through_the_recorder_after_the_pass(
-    counted: types.ModuleType, tmp_path: Path
-) -> None:
-    # Arrange
+def _build_doubling(counted: types.ModuleType) -> Workflow:
     body = (
         LoopBody()
         .add_step("double", counted.double, LoopInput(), path=Var("path"))
         .set_finished_when(Output("double") > 5.0, value=Output("double"))
     )
-    workflow = (
+    return (
         Workflow("doubling")
         .add_variable("start", float)
         .add_variable("path", str)
         .add_step("add", counted.add_one, Var("start"), path=Var("path"))
         .add_loop_until("doubles", body=body, max_passes=5)
     )
-    text = build_module_text(workflow._graph, "doubling.py")
+
+
+def test_the_output_of_each_pass_and_of_its_loop_goes_through_the_recorder_after_the_pass(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    text = build_module_text(_build_doubling(counted)._graph, "doubling.py")
     _store_code(text)
     run_id = _create_run(text, {"start": 1.0, "path": str(tmp_path / "calls.txt")})
     recorder = _KeepingRecorder()
@@ -250,6 +253,28 @@ def test_the_output_of_each_pass_and_of_its_loop_goes_through_the_recorder_after
         "doubles",
     ]
     assert get_workflow_run(run_id).get_step_output("doubles/1") == 4.0
+
+
+def test_a_replay_writes_no_output_of_a_pass_or_of_its_loop(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    text = build_module_text(_build_doubling(counted)._graph, "doubling.py")
+    _store_code(text)
+    values: dict[str, object] = {"start": 1.0, "path": str(tmp_path / "calls.txt")}
+    recorder = _KeepingRecorder()
+    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+        _create_run(text, values), recorder
+    )
+
+    # Act
+    replayed = _create_run(text, values)
+    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(replayed, recorder)
+
+    # Assert
+    assert get_workflow_run_store().get(replayed).status is WorkflowRunStatus.SUCCEEDED
+    written = get_object_store().iterate_keys_under(ObjectKey(f"workflow-run/{replayed}"))
+    assert list(written) == []
 
 
 def test_the_recorder_keeps_the_json_record_of_each_output_and_never_the_output(
