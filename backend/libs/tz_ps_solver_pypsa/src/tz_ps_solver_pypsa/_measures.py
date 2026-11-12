@@ -13,6 +13,8 @@ from tz_ps_expressions import Measure, list_framework_measures
 from tz_ps_models import RUN_VALUES_COLUMNS, RunValueKind
 from tz_ps_pypsa import FRAMEWORK_NAME
 
+from tz_ps_solver_pypsa.errors import UnweightedMeasureError
+
 _COMPONENT = "component"
 
 _NAME = "name"
@@ -114,6 +116,8 @@ def _build_contributions(
     network: pypsa.Network, name: str, statistic: Callable[..., pd.DataFrame]
 ) -> pd.DataFrame:
     if name != "opex":
+        if name not in _WEIGHTING_BY_MEASURE:
+            raise UnweightedMeasureError(name)
         return _build_weighted(network, statistic(**_OVER_TIME), _WEIGHTING_BY_MEASURE[name])
     parts = [
         _build_weighted(network, part, weighting)

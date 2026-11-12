@@ -18,6 +18,7 @@ from tz_ps_solver_pypsa._measures import (
     _build_contributions,
     _build_timestep_rows,
 )
+from tz_ps_solver_pypsa.errors import UnweightedMeasureError
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import build_pypsa_network
 from tz_ps_solver_support import open_connection
@@ -268,3 +269,17 @@ def test_opex_weights_every_cost_type_pypsa_adds_up() -> None:
 
     # Assert
     assert sorted(weighted) == sorted(_read_pypsa_opex_cost_types())
+
+
+def test_an_over_time_measure_with_no_weighting_is_refused_by_name() -> None:
+    # Arrange
+    def statistic(**arguments: Any) -> pd.DataFrame:
+        return pd.DataFrame()
+
+    # Act
+    with pytest.raises(UnweightedMeasureError) as refused:
+        _build_contributions(pypsa.Network(), "curtailment", statistic)
+
+    # Assert
+    assert refused.value.measure == "curtailment"
+    assert "'curtailment'" in str(refused.value)
