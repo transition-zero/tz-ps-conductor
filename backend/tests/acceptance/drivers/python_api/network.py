@@ -14,7 +14,7 @@ from tz_ps_models.errors import (
     PartYearInvestmentWarning,
 )
 
-from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots
+from tests.acceptance.dsl.templates import BuiltTemplate, build_snapshots, expand_weighting
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import discover_frameworks
 
@@ -114,7 +114,7 @@ class PythonNetworkDriver:
         )
 
     def has_weighting(self, name: str, values: Weighting) -> None:
-        self._update_weightings({name: self._expand(values)})
+        self._update_weightings({name: expand_weighting(values, self.count_snapshots())})
 
     def has_all_weightings(self, value: float) -> None:
         self._update_weightings(self._expand_all(value))
@@ -129,7 +129,7 @@ class PythonNetworkDriver:
 
     def set_weighting(self, name: str, values: Weighting) -> None:
         self._start_action()
-        self._try_update_weightings({name: self._expand(values)})
+        self._try_update_weightings({name: expand_weighting(values, self.count_snapshots())})
 
     def set_all_weightings(self, value: float, *, unsaved: bool = False) -> None:
         self._start_action()
@@ -191,13 +191,16 @@ class PythonNetworkDriver:
         return len(self._get_project().get_network_record(self._name).timesteps)
 
     def read_weighting(self, name: str) -> list[float]:
-        held = self._get_project().get_network(self._name).snapshot_weightings.get(name)
+        network = self._get_project().get_network_without_series_values(self._name)
+        held = network.snapshot_weightings.get(name)
         if held is None:
             raise AssertionError(f"expected the network to hold the {name} weighting")
         return [float(value) for value in held]
 
     def confirm_weighting(self, name: str, values: Weighting) -> None:
-        self._confirm_weightings(self._name, {name: self._expand(values)})
+        self._confirm_weightings(
+            self._name, {name: expand_weighting(values, self.count_snapshots())}
+        )
 
     def confirm_all_weightings(self, value: float) -> None:
         self._confirm_weightings(self._name, self._expand_all(value))
@@ -323,14 +326,10 @@ class PythonNetworkDriver:
         except (InvalidSnapshotWeightingsError, VersionConflictError) as refusal:
             self._refusal = refusal
 
-    def _expand(self, values: Weighting) -> list[float]:
-        if isinstance(values, Sequence):
-            return [float(value) for value in values]
-        return [float(values)] * self.count_snapshots()
-
     def _expand_all(self, value: float) -> dict[str, list[float]]:
         names = self._get_project().get_network(self._name).snapshot_weightings
-        return {name: self._expand(value) for name in names}
+        count = self.count_snapshots()
+        return {name: expand_weighting(value, count) for name in names}
 
     def _confirm_weightings(self, name: str, expected: Mapping[str, Sequence[float]]) -> None:
         self._compare_weightings(self._get_project().get_network(name), expected)

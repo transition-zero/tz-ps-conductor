@@ -89,7 +89,7 @@ export type FitRead = Fit | { problem: string };
 const ISO =
 	/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
 
-const HOUR = 3_600_000;
+export const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 const EXAMPLE =
@@ -109,7 +109,7 @@ function daysIn(year: number, month: number): number {
 	return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-function readInstant(text: string): Instant | undefined {
+export function readInstant(text: string): Instant | undefined {
 	const match = ISO.exec(text);
 	if (match === null) {
 		return undefined;
@@ -137,6 +137,9 @@ function readInstant(text: string): Instant | undefined {
 	}
 	const [, sign, oh = "00", om = "00"] =
 		/^([+-])(\d{2}):?(\d{2})?$/.exec(zone) ?? [];
+	if (Number(oh) > 23 || Number(om) > 59) {
+		return undefined;
+	}
 	const offset = (Number(oh) * 60 + Number(om)) * 60_000;
 	if (offset === 0) {
 		return { time: local, zone: undefined };

@@ -44,7 +44,9 @@ class PythonRunDriver:
         self._run: SolveRun | None = None
         self._refusal: InvalidSnapshotWeightingsError | None = None
 
-    def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
+    def solve(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
         self._project = Project.get(project)
         self._network = network
         try:
