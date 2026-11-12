@@ -58,6 +58,9 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
     validate_config(init, _read_mapping(decoded, "runtime", "runtime"))
     validate_labels(inputs)
     math = _read_mapping(_read_mapping(decoded, "math", "math"), "init", "math.init")
+    composer = inputs.attrs.get(COMPOSER_ATTRIBUTE)
+    if composer is None and CONSTRAINTS_MATH_NAME in math:
+        _log_constraints_math_left_out()
     inputs = _remove_constraint_lookups(inputs, math)
     applied = _build_math(init, math)
     custom = _list_custom_inputs(applied)
@@ -76,11 +79,21 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
         math=applied,
         custom_parameters=frozenset(custom),
         undeclared_inputs=frozenset(undeclared),
-        composer=inputs.attrs.get(COMPOSER_ATTRIBUTE),
+        composer=composer,
     )
     validate_tech_level_values(read)
     validate_tech_node_names(read)
     return read
+
+
+def _log_constraints_math_left_out() -> None:
+    logger.warning(
+        "The file holds the `%s` maths but no `%s` attribute, so the maths and its "
+        "constraints are left out.",
+        CONSTRAINTS_MATH_NAME,
+        COMPOSER_ATTRIBUTE,
+        extra=NetworkFileWarning.build_log_extra("constraints"),
+    )
 
 
 def _remove_constraint_lookups(inputs: xr.Dataset, files: Mapping[str, Any]) -> xr.Dataset:
