@@ -59,6 +59,7 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    ComponentsChange,
     SeriesChange,
     SeriesWriteResult,
     VersionContent,
@@ -175,6 +176,7 @@ class SyncNetworkWarehouse:
         change: SeriesChange,
         title: str,
         *,
+        components_change: ComponentsChange | None = None,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> SeriesWriteResult:
@@ -183,6 +185,7 @@ class SyncNetworkWarehouse:
                 key,
                 change,
                 title,
+                components_change=components_change,
                 description=description,
                 expected_version_id=expected_version_id,
             )
@@ -359,6 +362,11 @@ class SyncDurableRunStore:
 
     def get(self, run_id: str) -> Run:
         return self._loop_thread.run_until_complete(self._store.get(run_id))
+
+    def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        return self._loop_thread.run_until_complete(
+            self._store.find_run_by_idempotency_key(idempotency_key)
+        )
 
     def get_view(self, run_id: str) -> RunView:
         return self._loop_thread.run_until_complete(self._store.get_view(run_id))

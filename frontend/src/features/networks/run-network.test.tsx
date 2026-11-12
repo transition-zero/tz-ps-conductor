@@ -17,14 +17,16 @@ import {
 } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { writeDraft } from "#/features/components/draft/store";
+import {
+	writeDraft,
+	writeSeriesDraft,
+} from "#/features/components/draft/store";
 import {
 	invalidateLanded,
 	latestRunQueryOptions,
 	runHistoryQueryOptions,
 } from "#/features/networks/latest-run";
 import { networkRunsQueryOptions } from "#/features/runs/repeated-run";
-import { writeSeriesDraft } from "#/features/series/series-draft-store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
 import { tree } from "#/test/explorer";
@@ -55,7 +57,12 @@ import {
 	within,
 } from "#/test/render";
 import { FakeLog } from "#/test/run-log";
-import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
+import {
+	captureBatches,
+	capturePatches,
+	LABELS,
+	serveTypeSeries,
+} from "#/test/series";
 import { server } from "#/test/server";
 import { startUserpilot } from "#/test/usage-events";
 
@@ -388,29 +395,19 @@ const EDIT = {
 	before: { p_nom: 3300 },
 } as const;
 
-test("Save and run… with a series draft on the same base runs the version the series save returned", async () => {
+test("Save and run… with series in the draft saves one version and runs it", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeGenerators();
 	const log: string[] = [];
 	const posted = arrangeCreate(log);
 	arrangeRuns([]);
-	server.use(
-		http.post("*/projects/:project/networks/:name/components\\:batch", () => {
-			log.push("batch");
-			return HttpResponse.json({
-				version_id: "v-9",
-				components: [],
-				warnings: [],
-				removed: [],
-			});
-		}),
-	);
-	serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
-	capturePatches(() => {
-		log.push("series");
+	const batches = captureBatches(() => {
+		log.push("batch");
 		return undefined;
 	});
+	serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-8");
+	const patches = capturePatches();
 	storeDraft([EDIT]);
 	writeSeriesDraft("Iberia 2035", "iberia-base", {
 		baseVersion: "v-8",
@@ -433,8 +430,10 @@ test("Save and run… with a series draft on the same base runs the version the 
 
 	// Assert
 	expect(await pill()).toHaveTextContent("Queued");
-	expect(log).toEqual(["batch", "series", "run"]);
-	expect(posted[0]?.ifMatch).toBe('"v-10"');
+	expect(log).toEqual(["batch", "run"]);
+	expect(batches.map(({ form }) => form)).toEqual([true]);
+	expect(patches).toEqual([]);
+	expect(posted[0]?.ifMatch).toBe('"v-9"');
 });
 
 function arrangeGenerators() {

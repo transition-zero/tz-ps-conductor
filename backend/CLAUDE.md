@@ -68,7 +68,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
 | `make calliope-registry` | Regenerate the Calliope registry artefact from the pinned Calliope maths. |
 | `make calliope-registry-check` | Check that the committed Calliope registry matches its pinned source and the runtime pin (CI drift check). |
-| `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype, or takes series capability away (CI gate). |
+| `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype (or a parameter's, when it records one), or takes series capability away (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make grammar` | Regenerate the expression parser in `tz_ps_expressions/_generated/` from `contracts/grammar/`. Needs Java; fetches the checksummed ANTLR jar. |
@@ -695,7 +695,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
   does, before it writes the input. The input and the target are under
   `workflow-run/<run_id>/<step key>/input/` and `.../output/`, and the idempotency key is
-  `workflow:<run_id>:<step key>`, so a replay writes the same objects and gets the same run.
+  `workflow:<run_id>:<step key>`, so a replay gets the same run.
   It answers a `SolveResult`: `is_feasible`, `detail`, `objective`, `run_id` and `network`.
   With `OnInfeasible.CONTINUE`, an `INFEASIBLE` outcome is a result whose `network` is the
   input network with the status `infeasible`. Every other failed solve raises

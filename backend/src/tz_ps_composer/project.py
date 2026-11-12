@@ -593,6 +593,7 @@ class Project:
         description: str = "",
         staging_id: str | None = None,
         expected_version_id: VersionId | None = None,
+        components_change: ComponentsChange | None = None,
     ) -> SeriesWriteSummary:
         """Change the per-timestep series of one of this project's networks.
 
@@ -611,6 +612,10 @@ class Project:
         which replace the series whole, and an absent component raises
         ComponentNotFoundError rather than refusing the series.
 
+        ``components_change``, as ``NetworkWithoutSeriesValues.build_components_change``
+        builds it, is written with the series as one version, and ``content`` then names each
+        component by its name after it.
+
         ``staging_id`` is the key segment of the staged objects, so an object a killed
         process leaves behind names the caller that wrote it. It defaults to a fresh id.
 
@@ -619,7 +624,8 @@ class Project:
         ``expected_version_id``, MalformedSeriesChangeError when
         the content is not a series patch or names no series, and
         SeriesChangeRefusedError when the content holds a series this network cannot
-        take.
+        take, and ComponentsChangeRefusedError when ``components_change`` does not fit the
+        current version.
         """
         key = NetworkKey(project=self.name, name=name)
         staging = self._build_staging(
@@ -633,6 +639,7 @@ class Project:
                 key,
                 change,
                 title,
+                components_change=components_change,
                 description=description,
                 expected_version_id=expected_version_id,
             )
