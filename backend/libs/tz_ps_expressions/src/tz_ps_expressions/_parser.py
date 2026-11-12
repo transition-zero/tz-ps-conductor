@@ -10,6 +10,7 @@ from typing import Any, override
 from antlr4 import CommonTokenStream, InputStream, Token
 from antlr4.error.ErrorListener import ErrorListener
 from antlr4.tree.Tree import TerminalNode
+from tz_ps_models.expressions import Filter, FilterOperator, Quantity, Reference, Selection
 
 from tz_ps_expressions._functions import normalise_function_name
 from tz_ps_expressions._generated.ExpressionLexer import ExpressionLexer
@@ -20,8 +21,6 @@ from tz_ps_expressions._tree import (
     Comparator,
     Comparison,
     Expression,
-    Filter,
-    FilterOperator,
     LogicalNot,
     LogicalOperation,
     LogicalOperator,
@@ -30,8 +29,6 @@ from tz_ps_expressions._tree import (
     Operation,
     Operator,
     ParsedConstraint,
-    Quantity,
-    Selection,
     Sense,
 )
 from tz_ps_expressions.errors import ConstraintSyntaxError
@@ -307,7 +304,7 @@ def _build_call(name: Any, node: Any, end: int) -> Call:
     )
 
 
-def _build_reference(type_name: Any, node: Any, end: int) -> Quantity | Selection:
+def _build_reference(type_name: Any, node: Any, end: int) -> Reference:
     selection = node.selection()
     filters = () if selection is None else _build_selection(selection)
     names = node.name()

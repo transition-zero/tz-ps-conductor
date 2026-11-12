@@ -10,21 +10,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 from tz_ps_datawarehouse import RunValuesNotKeptError
 from tz_ps_expressions import (
-    AttributeFacts,
-    AttributeKind,
-    Cells,
     ConstraintCheckError,
     ConstraintSyntaxError,
     DivisionByZeroError,
-    Filter,
-    FilterOperator,
     Measure,
     Number,
     ParsedConstraint,
-    Quantity,
-    Selection,
     Sense,
-    ValueLookup,
     build_constraint_shape,
     build_derived_shape,
     calculate_derived_value,
@@ -45,6 +37,16 @@ from tz_ps_models import (
     RunValueTable,
     SeriesIdentity,
     SeriesSelection,
+)
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    Cells,
+    Filter,
+    FilterOperator,
+    Quantity,
+    Selection,
+    ValueLookup,
 )
 
 from tz_ps_composer.series_patch import SeriesChangeStaging, _apply_limits

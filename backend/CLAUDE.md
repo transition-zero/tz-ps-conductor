@@ -369,8 +369,7 @@ section keeps only what none of them states.
   `detail` may be reworded. The route answers an `ETag`, a digest of the body, and
   `Cache-Control: no-cache`.
 - **The constraint check reads no series.** `constraints:check` and `PUT …/constraints`
-  check a model built without its series, so a framework's `check_constraints` and
-  `count_constraint_matches` must read none.
+  check a model built without its series, so a framework's lookup must read none.
 
 ### Domain model
 

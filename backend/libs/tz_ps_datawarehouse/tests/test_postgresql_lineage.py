@@ -17,7 +17,6 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.config import DEFAULT_KEYFRAME_INTERVAL
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -33,6 +32,7 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
+from tz_ps_models.expressions import AttributeKind
 
 FRAMEWORK = "lineage_fw"
 KEY = NetworkKey(project="acme", name="baseline")

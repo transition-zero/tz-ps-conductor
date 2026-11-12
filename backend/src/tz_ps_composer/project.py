@@ -72,6 +72,12 @@ from tz_ps_composer.errors import (
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
 )
+from tz_ps_composer.expression_checks import (
+    build_constraint_check,
+    list_derived_value_problems,
+    validate_constraints,
+    validate_derived_values,
+)
 from tz_ps_composer.network import Network
 from tz_ps_composer.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_composer.series_csv import WideSeriesCsv
@@ -1076,7 +1082,7 @@ class Project:
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)
         model = _build_model_for_check(stored).model_copy(update={"constraints": constraints})
-        model.validate_constraints()
+        validate_constraints(model)
         return self._warehouse.networks.update(
             key,
             ConstraintsChange(model.constraints),
@@ -1112,7 +1118,7 @@ class Project:
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)
         model = _build_model_for_check(stored).model_copy(update={"derived_values": derived_values})
-        model.validate_derived_values()
+        validate_derived_values(model)
         return self._warehouse.networks.update(
             key,
             DerivedValuesChange(model.derived_values),
@@ -1128,7 +1134,7 @@ class Project:
         networks, as a save would, warnings included, and write nothing. No series is read.
         Raises ConstraintsNotSupportedError for a framework that takes none."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return _build_model_for_check(stored).check_constraints(constraints)
+        return build_constraint_check(_build_model_for_check(stored), constraints)
 
     def list_derived_value_problems(
         self, name: str, derived_values: Sequence[DerivedValue]
@@ -1136,7 +1142,7 @@ class Project:
         """Check ``derived_values`` against the current version of one of this project's
         networks, as a save would, warnings included, and write nothing. No series is read."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return _build_model_for_check(stored).list_derived_value_problems(derived_values)
+        return list_derived_value_problems(_build_model_for_check(stored), derived_values)
 
     def slice_timesteps(
         self,

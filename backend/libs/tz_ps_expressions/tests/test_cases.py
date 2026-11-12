@@ -5,18 +5,20 @@ from typing import Any
 
 import pytest
 from tz_ps_expressions import (
-    AttributeFacts,
-    AttributeKind,
     ConstraintCheckError,
     ConstraintSyntaxError,
-    Quantity,
-    Selection,
     build_constraint_shape,
     build_derived_shape,
     list_framework_built_ins,
     list_framework_measures,
     parse_constraint,
     parse_derived_value,
+)
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    Quantity,
+    Selection,
 )
 from tz_ps_testing.paths import REPOSITORY
 

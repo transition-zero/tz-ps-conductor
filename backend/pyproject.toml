@@ -305,9 +305,18 @@ layers = [
     "tz_ps_pypsa | tz_ps_calliope | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
-    "tz_ps_models",
     "tz_ps_expressions",
+    "tz_ps_models",
 ]
+
+# A framework package answers the shared check about one reference at a time, and never
+# parses an expression or walks a parsed one. Without this, a framework could reach the
+# grammar again: the layers contract allows it, since tz_ps_expressions sits below.
+[[tool.importlinter.contracts]]
+name = "a framework package does not know the expression grammar"
+type = "forbidden"
+source_modules = ["tz_ps_pypsa", "tz_ps_calliope"]
+forbidden_modules = ["tz_ps_expressions"]
 
 # The solver and the warehouse read and write the same object store after #208, so a
 # direct import of the warehouse's series codec becomes an easy mistake. The layers

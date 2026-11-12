@@ -35,7 +35,6 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     build_values_in_version_without_series_query,
     find_version,
 )
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -54,6 +53,7 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover

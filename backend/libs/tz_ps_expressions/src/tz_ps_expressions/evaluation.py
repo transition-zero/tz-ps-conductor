@@ -10,9 +10,17 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
-import numpy.typing as npt
+from tz_ps_models.expressions import (
+    AttributeKind,
+    Cells,
+    ExpressionLookup,
+    FloatGrid,
+    HeldGrid,
+    Quantity,
+    Selection,
+)
 
-from tz_ps_expressions._checks import ConstraintLookup, build_derived_shape, is_one_name
+from tz_ps_expressions._checks import build_derived_shape, is_one_name
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
 from tz_ps_expressions._functions import list_functions
 from tz_ps_expressions._tree import (
@@ -28,15 +36,9 @@ from tz_ps_expressions._tree import (
     Number,
     Operation,
     Operator,
-    Quantity,
-    Selection,
 )
 from tz_ps_expressions.errors import DivisionByZeroError
-from tz_ps_expressions.kinds import AttributeKind
 from tz_ps_expressions.measures import Measure, find_measure
-
-FloatGrid = npt.NDArray[np.float64]
-HeldGrid = npt.NDArray[np.bool_]
 
 _SOLVED_SUFFIX = "_opt"
 
@@ -56,22 +58,6 @@ that lacks one is a gap."""
 
 
 @dataclass(frozen=True)
-class Cells:
-    """``values`` and ``is_held`` are two-dimensional: a row per component, or one row
-    where there is no component dimension, and a column per timestep, or one column where
-    there is no time dimension."""
-
-    values: FloatGrid
-    is_held: HeldGrid
-    """False where a cell holds no value."""
-    components: tuple[str, ...] | None
-    """The name of each row, or None where there is no component dimension."""
-    component_types: tuple[str, ...] = ()
-    """The type of each row's component, where there is a component dimension."""
-    has_time: bool = False
-
-
-@dataclass(frozen=True)
 class _Taken:
     """The cells an enclosing ``where`` takes from the value being built. Only a taken cell
     can divide by zero."""
@@ -81,17 +67,7 @@ class _Taken:
     has_time: bool
 
 
-class ValueLookup(ConstraintLookup, Protocol):
-    """What a framework tells a calculation about its attributes and one network."""
-
-    def read_value(self, component_type: str, name: str, attribute: str) -> object:
-        """The value the component holds in its document, or the framework's default where
-        it holds none; None where there is neither, or no such component. A series held
-        apart from the document is not read here."""
-        ...
-
-
-class ValueSource(ConstraintLookup, Protocol):
+class ValueSource(ExpressionLookup, Protocol):
     """What the calculation reads of one solved version."""
 
     @property

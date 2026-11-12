@@ -4,33 +4,25 @@ import hashlib
 import json
 import warnings
 from abc import abstractmethod
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
-from tz_ps_models.constraints import (
-    ConstraintProblem,
-    ConstraintVocabulary,
-    CustomConstraint,
-    QuantityMatchCount,
-    list_syntax_problems,
-)
-from tz_ps_models.derived_values import DerivedValue, list_derived_syntax_problems
+from tz_ps_models.constraints import ConstraintVocabulary
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnsupportedFrameworkWarning,
 )
+from tz_ps_models.expressions import ConstraintLookup, ValueLookup
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value
 
 if TYPE_CHECKING:
-    from tz_ps_expressions import ValueLookup
-
     from tz_ps_models.network import NetworkModel
 
 
@@ -236,42 +228,18 @@ class Framework(Protocol):
         from the field of its own name."""
         return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
 
-    def check_constraints(
-        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
-    ) -> list[ConstraintProblem]:
-        """Every problem of ``constraints`` on ``network``, with no refusal raised, so a
-        check that saves nothing can report them too. Called only while
-        ``supports_constraints`` is True.
-
-        An override adds the framework's own checks of names and filter keys to this
-        one, which finds what the shared grammar refuses.
-        """
-        return list_syntax_problems(constraints)
-
-    def list_derived_value_problems(
-        self, network: NetworkModel, derived_values: Sequence[DerivedValue]
-    ) -> list[ConstraintProblem]:
-        """Every problem of ``derived_values`` on ``network``, with no refusal raised.
-
-        An override adds the framework's own checks of names, kinds and shapes to this
-        one, which finds what the shared grammar refuses and each measure the framework
-        does not provide.
-        """
-        return list_derived_syntax_problems(derived_values, self.name)
-
-    def find_value_lookup(self, network: NetworkModel) -> ValueLookup | None:
-        """What a derived value's calculation reads of the framework and of ``network``, a
-        model that may hold none of its series. None for a framework whose derived values
-        cannot be calculated yet."""
+    def find_value_lookup(self, network: NetworkModel | None) -> ValueLookup | None:
+        """What a derived value's check and calculation read of the framework and of
+        ``network``, a model that may hold none of its series. ``None`` as the network
+        answers a lookup that reads the framework alone, for a check with no network.
+        None for a framework whose derived values cannot be checked or calculated yet."""
         return None
 
-    def count_constraint_matches(
-        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
-    ) -> list[QuantityMatchCount]:
-        """How many components of ``network`` each quantity matches, in the order the
-        quantities are written, for each constraint ``check_constraints`` finds no error
-        in. Called only while ``supports_constraints`` is True, and must not raise."""
-        return []
+    def find_constraint_lookup(self, network: NetworkModel | None) -> ConstraintLookup | None:
+        """What a custom constraint's check reads of the framework and of ``network``, as
+        ``find_value_lookup`` answers for a derived value. None for a framework that takes
+        no constraints."""
+        return None
 
     @abstractmethod
     def build_component(self, data: dict[str, Any]) -> ComponentModel:

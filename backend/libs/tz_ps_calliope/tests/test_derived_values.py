@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_calliope import CalliopeFramework
 from tz_ps_models import DerivedValue, ProblemSeverity
 
 from tz_ps_composer import Network
+from tz_ps_composer.expression_checks import list_derived_value_problems
 
 
 @pytest.mark.parametrize(
@@ -46,7 +46,7 @@ def test_an_input_held_for_each_label_is_refused(expression: str, message: str) 
     )
 
     # Act
-    problems = CalliopeFramework().list_derived_value_problems(
+    problems = list_derived_value_problems(
         network.model, [DerivedValue(name="x", expression=expression)]
     )
 
@@ -62,7 +62,7 @@ def test_an_input_held_once_is_not_refused() -> None:
     network.add_component("Tech", "ccgt", base_tech="supply", lifetime=25.0)
 
     # Act
-    problems = CalliopeFramework().list_derived_value_problems(
+    problems = list_derived_value_problems(
         network.model, [DerivedValue(name="x", expression="sum(Tech.lifetime)")]
     )
 

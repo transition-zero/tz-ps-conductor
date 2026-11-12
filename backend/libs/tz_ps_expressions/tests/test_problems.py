@@ -1,0 +1,165 @@
+"""The shared check over a stub lookup: which stage answers, and in which order."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from tz_ps_expressions import (
+    list_constraint_problems,
+    list_derived_value_problems,
+    list_quantity_match_counts,
+)
+from tz_ps_models import CustomConstraint, DerivedValue
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    ExpressionProblem,
+    MatchCount,
+    ProblemSeverity,
+    Quantity,
+    Reference,
+)
+
+_KINDS = {
+    "p_nom": AttributeKind.VARIABLE,
+    "p": AttributeKind.VARIABLE,
+    "carrier": AttributeKind.INPUT,
+}
+
+
+@dataclass
+class _Lookup:
+    """A framework that knows one type, three attributes and one component."""
+
+    network: bool = True
+    refused: str = ""
+    """The attribute its catalogue refuses."""
+    seen: list[str] = field(default_factory=list)
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        kind = _KINDS.get(attribute)
+        if component_type != "Generator" or kind is None:
+            return None
+        return AttributeFacts(kind, attribute == "p")
+
+    def has_network(self) -> bool:
+        return self.network
+
+    def list_matches(self, reference: Reference) -> list[str]:
+        return ["gas"]
+
+    def list_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
+        self.seen.append("catalogue")
+        if isinstance(reference, Quantity) and reference.attribute == self.refused:
+            return [ExpressionProblem("the catalogue refuses it", 0, 1)]
+        return []
+
+    def list_matched_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
+        self.seen.append("network")
+        return [ExpressionProblem("it matches nothing", 0, 1, ProblemSeverity.WARNING)]
+
+    def calculate_match_count(self, quantity: Quantity) -> MatchCount:
+        return MatchCount(2, 3)
+
+    def read_value(self, component_type: str, name: str, attribute: str) -> object:
+        return 1.0
+
+
+def _build_constraint(expression: str) -> list[CustomConstraint]:
+    return [CustomConstraint(name="cap", expression=expression)]
+
+
+def test_a_syntax_refusal_is_the_only_problem_of_that_constraint() -> None:
+    # Act
+    problems = list_constraint_problems(_build_constraint("sum(Generator.p_nom"), _Lookup())
+
+    # Assert
+    assert [(problem.index, problem.name) for problem in problems] == [(0, "cap")]
+    assert "Expected" in problems[0].message
+
+
+def test_the_catalogue_answers_before_the_shape() -> None:
+    # Arrange: the expression has both a refused name and a product of two variables
+    lookup = _Lookup(refused="p_nom")
+
+    # Act
+    problems = list_constraint_problems(
+        _build_constraint("Generator.p_nom * Generator.p <= 1"), lookup
+    )
+
+    # Assert
+    assert [problem.message for problem in problems] == ["the catalogue refuses it"]
+    assert "network" not in lookup.seen
+
+
+def test_a_shape_refusal_leaves_out_what_the_network_shows() -> None:
+    # Arrange
+    lookup = _Lookup()
+
+    # Act
+    problems = list_constraint_problems(
+        _build_constraint("Generator.p_nom * Generator.p <= 1"), lookup
+    )
+
+    # Assert
+    assert [problem.message for problem in problems] == [
+        "Two variables can't be multiplied: a constraint must be linear, so a variable "
+        "can only be multiplied by an input or a number."
+    ]
+    assert "network" not in lookup.seen
+
+
+def test_the_network_answers_last_and_its_findings_carry_the_name() -> None:
+    # Act
+    problems = list_constraint_problems(_build_constraint("sum(Generator.p_nom) <= 1"), _Lookup())
+
+    # Assert
+    assert [(problem.name, problem.message, problem.severity) for problem in problems] == [
+        ("cap", "it matches nothing", ProblemSeverity.WARNING)
+    ]
+
+
+def test_a_lookup_with_no_network_asks_it_nothing() -> None:
+    # Arrange
+    lookup = _Lookup(network=False)
+
+    # Act
+    problems = list_constraint_problems(_build_constraint("sum(Generator.p_nom) <= 1"), lookup)
+
+    # Assert
+    assert problems == []
+    assert "network" not in lookup.seen
+
+
+def test_a_derived_value_reads_the_measures_of_its_framework() -> None:
+    # Act
+    problems = list_derived_value_problems(
+        [DerivedValue(name="built", expression="sum(supply(Generator))")], _Lookup(), "osemosys"
+    )
+
+    # Assert
+    assert [problem.name for problem in problems] == ["built"]
+    assert "osemosys" in problems[0].message
+
+
+def test_a_match_count_comes_from_the_lookup_for_each_quantity() -> None:
+    # Act
+    counts = list_quantity_match_counts(
+        _build_constraint("sum(Generator.p_nom) + sum(Generator.p) <= 1"), _Lookup()
+    )
+
+    # Assert
+    assert [(count.quantity, count.variables, count.constants) for count in counts] == [
+        ("Generator.p_nom", 2, 3),
+        ("Generator.p", 2, 3),
+    ]
+
+
+def test_a_constraint_with_an_error_is_counted_not_at_all() -> None:
+    # Act
+    counts = list_quantity_match_counts(
+        _build_constraint("Generator.p_nom * Generator.p <= 1"), _Lookup()
+    )
+
+    # Assert
+    assert counts == []

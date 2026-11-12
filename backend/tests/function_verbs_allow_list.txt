@@ -11,7 +11,6 @@ tz_ps_calliope.attribute_names:sort_dimensions
 tz_ps_calliope.component_classes:CalliopeComponent._coerce_member
 tz_ps_calliope.component_classes:_describe_grammar_error
 tz_ps_calliope.constraints:_join
-tz_ps_calliope.constraints:count_quantity_matches
 tz_ps_calliope.export:_collect_inputs
 tz_ps_calliope.export:_group_by_type
 tz_ps_calliope.export:_name_dimensions
@@ -28,8 +27,6 @@ tz_ps_calliope.rules:_check_entries
 tz_ps_calliope.rules:_describe_dimensions
 tz_ps_calliope.rules:_group_by_family
 tz_ps_calliope.rules:_group_by_type
-tz_ps_calliope:CalliopeFramework.check_constraints
-tz_ps_calliope:CalliopeFramework.count_constraint_matches
 tz_ps_composer.component_handle:ComponentHandle._store
 tz_ps_composer.component_handle:_name_item
 tz_ps_composer.component_type_spellings:ComponentTypeSpellings.count_by_url_token
@@ -195,8 +192,6 @@ tz_ps_models.component:ComponentModel._series_field_names
 tz_ps_models.component:ComponentModel._store_series
 tz_ps_models.component:ComponentModel.drop_outputs
 tz_ps_models.errors:_describe_constraint_problem
-tz_ps_models.framework:Framework.check_constraints
-tz_ps_models.framework:Framework.count_constraint_matches
 tz_ps_models.framework:Framework.register
 tz_ps_models.framework:Framework.register_unsupported
 tz_ps_models.network:NetworkModel._components_by_key
@@ -205,7 +200,6 @@ tz_ps_models.network:NetworkModel._drop_outputs_of
 tz_ps_models.network:NetworkModel._install_components
 tz_ps_models.network:NetworkModel._model_validator
 tz_ps_models.network:NetworkModel._restore_parameters
-tz_ps_models.network:NetworkModel.check_constraints
 tz_ps_models.network:_check_objective
 tz_ps_models.network:_component_without_outputs
 tz_ps_models.network:_components_without_outputs
@@ -230,12 +224,9 @@ tz_ps_ports.streams:SeekableBinaryStream.tell
 tz_ps_ports.streams:WritableBinaryStream.close
 tz_ps_pypsa.constraint_import:_describe
 tz_ps_pypsa.constraint_import:_warn
-tz_ps_pypsa.constraint_import:_warn_of
 tz_ps_pypsa.constraints:_declares
 tz_ps_pypsa.invalid_values:show_value
 tz_ps_pypsa.solve_options:describe_method
-tz_ps_pypsa:PyPSAFramework.check_constraints
-tz_ps_pypsa:PyPSAFramework.count_constraint_matches
 tz_ps_reader_calliope._netcdf:decode_attributes
 tz_ps_reader_calliope._read_model:_leave_out_undeclared_series
 tz_ps_reader_calliope._read_model:listify

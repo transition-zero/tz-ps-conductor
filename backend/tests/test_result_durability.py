@@ -19,7 +19,6 @@ from tz_ps_datawarehouse import (
     build_solved_network_writer,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
@@ -41,6 +40,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import SeriesSupport, ValueType
 from tz_ps_ports import (
     NetworkHandover,
