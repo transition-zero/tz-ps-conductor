@@ -14,6 +14,7 @@ from tz_ps_workflow import (
     LoopResult,
     OnLimit,
     Output,
+    StepOutputNotRecordedError,
     Var,
     Workflow,
 )
@@ -171,3 +172,22 @@ def test_a_pass_whose_output_holds_no_finite_number_fails_with_its_loop(
     assert rows["count/2"].error_type == "UnsupportedValueError"
     assert rows["count"].status is StepStatus.FAILED
     assert "count/3" not in rows
+
+
+@pytest.mark.parametrize(
+    ("step_key", "reason"),
+    [
+        pytest.param("count/2", "the pass 'count/2' .*: a pass keeps one when it ends", id="pass"),
+        pytest.param("count", "the step 'count' .*a loop keeps one when it ends", id="loop"),
+    ],
+)
+def test_a_pass_and_a_loop_that_did_not_end_have_no_recorded_output(
+    steps: types.ModuleType, step_key: str, reason: str
+) -> None:
+    body = LoopBody().add_step("add", steps.add_without_end, LoopInput(), LoopItem())
+    run = get_finished_run(
+        _build_list_loop(steps, [5, 3, 7], body).run(project=RUN_PROJECT, start=10.0)
+    )
+
+    with pytest.raises(StepOutputNotRecordedError, match=reason):
+        run.get_step_output(step_key)

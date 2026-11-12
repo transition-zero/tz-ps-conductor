@@ -671,10 +671,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   is built only when it is a subclass of a member. A class defined in a function, or one
   that is not such a subclass, raises `UnreadableOutputError` at the read. A parametrised
   generic model such as `Gen[int]` fails the step with `UnsupportedValueError` unless it is
-  a member, as no import resolves the `[int]` in its name. Nothing is pickled. Each pass and
-  each loop that ends keeps its output too, under the pass key and the loop key, written as it
-  ends, because the next pass can change that output in place. A pass of `loop_until` keeps
-  the value that it passes on, and a loop that goes on at its limit keeps its `LoopResult`.
+  a member, as no import resolves the `[int]` in its name. Nothing is pickled.
   A step that kept no output, a RECOMPUTE step or one that failed, raises
   `StepOutputNotRecordedError`. A plain value holds only finite floats, so an infinity or a
   NaN in a RECORD step's output fails the step with `UnsupportedValueError`, and in a pass's

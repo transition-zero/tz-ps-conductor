@@ -90,8 +90,10 @@ class WorkflowRun:
         return list_pass_statuses(*self._read_status_inputs())
 
     def get_step_output(self, step_key: str) -> object:
-        """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
-        keeps none, so it raises StepOutputNotRecordedError."""
+        """The output of a RECORD step that answered, of a pass that ended, by its pass key as
+        ``years/7``, or of a loop that ended, by its loop key, read from storage. A pass of
+        ``loop_until`` keeps the value that it gives to the next pass. A RECOMPUTE step keeps
+        none, so it raises StepOutputNotRecordedError."""
         return self._get_contents().outputs.read_output(step_key)
 
     def _read_status_inputs(
