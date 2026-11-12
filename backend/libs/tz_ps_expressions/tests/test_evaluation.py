@@ -614,6 +614,43 @@ def test_where_keeps_the_weighting_of_the_value_it_chooses() -> None:
     assert found == (("gas", "wind"), [[15.0], [20.0]])
 
 
+def test_where_over_values_with_no_time_counts_the_hours_its_condition_holds_for() -> None:
+    # Act
+    found = _calculate("sum(where(Generator.p > 5, 1), over=time)", _GeneratorsWeightedSource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[4.0], [1.0]])
+
+
+def test_a_where_row_s_total_counts_the_hours_its_condition_holds_for() -> None:
+    # Arrange
+    cells = calculate_derived_value(
+        parse_derived_value('where(Generator["gas"].p > 5, Generator["gas"].p_nom_opt)'),
+        _GeneratorsWeightedSource(),
+        "pypsa",
+    )
+
+    # Act
+    found = cells.calculate_totals()
+
+    # Assert
+    assert found == [160.0]
+
+
+def test_where_over_values_with_no_time_counts_the_condition_s_weighting() -> None:
+    # Act
+    chosen = _calculate(
+        "mean(where(Generator.bus.marginal_price > 8, 1, 0), over=time)",
+        _GeneratorsWeightedSource(),
+    )
+    condition = _calculate(
+        "mean(Generator.bus.marginal_price > 8, over=time)", _GeneratorsWeightedSource()
+    )
+
+    # Assert
+    assert chosen == condition == (("gas", "wind"), [[None], [0.75]])
+
+
 def test_a_product_of_an_energy_and_a_power_is_weighted_once() -> None:
     # Act
     found = _calculate(

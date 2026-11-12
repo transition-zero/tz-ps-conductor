@@ -328,10 +328,12 @@ class _Calculation:
             if chosen.once is None and otherwise.once is None
             else np.where(holds, _find_once(chosen), _find_once(otherwise))
         )
+        hours = calculate_hours(Operator.ADD, chosen.hours, otherwise.hours)
+        weighting = _build_combined_weighting(chosen.weighting, otherwise.weighting)
         return replace(
             _build_from_operands(values, is_held, condition, chosen, otherwise),
-            hours=calculate_hours(Operator.ADD, chosen.hours, otherwise.hours),
-            weighting=_build_combined_weighting(chosen.weighting, otherwise.weighting),
+            hours=condition.hours if hours is None else hours,
+            weighting=condition.weighting if weighting is None else weighting,
             once=None if once is None else np.broadcast_to(once, values.shape),
         )
 

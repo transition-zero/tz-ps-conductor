@@ -1465,6 +1465,20 @@
         }
       },
       {
+        "text": "sum(where(Generator.p > 0, 1))",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "sum(where(Generator.p > 0, Generator.p_nom))",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
         "text": "objective()",
         "shape": {
           "components": false,

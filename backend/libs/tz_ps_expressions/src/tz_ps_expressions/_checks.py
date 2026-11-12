@@ -275,12 +275,13 @@ def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
     _validate_arity(node)
     condition, *values = node.arguments
     checked = _build_checked_test(condition, rules, _WHERE)
+    condition_hours = checked.hours
     hours = None
     for value in values:
         checked_value = _build_checked_value(value, rules)
         hours = calculate_hours(Operator.ADD, hours, checked_value.hours)
         checked = _build_combined(checked, checked_value, node.position, node.end)
-    return replace(checked, hours=hours)
+    return replace(checked, hours=condition_hours if hours is None else hours)
 
 
 def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checked:

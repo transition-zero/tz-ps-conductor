@@ -399,12 +399,13 @@ function checkWhere(
 	const [condition, ...values] = node.args as [Node, ...Node[]];
 	let hours: number | undefined;
 	let joined = checkTest(condition, rules, "where");
+	const conditionHours = joined.hours;
 	for (const value of values) {
 		const checked = checkValue(value, rules);
 		hours = calculateHours("+", hours, checked.hours);
 		joined = combine(joined, checked);
 	}
-	return { ...joined, hours };
+	return { ...joined, hours: hours ?? conditionHours };
 }
 
 function checkMeasure(
