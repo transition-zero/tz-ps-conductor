@@ -1,15 +1,26 @@
 from __future__ import annotations
 
-from collections.abc import Collection
+import time
+from pathlib import Path
 from typing import cast
 
 import pytest
-from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
+from tz_ps_datawarehouse import (
+    ExecutorHeartbeatStore,
+    StorageConfig,
+    WorkflowRunStore,
+    build_heartbeat_store,
+    build_workflow_run_store,
+)
 from tz_ps_durable_runner import takeover
 from tz_ps_durable_runner.takeover import TakeOver
-from tz_ps_models import RecordResult, WorkflowRunRecord
+from tz_ps_models import RecordResult, WorkflowRunRecord, WorkflowRunRequest
+from tz_ps_ports import WorkflowRuns
 
 _THIS_PROCESS = "this-process"
+_NOTEBOOK = "notebook"
+_NOTEBOOK_RUN = "notebook-run"
+_REQUEST = WorkflowRunRequest(code_hash="abc", values={})
 
 
 class _Heartbeats:
@@ -27,7 +38,7 @@ class _RunStore:
     def __init__(self, owner: str) -> None:
         self.owner = owner
 
-    def list_unowned_runs(self, live_executor_ids: Collection[str]) -> list[WorkflowRunRecord]:
+    def list_unowned_runs(self, since: float) -> list[WorkflowRunRecord]:
         return []
 
     def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:
@@ -71,3 +82,64 @@ def test_a_stranded_run_is_handed_off_again_only_while_this_process_owns_it(
     # Assert
     assert hand_offs == expected
     assert take_over.stranded_run_ids == set()
+
+
+class _NotebookStartsBetweenTheReads:
+    """Writes a notebook's first beat and its run as soon as the cycle has read the live
+    executors, which is the moment a notebook that starts then reaches."""
+
+    def __init__(self, heartbeats: ExecutorHeartbeatStore, store: WorkflowRunStore) -> None:
+        self._heartbeats = heartbeats
+        self._store = store
+
+    def record_beat(self, executor_id: str, at: float) -> None:
+        self._heartbeats.record_beat(executor_id, at)
+
+    def list_live_executor_ids(self, since: float) -> list[str]:
+        live = self._heartbeats.list_live_executor_ids(since)
+        self._heartbeats.record_beat(_NOTEBOOK, time.time())
+        self._store.create(_NOTEBOOK_RUN, _REQUEST, executor_id=_NOTEBOOK)
+        return live
+
+    def discard_beats_before(self, before: float) -> None:
+        self._heartbeats.discard_beats_before(before)
+
+
+class _EveryStepPackage:
+    def find_missing_step_package(self, run_id: str) -> str | None:
+        return None
+
+
+def test_a_run_whose_executor_beat_after_the_live_read_is_not_taken_over(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
+    storage = StorageConfig(root_path=str(tmp_path))
+    store = build_workflow_run_store(storage)
+    hand_offs: list[str] = []
+
+    def hand_off(run_id: str) -> bool:
+        hand_offs.append(run_id)
+        return True
+
+    take_over = TakeOver(
+        executor_id=_THIS_PROCESS,
+        heartbeats=cast(
+            ExecutorHeartbeatStore,
+            _NotebookStartsBetweenTheReads(build_heartbeat_store(storage), store),
+        ),
+        workflow_run_store=store,
+        workflow_runs=cast(WorkflowRuns, _EveryStepPackage()),
+        takeover_seconds=300.0,
+        submit_taken_over_run=hand_off,
+        holds_run_workflow=lambda run_id: False,
+        stranded_run_ids=set(),
+    )
+
+    # Act
+    take_over.run_cycle()
+
+    # Assert
+    assert store.get(_NOTEBOOK_RUN).executor_id == _NOTEBOOK
+    assert hand_offs == []

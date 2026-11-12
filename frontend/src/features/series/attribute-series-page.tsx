@@ -35,6 +35,7 @@ import { componentRowsQueryOptions } from "#/features/components/rows/component-
 import { typeLabel, typeMaps } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
+import { timestepLabel } from "#/features/networks/timesteps";
 import { track } from "#/features/product-tips/track";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { LineChart } from "#/lib/chart/line-chart";
@@ -768,7 +769,9 @@ function SeriesSetBoard({
 			{
 				colId: "timestep",
 				headerName: "Timestep",
-				valueGetter: ({ data }) => data?.label,
+				valueGetter: ({ data }) =>
+					data === undefined ? undefined : timestepLabel(data.label),
+				exportValue: (row) => row.label,
 				pinned: "left",
 				width: 190,
 				cellClass: "font-mono text-[0.8rem] text-muted-foreground",

@@ -31,10 +31,9 @@ test("the breadcrumbs follow the route down to a network", async () => {
 	expect(
 		within(trail).getByRole("link", { name: "Iberia 2035" }),
 	).toHaveAttribute("href", "/projects/Iberia%202035");
-	expect(within(trail).getByText("iberia-base")).toHaveAttribute(
-		"aria-current",
-		"page",
-	);
+	expect(
+		within(trail).getByText("iberia-base").closest("[aria-current]"),
+	).toHaveAttribute("aria-current", "page");
 });
 
 test.each([
@@ -48,7 +47,8 @@ test.each([
 
 		// Assert
 		const trail = await screen.findByRole("navigation", { name: "breadcrumb" });
-		expect(await within(trail).findByText(crumb)).toHaveAttribute(
+		const text = await within(trail).findByText(crumb);
+		expect(text.closest("[aria-current]")).toHaveAttribute(
 			"aria-current",
 			"page",
 		);

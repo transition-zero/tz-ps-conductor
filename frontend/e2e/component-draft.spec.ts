@@ -565,7 +565,7 @@ test.describe("series", () => {
 		await expect(cell(page, "0", "pt-gas")).toHaveText("0.9");
 		await main
 			.getByRole("textbox", { name: "Filter timesteps…" })
-			.fill("T23:00");
+			.fill(" 23:00");
 		await expect(cell(page, "23", "es-gas")).toHaveText("0.6");
 		expect(patches).toHaveLength(1);
 	});

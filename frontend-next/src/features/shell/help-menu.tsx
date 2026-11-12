@@ -63,8 +63,8 @@ export function HelpMenu() {
 					<div className="flex w-60 flex-col p-1">
 						<button
 							type="button"
-							aria-disabled
-							className="flex h-9 w-full cursor-default items-center gap-2.5 rounded-md px-2.5 text-start text-sm opacity-50 [&>svg]:size-4 [&>svg]:text-foreground-secondary"
+							disabled
+							className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-sm opacity-50 [&>svg]:size-4 [&>svg]:text-foreground-secondary"
 						>
 							<BookOpenIcon />
 							{t`Documentation`}

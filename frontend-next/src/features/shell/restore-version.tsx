@@ -11,6 +11,7 @@ import {
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
 import { problemOf } from "@/lib/errors";
+import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -22,7 +23,6 @@ import {
 } from "@/ui/dialog";
 import { RotateCcwIcon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
-import { isNetworkQuery } from "./network-query";
 
 export function RestoreVersion({
 	project,
@@ -89,9 +89,7 @@ export function RestoreVersion({
 				to: "/projects/$project/networks/$name",
 				params: { project, name },
 			});
-			void queryClient.invalidateQueries({
-				predicate: ({ queryKey }) => isNetworkQuery(queryKey, project, name),
-			});
+			void invalidatePath(queryClient, "/projects");
 		} catch (error) {
 			const refusal = problemOf(error);
 			const stale =

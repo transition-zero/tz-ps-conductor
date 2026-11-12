@@ -41,7 +41,6 @@ import { placeLink, useCurrentPlace } from "./tab-links";
 type FooterItem = {
 	label: string;
 	Icon: LucideIcon;
-	// null draws the item disabled, as coming soon.
 	link: ReactElement | null;
 };
 
@@ -431,9 +430,9 @@ export function VersionBadge({
 			onIntent={
 				keepsHistory
 					? () =>
-							void queryClient.prefetchQuery(
-								getListNetworkVersionsQueryOptions(project, name),
-							)
+							void queryClient
+								.query(getListNetworkVersionsQueryOptions(project, name))
+								.catch(() => {})
 					: undefined
 			}
 			footer={[

@@ -101,7 +101,7 @@ _KINDS = [WarehouseKind.NON_VERSIONED, WarehouseKind.GIT, WarehouseKind.POSTGRES
 
 class _Storage(NamedTuple):
     root: Path
-    warehouse_url: str | None
+    url: str | None
 
 
 class _Storages(NamedTuple):
@@ -137,7 +137,7 @@ def storages(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[_Storag
 
 
 def _measure(storage: _Storage, kind: WarehouseKind, series_count: int, call: str) -> RssGrowth:
-    url = [] if storage.warehouse_url is None else [storage.warehouse_url]
+    url = [] if storage.url is None else [storage.url]
     finished = subprocess.run(
         [
             sys.executable,

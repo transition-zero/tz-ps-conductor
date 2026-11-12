@@ -141,5 +141,5 @@ test("Documentation is disabled", async () => {
 	// Assert
 	expect(
 		await screen.findByRole("button", { name: "Documentation" }),
-	).toHaveAttribute("aria-disabled", "true");
+	).toBeDisabled();
 });
