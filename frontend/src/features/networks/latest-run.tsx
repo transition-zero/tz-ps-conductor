@@ -22,7 +22,7 @@ import { RUN_POLL_MS } from "#/features/runs/run-status";
 import { RunResultsLink } from "#/features/versions/version-components";
 import { formatDate } from "#/lib/format-date";
 import { StatusPill } from "#/ui/components/status";
-import { isNetworkQuery } from "./network-query";
+import { isNetworkQuery, isNetworkRunsQuery } from "./network-query";
 
 export function latestRunQueryOptions(project: string, network: string) {
 	return {
@@ -170,7 +170,9 @@ export function invalidateLanded(
 			queryKey: getListNetworksQueryKey(project),
 		}),
 		queryClient.invalidateQueries({
-			queryKey: runHistoryQueryOptions(project, network).queryKey,
+			predicate: ({ queryKey }) =>
+				isNetworkRunsQuery(queryKey, project, network),
+			refetchType: "all",
 		}),
 	]);
 }
