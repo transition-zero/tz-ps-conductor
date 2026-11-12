@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 from tz_ps_calliope import CalliopeFramework
+from tz_ps_calliope.composer_attribute import COMPOSER_ATTRIBUTE
 from tz_ps_calliope.export import SeriesKey, build_model_definition
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME
 from tz_ps_files_calliope import CalliopeNetCDF
@@ -19,13 +21,14 @@ from tz_ps_files_calliope.custom_constraints import (
     build_constraint_math,
 )
 from tz_ps_files_calliope.loader import load_calliope_model
-from tz_ps_models import CustomConstraint, FailureReason, NetworkModel
+from tz_ps_models import CustomConstraint, FailureReason, NetworkFileWarning, NetworkModel
 from tz_ps_ports import SolveError
 from tz_ps_testing.paths import BACKEND
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 
 BuildSeriesFrames = Callable[[NetworkModel], dict[SeriesKey, pd.DataFrame]]
+RewriteFile = Callable[..., Path]
 
 _CAP = CustomConstraint(
     name="ccgt cap",
@@ -156,6 +159,51 @@ def test_a_new_import_of_the_file_gives_the_network_without_the_constraints_math
 
     # Assert
     assert imported == _load_national_scale(_CAP, _FLOOR)
+
+
+def _list_warnings(caplog: pytest.LogCaptureFixture) -> list[NetworkFileWarning]:
+    found = (NetworkFileWarning.find_in_log_record(record) for record in caplog.records)
+    return [warning for warning in found if warning is not None]
+
+
+def test_a_new_import_of_the_file_gives_no_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    path = tmp_path / "national.nc"
+    CalliopeNetCDF().write(_load_national_scale(_CAP), path)
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        _import_again(path)
+
+    # Assert
+    assert _list_warnings(caplog) == []
+
+
+def _remove_composer_attribute(inputs: xr.Dataset) -> xr.Dataset:
+    changed = inputs.copy()
+    del changed.attrs[COMPOSER_ATTRIBUTE]
+    return changed
+
+
+def test_a_file_with_the_constraints_maths_and_no_composer_attribute_imports_with_a_warning(
+    tmp_path: Path, rewrite_calliope_file: RewriteFile, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    written = tmp_path / "national.nc"
+    CalliopeNetCDF().write(_load_national_scale(_CAP), written)
+    path = rewrite_calliope_file(written, inputs=_remove_composer_attribute)
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        imported = _import_again(path)
+
+    # Assert
+    (warning,) = _list_warnings(caplog)
+    assert (imported.constraints, warning.location) == ((), "constraints")
+    assert f"`{CONSTRAINTS_MATH_NAME}`" in warning.message
+    assert f"`{COMPOSER_ATTRIBUTE}`" in warning.message
 
 
 def test_a_constraint_that_does_not_resolve_on_calliope_is_refused_as_invalid_naming_it(
