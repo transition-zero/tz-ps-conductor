@@ -253,14 +253,17 @@ def _load_value(node: JsonValue, output_type: Any) -> object:
     if kind == _NETWORK:
         return Network.load_handover(HandoverKeys.model_validate(held))
     if kind == _MODEL:
-        assert isinstance(held, Mapping)
         return _load_model(held, output_type)
     if kind == _LOOP_RESULT:
-        assert isinstance(held, Mapping) and isinstance(held[_IS_CONVERGED], bool)
-        (value_type,) = get_args(output_type)
-        return LoopResult(_load_value(held[_VALUE], value_type), held[_IS_CONVERGED])
+        return _load_loop_result(held, output_type)
     (plain,) = _build_adapter(output_type).validate_python((held,))
     return plain
+
+
+def _load_loop_result(held: JsonValue, output_type: Any) -> LoopResult[object]:
+    assert isinstance(held, Mapping) and isinstance(held[_IS_CONVERGED], bool)
+    (value_type,) = get_args(output_type)
+    return LoopResult(_load_value(held[_VALUE], value_type), held[_IS_CONVERGED])
 
 
 def _load_field(node: JsonValue, output_type: Any, attributes: tuple[str, ...]) -> object:
@@ -284,9 +287,10 @@ def _get_model_field(held: JsonValue, output_type: Any, name: str) -> tuple[Json
     return fields[name], model_class.model_fields[name].annotation
 
 
-def _load_model(node: Mapping[str, JsonValue], output_type: Any) -> BaseModel:
+def _load_model(node: JsonValue, output_type: Any) -> BaseModel:
     """Does not validate, as a field validator must not run a second time and a field is
     stored by its name, not by its alias."""
+    assert isinstance(node, Mapping)
     class_name, fields = node[_CLASS], node[_FIELDS]
     assert isinstance(class_name, str) and isinstance(fields, Mapping)
     model_class = _get_model_class(class_name, output_type)
