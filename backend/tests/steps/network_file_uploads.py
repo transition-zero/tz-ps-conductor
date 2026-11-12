@@ -45,6 +45,7 @@ from tz_ps_composer.dependencies import (
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 NETCDF_MEDIA_TYPE = "application/x-netcdf"
 PYPSA_NETCDF = "pypsa-netcdf"
+FRAMEWORK_BY_FORMAT = {PYPSA_NETCDF: "PyPSA", "calliope-netcdf": "Calliope"}
 GENERATED_FILE = "big.nc"
 GARBAGE_FILE = "garbage.nc"
 UNNAMED_ROW_FILE = "unnamed-row.nc"
@@ -497,12 +498,19 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 
 @then(
-    parsers.parse(
-        'the import reads "{status}" for network "{network}" of "{project}" from file "{file_name}"'
+    parsers.re(
+        r'the import reads "(?P<status>[^"]+)" for network "(?P<network>[^"]+)" of '
+        r'"(?P<project>[^"]+)" from file "(?P<file_name>[^"]+)"'
+        r'(?: in format "(?P<file_format>[^"]+)")?$'
     )
 )
 def _(
-    lifecycle_context: LifecycleContext, status: str, network: str, project: str, file_name: str
+    lifecycle_context: LifecycleContext,
+    status: str,
+    network: str,
+    project: str,
+    file_name: str,
+    file_format: str | None,
 ) -> None:
     body = _body(lifecycle_context)
     assert (body["status"], body["project"], body["name"], body["file_name"]) == (
@@ -511,7 +519,11 @@ def _(
         network,
         file_name,
     ), body
-    assert (body["format"], body["framework"]) == (PYPSA_NETCDF, "PyPSA"), body
+    file_format = file_format or PYPSA_NETCDF
+    assert (body["format"], body["framework"]) == (
+        file_format,
+        FRAMEWORK_BY_FORMAT[file_format],
+    ), body
     assert body["submitted_at"], body
 
 

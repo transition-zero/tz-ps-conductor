@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import calliope.model
+import pandas as pd
+import pytest
+import xarray as xr
+from tz_ps_calliope import CalliopeFramework
+from tz_ps_calliope.export import SeriesKey, build_model_definition
+from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME
+from tz_ps_files_calliope import CalliopeNetCDF
+from tz_ps_files_calliope.calliope_model import build_calliope_model
+from tz_ps_files_calliope.custom_constraints import (
+    build_constraint_data,
+    build_constraint_math,
+    compile_constraints,
+)
+from tz_ps_files_calliope.loader import load_calliope_model
+from tz_ps_models import CustomConstraint, FailureReason, NetworkModel
+from tz_ps_ports import SolveError
+from tz_ps_testing.paths import BACKEND
+
+FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
+
+BuildSeriesFrames = Callable[[NetworkModel], dict[SeriesKey, pd.DataFrame]]
+
+_CAP = CustomConstraint(
+    name="ccgt cap",
+    expression='sum(TechNode[techs="ccgt"].flow_cap) <= 30000',
+    description="At most 30 GW of CCGT.",
+)
+_FLOOR = CustomConstraint(name="floor", expression="sum(TechNode.flow_cap) >= 10")
+
+
+def _load_national_scale(*constraints: CustomConstraint) -> NetworkModel:
+    model = CalliopeFramework().import_network(load_calliope_model(FIXTURES / "national_scale.nc"))
+    model.constraints = constraints
+    return model
+
+
+def _build_as_a_solve_builds(
+    model: NetworkModel, build_series_frames: BuildSeriesFrames
+) -> xr.Dataset:
+    compiled = compile_constraints(model)
+    exported = build_model_definition(
+        model,
+        build_series_frames(model),
+        {CONSTRAINTS_MATH_NAME: build_constraint_math(compiled)},
+        build_constraint_data(compiled),
+    )
+    inputs: xr.Dataset = build_calliope_model(exported).inputs
+    return inputs
+
+
+def _write(model: NetworkModel, path: Path) -> calliope.model.Model:
+    CalliopeNetCDF().write(model, path)
+    return calliope.model.read_netcdf(path)
+
+
+def _import_again(path: Path) -> NetworkModel:
+    return CalliopeFramework().import_network(CalliopeNetCDF().read(path))
+
+
+def _build_solved(model: NetworkModel) -> NetworkModel:
+    """The network as a solve leaves it: an output constant and an output series."""
+    document: dict[str, Any] = model.model_dump()
+    document["status"] = "succeeded"
+    document["parameters"] = [
+        *document["parameters"],
+        {
+            "component_type": "TechNode",
+            "component_name": "ccgt@region1",
+            "attribute": "flow_cap[carriers=power]",
+            "value_kind": "constant",
+            "values": [25000.0],
+        },
+        {
+            "component_type": "TechNode",
+            "component_name": "ccgt@region1",
+            "attribute": "flow_out[carriers=power]",
+            "value_kind": "series",
+            "values": [1000.0] * len(model.timesteps),
+        },
+    ]
+    return NetworkModel.model_validate(document)
+
+
+def _build_without_series(model: NetworkModel) -> NetworkModel:
+    """National scale holds no parameter but its series."""
+    return NetworkModel.model_validate({**model.model_dump(), "parameters": []})
+
+
+def test_calliope_opens_the_file_with_the_inputs_of_the_model_a_solve_builds(
+    tmp_path: Path, build_series_frames: BuildSeriesFrames
+) -> None:
+    # Arrange
+    model = _load_national_scale(_CAP, _FLOOR)
+
+    # Act
+    opened = _write(model, tmp_path / "national.nc")
+
+    # Assert
+    xr.testing.assert_equal(opened.inputs, _build_as_a_solve_builds(model, build_series_frames))
+
+
+def test_the_file_applies_the_constraints_maths_after_the_networks_own(tmp_path: Path) -> None:
+    opened = _write(_load_national_scale(_CAP), tmp_path / "national.nc")
+
+    assert opened.config.init.extra_math[-1] == CONSTRAINTS_MATH_NAME
+
+
+def test_a_solved_versions_file_holds_its_inputs_and_no_results(
+    tmp_path: Path, build_series_frames: BuildSeriesFrames
+) -> None:
+    # Arrange
+    model = _load_national_scale(_CAP)
+
+    # Act
+    opened = _write(_build_solved(model), tmp_path / "national.nc")
+
+    # Assert
+    xr.testing.assert_equal(opened.inputs, _build_as_a_solve_builds(model, build_series_frames))
+    assert list(opened.results.data_vars) == []
+
+
+@pytest.mark.parametrize(
+    "constraints",
+    [pytest.param((_CAP, _FLOOR), id="two constraints"), pytest.param((), id="no constraint")],
+)
+def test_a_new_import_of_the_file_gives_the_same_constraints(
+    tmp_path: Path, constraints: tuple[CustomConstraint, ...]
+) -> None:
+    # Arrange
+    path = tmp_path / "national.nc"
+    CalliopeNetCDF().write(_load_national_scale(*constraints), path)
+
+    # Act
+    imported = _import_again(path)
+
+    # Assert
+    assert imported.constraints == constraints
+
+
+def test_a_new_import_of_the_file_gives_the_network_without_the_constraints_maths(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = tmp_path / "national.nc"
+    CalliopeNetCDF().write(_load_national_scale(_CAP, _FLOOR), path)
+
+    # Act
+    imported = _import_again(path)
+
+    # Assert
+    assert imported == _load_national_scale(_CAP, _FLOOR)
+
+
+def test_a_constraint_that_does_not_resolve_on_calliope_is_refused_as_invalid_naming_it(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    ghost = CustomConstraint(name="ghost", expression='sum(TechNode[techs="ghost"].flow_cap) <= 5')
+    path = tmp_path / "national.nc"
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        CalliopeNetCDF().write(_load_national_scale(_CAP, ghost), path)
+
+    # Assert
+    assert (raised.value.reason, path.exists()) == (FailureReason.INVALID, False)
+    assert "Custom constraint `ghost`" in str(raised.value.detail)
+
+
+def test_a_network_calliope_refuses_is_a_solve_error_that_gives_calliopes_reason(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    model = _build_without_series(_load_national_scale())
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        CalliopeNetCDF().write(model, tmp_path / "national.nc")
+
+    # Assert
+    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert raised.value.detail == (
+        "calliope refused the model: Must define at least one timeseries data input in a "
+        "Calliope model."
+    )

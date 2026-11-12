@@ -32,6 +32,7 @@ from tz_ps_calliope.component_types import (
     TECH_NODE,
     TECH_ONLY_INPUTS,
 )
+from tz_ps_calliope.composer_attribute import import_constraints
 from tz_ps_calliope.read_model import ReadModel, list_dimensions
 from tz_ps_calliope.rules import GLOBAL_NAME, TRANSMISSION
 
@@ -93,6 +94,7 @@ def import_read_model(
             for key, references in _list_components(read, transmission)
         ]
     )
+    import_constraints(model, read.composer)
     return model
 
 

@@ -4,14 +4,37 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pytest
 import xarray as xr
 import yaml
+from tz_ps_calliope.export import SeriesKey
+from tz_ps_models import NetworkModel, ValueKind
 from tz_ps_testing.paths import BACKEND
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 
 RewriteFile = Callable[..., Path]
+BuildSeriesFrames = Callable[[NetworkModel], dict[SeriesKey, pd.DataFrame]]
+
+
+def _build_series_frames(model: NetworkModel) -> dict[SeriesKey, pd.DataFrame]:
+    columns: dict[SeriesKey, dict[str, list[float]]] = {}
+    for component in model.components:
+        for parameter in component.parameters:
+            if parameter.value_kind is ValueKind.SERIES:
+                key = (component.component_type, parameter.attribute)
+                columns.setdefault(key, {})[component.name] = [
+                    float(value) for value in parameter.values
+                ]
+    return {key: pd.DataFrame(held, index=list(model.timesteps)) for key, held in columns.items()}
+
+
+@pytest.fixture
+def build_series_frames() -> BuildSeriesFrames:
+    """The network's series as the solver reads them from a handover: one frame per type
+    and attribute, a column per component."""
+    return _build_series_frames
 
 
 def _keep(value: Any) -> Any:
