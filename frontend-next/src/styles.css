@@ -65,11 +65,8 @@
 
 /* The same in both modes: the easing curves and animations Tailwind has no utility for. */
 @theme {
-	/* A dialog's body below its header and above its footer, so the footer stays on screen:
-	   the screen less the dialog's 12vh top offset and a 4vh margin below, less 13rem for
-	   its header, footer and padding. */
+	/* 84dvh less the dialog's header, footer and padding */
 	--spacing-dialog-body: calc(84dvh - 13rem);
-	/* The design's form text, a step between text-sm and text-base. */
 	--text-form: 0.9375rem;
 	--text-form--line-height: 1.45;
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);

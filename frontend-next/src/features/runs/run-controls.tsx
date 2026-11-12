@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-composer/sdk/generated/model";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useCancelRun } from "@tz-ps-composer/sdk/generated/runs/runs";
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useRef, useState } from "react";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
@@ -17,7 +17,7 @@ import {
 } from "@/ui/dialog";
 import { toast } from "@/ui/toast";
 import { isInFlight, latestRunQueryOptions, useLatestRun } from "./latest-run";
-import { SolveButton } from "./solve-dialog";
+import { SolveButton } from "./solve-button";
 
 function useSecondsSince(startedAt: string | null | undefined) {
 	const [now, setNow] = useState(Date.now);
@@ -69,10 +69,12 @@ const DOT: Record<Run["status"], string> = {
 };
 
 function CancelSolve({
+	ref,
 	run,
 	project,
 	name,
 }: {
+	ref: Ref<HTMLButtonElement>;
 	run: Run;
 	project: string;
 	name: string;
@@ -90,8 +92,7 @@ function CancelSolve({
 		"/problems/run-finished": t`The solve had finished, so it was not cancelled.`,
 		"/problems/run-writing-results": t`The solve is writing its results, so it was not cancelled.`,
 	};
-	// The callbacks sit on the mutation, not on mutate(), because this button unmounts
-	// as soon as the run reads cancelled.
+	// On the mutation, not mutate(): this button unmounts once the run reads cancelled.
 	const cancel = useCancelRun({
 		mutation: {
 			onSuccess: () => toast.add({ title: t`Solve cancelled.` }),
@@ -116,6 +117,7 @@ function CancelSolve({
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
 			<Button
+				ref={ref}
 				variant="outline"
 				disabled={cancel.isPending}
 				onClick={() => setOpen(true)}
@@ -172,30 +174,16 @@ export function RunControls({
 }) {
 	const run = useLatestRun(project, name);
 	const inFlight = isInFlight(run);
-	const controls = useRef<HTMLSpanElement>(null);
-	// Solve and Cancel solve replace each other, taking their dialogs and focus with them.
-	// A removed element's blur has no relatedTarget, so this stays true through the swap.
-	const focused = useRef(false);
+	const button = useRef<HTMLButtonElement>(null);
 	const was = useRef(inFlight);
 	useEffect(() => {
-		if (was.current === inFlight) return;
-		was.current = inFlight;
-		if (focused.current && document.activeElement === document.body) {
-			controls.current?.querySelector("button")?.focus();
+		if (was.current !== inFlight && document.activeElement === document.body) {
+			button.current?.focus();
 		}
+		was.current = inFlight;
 	}, [inFlight]);
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: it only watches focus, which bubbles here from the dialogs' portals
-		<span
-			ref={controls}
-			className="contents"
-			onFocus={() => {
-				focused.current = true;
-			}}
-			onBlur={(event) => {
-				if (event.relatedTarget !== null) focused.current = false;
-			}}
-		>
+		<>
 			{run && (
 				<Link
 					to="/projects/$project/networks/$name/solve"
@@ -213,10 +201,10 @@ export function RunControls({
 				</Link>
 			)}
 			{isInFlight(run) ? (
-				<CancelSolve run={run} project={project} name={name} />
+				<CancelSolve ref={button} run={run} project={project} name={name} />
 			) : (
-				<SolveButton project={project} name={name} />
+				<SolveButton ref={button} project={project} name={name} />
 			)}
-		</span>
+		</>
 	);
 }

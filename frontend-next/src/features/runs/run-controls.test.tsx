@@ -320,7 +320,7 @@ test("the ⋯ menu's items are disabled and say they are coming soon", async () 
 	const items = menu.getAllByRole("menuitem");
 
 	// Act
-	await userEvent.hover(items[1]?.parentElement as HTMLElement);
+	await userEvent.hover(items[1] as HTMLElement);
 
 	// Assert
 	expect(items.map((item) => item.textContent)).toEqual([

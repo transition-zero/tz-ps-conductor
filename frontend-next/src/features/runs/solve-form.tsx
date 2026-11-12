@@ -1,0 +1,440 @@
+import { useLingui } from "@lingui/react/macro";
+import { useForm, useStore } from "@tanstack/react-form";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+	Network,
+	Run,
+	RunMethod,
+} from "@tz-ps-composer/sdk/generated/model";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
+	getGetNetworkVersionQueryOptions,
+} from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListFrameworkMethodsQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import {
+	createRun,
+	getListNetworkMethodsQueryKey,
+	getListNetworkMethodsQueryOptions,
+} from "@tz-ps-composer/sdk/generated/runs/runs";
+import { type ReactNode, useState } from "react";
+import { problemOf } from "@/lib/errors";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import {
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/ui/dialog";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/ui/field";
+import { ChevronDownIcon, PlayIcon } from "@/ui/icons";
+import { ScrollArea } from "@/ui/scroll-area";
+import {
+	invalidateLanded,
+	isInFlight,
+	latestRunQueryOptions,
+} from "./latest-run";
+import { Choice, Help, OptionField } from "./option-field";
+import {
+	blockingCondition,
+	choiceFor,
+	layOutOptions,
+	problemOfChoice,
+	solveParams,
+	solveRefusal,
+} from "./solve-options";
+
+export interface Post {
+	key: string;
+	body?: string;
+	posting?: boolean;
+}
+
+export function SolveForm({
+	project,
+	name,
+	post,
+	onDone,
+}: {
+	project: string;
+	name: string;
+	post: Post;
+	onDone: () => void;
+}) {
+	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
+	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const [pinned, setPinned] = useState(
+		() =>
+			queryClient.getQueryData<Network>(getGetNetworkQueryKey(project, name))
+				?.version_id ?? undefined,
+	);
+	const versionId = pinned ?? network.data?.version_id ?? "";
+	const version = useQuery({
+		...getGetNetworkVersionQueryOptions(project, name, versionId),
+		enabled: versionId !== "",
+	});
+	const framework = network.data?.framework ?? "";
+	const methods = useQuery({
+		...getListFrameworkMethodsQueryOptions(framework, { descriptions: true }),
+		enabled: framework !== "",
+	});
+	const latest = useQuery({
+		...latestRunQueryOptions(project, name),
+		refetchOnMount: false,
+	});
+	const n = version.data?.version_number;
+	const declared = methods.data?.items;
+
+	return (
+		<>
+			<DialogHeader>
+				<DialogTitle>{t`Solve ${name}?`}</DialogTitle>
+				<DialogDescription>
+					{n !== undefined &&
+						t`This solves v${i18n.number(n)}, the current version of ${name}.`}
+				</DialogDescription>
+			</DialogHeader>
+			{declared?.[0] === undefined ||
+			(latest.data === undefined && !latest.isError) ? (
+				<p className="text-muted-foreground">
+					{methods.isError
+						? t`Could not read the solve options.`
+						: t`Reading the solve options…`}
+				</p>
+			) : (
+				<OptionsForm
+					project={project}
+					name={name}
+					versionId={versionId}
+					methods={declared}
+					last={latest.data?.items[0]}
+					post={post}
+					onMoved={setPinned}
+					onDone={onDone}
+				/>
+			)}
+		</>
+	);
+}
+
+function OptionsForm({
+	project,
+	name,
+	versionId,
+	methods,
+	last,
+	post,
+	onMoved,
+	onDone,
+}: {
+	project: string;
+	name: string;
+	versionId: string;
+	methods: RunMethod[];
+	last: Run | undefined;
+	post: Post;
+	onMoved: (versionId: string | undefined) => void;
+	onDone: () => void;
+}) {
+	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
+	const availability = useQuery({
+		...getListNetworkMethodsQueryOptions(project, name),
+		staleTime: 0,
+	});
+	const [alert, setAlert] = useState<string>();
+	const [refused, setRefused] = useState<{ method: string; detail: string }>();
+	const [advanced, setAdvanced] = useState(false);
+
+	const optionsOf = (method: string) =>
+		methods.find((each) => each.name === method)?.options ?? [];
+	const choiceOf = (method: string) =>
+		choiceFor(
+			optionsOf(method),
+			method === last?.method ? last.solve_params : {},
+		);
+	const [defaults] = useState(() => {
+		const method = (
+			methods.find(
+				(each) => each.name === last?.method && each.options.length > 0,
+			) ?? (methods[0] as RunMethod)
+		).name;
+		return { method, params: choiceOf(method) };
+	});
+
+	const form = useForm({
+		defaultValues: defaults,
+		validators: {
+			onSubmit: ({ value }) => {
+				const options = optionsOf(value.method);
+				const fields = Object.fromEntries(
+					options.flatMap((option) => {
+						const problem =
+							blockingCondition(option, options, value.params) === undefined
+								? problemOfChoice(option, value.params[option.name] ?? "")
+								: undefined;
+						return problem
+							? [[`params.${option.name}`, { message: i18n._(problem) }]]
+							: [];
+					}),
+				);
+				return Object.keys(fields).length > 0 ? { fields } : undefined;
+			},
+		},
+		onSubmit: async ({ value, formApi }) => {
+			setAlert(undefined);
+			const options = optionsOf(value.method);
+			const solve_params = solveParams(options, value.params);
+			const method =
+				value.method === methods[0]?.name ? undefined : value.method;
+			const data =
+				method === undefined && solve_params === undefined
+					? undefined
+					: { method, solve_params };
+			const body = JSON.stringify({ data, versionId });
+			if (post.body !== undefined && post.body !== body) {
+				post.key = crypto.randomUUID();
+			}
+			post.body = body;
+			post.posting = true;
+			try {
+				const run = await createRun(project, name, data, {
+					headers: {
+						"Idempotency-Key": post.key,
+						"If-Match": `"${versionId}"`,
+					},
+				});
+				queryClient.setQueryData(
+					latestRunQueryOptions(project, name).queryKey,
+					{
+						items: [run],
+						total: 1,
+						limit: 1,
+						offset: 0,
+					},
+				);
+				if (!isInFlight(run)) void invalidateLanded(queryClient, project, name);
+				onDone();
+			} catch (error) {
+				void queryClient.invalidateQueries({
+					queryKey: latestRunQueryOptions(project, name).queryKey,
+				});
+				const problem = problemOf(error);
+				if (problem?.status !== undefined && problem.status < 500) {
+					post.key = crypto.randomUUID();
+					post.body = undefined;
+				}
+				if (problem?.type === "/problems/precondition-failed") {
+					try {
+						const fresh = await queryClient.fetchQuery({
+							...getGetNetworkQueryOptions(project, name),
+							staleTime: 0,
+						});
+						onMoved(fresh.version_id ?? undefined);
+						setAlert(
+							t`${name} changed since you opened this, so nothing was solved.`,
+						);
+					} catch (reading) {
+						setAlert(
+							problemOf(reading)?.detail ??
+								t`${name} changed since you opened this, and could not be read again.`,
+						);
+					}
+					return;
+				}
+				if (problem?.type === "/problems/method-not-applicable") {
+					void queryClient.invalidateQueries({
+						queryKey: getListNetworkMethodsQueryKey(project, name),
+					});
+					setRefused({
+						method: value.method,
+						detail: problem.detail ?? problem.title ?? "",
+					});
+					return;
+				}
+				const refusal = solveRefusal(error, options);
+				if (refusal !== undefined) {
+					for (const [option, message] of Object.entries(refusal.fields)) {
+						formApi.setFieldMeta(`params.${option}`, (meta) => ({
+							...meta,
+							errorMap: { ...meta.errorMap, onSubmit: { message } },
+						}));
+					}
+					setAlert(refusal.form);
+					return;
+				}
+				setAlert(problem?.detail ?? t`Could not start the solve. Try again.`);
+			} finally {
+				post.posting = false;
+			}
+		},
+	});
+
+	const values = useStore(form.store, (state) => state.values);
+	const options = optionsOf(values.method);
+	const layout = layOutOptions(options);
+	const advancedInvalid = useStore(form.store, (state) =>
+		layout.rest.some(
+			(option) => state.fieldMeta[`params.${option.name}`]?.isValid === false,
+		),
+	);
+	const judged =
+		availability.data?.version_id === versionId
+			? availability.data.items.find((each) => each.name === values.method)
+			: undefined;
+	const unavailable =
+		refused?.method === values.method
+			? refused.detail
+			: judged?.is_available === false
+				? judged.detail
+				: undefined;
+	const chosen = Object.keys(solveParams(options, values.params) ?? {}).filter(
+		(name) => layout.rest.some((option) => option.name === name),
+	).length;
+
+	const optionField = (option: (typeof options)[number], top = false) => (
+		<form.Field key={option.name} name={`params.${option.name}`}>
+			{(field) => (
+				<OptionField
+					field={field}
+					option={option}
+					blocked={blockingCondition(option, options, values.params)}
+					top={top}
+				/>
+			)}
+		</form.Field>
+	);
+	const rest = (
+		<FieldGroup className="gap-3">
+			{layout.rest.map((option) => optionField(option))}
+		</FieldGroup>
+	);
+	const method = methods.find((each) => each.name === values.method);
+
+	return (
+		<form
+			noValidate
+			className="contents"
+			onSubmit={(event) => {
+				event.preventDefault();
+				void form.handleSubmit();
+			}}
+		>
+			<ScrollArea className="-me-4 flex max-h-dialog-body min-h-0 flex-col">
+				<div className="flex flex-col gap-5 pe-4">
+					{alert !== undefined && (
+						<p
+							role="alert"
+							className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+						>
+							{alert}
+						</p>
+					)}
+					<FieldGroup className="gap-4">
+						<Field data-invalid={unavailable !== undefined}>
+							<div className="flex items-center gap-1.5">
+								<FieldLabel htmlFor="method">{t`Method`}</FieldLabel>
+								<Help label={t`Method`} help={method?.description} />
+							</div>
+							<Choice
+								id="method"
+								className="w-full"
+								value={values.method}
+								items={methods.map((each) => ({
+									value: each.name,
+									label: each.label,
+								}))}
+								aria-invalid={unavailable !== undefined}
+								onChange={(next) =>
+									form.reset(
+										{ method: next, params: choiceOf(next) },
+										{ keepDefaultValues: true },
+									)
+								}
+							/>
+							{unavailable !== undefined && (
+								<FieldError>{unavailable}</FieldError>
+							)}
+						</Field>
+						{layout.top.map((option) => optionField(option, true))}
+					</FieldGroup>
+					{layout.rest.length === 0 ? null : layout.advanced ? (
+						<Advanced
+							open={advanced || advancedInvalid}
+							chosen={chosen}
+							onOpenChange={setAdvanced}
+						>
+							{rest}
+						</Advanced>
+					) : (
+						<div className="rounded-xl bg-background px-3 py-4">{rest}</div>
+					)}
+				</div>
+			</ScrollArea>
+			<DialogFooter>
+				<form.Subscribe selector={(state) => state.isSubmitting}>
+					{(submitting) => (
+						<>
+							<Button
+								type="button"
+								variant="ghost"
+								size="lg"
+								disabled={submitting}
+								onClick={onDone}
+							>
+								{t`Cancel`}
+							</Button>
+							<Button
+								type="submit"
+								size="lg"
+								disabled={
+									submitting || versionId === "" || unavailable !== undefined
+								}
+							>
+								<PlayIcon className="fill-current" />
+								{t`Solve`}
+							</Button>
+						</>
+					)}
+				</form.Subscribe>
+			</DialogFooter>
+		</form>
+	);
+}
+
+function Advanced({
+	open,
+	chosen,
+	onOpenChange,
+	children,
+}: {
+	open: boolean;
+	chosen: number;
+	onOpenChange: (open: boolean) => void;
+	children: ReactNode;
+}) {
+	const { t, i18n } = useLingui();
+	return (
+		<div className="flex flex-col gap-3 rounded-xl bg-background p-3">
+			<button
+				type="button"
+				aria-expanded={open}
+				onClick={() => onOpenChange(!open)}
+				className="flex items-center gap-2 rounded-md text-start font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+			>
+				<ChevronDownIcon
+					className={cn("size-4 transition-transform", open && "rotate-180")}
+				/>
+				{t`Advanced`}{" "}
+				{chosen > 0 && (
+					<span className="rounded-sm bg-brand-soft px-2 text-xs text-brand tabular-nums">
+						{open ? i18n.number(chosen) : t`${i18n.number(chosen)} set`}
+					</span>
+				)}
+			</button>
+			<div hidden={!open}>{children}</div>
+		</div>
+	);
+}

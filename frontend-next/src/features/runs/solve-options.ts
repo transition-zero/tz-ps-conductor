@@ -14,12 +14,10 @@ export interface RawRow {
 
 export type ChoiceValue = string | boolean | RawRow[];
 
-// Holds only the options the person has touched; the rest show their default.
-export type SolveChoice = Record<string, ChoiceValue | undefined>;
+export type SolveChoice = Record<string, ChoiceValue>;
 
 export type Control = "switch" | "select" | "text" | "number" | "rows";
 
-// The select item for an option left to the solver. No allowed value is empty.
 export const UNCHOSEN = "";
 
 export function controlOf(option: SolveOption): Control {
@@ -36,18 +34,11 @@ export function controlOf(option: SolveOption): Control {
 	}
 }
 
-// A method with at most this many options shows them all; one with more keeps its
-// choices of string on top and the rest under Advanced, as frontend/ does.
 const SHOWN_WHOLE = 6;
 
-/** Where each option goes: a field on top, a row always shown, or a row under Advanced, in the API's order with the solver's own options last. */
-export function layOutOptions(options: readonly SolveOption[]): {
-	top: SolveOption[];
-	shown: SolveOption[];
-	advanced: SolveOption[];
-} {
+export function layOutOptions(options: readonly SolveOption[]) {
 	if (options.length <= SHOWN_WHOLE) {
-		return { top: [], shown: [...options], advanced: [] };
+		return { top: [], rest: [...options], advanced: false };
 	}
 	const isTop = (option: SolveOption) =>
 		option.value_type === "string" && controlOf(option) === "select";
@@ -55,30 +46,38 @@ export function layOutOptions(options: readonly SolveOption[]): {
 	const isRows = (option: SolveOption) => controlOf(option) === "rows";
 	return {
 		top: options.filter(isTop),
-		shown: [],
-		advanced: [
-			...rest.filter((option) => !isRows(option)),
-			...rest.filter(isRows),
-		],
+		rest: [...rest.filter((option) => !isRows(option)), ...rest.filter(isRows)],
+		advanced: true,
 	};
 }
 
-export function shownValue(
-	option: SolveOption,
-	choice: SolveChoice,
-): ChoiceValue {
-	const chosen = choice[option.name];
-	if (chosen !== undefined) {
-		return chosen;
-	}
+function shownValue(option: SolveOption, sent: unknown): ChoiceValue {
+	const value = sent ?? option.default;
 	switch (controlOf(option)) {
-		case "switch":
-			return option.default === true;
 		case "rows":
-			return [];
+			return value != null && typeof value === "object"
+				? Object.entries(value).map(([key, each]) => ({
+						key,
+						value: String(each),
+					}))
+				: [];
+		case "switch":
+			return value === true;
 		default:
-			return option.default == null ? UNCHOSEN : String(option.default);
+			return value == null ? UNCHOSEN : String(value);
 	}
+}
+
+export function choiceFor(
+	options: readonly SolveOption[],
+	params: Record<string, unknown> = {},
+): SolveChoice {
+	return Object.fromEntries(
+		options.map((option) => [
+			option.name,
+			shownValue(option, params[option.name]),
+		]),
+	);
 }
 
 function rawValue(text: string): string | number | boolean {
@@ -90,7 +89,6 @@ function rawValue(text: string): string | number | boolean {
 	return trimmed !== "" && Number.isFinite(number) ? number : text;
 }
 
-// Undefined is an option left unchosen.
 function parse(option: SolveOption, value: ChoiceValue): unknown {
 	if (typeof value === "boolean") {
 		return value;
@@ -118,13 +116,6 @@ function parse(option: SolveOption, value: ChoiceValue): unknown {
 	}
 }
 
-function currentValue(option: SolveOption, choice: SolveChoice): unknown {
-	const chosen = choice[option.name];
-	return (
-		(chosen === undefined ? undefined : parse(option, chosen)) ?? option.default
-	);
-}
-
 export function blockingCondition(
 	option: SolveOption,
 	options: readonly SolveOption[],
@@ -132,8 +123,11 @@ export function blockingCondition(
 ): SolveOptionCondition | undefined {
 	return option.applies_when?.find((condition) => {
 		const other = options.find((each) => each.name === condition.option);
+		const chosen = other && choice[other.name];
 		const current =
-			other === undefined ? undefined : currentValue(other, choice);
+			other === undefined || chosen === undefined
+				? undefined
+				: (parse(other, chosen) ?? other.default);
 		return !condition.values.some((value) => value === current);
 	});
 }
@@ -168,26 +162,6 @@ export function problemOfChoice(
 	return undefined;
 }
 
-export function choiceProblems(
-	options: readonly SolveOption[],
-	choice: SolveChoice,
-): Record<string, MessageDescriptor> {
-	const problems: Record<string, MessageDescriptor> = {};
-	for (const option of options) {
-		const chosen = choice[option.name];
-		const problem =
-			chosen === undefined ||
-			blockingCondition(option, options, choice) !== undefined
-				? undefined
-				: problemOfChoice(option, chosen);
-		if (problem !== undefined) {
-			problems[option.name] = problem;
-		}
-	}
-	return problems;
-}
-
-/** Only the options changed from their default and open to choice; undefined when none. */
 export function solveParams(
 	options: readonly SolveOption[],
 	choice: SolveChoice,
@@ -207,29 +181,6 @@ export function solveParams(
 		}
 	}
 	return Object.keys(params).length === 0 ? undefined : params;
-}
-
-/** The choice a run's params make, so the form opens on what the last run chose. */
-export function choiceFromParams(
-	options: readonly SolveOption[],
-	params: Record<string, unknown>,
-): SolveChoice {
-	const choice: SolveChoice = {};
-	for (const option of options) {
-		const value = params[option.name];
-		if (value === undefined || value === null) continue;
-		if (typeof value === "object") {
-			choice[option.name] = Object.entries(value).map(([key, each]) => ({
-				key,
-				value: String(each),
-			}));
-		} else if (controlOf(option) === "switch") {
-			choice[option.name] = value === true;
-		} else {
-			choice[option.name] = String(value);
-		}
-	}
-	return choice;
 }
 
 export function solveRefusal(

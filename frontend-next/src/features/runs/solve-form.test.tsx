@@ -144,7 +144,6 @@ beforeEach(() => {
 	);
 });
 
-// Answers each run request with the given responses in turn, the last one repeating.
 function runsAnswer(...answers: (() => Response)[]) {
 	server.use(
 		http.post(
@@ -271,24 +270,6 @@ test("choosing another method shows its few options without Advanced, and sends 
 	});
 });
 
-test("an option that is not a whole number is refused before anything is sent", async () => {
-	// Arrange
-	runsAnswer(queued);
-	const dialog = await openSolve();
-	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
-
-	// Act
-	await userEvent.type(dialog.getByRole("textbox", { name: "Threads" }), "1.5");
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-
-	// Assert
-	expect(await dialog.findByText("Enter a whole number.")).toBeVisible();
-	const threads = dialog.getByRole("textbox", { name: "Threads" });
-	expect(threads).toBeInvalid();
-	expect(threads).toHaveAccessibleDescription("Enter a whole number.");
-	expect(sent).toHaveLength(0);
-});
-
 test("the server's refusal of an option shows on that option, with Advanced opened", async () => {
 	// Arrange
 	runsAnswer(
@@ -353,60 +334,6 @@ test("a network saved since the dialog opened is not solved, and Solve again sol
 	expect(sent.map(({ ifMatch }) => ifMatch)).toEqual(['"id5"', '"id6"']);
 });
 
-test("a run that got no answer is retried under the same key", async () => {
-	// Arrange
-	runsAnswer(() => HttpResponse.error(), queued);
-	const dialog = await openSolve();
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-	expect(
-		await dialog.findByText("Could not start the solve. Try again."),
-	).toBeVisible();
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-
-	// Assert
-	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
-	expect(sent[1]?.key).toBe(sent[0]?.key);
-});
-
-test("a run that got no answer is retried under the same key from a reopened dialog, and the row reads the latest run again", async () => {
-	// Arrange
-	runsAnswer(() => HttpResponse.error(), queued);
-	let dialog = await openSolve();
-	await waitFor(() => expect(runReads).toBe(1));
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-	await dialog.findByText("Could not start the solve. Try again.");
-	await waitFor(() => expect(runReads).toBe(2));
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	await userEvent.click(screen.getByRole("button", { name: "Solve" }));
-	dialog = within(await screen.findByRole("dialog", { name: "Solve zonal?" }));
-	await dialog.findByRole("combobox", { name: "Solver" });
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-
-	// Assert
-	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
-	expect(sent[1]?.key).toBe(sent[0]?.key);
-});
-
-test("a refused run is retried under a new key", async () => {
-	// Arrange
-	runsAnswer(refused("/problems/unavailable", 400), queued);
-	const dialog = await openSolve();
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-	await dialog.findByText("Refused.");
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-
-	// Assert
-	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
-	expect(sent[1]?.key).not.toBe(sent[0]?.key);
-});
-
 test("an option that applies only to another solver is disabled, says why, and is not sent", async () => {
 	// Arrange
 	runsAnswer(queued);
@@ -425,21 +352,6 @@ test("an option that applies only to another solver is disabled, says why, and i
 	expect(algorithm).toHaveAttribute("data-disabled");
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.body).toEqual({ solve_params: { solver: "gurobi" } });
-});
-
-test("an option below its minimum is refused before anything is sent", async () => {
-	// Arrange
-	runsAnswer(queued);
-	const dialog = await openSolve();
-	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
-
-	// Act
-	await userEvent.type(dialog.getByRole("textbox", { name: "Threads" }), "0");
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-
-	// Assert
-	expect(await dialog.findByText("At least 1.")).toBeVisible();
-	expect(sent).toHaveLength(0);
 });
 
 test("a method the server says cannot run shows its reason and cannot be solved", async () => {
@@ -517,22 +429,6 @@ test("a solver option is named from the server's list and sent with its value", 
 	});
 });
 
-test("a retry with changed options after no answer goes under a new key", async () => {
-	// Arrange
-	runsAnswer(() => HttpResponse.error(), queued);
-	const dialog = await openSolve();
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-	await dialog.findByText("Could not start the solve. Try again.");
-
-	// Act
-	await pick(dialog, "Algorithm", "Interior point (ipm)");
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-
-	// Assert
-	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
-	expect(sent[1]?.key).not.toBe(sent[0]?.key);
-});
-
 test("a network that cannot be read again after it changed says so", async () => {
 	// Arrange
 	runsAnswer(() => {
@@ -560,29 +456,6 @@ test("a network that cannot be read again after it changed says so", async () =>
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"No network zonal.",
 	);
-});
-
-test("a retry after no answer, reopened once the network has a newer version, goes under a new key", async () => {
-	// Arrange
-	runsAnswer(() => HttpResponse.error(), queued);
-	let dialog = await openSolve();
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-	await dialog.findByText("Could not start the solve. Try again.");
-	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
-	// Act
-	versionId = "id6";
-	await act(() => opened.refetchQueries());
-	await userEvent.click(screen.getByRole("button", { name: "Solve" }));
-	dialog = within(await screen.findByRole("dialog", { name: "Solve zonal?" }));
-	await dialog.findByText("This solves v6, the current version of zonal.");
-	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-
-	// Assert
-	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
-	expect(sent.map(({ ifMatch }) => ifMatch)).toEqual(['"id5"', '"id6"']);
-	expect(sent[1]?.key).not.toBe(sent[0]?.key);
 });
 
 test("Advanced holds every option but the solver's choices, in one list with the solver's own options last", async () => {
@@ -730,4 +603,99 @@ test("why an option is disabled is read as its description", async () => {
 	expect(
 		dialog.getByRole("group", { name: "Solver options" }),
 	).toHaveAccessibleDescription(why);
+});
+
+test.each([
+	["1.5", "Enter a whole number."],
+	["0", "At least 1."],
+])("Threads of %s is refused before anything is sent", async (typed, words) => {
+	// Arrange
+	runsAnswer(queued);
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+	const threads = dialog.getByRole("textbox", { name: "Threads" });
+
+	// Act
+	await userEvent.type(threads, typed);
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await dialog.findByText(words)).toBeVisible();
+	expect(threads).toBeInvalid();
+	expect(threads).toHaveAccessibleDescription(words);
+	expect(sent).toHaveLength(0);
+});
+
+async function reopen(
+	dialog: ReturnType<typeof within>,
+	meanwhile: () => Promise<void> = async () => {},
+) {
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await meanwhile();
+	await userEvent.click(screen.getByRole("button", { name: "Solve" }));
+	const again = within(
+		await screen.findByRole("dialog", { name: "Solve zonal?" }),
+	);
+	await again.findByRole("combobox", { name: "Solver" });
+	return again;
+}
+
+const noAnswer = () => HttpResponse.error();
+test.each<
+	[
+		string,
+		() => Response,
+		(dialog: ReturnType<typeof within>) => Promise<unknown>,
+		boolean,
+	]
+>([
+	["got no answer, retried, keeps its key", noAnswer, async () => {}, true],
+	[
+		"got no answer, retried from a reopened dialog, keeps its key",
+		noAnswer,
+		reopen,
+		true,
+	],
+	[
+		"refused, retried, takes a new key",
+		refused("/problems/unavailable", 400),
+		async () => {},
+		false,
+	],
+	[
+		"got no answer, retried with changed options, takes a new key",
+		noAnswer,
+		(dialog) => pick(dialog, "Algorithm", "Interior point (ipm)"),
+		false,
+	],
+	[
+		"got no answer, retried once the network has a newer version, takes a new key",
+		noAnswer,
+		(dialog) =>
+			reopen(dialog, async () => {
+				versionId = "id6";
+				await act(() => opened.refetchQueries());
+			}),
+		false,
+	],
+])("a run that %s", async (_, first, meanwhile, sameKey) => {
+	// Arrange
+	runsAnswer(first, queued);
+	const dialog = await openSolve();
+	const reads = runReads;
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await dialog.findByRole("alert");
+	await waitFor(() => expect(runReads).toBeGreaterThan(reads));
+
+	// Act
+	const again = (await meanwhile(dialog)) ?? dialog;
+	await userEvent.click(
+		(again as typeof dialog).getByRole("button", { name: "Solve" }),
+	);
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
+	expect(sent[1]?.key === sent[0]?.key).toBe(sameKey);
+	expect(sent[1]?.ifMatch).toBe(`"${versionId}"`);
 });

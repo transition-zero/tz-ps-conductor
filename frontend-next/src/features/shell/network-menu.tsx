@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { ComingSoonItem } from "@/components/coming-soon-item";
+import { ComingSoon } from "@/components/coming-soon";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
+	DropdownMenuItem,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
@@ -26,19 +27,34 @@ export function NetworkMenu() {
 				<EllipsisIcon strokeWidth={1.75} />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-57.5">
-				<ComingSoonItem>
-					<CopyIcon />
-					{t`Make a copy…`}
-				</ComingSoonItem>
-				<ComingSoonItem>
-					<FolderInputIcon />
-					{t`Move to project…`}
-				</ComingSoonItem>
+				<ComingSoon>
+					<DropdownMenuItem
+						disabled
+						className="data-disabled:pointer-events-auto"
+					>
+						<CopyIcon />
+						{t`Make a copy…`}
+					</DropdownMenuItem>
+				</ComingSoon>
+				<ComingSoon>
+					<DropdownMenuItem
+						disabled
+						className="data-disabled:pointer-events-auto"
+					>
+						<FolderInputIcon />
+						{t`Move to project…`}
+					</DropdownMenuItem>
+				</ComingSoon>
 				<DropdownMenuSeparator />
-				<ComingSoonItem>
-					<DownloadIcon />
-					{t`Export netCDF`}
-				</ComingSoonItem>
+				<ComingSoon>
+					<DropdownMenuItem
+						disabled
+						className="data-disabled:pointer-events-auto"
+					>
+						<DownloadIcon />
+						{t`Export netCDF`}
+					</DropdownMenuItem>
+				</ComingSoon>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

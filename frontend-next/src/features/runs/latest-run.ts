@@ -25,8 +25,6 @@ export function latestRunQueryOptions(project: string, network: string) {
 	};
 }
 
-// A finished run becomes the network's current version, whatever its outcome, so every
-// read of the network is stale once it lands.
 export function invalidateLanded(
 	queryClient: QueryClient,
 	project: string,
