@@ -19,9 +19,9 @@ from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, list_network_problems
 from tz_ps_files_calliope.calliope_model import build_calliope_model
 from tz_ps_files_calliope.custom_constraints import (
     CompiledConstraint,
+    build_compiled_constraints,
     build_constraint_data,
     build_constraint_math,
-    compile_constraints,
 )
 from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, MethodPrecondition, NetworkModel
 from tz_ps_ports import MeasuresRequest, NetworkHandover, SolveError, SolveLimits, SolveRequest
@@ -87,7 +87,7 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
     is_operate = request.method == OPERATE
     if is_operate:
         _validate_operable(document.model)
-    compiled = compile_constraints(document.model)
+    compiled = build_compiled_constraints(document.model)
     appended = {CONSTRAINTS_MATH_NAME: build_constraint_math(compiled)} if compiled else None
     series = _read_series(request.input_handover, document.timesteps, limits)
     exported = build_model_definition(

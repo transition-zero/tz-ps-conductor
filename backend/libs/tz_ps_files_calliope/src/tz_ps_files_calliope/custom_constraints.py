@@ -80,18 +80,18 @@ class CompiledConstraint:
         return [*self.dimensions, *([TIMESTEPS] if self.has_time else [])]
 
 
-def compile_constraints(network: NetworkModel) -> tuple[CompiledConstraint, ...]:
+def build_compiled_constraints(network: NetworkModel) -> tuple[CompiledConstraint, ...]:
     """Raises ``SolveError`` (``INVALID``) for a constraint the check refuses on this
     network, or that holds no decision variable on it. A quantity matching nothing
     counts as 0."""
     lookup = ConstraintLookup(network)
     return tuple(
-        _compile(network, lookup, index, constraint)
+        _build_compiled_constraint(network, lookup, index, constraint)
         for index, constraint in enumerate(network.constraints)
     )
 
 
-def _compile(
+def _build_compiled_constraint(
     network: NetworkModel, lookup: ConstraintLookup, index: int, constraint: CustomConstraint
 ) -> CompiledConstraint:
     try:

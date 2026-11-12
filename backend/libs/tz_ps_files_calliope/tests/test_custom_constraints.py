@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_calliope import CalliopeFramework
-from tz_ps_files_calliope.custom_constraints import compile_constraints
+from tz_ps_files_calliope.custom_constraints import build_compiled_constraints
 from tz_ps_files_calliope.loader import load_calliope_model
 from tz_ps_models import CustomConstraint, FailureReason, NetworkModel
 from tz_ps_ports import SolveError
@@ -23,7 +23,7 @@ def test_a_constraint_with_no_variable_is_refused_as_invalid_naming_it() -> None
 
     # Act
     with pytest.raises(SolveError) as raised:
-        compile_constraints(model)
+        build_compiled_constraints(model)
 
     # Assert
     assert raised.value.reason is FailureReason.INVALID
@@ -36,7 +36,7 @@ def test_a_sum_of_total_timestep_weight_alone_is_refused_as_invalid() -> None:
 
     # Act
     with pytest.raises(SolveError) as raised:
-        compile_constraints(model)
+        build_compiled_constraints(model)
 
     # Assert
     assert raised.value.reason is FailureReason.INVALID
