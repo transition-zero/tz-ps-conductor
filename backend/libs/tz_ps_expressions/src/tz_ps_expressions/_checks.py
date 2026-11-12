@@ -316,6 +316,15 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checke
     selection = node.arguments[0]
     if not isinstance(selection, Selection):
         raise _build_error("measure_selection", node.position, node.end, function=function)
+    types = measure.component_types
+    if types is not None and selection.component_type not in types:
+        raise _build_error(
+            "measure_type",
+            node.position,
+            node.end,
+            function=function,
+            types=" or ".join(f"`{name}`" for name in sorted(types)),
+        )
     has_components = not is_one_name(selection.filters)
     lookup = rules.lookup
     names = (

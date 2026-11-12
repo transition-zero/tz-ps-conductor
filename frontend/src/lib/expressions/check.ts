@@ -47,6 +47,8 @@ export type FindAttribute = (
 
 export interface MeasureFacts {
 	overTime: boolean;
+	/** The types the measure has rows of; undefined for every type. */
+	componentTypes?: string[];
 }
 
 /** The facts of the measure or built-in `name` on the framework, undefined when it has none. */
@@ -465,6 +467,16 @@ function checkMeasure(
 	}
 	if (selection.kind !== "selection") {
 		throw refuse("measure_selection", node, { function: fn });
+	}
+	const types = measure.componentTypes;
+	if (types !== undefined && !types.includes(selection.type)) {
+		throw refuse("measure_type", node, {
+			function: fn,
+			types: [...types]
+				.sort()
+				.map((type) => `\`${type}\``)
+				.join(" or "),
+		});
 	}
 	return {
 		shape: {

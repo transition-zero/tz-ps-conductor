@@ -15,7 +15,7 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { CHECK_DELAY_MS } from "#/features/networks/constraint-check";
 import { colouredText, expressionOf } from "#/test/expression";
@@ -444,6 +444,31 @@ test("a shape error elsewhere in the expression, such as supply(Generator.p), sh
 				{ name: "Supply", expression: "supply(Generator.p)" },
 			],
 		}),
+	);
+});
+
+test("a measure called on a type it has no rows for is refused as it is typed", async () => {
+	// Arrange
+	serveDerivedValues([]);
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(async () => {
+			await delay("infinite");
+			return { derived_values: [] };
+		}),
+	);
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Price",
+		expression: "load_weighted_price(Generator)",
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			/`load_weighted_price` takes only components of `Bus`\.$/,
+		),
 	);
 });
 

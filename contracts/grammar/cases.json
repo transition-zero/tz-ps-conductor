@@ -1332,7 +1332,10 @@
         "over_time": true
       },
       "load_weighted_price": {
-        "over_time": false
+        "over_time": false,
+        "component_types": [
+          "Bus"
+        ]
       },
       "capacity_factor": {
         "over_time": false
@@ -1413,6 +1416,21 @@
         "shape": {
           "components": false,
           "time": false
+        }
+      },
+      {
+        "text": "load_weighted_price(Bus[carrier=\"AC\"])",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "load_weighted_price(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 30,
+          "message": "`load_weighted_price` takes only components of `Bus`."
         }
       },
       {
