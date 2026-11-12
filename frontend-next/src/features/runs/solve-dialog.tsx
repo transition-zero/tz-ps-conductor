@@ -485,7 +485,16 @@ function Choice({
 			disabled={disabled}
 			onValueChange={(next) => onChange(String(next ?? UNCHOSEN))}
 		>
-			<SelectTrigger id={id} aria-label={label} className={className}>
+			<SelectTrigger
+				id={id}
+				aria-label={label}
+				className={cn(
+					className,
+					placeholder !== undefined &&
+						value === UNCHOSEN &&
+						"text-muted-foreground",
+				)}
+			>
 				<SelectValue placeholder={placeholder} />
 			</SelectTrigger>
 			<SelectContent>
