@@ -1,6 +1,7 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
 	chmodSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -67,11 +68,15 @@ interface Launched {
 	root: string;
 	userData: string;
 	backendPids(): number[];
+	/** The app's stdout and stderr as they came, which carry the backend's own. */
+	output(): string;
 }
+
+type Evidence = Pick<Launched, "root" | "backendPids" | "output">;
 
 let scratch: string;
 let github: FakeGitHub | undefined;
-const running = new Set<ElectronApplication>();
+const running = new Map<ElectronApplication, Evidence>();
 
 test.beforeAll(() => {
 	if (backend === undefined) {
@@ -91,7 +96,13 @@ test.beforeEach(() => {
 // A test that fails before its own close leaves the app running, and its backend holding
 // the root's log open, which Windows will not delete.
 test.afterEach(async () => {
-	await Promise.all([...running].map((app) => app.close()));
+	const testInfo = test.info();
+	if (testInfo.status !== testInfo.expectedStatus) {
+		[...running.values()].forEach((evidence, index) => {
+			keepEvidence(evidence, testInfo.outputPath(`app-${index}`));
+		});
+	}
+	await Promise.all([...running.keys()].map((app) => app.close()));
 	await github?.close();
 	github = undefined;
 	rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
@@ -137,22 +148,42 @@ async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
 		);
 	}
 	const { executablePath, args } = commandLine(userData);
-	const { app, stdout } = await launchReadingStdout({
+	const { app, stdout, output } = await launchReadingStdout({
 		executablePath,
 		args,
 		env: environment(root, extra) as Record<string, string>,
 	});
-	running.add(app);
+	const backendPids = () =>
+		[...stdout().matchAll(LISTENING)].map((match) => Number(match[1]));
+	running.set(app, { root, backendPids, output });
 	app.on("close", () => running.delete(app));
 	const page = await app.firstWindow();
-	return {
-		app,
-		page,
-		root,
-		userData,
-		backendPids: () =>
-			[...stdout().matchAll(LISTENING)].map((match) => Number(match[1])),
-	};
+	return { app, page, root, userData, backendPids, output };
+}
+
+/** Runs while a failed test's app is still up, so a hung backend can still be read, and
+ * before `afterEach` deletes the root and its `logs/`. Where py-spy is on the PATH, as
+ * desktop.yml puts it on Windows, it dumps each backend's Python stacks. */
+function keepEvidence(evidence: Evidence, folder: string) {
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(path.join(folder, "output.txt"), evidence.output());
+	const logs = path.join(evidence.root, "logs");
+	if (existsSync(logs)) {
+		cpSync(logs, path.join(folder, "logs"), { recursive: true });
+	}
+	for (const pid of evidence.backendPids()) {
+		const dump = spawnSync(
+			"py-spy",
+			["dump", "--locals", "--pid", String(pid)],
+			{ encoding: "utf8", timeout: 60_000 },
+		);
+		writeFileSync(
+			path.join(folder, `py-spy-${pid}.txt`),
+			dump.error === undefined
+				? `${dump.stdout}${dump.stderr}`
+				: String(dump.error),
+		);
+	}
 }
 
 /** The backend can be listening before `_electron.launch` returns, and Playwright reads
@@ -161,15 +192,22 @@ async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
  * `child_process` module Playwright looks `spawn` up on at each call. */
 async function launchReadingStdout(
 	options: Parameters<typeof _electron.launch>[0],
-): Promise<{ app: ElectronApplication; stdout(): string }> {
+): Promise<{ app: ElectronApplication; stdout(): string; output(): string }> {
+	const stdouts = new Map<ChildProcess, string>();
 	const outputs = new Map<ChildProcess, string>();
+	const append =
+		(into: Map<ChildProcess, string>, child: ChildProcess) =>
+		(chunk: Buffer) => {
+			into.set(child, (into.get(child) ?? "") + chunk.toString("utf8"));
+		};
 	const original = childProcess.spawn;
 	childProcess.spawn = ((...args: Parameters<typeof original>) => {
 		const child = original(...args);
+		stdouts.set(child, "");
 		outputs.set(child, "");
-		child.stdout?.on("data", (chunk: Buffer) => {
-			outputs.set(child, (outputs.get(child) ?? "") + chunk.toString("utf8"));
-		});
+		child.stdout?.on("data", append(stdouts, child));
+		child.stdout?.on("data", append(outputs, child));
+		child.stderr?.on("data", append(outputs, child));
 		return child;
 	}) as typeof original;
 	let app: ElectronApplication;
@@ -178,13 +216,17 @@ async function launchReadingStdout(
 	} finally {
 		childProcess.spawn = original;
 	}
-	if (!outputs.has(app.process())) {
+	if (!stdouts.has(app.process())) {
 		await app.close();
 		throw new Error(
 			"Playwright no longer spawns the app through child_process",
 		);
 	}
-	return { app, stdout: () => outputs.get(app.process()) ?? "" };
+	return {
+		app,
+		stdout: () => stdouts.get(app.process()) ?? "",
+		output: () => outputs.get(app.process()) ?? "",
+	};
 }
 
 async function expectProjectsPage(page: Page) {
