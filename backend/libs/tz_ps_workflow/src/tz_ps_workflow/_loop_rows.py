@@ -15,6 +15,7 @@ from tz_ps_workflow._engine import (
     get_active_report,
     get_active_stop,
     set_pass_key,
+    validate_run_not_cancelled,
 )
 from tz_ps_workflow._progress_logs import log_pass_ended, log_pass_started
 from tz_ps_workflow._run_report import RunReport
@@ -45,7 +46,7 @@ class LoopRows:
         """A loop inside this one that reaches its limit ends this one as not converged too."""
         with _record_error_end(self.report, self.key, self.report.record_step_ended):
             yield
-        self.stop.validate_not_stop(self.key)
+        self._validate_not_stop(self.key)
 
     @contextmanager
     def record_pass(self, pass_number: int, item: JsonValue) -> Iterator[None]:
@@ -60,6 +61,11 @@ class LoopRows:
                 _record_pass_end(self.report, row_key),
             ):
                 yield
+        self._validate_not_stop(row_key)
+
+    def _validate_not_stop(self, row_key: str) -> None:
+        if self.stop.is_stop(row_key):
+            validate_run_not_cancelled(self.report)
         self.stop.validate_not_stop(row_key)
 
 

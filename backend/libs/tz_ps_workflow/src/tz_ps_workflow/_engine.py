@@ -126,8 +126,13 @@ class _ActiveRun:
             raise StepExitedError(message) from error
         self._record_step_ended(step_key, output)
         await write_end()
-        self.stop.validate_not_stop(step_key)
+        await self._validate_not_stop(step_key)
         return self.outputs.normalise_output(step_key, output)
+
+    async def _validate_not_stop(self, step_key: str) -> None:
+        if self.stop.is_stop(step_key):
+            await asyncio.to_thread(validate_run_not_cancelled, self.report)
+        self.stop.validate_not_stop(step_key)
 
     async def _validate_not_cancelled(self, step_key: str) -> None:
         """A step that runs when the cancel comes, such as a solve, runs to its end and keeps
@@ -287,6 +292,13 @@ def get_active_stop(caller: str) -> RunStop:
     return _get_active_run(caller).stop
 
 
+def validate_run_not_cancelled(report: RunReport) -> None:
+    """Called at the end of the run and after the row that it stops after, because a cancel
+    that comes during the last step meets no check before a next step."""
+    if report.is_cancel_requested():
+        raise RunCancelledError("the run was cancelled before its end")
+
+
 def run_module_function[T](
     function: Callable[..., T], /, *arguments: object, **keywords: object
 ) -> T:
@@ -369,8 +381,7 @@ async def _run_module(run: EngineRun) -> WorkflowRunState:
     try:
         await asyncio.to_thread(run.report.record_run_started)
         await asyncio.to_thread(run_module_function, run.module.entry, **run.values)
-        if await asyncio.to_thread(run.report.is_cancel_requested):
-            raise RunCancelledError("the run was cancelled before its end")
+        await asyncio.to_thread(validate_run_not_cancelled, run.report)
     except StepNotRecordedError:
         raise
     except PassLimitReachedError as reached:

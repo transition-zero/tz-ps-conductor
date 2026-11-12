@@ -18,8 +18,11 @@ class RunStop:
 
     step_key: str | None
 
+    def is_stop(self, ended_key: str) -> bool:
+        return ended_key == self.step_key
+
     def validate_not_stop(self, ended_key: str) -> None:
-        if ended_key == self.step_key:
+        if self.is_stop(ended_key):
             raise RunStoppedError(f"the run stopped after {ended_key!r}")
 
     def validate_pass_count(self, loop_key: str, pass_count: int) -> None:
