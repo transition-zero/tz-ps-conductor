@@ -14,9 +14,9 @@ from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME
 from tz_ps_files_calliope import CalliopeNetCDF
 from tz_ps_files_calliope.calliope_model import build_calliope_model
 from tz_ps_files_calliope.custom_constraints import (
+    build_compiled_constraints,
     build_constraint_data,
     build_constraint_math,
-    compile_constraints,
 )
 from tz_ps_files_calliope.loader import load_calliope_model
 from tz_ps_models import CustomConstraint, FailureReason, NetworkModel
@@ -44,7 +44,7 @@ def _load_national_scale(*constraints: CustomConstraint) -> NetworkModel:
 def _build_as_a_solve_builds(
     model: NetworkModel, build_series_frames: BuildSeriesFrames
 ) -> xr.Dataset:
-    compiled = compile_constraints(model)
+    compiled = build_compiled_constraints(model)
     exported = build_model_definition(
         model,
         build_series_frames(model),
