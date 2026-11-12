@@ -282,7 +282,6 @@ function ImportSheet({
 		() => (parsed === undefined ? {} : matchColumns(parsed, time)),
 		[parsed, time, matchColumns],
 	);
-	const matched = columns.filter((index) => auto[index] !== NOT_IMPORTED);
 
 	const mappedKey = columns
 		.filter((index) => targets[index] !== NOT_IMPORTED)
@@ -372,6 +371,11 @@ function ImportSheet({
 	const replaced = ready.filter(({ replaces }) => replaces).length;
 	const added = ready.length - replaced;
 	const skipped = columns.length - mapped.length;
+	const matched = new Set(
+		mapped
+			.filter((index) => rows.get(index)?.kind !== "refused")
+			.map((index) => targets[index]),
+	).size;
 	const reached = new Set(
 		Object.values(targets).filter((target) => target !== NOT_IMPORTED),
 	);
@@ -509,8 +513,8 @@ function ImportSheet({
 							</FieldControl>
 						</Field>
 						<p className="text-muted-foreground text-sm">
-							{formatCount(matched.length)} of{" "}
-							{plural(columns.length, "column")} matched
+							{formatCount(matched)} of {plural(columns.length, "column")}{" "}
+							matched
 						</p>
 					</div>
 					{overCap && (

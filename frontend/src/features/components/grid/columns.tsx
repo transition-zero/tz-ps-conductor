@@ -65,6 +65,8 @@ export interface ViewContext {
 	// Output constants by component name, then attribute, for a grid whose rows hold
 	// inputs only. Where it is given, an output field reads from it and no row holds one.
 	outputs?: Readonly<Record<string, Readonly<Record<string, number>>>>;
+	// Field name -> a note for its column header's tooltip.
+	headerNotes?: Readonly<Record<string, string>>;
 }
 
 export interface GridContext extends ViewContext, EditContext {
@@ -730,6 +732,7 @@ export function componentColumns(
 				colId: field.name,
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
+				headerHint: context.headerNotes?.[field.name],
 				...(held === 0
 					? {}
 					: {
