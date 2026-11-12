@@ -99,6 +99,18 @@ class _ActiveRun:
             )
             return running.result()
 
+    def record_output_from_module(self, row_key: str, output: object) -> None:
+        """Called on the thread that runs the generated module, as each pass and each loop ends,
+        before a later step can change ``output`` in place."""
+        running = asyncio.run_coroutine_threadsafe(self._record_output(row_key, output), self.loop)
+        running.result()
+
+    async def _record_output(self, row_key: str, output: object) -> None:
+        """A replay answers the record and writes nothing, and the engine goes on with the output
+        that the replay of the pass or the loop gave."""
+        write = functools.partial(self.outputs.write_output, row_key, output)
+        await asyncio.to_thread(self.recorder.run_step, row_key, write)
+
     async def _run_step(self, invocation: StepInvocation, step_key: str) -> object:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
         shows a long step as running."""
@@ -290,6 +302,10 @@ def get_active_outputs(caller: str) -> StepOutputs:
 
 def get_active_stop(caller: str) -> RunStop:
     return _get_active_run(caller).stop
+
+
+def get_active_output_recorder(caller: str) -> Callable[[str, object], None]:
+    return _get_active_run(caller).record_output_from_module
 
 
 def validate_run_not_cancelled(report: RunReport) -> None:

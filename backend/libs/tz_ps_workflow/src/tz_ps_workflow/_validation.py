@@ -44,17 +44,18 @@ def validate_graph(graph: WorkflowGraph) -> None:
 
 @dataclass(frozen=True)
 class LoopTypes:
-    """By the id of each loop, the type that it passes from pass to pass, and for a loop over a
-    list, the type of one item."""
+    """By the id of each loop, the type that it passes from pass to pass, the type that it
+    gives, and for a loop over a list, the type of one item."""
 
     passed: Mapping[str, object]
+    outputs: Mapping[str, object]
     items: Mapping[str, object]
 
 
 def build_loop_types(graph: WorkflowGraph) -> LoopTypes:
     check = _GraphCheck(graph)
     check.validate()
-    return LoopTypes(check.loop_types, check.item_types)
+    return LoopTypes(check.loop_types, check.loop_outputs, check.item_types)
 
 
 def build_received_frameworks(graph: WorkflowGraph) -> dict[str, ReceivedFrameworks]:
@@ -69,6 +70,7 @@ class _GraphCheck:
     def __init__(self, graph: WorkflowGraph) -> None:
         self._graph = graph
         self.loop_types: dict[str, object] = {}
+        self.loop_outputs: dict[str, object] = {}
         self.item_types: dict[str, object] = {}
         self.received_frameworks: dict[str, ReceivedFrameworks] = {}
 
@@ -122,7 +124,9 @@ class _GraphCheck:
         loop_check = _LoopCheck(step.step_id, start, _list_recorded_step_ids(step))
         last = self._validate_body(scope.build_body_scope(start, None), step, loop_check)
         loop_check.validate_last(last)
-        return _build_loop_output(step, start)
+        output = _build_loop_output(step, start)
+        self.loop_outputs[step.step_id] = output.value_type
+        return output
 
     def _validate_for_each_step(self, scope: Scope, step: ForEachStep) -> TypedValue:
         """A pass gives the output of its last step, and the loop gives the last pass's."""
@@ -131,6 +135,7 @@ class _GraphCheck:
         validate_writable_type(start.value_type, place)
         item = _get_item(scope, step)
         self.loop_types[step.step_id] = start.value_type
+        self.loop_outputs[step.step_id] = start.value_type
         self.item_types[step.step_id] = item.value_type
         last = self._validate_block(scope.build_body_scope(start, item), step.steps, start)
         _LoopCheck(step.step_id, start, frozenset()).validate_last(last)

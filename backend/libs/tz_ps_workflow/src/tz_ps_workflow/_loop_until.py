@@ -76,6 +76,7 @@ class _Loop[T]:
         for pass_number in range(1, max_passes + 1):
             with self.rows.record_pass(pass_number, None):
                 answer = self.call_pass(answer.value, pass_number)
+                self.rows.record_pass_output(pass_number, answer.value)
             if isinstance(answer, Finished):
                 return answer
         return answer
@@ -93,9 +94,13 @@ def _build_loop_output[T](
     loop: _Loop[T], ended: Finished[T] | NextPass[T], on_limit: OnLimit
 ) -> T | LoopResult[T]:
     if isinstance(ended, Finished):
+        output = ended.value if on_limit is OnLimit.STOP else LoopResult(ended.value, True)
+        loop.rows.record_loop_output(output)
         loop.rows.record_succeeded()
-        return ended.value if on_limit is OnLimit.STOP else LoopResult(ended.value, True)
+        return output
     if on_limit is OnLimit.STOP:
         raise PassLimitReachedError(f"the loop {loop.rows.key!r} reached its pass limit")
+    not_converged = LoopResult(ended.value, False)
+    loop.rows.record_loop_output(not_converged)
     loop.rows.record_not_converged()
-    return LoopResult(ended.value, False)
+    return not_converged

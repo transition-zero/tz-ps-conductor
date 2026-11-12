@@ -29,6 +29,7 @@ def for_each[T, I](
         _validate_items(loop.rows.key, items)
         loop.rows.validate_pass_count(len(items))
         output = loop.run_passes(start, items)
+        loop.rows.record_loop_output(output)
         loop.rows.record_succeeded()
         return output
 
@@ -55,6 +56,7 @@ class _ForEachLoop[T]:
         for pass_number, item in enumerate(items, start=1):
             with self.rows.record_pass(pass_number, stored_items[pass_number]):
                 output = run_module_function(self.pass_function, output, item, **self.variables)
+                self.rows.record_pass_output(pass_number, output)
         return output
 
 

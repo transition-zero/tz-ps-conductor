@@ -12,6 +12,7 @@ from tz_ps_workflow._engine import (
     PassLimitReachedError,
     RunCancelledError,
     build_step_key,
+    get_active_output_recorder,
     get_active_report,
     get_active_stop,
     set_pass_key,
@@ -25,9 +26,12 @@ from tz_ps_workflow._step_keys import build_pass_row_key
 
 @dataclass(frozen=True)
 class LoopRows:
+    """``record_output`` keeps the output of a row by its key."""
+
     key: str
     report: RunReport
     stop: RunStop
+    record_output: Callable[[str, object], None]
 
     def record_started(self) -> None:
         self.report.record_step_started(self.key)
@@ -37,6 +41,12 @@ class LoopRows:
 
     def record_not_converged(self) -> None:
         self.report.record_step_ended(self.key, StepStatus.NOT_CONVERGED)
+
+    def record_loop_output(self, output: object) -> None:
+        self.record_output(self.key, output)
+
+    def record_pass_output(self, pass_number: int, output: object) -> None:
+        self.record_output(build_pass_row_key(self.key, pass_number), output)
 
     def validate_pass_count(self, pass_count: int) -> None:
         self.stop.validate_pass_count(self.key, pass_count)
@@ -72,7 +82,12 @@ class LoopRows:
 def build_loop_rows(loop_id: str) -> LoopRows:
     """Raises StepOutsideRunError outside a run."""
     caller = f"the loop {loop_id!r}"
-    return LoopRows(build_step_key(loop_id), get_active_report(caller), get_active_stop(caller))
+    return LoopRows(
+        build_step_key(loop_id),
+        get_active_report(caller),
+        get_active_stop(caller),
+        get_active_output_recorder(caller),
+    )
 
 
 @contextmanager
