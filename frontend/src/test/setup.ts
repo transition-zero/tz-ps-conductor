@@ -11,7 +11,11 @@ import { closeImportNetworks } from "#/features/networks/import-networks-opener"
 import { registerGridModules } from "#/lib/data-grid";
 import { configureGridForTests } from "#/lib/data-grid/testing";
 import { forgetDrawnPaths, installCanvas } from "./canvas";
-import { clearIndexedDb, installIndexedDb } from "./indexed-db";
+import {
+	clearIndexedDb,
+	installIndexedDb,
+	releaseIndexedDbWrites,
+} from "./indexed-db";
 import { server } from "./server";
 
 // jsdom lacks these. The sidebar and the theme provider read matchMedia, the resizable
@@ -74,6 +78,7 @@ afterEach(async () => {
 	forgetDrawnPaths();
 	server.resetHandlers();
 	localStorage.clear();
+	releaseIndexedDbWrites();
 	await draftsSettled();
 	clearIndexedDb();
 	forgetLoadedDrafts();

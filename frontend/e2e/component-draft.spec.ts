@@ -269,6 +269,67 @@ test("Discard empties the draft and puts the saved values back", async ({
 	await expect(draftBar(page)).toBeHidden();
 });
 
+// A transaction of the page's own on the drafts store, which holds back the draft's
+// writes, as a slow disk does, until the returned release.
+async function holdDraftStore(page: Page): Promise<() => Promise<void>> {
+	await page.evaluate(
+		() =>
+			new Promise<void>((resolve, reject) => {
+				const holder = window as unknown as { releaseDrafts?: boolean };
+				holder.releaseDrafts = false;
+				const open = indexedDB.open("composer");
+				open.onerror = () => reject(open.error);
+				open.onsuccess = () => {
+					const store = open.result
+						.transaction("drafts", "readwrite")
+						.objectStore("drafts");
+					const spin = () => {
+						if (!holder.releaseDrafts) {
+							store.count().onsuccess = spin;
+						}
+					};
+					spin();
+					resolve();
+				};
+			}),
+	);
+	return async () => {
+		await page.evaluate(() => {
+			(window as unknown as { releaseDrafts?: boolean }).releaseDrafts = true;
+		});
+	};
+}
+
+test("Discard waits for the stored draft to empty, so a reload after it shows the saved values", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const { project, network } = await iberia(request, {
+		project: uniqueName(testInfo, "Iberia"),
+		network: "Iberia 2030",
+	});
+	await page.goto(componentsUrl(project, network, "generators"));
+	await editCell(page, "es-gas", "p_nom", "27000");
+	await expect(draftBar(page)).toContainText("1 unsaved change");
+	await draftBar(page).getByRole("button", { name: "Discard" }).click();
+	const dialog = page.getByRole("alertdialog", { name: "Discard the draft?" });
+	const release = await holdDraftStore(page);
+
+	// Act
+	await dialog.getByRole("button", { name: "Discard changes" }).click();
+	await expect(
+		dialog.getByRole("button", { name: "Keep editing" }),
+	).toBeDisabled();
+	await release();
+	await expect(draftBar(page)).toBeHidden();
+	await page.reload();
+
+	// Assert
+	await expect(cell(page, "es-gas", "p_nom")).toHaveText("26,000");
+	await expect(draftBar(page)).toBeHidden();
+});
+
 test("Edit opens the compact sheet, and Apply to draft writes each changed field", async ({
 	page,
 	request,

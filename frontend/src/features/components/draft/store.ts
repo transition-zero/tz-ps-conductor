@@ -59,6 +59,8 @@ let warnedLarge = false;
 let generation = 0;
 // Writes that wait for the stored draft to be read before they join the queue.
 const waiting = new Set<Promise<unknown>>();
+// Every write not yet stored or refused; leaving the page asks first while one is.
+const unsettled = new Set<Promise<boolean>>();
 // Reads queue behind writes, so a page loaded after an edit reads the edit.
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -265,16 +267,21 @@ function setStamp(key: string, stamp: string | undefined) {
 	}
 }
 
+// A write `shownWhenStored` leaves the draft as it was on screen until it settles, so
+// nothing shows a change a reload would undo.
 function store(
 	key: string,
 	record: DraftRecord | undefined,
 	next: Change,
+	shownWhenStored: boolean,
 ): Promise<boolean> {
 	const held = loaded.get(key)?.record;
-	loaded.set(key, { record });
 	const count = (writes.get(key) ?? 0) + 1;
 	writes.set(key, count);
-	notify();
+	if (!shownWhenStored) {
+		loaded.set(key, { record });
+		notify();
+	}
 	warnIfLarge(record);
 	stamped += 1;
 	const stamp = `${Math.random().toString(36).slice(2)}.${stamped}`;
@@ -327,7 +334,7 @@ function store(
 		() => {
 			unstored.delete(key);
 			setStamp(key, written === undefined ? undefined : stamp);
-			if (behind.has(key) && writes.get(key) === count) {
+			if ((behind.has(key) || shownWhenStored) && writes.get(key) === count) {
 				behind.delete(key);
 				loaded.set(key, { record: written });
 				bump(key);
@@ -339,6 +346,11 @@ function store(
 		() => {
 			unstored.add(key);
 			warnUnstored();
+			if (shownWhenStored && writes.get(key) === count) {
+				loaded.set(key, { record });
+				bump(key);
+				notify();
+			}
 			return false;
 		},
 	);
@@ -350,20 +362,42 @@ function change(
 	key: string,
 	next: Change,
 	isComponentWrite: boolean,
+	shownWhenStored = false,
 ): Promise<boolean> {
 	const apply = () => {
 		if (isComponentWrite) {
 			bump(key);
 		}
-		return store(key, next(loaded.get(key)?.record), next);
+		return store(key, next(loaded.get(key)?.record), next, shownWhenStored);
 	};
 	if (loaded.has(key)) {
-		return apply();
+		return holdUnload(apply());
 	}
 	const deferred = load(key).then(apply);
 	waiting.add(deferred);
 	void deferred.finally(() => waiting.delete(deferred));
-	return deferred;
+	return holdUnload(deferred);
+}
+
+function askBeforeUnload(event: BeforeUnloadEvent) {
+	event.preventDefault();
+	// Browsers that ignore preventDefault here ask only when returnValue is set.
+	event.returnValue = "";
+}
+
+function holdUnload(write: Promise<boolean>): Promise<boolean> {
+	if (unsettled.size === 0) {
+		window.addEventListener("beforeunload", askBeforeUnload);
+	}
+	unsettled.add(write);
+	const settle = () => {
+		unsettled.delete(write);
+		if (unsettled.size === 0) {
+			window.removeEventListener("beforeunload", askBeforeUnload);
+		}
+	};
+	void write.then(settle, settle);
+	return write;
 }
 
 function onMessage(event: MessageEvent) {
@@ -593,6 +627,14 @@ export function writeDraftRecord(
 	change(draftKey(project, network), () => record, true);
 }
 
+// Resolves once the emptied draft is stored, or refused, to whether it was stored.
+export function discardDraft(
+	project: string,
+	network: string,
+): Promise<boolean> {
+	return change(draftKey(project, network), () => undefined, true, true);
+}
+
 export function clearSaved(
 	project: string,
 	network: string,
@@ -685,9 +727,9 @@ export function editSeriesDraft(
 // Resolves once every write begun so far has been stored or refused.
 export async function draftsSettled(): Promise<void> {
 	let settled: Promise<unknown> | undefined;
-	while (settled !== queue || waiting.size > 0) {
+	while (settled !== queue || waiting.size > 0 || unsettled.size > 0) {
 		settled = queue;
-		await Promise.all([queue, ...waiting]);
+		await Promise.all([queue, ...waiting, ...unsettled]);
 	}
 }
 

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { changedSeries } from "#/features/series/series-draft";
 import { plural } from "#/lib/format-number";
 import {
@@ -19,7 +20,7 @@ import {
 } from "./change-list";
 import { entryId } from "./draft/draft";
 import { type DraftRecord, seriesPart } from "./draft/record";
-import { writeDraftRecord } from "./draft/store";
+import { discardDraft } from "./draft/store";
 import type { TypeNames } from "./type-label";
 
 function lostLabel(changes: number, series: number): string {
@@ -47,8 +48,22 @@ export function DiscardDraftDialog({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const series = changedSeries(seriesPart(draft));
+	const [discarding, setDiscarding] = useState(false);
+	const discard = async () => {
+		setDiscarding(true);
+		// Stored or refused, the draft is then empty, and its host closes this dialog.
+		await discardDraft(project, network);
+		setDiscarding(false);
+	};
 	return (
-		<AlertDialog open={open} onOpenChange={onOpenChange}>
+		<AlertDialog
+			open={open}
+			onOpenChange={(next) => {
+				if (!discarding) {
+					onOpenChange(next);
+				}
+			}}
+		>
 			<AlertDialogContent className="data-[size=default]:sm:max-w-xl">
 				<AlertDialogHeader>
 					<AlertDialogTitle>Discard the draft?</AlertDialogTitle>
@@ -82,10 +97,13 @@ export function DiscardDraftDialog({
 					/>
 				)}
 				<AlertDialogFooter>
-					<AlertDialogCancel>Keep editing</AlertDialogCancel>
+					<AlertDialogCancel disabled={discarding}>
+						Keep editing
+					</AlertDialogCancel>
 					<AlertDialogAction
 						variant="destructive"
-						onClick={() => writeDraftRecord(project, network, undefined)}
+						disabled={discarding}
+						onClick={() => void discard()}
 					>
 						Discard changes
 					</AlertDialogAction>

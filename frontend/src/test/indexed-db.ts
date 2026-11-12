@@ -26,6 +26,8 @@ let epoch = 0;
 let held: (() => void)[] | undefined;
 // While set, a read answers only after it resolves.
 let readGate: Promise<void> | undefined;
+// While set, a put or delete answers only after it resolves.
+let writeGate: Promise<void> | undefined;
 
 // A transaction commits once its last request has answered, as a browser's does once
 // no request is left to make another.
@@ -194,6 +196,7 @@ function connect(named: Named) {
 											return key;
 										},
 										writes.abort,
+										writeGate,
 									),
 						delete: (key: IDBValidKey) =>
 							writes.refuse
@@ -206,6 +209,7 @@ function connect(named: Named) {
 											}
 										},
 										writes.abort,
+										writeGate,
 									),
 					};
 				},
@@ -328,6 +332,25 @@ export function holdIndexedDbReads(): () => void {
 		};
 	});
 	return release;
+}
+
+let releaseWrites = () => {};
+
+// Holds every put and delete back until the returned release is called, or the reset
+// after the test calls `releaseIndexedDbWrites`.
+export function holdIndexedDbWrites(): () => void {
+	writeGate = new Promise<void>((resolve) => {
+		releaseWrites = () => {
+			writeGate = undefined;
+			releaseWrites = () => {};
+			resolve();
+		};
+	});
+	return releaseWrites;
+}
+
+export function releaseIndexedDbWrites(): void {
+	releaseWrites();
 }
 
 export function refuseIndexedDbWrites(): void {
