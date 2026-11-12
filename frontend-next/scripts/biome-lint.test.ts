@@ -250,6 +250,21 @@ test.each([
 		`import { memo } from "react";\nexport const X = memo(() => <button type="button" aria-label="Close" />);`,
 	],
 	[
+		"a bare render through the test helper",
+		"src/features/x.test.tsx",
+		`import { render as bare } from "@/test/render";\nexport const x = bare;`,
+	],
+	[
+		"a relative dynamic import",
+		"src/features/x.ts",
+		`export const x = () => import("../components/y");`,
+	],
+	[
+		"a dynamic devtools import",
+		"src/routes/__root.tsx",
+		`export const x = () => import("@tanstack/react-devtools");`,
+	],
+	[
 		"a physical class in a concatenation",
 		"src/features/x.tsx",
 		`export const X = () => <div className={"ml-2" + " hidden"} />;`,
@@ -258,6 +273,16 @@ test.each([
 		"a physical class in a cn call that is concatenated",
 		"src/features/x.tsx",
 		`import { cn } from "@/lib/utils";\nexport const X = ({ x }: { x: string }) => <div className={cn("ml-2") + x} />;`,
+	],
+	[
+		"a physical class in a cn call with more than one argument",
+		"src/features/x.tsx",
+		`import { cn } from "@/lib/utils";\nexport const X = ({ x }: { x: string }) => <div className={cn("text-sm ml-2", x)} />;`,
+	],
+	[
+		"a physical class in a cva call with variants",
+		"src/features/x.ts",
+		`import { cva } from "class-variance-authority";\nexport const x = cva("pl-2", { variants: {} });`,
 	],
 	[
 		"an untagged template in a placeholder",
@@ -317,6 +342,11 @@ test.each([
 		"a plural in a title",
 		"src/features/x.tsx",
 		`import { plural } from "@lingui/core/macro";\nimport { useLingui } from "@lingui/react/macro";\nexport const X = ({ n }: { n: number }) => {\n\tconst { t } = useLingui();\n\treturn <p title={t\`\${plural(n, { one: "# run", other: "# runs" })}\`} />;\n};`,
+	],
+	[
+		"a property read inside a translated title",
+		"src/features/x.tsx",
+		`import { useLingui } from "@lingui/react/macro";\nexport const X = ({ project }: { project: Record<string, string> }) => {\n\tconst { t } = useLingui();\n\treturn <p title={t\`Open \${project["display name"]}\`} />;\n};`,
 	],
 	[
 		"a state compared in an aria-label",

@@ -14,6 +14,9 @@ JsxAttribute(name=$name, initializer=$value) where {
 	$value <: contains or { JsxString(), JsStringLiteralExpression(), JsTemplateExpression(tag=.) } as $text,
 	$text <: not r"[\"'`]{2}",
 	$text <: not within or { `$_ === $_`, `$_ !== $_`, `$_ == $_`, `$_ != $_` },
-	$text <: not within JsCallExpression(callee=r"(?:t|plural|select|selectOrdinal|msg|defineMessage)"),
+	$text <: not within or {
+		JsCallExpression(callee=r"(?:t|plural|select|selectOrdinal|msg|defineMessage)"),
+		JsTemplateExpression(tag=r"(?:t|msg|defineMessage)")
+	},
 	register_diagnostic(span=$text, message="Pass this text through Lingui: t`…` from useLingui().")
 }

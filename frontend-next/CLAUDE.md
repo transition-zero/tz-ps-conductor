@@ -41,8 +41,7 @@ a `biome-ignore` states its reason.
   defaults or global handlers unless something concrete demands it.
 - Add a package only when the platform or an installed one cannot do it in a few lines;
   say why in the PR. Dependabot does not watch this tree: upgrade by hand.
-- **Layers:** `routes -> features -> { components -> ui, sdk }`, each enforced in
-  `biome.json`. A new directory under `src/` is not a layer until it has an override.
+- **A new directory under `src/` is not a layer until it has an override in `biome.json`.**
 - **A ban that holds everywhere is a plugin in `lint/`,** not a `noRestrictedImports`
   entry: an override replaces the top-level list, so the entry would need a copy in
   every override. `noRestrictedImports` holds only a layer's own bans. Biome bans no
@@ -137,7 +136,6 @@ The spec is `docs/specs/2026-11-06-frontend-next-i18n-design.md`.
 - **The TanStack devtools are opt-in:** `VITE_TANSTACK_DEVTOOLS=true` in `.env.local`.
   Never `@tanstack/devtools-vite`: its dev server takes unauthenticated install commands.
 - The pre-commit hook runs `biome check --write` through `pnpm exec`: `pnpm install` first.
-- Node is `engines.node` (`>=24`) here and `lts/*` in CI.
 
 ## Pull requests
 

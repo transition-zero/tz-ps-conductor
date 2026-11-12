@@ -8,6 +8,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { gridTheme } from "@/components/data-grid/theme";
 import {
 	renderWithQuery as render,
+	// biome-ignore lint/plugin: the locale test supplies its own I18nProvider.
 	render as renderBare,
 	screen,
 	userEvent,
