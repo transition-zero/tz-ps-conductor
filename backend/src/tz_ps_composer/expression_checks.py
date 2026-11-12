@@ -25,7 +25,7 @@ from tz_ps_models import (
     ProblemSeverity,
     QuantityMatchCount,
 )
-from tz_ps_models.expressions import ConstraintLookup, ValueLookup
+from tz_ps_models.expressions import ConstraintLookup
 
 logger = logging.getLogger(__name__)
 
@@ -79,15 +79,17 @@ def list_derived_value_problems(
     model: NetworkModel, derived_values: Sequence[DerivedValue]
 ) -> list[ConstraintProblem]:
     """Every problem of ``derived_values`` on ``model``, warnings included, raising nothing
-    for a problem."""
+    for a problem. A message names the framework as it registers itself, not as the network
+    spells it."""
     if not derived_values:
         return []
-    lookup = _find_value_lookup(model)
-    if lookup is None:
+    if not Framework.is_registered(model.framework_name):
         return tz_ps_expressions.list_derived_syntax_problems(derived_values, model.framework_name)
-    return tz_ps_expressions.list_derived_value_problems(
-        derived_values, lookup, model.framework_name
-    )
+    framework = model.framework
+    lookup = framework.find_value_lookup(model)
+    if lookup is None:
+        return tz_ps_expressions.list_derived_syntax_problems(derived_values, framework.name)
+    return tz_ps_expressions.list_derived_value_problems(derived_values, lookup, framework.name)
 
 
 def remove_refused_constraints(model: NetworkModel) -> None:
@@ -127,12 +129,6 @@ def _find_constraint_lookup(model: NetworkModel) -> ConstraintLookup | None:
     if not framework.supports_constraints:
         raise ConstraintsNotSupportedError(framework.name)
     return framework.find_constraint_lookup(model)
-
-
-def _find_value_lookup(model: NetworkModel) -> ValueLookup | None:
-    if not Framework.is_registered(model.framework_name):
-        return None
-    return model.framework.find_value_lookup(model)
 
 
 def _list_errors(problems: Sequence[ConstraintProblem]) -> list[ConstraintProblem]:
