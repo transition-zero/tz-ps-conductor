@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { getImport } from "@tz-ps-composer/sdk/generated/imports/imports";
+import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { nameInUse, nextNewName } from "#/features/forms/names";
@@ -23,21 +24,48 @@ declare module "@tanstack/react-router" {
 
 const DEFAULT_FRAMEWORK = "pypsa";
 
-export function fileProblem(file: File | undefined): string | undefined {
+export const CANNOT_IMPORT = "This server cannot import network files.";
+
+export function fileProblem(
+	file: File | undefined,
+	formats: readonly NetworkFileFormat[],
+): string | undefined {
+	if (formats.length === 0) {
+		return CANNOT_IMPORT;
+	}
 	if (file === undefined) {
-		return "Choose a .nc file";
+		return `Choose a ${extensionWords(formats)} file`;
 	}
-	if (!file.name.toLowerCase().endsWith(".nc")) {
-		return `${file.name} is not a .nc file.`;
+	if (formatsOf(file, formats).length === 0) {
+		return `${file.name} is not a ${extensionWords(formats)} file.`;
 	}
+	return sizeProblem(file);
+}
+
+export function sizeProblem(file: File): string | undefined {
 	return file.size > MAX_IMPORT_BYTES
 		? "The file is larger than 1 GiB, the most the server takes."
 		: undefined;
 }
 
-// The one format each framework's upload had before the dialogs offered a format.
-export function netcdfFormat(framework: string): string {
-	return `${framework.toLowerCase()}-netcdf`;
+export function formatsOf(
+	file: File,
+	formats: readonly NetworkFileFormat[],
+): NetworkFileFormat[] {
+	const name = file.name.toLowerCase();
+	return formats.filter((format) =>
+		name.endsWith(format.file_extension.toLowerCase()),
+	);
+}
+
+export function fileExtensions(
+	formats: readonly NetworkFileFormat[],
+): string[] {
+	return [...new Set(formats.map((format) => format.file_extension))];
+}
+
+export function extensionWords(formats: readonly NetworkFileFormat[]): string {
+	return fileExtensions(formats).join(" or ");
 }
 
 export function preselectFramework(
@@ -48,6 +76,17 @@ export function preselectFramework(
 		frameworks.find((name) => name.toLowerCase() === DEFAULT_FRAMEWORK) ??
 		fallback
 	);
+}
+
+export function preselectFormat(
+	formats: readonly NetworkFileFormat[],
+): string | undefined {
+	const fallback = formats.length === 1 ? formats[0] : undefined;
+	return (
+		formats.find(
+			(format) => format.framework.toLowerCase() === DEFAULT_FRAMEWORK,
+		) ?? fallback
+	)?.format;
 }
 
 export async function freshNetworkNames(

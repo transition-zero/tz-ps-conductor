@@ -1,3 +1,4 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
 import {
@@ -5,14 +6,13 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworksMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
 import { getGetRunMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { directory, drop, fakeFile } from "#/test/drop";
 import {
-	framework,
-	frameworkPage,
+	capabilitiesWithFormats,
+	fileFormat,
 	network,
 	networkImport,
 	networkPage,
@@ -173,7 +173,7 @@ test.each([
 	{
 		what: "a .csv file",
 		file: () => fakeFile("notes.csv"),
-		reason: "It is not a .nc file.",
+		reason: "notes.csv is not a .nc file.",
 	},
 	{
 		what: "a file larger than 1 GiB",
@@ -232,8 +232,8 @@ test("a .nc dropped on the Projects list asks for a project, then imports into t
 	fireEvent.dragEnter(document.body, { dataTransfer });
 
 	// Assert
-	expect(screen.getByText(/^Drop .nc files/)).toHaveTextContent(
-		"Drop .nc files or a folder to import them as new networks in a project you choose",
+	expect(screen.getByText(/^Drop network files/)).toHaveTextContent(
+		"Drop network files or a folder to import them as new networks in a project you choose",
 	);
 
 	// Act
@@ -330,7 +330,7 @@ test.each(
 
 		// Assert
 		expect(screen.getByText(/^To import/)).toHaveTextContent(
-			"To import .nc files as new networks, drop them on a project page or on Projects",
+			"To import network files as new networks, drop them on a project page or on Projects",
 		);
 
 		// Act
@@ -423,12 +423,66 @@ test("a name the server refuses at the upload offers Import as the next free nam
 	expect(await screen.findByText("Imported example_3 2.")).toBeInTheDocument();
 });
 
-test("with no framework to preselect, a drop opens the New network dialog with the file loaded", async () => {
+const CALLIOPE_NETCDF = fileFormat("calliope-netcdf", {
+	framework: "Calliope",
+	title: "Calliope NetCDF",
+});
+
+test("a dropped file is sent in the one format the server imports for its extension", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(capabilitiesWithFormats([CALLIOPE_NETCDF])),
+	);
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects/Sandbox");
+
+	// Act
+	dropOnWindow(drop(fakeFile("calliope_model.nc")));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.format).toBe("calliope-netcdf");
+	await tick();
+	expect(
+		await screen.findByText("Imported calliope_model."),
+	).toBeInTheDocument();
+});
+
+test("with no format the server imports, a drop says the server cannot import files", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([
+				fileFormat("pypsa-archive", { can_import: false, can_export: true }),
+			]),
+		),
+	);
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects/Sandbox");
+
+	// Act
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+
+	// Assert
+	expect(
+		await screen.findByText("Could not import example_3.nc."),
+	).toBeInTheDocument();
+	expect(
+		screen.getByText("This server cannot import network files."),
+	).toBeInTheDocument();
+	await tick();
+	expect(sent).toEqual([]);
+});
+
+test("with no format to preselect, a drop opens the New network dialog with the file loaded", async () => {
 	// Arrange
 	const sent = arrangeUploads(succeeded("Sandbox"));
 	server.use(
-		getListFrameworksMockHandler(
-			frameworkPage([framework("Calliope"), framework("Other")]),
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([
+				CALLIOPE_NETCDF,
+				fileFormat("other-netcdf", { framework: "Other", title: "Other" }),
+			]),
 		),
 	);
 	await openShell("/projects/Sandbox");
@@ -449,7 +503,7 @@ test("with no framework to preselect, a drop opens the New network dialog with t
 	expect(sent).toEqual([]);
 });
 
-test("a file the framework cannot read offers Choose framework, which opens the dialog with the file loaded", async () => {
+test("a file the format cannot read offers Choose format, which opens the dialog with the file loaded", async () => {
 	// Arrange
 	const sent = arrangeUploads(() => ({
 		status: "failed",
@@ -465,9 +519,7 @@ test("a file the framework cannot read offers Choose framework, which opens the 
 	).toBeInTheDocument();
 
 	// Act
-	fireEvent.click(
-		await screen.findByRole("button", { name: "Choose framework" }),
-	);
+	fireEvent.click(await screen.findByRole("button", { name: "Choose format" }));
 
 	// Assert
 	const dialog = await screen.findByRole("dialog", {
@@ -535,7 +587,7 @@ test.each([
 		});
 		expect(
 			within(chooser).getByText(
-				"The .nc files go to the import list of the project you choose.",
+				"The files go to the import list of the project you choose.",
 			),
 		).toBeInTheDocument();
 

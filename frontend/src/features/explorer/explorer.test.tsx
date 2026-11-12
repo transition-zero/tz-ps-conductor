@@ -647,7 +647,7 @@ test("Import network in a project's node menu opens New network on Load a networ
 		"true",
 	);
 	expect(
-		dialog.getByText(/^Drop a NetCDF \(\.nc\) file of up to 1 GiB here/),
+		dialog.getByText(/^Drop a \.nc file of up to 1 GiB here/),
 	).toBeVisible();
 });
 
