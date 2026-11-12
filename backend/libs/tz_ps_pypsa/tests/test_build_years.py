@@ -17,6 +17,7 @@ _CAPACITY_BY_TYPE: Final = {
     "Store": "e_nom",
     "Transformer": "s_nom",
 }
+_PASSIVE_BRANCH_TYPES: Final = frozenset({"Line", "Transformer"})
 
 
 def _build_asset(component_type: str, name: str, **attributes: Any) -> dict[str, Any]:
@@ -111,7 +112,7 @@ def test_each_asset_type_retires_a_fixed_asset_and_keeps_an_asset_that_a_solve_c
     assert retired == [ComponentKey("fixed", component_type)]
 
 
-@pytest.mark.parametrize("component_type", sorted(_CAPACITY_BY_TYPE))
+@pytest.mark.parametrize("component_type", sorted(_CAPACITY_BY_TYPE.keys() - _PASSIVE_BRANCH_TYPES))
 def test_each_built_asset_is_carried_as_a_fixed_asset_of_the_capacity_that_the_solve_built(
     component_type: str,
 ) -> None:
@@ -133,6 +134,19 @@ def test_each_built_asset_is_carried_as_a_fixed_asset_of_the_capacity_that_the_s
             values={capacity: 12.5, f"{capacity}_extendable": False, "build_year": 2025},
         )
     ]
+
+
+@pytest.mark.parametrize("component_type", sorted(_PASSIVE_BRANCH_TYPES))
+def test_a_built_line_or_transformer_is_not_carried(component_type: str) -> None:
+    # Arrange
+    branch = _build_asset(component_type, "branch", s_nom_extendable=True, x=0.1)
+    solved = _build_solved_network([branch], {ComponentKey("branch", component_type): 30.0})
+
+    # Act
+    carried = _FRAMEWORK.build_carried_assets(solved, 2025)
+
+    # Assert
+    assert carried == []
 
 
 def test_an_asset_that_the_solve_did_not_build_or_could_not_build_is_not_carried() -> None:
