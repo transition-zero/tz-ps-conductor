@@ -750,7 +750,6 @@ def test_a_product_with_a_bus_price_keeps_the_price_s_weighting() -> None:
         ("Generator.p", [60.0, 20.0]),
         ("supply(Generator)", [3.0, 7.0]),
         ("Generator.p_nom_opt", [40.0, 20.0]),
-        ("supply(Generator) * supply(Generator)", [None, None]),
         ('Generator["wind"].bus.marginal_price', [34.0]),
     ],
 )

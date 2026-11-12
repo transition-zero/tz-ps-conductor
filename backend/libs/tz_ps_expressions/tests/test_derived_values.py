@@ -52,7 +52,6 @@ def _refusal_of(text: str, framework: str = "pypsa", *, has_network: bool = Fals
         "sum(supply(Generator) * Generator.bus.marginal_price)",
         "sum(supply(Generator) / Generator.p_max_pu)",
         "sum(Generator.p * Generator.p_max_pu)",
-        "sum(supply(Generator) * supply(Generator), over=components)",
         "max(supply(Generator) * supply(Generator))",
         "curtailment(Generator) - supply(Generator)",
         "count(Generator.p > 5)",

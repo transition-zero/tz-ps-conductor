@@ -179,9 +179,18 @@ export function checkDerived(
 		return { refusal: syntax };
 	}
 	const tree = new ExpressionParser(tokenStream(text)).expression();
-	return settle(
-		() => checkValue(buildExpression(tree), { find, findMeasure }).shape,
-	);
+	return settle(() => {
+		const node = buildExpression(tree);
+		const checked = checkValue(node, { find, findMeasure });
+		if (
+			checked.hours !== undefined &&
+			checked.hours !== 0 &&
+			checked.hours !== 1
+		) {
+			throw refuse("hours_result", { position: startOf(node), end: node.end });
+		}
+		return checked.shape;
+	});
 }
 
 function settle(

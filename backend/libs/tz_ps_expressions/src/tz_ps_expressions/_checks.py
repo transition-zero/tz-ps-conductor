@@ -102,7 +102,10 @@ def build_derived_shape(expression: Expression, lookup: ConstraintLookup, framew
     It reads results and the measures ``framework`` provides, and multiplies or divides
     anything, since it is evaluated after the solve. Raises ``ConstraintCheckError`` at the
     first construct it refuses."""
-    return _build_checked_value(expression, _Rules(lookup, framework)).shape
+    checked = _build_checked_value(expression, _Rules(lookup, framework))
+    if checked.hours not in (None, 0, 1):
+        raise _build_error("hours_result", find_start(expression), expression.end)
+    return checked.shape
 
 
 def _build_checked(node: Expression, rules: _Rules) -> _Checked:

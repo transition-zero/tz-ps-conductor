@@ -1719,6 +1719,37 @@
         }
       },
       {
+        "text": "supply(Generator) / supply(Generator)",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "supply(Generator) * supply(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 37,
+          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+        }
+      },
+      {
+        "text": "Generator.p / supply(Generator)",
+        "refusal": {
+          "position": 0,
+          "end": 31,
+          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+        }
+      },
+      {
+        "text": "sum(supply(Generator) * supply(Generator), over=components)",
+        "refusal": {
+          "position": 0,
+          "end": 59,
+          "message": "A value over time must be a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+        }
+      },
+      {
         "text": "sum(supply(Generator) * Generator.bus.marginal_price)",
         "shape": {
           "components": false,
