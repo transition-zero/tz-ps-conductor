@@ -174,7 +174,9 @@ class RunDriver(Protocol):
     A driver holds one scenario's run: ``solve`` names the network, and every later call
     reads that run."""
 
-    def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
+    def solve(
+        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+    ) -> None:
         """Waits until the run ends, whatever its outcome. A refusal is kept for
         ``confirm_solve_refused``, not raised."""
         ...

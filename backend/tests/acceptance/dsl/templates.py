@@ -8,6 +8,8 @@ from pathlib import Path
 from pydantic import JsonValue
 from tz_ps_testing.paths import BACKEND
 
+from tests.acceptance.drivers.interfaces import Weighting
+
 _FIRST_SNAPSHOT = "2030-01-01T00:00:00"
 
 
@@ -41,16 +43,13 @@ class BuiltTemplate:
     snapshots: int
     spacing_hours: int
     components: tuple[TemplateComponent, ...]
-    weightings: Mapping[str, float | Sequence[float]] = field(default_factory=dict)
-    """One value for every snapshot, or one value for each snapshot."""
+    weightings: Mapping[str, Weighting] = field(default_factory=dict)
     solve_params: Mapping[str, JsonValue] = field(default_factory=dict)
     reference: Reference = field(default_factory=Reference)
 
     def expand_weightings(self) -> dict[str, list[float]]:
         return {
-            name: [float(value) for value in values]
-            if isinstance(values, Sequence)
-            else [float(values)] * self.snapshots
+            name: expand_weighting(values, self.snapshots)
             for name, values in self.weightings.items()
         }
 
@@ -64,6 +63,12 @@ class FileTemplate:
 
 
 NetworkTemplate = BuiltTemplate | FileTemplate
+
+
+def expand_weighting(values: Weighting, snapshots: int) -> list[float]:
+    if isinstance(values, Sequence):
+        return [float(value) for value in values]
+    return [float(values)] * snapshots
 
 
 def build_snapshots(count: int, spacing_hours: int) -> list[str]:

@@ -15,7 +15,6 @@ from typing import Any, Final
 import yaml
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.errors import Inconsistency
-from tz_ps_models.values import is_series_value
 
 from tz_ps_calliope.attribute_names import AttributeName, AttributeNameError, parse_attribute_name
 from tz_ps_calliope.component_types import FREE_TEXT, GLOBAL, NODE, TECH, TECH_NODE
@@ -114,7 +113,7 @@ def _list_timestep_weight_problems(components: _Components) -> list[Inconsistenc
 
 def _list_timestep_weights(component: ComponentModel) -> list[object]:
     held = component.metadata.get(_TIMESTEP_WEIGHTS)
-    values: list[object] = [] if held is None else list(held) if is_series_value(held) else [held]
+    values: list[object] = [] if held is None else [held]
     for parameter in component.parameters:
         if parameter.attribute == _TIMESTEP_WEIGHTS:
             values.extend(parameter.values)

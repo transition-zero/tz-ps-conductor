@@ -1,21 +1,26 @@
-import { labelTime } from "./timesteps";
-
-const HOUR = 3_600_000;
+import { HOUR, readInstant } from "#/features/series/fit";
+import { formatNumber } from "#/lib/format-number";
 
 export function weightingLabel(name: string): string {
 	return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 }
 
+// Grouped by the text shown, so two values that differ past the shown digits are one row.
 export function distinctValues(
 	values: readonly number[],
-): { value: number; count: number }[] {
-	const counts = new Map<number, number>();
+): { shown: string; count: number }[] {
+	const groups = new Map<string, { least: number; count: number }>();
 	for (const value of values) {
-		counts.set(value, (counts.get(value) ?? 0) + 1);
+		const shown = formatNumber(value);
+		const group = groups.get(shown);
+		groups.set(shown, {
+			least: Math.min(group?.least ?? value, value),
+			count: (group?.count ?? 0) + 1,
+		});
 	}
-	return [...counts]
-		.map(([value, count]) => ({ value, count }))
-		.sort((a, b) => a.value - b.value);
+	return [...groups]
+		.sort(([, a], [, b]) => a.least - b.least)
+		.map(([shown, { count }]) => ({ shown, count }));
 }
 
 export function uniformValue(values: readonly number[]): number | undefined {
@@ -30,7 +35,7 @@ export function uniformValue(values: readonly number[]): number | undefined {
 export function weightingsFromSpacing(
 	labels: readonly string[],
 ): { hours: number[] } | { problem: string } {
-	const times = labels.map(labelTime);
+	const times = labels.map((label) => readInstant(label)?.time);
 	if (!times.every((time): time is number => time !== undefined)) {
 		return {
 			problem:

@@ -68,7 +68,8 @@ class RunDsl:
         self._driver.solve(
             self._root.project.name,
             self._root.project.network_name,
-            {**_SOLVER_BY_FRAMEWORK[self._framework], **held},
+            self._framework,
+            {**_get_solver_params(self._framework), **held},
         )
 
     def confirm_succeeded(self) -> None:
@@ -173,6 +174,14 @@ class RunDsl:
         if weighting == _UNWEIGHTED:
             return [1.0] * network.count_snapshots()
         raise ValueError(f"{weighting!r} names no weighting")
+
+
+def _get_solver_params(framework: str) -> Mapping[str, JsonValue]:
+    """A framework name is matched whatever its case, as Composer matches it."""
+    for name, params in _SOLVER_BY_FRAMEWORK.items():
+        if name.casefold() == framework.casefold():
+            return params
+    raise ValueError(f"{framework!r} names no framework the run DSL solves")
 
 
 def _get_reference(template: str) -> Reference:
