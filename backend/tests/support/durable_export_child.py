@@ -60,6 +60,8 @@ class BlockingExportSteps:
     def write_export_file(self, export_id: str) -> ExportOutcome:
         with (self._state_dir / ATTEMPTS).open("a") as log:
             log.write("child\n")
+        # Before the sentinel: the parent reads the id once the sentinel exists.
+        (self._state_dir / EXPORT_ID).write_text(export_id)
         (self._state_dir / SENTINEL).write_text("exporting")
         time.sleep(_BLOCK_SECONDS)
         return self._exports.write_export_file(export_id)
@@ -102,8 +104,7 @@ def main(state_dir: Path) -> None:
     project.import_network(
         NETWORK, FIXTURE, file_format=PYPSA_NETCDF, title="first", import_id="import-1"
     )
-    submitted = exports.submit(PROJECT, NETWORK, file_format=PYPSA_NETCDF)
-    (state_dir / EXPORT_ID).write_text(submitted.export_id)
+    exports.submit(PROJECT, NETWORK, file_format=PYPSA_NETCDF)
     time.sleep(_BLOCK_SECONDS)
 
 
