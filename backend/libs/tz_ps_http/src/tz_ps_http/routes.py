@@ -1769,12 +1769,17 @@ def _find_curve_failures(
     return ()
 
 
+def _validate_json_media_type(request: Request) -> None:
+    _validate_media_type(request)
+
+
 @router.post(
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="create_component",
     status_code=status.HTTP_201_CREATED,
     response_model=schemas.ComponentWrite,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 503),
+    dependencies=[Depends(_validate_json_media_type)],
     tags=["components"],
     description="Append one component to the network and save a new version.",
 )

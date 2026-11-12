@@ -1005,6 +1005,16 @@ def _(lifecycle_context: LifecycleContext, name: str, declared: str) -> None:
     )
 
 
+@when(parsers.parse('a bus named "{name}" is posted in "{media_type}"'))
+def _(lifecycle_context: LifecycleContext, name: str, media_type: str) -> None:
+    body = json.dumps({"component_type": "Bus", "name": name})
+    lifecycle_context.response = _client(lifecycle_context).post(
+        "/api/projects/acme/networks/baseline/components/buses",
+        content=body.encode("utf-8"),
+        headers={"Content-Type": media_type},
+    )
+
+
 @given(parsers.parse('network "{network}" of project "{project}" holds bus "{bus}"'))
 def _(lifecycle_context: LifecycleContext, network: str, project: str, bus: str) -> None:
     client = _client(lifecycle_context)
