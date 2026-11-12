@@ -18,9 +18,10 @@ from tz_ps_workflow._module_parser import parse_generated_text
 from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._run_values import parse_run_values
-from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._step_outputs import OutputTypes, StepOutputs
 from tz_ps_workflow._stored_code import read_module_text
 from tz_ps_workflow._types import get_return_type
+from tz_ps_workflow._validation import build_loop_types
 
 
 @dataclass(frozen=True)
@@ -79,8 +80,10 @@ def _load_stored_code(record: WorkflowRunRecord, object_store: ObjectStore) -> _
     return _StoredCode(text, parse_generated_text(text))
 
 
-def build_output_types(graph: WorkflowGraph) -> dict[str, object]:
-    return {step.step_id: get_return_type(step.function) for step in list_step_calls(graph)}
+def build_output_types(graph: WorkflowGraph) -> OutputTypes:
+    loop_types = build_loop_types(graph)
+    steps = {step.step_id: get_return_type(step.function) for step in list_step_calls(graph)}
+    return OutputTypes({**steps, **loop_types.outputs}, loop_types.passed)
 
 
 def list_step_calls(graph: WorkflowGraph) -> list[StepCall]:

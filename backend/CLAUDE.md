@@ -579,8 +579,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   makes DBOS's own pool the loop's default, and `run_to_end` puts a pool of its own back
   before the loop closes, or the close shuts DBOS down and waits on its own thread.
   `get_current_step` gives a built-in step its run id and step key.
-- **Only a RECORD step goes through the recorder.** A RECOMPUTE step runs again on a
-  replay. The recorder gets a function that runs the step and writes its output with
+- **Only a RECORD step, and the end of each pass and each loop, go through the recorder.** A
+  RECOMPUTE step runs again on a replay. The recorder gets a function that runs the step and writes its output with
   `StepOutputs.write_output`, and records what that answers: the JSON record, never the
   output. When the step ran in this attempt, the engine passes on the output itself; on a
   replay it reads the record back with `StepOutputs.load_output`, and writes nothing. Either
@@ -662,7 +662,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   step's end goes to the store. Each `Network` in the output becomes a handover under
   `.../recorded/value/`, with one more part for each model field around it, as
   `.../recorded/value/network/`. Every other value is JSON. Each node of the object is
-  tagged `network`, `model` or `plain`, and `run.get_step_output(step_key)` reads it back
+  tagged `network`, `model`, `plain` or `loop_result`, and `run.get_step_output(step_key)` reads it back
   through the step's return type, so a tuple, an Enum member and a frozen model come back
   as they were. A `model` node is `{"class": "<module>.<qualname>", "fields": {...}}`. The
   read builds the member of the return type that has that class, with `model_construct`,
@@ -671,9 +671,14 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   is built only when it is a subclass of a member. A class defined in a function, or one
   that is not such a subclass, raises `UnreadableOutputError` at the read. A parametrised
   generic model such as `Gen[int]` fails the step with `UnsupportedValueError` unless it is
-  a member, as no import resolves the `[int]` in its name. Nothing is pickled. A step that kept no output, a RECOMPUTE step or one that failed, raises
+  a member, as no import resolves the `[int]` in its name. Nothing is pickled. Each pass and
+  each loop that ends keeps its output too, under the pass key and the loop key, written as it
+  ends, because the next pass can change that output in place. A pass of `loop_until` keeps
+  the value that it passes on, and a loop that goes on at its limit keeps its `LoopResult`.
+  A step that kept no output, a RECOMPUTE step or one that failed, raises
   `StepOutputNotRecordedError`. A plain value holds only finite floats, so an infinity or a
-  NaN in a RECORD step's output fails the step with `UnsupportedValueError`: JSON holds
+  NaN in a RECORD step's output fails the step with `UnsupportedValueError`, and in a pass's
+  output fails the pass, also when a RECOMPUTE step gave it: JSON holds
   neither, and pydantic would write each as `null`. A dict with a tuple key fails the step
   the same way, as JSON writes the key `(1, 2)` as the string `"1,2"`.
 - **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
