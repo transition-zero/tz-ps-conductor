@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import cast
 
 from pydantic import JsonValue
 
@@ -22,8 +23,12 @@ def for_each[T, I](
     **variables: object,
 ) -> T:
     """Runs one pass for each item, in order, and gives the output of the last pass. The loop
-    has a row of its own in the run's statuses, and so does each pass, with its item."""
+    has a row of its own in the run's statuses, and so does each pass, with its item. A loop or
+    a pass before the start of a run from a step reuses the output that an earlier run
+    recorded."""
     loop = _ForEachLoop(build_loop_rows(id), pass_function, variables)
+    if loop.rows.is_reused():
+        return cast(T, loop.rows.run_reused_loop())
     loop.rows.record_started()
     with loop.rows.record_end():
         _validate_items(loop.rows.key, items)
@@ -52,8 +57,12 @@ class _ForEachLoop[T]:
         """A pass takes its input and its item by position, as the generated pass function
         names them first."""
         stored_items = _serialize_items(self.rows.key, items)
+        self.rows.validate_reused_items(stored_items)
         output = start
         for pass_number, item in enumerate(items, start=1):
+            if self.rows.is_pass_reused(pass_number):
+                output = cast(T, self.rows.run_reused_pass(pass_number, stored_items[pass_number]))
+                continue
             with self.rows.record_pass(pass_number, stored_items[pass_number]):
                 output = run_module_function(self.pass_function, output, item, **self.variables)
                 self.rows.record_pass_output(pass_number, output)

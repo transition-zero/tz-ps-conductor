@@ -20,13 +20,22 @@ def validate_stop_key(graph: WorkflowGraph, up_to: object) -> str | None:
     count of passes only when its loop starts."""
     if up_to is None:
         return None
-    if not isinstance(up_to, str):
-        raise TypeMismatchError(f"the run stops after {up_to!r}, which is not a str")
-    if not _holds_row(graph.steps, parse_step_key(up_to)):
+    return _validate_step_key(graph, up_to, "the run stops after")
+
+
+def validate_start_key(graph: WorkflowGraph, step_key: object) -> str:
+    """The same check as ``validate_stop_key``."""
+    return _validate_step_key(graph, step_key, "the run starts from")
+
+
+def _validate_step_key(graph: WorkflowGraph, step_key: object, role: str) -> str:
+    if not isinstance(step_key, str):
+        raise TypeMismatchError(f"{role} {step_key!r}, which is not a str")
+    if not _holds_row(graph.steps, parse_step_key(step_key)):
         raise StepKeyNotFoundError(
-            f"the workflow {graph.name!r} has no step, loop or pass with the key {up_to!r}"
+            f"the workflow {graph.name!r} has no step, loop or pass with the key {step_key!r}"
         )
-    return up_to
+    return step_key
 
 
 def _holds_row(steps: Iterable[Step], parts: Sequence[str]) -> bool:

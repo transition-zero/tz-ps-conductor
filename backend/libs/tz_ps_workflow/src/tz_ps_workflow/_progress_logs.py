@@ -33,6 +33,18 @@ def _log_row_ended(kind: str, row: StepRecord) -> None:
     )
 
 
+def log_row_reused(kind: str, row: StepRecord) -> None:
+    """``kind`` is ``step``, ``pass`` or ``loop``."""
+    item_text = _build_item_text(row.item)
+    logger.info(
+        "%s %r reused the output of the run %s%s",
+        kind,
+        row.step_key,
+        row.reused_from_run_id,
+        item_text,
+    )
+
+
 def build_failure_place(failed: Sequence[StepRecord]) -> str:
     """The failed rows of a run lie one inside the other, so the longest key is the step whose
     error failed the run, and the next one with an item is the nearest pass around it."""

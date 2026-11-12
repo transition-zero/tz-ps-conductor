@@ -35,8 +35,11 @@ class StoredRun:
     values: dict[str, object]
     solve_params: SolveParamsByFramework
 
-    def build_outputs(self, object_store: ObjectStore) -> StepOutputs:
-        return StepOutputs(self.record.run_id, object_store, build_output_types(self.graph))
+    def build_outputs(
+        self, object_store: ObjectStore, find_recording_run_id: Callable[[str], str] | None
+    ) -> StepOutputs:
+        output_types = build_output_types(self.graph)
+        return StepOutputs(self.record.run_id, object_store, output_types, find_recording_run_id)
 
     def load_entry_function(self) -> Callable[..., object]:
         return load_entry_function(self.graph, self.text)

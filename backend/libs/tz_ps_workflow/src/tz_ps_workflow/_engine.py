@@ -15,9 +15,10 @@ from tz_ps_ports import StepNotRecordedError, StepRecorder, set_log_context
 
 from tz_ps_workflow._condition_names import ConditionNames
 from tz_ps_workflow._feasibility import FeasibilityReport
-from tz_ps_workflow._progress_logs import build_failure_place, log_step_ended
+from tz_ps_workflow._progress_logs import build_failure_place, log_row_reused, log_step_ended
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
+from tz_ps_workflow._run_starts import ReusedOutput, RunStart
 from tz_ps_workflow._run_stops import RunStop, RunStoppedError
 from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow._step_errors import build_recordable_error
@@ -77,6 +78,7 @@ class EngineRun:
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     stop: RunStop
+    start: RunStart
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,7 @@ class _ActiveRun:
     conditions: ConditionNames
     solve_params: SolveParamsByFramework
     stop: RunStop
+    start: RunStart
     loop: asyncio.AbstractEventLoop
 
     def run_step_from_module(self, invocation: StepInvocation, step_key: str) -> object:
@@ -111,11 +114,16 @@ class _ActiveRun:
         write = functools.partial(self.outputs.write_output, row_key, output)
         await asyncio.to_thread(self.recorder.run_step, row_key, write)
 
+    def read_reused_output(self, row_key: str) -> ReusedOutput:
+        return self.start.read_reused_output(self.outputs, row_key)
+
     async def _run_step(self, invocation: StepInvocation, step_key: str) -> object:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
         shows a long step as running."""
         await self._validate_not_cancelled(step_key)
         _CURRENT_STEP.set(CurrentStep(self.run_id, step_key, self.solve_params))
+        if invocation.definition.recovery is Recovery.RECORD and self.start.is_reused(step_key):
+            return await self._run_reused_step(step_key)
         write_steps = self._build_step_writer(invocation.definition)
         write_end = self._build_end_writer(invocation.definition, step_key)
         self.report.record_step_started(step_key)
@@ -145,6 +153,19 @@ class _ActiveRun:
         if self.stop.is_stop(step_key):
             await asyncio.to_thread(validate_run_not_cancelled, self.report)
         self.stop.validate_not_stop(step_key)
+
+    async def _run_reused_step(self, step_key: str) -> object:
+        """Calls no function, and writes no object."""
+        self.report.record_step_started(step_key)
+        try:
+            reused = await asyncio.to_thread(self.read_reused_output, step_key)
+        except Exception as error:
+            self.report.record_step_failed(step_key, error)
+            raise
+        self.report.record_row_reused(step_key, reused.run_id)
+        log_row_reused("step", self.report.get_step(step_key))
+        await self._validate_not_stop(step_key)
+        return self.outputs.normalise_output(step_key, reused.output)
 
     async def _validate_not_cancelled(self, step_key: str) -> None:
         """A step that runs when the cancel comes, such as a solve, runs to its end and keeps
@@ -308,6 +329,14 @@ def get_active_output_recorder(caller: str) -> Callable[[str, object], None]:
     return _get_active_run(caller).record_output_from_module
 
 
+def get_active_start(caller: str) -> RunStart:
+    return _get_active_run(caller).start
+
+
+def get_active_reused_output_reader(caller: str) -> Callable[[str], ReusedOutput]:
+    return _get_active_run(caller).read_reused_output
+
+
 def validate_run_not_cancelled(report: RunReport) -> None:
     """Called at the end of the run and after the row that it stops after, because a cancel
     that comes during the last step meets no check before a next step."""
@@ -373,6 +402,7 @@ async def _run_entry(run: EngineRun) -> None:
         run.module.conditions,
         run.solve_params,
         run.stop,
+        run.start,
         asyncio.get_running_loop(),
     )
     _ACTIVE_RUN.set(active)

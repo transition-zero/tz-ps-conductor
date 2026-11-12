@@ -58,6 +58,8 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         steps=_STEPS.validate_json(row.steps_json),
         solve_params=_SOLVE_PARAMS.validate_json(row.solve_params_json),
         up_to_step_key=row.up_to_step_key,
+        from_run_id=row.from_run_id,
+        from_step_key=row.from_step_key,
     )
     return WorkflowRunRecord(
         run_id=row.run_id,

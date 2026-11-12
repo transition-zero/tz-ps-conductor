@@ -6,7 +6,7 @@ import math
 import numbers
 import pkgutil
 import types
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final, Union, get_args, get_origin
@@ -78,14 +78,23 @@ class StepOutputs:
     ``workflow-run/<run_id>/<step key>/recorded/``: each ``Network`` as a handover, and the
     rest as one JSON object. Nothing is pickled."""
 
-    def __init__(self, run_id: str, object_store: ObjectStore, output_types: OutputTypes) -> None:
+    def __init__(
+        self,
+        run_id: str,
+        object_store: ObjectStore,
+        output_types: OutputTypes,
+        find_recording_run_id: Callable[[str], str] | None = None,
+    ) -> None:
+        """``find_recording_run_id`` answers the run that recorded the output of a step key,
+        which for a reused row is an earlier run. With none, this run recorded each output."""
         self._run_id = run_id
         self._object_store = object_store
         self._output_types = output_types
+        self._find_recording_run_id = find_recording_run_id
 
     def write_output(self, step_key: str, output: object) -> str:
         """Answers the JSON record that it wrote, which ``load_output`` reads back."""
-        prefix = self._build_prefix(step_key)
+        prefix = _build_prefix(self._run_id, step_key)
         record = json.dumps(
             {_VALUE: _write_value(output, self._get_output_type(step_key), f"{prefix}/{_VALUE}")}
         )
@@ -95,7 +104,14 @@ class StepOutputs:
 
     def read_output(self, step_key: str) -> object:
         """Raises StepOutputNotRecordedError when the step kept no output."""
-        return self.load_output(step_key, self._read_record(step_key))
+        return self.read_output_of_run(self._find_run_id(step_key), step_key)
+
+    def read_output_of_run(self, run_id: str, step_key: str) -> object:
+        """Raises StepOutputNotRecordedError when that run kept no output of the step."""
+        return self.load_output(step_key, self._read_record(run_id, step_key))
+
+    def has_output_of_run(self, run_id: str, step_key: str) -> bool:
+        return self._object_store.exists(_build_record_key(run_id, step_key))
 
     def load_output(self, step_key: str, record: str) -> object:
         node = json.loads(record)[_VALUE]
@@ -104,7 +120,7 @@ class StepOutputs:
     def read_output_field(self, step_key: str, attributes: tuple[str, ...]) -> object:
         """Loads the field alone, so a field of an output that holds a network reads no
         handover. Raises StepOutputNotRecordedError when the step kept no output."""
-        node = json.loads(self._read_record(step_key))[_VALUE]
+        node = json.loads(self._read_record(self._find_run_id(step_key), step_key))[_VALUE]
         return _load_field(node, self._get_output_type(step_key), attributes)
 
     def normalise_output(self, step_key: str, output: object) -> object:
@@ -115,17 +131,26 @@ class StepOutputs:
     def _get_output_type(self, step_key: str) -> Any:
         return self._output_types.get_output_type(step_key)
 
-    def _read_record(self, step_key: str) -> str:
-        key = ObjectKey(f"{self._build_prefix(step_key)}/{_RECORD_FILE}")
+    def _find_run_id(self, step_key: str) -> str:
+        if self._find_recording_run_id is None:
+            return self._run_id
+        return self._find_recording_run_id(step_key)
+
+    def _read_record(self, run_id: str, step_key: str) -> str:
         try:
-            stream = self._object_store.open_for_read_seekable(key)
+            stream = self._object_store.open_for_read_seekable(_build_record_key(run_id, step_key))
         except ObjectNotFoundError:
             raise _build_not_recorded_error(step_key) from None
         with stream:
             return stream.read().decode("utf-8")
 
-    def _build_prefix(self, step_key: str) -> str:
-        return f"{build_step_prefix(self._run_id, step_key)}/{_RECORDED}"
+
+def _build_record_key(run_id: str, step_key: str) -> ObjectKey:
+    return ObjectKey(f"{_build_prefix(run_id, step_key)}/{_RECORD_FILE}")
+
+
+def _build_prefix(run_id: str, step_key: str) -> str:
+    return f"{build_step_prefix(run_id, step_key)}/{_RECORDED}"
 
 
 def _normalise_number(value: object, output_type: object) -> object:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import cast
 
 from tz_ps_workflow._engine import PassLimitReachedError, get_active_outputs, run_module_function
 from tz_ps_workflow._loop_pass import LoopPass
@@ -24,8 +25,12 @@ def loop_until[T](
     **variables: object,
 ) -> T | LoopResult[T]:
     """The loop has a row of its own in the run's statuses, and so does each pass, with no
-    item. A pass function that takes ``current_pass`` gets the ``LoopPass`` that it runs."""
+    item. A pass function that takes ``current_pass`` gets the ``LoopPass`` that it runs. A loop
+    or a pass before the start of a run from a step reuses the output that an earlier run
+    recorded, and the pass after a reused pass runs."""
     loop: _Loop[T] = _build_loop(pass_function, id, variables)
+    if loop.rows.is_reused():
+        return cast(T | LoopResult[T], loop.rows.run_reused_loop())
     loop.rows.record_started()
     with loop.rows.record_end():
         _validate_pass_limit(loop.rows.key, max_passes)
@@ -77,6 +82,9 @@ class _Loop[T]:
         """The ``Finished`` of the pass that stopped, or the last pass's ``NextPass``."""
         answer: Finished[T] | NextPass[T] = NextPass(start)
         for pass_number in range(1, max_passes + 1):
+            if self.rows.is_pass_reused(pass_number):
+                answer = NextPass(cast(T, self.rows.run_reused_pass(pass_number, None)))
+                continue
             with self.rows.record_pass(pass_number, None):
                 answer = self.call_pass(answer.value, pass_number)
                 self.rows.record_pass_output(pass_number, answer.value)
