@@ -633,6 +633,38 @@ test("with no format the server imports, the dialog says the server cannot impor
 	).not.toBeInTheDocument();
 });
 
+test("a failed read of the formats says so, and Try again reads them again", async () => {
+	// Arrange
+	await openShell();
+	server.use(
+		http.get(
+			"*/capabilities",
+			() => problemResponse(503, "unavailable", "The server is busy."),
+			{ once: true },
+		),
+	);
+	act(() =>
+		openImportNetworks("Sandbox", {
+			kind: "dropped",
+			entries: droppedEntries(directory("scenarios", [fakeFile("low.nc")])),
+		}),
+	);
+	expect(
+		await dialog().findByText(
+			"Could not read which files this server imports.",
+		),
+	).toBeInTheDocument();
+	expect(dialog().queryByText(/^Reading/)).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(dialog().getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(
+		await dialog().findByLabelText("Network name for scenarios/low.nc"),
+	).toHaveValue("low");
+});
+
 // Each upload waits until the test lets it through. `refuse(name, n)` may answer
 // upload n with a refusal; otherwise it is accepted as import i-<n>, and
 // `ends(name, n)` says how that import ends.

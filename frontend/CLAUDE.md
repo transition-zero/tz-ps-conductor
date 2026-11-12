@@ -229,9 +229,9 @@ them is a review finding. Paths are under `src/`.
 | One toast that follows a long job; `dismissible: false` stops a swipe closing it | `progressToast` | `lib/progress-toast` |
 | A folder import, from anywhere | `startFolderImport`, `stopFolderImport`, `retryFolderImport`, `useFolderImport` | `features/networks/folder-imports` |
 | A network import's toast, or a whole import behind it | `importToast`, `importInBackground` | `features/networks/import-toasts` |
-| The formats the server imports, read from the cache or awaited | `importableFormatsQueryOptions`, `readImportableFormats` | `features/capabilities/capabilities` |
+| The formats the server imports, from the cache for a dialog or read fresh for a drop | `importableFormatsQueryOptions`, `readImportableFormats` | `features/capabilities/capabilities` |
 | A new network's preselected framework; an import's formats for a file, its preselected format, its file check and its extensions | `preselectFramework`, `formatsOf`, `preselectFormat`, `fileProblem`, `fileExtensions`, `extensionWords` | `features/networks/network-import` |
-| An import's Format select | `FormatSelect` | `features/networks/format-select` |
+| An import's Format select; the alert, with Try again, for a failed read of the formats | `FormatSelect`, `FormatsNotRead` | `features/networks/format-select` |
 | Saving a `Blob` as a file | `saveFile` | `lib/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |

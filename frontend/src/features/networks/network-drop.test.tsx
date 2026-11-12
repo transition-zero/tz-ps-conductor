@@ -474,6 +474,31 @@ test("with no format the server imports, a drop says the server cannot import fi
 	expect(sent).toEqual([]);
 });
 
+test("each drop reads the formats again, so a server that now imports a format takes the file", async () => {
+	// Arrange
+	server.use(getGetCapabilitiesMockHandler(capabilitiesWithFormats([])));
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects/Sandbox");
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+	expect(
+		await screen.findByText("This server cannot import network files."),
+	).toBeInTheDocument();
+	server.use(
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([fileFormat("pypsa-netcdf")]),
+		),
+	);
+
+	// Act
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.format).toBe("pypsa-netcdf");
+	await tick();
+	expect(await screen.findByText("Imported example_3.")).toBeInTheDocument();
+});
+
 test("with no format to preselect, a drop opens the New network dialog with the file loaded", async () => {
 	// Arrange
 	const sent = arrangeUploads(succeeded("Sandbox"));

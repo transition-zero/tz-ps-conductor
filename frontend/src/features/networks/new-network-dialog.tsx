@@ -5,10 +5,15 @@ import {
 	WarningIcon,
 } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type UseQueryResult,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useImportNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
 import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
 import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
 import {
 	getGetNetworkQueryKey,
@@ -67,7 +72,7 @@ import {
 	DestinationFields,
 	useDestinationProject,
 } from "./destination-project";
-import { FormatSelect } from "./format-select";
+import { FormatSelect, FormatsNotRead } from "./format-select";
 import {
 	chooseFolderToImport,
 	openImportNetworks,
@@ -335,7 +340,7 @@ function NewNetworkForm({
 	const preselected = preselectFramework(frameworks);
 	const importableRead = useQuery(importableFormatsQueryOptions());
 	const importable = importableRead.data ?? [];
-	const cannotImport = importableRead.data?.length === 0;
+	const canImport = importable.length > 0;
 
 	const chooseProject = (next: string | undefined) => {
 		clear("projectName");
@@ -912,11 +917,8 @@ function NewNetworkForm({
 								{nameField}
 								{descriptionField}
 							</FieldGroup>
-						) : loading && cannotImport ? (
-							<Alert className="text-warning">
-								<WarningIcon className="text-warning-accent" />
-								<AlertTitle>{CANNOT_IMPORT}</AlertTitle>
-							</Alert>
+						) : loading && !canImport ? (
+							<NoImportableFormats read={importableRead} />
 						) : (
 							<FieldGroup>
 								<div className="grid grid-cols-2 gap-4">
@@ -1006,7 +1008,7 @@ function NewNetworkForm({
 							</Button>
 							<Button
 								type="submit"
-								disabled={submitting || (loading && cannotImport)}
+								disabled={submitting || (loading && !canImport)}
 							>
 								{submitting && loading && (
 									<SpinnerIcon className="animate-spin" />
@@ -1018,5 +1020,34 @@ function NewNetworkForm({
 				}}
 			</form.Subscribe>
 		</form>
+	);
+}
+
+function NoImportableFormats({
+	read,
+}: {
+	read: UseQueryResult<NetworkFileFormat[], unknown>;
+}) {
+	if (read.data !== undefined) {
+		return (
+			<Alert className="text-warning">
+				<WarningIcon className="text-warning-accent" />
+				<AlertTitle>{CANNOT_IMPORT}</AlertTitle>
+			</Alert>
+		);
+	}
+	if (read.isError) {
+		return (
+			<FormatsNotRead
+				isRetrying={read.isFetching}
+				onRetry={() => void read.refetch()}
+			/>
+		);
+	}
+	return (
+		<output className="flex items-center gap-3 rounded-lg border bg-muted/40 p-4">
+			<SpinnerIcon aria-hidden className="size-4 animate-spin" />
+			Reading which files this server imports.
+		</output>
 	);
 }

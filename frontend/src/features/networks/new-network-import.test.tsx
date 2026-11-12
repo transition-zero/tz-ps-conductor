@@ -13,7 +13,7 @@ import {
 	getListProjectsMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import {
 	capabilitiesWithFormats,
@@ -489,6 +489,71 @@ test("with no format the server imports, Load a network says the server cannot i
 	expect(
 		within(dialog).getByRole("button", { name: "Import network" }),
 	).toBeDisabled();
+});
+
+test("while the formats are read, Load a network says so and takes no file", async () => {
+	// Arrange
+	server.use(
+		http.get("*/capabilities", async () => {
+			await delay("infinite");
+			return HttpResponse.json({});
+		}),
+	);
+
+	// Act
+	const dialog = await openLoadDialog();
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Reading which files this server imports."),
+	).toBeInTheDocument();
+	expect(
+		within(dialog).queryByText("This server cannot import network files."),
+	).not.toBeInTheDocument();
+	expect(
+		within(dialog).queryByLabelText("Network file", { selector: "input" }),
+	).not.toBeInTheDocument();
+	expect(
+		within(dialog).getByRole("button", { name: "Import network" }),
+	).toBeDisabled();
+});
+
+test("a failed read of the formats says so in Load a network, and Try again reads them again", async () => {
+	// Arrange
+	server.use(
+		http.get(
+			"*/capabilities",
+			() => problemResponse(503, "unavailable", "The server is busy."),
+			{ once: true },
+		),
+	);
+	const dialog = await openLoadDialog();
+	expect(
+		await within(dialog).findByText(
+			"Could not read which files this server imports.",
+		),
+	).toBeInTheDocument();
+	expect(
+		within(dialog).queryByText("This server cannot import network files."),
+	).not.toBeInTheDocument();
+	expect(
+		within(dialog).getByRole("button", { name: "Import network" }),
+	).toBeDisabled();
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			/^Drop a \.nc file of up to 1 GiB here, or/,
+		),
+	).toBeInTheDocument();
+	expect(
+		within(dialog).getByRole("button", { name: "Import network" }),
+	).toBeEnabled();
 });
 
 test.each([

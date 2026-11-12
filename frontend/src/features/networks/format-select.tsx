@@ -1,5 +1,7 @@
 import type { NetworkFileFormat } from "@tz-ps-composer/sdk/generated/model/networkFileFormat";
 import { FieldControl } from "#/features/forms/field-message";
+import { Alert, AlertAction, AlertTitle } from "#/ui/components/alert";
+import { Button } from "#/ui/components/button";
 import {
 	Select,
 	SelectContent,
@@ -7,6 +9,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
+import { FORMATS_NOT_READ } from "./network-import";
 
 export function FormatSelect({
 	id,
@@ -46,5 +49,30 @@ export function FormatSelect({
 				))}
 			</SelectContent>
 		</Select>
+	);
+}
+
+export function FormatsNotRead({
+	isRetrying,
+	onRetry,
+}: {
+	isRetrying: boolean;
+	onRetry: () => void;
+}) {
+	return (
+		<Alert variant="destructive">
+			<AlertTitle>{FORMATS_NOT_READ}</AlertTitle>
+			<AlertAction>
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					disabled={isRetrying}
+					onClick={onRetry}
+				>
+					Try again
+				</Button>
+			</AlertAction>
+		</Alert>
 	);
 }
