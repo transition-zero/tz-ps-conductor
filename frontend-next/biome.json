@@ -38,6 +38,7 @@
 		"rules": {
 			"preset": "recommended",
 			"nursery": {
+				"noTailwindArbitraryValue": "error",
 				"noTailwindRawColors": "error"
 			},
 			"style": {
@@ -67,6 +68,7 @@
 			"linter": {
 				"rules": {
 					"nursery": {
+						"noTailwindArbitraryValue": "off",
 						"noTailwindRawColors": "off"
 					},
 					"style": {
