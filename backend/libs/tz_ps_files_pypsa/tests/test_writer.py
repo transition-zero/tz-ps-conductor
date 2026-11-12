@@ -45,6 +45,12 @@ def _build_document(timesteps: tuple[str, ...] = _HOURS) -> dict[str, Any]:
     }
 
 
+def _build_document_without_series(timesteps: tuple[str, ...]) -> dict[str, Any]:
+    document = _build_document(timesteps)
+    document["components"][1]["p_set"] = 150.0
+    return document
+
+
 def _build_solved_document() -> dict[str, Any]:
     """The island as a solve leaves it: each output a parameter, and the objective in the
     metadata."""
@@ -123,12 +129,16 @@ def test_the_written_file_holds_the_timesteps_as_dates_when_each_is_a_date_and_t
         ),
         pytest.param(("2024-01-01 00:00", "2024-13-01 00:00", "2024-01-02 00:00"), id="month 13"),
         pytest.param(
+            ("2024-01-01T00:00:00", "2024-01-01T01:00:00", "2024-01-01T02:00:00"), id="with a T"
+        ),
+        pytest.param(("2024-01-01 00:00", "2024-01-01 01:00", "2024-01-01 02:00"), id="no seconds"),
+        pytest.param(
             ("2024-01-01T00:00", "2024-01-01 00:00:00", "2024-01-01 01:00:00"),
             id="two name one time",
         ),
     ],
 )
-def test_the_written_file_holds_the_timesteps_as_text_when_one_is_not_a_date_and_time(
+def test_the_written_file_holds_the_timesteps_as_text_when_one_would_not_import_as_the_same_text(
     tmp_path: Path, timesteps: tuple[str, ...]
 ) -> None:
     opened = _write(_build_document(timesteps), tmp_path / "island.nc")
@@ -171,3 +181,60 @@ def test_a_new_import_of_the_file_gives_the_same_inputs_and_constraints(
 
     # Assert
     assert imported == NetworkModel.model_validate(_build_document())
+
+
+@pytest.mark.parametrize(
+    "timesteps",
+    [
+        pytest.param(_HOURS, id="dates"),
+        pytest.param(
+            (
+                "2024-01-01 00:00:00.500000",
+                "2024-01-01 01:00:00.500000",
+                "2024-01-01 02:00:00.500000",
+            ),
+            id="dates with a fraction",
+        ),
+        pytest.param(
+            ("2024-01-01T00:00:00", "2024-01-01T01:00:00", "2024-01-01T02:00:00"), id="with a T"
+        ),
+        pytest.param(("2024-01-01 00:00", "2024-01-01 01:00", "2024-01-01 02:00"), id="no seconds"),
+        pytest.param(
+            ("2024-01-01 00:00:00.5", "2024-01-01 01:00:00.5", "2024-01-01 02:00:00.5"),
+            id="a short fraction",
+        ),
+        pytest.param(("h0", "h1", "h2"), id="labels"),
+        pytest.param(("2030", "2040", "2050"), id="years"),
+    ],
+)
+def test_a_new_import_of_the_file_gives_back_each_timestep_as_written(
+    tmp_path: Path, timesteps: tuple[str, ...]
+) -> None:
+    # Arrange
+    path = tmp_path / "island.nc"
+    PyPSANetCDF().write(NetworkModel.model_validate(_build_document(timesteps)), path)
+
+    # Act
+    imported = _import_again(path)
+
+    # Assert
+    assert imported.timesteps == timesteps
+
+
+@pytest.mark.parametrize(
+    "timesteps",
+    [pytest.param((), id="no timesteps"), pytest.param(("now",), id="one timestep named now")],
+)
+def test_a_new_import_of_the_file_of_a_network_without_series_gives_the_same_timesteps(
+    tmp_path: Path, timesteps: tuple[str, ...]
+) -> None:
+    # Arrange
+    path = tmp_path / "island.nc"
+    document = _build_document_without_series(timesteps)
+    PyPSANetCDF().write(NetworkModel.model_validate(document), path)
+
+    # Act
+    imported = _import_again(path)
+
+    # Assert
+    assert imported == NetworkModel.model_validate(document)
