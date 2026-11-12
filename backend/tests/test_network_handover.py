@@ -78,6 +78,23 @@ def test_a_solve_into_a_handover_writes_the_solved_network_and_saves_no_version(
     assert "Demo" not in [project.name for project in Project.list_projects()]
 
 
+def test_a_solve_into_a_handover_replayed_under_its_key_leaves_the_input_as_the_run_read_it() -> (
+    None
+):
+    # Arrange
+    first = _build_network()
+    run = _wait_for(first.solve_into_handover(input=_INPUT, target=_TARGET, idempotency_key="k"))
+    replayed = _build_network()
+    replayed.add_component("Generator", "wind", bus="bus", p_nom=30.0)
+
+    # Act
+    again = replayed.solve_into_handover(input=_INPUT, target=_TARGET, idempotency_key="k")
+
+    # Assert
+    assert again.run_id == run.run_id
+    assert Network.load_handover(_INPUT) == first
+
+
 def test_a_solve_into_a_handover_refuses_undeclared_params_before_it_writes_the_input() -> None:
     with pytest.raises(InvalidSolveParamsError, match="no_such_option"):
         _build_network().solve_into_handover(

@@ -360,6 +360,11 @@ class SyncDurableRunStore:
     def get(self, run_id: str) -> Run:
         return self._loop_thread.run_until_complete(self._store.get(run_id))
 
+    def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        return self._loop_thread.run_until_complete(
+            self._store.find_run_by_idempotency_key(idempotency_key)
+        )
+
     def get_view(self, run_id: str) -> RunView:
         return self._loop_thread.run_until_complete(self._store.get_view(run_id))
 

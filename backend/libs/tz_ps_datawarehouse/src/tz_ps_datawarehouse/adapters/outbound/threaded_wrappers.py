@@ -326,6 +326,9 @@ class ThreadedDurableRunStore:
     async def get(self, run_id: str) -> Run:
         return await to_thread(self._store.get, run_id)
 
+    async def find_run_by_idempotency_key(self, idempotency_key: str) -> Run | None:
+        return await to_thread(self._store.find_run_by_idempotency_key, idempotency_key)
+
     async def get_view(self, run_id: str) -> RunView:
         return await to_thread(self._store.get_view, run_id)
 
