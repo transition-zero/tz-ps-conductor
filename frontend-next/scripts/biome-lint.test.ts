@@ -232,6 +232,11 @@ test.each([
 		`export const X = () => <button type="button" aria-label="Close" />;`,
 	],
 	[
+		"an untagged template in a placeholder",
+		"src/features/x.tsx",
+		`export const X = ({ x }: { x: string }) => <input placeholder={\`Search \${x}\`} />;`,
+	],
+	[
 		"a physical margin class",
 		"src/features/x.tsx",
 		`export const X = () => <div className="text-sm ml-2" />;`,
@@ -274,6 +279,21 @@ test.each([
 		"logical classes",
 		"src/features/x.tsx",
 		`export const X = () => <div className="ms-2 rounded-lg text-start" />;`,
+	],
+	[
+		"a message descriptor with context",
+		"src/features/x.tsx",
+		`import { useLingui } from "@lingui/react/macro";\nexport const X = () => {\n\tconst { t } = useLingui();\n\treturn <button type="button" aria-label={t({ message: "Run", context: "verb" })} />;\n};`,
+	],
+	[
+		"a plural in a title",
+		"src/features/x.tsx",
+		`import { plural } from "@lingui/core/macro";\nimport { useLingui } from "@lingui/react/macro";\nexport const X = ({ n }: { n: number }) => {\n\tconst { t } = useLingui();\n\treturn <p title={t\`\${plural(n, { one: "# run", other: "# runs" })}\`} />;\n};`,
+	],
+	[
+		"a side compared in a className",
+		"src/features/x.tsx",
+		`export const X = ({ side }: { side: string }) => <div className={side === "left" ? "ms-2" : "me-2"} />;`,
 	],
 	[
 		"a physical side prop",

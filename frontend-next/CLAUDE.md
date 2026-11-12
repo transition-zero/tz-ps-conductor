@@ -43,10 +43,11 @@ a `biome-ignore` states its reason.
   say why in the PR. Dependabot does not watch this tree: upgrade by hand.
 - **Layers:** `routes -> features -> { components -> ui, sdk }`, each enforced in
   `biome.json`. A new directory under `src/` is not a layer until it has an override.
-- **An override replaces the top-level `noRestrictedImports` list,** so a global ban
-  goes in every override, including the test twins and the `src/ui/icons.tsx` one.
-  Biome bans no package that is not installed; a package that must not be used
-  somewhere brings its ban.
+- **A ban that holds everywhere is a plugin in `lint/`,** not a `noRestrictedImports`
+  entry: an override replaces the top-level list, so the entry would need a copy in
+  every override. `noRestrictedImports` holds only a layer's own bans. Biome bans no
+  package that is not installed; a package that must not be used somewhere brings its
+  ban.
 - `src/ui` is a package in waiting: keep it extractable by `git mv` with `src/hooks`,
   `src/lib/utils.ts` and `src/styles.css`.
 - **A file under `src/features` exports one thing, named for the file:**
@@ -60,8 +61,11 @@ a `biome-ignore` states its reason.
 ## Data and routes
 
 - **A route and its component read a query through one query-options call,** the SDK's
-  or a feature's wrapper that fixes its parameters. Different options are different
-  cache keys, and the component fetches again what the route waited for.
+  or a feature's wrapper that fixes its parameters, so both use the same query key and
+  the component reads what the route loaded.
+- **`beforeLoad` awaits `ensureQueryData` for what the page cannot render without,** and
+  holds any redirect that depends on data. `loader` starts the rest with
+  `void queryClient.prefetchQuery(...)`.
 - **A write invalidates what it changed where it lands** (`onSuccess`, a poll that sees
   a run settle) with `invalidatePath(queryClient, "/projects")` from
   `@/lib/query-client`, or the SDK's `get…QueryKey`. No per-resource invalidation files.
@@ -83,6 +87,9 @@ a `biome-ignore` states its reason.
 
 - Add components with `pnpm dlx shadcn@latest add <component>`; they land flat in
   `src/ui/`. One composed from them goes flat in `src/components/`.
+- **The first epic to need a shadcn primitive adds it, restyled to the tokens, as a PR
+  to `main` with nothing else in it.** Another epic waits for that PR or merges it in,
+  and never adds its own copy.
 - **`src/styles.css` stays lean:** shadcn's variables, plus a token only for a themed
   value or one used across features. A one-off takes the nearest Tailwind step
   (`text-xl`, `top-23.5`), and an arbitrary value only when none fits. Corners step
