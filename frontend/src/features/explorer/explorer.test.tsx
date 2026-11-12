@@ -7,7 +7,11 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListWorkflowsMockHandler } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+import { getGetWorkflowRunGraphResponseMock } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.faker";
+import {
+	getGetWorkflowRunGraphMockHandler,
+	getListWorkflowsMockHandler,
+} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { failTheListing, tree } from "#/test/explorer";
@@ -433,6 +437,13 @@ test("expanding a project lists its workflows after its networks, each a link to
 test("on the page of a workflow's latest run, the workflow is selected", async () => {
 	// Arrange
 	arrangeDemoWithWorkflows();
+	// A slow load keeps the router pending after the link is already current.
+	server.use(
+		getGetWorkflowRunGraphMockHandler(async () => {
+			await delay(300);
+			return getGetWorkflowRunGraphResponseMock();
+		}),
+	);
 	await renderWithRouter({ initialLocation: "/projects/Demo" });
 	await tree().findByRole("link", { name: "raise-gas" });
 
@@ -442,7 +453,7 @@ test("on the page of a workflow's latest run, the workflow is selected", async (
 	// Assert
 	const selected = tree().getByRole("link", { name: "raise-gas" });
 	await waitFor(() => expect(selected).toHaveAttribute("aria-current", "page"));
-	expect(selected).toHaveAttribute("data-active");
+	await waitFor(() => expect(selected).toHaveAttribute("data-active"));
 	expect(tree().getByRole("link", { name: "price-check" })).not.toHaveAttribute(
 		"aria-current",
 	);
