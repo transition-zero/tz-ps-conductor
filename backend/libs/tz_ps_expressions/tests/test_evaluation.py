@@ -67,7 +67,11 @@ class _Source:
     def objective(self) -> float | None:
         return 1234.5
 
-    def build_snapshot_weighting(self, name: str) -> npt.NDArray[np.float64]:
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return "generators"
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
         return np.ones(2)
 
     def read_values(
@@ -106,7 +110,7 @@ class _Source:
 
 
 class _WeightedSource(_Source):
-    def build_snapshot_weighting(self, name: str) -> npt.NDArray[np.float64]:
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
         return np.full(2, 3.0)
 
 
@@ -114,8 +118,10 @@ class _GeneratorsWeightedSource(_Source):
     """The generators weighting is 3 and 1, the objective weighting 1 and 3, and the
     measures are already weighted."""
 
-    def build_snapshot_weighting(self, name: str) -> npt.NDArray[np.float64]:
-        return np.array([3.0, 1.0] if name == "generators" else [1.0, 3.0])
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name == "generators":
+            return np.array([3.0, 1.0])
+        return np.array([1.0, 3.0]) if name == "objective" else np.ones(2)
 
 
 class _MoneySource(_GeneratorsWeightedSource):
@@ -128,8 +134,10 @@ class _MoneySource(_GeneratorsWeightedSource):
             component_type, attribute
         )
 
-    def build_snapshot_weighting(self, name: str) -> npt.NDArray[np.float64]:
-        return np.array([3.0, 3.0] if name == "generators" else [1.0, 3.0])
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name == "generators":
+            return np.array([3.0, 3.0])
+        return np.array([1.0, 3.0]) if name == "objective" else np.ones(2)
 
     def read_values(
         self,
@@ -166,8 +174,27 @@ _ONCE_VALUES: dict[tuple[str, str, str], list[float]] = {
 
 
 class _ZeroGeneratorsWeightedSource(_Source):
-    def build_snapshot_weighting(self, name: str) -> npt.NDArray[np.float64]:
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
         return np.zeros(2) if name == "generators" else np.ones(2)
+
+
+class _OtherEnergyWeightingSource(_GeneratorsWeightedSource):
+    """A framework that counts energy by a weighting it names ``energy``, 2 and 5."""
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return "energy"
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name == "energy":
+            return np.array([2.0, 5.0])
+        return super().build_snapshot_weighting(name)
+
+
+class _NoEnergyWeightingSource(_GeneratorsWeightedSource):
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return None
 
 
 def _calculate(
@@ -457,6 +484,45 @@ def test_the_total_timestep_weight_sums_the_generators_weighting() -> None:
 
     # Assert
     assert found == (None, [[4.0]])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("total_timestep_weight()", (None, [[7.0]])),
+        ("capacity_factor(Generator)", (("gas", "wind"), [[None], [0.1]])),
+        (
+            "curtailment()",
+            (("gas", "wind", "line"), [[60.0, 50.0], [20.0, 0.0], [6.0, 30.0]]),
+        ),
+    ],
+)
+def test_energy_counts_the_weighting_the_framework_names_for_it(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _OtherEnergyWeightingSource())
+
+    # Assert
+    assert found == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("total_timestep_weight()", (None, [[2.0]])),
+        ("capacity_factor(Generator)", (("gas", "wind"), [[None], [0.35]])),
+        ("curtailment()", (("gas", "wind", "line"), [[30.0, 10.0], [10.0, 0.0], [3.0, 6.0]])),
+    ],
+)
+def test_energy_counts_each_timestep_1_where_the_framework_names_no_weighting_for_it(
+    text: str, expected: tuple[tuple[str, ...] | None, list[list[float | None]]]
+) -> None:
+    # Act
+    found = _calculate(text, _NoEnergyWeightingSource())
+
+    # Assert
+    assert found == expected
 
 
 def test_curtailment_counts_each_snapshot_by_the_generators_weighting() -> None:

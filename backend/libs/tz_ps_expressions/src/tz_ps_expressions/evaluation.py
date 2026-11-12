@@ -54,11 +54,10 @@ _CURTAILED_TYPES = (_GENERATOR, "Link", "Store")
 _PER_UNIT_LIMIT = "p_max_pu"
 _SOLVED_CAPACITY = "p_nom_opt"
 _DISPATCH = "p"
-_GENERATORS_WEIGHTING = "generators"
 _OBJECTIVE_WEIGHTING = "objective"
 _PRICE = ("Bus", "marginal_price")
 """PyPSA averages a bus's price and money over time by the objective weighting, and every
-other value by the generators weighting."""
+other value by the weighting that counts energy."""
 _OPEX = "opex"
 _ONCE_COSTS = (("start_up", "start_up_cost"), ("shut_down", "shut_down_cost"))
 """Each event and its cost. PyPSA charges a start-up or a shut-down once, however many hours
@@ -72,7 +71,7 @@ that lacks one is a gap."""
 
 @dataclass(frozen=True)
 class Weighting:
-    name: str
+    name: str | None
     values: FloatGrid
 
 
@@ -146,9 +145,15 @@ class ValueSource(ConstraintLookup, Protocol):
         None where the version holds none."""
         ...
 
-    def build_snapshot_weighting(self, name: str) -> FloatGrid:
-        """The named snapshot weighting at each timestep, 1 at every timestep where the
-        version holds none of that name."""
+    @property
+    def energy_weighting_name(self) -> str | None:
+        """The snapshot weighting the framework counts energy by, or None where it names
+        none."""
+        ...
+
+    def build_snapshot_weighting(self, name: str | None) -> FloatGrid:
+        """The named snapshot weighting at each timestep, 1 at every timestep for None or
+        a name the framework does not declare."""
         ...
 
     def read_values(
@@ -276,7 +281,7 @@ class _Calculation:
     def _build_call(self, node: Call) -> Cells:
         match node.function:
             case "total_timestep_weight":
-                total = float(self._source.build_snapshot_weighting(_GENERATORS_WEIGHTING).sum())
+                total = float(self._build_energy_weighting().sum())
                 return _build_scalar(total, is_held=True)
             case "objective":
                 objective = self._source.objective
@@ -400,7 +405,11 @@ class _Calculation:
         facts = source.find_attribute(owner, attribute)
         assert facts is not None
         values, is_held = source.read_values(owner, attribute, targets, facts.is_over_time)
-        weighting = _OBJECTIVE_WEIGHTING if (owner, attribute) == _PRICE else _GENERATORS_WEIGHTING
+        weighting = (
+            _OBJECTIVE_WEIGHTING
+            if (owner, attribute) == _PRICE
+            else self._source.energy_weighting_name
+        )
         cells = Cells(
             values,
             is_held,
@@ -427,7 +436,7 @@ class _Calculation:
     def _build_built_in(self, function: str, selection: Selection | None, call: Call) -> Cells:
         match function:
             case "capacity_factor":
-                weight = float(self._source.build_snapshot_weighting(_GENERATORS_WEIGHTING).sum())
+                weight = float(self._build_energy_weighting().sum())
                 capacity = self._read_measure(_OPTIMAL_CAPACITY, selection)
                 return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, weight)
             case "market_value":
@@ -454,6 +463,9 @@ class _Calculation:
             )
         )
 
+    def _build_energy_weighting(self) -> FloatGrid:
+        return self._source.build_snapshot_weighting(self._source.energy_weighting_name)
+
     def _holds_curtailment_attributes(self, component_type: str) -> bool:
         return all(
             self._source.find_attribute(component_type, attribute) is not None
@@ -466,14 +478,14 @@ class _Calculation:
         cells = self._source.read_measure(measure, selection)
         if not cells.has_time:
             return cells
-        weighting = _OBJECTIVE_WEIGHTING if measure.unit == CURRENCY else _GENERATORS_WEIGHTING
-        energy = self._build_energy(cells, weighting)
+        energy = self._build_energy(cells, is_money=measure.unit == CURRENCY)
         return replace(energy, once=self._read_once_costs(cells)) if name == _OPEX else energy
 
-    def _build_energy(self, cells: Cells, weighting: str = _GENERATORS_WEIGHTING) -> Cells:
+    def _build_energy(self, cells: Cells, *, is_money: bool = False) -> Cells:
         """A measure over time is stored already multiplied by its snapshot weighting, so
         it is an energy, or money, in each timestep."""
-        return replace(cells, hours=1, weighting=self._build_weighting(weighting))
+        name = _OBJECTIVE_WEIGHTING if is_money else self._source.energy_weighting_name
+        return replace(cells, hours=1, weighting=self._build_weighting(name))
 
     def _read_once_costs(self, cells: Cells) -> FloatGrid | None:
         """Each row's start-up and shut-down costs at each timestep, None where no row has
@@ -495,7 +507,7 @@ class _Calculation:
                     once[rows] += np.where(has_events & has_costs, events * costs, 0.0)
         return once if once.any() else None
 
-    def _build_weighting(self, name: str) -> Weighting:
+    def _build_weighting(self, name: str | None) -> Weighting:
         return Weighting(name, self._source.build_snapshot_weighting(name))
 
     def _read_energy(self, name: str, selection: Selection | None) -> Cells:
@@ -520,9 +532,9 @@ class _Calculation:
             )
 
         names = tuple(self._source.list_matches(selection))
-        generators = self._source.build_snapshot_weighting(_GENERATORS_WEIGHTING)
+        energy = self._build_energy_weighting()
         if not self._holds_curtailment_attributes(selection.component_type):
-            width = len(generators)
+            width = len(energy)
             return self._build_energy(
                 Cells(
                     np.zeros((len(names), width)),
@@ -535,7 +547,7 @@ class _Calculation:
         available = build_quantity(_PER_UNIT_LIMIT)
         capacity = build_quantity(_SOLVED_CAPACITY)
         dispatch = build_quantity(_DISPATCH)
-        values = (available.values * capacity.values - dispatch.values) * generators[np.newaxis, :]
+        values = (available.values * capacity.values - dispatch.values) * energy[np.newaxis, :]
         is_held = available.is_held & capacity.is_held & dispatch.is_held
         return self._build_energy(_build_with_values(dispatch, values, is_held))
 

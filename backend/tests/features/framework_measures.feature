@@ -83,7 +83,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
       | curtailment     | components? | The energy each component could have supplied but did not, in each timestep. |
       | market_value    | components? | The average price each component's supply earned, which is revenue over supply. |
-      | total_timestep_weight           |             | The sum of the timestep weightings.                                                    |
+      | total_timestep_weight           |             | The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.                                                    |
       | objective       |             | The objective value of the solve.                                            |
 
   Scenario: Calliope describes the measures and built-ins it provides
@@ -100,7 +100,7 @@ Feature: Publishing the measures and built-ins a derived value may call
     And the framework's built-ins are described as
       | name            | arguments   | description                                                                  |
       | capacity_factor | components? | The supply over the horizon as a share of what the optimal capacity could supply. |
-      | total_timestep_weight           |             | The sum of the timestep weightings.                                                    |
+      | total_timestep_weight           |             | The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.                                                    |
       | objective       |             | The objective value of the solve.                                            |
 
   Scenario: A framework that provides no measures publishes none
