@@ -26,6 +26,8 @@ from tz_ps_workflow import (
     Workflow,
     WorkflowRun,
 )
+from tz_ps_workflow._run_starts import ReusedOutput, RunStart
+from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.graph import NodeStatus
 
 from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
@@ -642,28 +644,28 @@ def test_run_from_refuses_a_key_that_is_not_in_the_workflow_before_anything_runs
     assert _count_runs() == runs
 
 
-def test_a_cancel_during_the_run_wins_over_a_stop_after_a_reused_pass(
-    steps: types.ModuleType, calls: Path
+def _build_held_workflow(steps: types.ModuleType) -> Workflow:
+    return _build_workflow_listed_by(steps, steps.list_amounts_when_released, _FOUR_AMOUNTS)
+
+
+def _build_held_workflow_with_a_step_after(steps: types.ModuleType) -> Workflow:
+    return _build_held_workflow(steps).add_step("after", steps.add, amount=0, path=Var("path"))
+
+
+_REUSED_ROWS_AFTER_A_CANCEL = {
+    "a reused pass": (_build_held_workflow, "count/3"),
+    "a loop reused whole": (_build_held_workflow_with_a_step_after, "after"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_REUSED_ROWS_AFTER_A_CANCEL))
+def test_a_cancel_ends_the_run_before_the_next_reused_row(
+    steps: types.ModuleType, calls: Path, case: str
 ) -> None:
     # Arrange
+    build, start = _REUSED_ROWS_AFTER_A_CANCEL[case]
     earlier = _run_earlier(steps, calls)
-    held = (
-        Workflow("reuse")
-        .add_variable("start", float)
-        .add_variable("path", str)
-        .add_step("first", steps.add, Var("start"), 0, path=Var("path"))
-        .add_step(
-            "amounts",
-            steps.list_amounts_when_released,
-            Output("first"),
-            amounts=_FOUR_AMOUNTS,
-            path=Var("path"),
-        )
-        .add_for_each(
-            "count", start=Output("first"), items=Output("amounts"), body=_build_body(steps)
-        )
-    )
-    again = held.run_from(earlier, "count/3", up_to="count/2")
+    again = build(steps).run_from(earlier, start)
     assert steps.amounts_started.wait(timeout=30.0)
 
     # Act
@@ -674,11 +676,33 @@ def test_a_cancel_during_the_run_wins_over_a_stop_after_a_reused_pass(
     ended = get_finished_run(again)
     assert ended.get_status().status is WorkflowRunStatus.CANCELLED
     reuses = _list_reuses(ended)
-    assert (reuses["count/2"], reuses["count"][0]) == (
-        (StepStatus.REUSED, earlier.run_id),
-        StepStatus.CANCELLED,
-    )
-    assert "count/3" not in reuses
+    assert [key for key, (status, _) in reuses.items() if status is StepStatus.REUSED] == ["first"]
+
+
+def test_a_cancel_during_the_read_of_a_reused_pass_wins_over_a_stop_after_it(
+    steps: types.ModuleType, calls: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    earlier = _run_earlier(steps, calls)
+    runs: list[WorkflowRun] = []
+    read = RunStart.read_reused_output
+
+    def cancel_and_read(start: RunStart, outputs: StepOutputs, row_key: str) -> ReusedOutput:
+        if row_key == "count/1":
+            runs[0].cancel()
+        return read(start, outputs, row_key)
+
+    monkeypatch.setattr(RunStart, "read_reused_output", cancel_and_read)
+    runs.append(_build_held_workflow(steps).run_from(earlier, "count/3", up_to="count/1"))
+    assert steps.amounts_started.wait(timeout=30.0)
+
+    # Act
+    steps.released.set()
+
+    # Assert
+    ended = get_finished_run(runs[0])
+    assert ended.get_status().status is WorkflowRunStatus.CANCELLED
+    assert _list_reuses(ended)["count/1"] == (StepStatus.REUSED, earlier.run_id)
 
 
 _STOPS_IN_A_REUSED_ROW = {
