@@ -2069,9 +2069,7 @@ describe("separate values", () => {
 	});
 });
 
-test("Committable is a common field, and ticking it reveals the unit commitment section with the ramp limits", async () => {
-	// Arrange
-	arrange();
+function useCommitmentGenerator() {
 	server.use(
 		http.get("*/frameworks/:framework/component-types/generators", () =>
 			HttpResponse.json(
@@ -2108,6 +2106,39 @@ test("Committable is a common field, and ticking it reveals the unit commitment 
 			),
 		),
 	);
+}
+
+test("a separate Committable ticked for one name reveals the unit commitment section", async () => {
+	// Arrange
+	arrange();
+	useCommitmentGenerator();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await typeInto(sheet, "Name", "G1");
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Add another name" }),
+	);
+	await typeInto(sheet, "Name 2", "G2");
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Separate values for Committable" }),
+	);
+
+	// Act
+	await userEvent.click(
+		sheet.getByRole("checkbox", { name: "Committable for G2, default" }),
+	);
+
+	// Assert
+	const section = within(
+		await sheet.findByRole("region", { name: "Unit commitment" }),
+	);
+	expect(section.getByRole("textbox", { name: "Start Up Cost" })).toBeVisible();
+});
+
+test("Committable is a common field, and ticking it reveals the unit commitment section, while the ramp limits stay under Show all fields", async () => {
+	// Arrange
+	arrange();
+	useCommitmentGenerator();
 	await renderComponentGrid();
 
 	// Act
@@ -2125,8 +2156,19 @@ test("Committable is a common field, and ticking it reveals the unit commitment 
 	const section = within(
 		await sheet.findByRole("region", { name: "Unit commitment" }),
 	);
-	for (const name of ["Start Up Cost", "Ramp Limit Up", "Ramp Limit Down"]) {
-		expect(section.getByRole("textbox", { name })).toBeVisible();
+	expect(section.getByRole("textbox", { name: "Start Up Cost" })).toBeVisible();
+	expect(section.queryAllByRole("textbox", { name: /^Ramp Limit/ })).toEqual(
+		[],
+	);
+
+	// Act
+	await userEvent.click(committable);
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+
+	// Assert
+	expect(sheet.queryByRole("region", { name: "Unit commitment" })).toBeNull();
+	const other = within(sheet.getByRole("region", { name: "Other fields" }));
+	for (const name of ["Ramp Limit Up", "Ramp Limit Down"]) {
+		expect(other.getByRole("textbox", { name })).toBeVisible();
 	}
-	expect(sheet.queryByRole("button", { name: /^Show all/ })).toBeNull();
 });

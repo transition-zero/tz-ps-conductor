@@ -122,12 +122,9 @@ const offered = (field: FieldDescription) =>
 	field.series_support !== "required";
 
 const COMMITTABLE = "committable";
-const RAMP_LIMITS = ["ramp_limit_up", "ramp_limit_down"];
 
 const inUnitCommitment = (field: FieldDescription) =>
-	field.name !== COMMITTABLE &&
-	(field.group === ParameterGroup.unit_commitment ||
-		RAMP_LIMITS.includes(field.name));
+	field.name !== COMMITTABLE && field.group === ParameterGroup.unit_commitment;
 
 const isCurve = (value: unknown) => typeof value === "object" && value !== null;
 
@@ -362,7 +359,12 @@ function AddComponentForm({
 	);
 	const committing =
 		texts[COMMITTABLE] === "true" ||
-		commitment.some((field) => (texts[field.name] ?? "") !== "");
+		Object.values(separate[COMMITTABLE] ?? {}).includes("true") ||
+		commitment.some(
+			(field) =>
+				(texts[field.name] ?? "") !== "" ||
+				Object.values(separate[field.name] ?? {}).some((text) => text !== ""),
+		);
 
 	const trimmedNames = names.map((entry) => entry.text.trim());
 	const trimmed = trimmedNames[0] ?? "";

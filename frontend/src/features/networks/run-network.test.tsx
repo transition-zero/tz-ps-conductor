@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import {
 	getGetNetworkMockHandler,
@@ -17,6 +18,12 @@ import {
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { writeDraft } from "#/features/components/draft/store";
+import {
+	invalidateLanded,
+	latestRunQueryOptions,
+	runHistoryQueryOptions,
+} from "#/features/networks/latest-run";
+import { networkRunsQueryOptions } from "#/features/runs/repeated-run";
 import { writeSeriesDraft } from "#/features/series/series-draft-store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft, storedDraft } from "#/test/draft";
@@ -769,6 +776,29 @@ test("a run that finishes refreshes the network's version and toasts with a link
 	).toBeInTheDocument();
 	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
 	expect(screen.getByRole("button", { name: "Open run" })).toBeInTheDocument();
+});
+
+test("a run that finishes does not refetch the all-pages read of the network's runs", async () => {
+	// Arrange
+	const reads: string[] = [];
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			reads.push(new URL(request.url).searchParams.get("limit") ?? "");
+			return HttpResponse.json(runPage([SUCCEEDED]));
+		}),
+	);
+	const queryClient = new QueryClient();
+	const project = "Iberia 2035";
+	await queryClient.fetchQuery(networkRunsQueryOptions(project, "iberia-base"));
+	await queryClient.fetchQuery(latestRunQueryOptions(project, "iberia-base"));
+	await queryClient.fetchQuery(runHistoryQueryOptions(project, "iberia-base"));
+	reads.length = 0;
+
+	// Act
+	await invalidateLanded(queryClient, project, "iberia-base");
+
+	// Assert
+	expect([...reads].sort()).toEqual(["1", "8"]);
 });
 
 describe("a landing toast for a method with no objective", () => {

@@ -644,3 +644,19 @@ test("hovering the step past the last timestep reads the last value", async () =
 	// Assert
 	expect(screen.getByText("7")).toBeInTheDocument();
 });
+
+test("a reduced series that ends between its extremes still reads its last value one step past the end", async () => {
+	// Arrange
+	const status: ExtendedFloat[] = Array.from({ length: 6000 }, () => 5);
+	status[5990] = 9;
+	status[5991] = 0;
+	status[5999] = 7;
+	const over = await chart(hourly(6000), status);
+
+	// Act
+	fireEvent.mouseMove(over, { clientX: WIDTH - 1, clientY: 40 });
+	await settle();
+
+	// Assert
+	expect(screen.getByText("7")).toBeInTheDocument();
+});

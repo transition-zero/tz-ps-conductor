@@ -441,6 +441,9 @@ function drawChart(
 		const to =
 			zoom === undefined ? last : Math.min(last, firstIndexAbove(xs, zoom[1]));
 		kept = reduceLines(lines, from, to, buckets);
+		if (to === last && kept.length > 0 && kept[kept.length - 1] !== last) {
+			kept.push(last);
+		}
 		if (kept.length > 0) {
 			const first =
 				zoom === undefined ? 0 : Math.min(last, firstIndexAtLeast(xs, zoom[0]));

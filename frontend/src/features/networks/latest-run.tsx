@@ -8,6 +8,7 @@ import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { toast } from "sonner";
 import { runToastId } from "#/features/runs/cancel-run";
+import { ALL_RUNS } from "#/features/runs/repeated-run";
 import {
 	failureWords,
 	formatObjective,
@@ -171,7 +172,8 @@ export function invalidateLanded(
 		}),
 		queryClient.invalidateQueries({
 			predicate: ({ queryKey }) =>
-				isNetworkRunsQuery(queryKey, project, network),
+				isNetworkRunsQuery(queryKey, project, network) &&
+				queryKey[2] !== ALL_RUNS,
 			refetchType: "all",
 		}),
 	]);
