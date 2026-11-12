@@ -1,0 +1,141 @@
+name: Measure network listing
+
+# Times the network and project listings, a save and a server start on Windows and Linux,
+# for a base and a head checkout, with backend/ci_scripts/measure_network_listing.py from
+# the head. Each job writes one table to its run summary, and its JSON as an artifact.
+# Nothing gates on it. Two ways start it:
+#
+# - Add the label `measure-listing` to a PR from this repository. It compares the PR's
+#   head with its base, once for each time the label is added.
+# - Start it by hand from the Actions tab or `gh workflow run`, on the ref to measure. It
+#   compares that ref with `base`. GitHub offers this only once the file is on main.
+#
+# The third column starts the head on a root that the base filled, so its start includes
+# what the first start after an upgrade does.
+on:
+  pull_request:
+    types: [labeled]
+    paths:
+      - "backend/**"
+      - "!backend/**/*.md"
+      - ".github/workflows/measure-network-listing.yml"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The ref to compare with
+        type: string
+        default: main
+      projects:
+        description: How many projects to create. Empty takes the script's default.
+        type: string
+      networks:
+        description: How many networks to create in each project. Empty takes the script's default.
+        type: string
+      repeats:
+        description: How many times to call each operation. Empty takes the script's default.
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-network-listing-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.label.name == 'measure-listing'
+      && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main'))
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    # On Windows each git call starts a process, so the base's listings, which read every
+    # network, take most of the time.
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || inputs.base }}
+      HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      # Relative to the workspace, so Git Bash on Windows gets no drive letter.
+      ROOTS: roots
+      RESULTS: results
+      MEASURE: uv run --no-project python head/backend/ci_scripts/measure_network_listing.py
+      SIZE: >-
+        ${{ inputs.projects && format('--projects {0}', inputs.projects) || '' }}
+        ${{ inputs.networks && format('--networks {0}', inputs.networks) || '' }}
+      REPEATS: ${{ inputs.repeats && format('--repeats {0}', inputs.repeats) || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD }}
+          path: head
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE }}
+          path: base
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            head/backend/uv.lock
+            base/backend/uv.lock
+
+      - name: Resolve the Python version
+        id: resolve
+        run: uv run --script head/backend/ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python ${{ steps.resolve.outputs.version }}
+        run: uv python install ${{ steps.resolve.outputs.version }}
+
+      - name: Install the base and the head
+        env:
+          UV_PYTHON: ${{ steps.resolve.outputs.version }}
+        run: |
+          uv sync --locked --package tz-ps-app --directory base/backend
+          uv sync --locked --package tz-ps-app --directory head/backend
+
+      - name: Measure the base
+        env:
+          UV_PYTHON: ${{ steps.resolve.outputs.version }}
+        # The copy is taken before the timing renames networks in the base's root.
+        run: |
+          mkdir -p "$ROOTS" "$RESULTS"
+          $MEASURE seed --backend base/backend --root "$ROOTS/base" --out "$RESULTS/base.json" $SIZE
+          cp -r "$ROOTS/base" "$ROOTS/upgrade"
+          $MEASURE time --backend base/backend --root "$ROOTS/base" --out "$RESULTS/base.json" $REPEATS
+
+      - name: Measure the head
+        env:
+          UV_PYTHON: ${{ steps.resolve.outputs.version }}
+        run: |
+          $MEASURE seed --backend head/backend --root "$ROOTS/head" --out "$RESULTS/head.json" $SIZE
+          $MEASURE time --backend head/backend --root "$ROOTS/head" --out "$RESULTS/head.json" $REPEATS
+          $MEASURE time --backend head/backend --root "$ROOTS/upgrade" --out "$RESULTS/upgrade.json" $REPEATS
+
+      - name: Write the report
+        env:
+          UV_PYTHON: ${{ steps.resolve.outputs.version }}
+          HEADING: ${{ runner.os }}, base ${{ env.BASE }}, head ${{ env.HEAD }}
+        run: >-
+          $MEASURE report --heading "$HEADING"
+          "base=$RESULTS/base.json" "head=$RESULTS/head.json"
+          "head on the base's root=$RESULTS/upgrade.json"
+          | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: network-listing-${{ runner.os }}
+          path: results
