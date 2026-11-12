@@ -495,6 +495,8 @@ def test_the_total_timestep_weight_sums_the_generators_weighting() -> None:
             "curtailment()",
             (("gas", "wind", "line"), [[60.0, 50.0], [20.0, 0.0], [6.0, 30.0]]),
         ),
+        ("sum(Generator.p, over=time)", (("gas", "wind"), [[170.0], [100.0]])),
+        ("count(supply(Generator), over=time)", (("gas", "wind"), [[7.0], [7.0]])),
     ],
 )
 def test_energy_counts_the_weighting_the_framework_names_for_it(
@@ -513,6 +515,8 @@ def test_energy_counts_the_weighting_the_framework_names_for_it(
         ("total_timestep_weight()", (None, [[2.0]])),
         ("capacity_factor(Generator)", (("gas", "wind"), [[None], [0.35]])),
         ("curtailment()", (("gas", "wind", "line"), [[30.0, 10.0], [10.0, 0.0], [3.0, 6.0]])),
+        ("sum(Generator.p, over=time)", (("gas", "wind"), [[40.0], [20.0]])),
+        ("count(supply(Generator), over=time)", (("gas", "wind"), [[2.0], [2.0]])),
     ],
 )
 def test_energy_counts_each_timestep_1_where_the_framework_names_no_weighting_for_it(
