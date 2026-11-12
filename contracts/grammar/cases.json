@@ -1451,6 +1451,21 @@
         }
       },
       {
+        "text": "count(supply(Generator) > 100)",
+        "shape": {
+          "components": false,
+          "time": false
+        }
+      },
+      {
+        "text": "count(supply(Generator) > Generator.p)",
+        "refusal": {
+          "position": 24,
+          "end": 25,
+          "message": "This compares an energy with a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+        }
+      },
+      {
         "text": "where(Generator.p > 0, Generator.p_nom_opt)",
         "shape": {
           "components": true,

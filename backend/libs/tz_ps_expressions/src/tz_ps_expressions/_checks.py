@@ -137,12 +137,16 @@ def _build_checked_condition(node: Condition, rules: _Rules) -> _Checked:
         raise _build_error("condition_in_constraint", find_start(node), node.end)
     match node:
         case Comparison(left=left, right=right, position=position):
-            checked = _build_combined(
-                _build_checked_value(left, rules),
-                _build_checked_value(right, rules),
+            left_checked = _build_checked_value(left, rules)
+            right_checked = _build_checked_value(right, rules)
+            _validate_same_hours(
+                left_checked,
+                right_checked,
+                "energy_and_power_comparison",
                 position,
                 node.operator_end,
             )
+            checked = _build_combined(left_checked, right_checked, position, node.operator_end)
         case LogicalOperation(operator=operator, left=left, right=right, position=position):
             checked = _build_combined(
                 _build_checked_test(left, rules, operator),

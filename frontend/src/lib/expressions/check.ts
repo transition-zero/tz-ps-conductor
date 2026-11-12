@@ -284,11 +284,17 @@ function checkCondition(
 	}
 	const joined = (() => {
 		switch (node.kind) {
-			case "comparison":
-				return combine(
-					checkValue(node.left, rules),
-					checkValue(node.right, rules),
+			case "comparison": {
+				const left = checkValue(node.left, rules);
+				const right = checkValue(node.right, rules);
+				refuseOtherHours(
+					left,
+					right,
+					"energy_and_power_comparison",
+					node.operator,
 				);
+				return combine(left, right);
+			}
 			case "logical":
 				return combine(
 					checkTest(node.left, rules, node.operator.name),
