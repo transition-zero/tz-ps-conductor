@@ -7,7 +7,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, model_validator
 
 from tz_ps_models.object_key import ObjectKey
-from tz_ps_models.types import StorableText, normalise_storable_text
+from tz_ps_models.types import StorableText, normalise_storable_text, validate_storable_text
 from tz_ps_models.version import VersionId
 
 
@@ -73,7 +73,7 @@ class ExportRequest(BaseModel):
 
     project: StorableText
     name: StorableText
-    version_id: VersionId
+    version_id: Annotated[VersionId, AfterValidator(validate_storable_text)]
     framework: StorableText
     format: StorableText
     file_name: StorableText

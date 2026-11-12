@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_models import (
     ComponentModel,
+    ExportRequest,
     ImportRequest,
     NamedModel,
     NetworkModel,
@@ -16,6 +17,7 @@ from tz_ps_models import (
     ProjectModel,
     RequiredStep,
     StepRecord,
+    VersionId,
     WorkflowRunRecord,
     WorkflowRunRequest,
     normalise_timesteps,
@@ -141,6 +143,7 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
         pytest.param(lambda: _build_workflow_run(note=f"a{NUL}"), id="a workflow run note"),
         pytest.param(lambda: _build_workflow_run(executor_id=f"e{NUL}"), id="an executor id"),
         pytest.param(lambda: _build_import_request(), id="an imported file's name"),
+        pytest.param(lambda: _build_export_request(), id="an exported version"),
     ],
 )
 def test_no_stored_text_may_hold_the_nul_character(store: Callable[[], object]) -> None:
@@ -168,4 +171,15 @@ def _build_import_request() -> ImportRequest:
         format="pypsa-netcdf",
         file_name=f"example{NUL}.nc",
         staged_file="a.nc",
+    )
+
+
+def _build_export_request() -> ExportRequest:
+    return ExportRequest(
+        project="acme",
+        name="seville",
+        version_id=VersionId(f"v{NUL}3"),
+        framework="PyPSA",
+        format="pypsa-netcdf",
+        file_name="seville.nc",
     )
