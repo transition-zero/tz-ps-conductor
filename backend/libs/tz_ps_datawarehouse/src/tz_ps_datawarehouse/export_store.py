@@ -10,7 +10,8 @@ from tz_ps_models import ExportOutcome, ExportRequest, ExportStatus, NetworkExpo
 
 class ExportStore(Protocol):
     """Every call but ``submit`` and ``has_export`` raises ExportNotFoundError for an id nobody
-    submitted."""
+    submitted. A dispatch raises NulCharacterError, writing nothing, when ``workflow_id`` holds
+    the NUL character."""
 
     def submit(self, request: ExportRequest) -> NetworkExport:
         """Record an export as queued, under a new id."""

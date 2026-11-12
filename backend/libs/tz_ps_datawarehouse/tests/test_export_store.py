@@ -9,6 +9,7 @@ from tz_ps_models import (
     ExportOutcome,
     ExportRequest,
     ExportStatus,
+    NulCharacterError,
     ObjectKey,
     RecordResult,
     VersionId,
@@ -178,6 +179,35 @@ def test_a_redispatch_of_a_finished_export_moves_nothing(export_store: ExportSto
         RecordResult.DUPLICATE,
         "workflow-1",
     )
+
+
+def test_a_dispatch_to_a_workflow_id_holding_the_nul_character_is_refused(
+    export_store: ExportStore,
+) -> None:
+    # Arrange
+    export_id = _submit(export_store)
+
+    # Act
+    with pytest.raises(NulCharacterError):
+        export_store.record_dispatch(export_id, "workflow\x00name")
+
+    # Assert
+    assert export_store.get(export_id).workflow_id is None
+
+
+def test_a_redispatch_to_a_workflow_id_holding_the_nul_character_is_refused(
+    export_store: ExportStore,
+) -> None:
+    # Arrange
+    export_id = _submit(export_store)
+    export_store.record_dispatch(export_id, "workflow-1")
+
+    # Act
+    with pytest.raises(NulCharacterError):
+        export_store.record_redispatch(export_id, "workflow-1", "workflow\x00name")
+
+    # Assert
+    assert export_store.get(export_id).workflow_id == "workflow-1"
 
 
 def test_the_pending_dispatches_are_the_exports_with_no_outcome_in_submission_order(

@@ -9,7 +9,9 @@ from tz_ps_models import ImportOutcome, ImportRequest, ImportStatus, NetworkImpo
 
 
 class ImportStore(Protocol):
-    """Every write but ``submit`` raises ImportNotFoundError for an id nobody submitted."""
+    """Every write but ``submit`` raises ImportNotFoundError for an id nobody submitted. A
+    dispatch raises NulCharacterError, writing nothing, when ``workflow_id`` holds the NUL
+    character."""
 
     def submit(self, request: ImportRequest) -> NetworkImport:
         """Record an import as queued, under a new id."""

@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 from sqlalchemy import Column, Select, Table, Update, func, select
+from tz_ps_models import validate_storable_text
 
 
 class JobStatements:
@@ -38,7 +39,7 @@ class JobStatements:
         return (
             table.update()
             .where(self._id == job_id, table.c.workflow_id.is_(None))
-            .values(workflow_id=workflow_id)
+            .values(workflow_id=validate_storable_text(workflow_id))
         )
 
     def build_redispatch(self, job_id: str, held_by: str, workflow_id: str) -> Update:
@@ -50,7 +51,7 @@ class JobStatements:
                 table.c.workflow_id == held_by,
                 table.c.status.in_(self.live_statuses),
             )
-            .values(workflow_id=workflow_id)
+            .values(workflow_id=validate_storable_text(workflow_id))
         )
 
     def build_start(self, job_id: str) -> Update:
