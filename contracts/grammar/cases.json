@@ -1479,6 +1479,21 @@
         }
       },
       {
+        "text": "where(Bus.marginal_price > 100, supply(Generator), 0)",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "sum(where(Bus.marginal_price > 100, supply(Generator), Generator.p))",
+        "refusal": {
+          "position": 4,
+          "end": 67,
+          "message": "`where` chooses between an energy and a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
+        }
+      },
+      {
         "text": "objective()",
         "shape": {
           "components": false,

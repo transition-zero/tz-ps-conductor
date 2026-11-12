@@ -235,13 +235,8 @@ function check(node: Node, rules: Rules): Checked {
 				}
 			}
 			const operator = node.operator.name;
-			if (
-				(operator === "+" || operator === "-") &&
-				left.hours !== undefined &&
-				right.hours !== undefined &&
-				left.hours !== right.hours
-			) {
-				throw refuse("energy_and_power", node.operator);
+			if (operator === "+" || operator === "-") {
+				refuseOtherHours(left, right, "energy_and_power", node.operator);
 			}
 			return {
 				...combine(left, right),
@@ -258,6 +253,22 @@ function check(node: Node, rules: Rules): Checked {
 			return checkQuantity(node, rules);
 		case "selection":
 			throw refuse("selection", node, { type: node.type });
+	}
+}
+
+// A side with no time dimension agrees with any other.
+function refuseOtherHours(
+	left: Checked,
+	right: Checked,
+	key: keyof typeof messages.checks,
+	where: Span,
+): void {
+	if (
+		left.hours !== undefined &&
+		right.hours !== undefined &&
+		left.hours !== right.hours
+	) {
+		throw refuse(key, where);
 	}
 }
 
@@ -400,8 +411,13 @@ function checkWhere(
 	let hours: number | undefined;
 	let joined = checkTest(condition, rules, "where");
 	const conditionHours = joined.hours;
+	let first: Checked | undefined;
 	for (const value of values) {
 		const checked = checkValue(value, rules);
+		if (first !== undefined) {
+			refuseOtherHours(first, checked, "energy_and_power_where", node);
+		}
+		first ??= checked;
 		hours = calculateHours("+", hours, checked.hours);
 		joined = combine(joined, checked);
 	}

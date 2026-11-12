@@ -69,6 +69,7 @@
     "where_arguments": "`where` takes a condition and one or two values.",
     "no_arguments": "`{function}` takes nothing.",
     "energy_and_power": "This adds an energy to a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not.",
-    "hours": "`{function}` over time takes a power or an energy. This value counts the hours of each snapshot more than once, or divides by them."
+    "hours": "`{function}` over time takes a power or an energy. This value counts the hours of each snapshot more than once, or divides by them.",
+    "energy_and_power_where": "`where` chooses between an energy and a power. A measure over time, such as `supply`, counts the hours each snapshot stands for, and an attribute over time does not."
   }
 }

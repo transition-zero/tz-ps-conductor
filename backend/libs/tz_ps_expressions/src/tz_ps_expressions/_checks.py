@@ -170,14 +170,18 @@ def _build_checked_operation(node: Operation, rules: _Rules) -> _Checked:
             raise _build_error("product", node.position, node.operator_end)
         if node.operator is Operator.DIVIDE and right.variable:
             raise _build_error("divisor", node.position, node.operator_end, name=right.variable)
-    if (
-        node.operator in (Operator.ADD, Operator.SUBTRACT)
-        and None not in (left.hours, right.hours)
-        and left.hours != right.hours
-    ):
-        raise _build_error("energy_and_power", node.position, node.operator_end)
+    if node.operator in (Operator.ADD, Operator.SUBTRACT):
+        _validate_same_hours(left, right, "energy_and_power", node.position, node.operator_end)
     combined = _build_combined(left, right, node.position, node.operator_end)
     return replace(combined, hours=calculate_hours(node.operator, left.hours, right.hours))
+
+
+def _validate_same_hours(
+    left: _Checked, right: _Checked, key: str, position: int, end: int
+) -> None:
+    """A side with no time dimension agrees with any other."""
+    if None not in (left.hours, right.hours) and left.hours != right.hours:
+        raise _build_error(key, position, end)
 
 
 def calculate_hours(operator: Operator, left: int | None, right: int | None) -> int | None:
@@ -276,9 +280,15 @@ def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
     condition, *values = node.arguments
     checked = _build_checked_test(condition, rules, _WHERE)
     condition_hours = checked.hours
+    first: _Checked | None = None
     hours = None
     for value in values:
         checked_value = _build_checked_value(value, rules)
+        if first is not None:
+            _validate_same_hours(
+                first, checked_value, "energy_and_power_where", node.position, node.end
+            )
+        first = first or checked_value
         hours = calculate_hours(Operator.ADD, hours, checked_value.hours)
         checked = _build_combined(checked, checked_value, node.position, node.end)
     return replace(checked, hours=condition_hours if hours is None else hours)
