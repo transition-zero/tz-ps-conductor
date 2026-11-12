@@ -74,11 +74,13 @@ import {
 import { draftEdits } from "./grid/draft-edits";
 import {
 	defaultColumns,
+	defaultOutputs,
 	gridFields,
 	inDeclaredOrder,
 	isSeriesCapable,
 	NO_SERIES,
 	referenceTargets,
+	zeroCostNotes,
 } from "./grid/grid-fields";
 import { GridScopeContext } from "./grid/grid-scope";
 import { outputKeysOf, outputsBeside } from "./grid/output-values";
@@ -270,9 +272,7 @@ export function ComponentTypeGridPage({
 					{ series, tokens },
 					true,
 				),
-				...allFields
-					.filter((field) => field.is_output && field.default_rank !== null)
-					.map((field) => field.name),
+				...defaultOutputs(allFields, bodies),
 			]),
 		[fields, allFields, bodies, gridWidth, series, tokens],
 	);
@@ -427,6 +427,10 @@ export function ComponentTypeGridPage({
 		[selectedRows, costField, costLength, series],
 	);
 
+	const headerNotes = useMemo(
+		() => zeroCostNotes(allFields, bodies),
+		[allFields, bodies],
+	);
 	const gridContext = useMemo<GridContext>(
 		() => ({
 			project,
@@ -439,6 +443,7 @@ export function ComponentTypeGridPage({
 			series: shownSeries,
 			unsaved,
 			outputs: shownOutputs,
+			headerNotes,
 			openSeries,
 			...edits,
 			writeCells,
@@ -456,6 +461,7 @@ export function ComponentTypeGridPage({
 			shownSeries,
 			unsaved,
 			shownOutputs,
+			headerNotes,
 			openSeries,
 			edits,
 			writeCells,

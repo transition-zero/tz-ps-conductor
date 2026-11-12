@@ -45,6 +45,7 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	numeric?: boolean;
 	cellClass?: string | ((row: TRow | undefined) => string | undefined);
 	headerSubtitle?: string;
+	headerNote?: string;
 	// Shown at the far end of the header, and does not sort the column when clicked.
 	headerEnd?: ReactNode;
 	editable?: boolean | ((row: TRow) => boolean);
@@ -79,6 +80,7 @@ export function toColDef<TRow>(
 		numeric,
 		cellClass,
 		headerSubtitle,
+		headerNote,
 		headerEnd,
 		editable,
 		editor,
@@ -141,13 +143,16 @@ export function toColDef<TRow>(
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),
 		...(groupBy && edition === "enterprise" ? { rowGroup: true } : {}),
-		...(headerSubtitle === undefined && headerEnd === undefined
+		...(headerSubtitle === undefined &&
+		headerNote === undefined &&
+		headerEnd === undefined
 			? {}
 			: {
 					headerComponentParams: {
 						innerHeaderComponent: SubtitledHeader,
 						innerHeaderComponentParams: {
 							subtitle: headerSubtitle,
+							note: headerNote,
 							end: headerEnd,
 						},
 					},
