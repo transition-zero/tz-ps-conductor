@@ -7,9 +7,11 @@ import pypsa
 from tz_ps_models import ComponentModel, NetworkModel, Parameter
 from tz_ps_models.parameter import ValueKind
 
-# Where tz_ps_pypsa.constraint_import reads the constraints back.
+# Where tz_ps_pypsa.constraint_import reads the constraints back, and tz_ps_pypsa.dynamics
+# reads that the network has no timesteps.
 _COMPOSER = "composer"
 _CONSTRAINTS = "constraints"
+_HAS_TIMESTEPS = "has_timesteps"
 
 
 class UnexportableValueKindError(ValueError):
@@ -39,9 +41,20 @@ def build_pypsa_network_with_snapshots(
     for component in model.components:
         # metadata is a dynamic attribute bag; pypsa.add types each field individually.
         network.add(component.component_type, component.name, **_build_pypsa_arguments(component))
-    if model.constraints:
-        network.meta = {_COMPOSER: {_CONSTRAINTS: _serialize_constraints(model)}}
+    composer = _build_composer_meta(model)
+    if composer:
+        network.meta = {_COMPOSER: composer}
     return network
+
+
+def _build_composer_meta(model: NetworkModel) -> dict[str, Any]:
+    composer: dict[str, Any] = {}
+    if model.constraints:
+        composer[_CONSTRAINTS] = _serialize_constraints(model)
+    if not model.timesteps:
+        # pypsa refuses an empty snapshot axis, so the network keeps its default `now`.
+        composer[_HAS_TIMESTEPS] = False
+    return composer
 
 
 def _serialize_constraints(model: NetworkModel) -> list[dict[str, Any]]:
