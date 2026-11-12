@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import {
 	draftsSettled,
 	forgetLoadedDrafts,
+	readSeriesDraft,
 	writeDraft,
 	writeSeriesDraft,
 } from "#/features/components/draft/store";
@@ -20,6 +21,7 @@ import {
 import {
 	arrangeSeries,
 	capturePatches,
+	LABELS,
 	openSheet,
 	serveTypeSeries,
 } from "#/test/series";
@@ -396,5 +398,119 @@ test("Undo of the first component edit keeps the series edits", async () => {
 	// Assert
 	await waitFor(() =>
 		expect(within(bar).getByText("1 series changed")).toBeInTheDocument(),
+	);
+});
+
+async function editComponentCell(
+	row: string,
+	column: string,
+	label: string,
+	text: string,
+) {
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell(row, column)),
+	);
+	const input = await screen.findByRole("textbox", { name: label });
+	await userEvent.clear(input);
+	await userEvent.type(input, `${text}{Enter}`);
+}
+
+async function editSeriesCell(row: string, component: string, text: string) {
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell(row, component)),
+	);
+	const input = await screen.findByRole("textbox", {
+		name: `${component} at ${LABELS[Number(row)]}`,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, `${text}{Enter}`);
+}
+
+test("one Undo steps back through component and series edits in the order they were made", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [1, 1, 1] });
+	const { router } = await renderWithRouter({ initialLocation: GRID });
+	await editComponentCell("ES1-ccgt", "p_nom", "P Nom", "3450");
+	await router.navigate({ href: SERIES_PAGE });
+	await editSeriesCell("1", "ES1-solar", "0.5");
+	const bar = within(await draftBar());
+	await waitFor(() =>
+		expect(
+			bar.getByText("1 unsaved change · 1 series changed"),
+		).toBeInTheDocument(),
+	);
+
+	// Act
+	await userEvent.click(bar.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(bar.getByText("1 unsaved change")).toBeInTheDocument(),
+	);
+	expect(readSeriesDraft(PROJECT, NETWORK)?.draft).toBeUndefined();
+
+	// Act
+	await userEvent.click(bar.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Draft" })).toBeNull(),
+	);
+});
+
+test("the series grid's Undo takes back a component edit made before it", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [1, 1, 1] });
+	const { router } = await renderWithRouter({ initialLocation: GRID });
+	await editComponentCell("ES1-ccgt", "p_nom", "P Nom", "3450");
+	await router.navigate({ href: SERIES_PAGE });
+	await screen.findByTestId(gridTestId.cell("1", "ES1-solar"));
+	const tools = within(screen.getByRole("toolbar", { name: "Range tools" }));
+
+	// Act
+	await userEvent.click(tools.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Draft" })).toBeNull(),
+	);
+});
+
+test("Undo of a reverted create brings back the series it dropped", async () => {
+	// Arrange
+	arrangeSeries();
+	storeInIndexedDb("composer", "drafts", `${PROJECT}/${NETWORK}`, {
+		baseVersion: "v-7",
+		entries: [
+			EDIT_P_NOM,
+			{
+				op: "create",
+				type: "generators",
+				name: "ES2-wind",
+				body: { bus: "ES1" },
+			},
+		],
+		series: { generators: { p_max_pu: { "ES2-wind": { 0: "0.5" } } } },
+	});
+	await renderComponentGrid();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Delete ES2-wind" }),
+	);
+	await waitFor(() =>
+		expect(readSeriesDraft(PROJECT, NETWORK)?.draft).toBeUndefined(),
+	);
+
+	// Act
+	await userEvent.click(
+		within(await draftBar()).getByRole("button", { name: "Undo" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(readSeriesDraft(PROJECT, NETWORK)?.draft?.changes).toEqual({
+			generators: { p_max_pu: { "ES2-wind": { 0: "0.5" } } },
+		}),
 	);
 });

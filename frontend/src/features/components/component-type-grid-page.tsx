@@ -625,6 +625,7 @@ export function ComponentTypeGridPage({
 					series[seriesField.name]?.[seriesRow.key] !== undefined &&
 					indexed[seriesField.name]?.[seriesRow.key] === undefined
 				}
+				created={seriesRow?.status === "created"}
 				onOpenChange={(open) => {
 					if (!open) {
 						setSeriesOf(undefined);

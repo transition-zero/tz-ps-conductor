@@ -1,13 +1,10 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import {
-	editSeriesDraft,
-	readSeriesDraft,
-	writeSeriesDraft,
-} from "#/features/components/draft/store";
-import { useUndoHistory } from "#/features/components/undo-history";
+import { editSeriesDraft } from "#/features/components/draft/store";
+import { useComponentsEditor } from "#/features/components/editor-context";
+import type { UndoHistory } from "#/features/components/undo-history";
 import { type CellRange, cellsOf, type PastedCell } from "#/lib/data-grid";
 import { type Column, type TimestepRow, valueColumns } from "./series-cells";
-import { type CellEdit, type SeriesDraft, withEdits } from "./series-draft";
+import { type CellEdit, type SeriesBase, withEdits } from "./series-draft";
 
 export function useSeriesCellEditing({
 	project,
@@ -15,7 +12,6 @@ export function useSeriesCellEditing({
 	type,
 	attribute,
 	base,
-	draft,
 	rows,
 	sources,
 }: {
@@ -23,18 +19,15 @@ export function useSeriesCellEditing({
 	network: string;
 	type: string;
 	attribute: string;
-	base: string | undefined;
-	draft: SeriesDraft | undefined;
+	base: SeriesBase | undefined;
 	rows: readonly TimestepRow[];
 	sources: readonly Column[];
 }) {
-	const history = useUndoHistory(
-		`${project}/${network}`,
-		draft,
-		() => readSeriesDraft(project, network)?.draft,
-		(before) => writeSeriesDraft(project, network, before),
+	const { canUndo, undoable, undo } = useComponentsEditor();
+	const history = useMemo<UndoHistory>(
+		() => ({ canUndo, undoable, undo }),
+		[canUndo, undoable, undo],
 	);
-	const { undoable } = history;
 	const apply = useCallback(
 		(edits: readonly CellEdit[]) => {
 			if (base === undefined || edits.length === 0) {

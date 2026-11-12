@@ -967,6 +967,7 @@ describe("the series in the one draft", () => {
 			expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toEqual({
 				baseVersion: "v-8",
 				changes: { generators: { p_max_pu: { "ES1-gas": { 1: "0.8" } } } },
+				baseNames: { generators: { "ES1-gas": "ES1-ccgt" } },
 			}),
 		);
 		expect(storedDraft()).toBeNull();

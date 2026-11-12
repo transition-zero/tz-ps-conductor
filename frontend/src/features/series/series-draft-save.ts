@@ -4,6 +4,7 @@ import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
 import { getGetNetworkSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import { type Draft, deletedBy } from "#/features/components/draft/draft";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import {
 	singular,
@@ -16,6 +17,7 @@ import {
 	type ChangedSeries,
 	changedSeries,
 	editedSeries,
+	extendedFloat,
 	fallbackOf,
 	type SeriesDraft,
 } from "./series-draft";
@@ -47,25 +49,18 @@ function byAttribute(
 	return grouped;
 }
 
-const extendedFloat = (value: number): ExtendedFloat =>
-	Number.isFinite(value)
-		? value
-		: Number.isNaN(value)
-			? "NaN"
-			: value > 0
-				? "Infinity"
-				: "-Infinity";
-
-// Keyed by the saved names, as the draft is; only the edited components are read.
+// Keyed by the draft's keys, as the draft is; only the edited components are read.
 // Each edited series in full, since a series write replaces a series whole: the values
 // held at the draft's base, or the component's fallback where it holds none, with the
-// draft's cells over them. A series the edits leave as held is not sent. The held values
-// are read afresh: a cached copy can predate the base a Re-apply moved the draft to, and
-// the If-Match would not catch it.
+// draft's cells over them. A component the draft creates holds nothing yet, and takes
+// its fallback from the create; one it deletes is left out. A series the edits leave
+// as held is not sent. The held values are read afresh: a cached copy can predate the
+// base a Re-apply moved the draft to, and the If-Match would not catch it.
 export async function draftPatch(
 	queryClient: QueryClient,
 	{ project, name, framework }: NetworkRef,
 	draft: SeriesDraft,
+	components: Draft | undefined,
 ): Promise<DraftPatch> {
 	const patch: SeriesPatch = {};
 	const problems: string[] = [];
@@ -80,37 +75,57 @@ export async function draftPatch(
 				getGetNetworkSuspenseQueryOptions(project, name),
 			),
 		]);
-		for (const [attribute, components] of Object.entries(attributes)) {
+		const created = new Map(
+			(components?.entries ?? []).flatMap((entry) =>
+				entry.op === "create" && entry.type === type
+					? [[entry.name, entry.body] as const]
+					: [],
+			),
+		);
+		const kept = (component: string) =>
+			components === undefined ||
+			deletedBy(components, { type, name: component }) === undefined;
+		for (const [attribute, edited] of Object.entries(attributes)) {
 			const field = description.fields.find((item) => item.name === attribute);
-			const held = await queryClient.fetchQuery({
-				...attributeSeriesQueryOptions(
-					{
-						project,
-						network: name,
-						type,
-						attribute,
-						components: Object.keys(components),
-					},
-					{ steps: timesteps.length },
-				),
-				staleTime: 0,
-			});
-			if (held.version_id !== draft.baseVersion) {
+			const saved = Object.keys(edited).filter(
+				(component) => !created.has(component) && kept(component),
+			);
+			const held =
+				saved.length === 0
+					? undefined
+					: await queryClient.fetchQuery({
+							...attributeSeriesQueryOptions(
+								{
+									project,
+									network: name,
+									type,
+									attribute,
+									components: saved,
+								},
+								{ steps: timesteps.length },
+							),
+							staleTime: 0,
+						});
+			if (held !== undefined && held.version_id !== draft.baseVersion) {
 				return { stale: true };
 			}
 			for (const [component, { cells, values: whole }] of Object.entries(
-				components,
+				edited,
 			)) {
-				const body = rows.items.find((row) => row.name === component);
+				if (!kept(component)) {
+					continue;
+				}
+				const body =
+					created.get(component) ??
+					rows.items.find((row) => row.name === component);
 				if (body === undefined) {
 					problems.push(`${component} is no longer in ${name}.`);
 					continue;
 				}
+				const before = held?.series[component];
 				const values = editedSeries(
-					whole === undefined
-						? held.series[component]
-						: Array.from(whole, extendedFloat),
-					held.timesteps.length,
+					whole === undefined ? before : Array.from(whole, extendedFloat),
+					held?.timesteps.length ?? timesteps.length,
 					field && fallbackOf(field, body[attribute]),
 					cells,
 				);
@@ -121,8 +136,8 @@ export async function draftPatch(
 					);
 				} else if (
 					!(
-						held.series[component] !== undefined &&
-						sameValues(held.series[component], values as ExtendedFloat[])
+						before !== undefined &&
+						sameValues(before, values as ExtendedFloat[])
 					)
 				) {
 					const typePatch = patch[type] ?? {};
