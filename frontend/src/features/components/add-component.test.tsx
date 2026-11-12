@@ -2068,3 +2068,65 @@ describe("separate values", () => {
 		).toBeNull();
 	});
 });
+
+test("Committable is a common field, and ticking it reveals the unit commitment section with the ramp limits", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/generators", () =>
+			HttpResponse.json(
+				componentTypeDescription("Generator", "generators", {
+					fields: [
+						field("bus", {
+							display_name: "Bus",
+							value_type: "string",
+							required: true,
+							references: fieldReference("Bus"),
+						}),
+						field("p_nom", { display_name: "P Nom", default_rank: 1 }),
+						field("committable", {
+							display_name: "Committable",
+							value_type: "bool",
+							default: false,
+							group: "unit_commitment",
+						}),
+						field("start_up_cost", {
+							display_name: "Start Up Cost",
+							default: 0,
+							group: "unit_commitment",
+						}),
+						field("ramp_limit_up", {
+							display_name: "Ramp Limit Up",
+							group: "operation",
+						}),
+						field("ramp_limit_down", {
+							display_name: "Ramp Limit Down",
+							group: "operation",
+						}),
+					],
+				}),
+			),
+		),
+	);
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	const common = within(sheet.getByRole("region", { name: "Common fields" }));
+	const committable = common.getByRole("checkbox", { name: /^Committable/ });
+	expect(sheet.queryByRole("region", { name: "Unit commitment" })).toBeNull();
+
+	// Act
+	await userEvent.click(committable);
+
+	// Assert
+	const section = within(
+		await sheet.findByRole("region", { name: "Unit commitment" }),
+	);
+	for (const name of ["Start Up Cost", "Ramp Limit Up", "Ramp Limit Down"]) {
+		expect(section.getByRole("textbox", { name })).toBeVisible();
+	}
+	expect(sheet.queryByRole("button", { name: /^Show all/ })).toBeNull();
+});

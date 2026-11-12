@@ -40,9 +40,11 @@ import {
 import { componentColumns, fillToWidth } from "./grid/columns";
 import {
 	defaultColumns,
+	defaultOutputs,
 	gridFields,
 	inDeclaredOrder,
 	NO_SERIES,
+	zeroCostNotes,
 } from "./grid/grid-fields";
 import { type GridScope, GridScopeContext } from "./grid/grid-scope";
 import { outputKeysOf, outputsBeside } from "./grid/output-values";
@@ -167,9 +169,7 @@ export function ComponentTypeVersionPage({
 					{ series, tokens },
 					false,
 				),
-				...fields
-					.filter((field) => field.is_output && field.default_rank !== null)
-					.map((field) => field.name),
+				...defaultOutputs(fields, bodies),
 			]),
 		[fields, bodies, series, gridWidth, tokens],
 	);
@@ -219,6 +219,10 @@ export function ComponentTypeVersionPage({
 		[],
 	);
 	const seriesField = fields.find((field) => field.name === seriesOf?.field);
+	const headerNotes = useMemo(
+		() => zeroCostNotes(fields, bodies),
+		[fields, bodies],
+	);
 	const scope = useMemo<GridScope>(
 		() => ({
 			fields,
@@ -231,6 +235,7 @@ export function ComponentTypeVersionPage({
 				openSeries,
 				version,
 				outputs: shownOutputs,
+				headerNotes,
 			},
 		}),
 		[
@@ -243,6 +248,7 @@ export function ComponentTypeVersionPage({
 			openSeries,
 			version,
 			shownOutputs,
+			headerNotes,
 		],
 	);
 	const columns = useMemo(
