@@ -10,9 +10,9 @@
 language js
 
 JsxAttribute(name=$name, initializer=$value) where {
-	$name <: r"aria-label|aria-description|aria-placeholder|aria-roledescription|aria-valuetext|title|placeholder|alt|label",
+	$name <: r"(?:aria-label|aria-description|aria-placeholder|aria-roledescription|aria-valuetext|title|placeholder|alt|label)",
 	$value <: contains or { JsxString(), JsStringLiteralExpression(), JsTemplateExpression(tag=.) } as $text,
 	$text <: not r"[\"'`]{2}",
-	$text <: not within JsCallExpression(callee=r"t|plural|select|selectOrdinal|msg|defineMessage"),
+	$text <: not within JsCallExpression(callee=r"(?:t|plural|select|selectOrdinal|msg|defineMessage)"),
 	register_diagnostic(span=$text, message="Pass this text through Lingui: t`…` from useLingui().")
 }

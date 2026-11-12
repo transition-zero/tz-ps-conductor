@@ -238,6 +238,11 @@ test.each([
 		`export const X = ({ xs }: { xs: string[] }) => <ul>{xs.map((i) => <li key={i} title="Close" />)}</ul>;`,
 	],
 	[
+		"a literal title in a row mapped from a name starting with t",
+		"src/features/x.tsx",
+		`export const X = ({ tabs }: { tabs: string[] }) => <ul>{tabs.map((k) => <li key={k} title="One" />)}</ul>;`,
+	],
+	[
 		"a literal aria-label in a memo component",
 		"src/features/x.tsx",
 		`import { memo } from "react";\nexport const X = memo(() => <button type="button" aria-label="Close" />);`,
