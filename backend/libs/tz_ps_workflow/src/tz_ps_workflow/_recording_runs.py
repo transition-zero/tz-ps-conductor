@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
-from typing import Final
+from collections.abc import Callable, Iterable
 
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunRecord
 
-_SEPARATOR: Final = "/"
+from tz_ps_workflow._step_keys import iterate_keys_around
 
 
 class RecordingRuns:
@@ -57,10 +56,4 @@ def _find_reused_from(steps: Iterable[StepRecord], step_key: str) -> str | None:
     reused = {
         step.step_key: step.reused_from_run_id for step in steps if step.status is StepStatus.REUSED
     }
-    return next((reused[key] for key in _iterate_keys_around(step_key) if key in reused), None)
-
-
-def _iterate_keys_around(step_key: str) -> Iterator[str]:
-    """The outermost first, as ``years``, ``years/3`` and ``years/3/solve``."""
-    parts = step_key.split(_SEPARATOR)
-    return (_SEPARATOR.join(parts[:count]) for count in range(1, len(parts) + 1))
+    return next((reused[key] for key in iterate_keys_around(step_key) if key in reused), None)

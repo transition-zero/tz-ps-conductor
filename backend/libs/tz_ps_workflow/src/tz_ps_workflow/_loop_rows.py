@@ -114,7 +114,7 @@ class LoopRows:
             raise
         self.report.record_row_reused(row_key, reused.run_id)
         log_row_reused(kind, self.report.get_step(row_key))
-        self.stop.validate_not_stop(row_key)
+        self._validate_not_stop(row_key)
         return reused.output
 
 

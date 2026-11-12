@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from typing import Final
 
 _SEPARATOR: Final = "/"
@@ -40,3 +41,10 @@ def parse_step_key(step_key: str) -> list[str]:
 
 def is_pass_number(part: str) -> bool:
     return _PASS_NUMBER.fullmatch(part) is not None
+
+
+def iterate_keys_around(step_key: str) -> Iterator[str]:
+    """The key of each row around the step and of the step itself, the outermost first, as
+    ``years``, ``years/3`` and ``years/3/solve``."""
+    parts = parse_step_key(step_key)
+    return (_SEPARATOR.join(parts[:count]) for count in range(1, len(parts) + 1))
