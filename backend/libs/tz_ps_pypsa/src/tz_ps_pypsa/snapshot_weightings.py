@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import numpy as np
 import pandas as pd
 from tz_ps_models import NetworkFileWarning, NetworkModel
 from tz_ps_models.snapshot_weightings import (
@@ -31,7 +30,7 @@ def import_snapshot_weightings(base_model: NetworkModel, pypsa_network: Any) -> 
         return
     kept: dict[str, list[float]] = {}
     for name, position in _build_column_positions(frame.columns).items():
-        values = np.asarray(frame.iloc[:, position], dtype=float).tolist()
+        values = frame.iloc[:, position].tolist()
         problems = list_snapshot_weighting_problems(
             {name: values},
             framework_name=FRAMEWORK_NAME,
@@ -41,7 +40,7 @@ def import_snapshot_weightings(base_model: NetworkModel, pypsa_network: Any) -> 
         if problems:
             _log_weighting_left_out(name, problems[0].message)
             continue
-        kept[name] = values
+        kept[name] = [float(value) for value in values]
     base_model.snapshot_weightings = normalise_snapshot_weightings(kept)
 
 
