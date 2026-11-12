@@ -15,6 +15,7 @@ import {
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -98,6 +99,48 @@ test("recent runs show the latest first, and a running one settles without more 
 	const settled = requests;
 	await act(() => vi.advanceTimersByTimeAsync(20_000));
 	expect(requests).toBe(settled);
+});
+
+test("opening Home reads each list once", async () => {
+	// Arrange
+	let runReads = 0;
+	server.use(
+		getListRunsMockHandler(() => {
+			runReads += 1;
+			return page([run("r1", "succeeded", 1)]);
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	await (await section("Recent runs")).findByRole("link", { name: /^r1/ });
+	await (await section("Projects")).findByRole("link", { name: /^gb/ });
+	expect(runReads).toBe(1);
+	expect(listProjectsUrls).toHaveLength(1);
+});
+
+test("a run that lands reads the projects again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let answer = [run("r1", "running", 1)];
+	server.use(getListRunsMockHandler(() => page(answer)));
+	await renderWithRouter({ initialLocation: "/" });
+	await (await section("Recent runs")).findByRole("link", {
+		name: /^r1Running/,
+	});
+	const before = listProjectsUrls.length;
+	answer = [run("r1", "succeeded", 1)];
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await (await section("Recent runs")).findByRole("link", {
+		name: /^r1Succeeded/,
+	});
+	await waitFor(() => expect(listProjectsUrls.length).toBe(before + 1));
 });
 
 test("a poll answered 4xx keeps the cards and stops polling", async () => {

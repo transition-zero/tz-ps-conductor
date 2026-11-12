@@ -1,10 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
 import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import { useEffect, useRef } from "react";
 import { isClientError } from "@/lib/errors";
+import { invalidateProjects } from "@/lib/invalidate-projects";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/ui/skeleton";
@@ -47,6 +49,7 @@ const PLACEHOLDERS = Array.from({ length: 4 }, (_, i) => `run-${i}`);
 export function RecentRuns() {
 	const { t } = useLingui();
 	const { data, error } = useQuery(recentRunsQueryOptions());
+	useInvalidateOnSettle(data?.items);
 	if (data?.items.length === 0) return null;
 	return (
 		<HomeSection>
@@ -66,6 +69,20 @@ export function RecentRuns() {
 			)}
 		</HomeSection>
 	);
+}
+
+// A run that lands moves its network's current version and its project's update time.
+function useInvalidateOnSettle(runs: Run[] | undefined) {
+	const queryClient = useQueryClient();
+	const inFlightIds = useRef(new Set<string>());
+	useEffect(() => {
+		if (!runs) return;
+		const landed = runs.some(
+			(run) => inFlightIds.current.has(run.id) && !inFlight(run),
+		);
+		inFlightIds.current = new Set(runs.filter(inFlight).map((run) => run.id));
+		if (landed) void invalidateProjects(queryClient);
+	}, [runs, queryClient]);
 }
 
 const card =

@@ -7,8 +7,11 @@ export const Route = createFileRoute("/_shell/")({
 	codeSplitGroupings: [["component", "pendingComponent"]],
 	loader: ({ context: { queryClient } }) =>
 		Promise.allSettled([
-			queryClient.ensureQueryData(recentRunsQueryOptions()),
-			queryClient.ensureQueryData(recentProjectsQueryOptions()),
+			queryClient.query({ ...recentRunsQueryOptions(), staleTime: "static" }),
+			queryClient.query({
+				...recentProjectsQueryOptions(),
+				staleTime: "static",
+			}),
 		]),
 	component: HomePage,
 	pendingComponent: HomePage,

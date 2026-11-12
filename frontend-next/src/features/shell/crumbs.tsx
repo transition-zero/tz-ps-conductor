@@ -438,9 +438,9 @@ export function VersionBadge({
 			onIntent={
 				keepsHistory
 					? () =>
-							void queryClient.prefetchQuery(
-								getListNetworkVersionsQueryOptions(project, name),
-							)
+							void queryClient
+								.query(getListNetworkVersionsQueryOptions(project, name))
+								.catch(() => {})
 					: undefined
 			}
 			footer={[

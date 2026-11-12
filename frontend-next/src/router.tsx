@@ -5,8 +5,14 @@ import {
 } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
 
+export function createQueryClient() {
+	return new QueryClient({
+		defaultOptions: { queries: { staleTime: 30_000 } },
+	});
+}
+
 export function getRouter(
-	queryClient: QueryClient = new QueryClient(),
+	queryClient: QueryClient = createQueryClient(),
 	history?: RouterHistory,
 ) {
 	const router = createTanStackRouter({

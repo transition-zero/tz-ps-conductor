@@ -4,7 +4,7 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, render as rtlRender } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { i18n } from "@/i18n";
-import { getRouter } from "@/router";
+import { createQueryClient, getRouter } from "@/router";
 
 function Providers({
 	client,
@@ -21,7 +21,14 @@ function Providers({
 }
 
 const createTestQueryClient = () =>
-	new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	new QueryClient({
+		defaultOptions: {
+			queries: {
+				...createQueryClient().getDefaultOptions().queries,
+				retry: false,
+			},
+		},
+	});
 
 export function renderWithQuery(ui: ReactElement) {
 	const queryClient = createTestQueryClient();

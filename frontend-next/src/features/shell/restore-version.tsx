@@ -10,6 +10,7 @@ import {
 	useRestoreNetworkVersion,
 } from "@tz-ps-composer/sdk/generated/networks/networks";
 import { useState } from "react";
+import { invalidateProjects } from "@/lib/invalidate-projects";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -93,12 +94,7 @@ export function RestoreVersion({
 				to: "/projects/$project/networks/$name",
 				params: { project, name },
 			});
-			const [prefix] = getGetNetworkQueryKey(project, name);
-			void queryClient.invalidateQueries({
-				predicate: ({ queryKey: [key] }) =>
-					typeof key === "string" &&
-					(key === prefix || key.startsWith(`${prefix}/`)),
-			});
+			void invalidateProjects(queryClient);
 		} catch (error) {
 			const refusal = problemOf(error);
 			const stale =
