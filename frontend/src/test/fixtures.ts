@@ -446,6 +446,7 @@ export function workflowRunPass(
 		passes,
 		status: "succeeded",
 		detail: null,
+		item: null,
 		...overrides,
 	};
 }

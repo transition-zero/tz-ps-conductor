@@ -39,6 +39,9 @@ function formatReference(value: ValueObject): string | undefined {
 	if ("$loop_input" in value) {
 		return "loop input";
 	}
+	if ("$loop_item" in value) {
+		return "loop item";
+	}
 	if ("$pass_number" in value) {
 		return "pass number";
 	}
