@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
+import {
+	BugReportForm,
+	FeedbackForm,
+	IdeaForm,
+} from "@/features/shell/feedback-form";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -11,7 +16,6 @@ import {
 } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
-import { BugReportForm, FeedbackForm, IdeaForm } from "./feedback-form";
 
 const FORMS = { bug: BugReportForm, idea: IdeaForm, feedback: FeedbackForm };
 

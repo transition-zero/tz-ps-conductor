@@ -28,7 +28,7 @@
 			"includes": ["**/src/**"]
 		},
 		{
-			"path": "./lint/no-parent-imports.grit",
+			"path": "./lint/no-relative-imports.grit",
 			"includes": ["**/src/**"]
 		},
 		{

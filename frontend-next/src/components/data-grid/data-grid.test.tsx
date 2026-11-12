@@ -4,6 +4,8 @@ import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { gridTheme } from "@/components/data-grid/theme";
 import {
 	renderWithQuery as render,
 	render as renderBare,
@@ -12,8 +14,6 @@ import {
 	waitFor,
 } from "@/test/render";
 import { DataGrid, type DataGridColumn, gridEdition } from ".";
-import { gridTestId } from "./testing";
-import { gridTheme } from "./theme";
 
 interface Plant {
 	id: string;

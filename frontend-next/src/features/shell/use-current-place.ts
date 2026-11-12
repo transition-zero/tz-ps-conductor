@@ -1,5 +1,5 @@
 import { useMatches, useParams } from "@tanstack/react-router";
-import type { Tab } from "./tab-links";
+import type { Tab } from "@/features/shell/tab-links";
 
 export function useCurrentPlace(): { tab: Tab; type?: string } {
 	const routeId = useMatches({ select: (matches) => matches.at(-1)?.routeId });
