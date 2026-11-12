@@ -32,6 +32,22 @@ Feature: Exporting a network version to a file
     Then the API answers 410
     And the problem is a "export-file-gone"
 
+  Scenario Outline: The file stays after a download that breaks
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    And network "iberia" of "acme" is imported from "example_3.nc"
+    When network "iberia" of "acme" is exported in format "pypsa-netcdf"
+    And the export is polled until it ends
+    And the download of the export's file breaks <moment>
+    And the export's file is downloaded
+    Then the API answers 200
+    And the downloaded file opens in PyPSA holding what "example_3.nc" holds
+
+    Examples:
+      | moment                             |
+      | before the whole file is sent      |
+      | as the end of the response is sent |
+
   Scenario: A PyPSA export keeps the constraints across a new import
     Given a running API against an empty warehouse
     And project "acme" exists for uploads

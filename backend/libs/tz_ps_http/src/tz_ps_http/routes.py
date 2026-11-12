@@ -16,6 +16,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, contextmanager
+from functools import partial
 from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
 
@@ -29,7 +30,7 @@ from starlette.background import BackgroundTask
 from starlette.convertors import PathConvertor, register_url_convertor
 from starlette.datastructures import Headers
 from starlette.routing import Match
-from starlette.types import Scope
+from starlette.types import Receive, Scope, Send
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     ImportStore,
@@ -3635,22 +3636,45 @@ def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schema
 def get_export_file(export_id: ExportIdSegment, exports: NetworkExportsDep) -> StreamingResponse:
     exported, stream = exports.open_file(export_id)
     file_name = exported.request.file_name
-    return StreamingResponse(
-        _iterate_export_file(stream, exports, export_id),
+    return _DeleteWhenSentResponse(
+        _iterate_export_file(stream),
+        on_sent=partial(exports.discard_file, export_id),
         media_type=mimetypes.guess_type(file_name)[0] or OCTET_STREAM_MEDIA_TYPE,
         headers={"Content-Disposition": _build_attachment_disposition(file_name)},
     )
 
 
-def _iterate_export_file(
-    stream: SeekableBinaryStream, exports: NetworkExports, export_id: str
-) -> Iterator[bytes]:
-    """The delete runs only once the last chunk is sent: a client that stops reading
-    closes the iterator at a ``yield``, before it."""
+class _DeleteWhenSentResponse(StreamingResponse):
+    """Not a ``BackgroundTask``: under ASGI 2.3, which uvicorn speaks, Starlette runs one
+    after a disconnect too. Not inside ``stream_response``: the server's ``http.disconnect``
+    that follows the last frame cancels it."""
+
+    def __init__(
+        self,
+        content: Iterator[bytes],
+        *,
+        on_sent: Callable[[], None],
+        media_type: str,
+        headers: Mapping[str, str],
+    ) -> None:
+        super().__init__(content, media_type=media_type, headers=headers)
+        self._on_sent = on_sent
+        self._is_sent = False
+
+    async def stream_response(self, send: Send) -> None:
+        await super().stream_response(send)
+        self._is_sent = True
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await super().__call__(scope, receive, send)
+        if self._is_sent:
+            await asyncio.to_thread(self._on_sent)
+
+
+def _iterate_export_file(stream: SeekableBinaryStream) -> Iterator[bytes]:
     with stream:
         while chunk := stream.read(_EXPORT_CHUNK_BYTES):
             yield chunk
-    exports.discard_file(export_id)
 
 
 def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:

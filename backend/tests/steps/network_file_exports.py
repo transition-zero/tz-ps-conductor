@@ -3,6 +3,8 @@ import polls with network_file_uploads.py."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -10,7 +12,10 @@ from pathlib import Path
 
 import pypsa
 import pytest
+from fastapi.testclient import TestClient
 from pytest_bdd import given, parsers, then, when
+from starlette.requests import ClientDisconnect
+from starlette.types import Message, Scope
 from tz_ps_http.routes import get_export_executor_dependency
 
 from tests.steps.api_client import build_client, get
@@ -20,6 +25,10 @@ from tests.support.waits import wait_until
 
 _TERMINAL_EXPORT_STATUSES = ("succeeded", "failed")
 _CURRENT_VERSION = "current"
+_BREAKS_BEFORE_THE_WHOLE_FILE = "before the whole file is sent"
+_BREAKS_AT_THE_END = "as the end of the response is sent"
+_UVICORN_SPEC_VERSION = "2.3"
+_RAISING_SPEC_VERSION = "2.4"
 
 
 @dataclass
@@ -36,6 +45,65 @@ class HeldExports:
 class ExportContext:
     export_id: str = ""
     downloaded: bytes = b""
+
+
+@dataclass
+class BreakingConnection:
+    """The server's side of a download whose connection breaks. An ASGI 2.3 server, as
+    uvicorn is, tells the app with an ``http.disconnect`` message; a 2.4 server raises
+    ``OSError`` from ``send``."""
+
+    spec_version: str
+    is_broken_at_the_end: bool
+    status: int = 0
+    broken: asyncio.Event = field(default_factory=asyncio.Event)
+    has_requested: bool = False
+
+    async def receive(self) -> Message:
+        if not self.has_requested:
+            self.has_requested = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await self.broken.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(self, message: Message) -> None:
+        if message["type"] == "http.response.start":
+            self.status = message["status"]
+        elif self.is_broken_at_the_end and not message.get("more_body", False):
+            raise OSError("the connection broke")
+        elif not self.is_broken_at_the_end:
+            self.broken.set()
+            await asyncio.Event().wait()
+
+
+def _build_breaking_connection(moment: str) -> BreakingConnection:
+    if moment == _BREAKS_BEFORE_THE_WHOLE_FILE:
+        return BreakingConnection(_UVICORN_SPEC_VERSION, is_broken_at_the_end=False)
+    assert moment == _BREAKS_AT_THE_END, f"no such moment: {moment}"
+    return BreakingConnection(_RAISING_SPEC_VERSION, is_broken_at_the_end=True)
+
+
+def _build_get_scope(path: str, spec_version: str) -> Scope:
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": spec_version},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"testserver")],
+        "client": ("testclient", 50000),
+        "server": ("testserver", 80),
+    }
+
+
+async def _serve(client: TestClient, path: str, connection: BreakingConnection) -> None:
+    scope = _build_get_scope(path, connection.spec_version)
+    with contextlib.suppress(ClientDisconnect):
+        await client.app(scope, connection.receive, connection.send)
 
 
 @pytest.fixture
@@ -129,6 +197,14 @@ def _(lifecycle_context: LifecycleContext, export_context: ExportContext) -> Non
     lifecycle_context.response = get(_client(lifecycle_context), location)
     if lifecycle_context.response.status_code == 200:
         export_context.downloaded = lifecycle_context.response.content
+
+
+@when(parsers.parse("the download of the export's file breaks {moment}"))
+def _(lifecycle_context: LifecycleContext, export_context: ExportContext, moment: str) -> None:
+    connection = _build_breaking_connection(moment)
+    location = f"/api/exports/{export_context.export_id}/file"
+    asyncio.run(_serve(_client(lifecycle_context), location, connection))
+    assert connection.status == 200, connection.status
 
 
 @when(parsers.parse('export "{export_id}" is fetched'))
