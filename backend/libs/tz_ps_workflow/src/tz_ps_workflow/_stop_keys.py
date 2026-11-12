@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Sequence
-from typing import Final
 
 from tz_ps_workflow._graph import (
     ConditionStep,
@@ -12,10 +10,8 @@ from tz_ps_workflow._graph import (
     WorkflowGraph,
     iterate_steps_in_pass,
 )
+from tz_ps_workflow._step_keys import is_pass_number, parse_step_key
 from tz_ps_workflow.errors import StepKeyNotFoundError, TypeMismatchError
-
-_SEPARATOR: Final = "/"
-_PASS_NUMBER: Final = re.compile(r"[1-9][0-9]*")
 
 
 def validate_stop_key(graph: WorkflowGraph, up_to: object) -> str | None:
@@ -26,7 +22,7 @@ def validate_stop_key(graph: WorkflowGraph, up_to: object) -> str | None:
         return None
     if not isinstance(up_to, str):
         raise TypeMismatchError(f"the run stops after {up_to!r}, which is not a str")
-    if not _holds_row(graph.steps, up_to.split(_SEPARATOR)):
+    if not _holds_row(graph.steps, parse_step_key(up_to)):
         raise StepKeyNotFoundError(
             f"the workflow {graph.name!r} has no step, loop or pass with the key {up_to!r}"
         )
@@ -41,7 +37,7 @@ def _holds_row(steps: Iterable[Step], parts: Sequence[str]) -> bool:
         return False
     if not rest:
         return True
-    if not isinstance(step, LoopStep | ForEachStep) or not _PASS_NUMBER.fullmatch(rest[0]):
+    if not isinstance(step, LoopStep | ForEachStep) or not is_pass_number(rest[0]):
         return False
     return len(rest) == 1 or _holds_row(step.steps, rest[1:])
 
