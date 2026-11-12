@@ -33,6 +33,10 @@ class _CountingNetworks:
         self.writes += 1
         return self._networks.update(*args, **kwargs)
 
+    def write_series(self, *args: Any, **kwargs: Any) -> Any:
+        self.writes += 1
+        return self._networks.write_series(*args, **kwargs)
+
 
 @dataclass
 class BatchContext:

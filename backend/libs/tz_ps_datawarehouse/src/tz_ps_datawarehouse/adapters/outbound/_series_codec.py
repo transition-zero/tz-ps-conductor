@@ -638,17 +638,19 @@ def read_unchanged_series(
     incoming: StoredObject,
     identities: Sequence[SeriesIdentity],
     limits: DuckdbLimits,
+    sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
 ) -> set[SeriesIdentity]:
     """Those of ``identities`` whose every value in ``incoming`` equals the held one as a
-    float64. DuckDB's ``=`` takes a NaN as equal to a NaN. Only the named series are read,
-    and no number leaves DuckDB."""
+    float64, ``held_apart`` holding a series of ``sources`` under the series it names.
+    DuckDB's ``=`` takes a NaN as equal to a NaN. Only the named series are read, and no
+    number leaves DuckDB."""
     if not identities or not held_apart.list_files():
         return set()
     with _open_connection(limits, incoming) as connection:
         _create_wanted_table(connection, identities, _WANTED_FROM_THE_UPDATE)
         _create_wanted_sources_table(
             connection,
-            SeriesToCopy(held_apart, list(identities)),
+            SeriesToCopy(held_apart, list(identities), sources=dict(sources or {})),
             _WANTED_FROM_THE_PREVIOUS_VERSION,
         )
         held = _build_previous_version_rows_query(held_apart, _WANTED_FROM_THE_PREVIOUS_VERSION)

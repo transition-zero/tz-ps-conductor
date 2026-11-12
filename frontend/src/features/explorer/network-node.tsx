@@ -6,6 +6,7 @@ import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
 import { useEffect, useRef, useState } from "react";
 import { countsWithDraft, typeCounts } from "#/features/components/draft/draft";
+import { useSeriesDraft } from "#/features/components/draft/store";
 import { DraftDot } from "#/features/components/draft-dot";
 import {
 	useShownOlderVersion,
@@ -149,6 +150,7 @@ function NetworkRunState({
 }) {
 	const queryClient = useQueryClient();
 	const draft = useDraft(project, network.name);
+	const draftLoading = useSeriesDraft(project, network.name) === undefined;
 	const [started, setStarted] = useState(false);
 	const latest = useQuery({
 		...latestRunQueryOptions(project, network.name),
@@ -164,8 +166,7 @@ function NetworkRunState({
 	}, [latest, queryClient, project, network.name]);
 
 	if (
-		network.status !== "not_run" &&
-		draft === undefined &&
+		(draftLoading || (network.status !== "not_run" && draft === undefined)) &&
 		!isInFlight(latest)
 	) {
 		return <NetworkStatusDot status={network.status} />;

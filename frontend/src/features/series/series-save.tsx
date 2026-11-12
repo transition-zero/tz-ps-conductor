@@ -407,10 +407,12 @@ export function SaveFooter({
 	submitting,
 	ready,
 	onCancel,
+	label = "Save as a new version",
 }: {
 	submitting: boolean;
 	ready: boolean;
 	onCancel: () => void;
+	label?: string;
 }) {
 	return (
 		<DialogFooter>
@@ -423,7 +425,7 @@ export function SaveFooter({
 				Cancel
 			</Button>
 			<Button type="submit" disabled={submitting || !ready}>
-				{submitting ? "Saving…" : "Save as a new version"}
+				{submitting ? "Saving…" : label}
 			</Button>
 		</DialogFooter>
 	);
