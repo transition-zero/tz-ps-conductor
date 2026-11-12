@@ -115,6 +115,10 @@ Change a row there and in this table together.
 - **A route and its component read a query through one query-options call,** the SDK's
   own or a feature's wrapper that fixes its parameters. If the options differ, the cache
   keys differ, and the component fetches again what the route already waited for.
+- **A write invalidates what it changed inline, where it lands** (a mutation's
+  `onSuccess`, a poll that sees a run settle), with `invalidatePath(queryClient, "/projects")`
+  from `@/lib/query-client`, or the SDK's `get…QueryKey` for one exact query. No
+  per-resource invalidation files.
 - **A missing resource maps to the shell's not-found with `isApiNotFound` from
   `@/lib/errors`:** `if (isApiNotFound(error)) throw notFound(); throw error;`. The
   router's `isNotFound` tests for its own not-found, not an API 404.

@@ -12,3 +12,11 @@ export function createQueryClient() {
 		},
 	});
 }
+
+// Orval keys start with the request path, so a path prefix covers a resource and everything under it.
+export function invalidatePath(queryClient: QueryClient, path: string) {
+	return queryClient.invalidateQueries({
+		predicate: ({ queryKey: [key] }) =>
+			typeof key === "string" && key.startsWith(path),
+	});
+}

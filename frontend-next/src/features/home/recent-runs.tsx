@@ -6,7 +6,7 @@ import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
 import { getListRunsQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
 import { isClientError } from "@/lib/errors";
-import { invalidateProjects } from "@/lib/invalidate-projects";
+import { invalidatePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/ui/skeleton";
@@ -80,7 +80,7 @@ function useInvalidateOnSettle(runs: Run[] | undefined) {
 			(run) => inFlightIds.current.has(run.id) && !inFlight(run),
 		);
 		inFlightIds.current = new Set(runs.filter(inFlight).map((run) => run.id));
-		if (landed) void invalidateProjects(queryClient);
+		if (landed) void invalidatePath(queryClient, "/projects");
 	}, [runs, queryClient]);
 }
 
