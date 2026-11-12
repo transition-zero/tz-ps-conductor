@@ -290,7 +290,7 @@ the EEV and VSS evaluation in stochastic-optimization.
 | replace-generator-storage-units-with-store | [replace_a_storage_unit_with_a_store](replace-generator-storage-units-with-store/replace_a_storage_unit_with_a_store.ipynb) | Yes | 3 |
 | reserve-power | [dispatch_four_generators_with_a_reserve_requirement](reserve-power/dispatch_four_generators_with_a_reserve_requirement.ipynb) | Without reserve only | 2, 3 |
 | scigrid-sclopf | [dispatch_the_german_grid_with_the_n_minus_0_lopf](scigrid-sclopf/dispatch_the_german_grid_with_the_n_minus_0_lopf.ipynb) | N-0 only | 7 |
-| sector-coupling-single-node | [couple_heat_hydrogen_gas_and_vehicles_to_one_node](sector-coupling-single-node/couple_heat_hydrogen_gas_and_vehicles_to_one_node.ipynb) | Yes | 13 |
+| sector-coupling-single-node | [couple_heat_hydrogen_gas_and_vehicles_to_one_node](sector-coupling-single-node/couple_heat_hydrogen_gas_and_vehicles_to_one_node.ipynb) | With workaround | 13 |
 | simple-electricity-market-examples | [build_electricity_markets_from_one_zone_to_three](simple-electricity-market-examples/build_electricity_markets_from_one_zone_to_three.ipynb) | Yes | - |
 | stochastic-optimization | [plan_generation_under_gas_price_uncertainty](stochastic-optimization/plan_generation_under_gas_price_uncertainty.ipynb) | With workaround | 5 |
 | tracing-infeasibilities | [trace_an_infeasible_solve](tracing-infeasibilities/trace_an_infeasible_solve.ipynb) | Same status | 11 |
