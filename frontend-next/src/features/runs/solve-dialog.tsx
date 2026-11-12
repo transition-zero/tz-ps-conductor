@@ -31,6 +31,16 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/ui/dialog";
+import {
+	Field,
+	FieldContent,
+	FieldDescription,
+	FieldError,
+	FieldGroup,
+	FieldLabel,
+	FieldLegend,
+	FieldSet,
+} from "@/ui/field";
 import { FloatingField } from "@/ui/floating-field";
 import {
 	ChevronDownIcon,
@@ -51,7 +61,7 @@ import {
 import { Switch } from "@/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 import { latestRunQueryOptions } from "./latest-run";
-import { optionLabel, useBlockedNote } from "./option-words";
+import { optionLabel, useBlockedNote, useValueWords } from "./option-words";
 import {
 	blockingCondition,
 	type ChoiceValue,
@@ -289,7 +299,9 @@ function SolveForm({
 	};
 
 	const n = version.data?.version_number;
-	const chosen = Object.keys(solveParams(options, choice) ?? {}).length;
+	const chosen = Object.keys(solveParams(options, choice) ?? {}).filter(
+		(name) => layout.advanced.some((option) => option.name === name),
+	).length;
 	const problemOfOption = (option: SolveOption) =>
 		refusals[option.name] ??
 		(choice[option.name] === undefined
@@ -307,14 +319,7 @@ function SolveForm({
 		/>
 	);
 	const rows = (list: SolveOption[]) => (
-		<OptionRows
-			problems={list.flatMap((option) => {
-				const problem = problemOfOption(option);
-				return problem === undefined ? [] : [{ option, problem }];
-			})}
-		>
-			{list.map(row)}
-		</OptionRows>
+		<FieldGroup className="gap-1">{list.map(row)}</FieldGroup>
 	);
 
 	return (
@@ -458,6 +463,7 @@ function Choice({
 	label,
 	value,
 	items,
+	placeholder,
 	disabled,
 	className,
 	onChange,
@@ -466,19 +472,21 @@ function Choice({
 	label?: string;
 	value: string;
 	items: { value: string; label: string }[];
+	placeholder?: string;
 	disabled: boolean;
 	className?: string;
 	onChange: (value: string) => void;
 }) {
 	return (
 		<Select
-			value={value}
+			// Base UI shows the placeholder only for no value.
+			value={placeholder !== undefined && value === UNCHOSEN ? null : value}
 			items={items}
 			disabled={disabled}
 			onValueChange={(next) => onChange(String(next ?? UNCHOSEN))}
 		>
 			<SelectTrigger id={id} aria-label={label} className={className}>
-				<SelectValue />
+				<SelectValue placeholder={placeholder} />
 			</SelectTrigger>
 			<SelectContent>
 				{items.map((item) => (
@@ -522,6 +530,7 @@ function TopField({
 
 function useItems(option: SolveOption) {
 	const { t } = useLingui();
+	const valueWords = useValueWords();
 	const allowed =
 		option.value_type === "boolean"
 			? [
@@ -530,7 +539,7 @@ function useItems(option: SolveOption) {
 				]
 			: (option.allowed_values ?? []).map((each) => ({
 					value: each,
-					label: each,
+					label: valueWords(each),
 				}));
 	return option.default == null
 		? [{ value: UNCHOSEN, label: t`Default` }, ...allowed]
@@ -616,34 +625,6 @@ function Advanced({
 	);
 }
 
-function OptionRows({
-	problems,
-	children,
-}: {
-	problems: {
-		option: SolveOption;
-		problem: string | MessageDescriptor;
-	}[];
-	children: ReactNode;
-}) {
-	const { i18n } = useLingui();
-	return (
-		<div className="flex flex-col gap-3">
-			<div className="flex flex-col gap-1">{children}</div>
-			{problems.length > 0 && (
-				<p className="text-sm text-destructive">
-					{problems
-						.map(
-							({ option, problem }) =>
-								`${optionLabel(option.name)}: ${typeof problem === "object" ? i18n._(problem) : problem}`,
-						)
-						.join(" · ")}
-				</p>
-			)}
-		</div>
-	);
-}
-
 function OptionRow({
 	option,
 	value,
@@ -659,33 +640,43 @@ function OptionRow({
 	disabled: boolean;
 	onChange: (value: ChoiceValue) => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const blockedNote = useBlockedNote();
 	const items = useItems(option);
 	const id = useId();
 	const label = optionLabel(option.name);
 	const off = disabled || blocked !== undefined;
 	const kind = controlOf(option);
-	const note = blocked !== undefined && (
-		<p className="text-sm text-muted-foreground">{blockedNote(blocked)}</p>
-	);
-	const rows = Array.isArray(value) ? value : [];
-	const name = (
-		<span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-form text-foreground-secondary">
-			{kind === "rows" ? label : <label htmlFor={id}>{label}</label>}
-			{kind === "rows" && rows.length > 0 && (
-				<span className="inline-flex h-5.5 items-center rounded-sm border px-2 text-xs font-medium tabular-nums">
-					{rows.length}
-				</span>
+	const message = typeof error === "object" ? i18n._(error) : error;
+	const notes = (
+		<>
+			{blocked !== undefined && (
+				<FieldDescription>{blockedNote(blocked)}</FieldDescription>
 			)}
-			<Help label={label} help={option.description} />
-		</span>
+			{message !== undefined && <FieldError>{message}</FieldError>}
+		</>
 	);
+	const help = <Help label={label} help={option.description} />;
 	if (kind === "rows") {
+		const rows = Array.isArray(value) ? value : [];
 		return (
-			<div className={cn("flex flex-col gap-1.5 py-1", off && "opacity-60")}>
+			<FieldSet
+				data-disabled={blocked !== undefined}
+				className="gap-1.5 py-1 data-[disabled=true]:opacity-60"
+			>
 				<div className="flex min-h-8 items-center justify-between gap-3">
-					{name}
+					<FieldLegend
+						variant="label"
+						className="mb-0 inline-flex items-center gap-1.5 text-form font-normal text-foreground-secondary"
+					>
+						{label}
+						{rows.length > 0 && (
+							<span className="inline-flex h-5.5 items-center rounded-sm border px-2 text-xs font-medium tabular-nums">
+								{rows.length}
+							</span>
+						)}
+						{help}
+					</FieldLegend>
 					<Button
 						type="button"
 						variant="ghost"
@@ -706,24 +697,36 @@ function OptionRow({
 						onChange={onChange}
 					/>
 				)}
-				{note}
-			</div>
+				{notes}
+			</FieldSet>
 		);
 	}
-	const control = (
-		<div
-			className={cn(
-				"flex min-h-8 items-center justify-between gap-3",
-				blocked !== undefined && "opacity-60",
-			)}
+	return (
+		<Field
+			orientation="horizontal"
+			data-disabled={blocked !== undefined}
+			data-invalid={message !== undefined}
+			className="min-h-8 gap-3"
 		>
-			{name}
+			<FieldContent>
+				<div className="flex min-h-8 items-center gap-1.5">
+					<FieldLabel
+						htmlFor={id}
+						className="text-form font-normal text-foreground-secondary"
+					>
+						{label}
+					</FieldLabel>
+					{help}
+				</div>
+				{notes}
+			</FieldContent>
 			{kind === "switch" ? (
 				<Switch
 					id={id}
 					checked={value === true}
 					disabled={off}
 					onCheckedChange={onChange}
+					className="mt-1.25"
 				/>
 			) : kind === "select" ? (
 				<Choice
@@ -731,7 +734,7 @@ function OptionRow({
 					value={String(value)}
 					items={items}
 					disabled={off}
-					className="w-30"
+					className="mt-0.25 w-30"
 					onChange={onChange}
 				/>
 			) : (
@@ -739,22 +742,14 @@ function OptionRow({
 					id={id}
 					inputMode={kind === "number" ? "decimal" : "text"}
 					placeholder={t`Default`}
-					aria-invalid={error !== undefined}
+					aria-invalid={message !== undefined}
 					value={String(value)}
 					disabled={off}
-					className="w-30 tabular-nums"
+					className="mt-0.25 w-30 tabular-nums"
 					onChange={(event) => onChange(event.target.value)}
 				/>
 			)}
-		</div>
-	);
-	return blocked === undefined ? (
-		control
-	) : (
-		<div className="flex flex-col gap-0.5">
-			{control}
-			{note}
-		</div>
+		</Field>
 	);
 }
 
@@ -785,6 +780,7 @@ function Rows({
 								label={t`Option name ${number}`}
 								value={row.key}
 								items={keys.map((key) => ({ value: key, label: key }))}
+								placeholder={t`Name`}
 								disabled={disabled}
 								className="min-w-0 flex-1"
 								onChange={(key) => edit(index, { ...row, key })}

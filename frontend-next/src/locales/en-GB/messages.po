@@ -251,6 +251,10 @@ msgstr "Filter…"
 msgid "Filtering operator"
 msgstr "Filtering operator"
 
+#: src/features/runs/option-words.ts
+msgid "First-order PDLP (pdlp)"
+msgstr "First-order PDLP (pdlp)"
+
 #: src/components/data-grid/locale-text.ts
 msgid "From"
 msgstr "From"
@@ -271,6 +275,10 @@ msgstr "Greater than or equal to"
 msgid "Help and feedback"
 msgstr "Help and feedback"
 
+#: src/features/runs/option-words.ts
+msgid "HiPO interior point (hipo)"
+msgstr "HiPO interior point (hipo)"
+
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
 msgid "History"
@@ -283,6 +291,10 @@ msgstr "Home"
 #: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
+
+#: src/features/runs/option-words.ts
+msgid "Interior point (ipm)"
+msgstr "Interior point (ipm)"
 
 #: src/features/runs/run-controls.tsx
 msgid "Keep solving"
@@ -490,6 +502,10 @@ msgstr "Search projects"
 #: src/features/shell/help-menu.tsx
 msgid "Send feedback"
 msgstr "Send feedback"
+
+#: src/features/runs/option-words.ts
+msgid "Simplex"
+msgstr "Simplex"
 
 #: src/features/runs/solve-dialog.tsx
 #: src/features/shell/placeholder.tsx

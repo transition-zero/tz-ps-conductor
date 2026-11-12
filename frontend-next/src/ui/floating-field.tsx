@@ -1,5 +1,6 @@
 import type * as React from "react";
 import { cn } from "@/lib/utils";
+import { Field, FieldError } from "@/ui/field";
 
 // The label sits on the control's top border, on the dialog's card colour, so the border
 // stops either side of it.
@@ -19,7 +20,7 @@ function FloatingField({
 	children: React.ReactNode;
 }) {
 	return (
-		<div data-slot="floating-field" className={cn("flex flex-col", className)}>
+		<Field data-slot="floating-field" className={cn("gap-1.5", className)}>
 			<div className="group/field relative *:data-[slot=select-trigger]:h-11.5 *:data-[slot=select-trigger]:w-full *:data-[slot=select-trigger]:rounded-lg *:data-[slot=select-trigger]:px-3 *:data-[slot=select-trigger]:text-form">
 				{children}
 				<label
@@ -35,9 +36,9 @@ function FloatingField({
 				)}
 			</div>
 			{error !== undefined && (
-				<p className="mt-1.5 text-xs text-destructive">{error}</p>
+				<FieldError className="text-xs">{error}</FieldError>
 			)}
-		</div>
+		</Field>
 	);
 }
 

@@ -40,15 +40,7 @@ export function controlOf(option: SolveOption): Control {
 // choices of string on top and the rest under Advanced, as frontend/ does.
 const SHOWN_WHOLE = 6;
 
-const CONTROL_RANK: Record<Control, number> = {
-	number: 0,
-	select: 0,
-	text: 0,
-	switch: 1,
-	rows: 2,
-};
-
-/** Where each option goes: a field on top, a row always shown, or a row under Advanced, its boxes before its switches as the design has them. */
+/** Where each option goes: a field on top, a row always shown, or a row under Advanced, in the API's order with the solver's own options last. */
 export function layOutOptions(options: readonly SolveOption[]): {
 	top: SolveOption[];
 	shown: SolveOption[];
@@ -59,12 +51,15 @@ export function layOutOptions(options: readonly SolveOption[]): {
 	}
 	const isTop = (option: SolveOption) =>
 		option.value_type === "string" && controlOf(option) === "select";
+	const rest = options.filter((option) => !isTop(option));
+	const isRows = (option: SolveOption) => controlOf(option) === "rows";
 	return {
 		top: options.filter(isTop),
 		shown: [],
-		advanced: options
-			.filter((option) => !isTop(option))
-			.sort((a, b) => CONTROL_RANK[controlOf(a)] - CONTROL_RANK[controlOf(b)]),
+		advanced: [
+			...rest.filter((option) => !isRows(option)),
+			...rest.filter(isRows),
+		],
 	};
 }
 
