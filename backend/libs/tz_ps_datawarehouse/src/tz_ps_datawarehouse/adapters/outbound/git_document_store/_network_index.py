@@ -116,7 +116,8 @@ class NetworkIndex:
 
     def __init__(self, path: Path) -> None:
         self._path = path
-        self._is_new = self._open_or_replace_damaged()
+        with record_lock(path):
+            self._is_new = self._open_or_replace_damaged()
 
     @property
     def is_new(self) -> bool:
@@ -184,17 +185,8 @@ class NetworkIndex:
         return {(project, name): sha for project, name, sha in rows}
 
     def _open_or_replace_damaged(self) -> bool:
-        try:
-            return self._open_or_create()
-        except sqlite3.DatabaseError as error:
-            if not _is_damaged(error):
-                raise
-        with record_lock(self._path):
-            return self._replace_damaged_file()
-
-    def _replace_damaged_file(self) -> bool:
-        """Opens the path again under the lock: another builder can have replaced the file
-        between the open above and the lock, and a second move would take its new file."""
+        """The caller holds the record lock: a move under another builder's open gives it
+        an IO error, not the damage this answers."""
         try:
             return self._open_or_create()
         except sqlite3.DatabaseError as error:
