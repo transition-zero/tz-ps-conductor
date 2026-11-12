@@ -142,8 +142,7 @@ class _ActiveRun:
         except BaseException as error:
             self.report.record_step_failed(step_key, error)
             await write_end()
-            message = f"the step {step_key!r} raised {type(error).__name__}: {error}"
-            raise StepExitedError(message) from error
+            raise _build_step_exited_error(step_key, error) from error
         self._record_step_ended(step_key, output)
         await write_end()
         await self._validate_not_stop(step_key)
@@ -159,9 +158,15 @@ class _ActiveRun:
         self.report.record_step_started(step_key)
         try:
             reused = await asyncio.to_thread(self.read_reused_output, step_key)
+        except asyncio.CancelledError:
+            self.report.record_step_cancelled(step_key)
+            raise
         except Exception as error:
             self.report.record_step_failed(step_key, error)
             raise
+        except BaseException as error:
+            self.report.record_step_failed(step_key, error)
+            raise _build_step_exited_error(step_key, error) from error
         self.report.record_row_reused(step_key, reused.run_id)
         log_row_reused("step", self.report.get_step(step_key))
         await self._validate_not_stop(step_key)
@@ -237,6 +242,10 @@ class _ActiveRun:
         record = self.outputs.write_output(step_key, output)
         attempt.set_output(output)
         return record
+
+
+def _build_step_exited_error(step_key: str, error: BaseException) -> StepExitedError:
+    return StepExitedError(f"the step {step_key!r} raised {type(error).__name__}: {error}")
 
 
 class _ThisAttempt:
