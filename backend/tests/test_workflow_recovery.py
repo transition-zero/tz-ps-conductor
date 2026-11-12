@@ -14,11 +14,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from tz_ps_models import ComponentKey, WorkflowRunStatus
+from tz_ps_models import ComponentKey, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import get_finished_run
 from tz_ps_workflow import get_workflow_run
 
-from tests.support import workflow_package_child
+from tests.support import workflow_package_child, workflow_run_from_child
 from tests.support.workflow_child import (
     RUN_ID,
     SENTINEL,
@@ -37,6 +37,7 @@ from tz_ps_composer.project import Project
 
 _CHILD = Path(__file__).parent / "support" / "workflow_child.py"
 _PACKAGE_CHILD = Path(__file__).parent / "support" / "workflow_package_child.py"
+_RUN_FROM_CHILD = Path(__file__).parent / "support" / "workflow_run_from_child.py"
 _TIMEOUT_SECONDS = 180.0
 _RUN_SECONDS = 300.0
 _PASS_3_GAS_MW = 70.0
@@ -160,6 +161,40 @@ def test_a_live_process_takes_over_no_step_of_a_run_whose_process_is_alive(
         # Assert
         assert get_workflow_run_store().get(run_id).executor_id == child_executor
         assert _read_lines(state_dir / SOLVES) == ["child 30.0", "child 50.0", "child 70.0"]
+
+
+def _kill_the_child_in_the_solve_of_2033(state_dir: Path) -> str:
+    """The child runs the ten-years workflow, then runs it from ``years/8``."""
+    run_id_path = state_dir / workflow_run_from_child.RUN_ID
+    is_blocked = (state_dir / workflow_run_from_child.SENTINEL).exists
+    with _run_child([sys.executable, str(_RUN_FROM_CHILD), str(state_dir)]):
+        _wait_until(lambda: is_blocked() and run_id_path.exists())
+    return run_id_path.read_text(encoding="utf-8")
+
+
+def test_a_run_from_a_step_killed_in_pass_9_continues_and_solves_no_pass_again(
+    state_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    run_id = _kill_the_child_in_the_solve_of_2033(state_dir)
+    earlier_id = (state_dir / workflow_run_from_child.EARLIER_RUN_ID).read_text(encoding="utf-8")
+    solvers = workflow_run_from_child.build_year_noting_solvers(state_dir, "parent", None)
+    monkeypatch.setattr(dependencies, "build_solvers", solvers)
+
+    # Act
+    run = get_finished_run(get_workflow_run(run_id), seconds=_RUN_SECONDS)
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED, run.list_step_statuses()
+    earlier = [f"child {year}" for year in range(2025, 2035)]
+    solves = _read_lines(state_dir / workflow_run_from_child.SOLVES)
+    assert solves == [*earlier, "child 2032", "child 2033", "parent 2033", "parent 2034"]
+    rows = {record.step_key: record for record in run.list_step_statuses()}
+    reused = {
+        (rows[f"years/{number}"].status, rows[f"years/{number}"].reused_from_run_id)
+        for number in range(1, 8)
+    }
+    assert reused == {(StepStatus.REUSED, earlier_id)}
 
 
 def _build_environment_with(site: Path, **variables: str) -> dict[str, str]:

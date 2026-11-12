@@ -9,7 +9,7 @@ from typing import Self
 from pydantic import JsonValue
 
 from tz_ps_workflow._generator import build_module_text
-from tz_ps_workflow._launch import RunArguments, run_workflow
+from tz_ps_workflow._launch import RunArguments, RunFromArguments, run_workflow, run_workflow_from
 from tz_ps_workflow._module_parser import build_comment_warning, parse_module_text
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._workflow_builder import WorkflowBuilder
@@ -54,6 +54,31 @@ class Workflow(WorkflowBuilder):
         its loop's passes fails the loop when it starts."""
         arguments = RunArguments(project, values, solve_params or {}, up_to)
         return run_workflow(self._graph, arguments)
+
+    def run_from(
+        self,
+        earlier: WorkflowRun,
+        step_key: str,
+        /,
+        *,
+        up_to: str | None = None,
+        solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
+        **values: object,
+    ) -> WorkflowRun:
+        """Runs this workflow in the project of ``earlier``, from the step, the pass or the loop
+        that ``step_key`` names, as ``years/8``. Each RECORD step, pass and loop before it reuses
+        the output that ``earlier`` recorded for it, and writes no copy, and each RECOMPUTE step
+        before it runs again. A variable with no value takes the value that ``earlier`` gave it,
+        or its default when ``earlier`` has no such variable. ``solve_params`` are those of
+        ``earlier`` unless given. ``up_to`` is as for ``run``.
+
+        Before anything runs, it raises ``EarlierRunNotEndedError`` for an ``earlier`` that has
+        not ended, ``StepKeyNotFoundError`` for a key that names no step, loop or pass, and
+        ``EarlierOutputNotFoundError`` for an output that the start needs and ``earlier`` does
+        not hold. A loop fails when it starts for a pass number beyond its passes, and with
+        ``LoopItemChangedError`` when a reused pass now has another item."""
+        arguments = RunFromArguments(step_key, values, solve_params, up_to)
+        return run_workflow_from(self._graph, earlier, arguments)
 
     def copy(self) -> Workflow:
         # Safe to share: the graph is frozen, and every builder call copies the values it takes.

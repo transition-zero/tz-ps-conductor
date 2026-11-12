@@ -46,8 +46,8 @@ STATEMENTS: Final = WorkflowRunStatements(
     build_sqlite_insert,
 )
 
-# A step row binds 9 values, and SQLite before 3.32 takes 999 in one statement.
-_STEPS_PER_STATEMENT: Final = 100
+# A step row binds 10 values, and SQLite before 3.32 takes 999 in one statement.
+_STEPS_PER_STATEMENT: Final = 99
 
 
 class SqliteWorkflowRunStore(WorkflowRunStore):

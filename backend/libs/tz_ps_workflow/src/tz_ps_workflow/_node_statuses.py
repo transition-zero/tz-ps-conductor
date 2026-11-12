@@ -33,6 +33,7 @@ class NodeStatus(StrEnum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     STOPPED = "stopped"
+    REUSED = "reused"
     SKIPPED = "skipped"
 
 

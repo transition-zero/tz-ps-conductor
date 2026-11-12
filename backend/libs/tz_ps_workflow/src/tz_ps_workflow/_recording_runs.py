@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator
+from typing import Final
+
+from tz_ps_datawarehouse import WorkflowRunStore
+from tz_ps_models import StepRecord, StepStatus, WorkflowRunRecord
+
+_SEPARATOR: Final = "/"
+
+
+class RecordingRuns:
+    """Finds the run whose objects hold the recorded output of a step key of one run. A reused
+    row names the run that recorded its output. That run recorded each step of a reused pass or
+    loop, or reused the step in turn, so the search goes on in the rows of that run."""
+
+    def __init__(
+        self,
+        run_id: str,
+        list_own_steps: Callable[[], Iterable[StepRecord]],
+        store: WorkflowRunStore,
+    ) -> None:
+        self._run_id = run_id
+        self._list_own_steps = list_own_steps
+        self._store = store
+        # An earlier run has ended, so its rows do not change.
+        self._earlier_steps: dict[str, list[StepRecord]] = {}
+
+    def read_recording_run_id(self, step_key: str) -> str:
+        run_id = self._run_id
+        reused_from = _find_reused_from(self._list_own_steps(), step_key)
+        while reused_from is not None:
+            run_id = reused_from
+            reused_from = _find_reused_from(self._list_earlier_steps(run_id), step_key)
+        return run_id
+
+    def _list_earlier_steps(self, run_id: str) -> list[StepRecord]:
+        if run_id not in self._earlier_steps:
+            self._earlier_steps[run_id] = self._store.list_steps(run_id)
+        return self._earlier_steps[run_id]
+
+
+def build_recording_run_finder(
+    record: WorkflowRunRecord,
+    list_own_steps: Callable[[], Iterable[StepRecord]],
+    store: WorkflowRunStore,
+) -> Callable[[str], str] | None:
+    """``None`` for a run that is not from a step, because it reuses no output."""
+    if record.request.from_run_id is None:
+        return None
+    return RecordingRuns(record.run_id, list_own_steps, store).read_recording_run_id
+
+
+def _find_reused_from(steps: Iterable[StepRecord], step_key: str) -> str | None:
+    """The run that the reused row of ``step_key`` names, or the reused row of the outermost
+    pass or loop around it."""
+    reused = {
+        step.step_key: step.reused_from_run_id for step in steps if step.status is StepStatus.REUSED
+    }
+    return next((reused[key] for key in _iterate_keys_around(step_key) if key in reused), None)
+
+
+def _iterate_keys_around(step_key: str) -> Iterator[str]:
+    """The outermost first, as ``years``, ``years/3`` and ``years/3/solve``."""
+    parts = step_key.split(_SEPARATOR)
+    return (_SEPARATOR.join(parts[:count]) for count in range(1, len(parts) + 1))

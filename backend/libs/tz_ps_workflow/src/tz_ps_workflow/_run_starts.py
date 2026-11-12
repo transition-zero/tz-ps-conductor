@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Final
+
+from pydantic import JsonValue
+from tz_ps_models import StepRecord, StepStatus
+
+from tz_ps_workflow._graph import (
+    ConditionStep,
+    ForEachStep,
+    Loop,
+    LoopStep,
+    Step,
+    StepCall,
+    WorkflowGraph,
+    iterate_steps,
+    iterate_steps_in_pass,
+)
+from tz_ps_workflow._step_definition import is_recorded_step
+from tz_ps_workflow._step_keys import build_pass_key, build_pass_row_key, find_pass_number
+from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow.errors import (
+    EarlierOutputNotFoundError,
+    LoopItemChangedError,
+    StepKeyNotFoundError,
+    StepOutputNotRecordedError,
+)
+
+_SEPARATOR: Final = "/"
+
+# A row that ended with one of these answered, so its run recorded its output.
+_ANSWERED: Final = frozenset(
+    {StepStatus.SUCCEEDED, StepStatus.INFEASIBLE, StepStatus.NOT_CONVERGED, StepStatus.REUSED}
+)
+
+
+@dataclass(frozen=True)
+class ReusedOutput:
+    output: object
+    run_id: str
+
+
+@dataclass(frozen=True)
+class RunStart:
+    """``step_key`` names the step, the pass or the loop that a run from a step starts from, and
+    is ``None`` for a run of all its steps. ``earlier_rows`` holds the rows of the earlier run
+    by step key, and ``order`` the place of each id in the graph, each before the ids inside
+    it."""
+
+    step_key: str | None
+    earlier_run_id: str = ""
+    earlier_rows: Mapping[str, StepRecord] = field(default_factory=dict)
+    order: Mapping[str, int] = field(default_factory=dict)
+
+    @property
+    def from_run_id(self) -> str | None:
+        return None if self.step_key is None else self.earlier_run_id
+
+    def is_reused(self, row_key: str) -> bool:
+        """True for a row before the start. A RECOMPUTE step before the start runs again, so it
+        asks this of a RECORD step, a pass and a loop alone."""
+        return self.step_key is not None and _is_before(row_key, self.step_key, self.order)
+
+    def get_reused_from(self, row_key: str) -> str:
+        """The run that recorded the output of ``row_key``: the earlier run, or the run that the
+        earlier run reused it from."""
+        row = self.earlier_rows.get(row_key)
+        if row is None or row.status not in _ANSWERED:
+            raise self._build_not_found_error(row_key)
+        return row.reused_from_run_id or self.earlier_run_id
+
+    def read_reused_output(self, outputs: StepOutputs, row_key: str) -> ReusedOutput:
+        run_id = self.get_reused_from(row_key)
+        try:
+            return ReusedOutput(outputs.read_output_of_run(run_id, row_key), run_id)
+        except StepOutputNotRecordedError:
+            raise self._build_not_found_error(row_key) from None
+
+    def validate_earlier_outputs(self, graph: WorkflowGraph, outputs: StepOutputs) -> None:
+        """Called before anything runs. A step in a condition is checked only when the run
+        meets it, because the run may not take its path."""
+        if self.step_key is None:
+            return
+        for row_key in list_needed_keys(graph, self.step_key):
+            if not outputs.has_output_of_run(self.get_reused_from(row_key), row_key):
+                raise self._build_not_found_error(row_key)
+
+    def validate_pass_count(self, loop_key: str, pass_count: int) -> None:
+        """Called when the loop starts, because only then is its count of passes known."""
+        start_pass = None if self.step_key is None else find_pass_number(self.step_key, loop_key)
+        if start_pass is not None and start_pass > pass_count:
+            raise StepKeyNotFoundError(
+                f"the run starts from {self.step_key!r}, and the loop {loop_key!r} ends after "
+                f"pass {pass_count}"
+            )
+
+    def validate_items(self, loop_key: str, items: Mapping[int, JsonValue]) -> None:
+        """A reused pass is found by its number, so a changed list would give the output of one
+        item to another."""
+        for number, item in items.items():
+            row_key = build_pass_row_key(loop_key, number)
+            row = self.earlier_rows.get(row_key)
+            if self.is_reused(row_key) and row is not None and row.item != item:
+                raise LoopItemChangedError(
+                    f"the pass {row_key!r} of the earlier run {self.earlier_run_id!r} has the "
+                    f"item {json.dumps(row.item)}, and the list has {json.dumps(item)} there now; "
+                    "start from that pass or before it"
+                )
+
+    def _build_not_found_error(self, row_key: str) -> EarlierOutputNotFoundError:
+        return EarlierOutputNotFoundError(
+            f"the run starts from {self.step_key!r}, which needs the output of {row_key!r}, and "
+            f"the earlier run {self.earlier_run_id!r} holds none"
+        )
+
+
+def build_order(graph: WorkflowGraph) -> dict[str, int]:
+    return {step.step_id: place for place, step in enumerate(iterate_steps(graph.steps))}
+
+
+def build_rows_by_key(steps: Iterable[StepRecord]) -> dict[str, StepRecord]:
+    return {step.step_key: step for step in steps}
+
+
+def _is_before(row_key: str, start_key: str, order: Mapping[str, int]) -> bool:
+    """The first part where the keys differ is a pass number of one loop, or an id of one
+    block. A key that holds the other, or lies inside it, is not before it."""
+    pairs = zip(row_key.split(_SEPARATOR), start_key.split(_SEPARATOR), strict=False)
+    for row_part, start_part in pairs:
+        if row_part == start_part:
+            continue
+        if row_part.isdigit():
+            return int(row_part) < int(start_part)
+        return order[row_part] < order[start_part]
+    return False
+
+
+def list_needed_keys(graph: WorkflowGraph, step_key: str) -> list[str]:
+    """Each row before the start whose output the run reads: each RECORD step and each loop
+    before the start in each block that holds it, and each pass before the start's pass in each
+    loop around it. A step in a condition is left out."""
+    parts = step_key.split(_SEPARATOR)
+    needed: list[str] = []
+    steps: Sequence[Step] = graph.steps
+    pass_key = ""
+    for step_id, pass_part in zip(parts[::2], [*parts[1::2], None], strict=False):
+        needed.extend(pass_key + step.step_id for step in _iterate_steps_before(steps, step_id))
+        if pass_part is None:
+            break
+        loop = _get_loop(steps, step_id)
+        loop_key = pass_key + step_id
+        needed.extend(build_pass_row_key(loop_key, number) for number in range(1, int(pass_part)))
+        pass_key = build_pass_key(loop_key, int(pass_part))
+        steps = loop.steps
+    return needed
+
+
+def _iterate_steps_before(steps: Sequence[Step], step_id: str) -> Iterator[Step]:
+    """The steps outside a condition before the step, or before the condition that holds it,
+    that keep an output."""
+    for step in steps:
+        if any(held.step_id == step_id for held in iterate_steps_in_pass((step,))):
+            return
+        if _has_recorded_output(step):
+            yield step
+
+
+def _has_recorded_output(step: Step) -> bool:
+    if isinstance(step, StepCall):
+        return is_recorded_step(step.function)
+    return not isinstance(step, ConditionStep)
+
+
+def _get_loop(steps: Sequence[Step], loop_id: str) -> Loop:
+    """``validate_start_key`` checked that a key with a pass names a loop."""
+    found = next(step for step in iterate_steps_in_pass(steps) if step.step_id == loop_id)
+    assert isinstance(found, LoopStep | ForEachStep)
+    return found

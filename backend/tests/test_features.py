@@ -84,6 +84,7 @@ from tests.steps.workflow_calculate import *  # noqa: F401, F403
 from tests.steps.workflow_constraints import *  # noqa: F401, F403
 from tests.steps.workflow_loop_tests import *  # noqa: F401, F403
 from tests.steps.workflow_network_variables import *  # noqa: F401, F403
+from tests.steps.workflow_run_from import *  # noqa: F401, F403
 from tests.steps.workflow_run_graph import *  # noqa: F401, F403
 from tests.steps.workflow_run_reads import *  # noqa: F401, F403
 from tests.steps.workflow_runs import *  # noqa: F401, F403
