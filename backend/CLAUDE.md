@@ -698,7 +698,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `docs/specs/2026-11-11-workflow-loop-over-a-list-design.md`). So a deletion of step
   outputs, or of runs, must keep an output while a `reused` row of another run names it in
   `reused_from_run_id`. A run from before `APPLICATION_VERSION` 14 kept no output of a pass
-  or a loop, so `run_from` refuses a start inside or after any of its loops.
+  or a loop, so `run_from` refuses a start that needs one: a start after one of its loops, or
+  in any pass but the first.
 - **`solve` is a handover run of the runner, and writes no version.** It calls
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
   does, before it writes the input. The input and the target are under
