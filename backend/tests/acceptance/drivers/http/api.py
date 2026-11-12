@@ -1,0 +1,55 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import httpx
+
+from tests.support.waits import wait_until
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_IMPORT_ENDED = {"succeeded", "failed"}
+
+
+class HttpDriver:
+    def __init__(self, base_url: str) -> None:
+        self.base_url = base_url
+        self._api = f"{base_url}api"
+
+    def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
+        return httpx.request(method, f"{self._api}{path}", **arguments)
+
+    def _import_file(
+        self, project: str, network: str, framework: str, path: Path
+    ) -> dict[str, Any]:
+        """Answers the import as `GET /imports/{id}` reads it once it succeeded."""
+        with path.open("rb") as file:
+            response = self._send(
+                "POST",
+                f"/projects/{project}/networks:import",
+                params={"name": network, "framework": framework},
+                files={"file": (path.name, file)},
+            )
+        expect(response, httpx.codes.ACCEPTED)
+        imported = f"/imports/{response.json()['id']}"
+        ended: dict[str, Any] = {}
+
+        def has_ended() -> bool:
+            read = self._send("GET", imported)
+            expect(read, httpx.codes.OK)
+            ended.update(read.json())
+            return ended["status"] in _IMPORT_ENDED
+
+        wait_until(has_ended, f"the import of {path.name}")
+        if ended["status"] != "succeeded":
+            raise AssertionError(f"expected the import of {path.name} to succeed, found {ended}")
+        return ended
+
+
+def expect(response: httpx.Response, status: int) -> None:
+    if response.status_code != status:
+        raise AssertionError(
+            f"expected {response.request.method} {response.request.url.path} to answer "
+            f"{status}, found {response.status_code}: {response.text}"
+        )

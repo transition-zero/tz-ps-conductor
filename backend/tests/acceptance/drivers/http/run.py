@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from pydantic import JsonValue
 
+from tests.acceptance.drivers.http.api import HttpDriver, expect
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
@@ -27,10 +28,9 @@ _REFUSED_WEIGHTING = "/problems/invalid-snapshot-weightings"
 _REFUSED_DERIVED_VALUES = "/problems/invalid-derived-values"
 
 
-class HttpRunDriver:
+class HttpRunDriver(HttpDriver):
     def __init__(self, base_url: str) -> None:
-        self.base_url = base_url
-        self._api = f"{base_url}api"
+        super().__init__(base_url)
         self._run: dict[str, Any] | None = None
         self._refusal: httpx.Response | None = None
         self._results: dict[str, Any] | None = None
@@ -40,7 +40,7 @@ class HttpRunDriver:
 
     def solve(self, project: str, network: str, params: Mapping[str, JsonValue]) -> None:
         read = self._send("GET", f"/projects/{project}/networks/{network}")
-        _expect(read, httpx.codes.OK)
+        expect(read, httpx.codes.OK)
         self._framework = read.json()["framework"]
         self._network_path = f"/projects/{project}/networks/{network}"
         response = self._send(
@@ -48,16 +48,16 @@ class HttpRunDriver:
             f"/projects/{project}/networks/{network}/runs",
             json={"solve_params": dict(params)},
         )
-        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
+        if _is_refused_weighting(response):
             self._refusal = response
             return
-        _expect(response, httpx.codes.ACCEPTED)
+        expect(response, httpx.codes.ACCEPTED)
         path = f"/runs/{response.json()['id']}"
         ended: dict[str, Any] = {}
 
         def has_ended() -> bool:
             read = self._send("GET", path)
-            _expect(read, httpx.codes.OK)
+            expect(read, httpx.codes.OK)
             ended.update(read.json())
             return ended["status"] in _RUN_ENDED
 
@@ -182,9 +182,6 @@ class HttpRunDriver:
                 f"expected an error at {location} naming {label!r}, found {errors}"
             )
 
-    def _send(self, method: str, path: str, **arguments: Any) -> httpx.Response:
-        return httpx.request(method, f"{self._api}{path}", **arguments)
-
     def _get_run(self) -> dict[str, Any]:
         if self._run is None:
             raise AssertionError("expected a run of the network, found none")
@@ -193,7 +190,7 @@ class HttpRunDriver:
     def _get_results(self) -> dict[str, Any]:
         if self._results is None:
             response = self._send("GET", f"/runs/{self._get_run()['id']}/results")
-            _expect(response, httpx.codes.OK)
+            expect(response, httpx.codes.OK)
             self._results = response.json()
         return self._results
 
@@ -207,11 +204,17 @@ class HttpRunDriver:
                 "over_time": True,
             },
         )
-        _expect(response, httpx.codes.OK)
+        expect(response, httpx.codes.OK)
         rows: list[dict[str, Any]] = response.json()["measures"][0]["rows"]
         if len(rows) != 1:
             raise AssertionError(
                 f"expected one row of {measure} for {component_type} {component!r}, found {rows}"
+            )
+        values = rows[0]["values"]
+        if values is None or None in values:
+            raise AssertionError(
+                f"expected {measure} of {component_type} {component!r} in every snapshot, "
+                f"found {rows[0]}"
             )
         return rows[0]
 
@@ -235,9 +238,9 @@ class HttpRunDriver:
 
     def _get_derived_result(self, expression: str) -> dict[str, Any]:
         """The network holds the derived value, and the run works it out from its results."""
-        _expect(self._write_derived_value(expression), httpx.codes.OK)
+        expect(self._write_derived_value(expression), httpx.codes.OK)
         response = self._send("GET", f"/runs/{self._get_run()['id']}/derived-values")
-        _expect(response, httpx.codes.OK)
+        expect(response, httpx.codes.OK)
         (result,) = response.json()["derived_values"]
         return dict(result)
 
@@ -264,7 +267,7 @@ class HttpRunDriver:
     def _get_url_token(self, component_type: str) -> str:
         if not self._url_tokens:
             response = self._send("GET", f"/frameworks/{self._framework}/component-types")
-            _expect(response, httpx.codes.OK)
+            expect(response, httpx.codes.OK)
             self._url_tokens = {
                 summary["component_type"]: summary["url_token"]
                 for summary in response.json()["items"]
@@ -272,9 +275,9 @@ class HttpRunDriver:
         return self._url_tokens[component_type]
 
 
-def _expect(response: httpx.Response, status: int) -> None:
-    if response.status_code != status:
-        raise AssertionError(
-            f"expected {response.request.method} {response.request.url.path} to answer "
-            f"{status}, found {response.status_code}: {response.text}"
-        )
+def _is_refused_weighting(response: httpx.Response) -> bool:
+    return (
+        response.status_code == httpx.codes.UNPROCESSABLE_ENTITY
+        and response.headers.get("content-type") == _PROBLEM_JSON
+        and response.json().get("type") == _REFUSED_WEIGHTING
+    )

@@ -187,12 +187,14 @@ class PythonRunDriver:
             self._network, query, version_id=self._get_solved().version
         )
         groups = table.groups
-        if len(groups) != 1 or groups[0].values is None or None in groups[0].values:
+        values = groups[0].values if len(groups) == 1 else None
+        found = [value for value in values or () if value is not None]
+        if values is None or len(found) != len(values):
             raise AssertionError(
                 f"expected {measure} of {component_type} {component!r} in every snapshot, "
                 f"found {groups}"
             )
-        return [value for value in groups[0].values if value is not None], groups[0].total
+        return found, groups[0].total
 
     def _calculate_derived_value(self, expression: str) -> list[float]:
         cells = self._get_one_row(expression)

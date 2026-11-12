@@ -59,7 +59,10 @@ def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
         by_list_name[list_name] = list_name
     owned = _build_owned_variables(dataset, sorted(by_list_name, key=len, reverse=True))
     snapshots = _read_snapshots(dataset)
-    _log_investment_period_weightings_left_out(dataset)
+    # Snapshots that carry their period are refused further on, so a period weighting is
+    # left out only of a file whose snapshots have one level.
+    if not isinstance(snapshots, pd.MultiIndex):
+        _log_investment_period_weightings_left_out(dataset)
 
     groups = [
         _build_group(

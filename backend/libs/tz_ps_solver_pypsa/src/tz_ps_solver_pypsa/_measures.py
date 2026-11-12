@@ -13,6 +13,8 @@ from tz_ps_expressions import Measure, list_framework_measures
 from tz_ps_models import RUN_VALUES_COLUMNS, RunValueKind
 from tz_ps_pypsa import FRAMEWORK_NAME
 
+from tz_ps_solver_pypsa.errors import UnweightedMeasureError
+
 _COMPONENT = "component"
 
 _NAME = "name"
@@ -31,18 +33,19 @@ per port, which sum to its value with ``groupby=False``."""
 
 _WEIGHTING_BY_MEASURE = {"supply": "generators", "withdrawal": "generators", "revenue": "objective"}
 
-_OPEX_WEIGHTING_BY_COST_TYPE: dict[str, str | None] = {
-    "marginal_cost": "objective",
-    "marginal_cost_quadratic": "objective",
-    "marginal_cost_storage": "objective",
-    "spill_cost": "objective",
-    "stand_by_cost": "objective",
-    "start_up_cost": None,
-    "shut_down_cost": None,
+_OPEX_COST_TYPES_BY_WEIGHTING: dict[str | None, list[str]] = {
+    "objective": [
+        "marginal_cost",
+        "marginal_cost_quadratic",
+        "marginal_cost_storage",
+        "spill_cost",
+        "stand_by_cost",
+    ],
+    None: ["start_up_cost", "shut_down_cost"],
 }
 """None for a cost charged once for each start or stop, however many hours the snapshot
-stands for. PyPSA's per-snapshot ``opex`` adds the cost types up unweighted, so each is
-weighted on its own before they are added."""
+stands for. PyPSA's per-snapshot ``opex`` adds the cost types up unweighted, so each group
+is weighted on its own before they are added."""
 
 _OVER_TIME = {"groupby": _GROUPS, "groupby_time": False, "nice_names": False, "round": 0}
 """``round=0`` here and on the totals, because PyPSA rounds every statistic to five decimal
@@ -129,12 +132,20 @@ def _build_contributions(
     network: pypsa.Network, name: str, statistic: Callable[..., pd.DataFrame]
 ) -> pd.DataFrame:
     if name != "opex":
+        if name not in _WEIGHTING_BY_MEASURE:
+            raise UnweightedMeasureError(name)
         return _build_weighted(network, statistic(**_OVER_TIME), _WEIGHTING_BY_MEASURE[name])
     parts = [
         _build_weighted(network, part, weighting)
-        for cost_type, weighting in _OPEX_WEIGHTING_BY_COST_TYPE.items()
-        if not (part := statistic(cost_types=[cost_type], **_OVER_TIME)).empty
+        for weighting, cost_types in _OPEX_COST_TYPES_BY_WEIGHTING.items()
+        if not (part := statistic(cost_types=cost_types, **_OVER_TIME)).empty
     ]
+    if not parts:
+        return pd.DataFrame(
+            index=pd.MultiIndex.from_tuples([], names=[_COMPONENT, *_GROUPS]),
+            columns=network.snapshots,
+            dtype=np.float64,
+        )
     combined = pd.concat(parts)
     return combined.groupby(level=list(range(combined.index.nlevels))).sum()
 

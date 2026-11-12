@@ -81,7 +81,7 @@ from tz_ps_models import (
     list_negative_capacities,
     validate_storable_text,
 )
-from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
+from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import ImportExecutor, LoadFailureReason, ObjectStore
 from tz_ps_runner import Runner
@@ -766,9 +766,7 @@ def write_network_snapshot_weightings(
 
 def _build_weighting_values(sent: schemas.WeightingValuesByName) -> dict[str, list[float]]:
     return {
-        weighting: [
-            NON_FINITE_BY_SPELLING[value] if isinstance(value, str) else value for value in values
-        ]
+        weighting: [normalise_metadata_value(value) for value in values]
         for weighting, values in sent.items()
     }
 

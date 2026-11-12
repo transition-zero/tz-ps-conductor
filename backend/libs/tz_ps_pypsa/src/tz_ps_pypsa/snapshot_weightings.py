@@ -3,10 +3,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import numpy as np
 import pandas as pd
 from tz_ps_models import NetworkFileWarning, NetworkModel
 from tz_ps_models.snapshot_weightings import (
+    WeightingProblem,
     list_snapshot_weighting_problems,
     normalise_snapshot_weightings,
 )
@@ -31,7 +31,7 @@ def import_snapshot_weightings(base_model: NetworkModel, pypsa_network: Any) -> 
         return
     kept: dict[str, list[float]] = {}
     for name, position in _build_column_positions(frame.columns).items():
-        values = np.asarray(frame.iloc[:, position], dtype=float).tolist()
+        values = frame.iloc[:, position].tolist()
         problems = list_snapshot_weighting_problems(
             {name: values},
             framework_name=FRAMEWORK_NAME,
@@ -39,9 +39,9 @@ def import_snapshot_weightings(base_model: NetworkModel, pypsa_network: Any) -> 
             snapshot_count=len(base_model.timesteps),
         )
         if problems:
-            _log_weighting_left_out(name, problems[0].message)
+            _log_weighting_left_out(name, _build_problems_text(problems))
             continue
-        kept[name] = values
+        kept[name] = [float(value) for value in values]
     base_model.snapshot_weightings = normalise_snapshot_weightings(kept)
 
 
@@ -67,6 +67,15 @@ def _log_duplicate_left_out(name: str) -> None:
         name,
         extra=NetworkFileWarning.build_log_extra(_LOCATION, name, value_left_out=True),
     )
+
+
+def _build_problems_text(problems: list[WeightingProblem]) -> str:
+    first, *rest = problems
+    text = f"{first.message} at {first.location}"
+    if rest:
+        noun = "problem" if len(rest) == 1 else "problems"
+        text += f", and {len(rest)} more {noun}"
+    return text
 
 
 def _log_weighting_left_out(name: str, reason: str) -> None:

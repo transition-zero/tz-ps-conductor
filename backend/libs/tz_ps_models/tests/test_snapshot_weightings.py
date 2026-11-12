@@ -220,3 +220,20 @@ def test_a_copy_given_weightings_that_are_not_numbers_raises_invalid_weightings(
 
     with pytest.raises(InvalidSnapshotWeightingsError):
         network.model_copy(update={"snapshot_weightings": weightings})
+
+
+def test_a_zero_objective_at_more_than_20_snapshots_lists_20_and_counts_the_rest() -> None:
+    # Arrange
+    network = NetworkModel(
+        name="n", framework_name="Weighted", timesteps=tuple(f"t{index}" for index in range(25))
+    )
+    Framework.register(_WeightedFramework("Weighted", ("objective",)))
+    network.set_snapshot_weightings({"objective": [0] * 25})
+
+    # Act
+    with pytest.raises(InvalidSnapshotWeightingsError) as refused:
+        network.validate_objective_weighting()
+
+    # Assert
+    assert len(refused.value.problems) == 20
+    assert str(refused.value).endswith("; and 5 more")
