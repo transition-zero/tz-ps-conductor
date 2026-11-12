@@ -83,14 +83,14 @@ class StepOutputs:
         run_id: str,
         object_store: ObjectStore,
         output_types: OutputTypes,
-        find_recording_run_id: Callable[[str], str] | None = None,
+        read_recording_run_id: Callable[[str], str] | None = None,
     ) -> None:
-        """``find_recording_run_id`` answers the run that recorded the output of a step key,
+        """``read_recording_run_id`` answers the run that recorded the output of a step key,
         which for a reused row is an earlier run. With none, this run recorded each output."""
         self._run_id = run_id
         self._object_store = object_store
         self._output_types = output_types
-        self._find_recording_run_id = find_recording_run_id
+        self._read_recording_run_id = read_recording_run_id
 
     def write_output(self, step_key: str, output: object) -> str:
         """Answers the JSON record that it wrote, which ``load_output`` reads back."""
@@ -104,7 +104,7 @@ class StepOutputs:
 
     def read_output(self, step_key: str) -> object:
         """Raises StepOutputNotRecordedError when the step kept no output."""
-        return self.read_output_of_run(self._find_run_id(step_key), step_key)
+        return self.read_output_of_run(self._read_run_id(step_key), step_key)
 
     def read_output_of_run(self, run_id: str, step_key: str) -> object:
         """Raises StepOutputNotRecordedError when that run kept no output of the step."""
@@ -120,7 +120,7 @@ class StepOutputs:
     def read_output_field(self, step_key: str, attributes: tuple[str, ...]) -> object:
         """Loads the field alone, so a field of an output that holds a network reads no
         handover. Raises StepOutputNotRecordedError when the step kept no output."""
-        node = json.loads(self._read_record(self._find_run_id(step_key), step_key))[_VALUE]
+        node = json.loads(self._read_record(self._read_run_id(step_key), step_key))[_VALUE]
         return _load_field(node, self._get_output_type(step_key), attributes)
 
     def normalise_output(self, step_key: str, output: object) -> object:
@@ -131,10 +131,10 @@ class StepOutputs:
     def _get_output_type(self, step_key: str) -> Any:
         return self._output_types.get_output_type(step_key)
 
-    def _find_run_id(self, step_key: str) -> str:
-        if self._find_recording_run_id is None:
+    def _read_run_id(self, step_key: str) -> str:
+        if self._read_recording_run_id is None:
             return self._run_id
-        return self._find_recording_run_id(step_key)
+        return self._read_recording_run_id(step_key)
 
     def _read_record(self, run_id: str, step_key: str) -> str:
         try:
