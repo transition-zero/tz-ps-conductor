@@ -1216,6 +1216,9 @@ above and stand as they are.
 - **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
   `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
   part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
+- **`for_each` keeps its name.** A generated module calls it to run a loop over a list, as in
+  `for_each(years_pass, start=..., items=..., id="years")`, so it reads as part of the
+  workflow, beside `loop_until`. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
 - **`bind_arguments` keeps its name.** It gives each argument of a step call under the name
   of its parameter, as `inspect.Signature.bind` does. But each entry of a `**` parameter
   comes under its own name. Decision 21 of

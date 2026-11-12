@@ -22,7 +22,8 @@ from tz_ps_workflow.graph import (
     Comparison,
     ConditionStep,
     FinishCheck,
-    LoopStep,
+    ForEachStep,
+    LoopUntilStep,
     Step,
     StepCall,
     Variable,
@@ -155,8 +156,13 @@ class _NodeBuilder:
                 return self._build_step_node(item, read_by_default)
             case ConditionStep():
                 return self._build_condition_node(item)
-            case LoopStep():
+            case LoopUntilStep():
                 return self._build_loop_until_node(item)
+            case ForEachStep():
+                raise UnconvertibleGraphError(
+                    f"the loop {item.step_id!r} runs a list of items, which the JSON form "
+                    "cannot hold"
+                )
             case FinishCheck():
                 return _build_finished_when_node(item)
             case _:
@@ -183,7 +189,7 @@ class _NodeBuilder:
             otherwise=self.build_block(condition.otherwise, condition.branch_input),
         )
 
-    def _build_loop_until_node(self, loop: LoopStep) -> WorkflowLoopUntilNode:
+    def _build_loop_until_node(self, loop: LoopUntilStep) -> WorkflowLoopUntilNode:
         return WorkflowLoopUntilNode(
             kind="loop_until",
             id=loop.step_id,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 from tz_ps_workflow._arguments import iterate_bound_arguments
 from tz_ps_workflow._changes import AttributeChange
@@ -8,11 +9,13 @@ from tz_ps_workflow._condition_types import validate_condition_types
 from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
-    LoopStep,
+    ForEachStep,
+    LoopUntilStep,
     Step,
     StepCall,
     WorkflowGraph,
 )
+from tz_ps_workflow._loop_items import build_item_type
 from tz_ps_workflow._loops import LoopResult, OnLimit
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow._scopes import Scope
@@ -26,17 +29,26 @@ def validate_graph(graph: WorkflowGraph) -> None:
     _GraphCheck(graph).validate()
 
 
-def build_loop_types(graph: WorkflowGraph) -> dict[str, object]:
-    """The type that each loop, by id, passes from pass to pass."""
+@dataclass(frozen=True)
+class LoopShapes:
+    """The type that each loop passes from pass to pass, and the item type of each loop over a
+    list, both by loop id."""
+
+    loop_types: Mapping[str, object]
+    item_types: Mapping[str, object]
+
+
+def build_loop_shapes(graph: WorkflowGraph) -> LoopShapes:
     check = _GraphCheck(graph)
     check.validate()
-    return check.loop_types
+    return LoopShapes(check.loop_types, check.item_types)
 
 
 class _GraphCheck:
     def __init__(self, graph: WorkflowGraph) -> None:
         self._graph = graph
         self.loop_types: dict[str, object] = {}
+        self.item_types: dict[str, object] = {}
 
     def validate(self) -> None:
         self._validate_block(Scope(self._graph), self._graph.steps, None)
@@ -52,8 +64,10 @@ class _GraphCheck:
         if isinstance(step, StepCall):
             _validate_reference_arguments(scope, step)
             return get_return_type(step.function)
-        if isinstance(step, LoopStep):
+        if isinstance(step, LoopUntilStep):
             return self._validate_loop_step(scope, step)
+        if isinstance(step, ForEachStep):
+            return self._validate_for_each_step(scope, step)
         return self._validate_condition_step(scope, step)
 
     def _validate_condition_step(self, scope: Scope, step: ConditionStep) -> object:
@@ -69,7 +83,7 @@ class _GraphCheck:
             )
         return then
 
-    def _validate_loop_step(self, scope: Scope, step: LoopStep) -> object:
+    def _validate_loop_step(self, scope: Scope, step: LoopUntilStep) -> object:
         place = f"the loop {step.step_id!r}"
         loop_type = scope.get_reference_type(step.start, place)
         validate_writable_type(loop_type, place)
@@ -81,7 +95,20 @@ class _GraphCheck:
             return loop_type
         return LoopResult[loop_type]  # type: ignore[valid-type]
 
-    def _validate_body(self, scope: Scope, loop: LoopStep, loop_type: object) -> object:
+    def _validate_for_each_step(self, scope: Scope, step: ForEachStep) -> object:
+        place = f"the loop {step.step_id!r}"
+        loop_type = scope.get_reference_type(step.start, place)
+        validate_writable_type(loop_type, place)
+        items_place = f"the items of {place}"
+        item_type = build_item_type(scope.get_reference_type(step.items, items_place), items_place)
+        self.loop_types[step.step_id] = loop_type
+        self.item_types[step.step_id] = item_type
+        body_scope = scope.build_body_scope(loop_type, item_type)
+        last_type = self._validate_block(body_scope, step.body, loop_type)
+        _validate_loop_value(last_type, loop_type, f"the last step of {place} gives")
+        return loop_type
+
+    def _validate_body(self, scope: Scope, loop: LoopUntilStep, loop_type: object) -> object:
         """The type of the next pass's input: the last step's, or the loop's own."""
         last_type = loop_type
         for item in loop.body:
@@ -122,7 +149,7 @@ def _find_branch_input_type(scope: Scope, step: ConditionStep) -> object:
     return scope.get_reference_type(step.branch_input, f"the condition {step.step_id!r}")
 
 
-def _validate_max_passes(scope: Scope, step: LoopStep) -> None:
+def _validate_max_passes(scope: Scope, step: LoopUntilStep) -> None:
     if isinstance(step.max_passes, Reference):
         place = f"the max_passes of the loop {step.step_id!r}"
         source = scope.get_reference_type(step.max_passes, place)

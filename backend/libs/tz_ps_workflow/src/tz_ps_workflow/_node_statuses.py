@@ -10,7 +10,9 @@ from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
 from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
+    ForEachStep,
     LoopStep,
+    LoopUntilStep,
     Step,
     StepCall,
     WorkflowGraph,
@@ -125,17 +127,27 @@ class _Walk:
         match step:
             case StepCall():
                 yield self._build_state(step.step_id, place, place.unrecorded_status)
-            case LoopStep():
+            case LoopUntilStep():
                 yield from self._iterate_loop(step, place)
+            case ForEachStep():
+                yield from self._iterate_for_each(step, place)
             case ConditionStep():
                 yield from self._iterate_condition(step, place)
 
-    def _iterate_loop(self, loop: LoopStep, place: _Place) -> Iterator[NodeState]:
+    def _iterate_loop(self, loop: LoopUntilStep, place: _Place) -> Iterator[NodeState]:
         yield self._build_state(loop.step_id, place, place.unrecorded_status)
         *earlier, last = self._list_pass_places(loop, place)
         for pass_place in earlier:
             yield from self.iterate_block(loop.steps, pass_place.build_gone_past_place())
         yield from self._iterate_last_pass(loop, last)
+
+    def _iterate_for_each(self, loop: ForEachStep, place: _Place) -> Iterator[NodeState]:
+        """A loop over a list runs every pass, so each pass before the last one has run."""
+        yield self._build_state(loop.step_id, place, place.unrecorded_status)
+        *earlier, last = self._list_pass_places(loop, place)
+        for pass_place in earlier:
+            yield from self.iterate_block(loop.steps, pass_place.build_gone_past_place())
+        yield from self.iterate_block(loop.steps, last)
 
     def _list_pass_places(self, loop: LoopStep, place: _Place) -> list[_Place]:
         """Pass 1 when no record has a pass yet, so a loop that has not started gives its body."""
@@ -152,7 +164,7 @@ class _Walk:
         is_converged = self._find_status(place.loop_key) is StepStatus.SUCCEEDED
         return is_converged and self._holds_record(after, place)
 
-    def _iterate_last_pass(self, loop: LoopStep, place: _Place) -> Iterator[NodeState]:
+    def _iterate_last_pass(self, loop: LoopUntilStep, place: _Place) -> Iterator[NodeState]:
         """A loop records ``not_converged`` after its last pass ends, unless a loop inside
         that pass stopped the run."""
         status = self._find_status(place.loop_key)
@@ -163,18 +175,22 @@ class _Walk:
         else:
             yield from self.iterate_block(loop.steps, place)
 
-    def _iterate_finished_pass(self, loop: LoopStep, place: _Place) -> Iterator[NodeState]:
+    def _iterate_finished_pass(self, loop: LoopUntilStep, place: _Place) -> Iterator[NodeState]:
         """The "finished when" test ended the loop in this pass, so no step after it ran."""
         before, after = _build_blocks_around_finish_check(loop.body)
         finished = place.build_gone_past_place()
         yield from self.iterate_block(before, finished)
         yield from self.iterate_block(after, finished.build_skipped_place())
 
-    def _holds_stopped_loop(self, loop: LoopStep, place: _Place) -> bool:
+    def _holds_stopped_loop(self, loop: LoopUntilStep, place: _Place) -> bool:
         inner_loops = iterate_loops_in_pass(loop.steps)
-        return any(self._has_stopped_run(inner, place) for inner in inner_loops)
+        return any(
+            self._has_stopped_run(inner, place)
+            for inner in inner_loops
+            if isinstance(inner, LoopUntilStep)
+        )
 
-    def _has_stopped_run(self, loop: LoopStep, place: _Place) -> bool:
+    def _has_stopped_run(self, loop: LoopUntilStep, place: _Place) -> bool:
         """At its pass limit only a ``STOP`` loop stops the run, but every loop passes on the
         stop of a loop inside it."""
         if self._find_status(place.build_step_key(loop.step_id)) is not StepStatus.NOT_CONVERGED:

@@ -32,6 +32,7 @@ _EXCEPTIONS = frozenset(
     {
         "tz_ps_workflow._step:step",
         "tz_ps_workflow._loop_until:loop_until",
+        "tz_ps_workflow._for_each:for_each",
         "tz_ps_workflow._arguments:bind_arguments",
     }
 )

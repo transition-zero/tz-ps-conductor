@@ -9,23 +9,26 @@ from pydantic import BaseModel
 
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._graph import (
-    LoopStep,
+    ForEachStep,
+    LoopUntilStep,
     Step,
     StepCall,
     WorkflowGraph,
+    iterate_loops,
     iterate_step_values,
     iterate_steps,
 )
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._modules import find_public_module
 from tz_ps_workflow._type_code import iterate_annotation_imports
-from tz_ps_workflow._validation import build_loop_types
+from tz_ps_workflow._validation import build_loop_shapes
 from tz_ps_workflow._values import build_written_fields
 
 _NaturalKey: TypeAlias = tuple[tuple[int, int], ...]
 
 _WORKFLOW_MODULE: Final = "tz_ps_workflow"
-_LOOP_NAMES: Final = ("Finished", "NextPass", "loop_until")
+_LOOP_UNTIL_NAMES: Final = ("Finished", "NextPass", "loop_until")
+_FOR_EACH_NAMES: Final = ("for_each",)
 
 
 def list_imports(graph: WorkflowGraph) -> list[tuple[str, list[str]]]:
@@ -51,18 +54,20 @@ def iterate_imported_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
 def _iterate_step_imports(step: Step) -> Iterator[tuple[str, str]]:
     if isinstance(step, StepCall):
         yield step.function.__module__, step.function.__name__
-    elif isinstance(step, LoopStep) and step.on_limit is not OnLimit.STOP:
+    elif isinstance(step, LoopUntilStep) and step.on_limit is not OnLimit.STOP:
         yield from _iterate_value_imports(step.on_limit)
     for value in iterate_step_values(step):
         yield from _iterate_value_imports(value)
 
 
 def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
-    loop_types = build_loop_types(graph)
-    if loop_types:
-        yield from ((_WORKFLOW_MODULE, name) for name in _LOOP_NAMES)
-    for loop_type in loop_types.values():
-        yield from iterate_annotation_imports(loop_type)
+    loops = list(iterate_loops(graph.steps))
+    for loop_class, names in ((LoopUntilStep, _LOOP_UNTIL_NAMES), (ForEachStep, _FOR_EACH_NAMES)):
+        if any(isinstance(loop, loop_class) for loop in loops):
+            yield from ((_WORKFLOW_MODULE, name) for name in names)
+    shapes = build_loop_shapes(graph)
+    for annotation in (*shapes.loop_types.values(), *shapes.item_types.values()):
+        yield from iterate_annotation_imports(annotation)
 
 
 def _iterate_type_import(value_type: type) -> Iterator[tuple[str, str]]:

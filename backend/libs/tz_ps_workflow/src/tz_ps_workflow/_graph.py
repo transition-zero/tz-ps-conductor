@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from enum import StrEnum
 from inspect import Parameter
 from typing import TypeAlias
 
@@ -70,8 +71,15 @@ class FinishCheck:
     value: object
 
 
+class LoopKind(StrEnum):
+    """The call that a generated module makes for each kind of loop."""
+
+    LOOP_UNTIL = "loop_until"
+    FOR_EACH = "for_each"
+
+
 @dataclass(frozen=True)
-class LoopStep:
+class LoopUntilStep:
     """``max_passes`` is an int or a reference. ``body`` holds one ``FinishCheck`` among its
     steps, at the place where the pass tests it."""
 
@@ -90,7 +98,23 @@ class LoopStep:
         return tuple(item for item in self.body if isinstance(item, FinishCheck))
 
 
-Step: TypeAlias = StepCall | ConditionStep | LoopStep
+@dataclass(frozen=True)
+class ForEachStep:
+    """``items`` reads the output of a step, which holds one item for each pass. ``body`` holds
+    one step or more, and no ``FinishCheck``."""
+
+    step_id: str
+    start: Reference
+    items: Reference
+    body: tuple[Step, ...]
+
+    @property
+    def steps(self) -> tuple[Step, ...]:
+        return self.body
+
+
+LoopStep: TypeAlias = LoopUntilStep | ForEachStep
+Step: TypeAlias = StepCall | ConditionStep | LoopUntilStep | ForEachStep
 
 
 @dataclass(frozen=True)
@@ -111,8 +135,9 @@ class WorkflowGraph:
     def list_loop_variables(self, loop: LoopStep) -> list[Variable]:
         """The variables that the loop's pass reads, also through a loop inside it, in the order
         of ``add_variable``."""
+        checked = iterate_finish_check_values(loop) if isinstance(loop, LoopUntilStep) else ()
         values = (
-            *iterate_finish_check_values(loop),
+            *checked,
             *(value for step in iterate_steps(loop.steps) for value in iterate_step_values(step)),
         )
         names = {value.name for value in values if isinstance(value, Var)}
@@ -125,12 +150,16 @@ def iterate_steps(steps: Iterable[Step]) -> Iterator[Step]:
         yield step
         if isinstance(step, ConditionStep):
             yield from iterate_steps((*step.then, *step.otherwise))
-        elif isinstance(step, LoopStep):
+        elif isinstance(step, LoopUntilStep | ForEachStep):
             yield from iterate_steps(step.steps)
 
 
+def build_loop_kind(loop: LoopStep) -> LoopKind:
+    return LoopKind.LOOP_UNTIL if isinstance(loop, LoopUntilStep) else LoopKind.FOR_EACH
+
+
 def iterate_loops(steps: Iterable[Step]) -> Iterator[LoopStep]:
-    return (step for step in iterate_steps(steps) if isinstance(step, LoopStep))
+    return (step for step in iterate_steps(steps) if isinstance(step, LoopUntilStep | ForEachStep))
 
 
 def iterate_steps_in_pass(steps: Iterable[Step]) -> Iterator[Step]:
@@ -145,7 +174,8 @@ def iterate_steps_in_pass(steps: Iterable[Step]) -> Iterator[Step]:
 
 
 def iterate_loops_in_pass(steps: Iterable[Step]) -> Iterator[LoopStep]:
-    return (step for step in iterate_steps_in_pass(steps) if isinstance(step, LoopStep))
+    loops_or_not = iterate_steps_in_pass(steps)
+    return (step for step in loops_or_not if isinstance(step, LoopUntilStep | ForEachStep))
 
 
 def iterate_step_values(step: Step) -> Iterator[object]:
@@ -154,10 +184,12 @@ def iterate_step_values(step: Step) -> Iterator[object]:
         yield from step.list_values()
     elif isinstance(step, ConditionStep):
         yield from iterate_condition_sides(step.condition)
+    elif isinstance(step, ForEachStep):
+        yield from (step.start, step.items)
     else:
         yield from (step.start, step.max_passes, *iterate_finish_check_values(step))
 
 
-def iterate_finish_check_values(loop: LoopStep) -> Iterator[object]:
+def iterate_finish_check_values(loop: LoopUntilStep) -> Iterator[object]:
     for check in loop.finish_checks:
         yield from (*iterate_condition_sides(check.condition), check.value)

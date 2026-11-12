@@ -9,6 +9,10 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
+from tz_ps_models import NetworkRef
+from tz_ps_testing.workflow_steps import list_component_names, set_marginal_cost
+from tz_ps_workflow import LoopBody, LoopInput, LoopItem, Output, Var, Workflow
+from tz_ps_workflow.steps import Scale, load, solve, update_component
 
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
@@ -182,3 +186,91 @@ def quick_take_over(monkeypatch: pytest.MonkeyPatch) -> float:
     monkeypatch.setenv(ENV_VAR, json.dumps({"durable": durable}))
     clear_dependencies()
     return takeover_seconds
+
+
+_YEARLY_STEPS = """\
+from tz_ps_composer import Network
+from tz_ps_workflow import Recovery, step
+
+
+@step(name="yearly.list_years", version=1, recovery=Recovery.RECOMPUTE)
+def list_years(net: Network) -> tuple[int, ...]:
+    return tuple(sorted({int(stamp[:4]) for stamp in net.timesteps}))
+
+
+@step(name="yearly.slice_year", version=1, recovery=Recovery.RECOMPUTE)
+def slice_year(net: Network, year: int) -> Network:
+    return net
+
+
+@step(name="yearly.add_built_assets", version=1, recovery=Recovery.RECOMPUTE)
+def add_built_assets(net: Network, solved: Network, year: int) -> Network:
+    return net
+"""
+
+
+@pytest.fixture
+def yearly_steps(install_step_package: InstallStepPackage) -> types.ModuleType:
+    """The three steps of the design's sample, whose own work sub-issue #1844 builds. A body
+    here answers its input, because no test of this part runs a step."""
+    install_step_package(
+        "yearly-steps", {"yearly_steps.steps": _YEARLY_STEPS}, {"yearly": "yearly_steps.steps"}
+    )
+    return importlib.import_module("yearly_steps.steps")
+
+
+@pytest.fixture
+def ten_years_workflow(yearly_steps: types.ModuleType) -> Workflow:
+    """The proving workflow of the design, which loops over the years of its network."""
+    return (
+        Workflow("ten-years")
+        .add_variable("base", NetworkRef)
+        .add_variable("load_growth", float, default=1.05)
+        .add_step("load", load, Var("base"))
+        .add_step("years-of-base", yearly_steps.list_years, Output("load"))
+        .add_for_each(
+            "years",
+            start=Output("load"),
+            items=Output("years-of-base"),
+            body=(
+                LoopBody()
+                .add_step("cut-year", yearly_steps.slice_year, LoopInput(), year=LoopItem())
+                .add_step("solve", solve)
+                .add_step(
+                    "carry",
+                    yearly_steps.add_built_assets,
+                    LoopInput(),
+                    Output("solve").network,
+                    year=LoopItem(),
+                )
+                .add_step(
+                    "grow-load",
+                    update_component,
+                    Output("carry"),
+                    "Load",
+                    "demand",
+                    p_set=Scale(Var("load_growth")),
+                )
+            ),
+        )
+    )
+
+
+@pytest.fixture
+def each_generator_workflow() -> Workflow:
+    """A loop over a list whose item is the name of a generator, so its item is a str."""
+    return (
+        Workflow("each-generator")
+        .add_variable("base", NetworkRef)
+        .add_variable("cost", float, default=5.0)
+        .add_step("load", load, Var("base"))
+        .add_step("names", list_component_names, Output("load"), "Generator")
+        .add_for_each(
+            "each-name",
+            start=Output("load"),
+            items=Output("names"),
+            body=LoopBody().add_step(
+                "cheaper", set_marginal_cost, LoopInput(), LoopItem(), Var("cost")
+            ),
+        )
+    )

@@ -13,12 +13,18 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow._step_definition import is_step_enum
 from tz_ps_workflow.errors import UnresolvedAnnotationError, UnsupportedVariableTypeError
 
-_VARIABLE_TYPES: Final = frozenset({bool, int, float, str, NetworkRef})
+_SINGLE_VALUE_TYPES: Final = frozenset({bool, int, float, str, NetworkRef})
 _UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
 
 
+def is_single_value_type(value_type: object) -> bool:
+    """A type whose value is one plain value that is not a collection, and which the generated
+    module can name."""
+    return value_type in _SINGLE_VALUE_TYPES or is_step_enum(value_type)
+
+
 def validate_variable_type(name: str, value_type: type) -> None:
-    if value_type in _VARIABLE_TYPES or is_step_enum(value_type):
+    if is_single_value_type(value_type):
         return
     raise UnsupportedVariableTypeError(
         f"the variable {name!r} has the type {build_type_text(value_type)}; a variable holds a "

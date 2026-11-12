@@ -11,7 +11,7 @@ from tz_ps_workflow.errors import UnsupportedLoopTypeError
 _UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
 _NONE_TYPES: Final = (None, type(None))
 # Longer, ``    loop_input: T,`` or ``    | NextPass[T]`` passes 100 columns, and ruff splits T.
-_LONGEST_LOOP_TYPE: Final = 83
+LONGEST_ANNOTATION: Final = 83
 
 
 def validate_writable_type(annotation: object, place: str) -> None:
@@ -23,10 +23,10 @@ def validate_writable_type(annotation: object, place: str) -> None:
             "generated module cannot name that type"
         )
     length = len(build_annotation_code(annotation))
-    if length > _LONGEST_LOOP_TYPE:
+    if length > LONGEST_ANNOTATION:
         raise UnsupportedLoopTypeError(
             f"{place} passes a type whose name takes {length} characters, and the generated "
-            f"pass function holds {_LONGEST_LOOP_TYPE} at most"
+            f"pass function holds {LONGEST_ANNOTATION} at most"
         )
 
 

@@ -24,7 +24,8 @@ from tz_ps_workflow import (
 from tz_ps_workflow.graph import (
     ConditionStep,
     FinishCheck,
-    LoopStep,
+    ForEachStep,
+    LoopUntilStep,
     NodeState,
     NodeStatus,
     PassState,
@@ -134,8 +135,12 @@ def _build_step(step_id: str) -> StepCall:
 
 def _build_loop(
     loop_id: str, *body: Step | FinishCheck, on_limit: OnLimit = OnLimit.STOP
-) -> LoopStep:
-    return LoopStep(loop_id, LoopInput(), 10, on_limit, body)
+) -> LoopUntilStep:
+    return LoopUntilStep(loop_id, LoopInput(), 10, on_limit, body)
+
+
+def _build_for_each(loop_id: str, *body: Step) -> ForEachStep:
+    return ForEachStep(loop_id, LoopInput(), Output("names"), body)
 
 
 def _build_condition(
@@ -1169,3 +1174,38 @@ def test_a_run_read_by_id_whose_stored_code_is_gone_raises_the_parser_error_for_
         run.list_node_statuses()
     with pytest.raises(StoredModuleNotFoundError, match="holds no module under the run's code"):
         run.list_pass_statuses()
+
+
+def _build_each_name_graph() -> WorkflowGraph:
+    return WorkflowGraph(
+        "each-name",
+        steps=(_build_step("names"), _build_for_each("each-name", _build_step("cheaper"))),
+    )
+
+
+def test_a_loop_over_a_list_gives_its_own_node_and_its_body_for_each_pass() -> None:
+    records = [
+        _build_record("names", StepStatus.SUCCEEDED),
+        _build_record("each-name", StepStatus.RUNNING),
+        _build_record("each-name/1/cheaper", StepStatus.SUCCEEDED),
+        _build_record("each-name/2/cheaper", StepStatus.RUNNING),
+    ]
+
+    states = list_node_statuses(_build_each_name_graph(), records, WorkflowRunStatus.RUNNING)
+
+    assert _list_keys_and_statuses(states) == [
+        ("names", NodeStatus.SUCCEEDED),
+        ("each-name", NodeStatus.RUNNING),
+        ("each-name/1/cheaper", NodeStatus.SUCCEEDED),
+        ("each-name/2/cheaper", NodeStatus.RUNNING),
+    ]
+
+
+def test_a_loop_over_a_list_with_no_pass_gives_its_body_for_pass_1() -> None:
+    states = list_node_statuses(_build_each_name_graph(), [], WorkflowRunStatus.QUEUED)
+
+    assert _list_keys_and_statuses(states) == [
+        ("names", NodeStatus.NOT_STARTED),
+        ("each-name", NodeStatus.NOT_STARTED),
+        ("each-name/1/cheaper", NodeStatus.NOT_STARTED),
+    ]

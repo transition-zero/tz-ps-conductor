@@ -28,8 +28,9 @@ class ImportedName:
 
 FINISHED: Final = ImportedName("tz_ps_workflow", "Finished", Finished)
 NEXT_PASS: Final = ImportedName("tz_ps_workflow", "NextPass", NextPass)
-# The parser reads a loop_until call by its name alone, so it needs no object.
+# The parser reads a loop call by its name alone, so neither needs an object.
 LOOP_UNTIL: Final = ImportedName("tz_ps_workflow", "loop_until", None)
+FOR_EACH: Final = ImportedName("tz_ps_workflow", "for_each", None)
 
 # Each name that the generator imports from a package of the workflow itself.
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
@@ -40,6 +41,7 @@ _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
         "LoopResult": ImportedName("tz_ps_workflow", "LoopResult", LoopResult),
         "NextPass": NEXT_PASS,
         "OnLimit": ImportedName("tz_ps_workflow", "OnLimit", OnLimit),
+        "for_each": FOR_EACH,
         "loop_until": LOOP_UNTIL,
     },
 }

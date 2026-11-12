@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from tz_ps_workflow._condition_code import build_condition_code
 from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
+    ForEachStep,
     LoopStep,
+    LoopUntilStep,
     Step,
     StepCall,
     Variable,
@@ -28,6 +30,7 @@ from tz_ps_workflow._layout import (
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._names import (
     LOOP_INPUT_NAME,
+    LOOP_ITEM_NAME,
     build_output_name,
     build_pass_name,
     build_python_name,
@@ -35,7 +38,7 @@ from tz_ps_workflow._names import (
 from tz_ps_workflow._operation_layout import Operation, build_if_lines, build_signature_lines
 from tz_ps_workflow._references import Output
 from tz_ps_workflow._type_code import build_annotation_code
-from tz_ps_workflow._validation import build_loop_types
+from tz_ps_workflow._validation import LoopShapes, build_loop_shapes
 from tz_ps_workflow._value_code import build_string_literal, build_value_code
 
 
@@ -43,11 +46,18 @@ from tz_ps_workflow._value_code import build_string_literal, build_value_code
 class _Module:
     graph: WorkflowGraph
     read_step_ids: frozenset[str]
-    loop_types: Mapping[str, object]
+    shapes: LoopShapes
+
+    def build_loop_type_code(self, loop: LoopStep) -> str:
+        return build_annotation_code(self.shapes.loop_types[loop.step_id])
+
+    def build_parameter_codes(self, loop: LoopStep) -> tuple[str, ...]:
+        variables = self.graph.list_loop_variables(loop)
+        return tuple(f"{variable.name}: {variable.value_type.__name__}" for variable in variables)
 
 
 def build_module_text(graph: WorkflowGraph, file_name: str) -> str:
-    module = _Module(graph, _list_read_step_ids(graph), build_loop_types(graph))
+    module = _Module(graph, _list_read_step_ids(graph), build_loop_shapes(graph))
     functions = [
         _build_entry_function_lines(module),
         *(_build_pass_function_lines(loop, module) for loop in iterate_loops(graph.steps)),
@@ -96,12 +106,14 @@ def _build_parameter_code(variable: Variable) -> ValueCode:
 
 
 def _build_pass_function_lines(loop: LoopStep, module: _Module) -> list[str]:
-    loop_type = build_annotation_code(module.loop_types[loop.step_id])
-    variables = module.graph.list_loop_variables(loop)
-    parameters = (
-        f"{LOOP_INPUT_NAME}: {loop_type}",
-        *(f"{variable.name}: {variable.value_type.__name__}" for variable in variables),
-    )
+    if isinstance(loop, ForEachStep):
+        return _build_for_each_pass_lines(loop, module)
+    return _build_loop_until_pass_lines(loop, module)
+
+
+def _build_loop_until_pass_lines(loop: LoopUntilStep, module: _Module) -> list[str]:
+    loop_type = module.build_loop_type_code(loop)
+    parameters = (f"{LOOP_INPUT_NAME}: {loop_type}", *module.build_parameter_codes(loop))
     returns = Operation("|", (f"Finished[{loop_type}]", f"NextPass[{loop_type}]"))
     body = [line for item in loop.body for line in _build_body_item_lines(item, module)]
     passed_on = build_output_name(loop.steps[-1].step_id) if loop.steps else LOOP_INPUT_NAME
@@ -109,6 +121,22 @@ def _build_pass_function_lines(loop: LoopStep, module: _Module) -> list[str]:
         *build_signature_lines(build_pass_name(loop.step_id), parameters, returns),
         *body,
         *build_lines(Bracketed("return NextPass(", (passed_on,), ")"), 1),
+    ]
+
+
+def _build_for_each_pass_lines(loop: ForEachStep, module: _Module) -> list[str]:
+    loop_type = module.build_loop_type_code(loop)
+    item_type = build_annotation_code(module.shapes.item_types[loop.step_id])
+    parameters = (
+        f"{LOOP_INPUT_NAME}: {loop_type}",
+        f"{LOOP_ITEM_NAME}: {item_type}",
+        *module.build_parameter_codes(loop),
+    )
+    given = build_output_name(loop.body[-1].step_id)
+    return [
+        *build_signature_lines(build_pass_name(loop.step_id), parameters, loop_type),
+        *_build_block_lines(loop.body, 1, module),
+        *build_lines(f"return {given}", 1),
     ]
 
 
@@ -138,8 +166,10 @@ def _build_call_code(step: StepCall | LoopStep, target: str | None, module: _Mod
 
 
 def _build_bare_call_code(step: StepCall | LoopStep, module: _Module) -> Bracketed:
-    if isinstance(step, LoopStep):
-        return Bracketed("loop_until(", _build_loop_items(step, module), ")")
+    if isinstance(step, LoopUntilStep):
+        return Bracketed("loop_until(", _build_loop_until_items(step, module), ")")
+    if isinstance(step, ForEachStep):
+        return Bracketed("for_each(", _build_for_each_items(step, module), ")")
     items = (
         *(build_value_code(value) for value in step.arguments),
         *(build_value_code(value, f"{name}=") for name, value in step.keywords),
@@ -148,8 +178,7 @@ def _build_bare_call_code(step: StepCall | LoopStep, module: _Module) -> Bracket
     return Bracketed(f"{step.function.__name__}(", items, ")")
 
 
-def _build_loop_items(loop: LoopStep, module: _Module) -> tuple[ValueCode, ...]:
-    """Each variable that the pass reads goes to ``loop_until`` by its own name."""
+def _build_loop_until_items(loop: LoopUntilStep, module: _Module) -> tuple[ValueCode, ...]:
     is_stop = loop.on_limit is OnLimit.STOP
     return (
         build_pass_name(loop.step_id),
@@ -157,11 +186,24 @@ def _build_loop_items(loop: LoopStep, module: _Module) -> tuple[ValueCode, ...]:
         build_value_code(loop.max_passes, "max_passes="),
         *(() if is_stop else (build_value_code(loop.on_limit, "on_limit="),)),
         f"id={build_string_literal(loop.step_id)}",
-        *(
-            f"{variable.name}={variable.name}"
-            for variable in module.graph.list_loop_variables(loop)
-        ),
+        *_build_variable_items(loop, module),
     )
+
+
+def _build_for_each_items(loop: ForEachStep, module: _Module) -> tuple[ValueCode, ...]:
+    return (
+        build_pass_name(loop.step_id),
+        build_value_code(loop.start, "start="),
+        build_value_code(loop.items, "items="),
+        f"id={build_string_literal(loop.step_id)}",
+        *_build_variable_items(loop, module),
+    )
+
+
+def _build_variable_items(loop: LoopStep, module: _Module) -> tuple[str, ...]:
+    """Each variable that the pass reads goes to the loop call by its own name."""
+    variables = module.graph.list_loop_variables(loop)
+    return tuple(f"{variable.name}={variable.name}" for variable in variables)
 
 
 def _build_condition_lines(step: ConditionStep, depth: int, module: _Module) -> list[str]:

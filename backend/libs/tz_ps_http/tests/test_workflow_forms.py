@@ -30,6 +30,7 @@ from tz_ps_testing.workflow_steps import (
     Fuel,
     Retirement,
     calculate_component_count,
+    list_component_names,
     remove_components,
     set_carrier,
     set_component_values,
@@ -44,6 +45,7 @@ from tz_ps_workflow import (
     Equal,
     LoopBody,
     LoopInput,
+    LoopItem,
     Not,
     OnLimit,
     Output,
@@ -463,4 +465,23 @@ def test_a_value_that_the_json_form_cannot_hold_is_refused_with_its_place() -> N
 
     # Act and assert
     with pytest.raises(UnconvertibleGraphError, match=f"^{re.escape(message)}"):
+        build_workflow_form(graph)
+
+
+def test_the_json_form_refuses_a_loop_over_a_list(tmp_path: Path) -> None:
+    workflow = (
+        Workflow("each-generator")
+        .add_variable("base", NetworkRef)
+        .add_step("load", load_for_testing, Var("base"))
+        .add_step("names", list_component_names, Output("load"), "Generator")
+        .add_for_each(
+            "each-name",
+            start=Output("load"),
+            items=Output("names"),
+            body=LoopBody().add_step("cheaper", set_marginal_cost, LoopInput(), LoopItem(), 1.0),
+        )
+    )
+    graph = _read_graph(workflow, tmp_path)
+
+    with pytest.raises(UnconvertibleGraphError, match="'each-name' runs a list of items"):
         build_workflow_form(graph)

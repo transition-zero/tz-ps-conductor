@@ -7,6 +7,7 @@ from typing import Final
 from tz_ps_workflow.errors import MalformedNameError, ReservedNameError
 
 LOOP_INPUT_NAME: Final = "loop_input"
+LOOP_ITEM_NAME: Final = "loop_item"
 
 # The keywords of Workflow.run, so a variable of one of these names could not be given.
 _RUN_KEYWORDS: Final = frozenset({"project", "solve_params"})

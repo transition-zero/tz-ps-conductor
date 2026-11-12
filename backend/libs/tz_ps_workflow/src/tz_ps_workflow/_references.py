@@ -30,4 +30,9 @@ class LoopInput(Comparable):
     """The input of a pass: the loop's start in the first pass, then the last pass's output."""
 
 
-Reference: TypeAlias = Var | Output | LoopInput
+@dataclass(frozen=True)
+class LoopItem(Comparable):
+    """The item of a pass of a loop over a list."""
+
+
+Reference: TypeAlias = Var | Output | LoopInput | LoopItem

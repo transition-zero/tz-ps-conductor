@@ -7,9 +7,10 @@ from inspect import Parameter
 from typing import Final
 
 from tz_ps_workflow._function_names import FunctionNames
+from tz_ps_workflow._graph import LoopKind
 from tz_ps_workflow._import_parser import FINISHED, NEXT_PASS, ImportedName
 from tz_ps_workflow._module_parts import ModuleParts, build_read_names
-from tz_ps_workflow._names import LOOP_INPUT_NAME
+from tz_ps_workflow._names import LOOP_INPUT_NAME, LOOP_ITEM_NAME
 from tz_ps_workflow._parsed import ParsedBody, ParsedPass, ParsedVariable, ParsedWorkflow
 from tz_ps_workflow._source import Positioned, Source
 from tz_ps_workflow._statement_parser import (
@@ -22,6 +23,12 @@ from tz_ps_workflow._value_parser import parse_value
 from tz_ps_workflow.errors import NotGeneratedCodeError
 
 _BUILT_IN_TYPES: Final[Mapping[str, type]] = {"bool": bool, "int": int, "float": float, "str": str}
+
+# The parameters that each kind of pass function takes before the variables that it reads.
+_PASS_PARAMETERS: Final[Mapping[LoopKind, tuple[str, ...]]] = {
+    LoopKind.LOOP_UNTIL: (LOOP_INPUT_NAME,),
+    LoopKind.FOR_EACH: (LOOP_INPUT_NAME, LOOP_ITEM_NAME),
+}
 
 
 @dataclass(frozen=True)
@@ -74,23 +81,39 @@ class _BodyParse:
             workflow.statements.append(parse_statement(statement, BlockContext(names, passes)))
 
     def _parse_pass(self, function: ast.FunctionDef, passes: PassNames) -> None:
-        """A pass function ends with ``return NextPass(...)``, and its stop test is an ``if``
-        with no ``else`` at its top level."""
-        names = self._parse_pass_head(function, passes)
-        context = BlockContext(names, passes, can_hold_stop_test=True)
+        """A pass function of ``loop_until`` ends with ``return NextPass(...)``, and its stop
+        test is an ``if`` with no ``else`` at its top level. One of ``for_each`` ends with the
+        name of its last step's output."""
+        passes.add_read(function, self.source)
+        kind = passes.get_kind(function.name)
+        names = self._parse_pass_head(function, kind)
+        is_loop_until = kind is LoopKind.LOOP_UNTIL
+        context = BlockContext(names, passes, can_hold_stop_test=is_loop_until)
         *statements, last = function.body
         parsed = tuple(parse_statement(statement, context) for statement in statements)
-        if find_returned_call(last, NEXT_PASS, names) is None:
-            raise self.source.build_refusal(last, "a pass function ends with return NextPass(...)")
+        self._validate_pass_end(last, kind, names)
         self.parsed.passes[function.name] = ParsedPass(function, parsed)
 
-    def _parse_pass_head(self, function: ast.FunctionDef, passes: PassNames) -> FunctionNames:
-        passes.add_read(function, self.source)
+    def _validate_pass_end(self, last: ast.stmt, kind: LoopKind, names: FunctionNames) -> None:
+        if kind is LoopKind.LOOP_UNTIL:
+            if find_returned_call(last, NEXT_PASS, names) is None:
+                raise self.source.build_refusal(
+                    last, "a pass function ends with return NextPass(...)"
+                )
+            return
+        given = last.value if isinstance(last, ast.Return) else None
+        if not isinstance(given, ast.Name):
+            raise self.source.build_refusal(
+                last, "a pass function of for_each ends with return, and the name of one output"
+            )
+
+    def _parse_pass_head(self, function: ast.FunctionDef, kind: LoopKind) -> FunctionNames:
         _validate_no_decorator(self.source, function)
-        variables = _list_pass_variables(self.source, function)
+        variables = _list_pass_variables(self.source, function, kind)
         _validate_no_type_parameter(self.source, function)
-        names = replace(self._build_names(function, variables), is_pass=True)
-        _validate_pass_returns(function, names)
+        names = replace(self._build_names(function, variables), pass_kind=kind)
+        if kind is LoopKind.LOOP_UNTIL:
+            _validate_pass_returns(function, names)
         return names
 
     def _build_names(self, function: ast.FunctionDef, variables: list[str]) -> FunctionNames:
@@ -167,12 +190,15 @@ def _is_subscript_of(node: ast.expr, called: ImportedName, names: FunctionNames)
     return isinstance(node, ast.Subscript) and names.find_import(node.value) == called
 
 
-def _list_pass_variables(source: Source, function: ast.FunctionDef) -> list[str]:
+def _list_pass_variables(source: Source, function: ast.FunctionDef, kind: LoopKind) -> list[str]:
+    expected = _PASS_PARAMETERS[kind]
     parameters = function.args.args
-    if not parameters or parameters[0].arg != LOOP_INPUT_NAME:
+    if tuple(parameter.arg for parameter in parameters[: len(expected)]) != expected:
         place: Positioned = parameters[0] if parameters else function
-        raise source.build_refusal(place, f"a pass function takes {LOOP_INPUT_NAME} first")
-    return [parameter.arg for parameter in parameters[1:]]
+        raise source.build_refusal(
+            place, f"a pass function of {kind.value} takes {' and then '.join(expected)} first"
+        )
+    return [parameter.arg for parameter in parameters[len(expected) :]]
 
 
 def _parse_variable(parameter: _Parameter, names: FunctionNames) -> ParsedVariable:

@@ -12,7 +12,9 @@ from tz_ps_workflow._names import parse_python_name
 from tz_ps_workflow._parsed import (
     ParsedBody,
     ParsedCondition,
+    ParsedForEach,
     ParsedLoop,
+    ParsedPass,
     ParsedStatement,
     ParsedStep,
     ParsedVariable,
@@ -90,6 +92,8 @@ def _add_built_statement(build: _Build, statement: ParsedStatement, block: StepB
         _add_built_condition(build, statement, block)
     elif isinstance(statement, ParsedLoop):
         _add_built_loop(build, statement, block)
+    elif isinstance(statement, ParsedForEach):
+        _add_built_for_each(build, statement, block)
     else:
         # The parse reads a stop test at the top level of a pass function alone.
         cast(LoopBody, block).set_finished_when(statement.condition, value=statement.value)
@@ -108,12 +112,30 @@ def _add_built_loop(build: _Build, loop: ParsedLoop, block: StepBlock) -> None:
     block.add_loop_until(loop.loop_id, body=body, max_passes=max_passes, on_limit=loop.on_limit)
 
 
+def _add_built_for_each(build: _Build, loop: ParsedForEach, block: StepBlock) -> None:
+    body = _build_for_each_body(build, loop.pass_name)
+    start = cast(Reference, loop.start)
+    block.add_for_each(loop.loop_id, start=start, items=cast(Reference, loop.items), body=body)
+
+
+def _build_for_each_body(build: _Build, pass_name: str) -> LoopBody:
+    parsed_pass = build.parsed.find_pass(pass_name)
+    if parsed_pass is None:
+        # An empty body would refuse here, in place of the part where the parse stopped.
+        raise build.parsed.get_refusal()
+    return _build_read_body(build, parsed_pass)
+
+
 def _build_loop_body(build: _Build, pass_name: str) -> LoopBody:
-    body = LoopBody()
     parsed_pass = build.parsed.find_pass(pass_name)
     if parsed_pass is None:
         # A stop test stands in for an unread body, so a later step that reads the loop's output
         # builds, and a builder refusal there comes before the refusal of the parse.
-        return body.set_finished_when(Equal(LoopInput(), LoopInput()), value=LoopInput())
+        return LoopBody().set_finished_when(Equal(LoopInput(), LoopInput()), value=LoopInput())
+    return _build_read_body(build, parsed_pass)
+
+
+def _build_read_body(build: _Build, parsed_pass: ParsedPass) -> LoopBody:
+    body = LoopBody()
     _add_built_statements(build, parsed_pass.statements, body)
     return body

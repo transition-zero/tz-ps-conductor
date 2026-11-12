@@ -34,7 +34,7 @@ from tz_ps_workflow.graph import (
     Comparison,
     ConditionStep,
     FinishCheck,
-    LoopStep,
+    LoopUntilStep,
     StepCall,
     Variable,
     WorkflowGraph,
@@ -139,7 +139,7 @@ def test_read_run_graph_answers_the_graph_of_a_stored_run(plain: types.ModuleTyp
                 then=(StepCall("again", plain.add, (Output("first"),), (("amount", 5.0),)),),
                 otherwise=(),
             ),
-            LoopStep(
+            LoopUntilStep(
                 "raise-loop",
                 Output("is-large"),
                 5,
