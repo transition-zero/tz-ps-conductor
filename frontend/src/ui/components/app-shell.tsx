@@ -140,6 +140,7 @@ export function AppShell({
 										size="icon"
 										aria-label={railOpen ? "Hide sidebar" : "Show sidebar"}
 										aria-expanded={railOpen}
+										aria-keyshortcuts="Control+B Meta+B"
 										className="aria-expanded:not-hover:bg-transparent"
 										onClick={() => setRail(!railOpen)}
 									>
