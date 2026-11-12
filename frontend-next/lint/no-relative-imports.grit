@@ -1,14 +1,13 @@
-// What: every import inside src/ uses the "@/" alias, never "./" or "../".
+// What: no import inside src/ climbs with "../"; reach another directory through "@/".
 // Why: the layer bans in biome.json match "@/" paths only, so "../" would cross a layer
-//   unseen; banning "./" too leaves one form, so a grep for a module's path finds every
-//   importer.
-// Fails: import { x } from "./x"; or "../projects/x"; import("../projects/x")
-// Passes: import { x } from "@/features/projects/x";
+//   unseen. "./" only reaches down, so it stays in its layer.
+// Fails: import { x } from "../projects/x"; or "./../x"; import("../projects/x")
+// Passes: import { x } from "./x"; or "@/features/projects/x";
 // Scope: src/, set in biome.json
 
 language js
 
 or { JsModuleSource(), JsImportCallExpression() } as $source where {
-	$source <: r"(?:import\s*\(\s*)?[\"']\.{1,2}/.*",
-	register_diagnostic(span=$source, message="Import through @/, not a relative path.")
+	$source <: r"(?:import\s*\(\s*)?[\"'](?:\./)*\.\./.*",
+	register_diagnostic(span=$source, message="Import through @/, not a \"../\" path.")
 }

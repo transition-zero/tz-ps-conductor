@@ -6,8 +6,9 @@ comments; `frontend-sdk/CLAUDE.md` the SDK; `.github/CLAUDE.md` CI.
 **Done = `make -C frontend-next check` is green** (lint, typecheck, test, build).
 
 **Lint first.** A rule Biome, `tsc` or a test can enforce lives in `biome.json` or
-`lint/*.grit`, with a case in `scripts/biome-lint.test.ts`, never here. Fix the finding;
-a `biome-ignore` states its reason.
+`lint/*.grit`, with a case in `scripts/biome-lint.test.ts`, never here. Fix the finding.
+**An exception to a rule (a `biome-ignore`, a rule turned off or narrowed) needs a
+person's approval first,** and states its reason.
 
 ## The design
 

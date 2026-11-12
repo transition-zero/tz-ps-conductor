@@ -205,9 +205,9 @@ test("src/test importing msw passes", () => {
 test.each([
 	["a Next.js directive", "src/ui/x.tsx", `"use client";\nexport const x = 1;`],
 	[
-		"a sibling import",
+		"a parent-relative import behind ./",
 		"src/features/a/x.ts",
-		`import { y } from "./y";\nexport const x = y;`,
+		`import { y } from "./../b/y";\nexport const x = y;`,
 	],
 	[
 		"a parent-relative import",
@@ -307,6 +307,11 @@ test.each([
 		"an alias import",
 		"src/features/a/x.ts",
 		`import { y } from "@/features/a/y";\nexport const x = y;`,
+	],
+	[
+		"a sibling import",
+		"src/features/a/x.ts",
+		`import { y } from "./y";\nexport const x = y;`,
 	],
 	[
 		"devtools in src/devtools.tsx",
