@@ -101,7 +101,7 @@ function DialogFooter({
 		<div
 			data-slot="dialog-footer"
 			className={cn(
-				"-mx-5 -mb-5 flex flex-col-reverse gap-2 border-t px-5 py-3 sm:flex-row sm:justify-end",
+				"-mx-5 -mb-5 flex justify-end gap-2 border-t px-5 py-3",
 				className,
 			)}
 			{...props}
