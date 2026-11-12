@@ -112,6 +112,7 @@ function arrange(
 	description: ComponentTypeDescription,
 	rows: Values[],
 	outputs: ComponentOutputs,
+	inputSeries: Record<string, Record<string, number>> = {},
 ) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-8",
@@ -136,7 +137,10 @@ function arrange(
 				? componentPage(components, { versionId: "v-8", outputs })
 				: componentPage(components, { versionId: "v-8" }),
 		),
-		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v-8",
+			series: { [description.url_token]: inputSeries },
+		}),
 		getListRunsMockHandler(runPage([])),
 	);
 }
@@ -259,6 +263,26 @@ describe("output column order", () => {
 			[{ bus: "ES1", committable: true, start_up_cost: 50 }],
 			solved,
 		);
+
+		// Act
+		await renderComponentGrid("generators");
+		await findGrid();
+
+		// Assert
+		await screen.findByTitle("Not events: the shut-down cost is 0.");
+		expect(
+			screen.queryByTitle("Not events: the start-up cost is 0."),
+		).toBeNull();
+	});
+
+	test("Start Up's header has no note when the start-up cost is a series", async () => {
+		// Arrange
+		const solved = SOLVED({
+			"row-0": { status: 1, start_up: 1, shut_down: 0 },
+		});
+		arrange(GENERATOR, [{ bus: "ES1", committable: true }], solved, {
+			start_up_cost: { "row-0": 4 },
+		});
 
 		// Act
 		await renderComponentGrid("generators");

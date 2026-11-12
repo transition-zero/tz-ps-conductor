@@ -203,16 +203,19 @@ const EVENT_COSTS = [
 
 // A start-up or shut-down output reads 1 where nothing is charged for it, as the
 // solver is then free to set it. A column header covers every row, so the note shows
-// only when every row's cost is 0.
+// only when every row's cost is 0. A cost held as a series is not in a body, so a type
+// with one for the cost gets no note.
 export function zeroCostNotes(
 	fields: readonly FieldDescription[],
 	rows: readonly ComponentBody[],
+	series: TypeSeries = NO_SERIES,
 ): Record<string, string> {
 	const notes: Record<string, string> = {};
 	for (const { output, cost, words } of EVENT_COSTS) {
 		const costField = fields.find((field) => field.name === cost);
 		if (
 			costField !== undefined &&
+			Object.keys(series[cost] ?? {}).length === 0 &&
 			rows.length > 0 &&
 			rows.every(
 				(row) => (isSet(row, cost) ? row[cost] : costField.default) === 0,

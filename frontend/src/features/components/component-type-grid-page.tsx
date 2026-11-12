@@ -428,8 +428,8 @@ export function ComponentTypeGridPage({
 	);
 
 	const headerNotes = useMemo(
-		() => zeroCostNotes(allFields, bodies),
-		[allFields, bodies],
+		() => zeroCostNotes(allFields, bodies, series),
+		[allFields, bodies, series],
 	);
 	const gridContext = useMemo<GridContext>(
 		() => ({

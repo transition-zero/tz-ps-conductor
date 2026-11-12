@@ -359,7 +359,11 @@ function ImportSheet({
 	const replaced = ready.filter(({ replaces }) => replaces).length;
 	const added = ready.length - replaced;
 	const skipped = columns.length - mapped.length;
-	const matched = new Set(mapped.map((index) => targets[index])).size;
+	const matched = new Set(
+		mapped
+			.filter((index) => rows.get(index)?.kind !== "refused")
+			.map((index) => targets[index]),
+	).size;
 	const reached = new Set(
 		Object.values(targets).filter((target) => target !== NOT_IMPORTED),
 	);

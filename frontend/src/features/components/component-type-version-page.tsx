@@ -220,8 +220,8 @@ export function ComponentTypeVersionPage({
 	);
 	const seriesField = fields.find((field) => field.name === seriesOf?.field);
 	const headerNotes = useMemo(
-		() => zeroCostNotes(fields, bodies),
-		[fields, bodies],
+		() => zeroCostNotes(fields, bodies, series),
+		[fields, bodies, series],
 	);
 	const scope = useMemo<GridScope>(
 		() => ({
