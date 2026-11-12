@@ -5,11 +5,13 @@ import logging
 import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tz_ps_models import ObjectKey, StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
+    Branch,
     EarlierOutputNotFoundError,
     EarlierRunNotEndedError,
     LoopBody,
@@ -49,6 +51,12 @@ def list_amounts(value: float, amounts: list[int], path: str) -> tuple[int, ...]
     return tuple(amounts)
 
 
+@step(name="reuse.list_flags", version=1, recovery=Recovery.RECOMPUTE)
+def list_flags(value: float, amounts: list[bool], path: str) -> tuple[bool, ...]:
+    _note(path, "list_flags")
+    return tuple(amounts)
+
+
 @step(name="reuse.add", version=1)
 def add(value: float, amount: int, path: str) -> float:
     _note(path, f"add {amount}")
@@ -76,6 +84,8 @@ def wait_for_release(value: float) -> float:
 
 _FOUR_AMOUNTS = [5, 3, 7, 2]
 
+_PYPSA = "PyPSA"
+
 
 @pytest.fixture
 def steps(install_step_package: Callable[..., None]) -> Iterator[types.ModuleType]:
@@ -101,15 +111,72 @@ def _build_body(steps: types.ModuleType) -> LoopBody:
 
 
 def _build_workflow(steps: types.ModuleType, amounts: list[int] = _FOUR_AMOUNTS) -> Workflow:
+    return _build_workflow_listed_by(steps, steps.list_amounts, amounts)
+
+
+def _build_workflow_listed_by(
+    steps: types.ModuleType, list_function: Callable[..., object], amounts: list[Any]
+) -> Workflow:
     return (
         Workflow("reuse")
         .add_variable("start", float)
         .add_variable("path", str)
         .add_step("first", steps.add, Var("start"), 0, path=Var("path"))
-        .add_step("amounts", steps.list_amounts, Output("first"), amounts=amounts, path=Var("path"))
+        .add_step("amounts", list_function, Output("first"), amounts=amounts, path=Var("path"))
         .add_for_each(
             "count", start=Output("first"), items=Output("amounts"), body=_build_body(steps)
         )
+    )
+
+
+def _build_workflow_with_a_step_after(steps: types.ModuleType) -> Workflow:
+    return _build_workflow(steps).add_step("after", steps.add, amount=0, path=Var("path"))
+
+
+def _build_two_loops(steps: types.ModuleType) -> Workflow:
+    first_body = LoopBody().add_step("add", steps.add, LoopInput(), LoopItem(), path=Var("path"))
+    second_body = LoopBody().add_step(
+        "add-more", steps.add, LoopInput(), LoopItem(), path=Var("path")
+    )
+    return (
+        Workflow("two-loops")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_step("amounts", steps.list_amounts, Var("start"), amounts=[5, 3], path=Var("path"))
+        .add_for_each("first-loop", start=Var("start"), items=Output("amounts"), body=first_body)
+        .add_for_each(
+            "second-loop", start=Output("first-loop"), items=Output("amounts"), body=second_body
+        )
+    )
+
+
+def _build_nested_loops(steps: types.ModuleType) -> Workflow:
+    inner_body = LoopBody().add_step("add", steps.add, LoopInput(), LoopItem(), path=Var("path"))
+    outer_body = (
+        LoopBody()
+        .add_step("pre", steps.add, LoopInput(), LoopItem(), path=Var("path"))
+        .add_step("inner-amounts", steps.list_amounts, amounts=[2, 4], path=Var("path"))
+        .add_for_each("inner", start=Output("pre"), items=Output("inner-amounts"), body=inner_body)
+    )
+    return (
+        Workflow("nested")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_step("amounts", steps.list_amounts, Var("start"), amounts=[5, 3], path=Var("path"))
+        .add_for_each("outer", start=Var("start"), items=Output("amounts"), body=outer_body)
+    )
+
+
+def _build_bonus_workflow(steps: types.ModuleType) -> Workflow:
+    bonus = Branch().add_step("bonus", steps.add, amount=100, path=Var("path"))
+    return (
+        Workflow("bonus")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_variable("is_bonus", bool)
+        .add_step("first", steps.add, Var("start"), 0, path=Var("path"))
+        .add_condition("if-bonus", Var("is_bonus"), then=bonus, otherwise=Branch())
+        .add_step("last", steps.add, amount=1, path=Var("path"))
     )
 
 
@@ -194,6 +261,50 @@ def test_each_reused_row_names_the_run_that_recorded_its_output(
     assert third.get_step_output("count") == 31.0
 
 
+def test_a_handle_reads_an_output_through_two_reused_rows(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    first = _run_earlier(steps, calls)
+    second = get_finished_run(_build_workflow(steps).run_from(first, "count/3/again"))
+
+    # Act
+    third = get_finished_run(_build_workflow(steps).run_from(second, "count/4"))
+
+    # Assert
+    assert _list_reuses(third)["count/3"] == (StepStatus.REUSED, second.run_id)
+    assert third.get_step_output("count/3/add") == 27.0
+
+
+_CHAINS = {
+    "a step in a pass that the earlier run reused whole": (
+        "count/3",
+        "count/2/again",
+        "count/2/add",
+    ),
+    "a pass of a loop that the earlier run reused whole": ("after", "count/3", "count/2"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_CHAINS))
+def test_a_start_inside_a_row_that_the_earlier_run_reused_reuses_the_run_that_recorded_it(
+    steps: types.ModuleType, calls: Path, case: str
+) -> None:
+    # Arrange
+    second_start, third_start, reused_key = _CHAINS[case]
+    workflow = _build_workflow_with_a_step_after(steps)
+    first = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls)))
+    second = get_finished_run(workflow.run_from(first, second_start))
+
+    # Act
+    third = get_finished_run(workflow.run_from(second, third_start))
+
+    # Assert
+    assert third.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert _list_reuses(third)[reused_key] == (StepStatus.REUSED, first.run_id)
+    assert third.get_step_output("after") == 31.0
+
+
 def test_a_start_inside_a_pass_reuses_the_recorded_steps_of_that_pass_before_it(
     steps: types.ModuleType, calls: Path
 ) -> None:
@@ -214,24 +325,7 @@ def test_a_start_inside_a_pass_reuses_the_recorded_steps_of_that_pass_before_it(
 
 def test_a_loop_before_the_start_is_reused_whole(steps: types.ModuleType, calls: Path) -> None:
     # Arrange
-    second_body = LoopBody().add_step(
-        "add-more", steps.add, LoopInput(), LoopItem(), path=Var("path")
-    )
-    workflow = (
-        Workflow("two-loops")
-        .add_variable("start", float)
-        .add_variable("path", str)
-        .add_step("amounts", steps.list_amounts, Var("start"), amounts=[5, 3], path=Var("path"))
-        .add_for_each(
-            "first-loop",
-            start=Var("start"),
-            items=Output("amounts"),
-            body=LoopBody().add_step("add", steps.add, LoopInput(), LoopItem(), path=Var("path")),
-        )
-        .add_for_each(
-            "second-loop", start=Output("first-loop"), items=Output("amounts"), body=second_body
-        )
-    )
+    workflow = _build_two_loops(steps)
     earlier = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls)))
 
     # Act
@@ -242,6 +336,78 @@ def test_a_loop_before_the_start_is_reused_whole(steps: types.ModuleType, calls:
     assert [key for key in _list_reuses(again) if key.startswith("first-loop")] == ["first-loop"]
     assert _list_reuses(again)["first-loop"] == (StepStatus.REUSED, earlier.run_id)
     assert again.get_step_output("second-loop/2/add-more") == 26.0
+
+
+def test_a_start_inside_an_inner_loop_reuses_each_row_before_it_at_each_level(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    workflow = _build_nested_loops(steps)
+    earlier = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls)))
+
+    # Act
+    again, called = _read_calls_after(calls, lambda: workflow.run_from(earlier, "outer/2/inner/2"))
+
+    # Assert
+    assert called == ["list_amounts", "list_amounts", "add 4"]
+    reused = {
+        key for key, (status, _) in _list_reuses(again).items() if status is StepStatus.REUSED
+    }
+    assert reused == {"outer/1", "outer/2/pre", "outer/2/inner/1"}
+    assert again.get_step_output("outer") == 30.0
+
+
+def test_run_from_refuses_an_earlier_run_with_no_output_of_a_pass_of_an_inner_loop(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    workflow = _build_nested_loops(steps)
+    earlier = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls)))
+    key = ObjectKey(f"workflow-run/{earlier.run_id}/outer/2/inner/1/recorded/output.json")
+    get_object_store().discard(key)
+
+    # Act
+    with pytest.raises(EarlierOutputNotFoundError) as refusal:
+        workflow.run_from(earlier, "outer/2/inner/2")
+
+    # Assert
+    assert "'outer/2/inner/1'" in str(refusal.value)
+
+
+def test_a_recorded_step_in_a_condition_before_the_start_is_reused_when_the_earlier_run_took_it(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    workflow = _build_bonus_workflow(steps)
+    earlier = get_finished_run(
+        workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls), is_bonus=True)
+    )
+
+    # Act
+    again, called = _read_calls_after(calls, lambda: workflow.run_from(earlier, "last"))
+
+    # Assert
+    assert called == ["add 1"]
+    assert _list_reuses(again)["bonus"] == (StepStatus.REUSED, earlier.run_id)
+    assert again.get_step_output("last") == 111.0
+
+
+def test_a_recorded_step_in_a_condition_that_the_earlier_run_did_not_take_fails_when_met(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    workflow = _build_bonus_workflow(steps)
+    earlier = get_finished_run(
+        workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls), is_bonus=False)
+    )
+
+    # Act
+    again = get_finished_run(workflow.run_from(earlier, "last", is_bonus=True))
+
+    # Assert
+    assert again.get_status().status is WorkflowRunStatus.FAILED
+    rows = {record.step_key: record for record in again.list_step_statuses()}
+    assert rows["bonus"].error_type == EarlierOutputNotFoundError.__name__
 
 
 def test_a_run_from_a_step_writes_no_object_for_a_reused_output(
@@ -313,6 +479,51 @@ def test_run_from_refuses_an_earlier_value_that_the_new_type_of_its_variable_doe
     # Assert
     assert "'mode'" in str(refusal.value)
     assert _count_runs() == runs
+
+
+def test_a_value_that_run_from_gives_replaces_an_earlier_value_that_its_new_type_refuses(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    earlier = get_finished_run(
+        _build_workflow(steps)
+        .add_variable("mode", str)
+        .run(project=RUN_PROJECT, start=10.0, path=str(calls), mode="fast")
+    )
+
+    # Act
+    again = get_finished_run(
+        _build_workflow(steps).add_variable("mode", int).run_from(earlier, "count/3", mode=3)
+    )
+
+    # Assert
+    assert again.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert again.values["mode"] == 3
+
+
+def test_a_run_from_a_step_keeps_the_solve_params_of_the_earlier_run_unless_it_gives_its_own(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    # Arrange
+    earlier = get_finished_run(
+        _build_workflow(steps).run(
+            project=RUN_PROJECT,
+            start=10.0,
+            path=str(calls),
+            solve_params={_PYPSA: {"threads": 1}},
+        )
+    )
+
+    # Act
+    kept = _build_workflow(steps).run_from(earlier, "count/3")
+    replaced = _build_workflow(steps).run_from(earlier, "count/3", solve_params={_PYPSA: {}})
+
+    # Assert
+    store = get_workflow_run_store()
+    assert store.get(kept.run_id).request.solve_params == {_PYPSA: {"threads": 1}}
+    assert store.get(replaced.run_id).request.solve_params == {_PYPSA: {}}
+    get_finished_run(kept)
+    get_finished_run(replaced)
 
 
 def test_a_run_from_a_step_takes_its_project_from_the_earlier_run_and_names_its_start(
@@ -467,6 +678,31 @@ def test_a_cancel_during_the_run_wins_over_a_stop_after_a_reused_pass(
         (StepStatus.REUSED, earlier.run_id),
         StepStatus.CANCELLED,
     )
+    assert "count/3" not in reuses
+
+
+_STOPS_IN_A_REUSED_ROW = {
+    "a reused pass": (_build_workflow, "count/3", "count/2"),
+    "a step in a reused pass": (_build_workflow, "count/3", "count/2/add"),
+    "a pass of a loop reused whole": (_build_two_loops, "second-loop/2", "first-loop/1"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_STOPS_IN_A_REUSED_ROW))
+def test_a_stop_at_or_inside_a_reused_row_ends_the_run_after_that_row(
+    steps: types.ModuleType, calls: Path, case: str
+) -> None:
+    # Arrange
+    build, start, up_to = _STOPS_IN_A_REUSED_ROW[case]
+    workflow = build(steps)
+    earlier = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls)))
+
+    # Act
+    again, called = _read_calls_after(calls, lambda: workflow.run_from(earlier, start, up_to=up_to))
+
+    # Assert
+    assert str(again.get_status()) == f"stopped, after {up_to!r}"
+    assert called == ["list_amounts"]
 
 
 def test_a_start_beyond_the_new_list_fails_the_loop_when_it_starts(
@@ -485,7 +721,67 @@ def test_a_start_beyond_the_new_list_fails_the_loop_when_it_starts(
     assert "count/1" not in rows
 
 
-def test_a_reused_pass_whose_item_changed_fails_the_loop_when_it_starts(
+def _change_a_reused_item(
+    steps: types.ModuleType, calls: Path
+) -> tuple[WorkflowRun, Workflow, str]:
+    return _run_earlier(steps, calls), _build_workflow(steps, [5, 4, 7, 2]), "count/3"
+
+
+def _change_the_item_of_the_pass_that_holds_the_start(
+    steps: types.ModuleType, calls: Path
+) -> tuple[WorkflowRun, Workflow, str]:
+    return _run_earlier(steps, calls), _build_workflow(steps, [5, 3, 9, 2]), "count/3/again"
+
+
+def _change_the_json_type_of_a_reused_item(
+    steps: types.ModuleType, calls: Path
+) -> tuple[WorkflowRun, Workflow, str]:
+    flags = _build_workflow_listed_by(steps, steps.list_flags, [True, False, True, False])
+    earlier = get_finished_run(flags.run(project=RUN_PROJECT, start=10.0, path=str(calls)))
+    return earlier, _build_workflow(steps, [1, 0, 1, 0]), "count/3"
+
+
+def _change_an_item_of_a_loop_that_the_earlier_run_reused_whole(
+    steps: types.ModuleType, calls: Path
+) -> tuple[WorkflowRun, Workflow, str]:
+    workflow = _build_workflow_with_a_step_after(steps)
+    first = get_finished_run(workflow.run(project=RUN_PROJECT, start=10.0, path=str(calls)))
+    earlier = get_finished_run(workflow.run_from(first, "after"))
+    return earlier, _build_workflow(steps, [5, 4, 7, 2]), "count/3"
+
+
+_CHANGED_ITEMS = {
+    "a reused pass": (_change_a_reused_item, "count/2"),
+    "the pass that holds the start": (_change_the_item_of_the_pass_that_holds_the_start, "count/3"),
+    "an equal item of another JSON type": (_change_the_json_type_of_a_reused_item, "count/1"),
+    "a loop that the earlier run reused whole": (
+        _change_an_item_of_a_loop_that_the_earlier_run_reused_whole,
+        "count/2",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_CHANGED_ITEMS))
+def test_a_changed_item_under_a_reused_output_fails_the_loop_when_it_starts(
+    steps: types.ModuleType, calls: Path, case: str
+) -> None:
+    # Arrange
+    arrange, changed_key = _CHANGED_ITEMS[case]
+    earlier, changed, start = arrange(steps, calls)
+
+    # Act
+    again, called = _read_calls_after(calls, lambda: changed.run_from(earlier, start))
+
+    # Assert
+    assert again.get_status().status is WorkflowRunStatus.FAILED
+    rows = {record.step_key: record for record in again.list_step_statuses()}
+    assert rows["count"].error_type == LoopItemChangedError.__name__
+    assert repr(changed_key) in str(rows["count"].error_message)
+    assert "count/1" not in rows
+    assert called == ["list_amounts"]
+
+
+def test_a_list_that_changed_from_the_start_on_runs_each_new_item(
     steps: types.ModuleType, calls: Path
 ) -> None:
     # Arrange
@@ -493,16 +789,27 @@ def test_a_reused_pass_whose_item_changed_fails_the_loop_when_it_starts(
 
     # Act
     again, called = _read_calls_after(
-        calls, lambda: _build_workflow(steps, [5, 4, 7, 2]).run_from(earlier, "count/3")
+        calls, lambda: _build_workflow(steps, [5, 3, 9, 2, 1]).run_from(earlier, "count/3")
     )
 
     # Assert
-    assert again.get_status().status is WorkflowRunStatus.FAILED
-    rows = {record.step_key: record for record in again.list_step_statuses()}
-    assert rows["count"].error_type == LoopItemChangedError.__name__
-    assert "'count/2'" in str(rows["count"].error_message)
-    assert "count/1" not in rows
-    assert called == ["list_amounts"]
+    assert again.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert called == [
+        "list_amounts",
+        "add 9",
+        "add_again 29.0",
+        "add 2",
+        "add_again 32.0",
+        "add 1",
+        "add_again 34.0",
+    ]
+    assert [state.status for state in again.list_pass_statuses()] == [
+        NodeStatus.REUSED,
+        NodeStatus.REUSED,
+        NodeStatus.SUCCEEDED,
+        NodeStatus.SUCCEEDED,
+        NodeStatus.SUCCEEDED,
+    ]
 
 
 def test_a_loop_test_reads_a_reused_pass_before_it_from_the_run_that_recorded_it(

@@ -70,13 +70,15 @@ class Workflow(WorkflowBuilder):
         the output that ``earlier`` recorded for it, and writes no copy, and each RECOMPUTE step
         before it runs again. A variable with no value takes the value that ``earlier`` gave it,
         or its default when ``earlier`` has no such variable. ``solve_params`` are those of
-        ``earlier`` unless given. ``up_to`` is as for ``run``.
+        ``earlier`` unless given. ``up_to`` is as for ``run``, and a key at or inside a reused
+        pass or loop ends the run after that reused row.
 
         Before anything runs, it raises ``EarlierRunNotEndedError`` for an ``earlier`` that has
         not ended, ``StepKeyNotFoundError`` for a key that names no step, loop or pass, and
         ``EarlierOutputNotFoundError`` for an output that the start needs and ``earlier`` does
         not hold. A loop fails when it starts for a pass number beyond its passes, and with
-        ``LoopItemChangedError`` when a reused pass now has another item."""
+        ``LoopItemChangedError`` when a reused pass, or the pass that holds the start, now has
+        another item."""
         arguments = RunFromArguments(step_key, values, solve_params, up_to)
         return run_workflow_from(self._graph, earlier, arguments)
 

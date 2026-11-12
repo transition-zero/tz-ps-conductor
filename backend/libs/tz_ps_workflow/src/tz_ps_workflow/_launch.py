@@ -23,8 +23,12 @@ from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run import RunContents, WorkflowRun
 from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_solve_params
-from tz_ps_workflow._run_starts import RunStart, build_order, build_rows_by_key
-from tz_ps_workflow._run_values import build_run_values, parse_earlier_values, serialize_run_values
+from tz_ps_workflow._run_starts import RunStart, load_run_start
+from tz_ps_workflow._run_values import (
+    build_run_from_values,
+    build_run_values,
+    serialize_run_values,
+)
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._stop_keys import validate_start_key, validate_stop_key
 from tz_ps_workflow._stored_code import write_module_text
@@ -54,19 +58,14 @@ class RunFromArguments:
 def run_workflow_from(
     graph: WorkflowGraph, earlier: object, arguments: RunFromArguments
 ) -> WorkflowRun:
-    """Checks the earlier run, the step key and the outputs that the start needs before
-    anything runs, and then runs as ``run_workflow`` does, in the earlier run's project. A
-    variable that ``arguments`` gives no value takes the earlier run's value, and the solve
-    params are the earlier run's unless ``arguments`` gives them."""
     store = get_workflow_run_store()
     record = _get_ended_record(store, earlier)
     step_key = validate_start_key(graph, arguments.step_key)
-    rows = build_rows_by_key(store.list_steps(record.run_id))
-    start = RunStart(step_key, record.run_id, rows, build_order(graph))
+    start = load_run_start(store, graph, earlier_run_id=record.run_id, step_key=step_key)
     outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
     start.validate_earlier_outputs(graph, outputs)
     request = record.request
-    values = {**parse_earlier_values(graph, request.values), **arguments.values}
+    values = build_run_from_values(graph, request.values, arguments.values)
     solve_params = (
         request.solve_params if arguments.solve_params is None else arguments.solve_params
     )
