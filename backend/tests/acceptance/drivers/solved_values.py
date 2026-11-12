@@ -13,7 +13,6 @@ def confirm_values(described: str, found: Sequence[float], expected: Sequence[fl
 
 
 def confirm_sums_to_total(described: str, values: Sequence[float], total: float) -> None:
-    """``described`` names what the values are, as "opex of Generator 'gas'"."""
     if not math.isclose(math.fsum(values), total, rel_tol=TOLERANCE, abs_tol=TOLERANCE):
         raise AssertionError(
             f"expected the {described} in each snapshot to add up to its total {total!r}, "
