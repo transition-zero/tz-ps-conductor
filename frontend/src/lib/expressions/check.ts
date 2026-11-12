@@ -405,11 +405,9 @@ function checkCall(
 		};
 	}
 	const kept =
-		over?.name === "components"
-			? { components: false, time: shape.time }
-			: over?.name === "time"
-				? { components: shape.components, time: false }
-				: { components: false, time: false };
+		over?.name === "time"
+			? { components: shape.components, time: false }
+			: { components: false, time: false };
 	return { shape: kept, variable: argument.variable };
 }
 
